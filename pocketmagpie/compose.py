@@ -538,8 +538,6 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     )
 
 
-# A blend other than normal draws the inset on the colour that its mode leaves a
-# picture unchanged by, and joins that with what is under it.
 def layered(
     under: str, number: int, overlay: str, blend: Blend, enabled: str, after: str
 ) -> str:

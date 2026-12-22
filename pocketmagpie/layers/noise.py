@@ -14,7 +14,7 @@ WIDEST_PLANE = 4096
 DEEPEST = 65535
 SMALLEST_CELL = 2
 GRID = 512
-# Picked by eye on the reel's footage, so that blobs look like spread ink, not a grid.
+# Picked by eye on 540x960 travel footage: blobs that look like spread ink, not a grid.
 WARP, PERSISTENCE = 0.35, 0.7
 
 
@@ -50,7 +50,10 @@ Ramp = Toward | OutFrom | InFromTheEdges
 
 def _zero_to_one(values: np.ndarray) -> np.ndarray:
     low, high = values.min(), values.max()
-    return (values - low) / (high - low) if high > low else np.zeros_like(values)
+    if high == low:
+        return np.zeros_like(values)
+    spread: np.ndarray = (values - low) / (high - low)
+    return spread
 
 
 def plane_width(width: int, height: int, rows: int) -> int:
@@ -100,7 +103,8 @@ def _table(cache: Path, name: str, made: Callable[[], np.ndarray]) -> Path:
 def _equalised(values: np.ndarray) -> np.ndarray:
     _, where, counts = np.unique(values, return_inverse=True, return_counts=True)
     middles = np.cumsum(counts) - (counts + 1) / 2
-    return (middles / max(1, values.size - 1))[where].reshape(values.shape)
+    ranked: np.ndarray = (middles / max(1, values.size - 1))[where]
+    return ranked.reshape(values.shape)
 
 
 def _fractal(
@@ -123,7 +127,8 @@ def _fractal(
 
 
 def _fade(t: np.ndarray) -> np.ndarray:
-    return t * t * t * (t * (t * 6 - 15) + 10)
+    faded: np.ndarray = t * t * t * (t * (t * 6 - 15) + 10)
+    return faded
 
 
 def _gradient_noise(
@@ -136,9 +141,11 @@ def _gradient_noise(
 
     def corner(dx: int, dy: int) -> np.ndarray:
         at = (top + dy) % GRID, (left + dx) % GRID
-        return across[at] * (right_of - dx) + down[at] * (below - dy)
+        dot: np.ndarray = across[at] * (right_of - dx) + down[at] * (below - dy)
+        return dot
 
     mix_x, mix_y = _fade(right_of), _fade(below)
     upper = corner(0, 0) + mix_x * (corner(1, 0) - corner(0, 0))
     lower = corner(0, 1) + mix_x * (corner(1, 1) - corner(0, 1))
-    return upper + mix_y * (lower - upper)
+    noise: np.ndarray = upper + mix_y * (lower - upper)
+    return noise

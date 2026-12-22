@@ -68,13 +68,13 @@ def test_a_hold_keeps_it_white(tmp_path):
 
 
 def test_the_blobs_move_between_frames_of_the_same_heat(tmp_path):
-    frames = burnt(tmp_path, cover=0.4, hold=0.2, frames=24)
+    frames = joined(tmp_path, "burn", BEFORE, BEFORE, cover=0.4, hold=0.2, frames=24)
     assert np.abs(frames[10] - frames[13]).mean() > 1
 
 
 def test_another_seed_burns_elsewhere(tmp_path):
     first, second = (burnt(tmp_path, seed=seed)[3] for seed in (1, 2))
-    assert np.abs(first - second).mean() > 10
+    assert np.abs(first - second).mean() > 25
 
 
 def test_a_draft_and_a_final_burn_alike(tmp_path):

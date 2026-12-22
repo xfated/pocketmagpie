@@ -1,3 +1,4 @@
+from itertools import pairwise
 from typing import Annotated
 
 from pydantic import Field
@@ -20,7 +21,7 @@ from pocketmagpie.transitions.dip import hold_frames
 ROWS = 270
 DRIFT_ROWS = 60
 DETAIL = 0.6
-# The rest are picked by eye on the reel's footage.
+# Picked by eye on 540x960 travel footage, until it read as a film burn.
 RAMP_SPREAD, DIRECTED_SPREAD = 0.45, 0.3
 DRIFTING_SHARE = 0.3
 HEAT_WIDTH = 0.9
@@ -45,9 +46,7 @@ def _ramp_stops(colour: str) -> list[tuple[float, list[float]]]:
 
 def _piecewise(stops: list[tuple[float, float]]) -> str:
     text = f"{stops[-1][1] * 255:.3f}"
-    for (low, at_low), (high, at_high) in reversed(
-        list(zip(stops, stops[1:], strict=False))
-    ):
+    for (low, at_low), (high, at_high) in reversed(list(pairwise(stops))):
         rise = (at_high - at_low) * 255 / ((high - low) * 255)
         line = f"{at_low * 255:.3f}+(val-{low * 255:.3f})*{rise:.6f}"
         text = f"if(lt(val,{high * 255:.3f}),{line},{text})"

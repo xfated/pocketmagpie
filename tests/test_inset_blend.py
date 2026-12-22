@@ -46,18 +46,21 @@ def layered_frames(mode, opacity=1.0, shown="1"):
 
 def joined(mode):
     a, b = UNDER / 255, OVER / 255
-    return 255 * {
-        "add": np.minimum(1, a + b),
-        "screen": 1 - (1 - a) * (1 - b),
-        "multiply": a * b,
-        "overlay": np.where(a < 0.5, 2 * a * b, 1 - 2 * (1 - a) * (1 - b)),
-        "soft-light": np.where(
-            b < 0.5, a - (1 - 2 * b) * a * (1 - a), a + (2 * b - 1) * (a**0.5 - a)
-        ),
-        "lighten": np.maximum(a, b),
-        "darken": np.minimum(a, b),
-        "difference": np.abs(a - b),
-    }[mode]
+    return (
+        255
+        * {
+            "add": np.minimum(1, a + b),
+            "screen": 1 - (1 - a) * (1 - b),
+            "multiply": a * b,
+            "overlay": np.where(a < 0.5, 2 * a * b, 1 - 2 * (1 - a) * (1 - b)),
+            "soft-light": np.where(
+                b < 0.5, a - (1 - 2 * b) * a * (1 - a), a + (2 * b - 1) * (a**0.5 - a)
+            ),
+            "lighten": np.maximum(a, b),
+            "darken": np.minimum(a, b),
+            "difference": np.abs(a - b),
+        }[mode]
+    )
 
 
 @pytest.mark.parametrize("mode", [mode for mode in BLEND_MODES if mode != "soft-light"])

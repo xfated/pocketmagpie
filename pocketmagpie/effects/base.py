@@ -357,9 +357,7 @@ def matte_frames(
     return f"{drawn}{finished_matte(mask, size[1])}"
 
 
-def blended(
-    name: str, chain: str, blend: Blend, base: str, enabled: str = ""
-) -> str:
+def blended(name: str, chain: str, blend: Blend, base: str, enabled: str = "") -> str:
     if blend == "normal":
         return f"[{name}_draw]{chain},format=gbrp"
     mode = BLEND_MODES[blend]

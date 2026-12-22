@@ -71,10 +71,13 @@ def test_another_seed_is_another_pattern(tmp_path):
 
 def test_bigger_blobs_change_less_from_pixel_to_pixel(tmp_path):
     fine, coarse = (
-        drawn(tmp_path, (180, 320), detail=0, edge=0, **{"size": size})[5]
+        drawn(tmp_path, (180, 320), detail=0, edge=0, size=size)[5]
         for size in (0.05, 0.6)
     )
-    assert np.abs(np.diff(fine, axis=1)).mean() > 2 * np.abs(np.diff(coarse, axis=1)).mean()
+    assert (
+        np.abs(np.diff(fine, axis=1)).mean()
+        > 2 * np.abs(np.diff(coarse, axis=1)).mean()
+    )
 
 
 def test_detail_adds_finer_structure(tmp_path):
@@ -82,13 +85,17 @@ def test_detail_adds_finer_structure(tmp_path):
         drawn(tmp_path, (180, 320), edge=0, size=0.4, detail=detail)[5]
         for detail in (0, 1)
     )
-    assert np.abs(np.diff(busy, axis=1)).mean() > 1.3 * np.abs(np.diff(plain, axis=1)).mean()
+    assert (
+        np.abs(np.diff(busy, axis=1)).mean()
+        > 1.3 * np.abs(np.diff(plain, axis=1)).mean()
+    )
 
 
 def test_a_soft_edge_has_greys(tmp_path):
     sharp, soft = (drawn(tmp_path, edge=edge)[5] for edge in (0, 0.4))
     greys = [((frame > 20) & (frame < 235)).mean() for frame in (sharp, soft)]
-    assert greys[0] < 0.1 < 0.25 < greys[1]
+    assert greys[0] < 0.1
+    assert greys[1] > 0.25
 
 
 def test_spread_zero_with_an_angle_is_a_straight_wipe(tmp_path):
@@ -101,7 +108,8 @@ def test_spread_makes_the_front_ragged(tmp_path):
     ragged = drawn(tmp_path, angle=0, spread=0.3, edge=0)[5]
     edges = (ragged > 127).sum(axis=1)
     assert edges.std() > 3
-    assert ragged[:, :20].mean() > 230 > 25 > ragged[:, -20:].mean()
+    assert ragged[:, :20].mean() > 230
+    assert ragged[:, -20:].mean() < 25
 
 
 def test_from_a_point_it_opens_there_first(tmp_path):
