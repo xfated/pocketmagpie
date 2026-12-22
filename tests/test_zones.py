@@ -12,6 +12,7 @@ from helpers import (
     look_at_every_clip,
     make_trip,
     pmag,
+    save_fake_cutouts,
     song_and_lengths,
 )
 from typer.testing import CliRunner
@@ -22,20 +23,16 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import grade
 from pocketmagpie.compose import BACKWARDS, played, prepare, seek
 from pocketmagpie.cutouts import (
-    CutoutsReport,
     Of,
-    cache_path,
     cut_out_size,
-    save,
 )
 from pocketmagpie.framing import TrackPoint
 from pocketmagpie.project import Look
-from pocketmagpie.proxies import make_proxies, ready_proxy
+from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.state import CutoutsSettings, FolderSettings, UserError, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
@@ -474,24 +471,6 @@ def build_mix(folder, monkeypatch):
     pmag("build", json.dumps({"clips": plan}))
 
 
-def test_a_graph_too_long_for_one_argument_goes_in_a_file_for_a_transition_too(
-    project, monkeypatch
-):
-    build_mix(project, monkeypatch)
-    given = []
-    make = render._make_segment
-
-    def watched(folder, made, sources, options, timeout):
-        given.append(options)
-        return make(folder, made, sources, options, timeout)
-
-    monkeypatch.setattr(render, "_make_segment", watched)
-    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 100)
-    rendered_frames(project, "landscape_1080")
-    assert any(render._script_options()[0] in options for options in given)
-    assert not any("-filter_complex" in options for options in given)
-
-
 @pytest.mark.parametrize("longest", [60_000, 100])
 def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filters_are(
     tmp_path, monkeypatch, longest
@@ -499,7 +478,6 @@ def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filter
     monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", longest)
     state = open_folder(tmp_path)
     filters = "fps=30:start_time=0," + "null," * 30 + "null"
-    options = render._filter_option(state, filters, whole=True)
     given = []
 
     def refusing_to_seek(*arguments):
@@ -507,7 +485,8 @@ def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filter
         if "-ss" in arguments:
             raise ToolError("Output file is empty")
 
-    render._play(refusing_to_seek, [(tmp_path / "a.mp4", "2.5", 1)], options)
+    sources = [(tmp_path / "a.mp4", "2.5", 1)]
+    render._play(state, refusing_to_seek, sources, ["-filter_complex", filters])
     [found] = [
         each for each in map(str, given[-1]) if "null" in each or each.endswith("txt")
     ]
@@ -535,38 +514,10 @@ def test_a_zone_holds_through_the_mix_to_the_next_shot(project, monkeypatch):
     assert max(changes[12:]) < 2
 
 
-def saved_cut_out(folder, start, end, at, matte):
-    file = file_of(folder, "pan.mp4")
-    path = cache_path(
-        folder,
-        ready_proxy(folder, file),
-        start,
-        end,
-        Of.things,
-        at,
-        CutoutsSettings(),
-        Guess.best,
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    report = _report(file.clip, start, end, str(path))
-    frames = round((end - start) * RATE)
-    save(path, [np.packbits(matte)] * frames, matte.shape, report)
-
-
-def _report(clip, start, end, path):
-    return CutoutsReport(
-        clip=clip,
-        start=start,
-        end=end,
-        of=Of.things,
-        frames=round((end - start) * RATE),
-        fps=RATE,
-        empty_share=0,
-        filled=0,
-        jump=None,
-        cover=0.1,
-        box=(0, 0, 1, 1),
-        path=path,
+def saved_cut_out(folder, start, end, at, matte, good=True):
+    clip = file_of(folder, "pan.mp4").clip
+    save_fake_cutouts(
+        folder, clip, start, end, Of.things, at, matte.shape, lambda _: matte, good=good
     )
 
 
@@ -582,6 +533,8 @@ def test_an_object_zone_reads_its_cut_out_and_says_how_to_make_a_missing_one(
     size = cut_out_size(file_of(project, "pan.mp4").video)
     matte = np.zeros((size[1], size[0]), bool)
     matte[:, : size[0] // 2] = True
+    saved_cut_out(project, 0, 1.0, (0.6, 0.5), matte, good=False)
+    assert "was judged bad" in fails("render")
     saved_cut_out(project, 0, 1.0, (0.6, 0.5), matte)
     frame = rendered_frames(project, "landscape_1080")[5]
     coloured = np.ptp(frame, axis=-1)

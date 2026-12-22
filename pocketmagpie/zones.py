@@ -11,7 +11,6 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 from pocketmagpie import colour, shape_follow, timing
 from pocketmagpie.colour import GRADE_LUT_POINTS, LUMA, Grade
 from pocketmagpie.cutouts import (
-    Of,
     SavedCutouts,
     cut_out_hash,
     cut_out_size,
@@ -23,8 +22,8 @@ from pocketmagpie.cutouts import (
     saved_cutouts,
 )
 from pocketmagpie.effects.base import Fraction
+from pocketmagpie.pointed import PointedObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
     Folder,
@@ -126,14 +125,7 @@ class Shape(State):
     )
 
 
-class Object(State):
-    at: tuple[Fraction, Fraction] = Field(
-        description="A point on the object, the same --at as `pmag cutouts`."
-    )
-    of: Of = Field(default=Of.things, description="people or things.")
-    guess: Guess = Field(
-        default=Guess.best, description="The same --guess as `pmag cutouts`."
-    )
+class Object(PointedObject):
     soft: Fraction = Field(
         default=0.01, description="The width of the edge, a part of the height."
     )
@@ -461,9 +453,7 @@ def _cut_out(filmed: Filmed, thing: Object) -> Path:
         filmed.file.clip,
         start,
         end,
-        thing.of,
-        thing.at,
-        thing.guess,
+        thing.target,
         "make the shot longer with pmag build",
     )
 
