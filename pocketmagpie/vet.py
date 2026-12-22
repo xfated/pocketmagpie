@@ -152,11 +152,19 @@ def _borders(reel: _Reel) -> list[Place]:
     return found
 
 
+def _limits(use: Use) -> list[str]:
+    return [name for name in ("object", "mask") if use.settings.get(name)]
+
+
+def _over_the_whole_picture(use: Use) -> bool:
+    return not _limits(use) and not effects.find(use.effect).extra.get("draws")
+
+
 def _to_look_at(reel: _Reel) -> list[Place]:
     uses: list[tuple[Literal["effects", "insets"], int, Seconds, Seconds, str]] = []
     for number, use in enumerate(reel.cut.effects):
-        limits = [name for name in ("object", "mask") if use.settings.get(name)]
-        if limits or effects.find(use.effect).extra.get("draws"):
+        if not _over_the_whole_picture(use):
+            limits = _limits(use)
             limited = f" with {' and '.join(limits)}" if limits else ""
             what = f"effect {use.effect}{limited}"
             uses.append(("effects", number, use.from_, use.to, what))
@@ -267,7 +275,8 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
 
     def measured_effect(use: Use) -> Any:
         found = measured(use)
-        if _runs_past_the_stills(reel.shown(use.from_, use.to), place):
+        on = reel.shown(use.from_, use.to)
+        if _over_the_whole_picture(use) and _runs_past_the_stills(on, place):
             del found["from"], found["to"]
         return found
 

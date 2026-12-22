@@ -6,7 +6,7 @@ import test_transitions
 from helpers import build_two_shots, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import sheets
+from pocketmagpie import effects, sheets
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.sheets import changed_box, parts_to_show
@@ -244,3 +244,52 @@ def test_a_verdict_on_a_place_not_shown_as_it_is_now_is_refused(folder, monkeypa
 
     assert "c2 has changed since you looked. Fix: pmag vet" in result.stderr
     assert not judged(folder)
+
+
+@pytest.mark.parametrize(
+    ("effect", "settings"),
+    [
+        ("flat", {"mask": None}),
+        ("grain", {"mask": {"matte": "noise"}}),
+    ],
+)
+def test_what_can_look_different_after_its_times_change_is_judged_again(
+    folder, monkeypatch, effect, settings
+):
+    def over_the_reel(end):
+        if effect == "flat":
+            use = white_box(0, end, **settings)
+        else:
+            use = {"effect": effect, "from": 0, "to": end, "settings": settings}
+        return use
+
+    three_shots(folder, monkeypatch, box=False)
+    add_effects(over_the_reel(1.4))
+    pmag("vet")
+    pmag("vet", "c2", "good", "--seen", "whole and steady")
+
+    three_shots(folder, monkeypatch, first=0.2, box=False)
+    add_effects(over_the_reel(1.3))
+
+    assert judged(folder) == set()
+
+
+def test_a_drawn_flare_and_border_are_places_and_new_looks_are_not(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    looks = ["glow", "lens", "tape", "halftone", "rays", "mirror"]
+    drawn = ["flare", "gate"]
+    add_effects(
+        *(
+            {
+                "effect": name,
+                "from": 0,
+                "to": 1,
+                "settings": effects.find(name).examples[0],
+            }
+            for name in [*drawn, *looks]
+        )
+    )
+
+    whats = [each.place.what for each in vetted(folder) if each.place.kind == "masked"]
+
+    assert whats == ["effect flare", "effect gate"]

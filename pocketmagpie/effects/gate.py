@@ -97,7 +97,8 @@ def _mask(window: Window, size: tuple[int, int]) -> np.ndarray:
         {"ratio": 1.85, "scale": 0.8, "round": 0.1},
         {"ratio": 1.33, "round": 0.12, "softness": 0.004},
         {"ratio": [{"at": 0, "value": 1.78}, {"at": 0.5, "value": 2.39}]},
-    ]
+    ],
+    draws=True,
 )
 def gate(
     on: Canvas,

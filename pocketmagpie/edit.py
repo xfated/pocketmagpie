@@ -614,12 +614,15 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             warnings=[
                 *warnings,
                 *moves_past_the_picture(folder, clips, cuts),
-                *soft_zooms(
-                    folder,
-                    clips,
-                    laid if laid is not None else old.insets if old else [],
-                    kept,
-                    settings,
+                *(
+                    each.text
+                    for each in soft_zooms(
+                        folder,
+                        clips,
+                        laid if laid is not None else old.insets if old else [],
+                        kept,
+                        settings,
+                    )
                 ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
             ],

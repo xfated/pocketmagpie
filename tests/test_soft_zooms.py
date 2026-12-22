@@ -35,16 +35,19 @@ def test_a_zoom_past_the_footage_warns_in_build_render_and_to_fix(folder, monkey
     build_two_shots(folder, monkeypatch)
     assert soft(pmag("build", plan(first=zoom(1.5)))["warnings"]) == []
 
-    [first, second] = soft(
+    [warning] = soft(
         pmag("build", plan(first=zoom(2.5), second=zoom(1.2, 0.5)))["warnings"]
     )
 
-    assert first.startswith("Shot 1 is enlarged 2.13 times at its closest")
-    assert first.endswith("Zoom to 1.7 or less, or use a closer shot.")
-    assert second.startswith("Shot 2 is enlarged 1.8 times at its closest")
-    assert soft(pmag("render")["warnings"]) == [first, second]
-    listed = [each["detail"] for each in pmag("review-pack")["to_fix"]]
-    assert first in listed
+    assert warning.startswith("Zoomed in too far")
+    assert "Shot 1: enlarged 2.13x, sharp up to zoom 1.7." in warning
+    assert warning.endswith("Shot 2: enlarged 1.8x, sharp up to zoom 1.0.")
+    assert soft(pmag("render")["warnings"]) == [warning]
+    [entry] = [
+        each for each in pmag("review-pack")["to_fix"] if each["what"] == "warning"
+    ]
+    assert entry["shots"] == [1, 2]
+    assert entry["detail"].startswith(warning[:100])
 
 
 def test_insets_and_collage_cells_count_and_each_is_listed_once(folder, monkeypatch):
@@ -58,19 +61,30 @@ def test_insets_and_collage_cells_count_and_each_is_listed_once(folder, monkeypa
 
     made = pmag("build", plan(insets=[inset | {"moves": zoom(2)}], collages=[collage]))
 
-    whats = [each.split(" is enlarged")[0] for each in soft(made["warnings"])]
-    assert whats == ["Inset 1", "Collage 1 cell 1"]
+    listed = " ".join(soft(made["warnings"]))
+    assert listed.count("Inset 1: enlarged") == 1
+    assert listed.count("Collage 1 cell 1: enlarged") == 1
+    assert listed.count(" in reels_vertical") + listed.count(" in feed_portrait") == 2
 
 
 def test_a_shot_too_small_for_its_format_says_no_zoom_would_help(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
     pmag("set-folder", "presets.formats.reels_vertical.size=1080x1920")
 
-    [_, warning] = soft(pmag("build", plan(second=zoom(1.2, 0.5)))["warnings"])
+    [small] = soft(pmag("build", plan(second=zoom(1.2, 0.5)))["warnings"])
 
-    assert warning.startswith("Shot 2 is enlarged")
-    assert "even without a zoom move" in warning
-    assert warning.endswith("Use a closer shot or another format.")
+    assert "with no zoom move" in small
+    assert "Shot 2: enlarged" in small
+    assert "sharp up to" not in small
+
+
+def test_shots_that_are_alike_are_named_together(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    both = plan(first=zoom(2.5), second=zoom(2.5, 0.5)).replace("c002", "c001")
+
+    [warning] = soft(pmag("build", both)["warnings"])
+
+    assert warning.endswith("Shots 1 and 2: enlarged 3.75x, sharp up to zoom 1.0.")
 
 
 def middle_row(video, width, height):

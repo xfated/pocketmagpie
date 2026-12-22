@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -97,14 +97,19 @@ def to_fix(
     unused_moments: Sequence[UnusedMoment],
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
+    warning_shots: Mapping[str, Sequence[int]] | None = None,
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
     joined, _ = plan(cut.clips, counts, fps, footage_lengths)
     used = _transitions_used(cut.clips, joined, borders, fps)
+    shots_of = warning_shots or {}
     found = [
         *(_comment(cut, each) for each in open_comments),
-        *(_entry("warning", warning) for warning in dict.fromkeys(warnings)),
+        *(
+            _entry("warning", warning, shots=shots_of.get(warning, ()))
+            for warning in dict.fromkeys(warnings)
+        ),
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
         *_missed_changes(song_parts, borders, joined, beat, fps),

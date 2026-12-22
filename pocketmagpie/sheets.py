@@ -57,6 +57,7 @@ from pocketmagpie.render import (
     render_cut,
     render_step,
     rendered,
+    soft_zooms,
 )
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
@@ -780,6 +781,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         *rendered.warnings,
         *moves_past_the_picture(folder, cut.clips, reel_ends),
     ]
+    soft = soft_zooms(folder, cut.clips, cut.insets, cut.collages, cut.settings)
     return ReviewPack(
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
@@ -797,6 +799,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             unused_moments=used.unused_moments,
             open_comments=open_comments,
             vetted=vetted(folder),
+            warning_shots={each.text: each.shots for each in soft},
         ),
         shots_sheet=str(
             contact_sheet(
