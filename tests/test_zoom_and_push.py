@@ -13,7 +13,7 @@ from contracts.checks import (
     transitioned,
     two_colour_frames,
 )
-from looks import look_frames, made_filter, rgb_frames
+from looks import TO_RGB, look_frames, made_filter, rgb_frames
 from pydantic import ValidationError
 
 from pocketmagpie import transitions
@@ -61,7 +61,7 @@ def pushed_picture(width, height, frames, paint="", **settings):
     on = Window(width, height, FPS, frames, Path())
     tool = TRANSITIONS["push"]
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
+    held = f"{TO_RGB},tpad=stop=-1:stop_mode=clone"
     return two_colour_frames(graph, width, height, frames, chains=(held, paint + held))
 
 
@@ -326,7 +326,7 @@ def grey_rows(graph, *pictures, frames=1):
 
 def test_zoom_blur_smears_a_hard_edge_without_visible_steps():
     smear = made_filter("zoom_blur", WIDE, LOW, strength=1, blur=1, x=0)
-    row = grey_rows(f"[0:v]format=gbrp,{smear}", white_from(0.6))[0]
+    row = grey_rows(f"[0:v]{TO_RGB},{smear}", white_from(0.6))[0]
     assert row[0] == 0 and row[-1] == 255
     assert np.abs(np.diff(row)).max() <= EVEN_STEPS
 
@@ -335,7 +335,7 @@ def zoomed_rows(way, frames=WINDOW_FRAMES):
     on = Window(WIDE, LOW, FPS, frames, Path())
     tool = TRANSITIONS["zoom"]
     settings = tool.settings.model_validate({"way": way, "blur": 1, "x": 0})
-    held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
+    held = f"{TO_RGB},tpad=stop=-1:stop_mode=clone"
     graph = f"[0:v]{held}[a];[1:v]{held}[b];{tool.make(on, **dict(settings))}"
     picture = white_from(0.25 if way == "in" else 0)
     return grey_rows(graph, picture, picture, frames=frames)
@@ -359,7 +359,7 @@ def test_a_blurred_zoom_out_fades_from_the_shot_to_the_fill():
 def test_an_unblurred_punch_is_a_plain_scale_and_crop():
     punched = look_frames("zoom_blur", 64, source="testsrc2", strength=1, blur=0)
     picture = f"testsrc2=s=64x64:r={FPS}:d=1"
-    plain = "format=gbrp,scale=iw*1.4:ih*1.4,crop=64:64:12.8:12.8"
+    plain = f"{TO_RGB},scale=iw*1.4:ih*1.4,crop=64:64:12.8:12.8"
     arguments = ["-f", "lavfi", "-i", picture, "-vf", plain]
     assert (punched == rgb_frames(arguments, 64, 64, 3)).all()
 
@@ -369,7 +369,7 @@ def fine_detail(blur):
     pattern = "128+100*sin(X*1.3)*sin(Y*1.1)"
     picture = f"color=black:s={edge}x{edge}:r={FPS}:d=1,format=gray,geq=lum='{pattern}'"
     zoomed = made_filter("zoom_blur", edge, edge, strength=1, blur=blur)
-    arguments = ["-f", "lavfi", "-i", picture, "-vf", f"format=gbrp,{zoomed}"]
+    arguments = ["-f", "lavfi", "-i", picture, "-vf", f"{TO_RGB},{zoomed}"]
     return rgb_frames(arguments, edge, edge, 1)[0, 32:-32, 32:-32, 0].std()
 
 
