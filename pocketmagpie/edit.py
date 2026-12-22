@@ -1884,7 +1884,7 @@ def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
     try:
         return MakingOf.model_validate(given, context=beats)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["making_of"]))
+        said = "\n".join(wrong_fields(error, ["making_of"]))
         raise UserError(f"{said}\n{fix}") from None
 
 
