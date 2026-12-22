@@ -2,6 +2,7 @@ from pocketmagpie import toolkit
 from pocketmagpie.effects.base import (
     EFFECTS,
     Canvas,
+    ObjectInShot,
     Use,
     check,
     covered_frames,
@@ -13,6 +14,7 @@ from pocketmagpie.effects.base import (
     picture_of,
     touches,
     used_hashes,
+    used_inputs,
 )
 
 toolkit.load_tools(__name__)
@@ -20,6 +22,7 @@ toolkit.load_tools(__name__)
 __all__ = [
     "EFFECTS",
     "Canvas",
+    "ObjectInShot",
     "Use",
     "check",
     "covered_frames",
@@ -31,4 +34,5 @@ __all__ = [
     "picture_of",
     "touches",
     "used_hashes",
+    "used_inputs",
 ]

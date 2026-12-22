@@ -103,9 +103,76 @@ def _whole_when_filled(value: Moving, info: ValidationInfo) -> Moving:
 
 
 DrawnEnd = Annotated[End, AfterValidator(_only_on_an_open_path)]
+LineWidth = Annotated[
+    Moving, LINE, Field(description="Width of the line, part of the height.")
+]
+LineColour = Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)]
+Opacity = Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")]
+DrawFrom = Annotated[
+    KeyedFraction,
+    Field(
+        description="Where what shows begins, as a part of the length: key it "
+        "after draw_to to make the line run off."
+    ),
+]
+DrawTo = Annotated[
+    KeyedFraction,
+    Field(
+        description="Where what shows ends, as a part of the length: key it from "
+        "0 to 1 to draw the line on."
+    ),
+]
+Dash = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=1,
+        description="Length of each dash, part of the height; 0 is a solid line. "
+        "Dashes have square ends and stay in place as the line draws on.",
+    ),
+    AfterValidator(_long_enough_to_see),
+]
+Gap = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=1,
+        description="Space between dashes, part of the height. Set it with dash.",
+        validate_default=True,
+    ),
+    AfterValidator(_long_enough_to_see),
+    AfterValidator(_paired_with_dash),
+]
+WOBBLE_RANGE = {"ge": 0, "le": 0.1}
+WOBBLE_HELP = "How far the line strays, like a hand-drawn one, part of the height."
+Wobble = Annotated[float, Field(**WOBBLE_RANGE, description=WOBBLE_HELP)]
+ScaledWobble = Annotated[
+    float,
+    Field(
+        **WOBBLE_RANGE,
+        description=f"{WOBBLE_HELP} A scale below 1 shrinks it with the path.",
+    ),
+]
+WobbleLength = Annotated[
+    float,
+    Field(
+        ge=0.005,
+        le=1,
+        description="Distance along the line between bends of the wobble, part of "
+        "the height.",
+    ),
+]
+WobbleEvery = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=10,
+        description="Seconds until the wobble takes a new shape; 0 keeps one.",
+    ),
+]
 
 
-def _wobble_numbers(
+def wobble_numbers(
     on: Canvas, frames: list[int], wobble: float, every: float
 ) -> list[int]:
     if not wobble or not every:
@@ -114,7 +181,7 @@ def _wobble_numbers(
     return [math.floor((n - first) / on.fps / every + FLOAT_NOISE) for n in frames]
 
 
-def _poses(
+def poses_of(
     on: Canvas, moving: dict[str, Moving], frames: list[int], wobbles: list[int]
 ) -> list[Pose]:
     bounds = {
@@ -202,27 +269,11 @@ def path(
         bool,
         Field(description="A curve through every point, not straight pieces."),
     ] = False,
-    line: Annotated[
-        Moving, LINE, Field(description="Width of the line, part of the height.")
-    ] = 0.006,
-    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "white",
-    opacity: Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")] = 1,
-    draw_from: Annotated[
-        KeyedFraction,
-        Field(
-            description="Where what shows begins, as a part of the length: key it "
-            "after draw_to to make the line run off."
-        ),
-        AfterValidator(_whole_when_filled),
-    ] = 0,
-    draw_to: Annotated[
-        KeyedFraction,
-        Field(
-            description="Where what shows ends, as a part of the length: key it from "
-            "0 to 1 to draw the line on."
-        ),
-        AfterValidator(_whole_when_filled),
-    ] = 1,
+    line: LineWidth = 0.006,
+    colour: LineColour = "white",
+    opacity: Opacity = 1,
+    draw_from: Annotated[DrawFrom, AfterValidator(_whole_when_filled)] = 0,
+    draw_to: Annotated[DrawTo, AfterValidator(_whole_when_filled)] = 1,
     start: Annotated[
         DrawnEnd,
         Field(
@@ -238,27 +289,8 @@ def path(
         float,
         Field(ge=1, le=20, description="Size of an arrow, dot or bar, in line widths."),
     ] = 4,
-    dash: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=1,
-            description="Length of each dash, part of the height; 0 is a solid line. "
-            "Dashes have square ends and stay in place as the line draws on.",
-        ),
-        AfterValidator(_long_enough_to_see),
-    ] = 0,
-    gap: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=1,
-            description="Space between dashes, part of the height. Set it with dash.",
-            validate_default=True,
-        ),
-        AfterValidator(_long_enough_to_see),
-        AfterValidator(_paired_with_dash),
-    ] = 0,
+    dash: Dash = 0,
+    gap: Gap = 0,
     x: Annotated[
         Moving, SHIFT, Field(description="Shift to the right, part of the width.")
     ] = 0,
@@ -278,32 +310,9 @@ def path(
         TURN,
         Field(description="Degrees, clockwise, around the middle of the points."),
     ] = 0,
-    wobble: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=0.1,
-            description="How far the line strays, like a hand-drawn one, part of the "
-            "height. A scale below 1 shrinks it with the path.",
-        ),
-    ] = 0,
-    wobble_length: Annotated[
-        float,
-        Field(
-            ge=0.005,
-            le=1,
-            description="Distance along the line between bends of the wobble, part of "
-            "the height.",
-        ),
-    ] = 0.05,
-    wobble_every: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=10,
-            description="Seconds until the wobble takes a new shape; 0 keeps one.",
-        ),
-    ] = 0,
+    wobble: ScaledWobble = 0,
+    wobble_length: WobbleLength = 0.05,
+    wobble_every: WobbleEvery = 0,
     seed: Seed = 0,
     motion_fps: MotionFps = 0,
 ) -> str:
@@ -334,10 +343,10 @@ def path(
         "opacity": opacity,
     }
     frames = held_frames(on, motion_fps)
-    wobbles = _wobble_numbers(on, frames, wobble, wobble_every)
+    wobbles = wobble_numbers(on, frames, wobble, wobble_every)
     made = drawing.layer(
         drawn_form,
-        _poses(on, moving, frames, wobbles),
+        poses_of(on, moving, frames, wobbles),
         (on.width, on.height),
         on.fps,
         on.cache,
