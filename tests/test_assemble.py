@@ -33,9 +33,9 @@ def music(bands, beat=0.5, first=0.0):
     return Song(duration=edges[-1], beats=beats, downbeats=edges[:-1], bars=bars)
 
 
-def cuts(tune, longest=60, fps=30, **settings):
+def cuts(tune, longest=60, fps=30, changes=(), **settings):
     changed = ProjectSettings.model_validate(settings)
-    slots = cut_points(tune, changed, fps, longest)
+    slots = cut_points(tune, changed, fps, longest, changes)
     assert [s.end for s in slots[:-1]] == [s.start for s in slots[1:]]
     return [*(slot.start for slot in slots), slots[-1].end]
 
@@ -70,6 +70,25 @@ def test_louder_bars_have_more_cuts():
     assert cuts(tune, pacing=pacing) == expected
     fast = cuts(music(["high"] * 2, beat=0.2))
     assert fast == pytest.approx([0, 0.4, 0.8, 1.2, 1.6], abs=0.02)
+
+
+def test_a_change_inside_a_run_of_bars_gets_a_cut_and_restarts_the_run():
+    tune = music(["mid"] * 8)
+    every_two_bars = {"pacing": {"mid": "2 bars"}, "length": 16}
+    assert cuts(tune, **every_two_bars) == [0, 4, 8, 12, 16]
+    assert cuts(tune, changes=[6], **every_two_bars) == [0, 4, 6, 10, 14, 16]
+
+
+def test_a_change_off_the_bar_line_gets_a_cut_on_its_beat():
+    changed = cuts(music(["mid"] * 4), changes=[5], pacing={"mid": "2 bars"}, length=8)
+    assert changed == [0, 4, 5, 8]
+
+
+@pytest.mark.parametrize("change", [1.4, 1.8])
+def test_a_cut_too_close_to_a_change_is_dropped_and_not_the_change(change):
+    tune = music(["mid"] * 6, beat=0.2)
+    changed = cuts(tune, changes=[change], pacing={"mid": "1 bar"}, length=3.2)
+    assert change in changed and 1.6 not in changed
 
 
 def test_a_reel_can_be_a_part_of_the_song():

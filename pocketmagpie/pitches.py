@@ -11,7 +11,7 @@ from pocketmagpie import effects, taste, techniques, transitions
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.comments import sorted_since
 from pocketmagpie.looks import checked
-from pocketmagpie.moments import checked_since
+from pocketmagpie.moments import Footage, checked_since, footage
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
@@ -30,6 +30,7 @@ from pocketmagpie.state import (
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
+LONGEST_LEFT_OUT = 1000
 MAX_MOTIFS = 5
 
 
@@ -44,6 +45,12 @@ class StoryShot(State):
     )
     see: str = Field(min_length=1, max_length=200)
     why: str = Field(min_length=1, max_length=200)
+    link: str = Field(
+        "",
+        max_length=120,
+        description="What ties this shot to the one before: the same subject, action, "
+        "shape, direction, colour or sound. Needed on every shot but the first.",
+    )
     text: str | None = Field(
         None, max_length=200, description="Words on screen, if any."
     )
@@ -99,7 +106,7 @@ class Need(State):
 class PitchDraft(State):
     title: str = Field(min_length=1, max_length=80)
     idea: str = Field(min_length=1, max_length=LONGEST_TEXT)
-    shape: str = Field(min_length=1, max_length=200)
+    shape: str = Field(min_length=1, max_length=LONGEST_TEXT)
     length: Seconds = Field(gt=0)
     formats: list[str] = Field(min_length=1)
     song: str | None = Field(None, max_length=200, description="The part of the song.")
@@ -110,7 +117,7 @@ class PitchDraft(State):
         description="Which parts follow the reference video: its pacing, "
         "structure, look, text or transitions.",
     )
-    left_out: str = Field("", max_length=LONGEST_TEXT)
+    left_out: str = Field("", max_length=LONGEST_LEFT_OUT)
     unsure: str = Field("", max_length=LONGEST_TEXT)
     motifs: list[Motif] = Field(
         [],
@@ -207,10 +214,11 @@ def _words(value: Any) -> Iterator[str]:
 
 
 def _word_problems(draft: PitchDraft) -> Iterator[str]:
-    for text in _words(draft.model_dump()):
-        if text:
+    for name, value in draft.model_dump().items():
+        limit = LONGEST_LEFT_OUT if name == "left_out" else LONGEST_TEXT
+        for text in filter(None, _words(value)):
             try:
-                checked_text(text, LONGEST_TEXT, "A text in a pitch")
+                checked_text(text, limit, f"The {name} of a pitch")
             except UserError as error:
                 yield str(error)
 
@@ -240,6 +248,22 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
                 f"shot {number}: {shot.clip} {shot.start:g}-{shot.end:g} s wasn't "
                 f"checked on close stills. Fix: {fix}"
             )
+
+
+def _link_problems(draft: PitchDraft) -> Iterator[str]:
+    missing = [
+        str(number)
+        for number, shot in enumerate(draft.storyboard[1:], 2)
+        if not shot.link.strip()
+    ]
+    if missing:
+        those = f"shot {missing[0]} has"
+        if len(missing) > 1:
+            those = f"shots {', '.join(missing)} have"
+        yield (
+            f"{those} no link to the shot before. Fix: give each a link that says what "
+            "ties it to the shot before, or change the order of the shots"
+        )
 
 
 def _named(tool: str) -> str:
@@ -287,6 +311,7 @@ def _mix_problems(draft: PitchDraft, known: set[int]) -> Iterator[str]:
 def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
     yield from _word_problems(draft)
     yield from _shot_problems(folder, draft)
+    yield from _link_problems(draft)
     yield from _tool_problems(draft)
     yield from _motif_problems(draft)
     yield from _need_problems(draft)
@@ -313,6 +338,14 @@ def _captions(draft: PitchDraft) -> list[tuple[str, Seconds, str]]:
         )
         for shot in draft.storyboard
     ]
+
+
+def pitch_footage(folder: Folder, draft: PitchDraft) -> Footage:
+    files = {file.clip: file.id for file in clips(folder)}
+    return footage(
+        folder,
+        [(files[shot.clip], shot.start, shot.end) for shot in draft.storyboard],
+    )
 
 
 def add_pitch(
