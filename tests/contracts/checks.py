@@ -345,12 +345,9 @@ def window_of(cache: Path) -> transitions.Window:
 
 def finished_shots(count: int, cache: Path) -> tuple[transitions.Finished, ...]:
     cache.mkdir(parents=True, exist_ok=True)
-    shots = []
-    for number in range(1, count + 1):
-        video = cache / f"shot-{number}.mp4"
-        ffmpeg(*source("a", WINDOW_FRAMES), video)
-        shots.append(transitions.Finished(video, WINDOW_FRAMES))
-    return tuple(shots)
+    video = cache / "shot.mp4"
+    ffmpeg(*source("a", WINDOW_FRAMES), video)
+    return (transitions.Finished(video, WINDOW_FRAMES),) * count
 
 
 def check_transition_goes_from_one_shot_to_the_next(

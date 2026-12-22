@@ -39,15 +39,15 @@ def shots(tmp_path_factory):
     return tuple(map(finished, (*EARLIER, OWN)))
 
 
-def wall(cache, shots, **settings):
+def wall(cache, shots, on_own="null", **settings):
     on = Window(*FRAME, FPS, FRAMES, cache, shots_up_to_here=shots)
     graph = transitions.graph(Then(transition="wall", settings=settings), on)
     inputs = []
     for colour in (OWN, NEXT):
         inputs += ["-f", "lavfi", "-i", f"{flat(colour)}:s=90x160:r={FPS}"]
     first = ";".join(
-        f"[{number}:v]{TO_RGB},trim=end_frame={FRAMES}[{label}]"
-        for number, label in enumerate("ab")
+        f"[{number}:v]{TO_RGB},trim=end_frame={FRAMES},{look}[{label}]"
+        for number, (label, look) in enumerate((("a", on_own), ("b", "null")))
     )
     command = [*inputs, "-filter_complex", f"{first};{graph}[out]", "-map", "[out]"]
     return rgb_frames(command, *FRAME).astype(int)
@@ -69,6 +69,12 @@ def test_the_shot_shrinks_into_a_wall_of_the_earlier_shots_and_becomes_the_next(
     shares = [near(hanging, colour).mean() for colour in (OWN, *EARLIER)]
     assert min(shares) > 0.05
     assert shares[0] < 0.5
+
+
+def test_the_whole_shot_shrinks_with_its_place_on_the_wall(tmp_path, shots):
+    bordered = "drawbox=c=white:t=6"
+    shrinking = wall(tmp_path, shots, on_own=bordered)[FRAMES // 6]
+    assert near(shrinking[20:-20, 12:-12], "0xffffff", by=40).any()
 
 
 def test_no_picture_hangs_beside_itself_and_each_is_used_as_often():
