@@ -71,7 +71,7 @@ def _lines(item: Item) -> list[LyricLine]:
 
 def matched_lines(wanted: list[str], item: Item) -> list[dict[str, Any]]:
     found = [
-        line.model_dump()
+        line.model_dump(exclude={"words"})
         for line in _lines(item)
         if any(same_word(w, word) for w in wanted for word in words(line.text))
     ]

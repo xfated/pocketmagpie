@@ -27,6 +27,7 @@ class MatteUse(State):
         name = info.data.get("matte")
         if not name:
             return settings
+        mattes.refuse_outside_an_inset(name)
         checked = mattes.check(name, settings)
         if checked.get("way") == "close" or {"from", "to"} & checked.keys():
             raise ValueError(

@@ -1,5 +1,5 @@
-import { $, ask, askAndWait, day, draw, el, named, time, why } from "./common.js";
-import { copies, exportFinal, play, renderCut, version, work } from "./reel.js";
+import { $, ask, draw, el, why } from "./common.js";
+import { copies, exportFinal, finalList, renderCut, version, videoList, work } from "./reel.js";
 
 export async function refresh() {
   const found = await ask("/api/status");
@@ -16,8 +16,9 @@ export async function refresh() {
 
 function reelCard(project) {
   const { name, cut, clips, videos, jobs } = project;
-  const now = videos.filter(({ current }) => current);
-  const old = videos.filter(({ current }) => !current);
+  const finals = videos.filter(({ final }) => final);
+  const now = videos.filter(({ final, current }) => !final && current);
+  const old = videos.filter(({ final, current }) => !final && !current);
   const failed = jobs.filter(({ state }) => state === "failed");
   return [
     el(
@@ -30,9 +31,10 @@ function reelCard(project) {
     ...failed.map((job) =>
       el("p", { className: "failed" }, `The last ${job.step} failed: ${why(job.reason)}`),
     ),
-    now.length ? list(now) : el("p", { className: "quiet" }, "No video of the current cut yet."),
-    old.length &&
-      el("details", {}, el("summary", {}, `Earlier videos (${old.length})`), list(old)),
+    finalList(finals),
+    finals.length && el("h3", {}, "Drafts"),
+    now.length ? videoList(now) : el("p", { className: "quiet" }, "No draft of the current cut yet."),
+    old.length && el("details", {}, el("summary", {}, `Earlier drafts (${old.length})`), videoList(old)),
   ];
 }
 
@@ -47,21 +49,5 @@ function make(project) {
     { className: "work" },
     el("button", { onclick: draft }, "Render draft"),
     el("button", { className: "main", onclick: () => exportFinal(project) }, "Render final…"),
-  );
-}
-
-const list = (videos) => el("ul", { className: "videos" }, ...videos.map(video));
-
-function video({ name, format, revision, final, at }) {
-  const reveal = () => askAndWait("/api/reveal", { name });
-  return el(
-    "li",
-    {},
-    el("span", { className: `who ${final ? "final" : ""}` }, final ? "Final" : "Draft"),
-    el("b", {}, named(format)),
-    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}`),
-    el("span", { className: "path", title: name }, name),
-    el("button", { onclick: () => play(`/made/${encodeURIComponent(name)}`), ariaLabel: `Play ${name}` }, "Play"),
-    el("button", { onclick: reveal }, "Reveal in Finder"),
   );
 }

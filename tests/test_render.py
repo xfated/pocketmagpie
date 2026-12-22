@@ -39,7 +39,7 @@ from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
-from pocketmagpie.tools import find_tool, run_tool
+from pocketmagpie.tools import Stalled, find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -194,11 +194,7 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     pmag("song", CLICKS)
 
     def final():
-        env = {"PMAG_ACTOR": "claude"}
-        return CliRunner().invoke(app, ["render", "--final"], env=env).stderr
-
-    pmag_approve = ["approve", final().split("pmag approve ")[1].split()[0]]
-    assert CliRunner().invoke(app, pmag_approve).exit_code == 0
+        return CliRunner().invoke(app, ["render", "--final"]).stderr
 
     def change(*args):
         """While the final is made, after the size was read."""
@@ -742,8 +738,8 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch, scratch_tools):
     assert json.loads(text)["effects"] == [
         {"effect": "blank", "to": 0.5, "settings": K}
     ]
-    assert set(json.loads(text)) == {"song_start", "clips", "effects"}
-    assert pmag("build", text)["revision"] == result["revision"]  # Nothing changed.
+    assert set(json.loads(text)) == {"song_start", "song_delay", "clips", "effects"}
+    assert pmag("build", text)["revision"] == result["revision"]
 
     def refused(*added):
         plan = json.dumps({"effects": list(added)})
@@ -1141,6 +1137,38 @@ def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatc
     assert calls[0][:4] == ("ffmpeg", "-ss", "1.500000", "-i")
     assert calls[1][:3] == ("ffmpeg", "-i", Path("v.mp4"))
     assert "-ss" not in calls[1]
+
+
+def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
+    calls = []
+
+    def stuck(*args):
+        calls.append(args)
+        raise Stalled("stuck")
+
+    with pytest.raises(Stalled):
+        render._play(stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+    assert len(calls) == 1
+
+
+def test_shots_and_joining_may_be_slow_and_a_stalled_join_keeps_the_shots(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    calls = []
+
+    def stuck_at_the_join(*args, **options):
+        calls.append(options)
+        if "join" in options:
+            raise Stalled("stuck")
+        return run_tool(*args, **options)
+
+    monkeypatch.setattr(render, "run_tool", stuck_at_the_join)
+    cut = load_revision(folder)
+    with pytest.raises(Stalled):
+        render.render_cut(folder, cut, "reels_vertical", final=False)
+    assert len(calls) == 3
+    assert all(options.get("while_working") for options in calls)
 
 
 def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypatch):

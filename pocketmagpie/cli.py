@@ -27,11 +27,13 @@ from pocketmagpie import (
     effects,
     eyes,
     health,
+    localmodel,
     mattes,
     moves,
     pipeline,
     recipe_apply,
     recommend,
+    sam,
     techniques,
     transitions,
 )
@@ -58,9 +60,11 @@ from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
+    Cancel,
     NeedsApproval,
     answer,
     asked_text,
+    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -72,13 +76,20 @@ from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
     add_pitch,
     choose_pitch,
+    list_line,
     pitch_rows,
+    revise_pitch,
     send_back,
     show_pitch,
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, clean, project_settings
+from pocketmagpie.project import (
+    change_settings,
+    clean,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.recipes import (
     difference_lines,
@@ -98,8 +109,10 @@ from pocketmagpie.reference import (
 )
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
+from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
     check_sheet,
@@ -114,6 +127,8 @@ from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import analyse_song
 from pocketmagpie.song_cuts import TALKING_CHECK
+from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
+from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -177,7 +192,9 @@ _KNOWN = {
     "show",
     "choose",
     "back",
+    "revise",
     "--why",
+    "--changes",
     "request-tool",
     "--skill",
     "set",
@@ -235,6 +252,7 @@ _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
+    "--changes",
     "--differs",
     "--first-does",
     "--second-does",
@@ -291,13 +309,13 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
-                and previous in {"show", "choose", "back"}
+                and previous in {"show", "choose", "back", "revise"}
             )
         ):
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept:
+        elif "<text>" not in kept or previous == "--changes":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -847,18 +865,30 @@ def scan(dry_run: DryRun = False, as_json: Json = False) -> None:
 
 @app.command()
 def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
-    """Make a small copy of each clip, which the other steps work with."""
+    """Make a small copy of each clip, which the other steps work with.
+
+    `unwatched` names the kept clips that the video model hasn't watched yet.
+    """
     if dry_run:
         return _print_steps_to_run(["proxies"], as_json)
-    result = make_proxies(announced_folder())
+    folder = announced_folder()
+    result = make_proxies(folder)
+    unwatched = watching.unwatched_clips(folder)
     if as_json:
         _print_json(
-            {"ready": result.ready, "made": result.made, "warnings": result.warnings}
+            {
+                "ready": result.ready,
+                "made": result.made,
+                "warnings": result.warnings,
+                "unwatched": unwatched,
+            }
         )
         return
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+    if unwatched:
+        say(f"{len(unwatched)} clips aren't watched yet. Fix: {watching.START_COMMAND}")
 
 
 Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
@@ -1005,7 +1035,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it; the owner tags that song when posting."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it."""
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
     cuts = [_read_span(text) for text in cut or []]
@@ -1051,7 +1081,7 @@ def song(
         _say_lyrics(kept_as)
 
 
-def _read_span(text: str) -> song_library.Span:
+def _read_span(text: str) -> Span:
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
     if not found:
         raise typer.BadParameter(
@@ -1309,7 +1339,10 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's
+    Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
+    song_start is the song time that is heard first, and song_delay is the seconds of
+    silence in the reel before it: beats are counted from where the song is heard, and
+    all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
     `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
@@ -1948,6 +1981,7 @@ def shell_(
         bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
     ] = False,
     port: Port = DEFAULT_PORT,
+    follow: Annotated[str | None, typer.Option("--follow", hidden=True)] = None,
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
@@ -1960,6 +1994,8 @@ def shell_(
     if as_json:
         _print_json(shell.describe(port, ai, watch, folder))
         return
+    if follow:
+        raise typer.Exit(shell.open_shell(port, "beside", follow))
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
     raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
@@ -1968,14 +2004,34 @@ def shell_(
 @app.command("app")
 def app_(
     port: Port = DEFAULT_PORT,
+    restart: Annotated[
+        bool,
+        typer.Option(
+            "--restart", help="Stop the app that runs on the port, then start it."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again."""
     # Imported here because it would slow down every other command.
     from pocketmagpie import server
 
+    server.refuse_claude_start()
+    url = f"http://127.0.0.1:{port}"
+    if restart:
+        if chat.stop_app(port) and not as_json:
+            say(f"Stopped the app at {url}.")
+    elif chat.is_pocketmagpie(port):
+        found = chat.reopen(port, "pmag app --restart")
+        say(
+            json.dumps({"url": found.url, "opened": found.opened})
+            if as_json
+            else found.note
+        )
+        return
+    elif chat.port_in_use(port) and chat.hung_app(port):
+        raise UserError(chat.not_answering(port, "pmag app --restart"))
     listener = server.listen(port)
-    url = f"http://{server.address(listener)}"
     if not as_json:
         say(f"PocketMagpie is at {url}")
     # Never printed: only the page that opens now may change anything.
@@ -1993,11 +2049,22 @@ def render(
     final: Annotated[
         bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
     ] = False,
+    cancel: Annotated[
+        bool,
+        typer.Option("--cancel", help="Stop the render that is running or waiting."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
+    if cancel and (final or dry_run):
+        message = (
+            "--cancel goes without --final and --dry-run. Fix: pmag render --cancel"
+        )
+        raise Misuse(message, message)
     folder = announced_folder()
+    if cancel:
+        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -2238,12 +2305,20 @@ def remove_technique(
     say(f"Removed technique {name}.")
 
 
+def _print_cancel(found: Cancel, as_json: bool) -> None:
+    if as_json:
+        _print_json({"cancelled": found.cancelled, "step": found.step})
+        return
+    say(found.words)
+
+
 def _print_videos(result: Rendered, as_json: bool) -> None:
     if as_json:
         _print_json(result.model_dump())
         return
     for line in [*result.warnings, *result.files]:
         say(line)
+    say(f"Cut: revision {result.revision}")
     if result.credits:
         say(f"Credit in the caption: {'; '.join(result.credits)}")
 
@@ -2352,7 +2427,7 @@ def request_tool_(
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
-        say(f"Recorded as tool request {made.id}.")
+        say(saved_message(made.id))
 
 
 @app.command("tool-requests")
@@ -2375,10 +2450,35 @@ def tool_requests_(
         skill = f", skill {each.skill}" if each.skill else ""
         say(
             f"{each.id} ({state}, by {each.actor}{skill}): {each.what}\n"
-            f"  For: {each.why}"
+            f"  For: {each.why}\n"
+            f"  {whereabouts(each)}"
         )
     if not found:
         say("No tools were asked for.")
+
+
+@app.command("send-request")
+def send_request_(
+    number: Annotated[int, typer.Argument(help="From pmag tool-requests.")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Send it, after you have read the preview.")
+    ] = False,
+    browser: Annotated[
+        bool, typer.Option("--browser", help="Send it from GitHub's page, not with gh.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Send a tool request to the maker of PocketMagpie as a public GitHub issue. Only a person can.
+
+    Without --yes it sends nothing and shows the exact title and text. With --yes it posts
+    them with gh if you are signed in to it, or opens GitHub with them filled in for you
+    to press Create.
+    """
+    made, message = send_request(number, yes=yes, browser=browser, plain=not as_json)
+    if as_json:
+        _print_json(asdict(made))
+    else:
+        say(message)
 
 
 @app.command()
@@ -2517,7 +2617,7 @@ def hits_(
 ) -> None:
     """List the song's hits (drum hits and other sudden sounds) in reel seconds, the times an edit counts, so they can be copied into one.
 
-    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time the reel starts at. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
+    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time heard first, and song_delay, the reel seconds of silence before it. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
     """
     made = reel_hits(announced_folder(), start, end)
     if as_json:
@@ -2587,6 +2687,14 @@ def cutouts_(
             "as two parts of the frame from 0 to 1: x,y such as 0.5,0.4."
         ),
     ] = None,
+    guess: Annotated[
+        Guess,
+        typer.Option(
+            help="With --of things, --at and cutouts.engine sam, which of the model's "
+            "three guesses of what is at the point to keep: best (its own top score) "
+            "or largest (the one that covers most of the picture)."
+        ),
+    ] = Guess.best,
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
@@ -2598,21 +2706,28 @@ def cutouts_(
     0 to 1, counting only frames that were found, not filled), cover (the median part
     of the frame the cut-out fills), box (left, top, width and height of every
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
-    Ask for it when one subject clearly stands out; busy scenery gives nothing and the
-    command refuses. Judge it by empty_share (over 0.3 is a poor cut-out: the subject
-    was lost or swapped) and by jump (a median under 0.8 or a p10 under 0.5 means the
-    matte flickers; jump is never under cutouts.follow), and check it on pmag frames.
-    With --of things the biggest thing is followed, or the one at --at, and people
-    standing close together become one thing. --at is refused when the point is not on
-    a subject on the first frame that has one. A subject lost for more than
-    cutouts.fill frames is picked again on the next frame with a cut-out at --at, or
-    the biggest one without --at. The limits are the settings cutouts.quality (fast,
-    balanced or accurate, for people), cutouts.follow and cutouts.fill (pmag
-    set-folder); follow and fill are placeholders and are not measured yet. A repeat
-    with the same settings reads the saved cut-outs. Needs a Mac (Apple Vision).
+    Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or
+    swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers),
+    and check it on pmag frames.
+
+    People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
+    out and followed by the SAM 2.1 model, which needs Apple silicon and
+    `pmag models fetch cutouts`. It never refuses a point, so look at the result: a
+    point can give only a part of the thing (try --guess largest or another point), sky
+    between bare branches stays in, a thing that is covered or leaves the picture has
+    empty frames that are never filled, and one that a crowd covers is lost.
+
+    Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing,
+    or the one at --at, which is refused when the point is not on a subject on the
+    first frame that has one. With it jump is never under cutouts.follow, and a subject
+    lost for more than cutouts.fill frames is picked again.
+
+    Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
+    people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
+    yet). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
     """
     point = parse_point(at) if at else None
-    made = clip_cutouts(announced_folder(), clip, start, end, of, point)
+    made = clip_cutouts(announced_folder(), clip, start, end, of, point, guess)
     if as_json:
         _print_json(made.model_dump())
         return
@@ -3060,6 +3175,120 @@ def remove_a_song(
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
 
 
+@songs_group.command("match")
+def match_songs(
+    song: Annotated[str, typer.Argument(help="A song from pmag songs, to leave.")],
+    other: Annotated[
+        str | None,
+        typer.Argument(help="The song to go to. Left out: the same song."),
+    ] = None,
+    beats: Annotated[
+        int,
+        typer.Option(min=1, max=64, help="Beats compared before and after each place."),
+    ] = 8,
+    semitones: Annotated[
+        int,
+        typer.Option(
+            min=-MOST_SEMITONES,
+            max=MOST_SEMITONES,
+            help="Compare as if the other song were moved by this much.",
+        ),
+    ] = 0,
+    leave: Annotated[
+        str | None, typer.Option(help="START-END in seconds: leave only in there.")
+    ] = None,
+    enter: Annotated[
+        str | None, typer.Option(help="START-END in seconds: enter only in there.")
+    ] = None,
+    most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 8,
+    as_json: Json = False,
+) -> None:
+    """Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is about the percent that join would stretch the other song by, as the tempo is fitted near the join, and key.semitones is the move at which the two songs' notes are most alike."""
+    found = song_library.match_songs(
+        song,
+        other,
+        beats=beats,
+        semitones=semitones,
+        leave=_read_span(leave) if leave else None,
+        enter=_read_span(enter) if enter else None,
+        most=most,
+    )
+    if as_json:
+        _print_json(found)
+        return
+    _print_places(found, semitones)
+
+
+def _print_places(found: dict[str, Any], semitones: int) -> None:
+    say(
+        f"Tempo change {found['tempo_change']:+g} %, closest key move "
+        f"{found['key']['semitones']:+d} semitones ({found['key']['alike']:g})"
+    )
+    if not found["places"]:
+        say(
+            "No places found. Fix: fewer --beats, or a wider or no --leave and --enter."
+        )
+        return
+    for place in found["places"]:
+        say(
+            f"leave {place['leave']:g} s  enter {place['enter']:g} s  "
+            f"alike {place['alike']:g}  level {place['level_db']:+g} dB"
+        )
+    best = found["places"][0]
+    moved = f":{semitones:+d}" if semitones else ""
+    say(
+        f"To join: pmag songs join {found['song']}:-{best['leave']:g} "
+        f"{found['other']}:{best['enter']:g}-{moved}"
+    )
+
+
+@songs_group.command("join")
+def join_songs(
+    parts: Annotated[
+        list[str],
+        typer.Argument(metavar="PART...", help=f"Two or more, in order: {PART_HELP}."),
+    ],
+    fade_beats: Annotated[
+        float,
+        typer.Option(min=0, max=16, help="Length of each crossfade, in beats."),
+    ] = 1,
+    match_level: Annotated[
+        bool,
+        typer.Option(
+            "--match-level/--no-match-level",
+            help="Bring other songs to the loudness of the first.",
+        ),
+    ] = True,
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. <first>_join, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Join parts of kept songs on the beat into a new kept song. The songs used stay as they are. Each join moves to the nearest beat, and another song is stretched to the tempo of the first part with its pitch kept. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`. joined[].at of --json says where each part starts in it."""
+    made = song_library.join_songs(
+        parts, fade_beats=fade_beats, match_level=match_level, new_name=name
+    )
+    record = song_library.read_kept(made.path)
+    facts = record.model_dump(
+        mode="json", include={"length", "tempo", "from_reference", "joined"}
+    )
+    if as_json:
+        _print_json(
+            {"name": made.name, "file": tilde(made.path), "new": made.new}
+            | facts
+            | song_library.said_facts(record)
+        )
+        return
+    say(
+        f"{'Kept' if made.new else 'Already kept as'} {made.name}, {record.length:g} s, "
+        f"{_cleared_text(record.cleared)}."
+    )
+    for part in record.joined:
+        say(f"At {part.at:g} s: {part.song} {part.start:g}-{part.end:g} s")
+    say(f"To use it: pmag song --kept {made.name}")
+
+
 @app.command("export")
 def export_everything(
     zip_file: Annotated[
@@ -3331,9 +3560,7 @@ def make_sound(
     brightness: Annotated[
         float, typer.Option(help="0 is dark and low, 1 is bright and high.")
     ] = 0.5,
-    seed: Annotated[
-        int, typer.Option(help="Another seed, another take of the noise.")
-    ] = 0,
+    seed: Annotated[int, typer.Option(help=sound_make.SEED_HELP)] = 0,
     as_json: Json = False,
 ) -> None:
     """Make a new sound effect in ~/.pocketmagpie/sounds. It is generated by the engine, so it has no licence question. Names are never reused."""
@@ -3346,6 +3573,22 @@ def make_sound(
         _print_json({"name": made.stem, "file": tilde(made), "kind": kind})
         return
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+
+
+@sounds.command("kinds")
+def sound_kinds(as_json: Json = False) -> None:
+    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam."""
+    groups = sound_make.kinds_by_group()
+    if as_json:
+        _print_json({"groups": groups})
+        return
+    for group, kinds in groups.items():
+        say(f"{group}:")
+        for name, facts in kinds.items():
+            loops = ", loops" if facts["loops"] else ""
+            say(
+                f"  {name:<15} {facts['length']:g} s, up to {facts['longest']:g} s{loops}. {facts['about']}"
+            )
 
 
 @sounds.command("tag")
@@ -3429,7 +3672,7 @@ def lyrics_of_a_song(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
     found = lyrics_of_song(name, language, again=again)
     if as_json:
         _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})
@@ -3936,17 +4179,15 @@ def remove_taste_notes(
 
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
-    """Show every kept pitch, oldest first, with its state."""
-    rows = kept_pitches(announced_folder())
+    """Show the newest version of every pitch, oldest first, with its state."""
+    folder = announced_folder()
+    shown = pitch_rows(folder, kept_pitches(folder))
     if as_json:
-        _print_json(pitch_rows(rows))
+        _print_json(shown)
         return
-    for each in rows:
-        label = str(each.id)
-        if each.state != "open":
-            label += f" ({each.state.replace('_', ' ')})"
-        say(f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots")
-    if not rows:
+    for each in shown["pitches"]:
+        say(list_line(each))
+    if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
 
 
@@ -3966,8 +4207,8 @@ def add_a_pitch(
     and still are seconds in the clip, sound is the clip's own sound the shot keeps and
     how it sits with the song, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
-    the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
-    pitch. A JSON that starts with `-` goes after `--`.
+    the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
+    mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
     """
     made, sheet = add_pitch(announced_folder(), text)
     if as_json:
@@ -3986,6 +4227,37 @@ def add_a_pitch(
         f"Pitch {made.id}: {len(made.storyboard)} shots, {needs} need"
         f"{'' if needs == 1 else 's'}."
     )
+    say(sheet)
+
+
+@pitches.command("revise")
+def revise_a_pitch(
+    id_: Annotated[int, typer.Argument(help="The pitch to refine.")],
+    text: Annotated[str, typer.Argument(help="The whole pitch, as JSON.")],
+    changes: Annotated[
+        str, typer.Option("--changes", help="What changed, in one line.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`.
+
+    The newest version stands for the pitch, a chosen pitch stays chosen, and the
+    earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+    """
+    made, sheet = revise_pitch(announced_folder(), id_, text, changes)
+    if as_json:
+        _print_json(
+            {
+                "id": made.id,
+                "revises": made.revises,
+                "file": str(sheet),
+                "shots": len(made.storyboard),
+                "needs": [need.model_dump() for need in made.needs],
+                "state": made.state,
+            }
+        )
+        return
+    say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(sheet)
 
 
@@ -4229,7 +4501,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "watch", "whisper")
 
 
 @models.command()
@@ -4253,13 +4525,20 @@ def fetch(
     if what == "whisper" or (what is None and config().whisper_model is None):
         speech.fetch_model(config())
         say("The captions model is ready.")
-    if what is None and not eyes.runs_here():
-        say("Skipped the video model: it needs a Mac with Apple silicon.")
-    elif what == "watch" or (what is None and eyes.pinned()):
+    if what is None and not localmodel.runs_here():
+        say(
+            "Skipped the video model and the cut-out model: they need a Mac with "
+            "Apple silicon."
+        )
+        return
+    if what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())
         say("The video model is ready.")
     elif what is None:
         say("Skipped the video model: it isn't pinned yet.")
+    if what in (None, "cutouts"):
+        sam.fetch_model()
+        say("The cut-out model is ready.")
 
 
 def _check_watch_options(

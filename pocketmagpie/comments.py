@@ -239,6 +239,10 @@ def sort_comment(
         return comment
 
 
+def sorted_since(folder: Folder, when: datetime) -> list[int]:
+    return [each.id for each in comments(folder) if each.sort and each.sort.at > when]
+
+
 def live_tastes(ids: list[str]) -> list[str]:
     live = (current_taste(each) for each in ids)
     return list(dict.fromkeys(each for each in live if each))

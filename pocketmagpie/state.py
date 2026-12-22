@@ -331,11 +331,16 @@ class State(BaseModel):
         return found
 
 
-DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_TRANSCRIBER = "whisper_cli"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 DEFAULT_WATCHER = "local"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
+
+
+class Word(State):
+    start: Seconds
+    text: str
 
 
 class Config(State):
@@ -346,7 +351,6 @@ class Config(State):
     whisper_model: Path | None = None
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
-    captions_queue: Seconds | None = Field(default=None, gt=0)
     graphics_launcher: Path | None = None
     graphics_node: Path | None = None
     graphics_browser: Path | None = None
@@ -366,7 +370,6 @@ PORTABLE_SETTINGS = (
     "vibes",
     "captions_language",
     "captions_transcriber",
-    "captions_queue",
     "sound_classifier",
     "sound_min_confidence",
     "watcher",
@@ -396,6 +399,9 @@ class ToolRequest(State):
     actor: str = "unknown"
     built: AwareDatetime | None = None
     skill: str | None = None
+    shown: str | None = None
+    started: AwareDatetime | None = None
+    issue: str | None = None
 
 
 class ToolRequests(State):
@@ -409,7 +415,7 @@ def tool_requests() -> list[ToolRequest]:
 
 
 @contextmanager
-def _changed_requests() -> Iterator[list[ToolRequest]]:
+def changed_requests() -> Iterator[list[ToolRequest]]:
     path = config_path().with_name("tool_requests.json")
     with locked(path.with_suffix(".lock")):
         requests = tool_requests()
@@ -446,7 +452,7 @@ def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     if skill is not None and skill not in (known := kit_skills()):
         raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
-    with _changed_requests() as requests:
+    with changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
         made = ToolRequest(
@@ -456,17 +462,22 @@ def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
     return made
 
 
+def numbered_request(requests: list[ToolRequest], number: int) -> ToolRequest:
+    for found in requests:
+        if found.id == number:
+            return found
+    raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
+
+
 def mark_built(number: int) -> ToolRequest:
     refuse_claude(
         "A builder marks a tool as built, not an editor session. "
         "Fix: ask the user to tell the builder."
     )
-    with _changed_requests() as requests:
-        for found in requests:
-            if found.id == number:
-                found.built = found.built or datetime.now().astimezone()
-                return found
-    raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
+    with changed_requests() as requests:
+        found = numbered_request(requests, number)
+        found.built = found.built or datetime.now().astimezone()
+    return found
 
 
 class Note(State):
@@ -660,45 +671,70 @@ BUSY = "Another command is still working on this. Fix: try again when it is done
 
 @contextmanager
 def locked(
-    path: Path, patience: float | None = None, busy: str = BUSY
+    path: Path,
+    patience: float | None = None,
+    busy: str = BUSY,
+    kind: int = fcntl.LOCK_EX,
+    holder: str = "",
 ) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
         yield
         return
     end = time.monotonic() + (PATIENCE if patience is None else patience)
-    while not (lock := _flock(path)):
+    while not (lock := _flock(path, kind)):
         if time.monotonic() > end:
-            raise Busy(busy)
+            raise Busy((busy == BUSY and _holder_words(path)) or busy)
         time.sleep(0.05)
-    held.add(path)
     try:
+        if kind == fcntl.LOCK_EX:
+            _name_holder(lock, path, holder)
+        held.add(path)
         yield
     finally:
-        held.remove(path)
+        held.discard(path)
         os.close(lock)
 
 
-def _flock(path: Path) -> int | None:
+HOLDER_BYTES = 300
+
+
+def _holder_words(path: Path) -> str:
+    with path.open("rb") as file:
+        return file.read(HOLDER_BYTES).decode(errors="replace")
+
+
+def _name_holder(lock: int, path: Path, holder: str) -> None:
+    facts = os.fstat(lock)
+    if not holder and not facts.st_size:
+        return
+    # A hard link from a folder that came from someone else could be an original.
+    if facts.st_nlink > 1:
+        raise UserError(f"{path} has a second name. Fix: remove it.")
+    os.ftruncate(lock, 0)
+    os.write(lock, holder.encode())
+
+
+def _flock(path: Path, kind: int = fcntl.LOCK_EX) -> int | None:
     refuse_links(path)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, kind | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(lock)
         return None
     return lock
 
 
-def is_locked(path: Path) -> bool:
+def is_locked(path: Path, taking: int = fcntl.LOCK_SH) -> bool:
     refuse_devices(path)
     if not path.exists():
         return False
     with path.open() as file:
         try:
-            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(file, taking | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
     return False
@@ -723,13 +759,18 @@ def short_fingerprint(value: object, length: int = 12) -> str:
 
 
 def clamp_range(
-    start: Seconds, end: Seconds | None, length: Seconds, nothing: str, name: str
+    start: Seconds,
+    end: Seconds | None,
+    length: Seconds,
+    nothing: str,
+    name: str,
+    fix: str = "change --start or --end.",
 ) -> tuple[Seconds, Seconds]:
     end = length if end is None else min(end, length)
     if start >= end:
         raise UserError(
             f"There is {nothing} from {start:g} to {end:g} s. {name} is "
-            f"{length:.2f} s long. Fix: change --start or --end."
+            f"{length:.2f} s long. Fix: {fix}"
         )
     return start, end
 
@@ -886,6 +927,20 @@ class MotionSettings(State):
 
 
 class CutoutsSettings(State):
+    engine: Literal["sam", "vision"] = Field(
+        default="sam",
+        description="What cuts out a thing at --at: sam (the SAM 2.1 model, which "
+        "also finds trees and cars; needs Apple silicon and `pmag models fetch "
+        "cutouts`) or vision (Apple Vision, which misses scenery). People are always "
+        "cut out by Apple Vision.",
+    )
+    detail: Literal["fast", "careful"] = Field(
+        default="fast",
+        description="With sam, the picture size the thing is followed at: fast 512 "
+        "px, careful 1024 px (the first frame is always 1024 px). Measured on an M1: "
+        "5 s of 30 fps took 33 s fast and about 3.3 minutes careful. Careful is for "
+        "small or partly hidden things.",
+    )
     quality: Literal["fast", "balanced", "accurate"] = Field(
         default="balanced",
         description="How carefully a person is cut out. Better takes longer a frame.",
@@ -1075,7 +1130,7 @@ class HealthSettings(State):
     )
     stop_at_critical: bool = Field(
         default=True,
-        description="End the video model's run when the Mac reports critical memory "
+        description="End a local model's run (the video model or the cut-out model) when the Mac reports critical memory "
         "pressure. Not measured on a Mac yet.",
     )
     swap_limit_gb: float | None = Field(

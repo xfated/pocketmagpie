@@ -17,7 +17,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
-from pocketmagpie.sound import Placed, library, mix
+from pocketmagpie.sound import Placed, library, loudness, mix
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -268,7 +268,7 @@ def test_loud_voices_never_go_over_the_limit_and_the_mix_fades_out(tmp_path):
         *("-map", voices.output(0), "-ar", str(RATE), "-ac", "1", "-f", "f32le"),
     )
     samples = np.frombuffer(raw, np.float32)
-    assert np.abs(samples).max() <= 10 ** (mix.PEAK_LIMIT_DECIBELS / 20) + 0.01
+    assert np.abs(samples).max() <= 10 ** (loudness.PEAK_LIMIT_DECIBELS / 20) + 0.01
     assert np.abs(samples[-8:]).max() < 0.05
 
 
@@ -313,6 +313,7 @@ def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monke
     sources = [song_hash, *(path.name for path in made)]
     old = fingerprint([*sources, *map(str, options), song.start])
     assert drafted.stem.endswith(old.removeprefix("b2:")[:8])
+    assert "delay" not in found.fingerprinted()["settings"]["song"]
 
 
 SONG_HERTZ = 220
@@ -396,6 +397,32 @@ def test_the_song_level_keys_reach_their_level_at_their_time(folder, home, monke
     before = song_level(keyed, 0.05, 0.35)
     assert song_level(keyed, 0.7, 1.05) == pytest.approx(before / 10, rel=0.1)
     assert song_level(keyed, 0.2, 0.3) == pytest.approx(before, rel=0.1)
+
+
+@pytest.mark.parametrize("clip_sound", [False, True])
+def test_a_delayed_song_is_heard_only_after_the_silence(
+    folder, home, monkeypatch, clip_sound
+):
+    keys = [{"at": 0.7, "value": 0}, {"at": 0.8, "value": -20}]
+    clips = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1}
+        | ({"sound": 0} if clip_sound else {}),
+    ]
+    build_two_shots(folder, monkeypatch)
+    sine_song(folder)
+    pmag("set", "song.fade_out=0", "song.delay=0.4")
+    pmag("build", json.dumps({"clips": clips, "mix": {"song_volume": keys}}))
+    video = pmag("render", "--draft")["files"][0]
+    before = song_level(video, 0.05, 0.35)
+    loud = song_level(video, 0.45, 0.65)
+    assert before < 0.002
+    assert loud > 0.05
+    assert song_level(video, 0.85, 1.05) == pytest.approx(loud / 10, rel=0.15)
+
+    pmag("build", json.dumps({"clips": clips, "song_delay": 2}))
+    late = pmag("render", "--final")
+    assert "The song is not heard: it comes in after the reel ends." in late["warnings"]
 
 
 def test_a_mix_is_kept_by_a_later_command(folder, home, monkeypatch):
@@ -689,3 +716,16 @@ def test_a_draft_warns_of_an_uncleared_sound_and_gives_the_credit_of_a_by_sound(
     assert warning.startswith("guide is reference only")
     assert "fine for drafts, not for posting" in warning
     assert "Fix: swap it for a cleared sound" in warning
+
+
+def test_measuring_the_loudness_of_the_mix_may_be_slow(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(*args, **options):
+        calls.append(options)
+        return b"lavfi.r128.I=-14.0"
+
+    monkeypatch.setattr(loudness, "run_tool", fake)
+    voices = mix.Voices([mix.Voice(["-i", tmp_path / "song.flac"], [], "song")])
+    mix.loudness(voices, 8, -14)
+    assert [options.get("while_working") for options in calls] == [True]

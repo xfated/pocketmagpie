@@ -280,9 +280,6 @@ def build_project(browser: Browser, folder: Path, song: Path) -> Path:
     pmag("render", actor="claude")
     pmag("render", "--final")
     [reel] = (folder / "Exports").glob("*.mp4")
-    pmag("edit", "look", "muted_film", "--strength", "0.7", actor="claude")
-    pmag("render", actor="claude")
-    pmag("render", "--final", actor="claude", exit_code=4)
     return reel
 
 
@@ -321,11 +318,6 @@ def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
         if tab == "review":
             page.evaluate(SEEK, 1.6)
         page.screenshot(path=OUT / f"{tab}-{scheme}.png", full_page=tab == "review")
-        if tab == "home":
-            page.get_by_role("button", name="Look and decide…").click()
-            page.wait_for_timeout(SETTLE_MS)
-            page.screenshot(path=OUT / f"approve-{scheme}.png")
-            page.keyboard.press("Escape")
 
 
 def screenshot_app(address: str) -> None:

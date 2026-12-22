@@ -1,20 +1,23 @@
 import io
 import sys
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie import sam
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.scan import moving_video
+from pocketmagpie.sam import Guess
+from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import (
     CutoutsSettings,
     Folder,
@@ -31,8 +34,11 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 1
+NO_SUBJECT_FIX = "try the other --of, or another range."
+NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
 HALF = 127
-FRAME_EPSILON = 1e-6
+TIME_EPSILON = 1e-6
+TIME_DIGITS = 6
 
 Matte = NDArray[np.bool_]
 Packed = NDArray[np.uint8]
@@ -200,6 +206,7 @@ def report_of(
     end: Seconds,
     of: Of,
     path: str,
+    fix: str = NO_SUBJECT_FIX,
 ) -> CutoutsReport:
     covers: list[float] = []
     union = np.zeros(shape, bool)
@@ -209,10 +216,7 @@ def report_of(
             covers.append(np.count_nonzero(matte) / matte.size)
             union |= matte
     if not covers:
-        raise NoSubject(
-            f"No clear subject in {clip} {start:g}-{end:g} s. "
-            "Fix: try the other --of, or another range."
-        )
+        raise NoSubject(f"No clear subject in {clip} {start:g}-{end:g} s. Fix: {fix}")
     return CutoutsReport(
         clip=clip,
         start=start,
@@ -319,9 +323,33 @@ def mattes_in(
                 yield _instance_mattes(picture)
 
 
+def rounded(seconds: Seconds) -> Seconds:
+    return round(float(seconds), TIME_DIGITS)
+
+
+def first_frame_from(seconds: Seconds, rate: float) -> int:
+    return ceil((seconds - TIME_EPSILON) * rate)
+
+
 def frame_range(start: Seconds, end: Seconds, rate: float) -> tuple[int, int]:
-    first = ceil(start * rate - FRAME_EPSILON)
-    return first, ceil(end * rate - FRAME_EPSILON) - first
+    first = first_frame_from(start, rate)
+    return first, first_frame_from(end, rate) - first
+
+
+def frame_at_or_before(seconds: Seconds, rate: float) -> int:
+    return floor((seconds + TIME_EPSILON) * rate)
+
+
+# After `-ss seek`, ffmpeg starts at the first proxy frame at or after the seek, and its
+# `fps` filter shows in each reel slot the latest frame whose time rounds to that slot or
+# before.
+def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
+    latest = first_frame_from(seek + (slot + 0.5) / fps, rate) - 1
+    return max(first_frame_from(seek, rate), latest)
+
+
+def cut_out_size(video: Video) -> tuple[int, int]:
+    return fit(video.width, video.height, SUBJECT_EDGE)
 
 
 def pictures_of(
@@ -350,6 +378,18 @@ def pictures_of(
             return
 
 
+def sam_point(of: Of, at: Point | None, settings: CutoutsSettings) -> Point | None:
+    return at if of is Of.things and settings.engine == "sam" else None
+
+
+def _engine_key(
+    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
+) -> list[str | float | int | None]:
+    if sam_point(of, at, settings) is None:
+        return ["vision", settings.quality, settings.follow, settings.fill]
+    return ["sam", sam.model_list().revision, settings.detail, guess.value]
+
+
 def cache_path(
     folder: Folder,
     proxy: Path,
@@ -358,6 +398,7 @@ def cache_path(
     of: Of,
     at: Point | None,
     settings: CutoutsSettings,
+    guess: Guess,
 ) -> Path:
     stat = proxy.stat()
     wanted = [
@@ -365,13 +406,11 @@ def cache_path(
         proxy.name,
         stat.st_size,
         stat.st_mtime_ns,
-        start,
-        end,
+        rounded(start),
+        rounded(end),
         of.value,
         at,
-        settings.quality,
-        settings.follow,
-        settings.fill,
+        _engine_key(of, at, settings, guess),
     ]
     return folder.state / "cache/masks" / f"{short_fingerprint(wanted, 24)}.npz"
 
@@ -404,16 +443,181 @@ def _write_npz(path: Path, **arrays: Any) -> None:
     replace_file(path, out.getvalue())
 
 
-def load_mattes(path: Path) -> tuple[NDArray[np.uint8], float, Seconds]:
+class SavedCutouts(NamedTuple):
+    bits: Packed
+    present: NDArray[np.bool_]
+    shape: tuple[int, int]
+    fps: float
+    start: Seconds
+
+    def matte(self, number: int) -> NDArray[np.uint8]:
+        if not self.present[number]:
+            return np.zeros(self.shape, np.uint8)
+        return unpack(self.bits[number], self.shape) * np.uint8(255)
+
+
+def load_saved(path: Path) -> SavedCutouts:
     with np.load(path) as saved:
         height, width = (int(each) for each in saved["shape"])
-        mattes = np.zeros((len(saved["bits"]), height, width), np.uint8)
-        for number, (bits, there) in enumerate(
-            zip(saved["bits"], saved["present"], strict=True)
-        ):
-            if there:
-                mattes[number] = unpack(bits, (height, width)) * np.uint8(255)
-        return mattes, float(saved["fps"]), float(saved["start"])
+        return SavedCutouts(
+            saved["bits"],
+            saved["present"],
+            (height, width),
+            float(saved["fps"]),
+            float(saved["start"]),
+        )
+
+
+def cutouts_command(
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    of: Of,
+    at: Point | None,
+    guess: Guess,
+) -> str:
+    where = f" --at {at[0]},{at[1]}" if at else ""
+    chosen = "" if guess is Guess.best else f" --guess {guess.value}"
+    return (
+        f"pmag cutouts {clip} --start {_plain(rounded(start))} "
+        f"--end {_plain(rounded(end))} --of {of.value}{where}{chosen}"
+    )
+
+
+def _plain(seconds: Seconds) -> str:
+    return f"{seconds:.6f}".rstrip("0").rstrip(".")
+
+
+class Located(NamedTuple):
+    video: Video
+    start: Seconds
+    end: Seconds
+    proxy: Path
+    rate: float
+    path: Path
+
+
+def clip_video(folder: Folder, clip: str) -> Video:
+    return moving_video(_clip_file(folder, clip))
+
+
+def proxy_rate(folder: Folder, clip: str) -> float:
+    return proxy_fps(folder, _clip_file(folder, clip))
+
+
+def _clip_file(folder: Folder, clip: str) -> File:
+    files = {file.clip: file for file in clips(folder)}
+    if clip not in files:
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
+    return files[clip]
+
+
+def _located(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds | None,
+    of: Of,
+    at: Point | None,
+    guess: Guess,
+    shorter_fix: str,
+) -> Located:
+    file = _clip_file(folder, clip)
+    video = moving_video(file)
+    start, end = clamp_range(
+        start, end, video.duration, "no cut-out", clip, shorter_fix
+    )
+    rate = proxy_fps(folder, file)
+    if frame_range(start, end, rate)[1] < 1:
+        raise UserError(
+            f"{clip} {start:g}-{end:g} s is shorter than one frame ({1 / rate:.3f} s). "
+            f"Fix: {shorter_fix}"
+        )
+    proxy = ready_proxy(folder, file)
+    settings = folder_settings(folder).cutouts
+    _refuse_unused_guess(of, at, settings, guess)
+    path = cache_path(folder, proxy, start, end, of, at, settings, guess)
+    return Located(video, start, end, proxy, rate, path)
+
+
+def _refuse_unused_guess(
+    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
+) -> None:
+    if guess is not Guess.best and sam_point(of, at, settings) is None:
+        raise UserError(
+            f"--guess {guess.value} chooses between the guesses of the SAM model, so it "
+            "needs --of things, --at and cutouts.engine sam. Fix: leave --guess out, "
+            f"or give those (pmag set-folder cutouts.engine=sam)"
+        )
+
+
+def _saved_report(path: Path) -> CutoutsReport:
+    with np.load(path) as saved:
+        if "no_subject" in saved:
+            raise NoSubject(str(saved["no_subject"]))
+        return CutoutsReport.model_validate_json(str(saved["report"]))
+
+
+def saved_cutouts(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    of: Of,
+    at: Point | None,
+    guess: Guess,
+) -> Path:
+    found = _located(
+        folder,
+        clip,
+        start,
+        end,
+        of,
+        at,
+        guess,
+        "land the piece earlier, move `in` earlier, or end the inset earlier",
+    )
+    if not found.path.exists():
+        raise UserError(
+            f"{clip} {found.start:g}-{found.end:g} s has no saved cut-out. Fix: on a "
+            f"Mac, run {cutouts_command(clip, found.start, found.end, of, at, guess)}, "
+            "then render again"
+        )
+    _saved_report(found.path)
+    return found.path
+
+
+def _write_pictures(
+    pictures: Iterable[NDArray[np.uint8]], path: Path, total: int, size: tuple[int, int]
+) -> int:
+    width, height = size
+    written = np.lib.format.open_memmap(
+        path, "w+", np.uint8, (total, height, width, CHANNELS["rgb24"])
+    )
+    count = 0
+    for count, each in enumerate(pictures, 1):
+        written[count - 1] = each
+    written.flush()
+    return count
+
+
+def _sam_mattes(
+    folder: Folder,
+    pictures: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    total: int,
+    at: Point,
+    guess: Guess,
+    settings: CutoutsSettings,
+) -> list[Packed | None]:
+    with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
+        scratch = Path(made)
+        frames = scratch / "frames.npy"
+        count = _write_pictures(pictures, frames, total, size)
+        if not count:
+            return []
+        limits = folder_settings(folder).health
+        return sam.cut_out(frames, count, at, guess, settings.detail, scratch, limits)
 
 
 def clip_cutouts(
@@ -423,52 +627,49 @@ def clip_cutouts(
     end: Seconds | None,
     of: Of,
     at: Point | None,
+    guess: Guess = Guess.best,
 ) -> CutoutsReport:
     if sys.platform != "darwin":
         raise UserError("Cut-outs need a Mac (Apple Vision).")
-    files = {file.clip: file for file in clips(folder)}
-    if clip not in files:
-        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
-    file = files[clip]
-    video = moving_video(file)
-    start, end = clamp_range(start, end, video.duration, "no cut-out", clip)
-    settings = folder_settings(folder).cutouts
-    proxy = ready_proxy(folder, file)
-    rate = proxy_fps(folder, file)
-    first, total = frame_range(start, end, rate)
-    if total < 1:
-        raise UserError(
-            f"{clip} {start:g}-{end:g} s is shorter than one frame ({1 / rate:.3f} s). "
-            "Fix: change --start or --end."
-        )
-    path = cache_path(folder, proxy, start, end, of, at, settings)
-    if path.exists():
-        with np.load(path) as saved:
-            if "no_subject" in saved:
-                raise NoSubject(str(saved["no_subject"]))
-            return CutoutsReport.model_validate_json(str(saved["report"]))
-    size = fit(video.width, video.height, SUBJECT_EDGE)
-    pictures = pictures_of(proxy, size, first, total, rate)
-    found = follow(
-        mattes_in(pictures, of, settings.quality), at, settings.follow, settings.fill
+    found = _located(
+        folder, clip, start, end, of, at, guess, "change --start or --end."
     )
-    filled, count = fill_gaps(found, settings.fill)
+    if found.path.exists():
+        return _saved_report(found.path)
+    settings = folder_settings(folder).cutouts
+    first, total = frame_range(found.start, found.end, found.rate)
+    size = cut_out_size(found.video)
+    pictures = pictures_of(found.proxy, size, first, total, found.rate)
+    point = sam_point(of, at, settings)
+    if point is not None:
+        sam.check_ready()
+        kept = _sam_mattes(folder, pictures, size, total, point, guess, settings)
+        filled, count = kept, 0
+    else:
+        kept = follow(
+            mattes_in(pictures, of, settings.quality),
+            at,
+            settings.follow,
+            settings.fill,
+        )
+        filled, count = fill_gaps(kept, settings.fill)
     shape = (size[1], size[0])
     try:
         report = report_of(
-            found,
+            kept,
             filled,
             shape,
             count,
-            rate,
+            found.rate,
             clip=clip,
-            start=round(first / rate, 6),
-            end=end,
+            start=rounded(first / found.rate),
+            end=found.end,
             of=of,
-            path=str(path.relative_to(folder.root)),
+            path=str(found.path.relative_to(folder.root)),
+            fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
         )
     except NoSubject as refusal:
-        save_no_subject(path, str(refusal))
+        save_no_subject(found.path, str(refusal))
         raise
-    save(path, filled, shape, report)
+    save(found.path, filled, shape, report)
     return report

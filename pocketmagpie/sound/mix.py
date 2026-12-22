@@ -15,17 +15,19 @@ from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
+from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
-PEAK_LIMIT_DECIBELS = -1.5
 TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
 LEVEL_STEP_SAMPLES = 512
 # sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
 # 3 of 960 renders on ffmpeg 7.0 under load. The same frame size on both made 0 of 1920 fail.
 DUCK_FRAME_SAMPLES = 1024
+PLACING_RATE = 48000
+RESAMPLER_TAIL_SECONDS = 0.01
 
 
 class Voice(NamedTuple):
@@ -112,7 +114,13 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     inputs: list[str | Path] = [
         *("-ss", f"{song.start:.6f}", "-t", f"{reel.length:.6f}", "-i", reel.song)
     ]
+    silence = []
+    if song.delay:
+        silence = [_delay(song.delay), f"atrim=duration={reel.length:.6f}"]
+    if song.delay >= reel.length:
+        warnings.append("The song is not heard: it comes in after the reel ends.")
     chain = [
+        *silence,
         *_song_level(cut.mix.song_volume, reel.fps),
         f"afade=t=out:st={reel.length - fade:.6f}:d={fade:.6f}",
     ]
@@ -256,20 +264,13 @@ def _fade_tail(length: Seconds) -> str:
     return f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
 
 
-def limiter() -> str:
-    # Without `latency` the limiter delays the sound by its attack, 5 ms.
-    return f"alimiter=limit={PEAK_LIMIT_DECIBELS}dB:level=disabled:latency=1"
-
-
 def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
-    meter = "ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-"
     gain, louder = 0.0, "volume=0dB"
     for _ in range(4):  # The limiter takes some of the gain back, so measure again.
-        measured = voices.filters(length, 0, f"{louder},{meter}")
-        printed = run_tool(
-            "ffmpeg", *voices.inputs, "-map", voices.output(0), *measured, "-f", "null"
+        measured = voices.filters(length, 0, f"{louder},{LOUDNESS_METER}")
+        missing = wanted - measured_loudness(
+            *voices.inputs, "-map", voices.output(0), *measured, while_working=True
         )
-        missing = wanted - float(printed.decode().rsplit("=", 1)[-1])
         if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
             break
         gain += missing
@@ -299,6 +300,18 @@ def _atempo(speed: float) -> list[str]:
 
 def _delay(seconds: Seconds) -> str:
     return f"adelay=delays={seconds * 1000:.3f}:all=1"
+
+
+def _placed_to_the_sample(at: Seconds) -> list[str]:
+    """`adelay` rounds fractional milliseconds its own way, which loses or doubles a sample
+    between back to back sounds. It counts samples at whatever rate ffmpeg picks for it, so
+    the rate is fixed on both sides."""
+    return [
+        f"apad=pad_dur={RESAMPLER_TAIL_SECONDS}",
+        f"aresample={PLACING_RATE}",
+        f"adelay=delays={round(at * PLACING_RATE)}S:all=1",
+        f"aformat=sample_rates={PLACING_RATE}",
+    ]
 
 
 def _shift(lag: Seconds) -> str:
@@ -418,4 +431,4 @@ def effect_voice(
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
     start = use.at if begins is None else begins
-    return [*chain, f"volume={use.volume:g}dB", _delay(start)]
+    return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

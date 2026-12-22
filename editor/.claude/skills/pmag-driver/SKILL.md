@@ -28,8 +28,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    and which one is chosen.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
-   out of date says why with `pmag why <step>`.
+   out of date says why with `pmag why <step>`. When `pmag proxies` names clips in
+   `unwatched`, start the video model on them (study-clips, step 2).
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
+6. When the user says stop, or a newer revision makes a render that you started pointless,
+   run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
+   render of the project, also a waiting one, so ask first if the user may have started one.
 
 ## Which skill
 
@@ -82,8 +86,6 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 
 ## What only the user does
 
-- `pmag render --final` gives you a request id (see CLAUDE.md). Once `pmag status` shows it
-  approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
   user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
   `pmag pictures add <file>` or `pmag reference add <file>`, by typing the same command with a leading `/` in
@@ -96,16 +98,22 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `"align": "peak"` peaks on its `at` instead of starting there. The facts of a long sound
   come from its first 30 seconds.
 - `pmag sounds find <words> --json` looks for sounds that may be used (only the words are
-  sent). `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes like
-  `render --final`: it gives a request id, the user types `/approve <id>` in the `pmag` pane or runs `pmag approve <id>`, then run it
-  again. A sound with a `credit` needs that line in the caption.
+  sent). `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes: it
+  gives a request id, the user types `/approve <id>` in the `pmag` pane or runs
+  `pmag approve <id>`, then run it again. A sound with a `credit` needs that line in the caption.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`
   list or `make` to get a cleared sound that does the same job.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+  Say whether a song is cleared only when the owner asks. Never remind them to clear it, or
+  to tag it when posting.
   Removing a kept song is the user's to do, with `/songs remove <name>`.
+- To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
+  the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
+  (`<song>:-<leave> <other>:<enter>-`), then `pmag song --kept <name>`. Ask them to listen
+  at each `joined[].at`. A joined song is only as cleared as its parts.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
@@ -118,11 +126,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `talking`, say talking was not checked.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
-  above. Remind them to tag the song when posting (TikTok: use song). Instagram may mute a song it
-  recognises; picking it in the app avoids that. A render warns about it.
+  above.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
-  sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
-  `cleared`, it is for drafts: say so. After you use a new song or sound, run
+  sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
+  is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
   `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
   fails, `describe` and `recommend` still work.
@@ -132,13 +139,22 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
   it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
   for a line before the song start; `beat` alone is null for a line before the first
-  beat. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
+  beat. Each line has `words`, each with a `start` in song seconds; a word's reel time is
+  the line's `at` + word start - line start. Lyrics saved before words were timed have lines
+  at fixed 3 s blocks and no `words`: hear them again with `--again`, on the owner's yes. A
+  cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 
 ## A tool that doesn't exist
 
 Say so, and suggest it. If the user wants it, run
 `pmag request-tool "<what it must do>" --why "<the idea that needs it>"`.
-`pmag tool-requests` lists the open ones. A change to a skill of this kit, such as a lesson
+`pmag tool-requests` lists them, the open ones first. A change to a skill of this kit, such as a lesson
 from the user's comments, is asked for the same way with `--skill <skill>`, only on the
 user's yes.
+
+A saved request is only on the user's Mac. Say so, and never say that it was sent. To send it
+to the maker of PocketMagpie, the user types `/send-request <number>` in the `pmag` pane beside
+the chat (or runs `pmag send-request <number>` in their own terminal), reads what it shows, and
+runs the `--yes` command it gives. It becomes a public GitHub issue, so keep file names, clip
+numbers, people and places out of both texts.

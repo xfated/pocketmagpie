@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_settings
+from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.song import (
     RATE,
     Band,
@@ -189,11 +189,11 @@ def song_hits(folder: Folder) -> list[Onset]:
     return hits
 
 
-def reel_onsets(folder: Folder, song_start: Seconds) -> list[Onset]:
+def reel_onsets(folder: Folder, settings: SongSettings) -> list[Onset]:
     return [
-        each.model_copy(update={"at": round(each.at - song_start, 3)})
+        each.model_copy(update={"at": round(each.at - settings.reel_start, 3)})
         for each in song_hits(folder)
-        if each.at >= song_start
+        if each.at >= settings.start
     ]
 
 
@@ -206,20 +206,16 @@ class ReelHit(State):
 
 class ReelHits(State):
     song_start: Seconds
+    song_delay: Seconds
     hits: list[ReelHit]
 
 
 def reel_hits(folder: Folder, start: Seconds, end: Seconds | None) -> ReelHits:
     settings = project_settings(folder).song
-    beats = Beats.of(
-        load_song(folder),
-        settings.start,
-        presets(folder).defaults.fps,
-        settings.steps_per_beat,
-    )
+    beats = Beats.of(load_song(folder), settings, presets(folder).defaults.fps)
     inside = [
         each
-        for each in reel_onsets(folder, settings.start)
+        for each in reel_onsets(folder, settings)
         if each.at >= start and (end is None or each.at <= end)
     ]
     steps = (
@@ -229,6 +225,7 @@ def reel_hits(folder: Folder, start: Seconds, end: Seconds | None) -> ReelHits:
     )
     return ReelHits(
         song_start=settings.start,
+        song_delay=settings.delay,
         hits=[
             ReelHit(
                 at=round(each.at, 3),

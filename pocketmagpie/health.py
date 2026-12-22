@@ -34,7 +34,7 @@ ADVICE: dict[Pressure, str] = {
 }
 WARN_BUT_ROOM = "Memory is getting short, but work can go on."
 OURS = re.compile(
-    r"-m pocketmagpie\b|(?:^|/)pmag(?: |$)|watch_mlx\.py|(?:^|/)ffmpeg(?: |$)"
+    r"-m pocketmagpie\b|(?:^|/)pmag(?: |$)|(?:watch_mlx|sam_torch)\.py|(?:^|/)ffmpeg(?: |$)"
 )
 
 

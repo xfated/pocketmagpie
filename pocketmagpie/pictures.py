@@ -3,7 +3,13 @@ from typing import Any, NamedTuple
 
 from pocketmagpie.library import Library, name_rule
 from pocketmagpie.state import UserError, refuse_links, tilde
-from pocketmagpie.tools import run_tool, still_input, still_size
+from pocketmagpie.tools import (
+    main_picture,
+    run_tool,
+    still_filters,
+    still_input,
+    still_size,
+)
 
 PICTURE_NAME = name_rule("a-z0-9_-")
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif"}
@@ -60,10 +66,9 @@ def store_as_png(source: Path, target: Path) -> None:
             *still_input(source),
             "-i",
             source,
+            *still_filters(main_picture(source), "format=rgba"),
             "-frames:v",
             "1",
-            "-vf",
-            "format=rgba",
             output=target,
             folder=target.parent,
             allow_stills=True,

@@ -250,12 +250,13 @@ def test_a_yes_used_during_the_download_leaves_no_sound(folder, served, monkeypa
 
     def store_then_lose_the_yes(row, name, role):
         made = store(row, name, role)
-        machines.use_approval(
+        request = machines.check_approval(
             folder,
             command="sounds get",
             revision=machines.current_revision(folder),
             inputs=f"openverse:{FIRST}",
         )
+        machines.mark_used(folder, request)
         return made
 
     monkeypatch.setattr(online, "get_sound", store_then_lose_the_yes)
@@ -464,6 +465,17 @@ def test_extract_saves_an_uncleared_guide_and_lists_only_cleared_sounds(
     assert found["closest"][0]["distance"] >= 0
     assert found["make"] == {"kind": "whoosh", "length": pytest.approx(1, abs=0.05)}
     assert sounds.check("guide").suffix == ".wav"
+
+
+def test_an_extracted_whoosh_is_clamped_to_its_own_longest(folder, tmp_path):
+    reference_with_sound(folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=8")
+    found = pmag(
+        "sounds",
+        "extract",
+        "my_reel",
+        *("--start", "0", "--end", "5.8", "--name", "guide", "--role", "whoosh"),
+    )
+    assert found["make"]["length"] == pytest.approx(5, abs=0.05)
 
 
 def band_energy(name, hertz):

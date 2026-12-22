@@ -42,7 +42,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import job, use_approval
+from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -63,7 +63,7 @@ from pocketmagpie.proxies import (
     ready_proxy,
 )
 from pocketmagpie.scan import File, original
-from pocketmagpie.song import load_song, load_source, song_path
+from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
@@ -71,7 +71,6 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
-    actor,
     file_hash,
     fingerprint,
     folder_settings,
@@ -95,6 +94,7 @@ REVERSED_PIECE_FRAMES = 64
 
 class Rendered(State):
     files: list[str]
+    revision: int
     warnings: list[str]
     credits: list[str] = Field(default_factory=list)
 
@@ -111,6 +111,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **used_hashes(cut.sounds),
         **effects.used_hashes(cut.effects),
         **mattes.used_versions(insets.matte_names(cut.insets)),
+        **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
         "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -178,25 +179,21 @@ def _place(folder: Folder, final: bool) -> Path:
     return folder.root / "Exports" if final else folder.state / "renders"
 
 
-def song_warnings(folder: Folder) -> list[str]:
-    source = load_source(folder)
-    if not source or not source.from_reference:
-        return []
-    note = (
-        f"The song is from the reference {source.from_reference}: tag that song "
-        "when you post (TikTok: use song)."
-    )
-    return [note]
-
-
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
-    health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
-    approved = None
+    with cancellable(step.stamps):
+        health.wait_for_room("rendering", folder_settings(folder).health)
+        return _rendered_now(folder, step, final=final, confirmed=confirmed)
+
+
+def _rendered_now(
+    folder: Folder, step: Step, *, final: bool, confirmed: str | None
+) -> Rendered:
+    started = None
 
     def check() -> None:
-        if approved and fingerprint(step.inputs()) != approved:
+        if started and fingerprint(step.inputs()) != started:
             raise UserError(
                 "Something changed during the render, such as a preset, so it stopped. "
                 "Fix: start again"
@@ -219,27 +216,21 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         return (
             Rendered(
                 files=[str(path) for path in paths],
-                warnings=warnings + song_warnings(folder) + sound_warnings,
+                revision=cut.revision,
+                warnings=warnings + sound_warnings,
                 credits=credits,
             ),
             paths,
         )
 
-    asks = actor() == "claude"
-    if not final or not (asks or confirmed is not None):
+    if not final:
         with job(step):
             return step.run(work)
-    # Nothing that was approved or confirmed may change before it is rendered.
-    with locked(step.stamps / "edit.lock"), locked(step.lock):
-        approved = fingerprint(step.inputs())
-        if asks:
-            use_approval(
-                folder,
-                command="render --final",
-                revision=load_revision(folder).revision,
-                inputs=approved,
-            )
-        elif approved != confirmed:
+    holder = render_holder(step.name)
+    edit_lock = step.stamps / "edit.lock"
+    with locked(edit_lock, holder=holder), locked(step.lock, holder=holder):
+        started = fingerprint(step.inputs())
+        if confirmed is not None and started != confirmed:
             raise UserError(
                 "The cut changed after you saw it, so nothing was rendered. Fix: look "
                 "at it again."
@@ -412,6 +403,7 @@ def render_cut(
                 output=output,
                 folder=place,
                 timeout=60 + 10 * length,
+                while_working=True,
             )
         except ToolError as error:
             raise ToolError(
@@ -515,6 +507,8 @@ def _with_follow(
     path = _followed(
         inset, layer.file, width / height, inset.crops.get(name), mode, cut
     )
+    if path and inset.matte:
+        mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
 
 
@@ -1200,7 +1194,12 @@ def _make_segment(
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     make = partial(
-        run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
+        run_tool,
+        "ffmpeg",
+        output=output,
+        folder=folder.state,
+        timeout=timeout,
+        while_working=True,
     )
     _play(make, sources, options)
     return output
@@ -1217,7 +1216,12 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
-            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
+            partial(
+                run_tool,
+                "ffmpeg",
+                timeout=stabilising.measuring_timeout,
+                while_working=True,
+            ),
             [(source, start, stabilising.speed)],
             options,
         )

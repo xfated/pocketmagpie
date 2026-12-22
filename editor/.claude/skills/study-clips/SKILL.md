@@ -48,6 +48,9 @@ those moments, not for everything.
       be mixed up. Its times and camera words are not measured yet.
    If `pmag watch` stops because the model isn't installed, tell the user to run
    `pmag models fetch watch`, and go on with steps 3 to 7.
+   When the user adds clips later, run `pmag watch --all --background --json` again after
+   `pmag proxies` makes their copies. It skips what is saved, and a running queue takes
+   new clips by itself. `pmag proxies` leaves out the clips the last queue failed on.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest look with pictures.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:

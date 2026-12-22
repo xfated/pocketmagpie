@@ -315,6 +315,7 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
         (["app"], 1, "Claude can't start the app"),
         (["chat"], 1, "Claude can't start another editor session"),
         (["tool-requests", "--built", "1"], 1, "A builder marks a tool as built"),
+        (["send-request", "1"], 1, "Only a person sends a tool request"),
     ],
 )
 def test_every_command_only_a_person_may_run_refuses_actor_claude(

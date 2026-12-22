@@ -46,11 +46,19 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
-from pocketmagpie.machines import answer as answer_request
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.notes import brief
-from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
+from pocketmagpie.pitches import (
+    behind,
+    choose_pitch,
+    earlier_versions,
+    newest_versions,
+    pitches,
+    send_back,
+    still_time,
+)
 from pocketmagpie.presets import FORMAT_NAME, presets
-from pocketmagpie.project import project_folder, project_settings
+from pocketmagpie.project import SongSettings, project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.reference import (
     is_reference_name,
@@ -93,14 +101,18 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
-from pocketmagpie.watch import ClipResult
+from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
 
 
-def listen(port: int) -> socket.socket:
+def refuse_claude_start() -> None:
     if actor() == "claude":
         raise UserError("Claude can't start the app, where it would act as the user.")
+
+
+def listen(port: int) -> socket.socket:
+    refuse_claude_start()
     try:
         return socket.create_server(("127.0.0.1", port))
     except OSError as error:
@@ -163,11 +175,13 @@ def _app(address: str, key: str) -> Starlette:
             error = f"Refused. Open the app at http://{address}"
             return _with_safety_headers(JSONResponse({"error": error}, 403))
         # A program on this Mac can send any header. It must not act as the user, for
-        # example to approve what Claude asked for.
+        # example to render a final or comment as the user.
         given = headers.get("pmag-key", "")
-        if request.method not in ("GET", "HEAD") and not secrets.compare_digest(
-            given.encode(), key.encode()
-        ):
+        # Opening the page shows the caller no key: the key goes only to the browser.
+        needs_key = (
+            request.method not in ("GET", "HEAD") and request.url.path != chat.PAGE_PATH
+        )
+        if needs_key and not secrets.compare_digest(given.encode(), key.encode()):
             error = (
                 "This page can only look, because `pmag app` didn't open it. Fix: use "
                 "the page that it opened, or stop it and start it again."
@@ -175,13 +189,19 @@ def _app(address: str, key: str) -> Starlette:
             return _with_safety_headers(JSONResponse({"error": error}, 403))
         return _with_safety_headers(await answer(request))
 
+    async def reopen_page(request: Request) -> Response:
+        opened = await run_in_threadpool(
+            tools.open_page, f"http://{address}/#key={key}"
+        )
+        return JSONResponse({"opened": opened})
+
     return Starlette(
         routes=[
+            Route(chat.PAGE_PATH, reopen_page, methods=["POST"]),
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
             Route("/api/status", _status),
-            _post("/api/approvals", Answer, _answer),
             _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
@@ -303,11 +323,6 @@ def _status(request: Request) -> Response:
             "project": project_status,
             "health": _health(folder),
             "claude": _claude_working(folder),
-            "approvals": [
-                {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
-                for asked in found.approvals
-                if asked.command == "render --final"
-            ],
         }
     )
 
@@ -363,12 +378,22 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
     files = _clip_ids(folder)
     cards = []
     for each in kept:
+        if each.state == "revised":
+            continue
         card = each.model_dump(mode="json")
         for shot, made in zip(each.storyboard, card["storyboard"], strict=True):
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
+        card["earlier"] = [
+            old.model_dump(mode="json", include={"id", "title", "changes", "at"})
+            for old in earlier_versions(kept, each.id)
+        ]
+        card["behind"] = behind(folder, each)
         cards.append(card)
-    return {"pitches": cards, "tracks": _tracks(folder, [each.id for each in kept])}
+    return {
+        "pitches": cards,
+        "tracks": _tracks(folder, [card["id"] for card in cards]),
+    }
 
 
 def _unfinished(folder: Folder) -> list[Made]:
@@ -400,7 +425,11 @@ def _shown_draft(video: Made) -> dict[str, Any]:
 
 def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     drafts = _unfinished(folder)
-    pitch_of = _pitch_of_each(folder, drafts)
+    newest_pitch = newest_versions(pitches(folder))
+    pitch_of = {
+        key: newest_pitch.get(pitch, pitch)
+        for key, pitch in _pitch_of_each(folder, drafts).items()
+    }
     newest = {(video.alternative, video.revision): video for video in reversed(drafts)}
     compared = [each.model_dump(mode="json") for each in variants(folder)]
     for each in compared:
@@ -421,7 +450,11 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
             if pitch_of[(video.alternative, video.revision)] == pitch
             and (video.alternative, video.revision) not in inside
         ]
-        side_by_side = [each for each in compared if each["pitch"] == pitch]
+        side_by_side = [
+            each
+            for each in compared
+            if newest_pitch.get(each["pitch"], each["pitch"]) == pitch
+        ]
         if mine or side_by_side:
             tracks.append({"pitch": pitch, "drafts": mine, "variants": side_by_side})
     return tracks
@@ -459,7 +492,6 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     cut = load_revision(folder, head)
     length = sum(clip.length for clip in cut.clips)
     has_song = (project_folder(folder) / "beats.json").exists()
-    start = cut.settings.song.start
     return {
         "length": length,
         "graded": any(
@@ -470,31 +502,37 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
             for clip, at in reel_starts(cut.clips)
         ],
-        "song": has_song and _heard(folder, start, start + length),
+        "song": has_song and _heard(folder, cut.settings.song, length),
     }
 
 
-def _heard(folder: Folder, start: float, end: float) -> dict[str, Any]:
+def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, Any]:
     song = load_song(folder)
     wave = load_waveform(folder)
+    start, reel_start = settings.start, settings.reel_start
+    end = max(start, reel_start + length)
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
+    quiet = min(settings.delay, length)
+    silent = round(quiet * wave.peaks_per_second)
+    silence = {"band": "silence", "start": 0, "end": quiet}
 
     def inside(times: list[float]) -> list[float]:
-        return [time - start for time in times if start <= time <= end]
+        return [time - reel_start for time in times if start <= time <= end]
 
     return {
-        "peaks": wave.peaks[first:last],
+        "peaks": [0.0] * silent + wave.peaks[first:last],
         "peaks_per_second": wave.peaks_per_second,
         "beats": inside(song.beats),
         "downbeats": inside(song.downbeats),
-        "bands": [
+        "bands": ([silence] if settings.delay else [])
+        + [
             {
                 "band": bar.band,
-                "start": max(bar.start, start) - start,
-                "end": min(bar.end, end) - start,
+                "start": max(bar.start, start) - reel_start,
+                "end": min(bar.end, end) - reel_start,
             }
             for bar in song.bars
-            if bar.start < end and bar.end > start
+            if min(bar.end, end) > max(bar.start, start)
         ],
     }
 
@@ -549,18 +587,6 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
     with recorded(logged(words)):
         pick_variant(folder, asked.id, asked.side, why)
     return {}
-
-
-class Answer(InFolder):
-    id: str
-    approve: bool
-
-
-def _answer(asked: Answer) -> dict[str, Any]:
-    decline = [] if asked.approve else ["--decline"]
-    with recorded(shlex.join(["approve", asked.id, *decline])):
-        found = answer_request(asked.open(), asked.id, approve=asked.approve)
-    return found.model_dump(mode="json")
 
 
 _stops: dict[Path, threading.Event] = {}
@@ -851,10 +877,14 @@ def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    stop = _stops.get(project_folder(folder))
-    if not stop:
-        raise UserError("The app isn't working on this. In a terminal, press Ctrl+C.")
-    stop.set()
+    project = project_folder(folder)
+    if stop := _stops.get(project):
+        stop.set()
+        return {}
+    with recorded("render --cancel"):
+        found = cancel_render(project / "stamps")
+        if not found.cancelled:
+            raise UserError(found.words)
     return {}
 
 
@@ -1012,11 +1042,15 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     notes = _loaded(folder.state / "notes.json", Notes).notes
     moments = _loaded(folder.state / "moments.json", Moments).moments
     watched = _watched(folder)
+    left_out = project_settings(folder).exclude_clips
+    failed = failed_clips(folder)
     return [
         {
             "id": file.id,
             "clip": file.clip,
             "kind": file.kind,
+            "left_out": file.clip in left_out,
+            "watch_failed": failed.get(file.clip or ""),
             "length": file.video and round(file.video.duration, 2),
             "proxy": proxy_path(folder, file).is_file(),
             "note": notes[file.id].model_dump(
@@ -1051,6 +1085,7 @@ def _pitch_facts(folder: Folder) -> list[dict[str, Any]]:
             mode="json", include={"id", "title", "state", "length", "formats"}
         )
         for each in pitches(folder)
+        if each.state != "revised"
     ]
 
 

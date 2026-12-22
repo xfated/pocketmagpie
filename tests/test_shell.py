@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -53,6 +54,16 @@ HOLDS_A_GRANDCHILD = [
     ),
 ]
 ESCAPE = "\x1b]52;c;AAAA\x07"
+
+
+@pytest.fixture(autouse=True)
+def nothing_real_is_reached(monkeypatch):
+    def no_tmux(*args):
+        raise UserError("tmux failed: no server")
+
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    monkeypatch.setattr(chat, "hung_app", lambda port: False)
+    monkeypatch.setattr(tools, "run_tmux", no_tmux)
 
 
 @pytest.fixture
@@ -337,7 +348,22 @@ def test_chat_is_another_name_for_ai_and_is_listed_once():
     commands = {"chat": "", "app": "", "shell": "", "scan": ""}
     assert shell.route("/chat", commands).words == ["ai"]
     listed = [line.split("  ")[0] for line in shell.suggestions("/", commands)]
-    assert listed == ["/ai", "/app", "/clear", "/help", "/quit", "/scan"]
+    assert listed == [
+        "/ai",
+        "/app",
+        "/app restart",
+        "/clear",
+        "/help",
+        "/quit",
+        "/scan",
+    ]
+
+
+def test_a_space_after_app_suggests_restart_and_tab_completes_it():
+    shown = shell.suggestions("/app ", {"app": ""})
+    assert [line.split("  ")[0] for line in shown] == ["/app restart"]
+    assert shell.suggestions("/app re", {"app": ""}) == shown
+    assert shell.suggestions("/app x", {"app": ""}) == []
 
 
 def test_a_slash_suggests_the_commands_with_their_help():
@@ -606,15 +632,172 @@ def test_the_app_probe_does_not_run_on_the_thread_of_the_view(monkeypatch):
     assert probed[0] != threading.get_ident()
 
 
-def test_an_app_that_is_running_is_not_started_twice(background):
+def test_an_app_that_is_running_is_not_started_twice_but_opens_its_page_again(
+    background, monkeypatch
+):
+    reopened = []
+    monkeypatch.setattr(
+        chat, "reopen_page", lambda port: reopened.append(threading.get_ident()) or True
+    )
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: shown.background and not shown.launching)
+        monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Opened the page again" in output_text(shown))
+
+    drive(script, PORT)
+    assert len(background.started) == 1
+    assert reopened and reopened[0] != threading.get_ident()
+
+
+def test_an_app_that_runs_but_does_not_answer_says_it_is_not_answering(background):
+    says = f"The app at http://127.0.0.1:{PORT} isn't answering. Fix: /app restart"
+
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: shown.background and not shown.launching)
         await submit(pilot, shown, "/app")
-        await until(pilot, lambda: "already running" in output_text(shown))
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
 
     drive(script, PORT)
     assert len(background.started) == 1
+
+
+def test_a_hung_app_on_the_port_says_to_restart(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "hung_app", lambda port: True)
+    says = "isn't answering. Fix: /app restart"
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_is_starting_says_so_and_a_restart_does_not_wait_for_it(
+    background, monkeypatch
+):
+    waiting = threading.Event()
+    monkeypatch.setattr(chat, "wait_for_app", lambda app: waiting.wait(10) and None)
+    stopped = []
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.append(port) or False)
+    says = f"The app is starting at http://127.0.0.1:{PORT}."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Starting the app" in output_text(shown))
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in output_text(shown))
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: len(background.started) == 2)
+        waiting.set()
+
+    drive(script, PORT)
+    assert stopped == [PORT]
+
+
+def test_a_page_reopen_gives_up_the_launch_so_a_slow_page_does_not_hold_up_a_restart(
+    monkeypatch, background
+):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    slow = threading.Event()
+    monkeypatch.setattr(chat, "reopen_page", lambda port: slow.wait(10) or True)
+    monkeypatch.setattr(chat, "stop_app", lambda port: True)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.3)
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "Stopped the app." in output_text(shown))
+        slow.set()
+
+    drive(script, PORT)
+
+
+def test_another_app_on_the_port_is_asked_to_open_its_page_again(monkeypatch):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: True)
+    monkeypatch.setattr(tools, "Detached", lambda *a, **o: pytest.fail("started"))
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Opened the page again" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_an_older_app_that_refuses_says_to_restart(monkeypatch):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: None)
+    says = "is running but didn't open its page. Fix: /app restart"
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_restart_stops_the_apps_own_app_and_starts_a_new_one(background, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.append(port) or False)
+    first = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            first.append(self)
+
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: shown.background and not shown.launching)
+        old = shown.background
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: len(background.started) == 2 and shown.background)
+        assert first == [old] and shown.background is not old
+
+    drive(script, PORT)
+    assert stopped == [PORT]
+
+
+def test_restart_stops_another_app_on_the_port_and_starts(background, monkeypatch):
+    monkeypatch.setattr(chat, "stop_app", lambda port: True)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "Stopped the app." in output_text(shown))
+        await until(pilot, lambda: len(background.started) == 1)
+
+    drive(script, PORT)
+
+
+def test_restart_refuses_another_program_on_the_port_and_starts_nothing(
+    background, monkeypatch
+):
+    def refuse(port):
+        raise UserError("Port 4747 is used by something else. Fix: quit it.")
+
+    monkeypatch.setattr(chat, "stop_app", refuse)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "used by something else" in output_text(shown))
+        await until(pilot, lambda: not shown.launching)
+
+    drive(script, PORT)
+    assert background.started == []
+
+
+def test_app_with_another_word_says_what_it_takes(trip):
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app now")
+        await until(pilot, lambda: "Fix: /app restart" in output_text(shown))
+
+    drive(script, PORT)
 
 
 def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
@@ -1075,7 +1258,7 @@ def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
     asked = []
     monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: asked.append(args) or "")
     assert shell.start_ai(PORT) == 0
-    assert asked == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
+    assert asked[-2:] == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
     assert claude["started"] == []
 
 
@@ -1103,6 +1286,8 @@ def test_detaching_from_the_chat_says_how_to_go_back(
 
 
 class FakeShell:
+    _exception = None
+
     def __init__(self, answers):
         self.made = []
         self.answers = iter(answers)
@@ -2276,3 +2461,319 @@ def test_the_panel_fits_its_trim_again_once_claude_finishes(trip, monkeypatch):
         assert panel.region.height >= panel_text(shown).count("\n") + 1 + 2
 
     drive(script, PORT, "beside", "%7", size=(80, 24))
+
+
+def test_the_preview_of_a_request_reads_in_the_shell_as_it_is_sent(monkeypatch):
+    CliRunner().invoke(app, ["request-tool", "Speed up pmag scan", "--why", "Long"])
+    monkeypatch.setenv("PATH", "")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/send-request 1")
+        await until(pilot, lambda: "To send it:" in output_text(shown))
+        text = output_text(shown)
+        assert "    Tool request: Speed up pmag scan" in text
+        assert "    Speed up pmag scan" in text
+        assert "To send it: /send-request 1 --yes" in text
+
+    drive(script, PORT)
+
+
+class Crashing:
+    def __init__(self, outcomes, clock):
+        self.outcomes = iter(outcomes)
+        self.clock = clock
+        self.made = []
+
+    def __call__(self, *args, **options):
+        self.made.append((args, options.get("note")))
+        return self
+
+    @property
+    def _exception(self):
+        return self.error
+
+    def run(self):
+        ran, self.error, answer = next(self.outcomes)
+        self.clock[0] += ran
+        return answer
+
+
+@pytest.fixture
+def crashes(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(shell, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def run(*outcomes):
+        fake = Crashing(outcomes, clock)
+        monkeypatch.setattr(shell, "ShellApp", fake)
+        return fake
+
+    return run
+
+
+def raised(message):
+    def inner():
+        secret = "a-local-value"  # noqa: F841
+        raise RuntimeError(message)
+
+    try:
+        inner()
+    except RuntimeError as error:
+        return error
+
+
+def test_a_shell_that_crashed_is_logged_and_opened_again_where_it_was(crashes):
+    fake = crashes(
+        (60, raised("one"), None), (60, raised("two"), None), (5, None, None)
+    )
+    assert shell.open_shell(PORT, "beside", "%4") == 0
+    assert [args[1:3] for args, _ in fake.made] == [("beside", "%4")] * 3
+    assert fake.made[0][1] is None
+    assert (
+        "The shell crashed and opened again. Fix: see ~/.pocketmagpie/shell.log"
+        in (fake.made[1][1])
+    )
+    log = (Path.home() / ".pocketmagpie/shell.log").read_text()
+    assert "RuntimeError: one" in log and "in inner" in log
+    assert log.index("one") < log.index("two")
+    assert "a-local-value" not in log
+    assert datetime.fromisoformat(log.splitlines()[0])
+
+
+def test_a_crash_log_that_cannot_be_written_does_not_stop_the_shell_opening_again(
+    crashes, tmp_path
+):
+    (Path.home() / ".pocketmagpie").mkdir(parents=True)
+    (Path.home() / ".pocketmagpie/shell.log").mkdir()
+    fake = crashes((60, raised("boom"), None), (5, None, None))
+    assert shell.open_shell(PORT) == 0
+    assert (
+        "The details couldn't be saved. Fix: make ~/.pocketmagpie/shell.log"
+        in (fake.made[1][1])
+    )
+
+
+def test_a_shell_that_crashes_at_once_is_not_opened_again(crashes, capsys):
+    fake = crashes((3, raised("boom"), None), (1, None, None))
+    assert shell.open_shell(PORT) == 1
+    assert len(fake.made) == 1
+    assert (
+        "crashed within 10 seconds of opening. Fix: see ~/.pocketmagpie/shell.log"
+        in (capsys.readouterr().out)
+    )
+    assert "RuntimeError: boom" in (Path.home() / ".pocketmagpie/shell.log").read_text()
+
+
+def test_closing_the_shell_writes_no_crash_log(crashes):
+    crashes((1, None, None))
+    assert shell.open_shell(PORT) == 0
+    assert not (Path.home() / ".pocketmagpie/shell.log").exists()
+
+
+def test_a_crash_after_claude_started_from_the_shell_opens_the_shell_beside_it(
+    crashes, claude
+):
+    fake = crashes((60, None, "ai"), (60, raised("boom"), None), (1, None, None))
+    shell.open_shell(PORT)
+    assert len(fake.made) == 3
+
+
+class TmuxWindow:
+    def __init__(self, session="pocketmagpie-1", panes="1", split_fails=False):
+        self.session, self.panes, self.split_fails = session, panes, split_fails
+        self.asked = []
+
+    def __call__(self, *args):
+        self.asked.append(args)
+        if args[0] == "split-window":
+            if self.split_fails:
+                raise UserError("tmux failed: no space for new pane")
+            return "%7"
+        return {"#{session_name}": self.session, "#{window_panes}": self.panes}.get(
+            args[-1], ""
+        )
+
+    @property
+    def splits(self):
+        return [asked for asked in self.asked if asked[0] == "split-window"]
+
+
+@pytest.fixture
+def joined(monkeypatch, chat_lock, claude):
+    chat_lock("%3")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools, "run_attached", lambda command, cwd, env: attached.append(command)
+    )
+
+    def with_window(window):
+        monkeypatch.setattr(shell.tools, "run_tmux", window)
+        return attached
+
+    return with_window
+
+
+def test_pmag_chat_brings_the_shell_back_beside_a_chat_that_is_alone(joined):
+    window = TmuxWindow()
+    attached = joined(window)
+    shell.start_ai(PORT)
+    [split] = window.splits
+    assert split[:7] == ("split-window", "-h", "-d", "-l", "35%", "-t", "%3")
+    assert split[-5:] == ("shell", "--follow", "%3", "--port", str(PORT))
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+
+
+@pytest.mark.parametrize(
+    "window",
+    [TmuxWindow(session="work"), TmuxWindow(panes="2")],
+    ids=["the user's own session", "other panes"],
+)
+def test_the_shell_is_not_split_where_it_would_be_in_the_way(joined, window):
+    attached = joined(window)
+    shell.start_ai(PORT)
+    assert window.splits == [] and attached
+
+
+def test_a_split_that_fails_says_why_and_still_joins(joined, capsys):
+    attached = joined(TmuxWindow(split_fails=True))
+    shell.start_ai(PORT)
+    assert "no space for new pane" in capsys.readouterr().out
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+
+
+def test_no_chat_running_splits_nothing(claude, monkeypatch):
+    window = TmuxWindow()
+    monkeypatch.setattr(shell.tools, "run_tmux", window)
+    shell.start_ai(PORT)
+    assert window.asked == []
+
+
+def test_the_hidden_follow_option_opens_the_shell_beside_that_pane(monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        shell, "open_shell", lambda *args, **options: opened.append(args) or 0
+    )
+    result = CliRunner().invoke(app, ["shell", "--follow", "%3", "--port", "4741"])
+    assert result.exit_code == 0
+    assert opened == [(4741, "beside", "%3")]
+    assert "--follow" not in CliRunner().invoke(app, ["shell", "--help"]).stdout
+
+
+def test_two_quick_restarts_start_one_app_and_it_stops_on_quit(background, monkeypatch):
+    stopped = threading.Event()
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.wait(0.5) or False)
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app restart")
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "The app is restarting." in output_text(shown))
+        await until(pilot, lambda: shown.background and not shown.launching)
+        assert len(Stoppable.started) == 1
+
+    drive(script, PORT)
+    assert len(stops) == 1
+
+
+def test_a_slow_check_for_the_app_does_not_leave_a_second_app_running_after_a_restart(
+    monkeypatch,
+):
+    monkeypatch.setattr(chat, "stop_app", lambda port: False)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: time.sleep(0.5) or False)
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+    started = []
+    real = chat.start_app
+    monkeypatch.setattr(
+        chat,
+        "start_app",
+        lambda *a: started.append(real(*a)) or started[-1],
+    )
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.1)
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: len(started) == 2 and not shown.launching)
+
+    drive(script, PORT)
+    deadline = time.monotonic() + 5
+    while len(stops) < len(started):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert {id(each) for each in stops} == {id(each) for each in started}
+
+
+LATE_ACTIVITY = Activity(
+    at=datetime.now().astimezone(),
+    seconds=1,
+    actor="claude",
+    command="scan",
+    changed={},
+    result="ok",
+)
+
+
+@pytest.mark.parametrize(
+    ("handler", "late"),
+    [
+        ("on_note", shell.Note("late")),
+        ("on_command_output", shell.CommandOutput(0)),
+        (
+            "on_refreshed",
+            shell.Refreshed(shell.Panel([], []), None, [LATE_ACTIVITY], True),
+        ),
+    ],
+)
+def test_a_message_from_a_thread_that_arrives_after_closing_began_is_dropped(
+    handler, late
+):
+    async def script(pilot, shown):
+        pass
+
+    shown = drive(script, PORT, "beside", "%9")
+    assert not shown.is_running
+    getattr(shown, handler)(late)
+
+
+@pytest.mark.parametrize("command_fails", [False, True])
+def test_quitting_stops_both_the_command_and_the_background_app_when_either_fails(
+    monkeypatch, command_fails
+):
+    stopped = []
+
+    def stop_process(process):
+        stopped.append(process)
+        if command_fails:
+            raise UserError("command stuck")
+
+    monkeypatch.setattr(tools, "stop_process", stop_process)
+
+    class Background:
+        def stop(self):
+            stopped.append("app")
+            if not command_fails:
+                raise UserError("ps failed")
+
+    async def script(pilot, shown):
+        shown.process = "command"
+        shown.background = Background()
+        shown.exit(None)
+
+    with pytest.raises(UserError):
+        drive(script, PORT)
+    assert stopped == ["command", "app"]

@@ -141,3 +141,27 @@ def test_a_sweep_starts_at_its_sweep_from_and_runs_the_way_it_is_told(
 
     assert is_red(at(lit))
     assert all(is_grey(at(cell)) for cell in dark)
+
+
+def moving_box(tmp_path, **settings) -> np.ndarray:
+    across = [{"at": 0, "value": 0}, {"at": 29 / 30, "value": 1}]
+    return look_frames("shape", EDGE, frames=30, cache=tmp_path, x=across, **settings)
+
+
+def test_motion_fps_holds_each_picture_and_ends_on_the_last(tmp_path):
+    every = moving_box(tmp_path)
+    held = moving_box(tmp_path, motion_fps=12)
+    assert (held[:3] == every[0]).all()
+    assert (held[3:5] == every[3]).all()
+    assert (held[5:8] == every[5]).all()
+    assert (held[29] == every[29]).all()
+
+
+@pytest.mark.parametrize("motion_fps", [0, 30, 60])
+def test_motion_fps_at_zero_or_the_video_rate_draws_the_same_layer(
+    tmp_path, motion_fps
+):
+    every = moving_box(tmp_path)
+    layers = set(tmp_path.iterdir())
+    assert (moving_box(tmp_path, motion_fps=motion_fps) == every).all()
+    assert set(tmp_path.iterdir()) == layers

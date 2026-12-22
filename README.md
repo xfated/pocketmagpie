@@ -46,8 +46,9 @@ PocketMagpie does that work for you, and leaves the taste to you.
   1080p and 4K, all from one edit. Nothing is ever stretched.
 - 🗂️ **One folder is one project.** Point it at a folder. That's it. Your clips stay where
   they are.
-- 🔒 **Private by design.** No upload, no cloud render, no account. Everything is rendered
-  on your Mac, and your clips' location data never leaves it.
+- 🔒 **Private by design.** Your video files are never uploaded, there is no cloud render, and
+  you need no account to make videos. If Claude edits, it sees small sheets of stills and text.
+  Your clips' location data never leaves your Mac.
 
 ## What you need
 
@@ -76,6 +77,7 @@ anything that is wrong. Run that check yourself at any time with `just doctor`.
 | --- | --- |
 | [just](https://just.systems) | Runs the project's commands, such as `just setup` |
 | ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
+| whisper.cpp | Turns speech and song lyrics into text, with the time of each word |
 | exiftool | Reads the camera and lens details of a clip |
 | tmux | Splits the terminal, so you can watch Claude work beside it |
 | uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
@@ -162,6 +164,10 @@ pmag render                     # a new draft of the latest cut
 Every change is a new revision, so you can always go back with `pmag edit undo` or
 `pmag edit restore`.
 
+To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
+of the open project, wherever it was started, and returns once it has ended. Finished videos
+stay.
+
 **5. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post.
@@ -190,26 +196,17 @@ you clicked, and says what it changed.
   <img src="docs/screenshots/review-light.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" />
 </picture>
 
-### Home: what's done, and what needs you
+### Project: what's done, and what needs you
 
-Each step of the project, from playable copies to the final video, with its state. When
-Claude asks for something that needs your say, it shows up here first. While a chat with
-Claude runs, Home says so, with the last command Claude ran and when, and the next step
-points to the chat.
+Each step of the project, from playable copies to the final video, with its state. While
+a chat with Claude runs, Project says so, with the last command Claude ran and when, and the
+next step points to the chat. Below the steps are your brief, the song, your clips,
+reference videos, pitches, drafts and the sheets of stills Claude looked at. With no folder
+open, Project lists your recent folders; **Choose folder…** at the top opens another.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
-  <img src="docs/screenshots/home-light.png" alt="The Home screen: a request from Claude, and the steps of The ridge project" />
-</picture>
-
-### Approvals: Claude asks, you decide
-
-When Claude wants to make the final video, it asks first. You see exactly which cut it
-wants to render, with every shot, and approve it once, or decline.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approve-dark.png" />
-  <img src="docs/screenshots/approve-light.png" alt="The approval dialog: the cut, formats, look and vibe, a thumbnail of every shot, and Approve once" />
+  <img src="docs/screenshots/home-light.png" alt="The Project screen: the steps of The ridge project" />
 </picture>
 
 ### Exports: your finished videos
@@ -220,6 +217,12 @@ Drafts and finals of every format, with a button to play each one or show it in 
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/exports-dark.png" />
   <img src="docs/screenshots/exports-light.png" alt="The Exports screen: drafts of the reels vertical and square formats" />
 </picture>
+
+### Taste: what you like, in every folder
+
+The notes Claude keeps on what you like and dislike, grouped by topic such as pacing, shots
+or sound. They apply to every folder. Add, change or delete a note here. Taste also lists
+the techniques you asked Claude to save from a draft, and the comments kept for this video.
 
 <details>
 <summary>Details and Activity</summary>
@@ -280,12 +283,13 @@ real clips, but how the movement looks has not been judged by eye, so watch the 
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
-with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no licence
-question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
-Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
+with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no
+licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
+and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
+work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
 `pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
-`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes in
-your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes
+in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
 
 A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
@@ -315,7 +319,7 @@ In its editing session, Claude works under firm rules:
 
 - It runs only `pmag` commands, can't change files or use the internet, and looks only at
   the sheets of stills that `pmag` makes.
-- A final render waits for your approval, in the app or with `pmag approve <id>`.
+- A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
@@ -337,8 +341,11 @@ Claude Code: without Claude Code, or with no terminal to ask in and no open fold
 stops before anything starts and says what to do. The kit folder keeps only its own Claude
 files: a file of yours there that Claude Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
-it keeps running and prints the link to open yourself. That page can watch but not comment
-or approve; start the app again once a browser can open for that.
+it keeps running and prints the link to open yourself. That page can watch but not comment;
+start the app again once a browser can open for that. If the app already runs, `pmag app`
+opens its page again, with the key to comment, instead of failing on the port. If it crashed
+or hangs, `pmag app --restart` stops the one on the port and starts it again. It only stops a
+PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -355,9 +362,13 @@ drive that isn't connected or can't be read, the top says so and how to fix it.
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
-next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
+next steps and fixes name commands as you type them there, such as `/scan`.
+`/app` starts the app, and it stops when you quit. When the app already runs, `/app` opens its
+page again; if it hangs, `/app restart` stops it and starts it again.
 Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
-program uses the port, the shell says what to do.
+program uses the port, the shell says what to do. If the shell itself crashes, it writes the
+error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 seconds of
+opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
@@ -386,7 +397,8 @@ until you press Enter. Without tmux, Claude runs in the terminal as before, and 
 in a second terminal gives a read-only view of what Claude runs; if Claude stops with an error
 there, the note waits for Enter before the shell comes back. If tmux can't split the window
 (too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
-while Claude runs, `pmag chat` takes you back to it.
+while Claude runs, `pmag chat` takes you back to it. In the tmux session pmag made, if the
+shell pane beside Claude has closed, `pmag chat` opens it again before it takes you back.
 
 ## Move to another Mac
 
@@ -418,19 +430,24 @@ but only to `~/Downloads`.
 | `pmag active` | Show the folder and the settings in use |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
-| `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`. |
+| `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
+| `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
+| `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
-| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
+| `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
+| `pmag tool-requests` | List the tools that were asked for, and whether each was sent |
+| `pmag send-request <number>` | Preview a tool request, then send it with `--yes` as a public GitHub issue |
 | `pmag clean [proxies] [cache] [renders]` | Free space by emptying those folders in `.pocketmagpie` (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
 
 Every command has `--help`, and many have `--dry-run` to show what they would do. Add
@@ -457,12 +474,22 @@ stuck. `pmag why <step>` explains what changed. If you're still stuck,
 ## Status
 
 PocketMagpie is in active development. Today you can make, edit, review and export reels
-from the command line, the app and `pmag chat` with Claude. Coming next: text and titles,
-colour grading.
+from the command line, the app and `pmag chat` with Claude, with text, colour grading,
+transitions, moves, insets and sound effects.
 
 ## Contributing
 
 Ideas and bug reports are welcome as [issues](https://github.com/xfated/pocketmagpie/issues).
+
+To get a tool that PocketMagpie lacks:
+
+1. **Request it.** `pmag request-tool "<what it must do>" --why "<the idea that needs it>"`
+   saves it on your Mac (Claude can do this for you). `pmag send-request <number>` shows the
+   public issue it would make, and `--yes` sends it. With [`gh`](https://cli.github.com) signed
+   in, pmag posts it. Otherwise GitHub opens in your browser and you press Create.
+2. **Build it**, if you like. Anyone can: fork the repository, work on a branch and open a pull
+   request with `Closes #<issue>` in its description.
+
 To work on the code, read [`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md)
 first, and run the tests with `just test`. `just screenshots` remakes the reel and pictures
 above.

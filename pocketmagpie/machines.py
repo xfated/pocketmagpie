@@ -1,15 +1,20 @@
+import fcntl
 import secrets
+import threading
+import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Self
+from typing import NamedTuple, Self
 
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie import tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.state import (
     PATIENCE,
+    Busy,
     Folder,
     State,
     Step,
@@ -19,6 +24,8 @@ from pocketmagpie.state import (
     is_locked,
     locked,
     one_line,
+    refuse_devices,
+    replace_file,
 )
 
 Moves = Mapping[str, set[str]]
@@ -36,6 +43,11 @@ EXPIRES = timedelta(hours=24)
 # Never exported or imported: an approval given on one Mac must not let Claude
 # on another run a command without a new yes.
 APPROVALS_FILE = "approvals.jsonl"
+RETIRED_COMMAND = "render --final"
+CANCEL_LOOK_SECONDS = 0.2
+CANCEL_WAIT_SECONDS = 30.0
+RENDER_CANCELLED = "The render was cancelled. Fix: pmag render to start again"
+NOTHING_RENDERS = "Nothing is rendering."
 
 
 class NeedsApproval(UserError):
@@ -85,6 +97,7 @@ def approvals(folder: Folder) -> list[Approval]:
         if request.state == "pending" and _now() - request.asked >= EXPIRES
         else request
         for request in {line.id: line for line in lines}.values()
+        if request.command != RETIRED_COMMAND
     ]
 
 
@@ -96,8 +109,7 @@ def current_revision(folder: Folder) -> int:
 
 
 def asked_text(request: Approval) -> str:
-    final = request.command == "render --final"
-    return request.command if final else f"{request.command} {request.inputs}"
+    return f"{request.command} {request.inputs}"
 
 
 def _approved(
@@ -140,17 +152,6 @@ def check_approval(
     )
 
 
-def use_approval(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
-) -> None:
-    mark_used(
-        folder,
-        _approved(
-            folder, command=command, revision=revision, inputs=inputs, detail=detail
-        ),
-    )
-
-
 def mark_used(folder: Folder, request: Approval) -> None:
     with locked(folder.state / "stamps/approvals.lock"):
         for current in approvals(folder):
@@ -172,7 +173,7 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
             if request.id == id:
                 if request.state == "used":
                     raise UserError(
-                        f"{id} was used already, because its render has started. Fix: "
+                        f"{id} was used already, because its download has started. Fix: "
                         "if it still runs, stop it with Ctrl+C there"
                     )
                 request = request.move(APPROVAL, "approved" if approve else "declined")
@@ -182,6 +183,13 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
 
 def _files(step: Step) -> tuple[Path, Path]:
     return step.stamps.parent / "jobs.jsonl", step.stamps / "render.lock"
+
+
+def render_holder(step_name: str) -> str:
+    return (
+        f"The {step_name} render that started at {_now():%H:%M} is still running. "
+        "Fix: wait for it, or stop it with pmag render --cancel"
+    )
 
 
 @contextmanager
@@ -194,11 +202,11 @@ def job(step: Step) -> Iterator[None]:
 
     save(now)
     try:
-        with locked(step.lock), locked(running):
+        with locked(step.lock, holder=render_holder(step.name)), locked(running):
             now = save(now.move(JOB, "running"))
             yield
         save(now.move(JOB, "done"))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         save(now.move(JOB, "cancelled"))
         raise
     except BaseException as error:
@@ -209,14 +217,139 @@ def job(step: Step) -> Iterator[None]:
 def last_job(step: Step) -> Job | None:
     path, running = _files(step)
     lines = Job.load_lines(path)
+    holder = _lock_holder(lines) if is_locked(running) else None
+    if holder and holder.step == step.name:
+        return holder
     found = [line for line in lines if line.step == step.name]
     if not found:
         return None
     last = found[-1]
-    if last.state == "running":
-        newest = [line for line in lines if line.state == "running"][-1]
-        alive = last.id == newest.id and is_locked(running)
-    else:
-        waited = (_now() - last.at).total_seconds()
-        alive = last.state != "queued" or waited < PATIENCE * 2
-    return last if alive else last.move(JOB, "failed", "interrupted")
+    waited = (_now() - last.at).total_seconds()
+    ended = last.state == "running" or (
+        last.state == "queued" and waited >= PATIENCE * 2
+    )
+    return last.move(JOB, "failed", "interrupted") if ended else last
+
+
+def _lock_holder(lines: list[Job]) -> Job | None:
+    started = [line.id for line in lines if line.state == "running"]
+    if not started:
+        return None
+    latest = [line for line in lines if line.id == started[-1]][-1]
+    return latest if latest.state == "running" else None
+
+
+class RenderFiles(NamedTuple):
+    active: Path
+    request: Path
+    obeyed: Path
+
+
+def _render_files(stamps: Path) -> RenderFiles:
+    names = ("render-active.lock", "render-cancel", "render-cancelled")
+    return RenderFiles(*(stamps / name for name in names))
+
+
+def _token(path: Path) -> bytes:
+    refuse_devices(path)
+    return path.read_bytes() if path.exists() else b""
+
+
+def _ending_on_hangup() -> AbstractContextManager[None]:
+    # Python sets signal handlers on the main thread only. The app renders in workers.
+    if threading.current_thread() is threading.main_thread():
+        return tools.exiting_on_hangup()
+    return nullcontext()
+
+
+@contextmanager
+def cancellable(stamps: Path) -> Iterator[None]:
+    files = _render_files(stamps)
+    token_before_lock = _token(files.request)
+    with _ending_on_hangup(), locked(files.active, kind=fcntl.LOCK_SH):
+        stop = tools.stop.get() or threading.Event()
+        reset = tools.stop.set(stop)
+        cancelled, ended = threading.Event(), threading.Event()
+
+        def look() -> None:
+            while not ended.wait(CANCEL_LOOK_SECONDS):
+                if _token(files.request) != token_before_lock:
+                    cancelled.set()
+                    stop.set()
+                    return
+
+        looking = threading.Thread(target=look, daemon=True)
+        looking.start()
+        try:
+            yield
+        except KeyboardInterrupt:
+            if cancelled.is_set():
+                replace_file(files.obeyed, _token(files.request))
+                raise UserError(RENDER_CANCELLED) from None
+            raise
+        finally:
+            ended.set()
+            looking.join()
+            tools.stop.reset(reset)
+
+
+class Cancel(NamedTuple):
+    cancelled: bool
+    step: str | None
+    words: str
+
+
+def _live_renders(stamps: Path) -> list[Job]:
+    found = [last_job(Step(name, stamps, dict)) for name in ("final", "draft")]
+    live = [each for each in found if each and each.state in ("running", "queued")]
+    return sorted(live, key=lambda each: each.state != "running")
+
+
+def _latest(stamps: Path, jobs: list[Job]) -> list[Job]:
+    lines = {line.id: line for line in Job.load_lines(stamps.parent / "jobs.jsonl")}
+    return [lines[job.id] for job in jobs]
+
+
+def _is_rendering(active: Path) -> bool:
+    # An import holds every lock of the project exclusively. Renders share this one.
+    return not is_locked(active, fcntl.LOCK_SH) and is_locked(active, fcntl.LOCK_EX)
+
+
+def _has_ended(stamps: Path, asked: list[Job], obeyed_before: bytes) -> bool:
+    if not asked:
+        return _token(_render_files(stamps).obeyed) != obeyed_before
+    live = ("running", "queued")
+    return all(job.state not in live for job in _latest(stamps, asked))
+
+
+def _wait_until_ended(stamps: Path, asked: list[Job], obeyed_before: bytes) -> None:
+    start = time.monotonic()
+    while is_locked(_render_files(stamps).active, fcntl.LOCK_EX):
+        waited = time.monotonic() - start
+        every_render_looked = waited > 2 * CANCEL_LOOK_SECONDS
+        if every_render_looked and _has_ended(stamps, asked, obeyed_before):
+            return
+        if waited > CANCEL_WAIT_SECONDS:
+            raise Busy(
+                "The render was told to stop but is still ending. Fix: see pmag status"
+            )
+        time.sleep(0.05)
+
+
+def cancel_render(stamps: Path) -> Cancel:
+    files = _render_files(stamps)
+    if not _is_rendering(files.active):
+        return Cancel(False, None, NOTHING_RENDERS)
+    asked = _live_renders(stamps)
+    obeyed_before = _token(files.obeyed)
+    replace_file(files.request, secrets.token_hex(8).encode())
+    _wait_until_ended(stamps, asked, obeyed_before)
+    ended = _latest(stamps, asked)
+    stopped = [job for job in ended if job.state == "cancelled"]
+    cancelled = bool(stopped) or _token(files.obeyed) != obeyed_before
+    step = next((job.step for job in (stopped if cancelled else ended)), None)
+    name = f"The {step} render" if step else "The render"
+    how = (
+        "was cancelled" if cancelled else "ended by itself before it could be cancelled"
+    )
+    return Cancel(cancelled, step, f"{name} {how}.")

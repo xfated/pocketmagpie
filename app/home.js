@@ -1,6 +1,6 @@
-import { $, ask, askAndWait, count, draw, el, openRecent, say, shownFolder, time, why } from "./common.js";
+import { $, ask, count, draw, el, openRecent, time, why } from "./common.js";
 import { refresh as refreshProject } from "./project.js";
-import { confirmCut, copies, version, work } from "./reel.js";
+import { copies, finalList, newestFinalOfEachFormat, work } from "./reel.js";
 
 const STEPS = {
   proxies: "Playable copies",
@@ -37,9 +37,8 @@ export async function refresh({ folder, recent }) {
     $("overview").hidden = true;
     return false;
   }
-  const { approvals, project, next, claude, health } = found;
+  const { project, next, claude, health } = found;
   const busy = project.clips.working;
-  draw($("requests"), [approvals, project], () => approvals.map((request) => requestCard(request, project)));
   draw($("claude"), claude, () => (claude ? [claudeWorking(claude.last)] : []));
   draw($("next"), [next, busy, Boolean(claude)], () => (busy ? [] : [nextStep(next, claude)]));
   draw($("reels"), [project, health], () => [
@@ -83,7 +82,7 @@ function nextStep(next, claude) {
 const SHORT = new Set(["warn", "critical"]);
 
 function projectCard(project, health) {
-  const { name, steps, jobs, clips } = project;
+  const { name, steps, jobs, clips, videos } = project;
   const strip = Object.entries(STEPS).map(([name, text]) =>
     el(
       "li",
@@ -100,6 +99,7 @@ function projectCard(project, health) {
       el("span", { className: "quiet" }, count(clips.total, "clip")),
     ),
     el("ol", { className: "steps" }, ...strip),
+    finalList(newestFinalOfEachFormat(videos)),
     el("p", { className: SHORT.has(health.pressure) ? "failed" : "quiet" }, health.line),
     ...(clips.working ? [work(project)] : [...problems(steps, jobs), copies(project)]),
   ];
@@ -118,54 +118,4 @@ function problems(steps, jobs) {
       el("p", { className: "failed" }, `The last ${job.step} failed: ${why(job.reason)}`),
     );
   return [...found, ...failed];
-}
-
-function requestCard(request, project) {
-  if (request.state === "approved") return allowedCard(request);
-  return el(
-    "section",
-    { className: "card request" },
-    el(
-      "div",
-      {},
-      el("h2", {}, "Claude asks to render the final video"),
-      el("span", { className: "quiet" }, `Asked at ${time(request.asked)} for ${version(request.cut)}`),
-    ),
-    el("button", { className: "main", onclick: () => decide(request, project) }, "Look and decide…"),
-  );
-}
-
-function allowedCard({ id, command, revision }) {
-  const takeBack = async () => {
-    const change = { folder: shownFolder(), id, approve: false };
-    if (await askAndWait("/api/approvals", change)) say("Taken back. Claude can't ask again for the same cut.");
-  };
-  return el(
-    "section",
-    { className: "card request" },
-    el(
-      "div",
-      {},
-      el("h2", {}, "Claude can render a final video once"),
-      el("span", { className: "quiet" }, `You approved: ${command} (revision ${revision})`),
-    ),
-    el("button", { onclick: takeBack }, "Take back"),
-  );
-}
-
-function decide({ id, cut }, project) {
-  const answer = async (approve) => {
-    if (!(await askAndWait("/api/approvals", { folder: shownFolder(), id, approve }))) return;
-    say(
-      approve
-        ? `Approved. Claude can now render ${version(cut)}, once.`
-        : "Declined. Claude can't ask again for the same cut.",
-    );
-  };
-  confirmCut(
-    project,
-    "If you approve, Claude can render exactly this cut, once. The video goes to the " +
-      "Exports folder. If the cut changes first, Claude must ask again.",
-    { Decline: () => answer(false), "Approve once": () => answer(true) },
-  );
 }

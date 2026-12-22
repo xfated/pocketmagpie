@@ -10,6 +10,7 @@ import select
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -44,6 +45,7 @@ stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 # PATH may be the standard build, which has no zscale.
 FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 NTSC_DENOMINATOR = 1001
+FFMPEG_LOG_PREFIX = r"^\[[^]\n]* @ 0x[0-9a-f]+\] "
 
 
 # ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
@@ -107,6 +109,9 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
 class ToolError(UserError): ...
 
 
+class Stalled(UserError): ...
+
+
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
@@ -148,6 +153,28 @@ def _heif_size(path: Path) -> tuple[int, int]:
     return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
+def still_filters(picture: str, filters: str) -> list[str]:
+    return ["-filter_complex", f"[0:{picture}]{filters}[picture]", "-map", "[picture]"]
+
+
+def main_picture(path: Path) -> str:
+    # From ffmpeg 8.1, ffmpeg joins a HEIF grid with a filtergraph of its own, whose
+    # output [0:g:<group>] can't take -vf. The first video stream is a tile or the
+    # thumbnail, so the picture is the group or stream that ffmpeg marks as the default.
+    if still_format(path) != "mov":
+        return "v:0"
+    show = "stream_group=index:stream_group_disposition=default"
+    show += ":stream=index:stream_disposition=default"
+    shown = json.loads(run_tool("ffprobe", "-show_entries", show, "-of", "json", path))
+    for group in shown["stream_groups"]:
+        if group["disposition"]["default"]:
+            return f"g:{group['index']}"
+    for stream in shown["streams"]:
+        if stream["disposition"]["default"]:
+            return str(stream["index"])
+    return "v:0"
+
+
 def _not_a_still(path: Path) -> ToolError:
     return ToolError(
         f"{path.name} can't be read as one still picture. "
@@ -156,13 +183,14 @@ def _not_a_still(path: Path) -> ToolError:
 
 
 def run_tool(
-    name: Literal["ffmpeg", "ffprobe", "exiftool"],
+    name: Literal["ffmpeg", "ffprobe", "exiftool", "whisper-cli"],
     *args: str | Path,
     join: Sequence[Path] = (),
     output: Path | None = None,
     folder: Path | None = None,
     timeout: float = 60,
     allow_stills: bool = False,
+    while_working: bool = False,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -185,6 +213,8 @@ def run_tool(
     elif name == "exiftool":
         # Otherwise it runs the code in a config file it finds in the current folder.
         command += ["-config", "", *args]
+    elif name == "whisper-cli":
+        command += args
     else:
         command += ["-v", "error", "-n"]
         if join:
@@ -196,7 +226,8 @@ def run_tool(
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
     if output is None:
-        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout, listed)
+        command += ["pipe:1"] * (name == "ffmpeg")
+        return _run(name, command, timeout, listed, while_working=while_working)
     # A link could lead out of the folder, to an original.
     if output.resolve() != output or folder not in output.parents:
         raise ValueError(f"{output} is not inside {folder}")
@@ -206,7 +237,8 @@ def run_tool(
         partial = Path(new, "out" + output.suffix)
         # Otherwise a video without any frames counts as a success.
         command += ["-abort_on", "empty_output_stream"]
-        printed = _run(name, [*command, partial], timeout, listed)
+        command.append(partial)
+        printed = _run(name, command, timeout, listed, while_working=while_working)
         partial.replace(output)
     return printed
 
@@ -220,8 +252,11 @@ def _ffmpeg() -> str:
 
 
 def _failed(name: str, errors: bytes) -> ToolError:
-    lines = errors.decode(errors="replace").strip().splitlines()
-    return ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+    printed = errors.decode(errors="replace").strip()
+    lines = re.sub(FFMPEG_LOG_PREFIX, "", printed, flags=re.MULTILINE).splitlines()
+    # ffmpeg's last line is often only "Error opening output files", and the cause is first.
+    reason = "; ".join(dict.fromkeys([lines[0], lines[-1]])) if lines else "no reason"
+    return ToolError(f"{name} failed: {reason}")
 
 
 def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
@@ -267,11 +302,16 @@ def encode_gray_frames(
 
 
 def _run(
-    name: str, command: Sequence[str | Path], timeout: float, stdin: bytes = b""
+    name: str,
+    command: Sequence[str | Path],
+    timeout: float,
+    stdin: bytes = b"",
+    env: dict[str, str] | None = None,
+    while_working: bool = False,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
-        command, stdin=pipe, stdout=pipe, stderr=pipe, env={}
+        command, stdin=pipe, stdout=pipe, stderr=pipe, env=env or {}
     ) as process:
 
         def watch(stopped: threading.Event) -> None:
@@ -279,10 +319,13 @@ def _run(
                 if stopped.wait(0.2):
                     process.kill()
 
-        if stopped:
-            threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
-            printed, errors = process.communicate(stdin, timeout)
+            if stopped:
+                threading.Thread(target=watch, args=[stopped], daemon=True).start()
+            if while_working:
+                printed, errors = _while_working(process, stdin, timeout)
+            else:
+                printed, errors = process.communicate(stdin, timeout)
         except BaseException as error:
             process.kill()
             if isinstance(error, subprocess.TimeoutExpired):
@@ -293,6 +336,60 @@ def _run(
     if process.returncode:
         raise _failed(name, errors)
     return printed
+
+
+# A stuck ffmpeg 6.1 with three inputs still used 0.4% of a processor.
+LEAST_WORKING_CPU_SHARE = 0.01
+
+
+def _while_working(
+    process: subprocess.Popen[bytes], stdin: bytes, stall_seconds: float
+) -> tuple[bytes, bytes]:
+    unsent: bytes | None = stdin
+    used_before = 0.0
+    while True:
+        try:
+            return process.communicate(unsent, stall_seconds)
+        except subprocess.TimeoutExpired:
+            used = _cpu_seconds(process.pid)
+            idle = used - used_before < LEAST_WORKING_CPU_SHARE * stall_seconds
+            if idle and process.poll() is None:
+                raise Stalled(
+                    f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
+                    "Fix: quit other heavy apps, then try again"
+                ) from None
+            # `communicate` takes its input only on the first call.
+            unsent, used_before = None, used
+
+
+def _cpu_seconds(pid: int) -> float:
+    command = ["/bin/ps", "-o", "time=", "-p", str(pid)]
+    try:
+        shown = _run("ps", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return 0
+    seconds = 0.0
+    for part in shown.decode().split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+GH_SECONDS = 60
+
+
+def run_gh(*args: str) -> str:
+    gh = find_tool("gh")
+    if gh is None:
+        raise ToolError("gh is missing")
+    # gh finds its sign-in through the user's environment. It must send no usage
+    # report, ask nothing and look for no update.
+    quiet = {
+        "GH_TELEMETRY": "false",
+        "GH_PROMPT_DISABLED": "1",
+        "GH_NO_UPDATE_NOTIFIER": "1",
+    }
+    printed = _run("gh", [gh, *args], GH_SECONDS, env=dict(os.environ) | quiet)
+    return printed.decode(errors="replace").strip()
 
 
 def ffmpeg_filters() -> str:
@@ -318,14 +415,46 @@ def show_in_finder(path: Path) -> None:
 BROWSER_OPEN_SECONDS = 10
 
 
+def _browsers() -> list[Any]:
+    if sys.platform != "darwin":
+        return []
+    import AppKit
+
+    chrome = (
+        AppKit.NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(
+            "com.google.Chrome"
+        )
+    )
+    return [*([chrome] if chrome else []), None]
+
+
+def _opened_by(url: str, browser: Any) -> bool:
+    import AppKit
+    import Foundation
+
+    workspace = AppKit.NSWorkspace.sharedWorkspace()
+    target = Foundation.NSURL.URLWithString_(url)
+    options = AppKit.NSWorkspaceOpenConfiguration.configuration()
+    finished = threading.Event()
+    failures: list[object] = []
+
+    def done(application: object, error: object) -> None:
+        if error:
+            failures.append(error)
+        finished.set()
+
+    if browser:
+        workspace.openURLs_withApplicationAtURL_configuration_completionHandler_(
+            [target], browser, options, done
+        )
+    else:
+        workspace.openURL_configuration_completionHandler_(target, options, done)
+    return finished.wait(BROWSER_OPEN_SECONDS) and not failures
+
+
 def open_page(url: str) -> bool:
-    for command in (["open", "-a", "Google Chrome", url], ["open", url]):
-        try:
-            _run("open", command, timeout=BROWSER_OPEN_SECONDS)
-        except (ToolError, OSError):
-            continue
-        return True
-    return False
+    """The address holds the key, so it goes to the browser as no program's argument."""
+    return any(_opened_by(url, browser) for browser in _browsers())
 
 
 def _replaced(path: Path) -> IO[bytes]:
@@ -349,7 +478,9 @@ class Detached:
         return self._process.poll() is None
 
     def stop(self) -> None:
-        self._process.terminate()
+        if self._process.poll() is not None:
+            return
+        stop_pid(self._process.pid)
         self._process.wait()
 
 
@@ -367,7 +498,9 @@ def exiting_on_hangup(
     if ignoring_interrupt:
         handlers[signal.SIGINT] = signal.SIG_IGN
     before = {
-        number: signal.signal(number, handler) for number, handler in handlers.items()
+        number: signal.signal(number, handler)
+        for number, handler in handlers.items()
+        if signal.getsignal(number) != signal.SIG_IGN
     }
     try:
         yield
@@ -414,9 +547,11 @@ def run_program(
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
-        started = time.monotonic()
+        started, stopped = time.monotonic(), stop.get()
         try:
             while process.poll() is None:
+                if stopped and stopped.is_set():
+                    raise KeyboardInterrupt
                 if not online and (remote := _remote(process.pid, exempt_launcher)):
                     raise UserError(
                         f"The {what} opened a connection to {', '.join(remote)}, so "
@@ -458,9 +593,17 @@ def _below(root: int) -> dict[int, str]:
     return {pid: command[pid] for pid in found}
 
 
+def _below_even_when_stopped(root: int) -> dict[int, str]:
+    token = stop.set(None)
+    try:
+        return _below(root)
+    finally:
+        stop.reset(token)
+
+
 def _stop(process: subprocess.Popen[bytes]) -> None:
     try:
-        below = _below(process.pid)
+        below = _below_even_when_stopped(process.pid)
     except ToolError:
         below = {}
     process.kill()
@@ -536,6 +679,7 @@ def stream_lines(process: Streaming, on_lines: Callable[[list[str]], None]) -> i
 
 
 STOP_SECONDS = 5
+STOP_POLL_SECONDS = 0.1
 GROUP_CHECK_SECONDS = 0.05
 READ_CHECK_SECONDS = 0.1
 LEFTOVER_SECONDS = 0.5
@@ -627,6 +771,52 @@ def run_tmux(*args: str) -> str:
         reason = done.stderr.strip() or "no reason"
         raise UserError(f"tmux failed: {reason}")
     return done.stdout.strip()
+
+
+def _lookup(command: list[str]) -> str:
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=STOP_SECONDS, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UserError(
+            f"{command[0]} failed: {error}. Fix: stop it yourself."
+        ) from None
+    return done.stdout.strip()
+
+
+def listening_pids(port: int) -> list[int]:
+    found = _lookup(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"])
+    return [int(word) for word in found.split()]
+
+
+def command_of(pid: int) -> str:
+    return _lookup(["ps", "-o", "command=", "-p", str(pid)])
+
+
+def is_running(pid: int) -> bool:
+    # A process that exited and is not reaped yet still answers signal 0.
+    state = _lookup(["ps", "-o", "stat=", "-p", str(pid)])
+    return bool(state) and not state.startswith("Z")
+
+
+def stop_pid(pid: int) -> None:
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            raise UserError(
+                f"Can't stop process {pid}: permission denied. Fix: stop it yourself."
+            ) from None
+        deadline = time.monotonic() + STOP_SECONDS
+        while is_running(pid):
+            if time.monotonic() > deadline:
+                break
+            time.sleep(STOP_POLL_SECONDS)
+        else:
+            return
 
 
 @contextlib.contextmanager

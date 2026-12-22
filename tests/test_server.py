@@ -5,8 +5,10 @@ import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from helpers import cut as save_cut
@@ -29,12 +31,12 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
-from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
     ProjectSettings,
+    SongSettings,
     change_settings,
     project_folder,
     project_settings,
@@ -42,13 +44,14 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.render import Made, Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
-from pocketmagpie.song import Bar, Song, analyse_song, song_step
+from pocketmagpie.song import Bar, Song, Waveform, analyse_song, song_step
 from pocketmagpie.songs import take
 from pocketmagpie.state import (
     Brief,
     FolderSettings,
     Moment,
     Moments,
+    UserError,
     active_folder,
     activities,
     open_folder,
@@ -125,9 +128,10 @@ def test_only_this_mac_can_connect():
         assert listener.getsockname()[0] == "127.0.0.1"
 
 
-def test_a_port_in_use_says_what_to_do(address):
-    port = address.split(":")[1]
-    result = CliRunner().invoke(app, ["app", "--port", port])
+def test_a_port_in_use_says_what_to_do():
+    with server.listen(0) as listener:
+        port = str(listener.getsockname()[1])
+        result = CliRunner().invoke(app, ["app", "--port", port])
     assert result.exit_code == 1
     assert "--port" in result.stderr
 
@@ -174,6 +178,28 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     assert activities(folder)[-1].command == f"open {folder.root}"
     found = status(address)
     assert (found["project"]["clips"]["total"], found["next"]) == (0, "pmag scan")
+
+
+def test_the_page_is_opened_again_with_the_key_but_only_for_this_app(
+    address, monkeypatch
+):
+    opened = []
+    monkeypatch.setattr(
+        server.tools, "open_page", lambda url: opened.append(url) or True
+    )
+    for headers in (
+        {"Origin": "http://evil.example"},
+        {"Origin": f"http://{address}", "Host": "evil.example"},
+        {"Origin": f"http://{address}", "Sec_Fetch_Site": "cross-site"},
+        {},
+    ):
+        assert ask(address, "/api/page", "POST", **headers)[0] == 403
+    assert opened == []
+
+    code, _, body = ask(address, "/api/page", "POST", Origin=f"http://{address}")
+    assert (code, json.loads(body)) == (200, {"opened": True})
+    assert opened == [f"http://{address}/#key=key"]
+    assert b"key" not in body.replace(b"opened", b"")
 
 
 def test_a_problem_the_user_can_fix_is_explained(address, folder):
@@ -352,27 +378,8 @@ def add_cut(folder, revision):
     head.save(edits / "head.json")
 
 
-def request(folder):
-    env = {"PMAG_ACTOR": "claude"}
-    command = ["render", "--final"]
-    assert CliRunner().invoke(app, command, env=env).exit_code == 4
-
-
 def status(address):
     return json.loads(ask(address, "/api/status")[2])
-
-
-def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
-    asked = datetime.now().astimezone()
-    Approval(
-        id="aaaaaa",
-        state="approved",
-        asked=asked,
-        command="sounds get",
-        revision=0,
-        inputs="openverse:x",
-    ).write(trip.state / "approvals.jsonl")
-    assert status(address)["approvals"] == []
 
 
 def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
@@ -397,12 +404,11 @@ def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
     assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
 
 
-def test_a_request_shows_the_cut_that_it_is_for(address, trip):
+def test_status_shows_the_cut(address, trip):
     add_cut(trip, 1)
-    request(trip)
-    [asked] = status(address)["approvals"]
-    assert asked["inputs"] == asked["cut"].pop("inputs")
-    assert asked["cut"] == {
+    shown = status(address)["project"]["cut"]
+    assert shown.pop("inputs")
+    assert shown == {
         "alternative": "a",
         "revision": 1,
         "length": 3,
@@ -411,19 +417,6 @@ def test_a_request_shows_the_cut_that_it_is_for(address, trip):
         "vibe": "calm",
         "shots": [{"file": "f_1", "clip": "c001", "at": 1.25}],
     }
-    add_cut(trip, 2)
-    assert status(address)["approvals"] == []
-    details = {"id": asked["id"], "approve": False}
-    other = str(trip.root.parent)
-    assert post(address, "approvals", folder=other, **details)[0] == 400
-    root = str(trip.root)
-    assert post(address, "approvals", folder=root, **details)[0] == 200
-    last = Approval.load_lines(trip.state / "approvals.jsonl")[-1]
-    assert (last.state, last.actor) == ("declined", "you-ui")
-    assert CliRunner().invoke(app, ["render"]).exit_code == 1
-    jobs = [job["state"] for job in status(address)["project"]["jobs"]]
-    assert jobs == ["failed"]
-    assert activities(trip)[-2].command == f"approve {asked['id']} --decline"
 
 
 def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
@@ -432,7 +425,7 @@ def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
 
     def render(folder, **how):
         made.append(how)
-        return Rendered(files=[], warnings=[])
+        return Rendered(files=[], revision=1, warnings=[])
 
     revealed = []
     monkeypatch.setattr(server, "render", render)
@@ -506,6 +499,44 @@ def test_a_draft_and_a_final_belong_to_the_cut_that_made_them(address, trip):
     add_cut(trip, 7)
     found, cut = videos()
     assert (found, cut["revision"]) == ([(draft.name, False), (final.name, False)], 7)
+
+
+def test_the_final_video_is_shown_on_the_project_and_first_in_exports(
+    address, trip, chrome, monkeypatch
+):
+    revealed = []
+    monkeypatch.setattr(server, "show_in_finder", revealed.append)
+    add_cut(trip, 1)
+    renders, exports = trip.state / "renders", trip.root / "Exports"
+    renders.mkdir()
+    exports.mkdir()
+    older = exports / "trip-square-r1-1111aaaa.mp4"
+    final = exports / "trip-square-r1-2222bbbb.mp4"
+    draft = renders / "trip-square-r1-draft-3333cccc.mp4"
+    for at, made in enumerate((older, final, draft), 1):
+        made.touch()
+        os.utime(made, (at, at))
+    render_step(trip, final=True).run(lambda: (None, [final]))
+    render_step(trip, final=False).run(lambda: (None, [draft]))
+
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    shown = page.locator("#reels .finals")
+    expect(shown).to_contain_text("Final video")
+    expect(shown.locator("li")).to_have_count(1)
+    expect(shown).to_contain_text("current cut")
+    shown.get_by_role("button", name="Reveal in Finder").click()
+    expect(page.locator("body")).not_to_have_attribute("inert", "")
+    assert revealed == [final]
+
+    add_cut(trip, 2)
+    expect(shown).not_to_contain_text("current cut")
+    page.get_by_role("link", name="Exports", exact=True).click()
+    finals = page.locator("#made .finals")
+    expect(finals.locator("li")).to_have_count(2)
+    expect(page.locator("#made li").first).to_contain_text(final.name)
+    expect(page.locator("#made summary")).to_have_text("Earlier drafts (1)")
+    assert errors == []
 
 
 def test_a_part_comment_on_an_older_revision_is_saved_with_both_and_can_be_reopened(
@@ -598,7 +629,35 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
 
 
-def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
+def test_a_render_started_outside_the_app_can_be_stopped_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    add_cut(trip, 1)
+    started = threading.Event()
+
+    def make(*_, **__):
+        started.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.render.render_cut", make)
+    page, errors = chrome
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=False)
+        assert started.wait(5)
+        assert status(address)["project"]["ours"] is False
+        page.goto(f"http://{address}/#key=key")
+        page.get_by_role("link", name="Exports", exact=True).click()
+        page.get_by_role("button", name="Stop", exact=True).click()
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
+    code, answer = post(address, "stop", folder=str(trip.root))
+    assert (code, answer) == (400, {"error": "Nothing is rendering."})
+    shown = json.loads(ask(address, "/api/activity")[2])["commands"]
+    assert shown[-1]["command"] == "render --cancel"
+    assert errors == []
+
+
+def test_chrome_can_only_look_until_it_has_the_key(address, trip, chrome, monkeypatch):
     add_cut(trip, 1)
 
     def make(*_):
@@ -614,41 +673,15 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
     page.goto(f"http://{address}/#key=key")
     page.reload()
     assert page.url == f"http://{address}/"
-    request(trip)
-    page.get_by_role("button", name="Look and decide…").click()
-    dialog = page.locator("#decide")
-    expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
-    expect(dialog).to_contain_text("square")
-    add_cut(trip, 2)
-    request(trip)
-    expect(page.locator("#requests")).to_contain_text("revision 2")
-    still = dialog.locator("video")
-    expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
-    dialog.get_by_role("button", name="Approve once").click()
-    expect(page.get_by_role("status")).to_contain_text("Approved.")
-    assert "--decline" not in activities(trip)[-1].command
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert [line.revision for line in lines if line.state == "approved"] == [1]
-
-    allowed = page.locator("#requests section", has_text="(revision 1)")
-    allowed.get_by_role("button", name="Take back").click()
-    expect(allowed).to_have_count(0)
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert (lines[-1].revision, lines[-1].state) == (1, "declined")
-
-    page.get_by_role("button", name="Look and decide…").click()
-    dialog.get_by_role("button", name="Decline").click()
-    expect(page.get_by_role("status")).to_contain_text("Declined.")
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert (lines[-1].revision, lines[-1].state) == (2, "declined")
-
     page.get_by_role("button", name="Make playable copies").first.click()
     page.get_by_role("button", name="Stop", exact=True).click()
     expect(page.get_by_role("status")).to_have_text("Stopped.")
 
-    page.get_by_role("link", name="Exports").click()
+    page.get_by_role("link", name="Exports", exact=True).click()
+    add_cut(trip, 2)
+    dialog = page.locator("#decide")
     reel = page.locator("#made section")
-    expect(reel).to_have_count(1)
+    expect(reel).to_contain_text("revision 2")
     reel.get_by_role("button", name="Render final…").click()
     expect(dialog).to_contain_text("revision 2")
     dialog.get_by_role("button", name="Not now").click()
@@ -662,9 +695,7 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
 
     page.get_by_role("link", name="Activity").click()
     commands = page.locator("#commands tr", has_text="You, here")
-    expect(commands).to_contain_text(
-        ["--final", "proxies", "--decline", "--decline", "pmag approve"]
-    )
+    expect(commands).to_contain_text(["--final", "proxies"])
     assert errors == []
 
 
@@ -1018,6 +1049,60 @@ def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
     assert post(address, "variant/pick", **details | {"side": 3})[0] == 400
 
 
+def revise_pitch_one(trip):
+    path = trip.state / "project/pitches/pitches.json"
+    kept = Pitches.load(path)
+    kept.pitches[0].state = "revised"
+    kept.pitches[2].revises = 1
+    kept.pitches[2].changes = "Slower"
+    kept.save(path)
+
+
+def revised_drafts(trip, pitch_of_each):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for number, pitch in pitch_of_each:
+        head = Head(alternative="a", revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(trip.state / f"project/edits/a/r{number:04}.json")
+        (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
+
+
+def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, trip):
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 1)))
+    add_variant(trip, "pacing", "2", "fast", "3", "slow")
+    shown = json.loads(ask(address, "/api/pitches")[2])
+    assert [card["id"] for card in shown["pitches"]] == [2, 3]
+    assert shown["pitches"][1]["earlier"] == [
+        {"id": 1, "title": "Pitch 1", "changes": "", "at": ANY}
+    ]
+    assert shown["pitches"][1]["behind"] == {"taste": [], "comments": [], "moments": []}
+    assert shown["pitches"][0]["earlier"] == []
+    [track] = shown["tracks"]
+    assert track["pitch"] == 3
+    assert [d["name"] for d in track["drafts"]] == ["trip-square-r4-draft-0123abcd.mp4"]
+    [compared] = track["variants"]
+    assert compared["pitch"] == 3
+
+
+def test_the_home_lists_only_the_newest_versions_of_the_pitches(address, trip):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    home = json.loads(ask(address, "/api/project")[2])
+    assert [each["id"] for each in home["pitches"]] == [2, 3]
+
+
+def test_drafts_under_a_pitch_and_its_revision_are_compared_as_one_pitch(trip):
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 2)))
+    assert add_variant(trip, "pacing", "2", "fast", "3", "slow").pitch == 3
+    with pytest.raises(UserError, match="same pitch"):
+        add_variant(trip, "pacing", "2", "fast", "4", "slow")
+
+
 def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, chrome):
     draft_tracks(trip)
     page, errors = chrome
@@ -1049,6 +1134,45 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     page.goto(f"http://{address}/#pitches")
     shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
+    assert errors == []
+
+
+def test_a_revised_pitch_shows_its_version_and_what_it_is_behind_on_in_chrome(
+    address, trip, chrome
+):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    cards = page.locator("#ideas .track-pitch .pitch")
+    expect(cards).to_have_count(2)
+    revised = cards.nth(1)
+    expect(revised).to_contain_text("Version 2 · Slower")
+    expect(revised).to_contain_text("Since this version: 1 taste note")
+    revised.get_by_text("Earlier versions (1)").click()
+    expect(revised).to_contain_text("Pitch 1: Pitch 1")
+    expect(cards.nth(0)).not_to_contain_text("Version")
+    assert errors == []
+
+
+def test_the_taste_screen_keeps_what_is_being_typed_while_it_refreshes_in_chrome(
+    address, trip, chrome
+):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    page.get_by_role("button", name="Edit").click()
+    editing = page.locator("#taste li").get_by_label("Text")
+    editing.fill("Slower cuts")
+    add_taste("like", "Calm music", "sound")
+    page.wait_for_timeout(2500)
+    expect(editing).to_have_value("Slower cuts")
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#taste")).to_contain_text("Calm music", timeout=5000)
     assert errors == []
 
 
@@ -1473,3 +1597,38 @@ def test_the_taste_page_opens_with_no_folder_in_chrome(address, chrome):
     expect(page.locator("#taste")).to_contain_text("Slow cuts")
     assert page.url.endswith("#taste")
     assert errors == []
+
+
+def test_a_clip_says_it_is_left_out_or_why_its_watch_failed(address, kept):
+    set_settings(kept, {"exclude_clips": ["c002"]}, "set exclude_clips=c002")
+    watch_queue = {
+        "started": None,
+        "total": 2,
+        "done": 2,
+        "failed": {"c001": "No JSON."},
+    }
+    (kept.state / "watch-queue.json").write_text(json.dumps(watch_queue))
+    first, second = project(address)["clips"]
+    assert (first["left_out"], first["watch_failed"]) == (False, "No JSON.")
+    assert (second["left_out"], second["watch_failed"]) == (True, None)
+
+
+def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
+    project_folder(folder).mkdir(parents=True, exist_ok=True)
+    bar = Bar(start=0, end=16, energy=0.1, band="high")
+    Song(duration=16, beats=[2, 2.5, 3], downbeats=[2], bars=[bar]).save(
+        project_folder(folder) / "beats.json"
+    )
+    Waveform(peaks_per_second=2, peaks=[0.1 * n for n in range(32)]).save(
+        project_folder(folder) / "waveform.json"
+    )
+    heard = server._heard(folder, SongSettings(start=2, delay=1), 2)
+    assert heard["peaks"] == pytest.approx([0, 0, 0.4, 0.5])
+    assert (heard["beats"], heard["downbeats"]) == ([1, 1.5, 2], [1])
+    assert heard["bands"] == [
+        {"band": "silence", "start": 0, "end": 1},
+        {"band": "high", "start": 1, "end": 2},
+    ]
+    silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
+    assert silent["peaks"] == [0, 0, 0, 0]
+    assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]

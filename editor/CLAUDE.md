@@ -13,15 +13,16 @@ skill says how, and the other skills cover each part of the work.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
-  `pmag pitch add`, `pmag pitch choose`, `pmag pitch back`, `pmag variant add`,
-  `pmag variant pick`, `pmag comment` and `pmag comments --done`.
+  `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
+  `pmag variant add`, `pmag variant pick`, `pmag comment` and `pmag comments --done`.
   After each change, say in one line what changed. Choose or send back a pitch, and pick a
-  variant, only on the user's words.
+  variant, only on the user's words. Revising a pitch needs none.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
-- Final renders need the user's approval. The command returns a request id. Ask the user to
-  approve it in the app, with `/approve <id>` in the `pmag` pane beside the chat, or with
-  `pmag approve <id>` in their own terminal.
+- Final renders need no approval: run `pmag render --final` when the user asks for it.
+  Before it, say which cut it renders, its alternative and revision. `pmag sounds get`
+  needs the user's `/approve <id>` in the `pmag` pane beside the chat (or `pmag approve <id>`
+  in their own terminal).
 - Only the user cleans up, with `/clean` in the `pmag` pane beside the chat (or `pmag clean`
   in their own terminal). You may run
   `pmag clean --dry-run` to see how much storage there is.

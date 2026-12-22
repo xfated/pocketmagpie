@@ -10,11 +10,24 @@ from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
 from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
 from pocketmagpie.sound.library import read_sound, sounds
-from pocketmagpie.sound.make import KINDS, wav_bytes
+from pocketmagpie.sound.make import (
+    KINDS,
+    LOUDEST_PEAK,
+    SHORTEST_SECONDS,
+    Settings,
+    render,
+    wav_bytes,
+)
 from pocketmagpie.sound.make import RATE as MADE_RATE
+from pocketmagpie.sound.synth import LONGEST_SECONDS
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
+MIXED_RATE = 48000
+LOW_HZ = 300
+SEAM_SAMPLES = 60
+SWELL_SAMPLES = MADE_RATE // 4
+PHONE_LOWEST_HZ = 150
 
 
 @pytest.fixture
@@ -113,7 +126,10 @@ def peak_time(path, at, align, lead):
     use = Placed(sound="w", at=at, align=align)
     chain = ",".join(
         mix.effect_voice(
-            use, 1.0 - max(lead - at, 0), max(lead - at, 0), max(at - lead, 0)
+            use,
+            1.0 - max(lead - at, 0),
+            max(lead - at, 0),
+            max(at - lead, 0),
         )
     )
     raw = run_tool(
@@ -188,3 +204,250 @@ def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
     long = tmp_path / "long.wav"
     long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * MADE_RATE, 0.5)))
     assert len(decode(long)) == MEASURED_SECONDS * RATE
+
+
+def rms(samples):
+    return float(np.sqrt(np.mean(samples**2)))
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_rain_loop_has_no_seam_and_its_swell_joins_up(seed):
+    samples = render("rain", Settings(length=3, seed=seed))
+    edges = np.concatenate([samples[-SEAM_SAMPLES:], samples[:SEAM_SAMPLES]])
+    assert rms(edges) / rms(samples) > 0.4
+    before, after = samples[-SWELL_SAMPLES:], samples[:SWELL_SAMPLES]
+    assert rms(before) == pytest.approx(rms(after), rel=0.15)
+
+
+def test_thunder_can_be_fifteen_seconds_long():
+    assert len(render("thunder", Settings(length=15))) == 15 * MADE_RATE
+
+
+def test_rain_can_be_longer_than_five_seconds_while_a_whoosh_cannot(home):
+    make("rain", "r", "--length", "8")
+    assert read_sound(sounds.check("r")) == pytest.approx(8, abs=0.01)
+    refused = CliRunner().invoke(
+        app, ["sounds", "make", "whoosh", "--name", "w", "--length", "8"]
+    )
+    assert refused.exit_code != 0
+    assert "at most 5 s" in refused.stderr
+    assert "Fix:" in refused.stderr
+
+
+def test_thunder_has_most_of_its_energy_low_and_is_sharper_when_near():
+    near, far = (
+        render("thunder", Settings(brightness=brightness)) for brightness in (1, 0)
+    )
+    for samples in (near, far):
+        power = np.abs(np.fft.rfft(samples)) ** 2
+        low = np.fft.rfftfreq(len(samples), 1 / MADE_RATE) < LOW_HZ
+        assert power[low].sum() > 0.7 * power.sum()
+    attack = slice(0, MADE_RATE // 10)
+    assert np.abs(np.diff(near[attack])).max() > np.abs(np.diff(far[attack])).max()
+
+
+LOOPS = [name for name, kind in KINDS.items() if kind.loops]
+
+
+def centroid_hz(samples):
+    power = np.abs(np.fft.rfft(samples)) ** 2
+    return float((np.fft.rfftfreq(len(samples), 1 / MADE_RATE) * power).sum()) / float(
+        power.sum()
+    )
+
+
+def loudest_share(samples):
+    window = MADE_RATE // 200
+    steps = len(samples) // window
+    envelope = (samples[: steps * window].reshape(steps, window) ** 2).mean(axis=1)
+    return envelope.argmax() / steps
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_is_sound_at_its_shortest_and_default_lengths(kind):
+    for length in (SHORTEST_SECONDS, KINDS[kind].length):
+        samples = render(kind, Settings(length=length))
+        assert len(samples) == round(length * MADE_RATE)
+        assert np.isfinite(samples).all()
+        assert 0 < np.abs(samples).max() <= LOUDEST_PEAK + 1e-9
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_brighter_setting_moves_every_kind_up(kind):
+    dark, bright = (
+        render(kind, Settings(brightness=brightness)) for brightness in (0, 1)
+    )
+    assert centroid_hz(bright) > centroid_hz(dark)
+
+
+@pytest.mark.parametrize("kind", LOOPS)
+@pytest.mark.parametrize("length", [1.3, 6.1])
+def test_a_loop_joins_up_with_no_step_at_its_seam(kind, length):
+    for seed in range(3):
+        samples = render(kind, Settings(length=length, seed=seed))
+        usual_steps = np.quantile(np.abs(np.diff(samples)), 0.999)
+        assert abs(samples[0] - samples[-1]) <= usual_steps
+
+
+def onsets_seconds(samples):
+    loud = np.flatnonzero(np.abs(samples) > 0.1 * np.abs(samples).max())
+    quiet_before = np.diff(loud, prepend=-MADE_RATE) > MADE_RATE // 20
+    return loud[quiet_before] / MADE_RATE
+
+
+@pytest.mark.parametrize(("kind", "per_beat"), [("heartbeat", 2), ("clock", 1)])
+def test_a_beat_keeps_its_time_across_the_seam(kind, per_beat):
+    samples = render(kind, Settings(length=5))
+    twice = onsets_seconds(np.concatenate([samples, samples]))
+    gaps = twice[per_beat:] - twice[:-per_beat]
+    assert gaps == pytest.approx(gaps[0], abs=0.005)
+    if kind == "clock":
+        assert len(onsets_seconds(samples)) % 2 == 0
+
+
+@pytest.mark.parametrize("kind", ["reverse_cymbal", "riser"])
+def test_a_build_is_loudest_at_its_end(kind):
+    assert loudest_share(render(kind, Settings())) > 0.85
+
+
+def measured_peaks(kind, length, folder):
+    path = folder / "peak.wav"
+    for seed in range(4):
+        path.write_bytes(wav_bytes(render(kind, Settings(length=length, seed=seed))))
+        yield measure(path).peak
+
+
+@pytest.mark.parametrize("length", [3, 5, 10])
+def test_a_tonal_riser_is_loudest_on_its_last_moment(length, tmp_path):
+    assert min(measured_peaks("tonal_riser", length, tmp_path)) >= length - 0.06
+
+
+@pytest.mark.parametrize(
+    ("kind", "length", "latest"),
+    [("braam", 3, 0.25), ("braam", 8, 0.25), ("sting", 2, 0.3), ("ping", 3, 0.05)],
+)
+def test_an_attack_is_the_loudest_moment(kind, length, latest, tmp_path):
+    assert max(measured_peaks(kind, length, tmp_path)) <= latest
+
+
+def test_an_impact_is_loud_early():
+    assert loudest_share(render("impact", Settings())) < 0.04
+
+
+@pytest.mark.parametrize(
+    ("kind", "least"),
+    [("impact", 0.15), ("sub_drop", 0.1), ("heartbeat", 0.12), ("drone", 0.12)],
+)
+def test_a_low_sound_is_heard_on_a_phone_speaker(kind, least):
+    samples = render(kind, Settings())
+    power = np.abs(np.fft.rfft(samples)) ** 2
+    heard = np.fft.rfftfreq(len(samples), 1 / MADE_RATE) > PHONE_LOWEST_HZ
+    assert power[heard].sum() > least * power.sum()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_waves_loop_keeps_its_level_across_the_seam(seed):
+    samples = render("waves", Settings(seed=seed))
+    before, after = samples[-SWELL_SAMPLES:], samples[:SWELL_SAMPLES]
+    assert rms(before) == pytest.approx(rms(after), rel=0.25)
+
+
+def test_applause_thins_out():
+    quarters = np.array_split(render("applause", Settings()), 4)
+    assert rms(quarters[3]) < 0.6 * rms(quarters[1])
+
+
+def test_a_shimmer_rises():
+    fifths = np.array_split(render("shimmer", Settings()), 5)
+    assert centroid_hz(fifths[2]) > centroid_hz(fifths[0])
+
+
+STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting"}
+
+
+@pytest.mark.parametrize("kind", [name for name in KINDS if name not in STEADY_KINDS])
+def test_another_seed_is_another_take(kind):
+    first, other = (render(kind, Settings(seed=seed)) for seed in (0, 1))
+    assert not np.array_equal(first, other)
+
+
+def silent_song(folder, rate):
+    song = folder / "song.wav"
+    ffmpeg("-f", "lavfi", "-i", f"anullsrc=r={rate}:cl=stereo:d=1", song)
+    return mix.Voice(["-i", song], ["volume=0dB"], "song")
+
+
+def placed(path, at, heard):
+    chain = mix.effect_voice(Placed(sound="bed", at=at), heard)
+    return mix.Voice(["-i", path], chain, "bed")
+
+
+def mixed(voices, length):
+    joined = mix.Voices(voices)
+    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", "1"]
+    raw = run_tool(
+        "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
+    )
+    return np.frombuffer(raw, np.float32)
+
+
+@pytest.mark.parametrize("at", [1.0, 3.37, 7.7777])
+def test_two_beds_placed_back_to_back_have_no_gap_and_no_doubling(at, tmp_path):
+    bed_seconds, level = 20, 0.25
+    bed = tmp_path / "bed.wav"
+    bed.write_bytes(wav_bytes(np.full(bed_seconds * MADE_RATE, level)))
+    beds = [placed(bed, start, bed_seconds) for start in (at, at + bed_seconds)]
+    samples = mixed(
+        [silent_song(tmp_path, MIXED_RATE), *beds], at + 2 * bed_seconds + 1
+    )
+    seam = round((at + bed_seconds) * MIXED_RATE)
+    around = samples[seam - MIXED_RATE : seam + MIXED_RATE]
+    assert np.ptp(around) < 0.05
+
+
+@pytest.mark.parametrize("song_rate", [44100, 48000])
+@pytest.mark.parametrize("sound_rate", [44100, 48000])
+def test_a_sound_lands_on_its_time_whatever_the_rates(song_rate, sound_rate, tmp_path):
+    beep = tmp_path / "beep.wav"
+    ffmpeg("-f", "lavfi", "-i", f"sine=1000:r={sound_rate}:d=0.5", beep)
+    samples = mixed([silent_song(tmp_path, song_rate), placed(beep, 10, 0.5)], 12)
+    first = np.flatnonzero(np.abs(samples) > 0.01)[0] / MIXED_RATE
+    assert first == pytest.approx(10, abs=0.001)
+
+
+def test_a_whip_is_loudest_on_its_crack():
+    assert loudest_share(render("whip", Settings())) == pytest.approx(0.65, abs=0.05)
+
+
+@pytest.mark.parametrize("kind", ["sub_drop", "downer", "tape_stop"])
+def test_a_drop_ends_lower_than_it_starts(kind):
+    samples = render(kind, Settings())
+    third = len(samples) // 3
+    assert centroid_hz(samples[third : 2 * third]) < centroid_hz(samples[:third])
+
+
+def test_a_beep_at_the_middle_brightness_is_a_thousand_hertz():
+    samples = render("beep", Settings(length=1))
+    assert np.abs(np.fft.rfft(samples)).argmax() == 1000
+
+
+def test_the_kinds_command_lists_every_kind_with_its_facts():
+    listed = pmag("sounds", "kinds")
+    assert "left_out" not in listed
+    facts = {
+        name: kind | {"group": group}
+        for group, kinds in listed["groups"].items()
+        for name, kind in kinds.items()
+    }
+    assert set(facts) == set(KINDS)
+    assert facts["braam"] == {
+        "group": "cinematic",
+        "about": KINDS["braam"].about,
+        "length": 3,
+        "longest": 8,
+        "loops": False,
+    }
+
+
+def test_no_kind_can_be_longer_than_a_length_may_be_set():
+    assert max(kind.longest for kind in KINDS.values()) <= LONGEST_SECONDS

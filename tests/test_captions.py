@@ -8,18 +8,8 @@ from helpers import cut, make_trip, pmag
 
 from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
-from pocketmagpie.captions import FfmpegWhisper, Segment, make_captions, parse_segments
+from pocketmagpie.captions import Segment, make_captions
 from pocketmagpie.state import Config, UserError, config_path, open_folder
-
-SAMPLE = (
-    '{"start":800,"end":1200,"text":" Hello there","language":"en"}\n'
-    "\n"
-    '{"start":1250,"end":1900,"text":" [Music]","language":"en"}\n'
-    '{"start":2000,"end":2500,"text":"a \\"quote\\"","language":"en"}\n'
-    '{"start":2600,"end":2900,"text":"say "hi" now","language":"en"}\n'
-    "garbage\n"
-)
-
 
 MODEL = Path("/models/ggml-test.bin")
 
@@ -151,7 +141,7 @@ def test_another_model_path_or_transcriber_hears_the_clips_again(folder):
     assert len(named.calls) == 2
 
 
-def test_the_work_folder_is_in_the_cache_and_the_filter_is_checked_once(folder):
+def test_the_work_folder_is_in_the_cache_and_the_transcriber_is_checked_once(folder):
     fake = Fake(HEARD)
     run(folder, fake)
     assert fake.checked == 1
@@ -180,93 +170,220 @@ def test_a_language_that_is_not_a_code_is_refused_also_in_a_dry_run(
         run(folder, Fake(HEARD), language="English")
 
 
-def test_the_filter_and_the_model_must_be_there(tmp_path):
-    model = tmp_path / "model.bin"
-
-    def whisper(listed):
-        return FfmpegWhisper(model, filters=lambda: listed)
-
-    with pytest.raises(UserError, match="no whisper filter.*Fix: brew install"):
-        whisper(" T. scale  V->V\n").check_ready()
-    with pytest.raises(UserError, match="model is missing.*pmag models fetch whisper"):
-        whisper(" ... whisper  A->A\n").check_ready()
-    model.write_bytes(b"x")
-    whisper(" ... whisper  A->A\n").check_ready()
+def word(text, start, *more):
+    return {"text": text, "t_dtw": round(start * 100), "offsets": {"from": 0, "to": 0}}
 
 
-def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
-    model = tmp_path / "model.bin"
-    model.write_bytes(b"x")
-    calls = []
+def segment(*tokens):
+    return {"offsets": {"from": 0, "to": 0}, "text": "", "tokens": list(tokens)}
 
-    def runner(name, *args, **more):
-        calls.append((name, args, more))
+
+def words_file(*segments, language="en"):
+    done = {"result": {"language": language}, "transcription": list(segments)}
+    return json.dumps(done, ensure_ascii=False).encode("utf-8", "surrogateescape")
+
+
+SPECIAL = {"text": "[_BEG_]", "t_dtw": -1, "offsets": {"from": 0, "to": 0}}
+
+SUNG = words_file(
+    segment(
+        SPECIAL,
+        word(" Lon", 0.5),
+        word("don", 0.9),
+        word(",", 1.0),
+        word(" calling", 1.2),
+        word(" hold", 3.0),
+        word(" on", 3.4),
+    ),
+    segment(word(" [", 6.0), word("Music", 6.1), word("]", 6.2)),
+    segment(word(" .", 6.5)),
+    segment(word(" Bye", 7.0)),
+)
+
+
+class Calls:
+    def __init__(self, words: bytes | None):
+        self.words = words
+        self.calls = []
+
+    def __call__(self, name, *args, **more):
+        self.calls.append((name, args, more))
         if name == "ffprobe":
             return b"0\n"
-        Path(scratch, "segments.jsonl").write_text(SAMPLE)
+        if name == "whisper-cli" and self.words is not None:
+            Path(args[args.index("-of") + 1] + ".json").write_bytes(self.words)
         return b""
 
+
+def whisper_cli(tmp_path, run, name="ggml-base.en.bin", found=lambda tool: "/bin/w"):
+    model = tmp_path / name
+    model.write_bytes(b"x")
+    return captions.WhisperCli(model, run=run, find=found)
+
+
+def scratch_of(tmp_path):
     scratch = tmp_path / "work"
     scratch.mkdir()
-    source = tmp_path / "clip.mov"
-    found = FfmpegWhisper(model, 12, runner).transcribe(source, 0.5, 3.5, "en", scratch)
-    name, args, more = calls[-1]
-    assert name == "ffmpeg"
-    assert args[:8] == (
-        "-ss",
-        "0.500000",
-        "-t",
-        "3.000000",
-        "-i",
-        source,
-        "-map",
-        "0:a:0",
+    return scratch
+
+
+def test_the_tool_the_model_and_its_name_must_be_right(tmp_path):
+    model = tmp_path / "ggml-base.bin"
+    with pytest.raises(UserError, match="no whisper-cli.*Fix: brew install whisper"):
+        captions.WhisperCli(model, find=lambda tool: None).check_ready()
+    with pytest.raises(UserError, match="model is missing.*pmag models fetch whisper"):
+        captions.WhisperCli(model, find=lambda tool: "/bin/w").check_ready()
+    model.write_bytes(b"x")
+    captions.WhisperCli(model, find=lambda tool: "/bin/w").check_ready()
+    odd = tmp_path / "model.bin"
+    odd.write_bytes(b"x")
+    with pytest.raises(UserError, match="model.bin.*Fix: use a model named ggml-"):
+        captions.WhisperCli(odd, find=lambda tool: "/bin/w").check_ready()
+
+
+@pytest.mark.parametrize(
+    ("file", "preset"),
+    [
+        ("ggml-large-v3-turbo-q5_0.bin", "large.v3.turbo"),
+        ("ggml-base.en.bin", "base.en"),
+        ("ggml-small-q8_0.bin", "small"),
+        ("ggml-large-v1.bin", "large.v1"),
+    ],
+)
+def test_the_dtw_preset_comes_from_the_model_file_name(tmp_path, file, preset):
+    runner = Calls(SUNG)
+    scratch = scratch_of(tmp_path)
+    whisper_cli(tmp_path, runner, file).transcribe(
+        tmp_path / "a.mov", 0, 9, None, scratch
     )
-    text = args[args.index("-af") + 1]
-    assert text.startswith(f"whisper=model={model}:language=en:destination=")
-    assert text.endswith(":format=json:queue=12")
-    assert str(scratch) in text
-    assert args[-2:] == ("-f", "null")
-    assert more["timeout"] > 3
+    args = runner.calls[-1][1]
+    assert args[args.index("-dtw") + 1] == preset
+
+
+def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
+    runner = Calls(SUNG)
+    scratch = scratch_of(tmp_path)
+    source = tmp_path / "clip.mov"
+    found = whisper_cli(tmp_path, runner).transcribe(source, 0.5, 9.5, "en", scratch)
+    (_, cut, cut_more), (_, call, call_more) = runner.calls[-2:]
+    wav = scratch.resolve() / "audio.wav"
+    assert cut[:6] == ("-ss", "0.500000", "-t", "9.000000", "-i", source)
+    assert "aresample=async=1:first_pts=0" in cut
+    assert cut[-4:] == ("-ar", "16000", "-ac", "1")
+    assert cut_more["output"] == wav and cut_more["folder"] == scratch.resolve()
+    assert call[call.index("-f") + 1] == wav
+    assert call[call.index("-l") + 1] == "en"
+    assert call[call.index("-of") + 1] == str(scratch.resolve() / "words")
+    assert {"-ojf", "-nfa", "-np"} <= set(call)
+    assert call[call.index("-mc") + 1] == "0"
+    assert call_more["timeout"] > 9
     assert [(s.start, s.end, s.text) for s in found] == [
-        (0.8, 1.2, "Hello there"),
-        (2.0, 2.5, 'a "quote"'),
-        (2.6, 2.9, 'say "hi" now'),
+        (0.5, 1.2 + 1.7, "London, calling"),
+        (3.0, 3.4 + 1.7, "hold on"),
+        (7.0, 7.0 + 1.7, "Bye"),
+    ]
+    assert [(w.start, w.text) for w in found[0].words] == [
+        (0.5, "London,"),
+        (1.2, "calling"),
     ]
 
 
-def test_the_queue_is_left_to_the_filter_unless_set(tmp_path):
-    assert ":queue=" not in FfmpegWhisper(tmp_path / "m.bin").filter(None, tmp_path)
+def test_a_line_ends_where_the_next_starts_or_at_the_audio_end(tmp_path):
+    close = words_file(
+        segment(word(" a", 1.0), word(" b", 1.5)), segment(word(" c", 2.0))
+    )
+    found = whisper_cli(tmp_path, Calls(close)).transcribe(
+        tmp_path / "a.mov", 0, 2.5, None, scratch_of(tmp_path)
+    )
+    assert [(s.start, s.end) for s in found] == [(1.0, 2.0), (2.0, 2.5)]
+
+
+def test_sound_where_nothing_was_heard_has_no_lines():
+    assert captions.lines_of_words(words_file(), 9) == []
+
+
+def test_a_held_note_starts_a_new_line_inside_a_segment(tmp_path):
+    held = words_file(segment(word(" la", 1.0), word(" la", 2.6), word(" la", 4.4)))
+    found = whisper_cli(tmp_path, Calls(held)).transcribe(
+        tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)
+    )
+    assert [(s.start, s.text) for s in found] == [(1.0, "la la"), (4.4, "la")]
+
+
+def test_a_character_split_over_two_tokens_is_one_character(tmp_path):
+    half = words_file(
+        segment(word("\udce4\udcbd", 1.0), word("\udca0", 1.1), word("好", 1.5)),
+        language="zh",
+    )
+    found = whisper_cli(tmp_path, Calls(half)).transcribe(
+        tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)
+    )
+    assert [(w.start, w.text) for w in found[0].words] == [(1.0, "你"), (1.5, "好")]
+    assert found[0].text == "你好"
+
+
+@pytest.mark.parametrize(
+    ("language", "tokens", "expected"),
+    [
+        (
+            "en",
+            [(" me", 1.0), (" '", 1.5), ("cause", 1.6), (" $", 2.0), ("50", 2.1)],
+            [(1.0, "me"), (1.5, "'cause"), (2.0, "$50")],
+        ),
+        (
+            "zh",
+            [
+                ("（", 0.9),
+                ("我", 1.0),
+                ("i", 1.5),
+                ("Phone", 1.7),
+                ("，", 1.9),
+                ("好", 2.0),
+            ],
+            [(0.9, "（我"), (1.5, "iPhone，"), (2.0, "好")],
+        ),
+    ],
+)
+def test_marks_and_word_pieces_join_the_word_they_belong_to(language, tokens, expected):
+    heard = words_file(segment(*(word(*each) for each in tokens)), language=language)
+    (line,) = captions.lines_of_words(heard, 9)
+    assert [(w.start, w.text) for w in line.words] == expected
 
 
 def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path):
-    model = tmp_path / "model.bin"
-    model.write_bytes(b"x")
     calls = []
 
     def runner(name, *args, **more):
         calls.append(name)
         return b""
 
-    silent = FfmpegWhisper(model, run=runner)
+    silent = whisper_cli(tmp_path, runner)
     assert silent.transcribe(tmp_path / "a.mp4", 0, 3, None, tmp_path) == []
     assert calls == ["ffprobe"]
 
 
-def test_a_missing_text_file_after_ffmpeg_is_an_error_not_an_empty_clip(tmp_path):
-    def runner(name, *args, **more):
-        return b"0\n" if name == "ffprobe" else b""
-
-    with pytest.raises(UserError, match="wrote no speech text"):
-        FfmpegWhisper(tmp_path / "m.bin", run=runner).transcribe(
-            tmp_path / "a.mp4", 0, 3, None, tmp_path
+def test_a_missing_words_file_is_an_error_not_an_empty_clip(tmp_path):
+    with pytest.raises(UserError, match="wrote no speech text.*brew upgrade whisper"):
+        whisper_cli(tmp_path, Calls(None)).transcribe(
+            tmp_path / "a.mp4", 0, 3, None, scratch_of(tmp_path)
         )
 
 
-def test_only_one_whole_mark_is_noise():
-    kept = parse_segments('{"start":0,"end":1,"text":"[a] and [b]"}\n')
-    assert [s.text for s in kept] == ["[a] and [b]"]
-    assert not parse_segments('{"start":0,"end":1,"text":"(music)"}\n')
+def test_only_one_whole_mark_is_noise(tmp_path):
+    marks = words_file(
+        segment(
+            word(" [", 1.0),
+            word("a", 1.1),
+            word("]", 1.2),
+            word(" and", 1.3),
+            word(" [b]", 1.4),
+        ),
+        segment(word(" (", 5.0), word("music", 5.1), word(")", 5.2)),
+    )
+    found = whisper_cli(tmp_path, Calls(marks)).transcribe(
+        tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)
+    )
+    assert [s.text for s in found] == ["[a] and [b]"]
 
 
 def test_the_command_prints_the_captions_from_the_chosen_transcriber(

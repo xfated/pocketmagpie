@@ -371,10 +371,7 @@ def _start(folder_: Folder, at: str) -> Seconds:
         return time
     cut = load_revision(folder_)
     beats = Beats.of(
-        load_song(folder_),
-        cut.settings.song.start,
-        presets(folder_).defaults.fps,
-        cut.settings.song.steps_per_beat,
+        load_song(folder_), cut.settings.song, presets(folder_).defaults.fps
     )
     try:
         return beats.time(float(at[:-1]))
