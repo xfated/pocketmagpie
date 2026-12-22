@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie import cli, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
+from pocketmagpie.framing import Subject
 from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action
 from pocketmagpie.presets import presets
@@ -309,7 +310,7 @@ def action(start, end):
 
 def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
     cut = played((1, 2, {}))
-    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3)
+    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3, {})
     assert (found.shot, found.clip, found.ends, found.missing) == (1, "s1", 2, 0.8)
     assert (found.what, found.source, found.sure) == ("Pours.", "m1", True)
 
@@ -321,13 +322,13 @@ def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
 )
 def test_what_is_missing_is_counted_in_seconds_of_the_reel(speed):
     cut = played((1, 2, {"speed": speed}))
-    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
-    (found,) = cut_short(cut, [action(1.5, 4)], 0.3)
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3, {}) == []
+    (found,) = cut_short(cut, [action(1.5, 4)], 0.3, {})
     assert found.missing == 0.5
 
 
 def test_actions_are_listed_in_the_order_they_start():
-    found = cut_short(played((1, 2, {})), [action(1.6, 3), action(1.2, 3)], 0.3)
+    found = cut_short(played((1, 2, {})), [action(1.6, 3), action(1.2, 3)], 0.3, {})
     assert [each.start for each in found] == [1.2, 1.6]
 
 
@@ -338,29 +339,74 @@ def test_actions_are_listed_in_the_order_they_start():
 )
 def test_a_shot_that_isnt_carried_on_is_judged_where_it_ends(after):
     cut = played((1, 2, {}), after)
-    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3)
+    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3, {})
     assert found.shot == 1
 
 
 def test_an_action_that_ends_within_the_margin_is_not_named():
-    assert cut_short(played((1, 2, {})), [action(1.5, 2.3)], 0.3) == []
+    assert cut_short(played((1, 2, {})), [action(1.5, 2.3)], 0.3, {}) == []
 
 
 def test_a_run_of_shots_in_one_clip_is_judged_where_the_run_ends():
     cut = played((1, 2, {}), (2, 3, {}))
-    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
-    (found,) = cut_short(cut, [action(1.5, 3.8)], 0.3)
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3, {}) == []
+    (found,) = cut_short(cut, [action(1.5, 3.8)], 0.3, {})
     assert (found.shot, found.missing) == (2, 0.8)
 
 
 def test_a_freeze_inside_a_run_does_not_end_it():
     cut = played((1, 2, {}), (2, 2.5, {"freeze": True}), (2, 3, {}))
-    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3, {}) == []
 
 
 def test_a_reversed_shot_is_not_judged():
     cut = played((1, 2, {"reverse": True}))
-    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3, {}) == []
+
+
+PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
+THING = Subject(kind="object", box=(0.4, 0.2, 0.2, 0.6))
+
+
+def people_in(monkeypatch, subjects, named=False, platform="darwin"):
+    monkeypatch.setattr(sheets.sys, "platform", platform)
+    unfinished = action(1.5, 2.8)._replace(named=named)
+    (found,) = cut_short(played((1, 2, {})), [unfinished], 0.3, subjects)
+    return found.people
+
+
+def test_a_cut_short_moment_that_names_people_has_people(monkeypatch):
+    assert people_in(monkeypatch, {}, named=True, platform="linux") is True
+
+
+@pytest.mark.parametrize("second", [1, 2])
+def test_a_person_seen_in_any_second_of_the_action_counts(monkeypatch, second):
+    seconds = [[], [], [], []]
+    seconds[second] = [PERSON]
+    assert people_in(monkeypatch, {"f": seconds}) is True
+
+
+def test_a_person_seen_only_outside_the_action_does_not_count(monkeypatch):
+    seconds = [[PERSON], [THING], [], [PERSON]]
+    assert people_in(monkeypatch, {"f": seconds}) is False
+
+
+def test_people_is_unknown_off_a_mac(monkeypatch):
+    seconds = [[], [], [], []]
+    assert people_in(monkeypatch, {"f": seconds}, platform="linux") is None
+
+
+def test_people_is_unknown_without_saved_subjects(monkeypatch):
+    assert people_in(monkeypatch, {"g": [[PERSON]]}) is None
+
+
+def test_the_pack_says_a_moment_with_named_people_has_people(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("brief", "set", "--person", "Mia")
+    moment = ["moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x"]
+    pmag(*moment, "--people", "Mia", "Pours.")
+    (found,) = pmag("review-pack")["cut_short"]
+    assert found["people"] is True
 
 
 def test_the_pack_lists_a_moment_that_the_cut_leaves_unfinished(folder, monkeypatch):
@@ -372,4 +418,5 @@ def test_the_pack_lists_a_moment_that_the_cut_leaves_unfinished(folder, monkeypa
     (found,) = pack["cut_short"]
     assert (found["shot"], found["clip"], found["source"]) == (1, "c001", "m1")
     assert found["sure"] is True
+    assert found["people"] is None
     assert found["missing"] == pytest.approx(0.4)
