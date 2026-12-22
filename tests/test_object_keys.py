@@ -181,6 +181,13 @@ def test_the_keys_are_where_the_render_shows_the_object_in_a_fitted_format(
     assert_keys_follow_the_render(found, range(int(playing["until"] * FPS)))
 
 
+def test_the_keys_are_where_the_render_shows_the_object_in_a_smaller_picture(folder):
+    pmag("set", "framing.default_mode=fit", "framing.fit_scale=0.6")
+    edit(shot())
+    found = keys_of(folder, 1, *EXACT)
+    assert_keys_follow_the_render(found, range(int(1.5 * FPS)))
+
+
 def test_the_keys_are_where_the_render_shows_the_object_in_a_filled_format(folder):
     edit(shot())
     found = keys_of(folder, 1, *EXACT)
