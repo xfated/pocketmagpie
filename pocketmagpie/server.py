@@ -55,6 +55,7 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import (
     behind,
@@ -114,9 +115,13 @@ from pocketmagpie.watch import ClipResult, failed_clips
 PAGES = Path(__file__).parents[1] / "app"
 
 
-def listen(port: int) -> socket.socket:
+def refuse_claude_start() -> None:
     if actor() == "claude":
         raise UserError("Claude can't start the app, where it would act as the user.")
+
+
+def listen(port: int) -> socket.socket:
+    refuse_claude_start()
     try:
         return socket.create_server(("127.0.0.1", port))
     except OSError as error:
@@ -181,9 +186,11 @@ def _app(address: str, key: str) -> Starlette:
         # A program on this Mac can send any header. It must not act as the user, for
         # example to render a final or comment as the user.
         given = headers.get("pmag-key", "")
-        if request.method not in ("GET", "HEAD") and not secrets.compare_digest(
-            given.encode(), key.encode()
-        ):
+        # Opening the page shows the caller no key: the key goes only to the browser.
+        needs_key = (
+            request.method not in ("GET", "HEAD") and request.url.path != chat.PAGE_PATH
+        )
+        if needs_key and not secrets.compare_digest(given.encode(), key.encode()):
             error = (
                 "This page can only look, because `pmag app` didn't open it. Fix: use "
                 "the page that it opened, or stop it and start it again."
@@ -191,8 +198,15 @@ def _app(address: str, key: str) -> Starlette:
             return _with_safety_headers(JSONResponse({"error": error}, 403))
         return _with_safety_headers(await answer(request))
 
+    async def reopen_page(request: Request) -> Response:
+        opened = await run_in_threadpool(
+            tools.open_page, f"http://{address}/#key={key}"
+        )
+        return JSONResponse({"opened": opened})
+
     return Starlette(
         routes=[
+            Route(chat.PAGE_PATH, reopen_page, methods=["POST"]),
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
@@ -897,10 +911,14 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    stop = _stops.get(project_folder(folder))
-    if not stop:
-        raise UserError("The app isn't working on this. In a terminal, press Ctrl+C.")
-    stop.set()
+    project = project_folder(folder)
+    if stop := _stops.get(project):
+        stop.set()
+        return {}
+    with recorded("render --cancel"):
+        found = cancel_render(project / "stamps")
+        if not found.cancelled:
+            raise UserError(found.words)
     return {}
 
 

@@ -561,3 +561,16 @@ def test_old_activity_results_read_in_words(old, new):
 def test_a_file_has_a_sha256(tmp_path):
     (tmp_path / "a").write_bytes(b"abc")
     assert file_sha256(tmp_path / "a") == hashlib.sha256(b"abc").hexdigest()
+
+
+def test_a_lock_says_who_holds_it_and_forgets_the_holder_before(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "PATIENCE", 0)
+    path = tmp_path / "edit.lock"
+    with ThreadPoolExecutor(1) as other:
+        for holder, words in (("The draft render runs.", None), ("", state.BUSY)):
+            holding = locked(path, holder=holder)
+            other.submit(holding.__enter__).result()
+            with pytest.raises(state.Busy) as refused, locked(path):
+                pass
+            assert str(refused.value) == (words or holder)
+            other.submit(holding.__exit__, None, None, None).result()

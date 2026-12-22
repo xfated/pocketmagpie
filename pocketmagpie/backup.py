@@ -51,6 +51,7 @@ NEVER_EXPORTED = (
     "models",
     "samples",
     "app.log",
+    "shell.log",
     "app-start.json",
     "chat.json",
 )
