@@ -607,10 +607,12 @@ def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
     assert "matte" not in saved
     assert "window" not in saved
     assert "fill" not in saved
+    assert "grade" not in saved
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
     assert "matte" not in printed
     assert "window" not in printed
     assert "fill" not in printed
+    assert "grade" not in printed
 
 
 def test_the_printed_edit_keeps_the_fill(folder):
@@ -626,6 +628,62 @@ def test_the_printed_edit_keeps_the_fill(folder):
     printed = CliRunner().invoke(app, ["build"]).stdout
     [shown] = json.loads(printed)["insets"]
     assert shown["fill"] == "#0000ff"
+    assert pmag("build", printed)["revision"] == built["revision"]
+
+
+def test_a_graded_inset_changes_only_its_own_picture(folder):
+    grey = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.25, 0.5, 0.5, 1),
+        "grade": {"saturation": -1},
+    }
+    coloured = {**grey, "box": box(0.75, 0.75, 0.5, 0.5), "grade": {}}
+    pmag("build", json.dumps(shots(grey, coloured)))
+    frames = draft_frames()
+    height, width = frames.shape[1:3]
+    left = frames[12, height // 2, width // 4].astype(int)
+    assert np.ptp(left) <= 4
+    assert left.min() > 40
+    assert seen(frames, 12, 0.75, 0.75) == "green"
+    assert seen(frames, 12, 0.75, 0.25) == "red"
+
+
+def test_the_reel_grade_comes_on_top_of_the_grade_of_an_inset(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "grade": {"exposure": -1},
+    }
+
+    def middle():
+        frame = draft_frames()[12]
+        return int(frame[frame.shape[0] // 2, frame.shape[1] // 2].max())
+
+    pmag("build", json.dumps(shots(inset)))
+    once = middle()
+    pmag("edit", "grade", "--exposure", "-1")
+    assert middle() < once - 20
+
+
+def test_the_printed_edit_keeps_the_grade_of_an_inset(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "grade": {"saturation": -0.5},
+    }
+    built = pmag("build", json.dumps(shots(inset)))
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    [shown] = json.loads(printed)["insets"]
+    assert shown["grade"] == {"saturation": -0.5}
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
