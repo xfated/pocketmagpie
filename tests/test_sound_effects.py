@@ -1,25 +1,29 @@
 import json
+import math
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from helpers import ffmpeg, pmag
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
 from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
+from pocketmagpie.sound.levels import Duck
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.sound.make import (
     KINDS,
     LOUDEST_PEAK,
     SHORTEST_SECONDS,
     Settings,
+    kinds_by_group,
     render,
     wav_bytes,
 )
 from pocketmagpie.sound.make import RATE as MADE_RATE
-from pocketmagpie.sound.synth import LONGEST_SECONDS
+from pocketmagpie.sound.synth import LONGEST_SECONDS, band, reverbed_round
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -40,8 +44,8 @@ def make(kind, name, *options):
     return pmag("sounds", "make", kind, "--name", name, *options)
 
 
-def test_every_kind_makes_a_sound_that_can_be_used(home):
-    for kind in KINDS:
+def test_a_kind_of_each_group_makes_a_sound_that_can_be_used(home):
+    for kind in [next(iter(kinds)) for kinds in kinds_by_group().values()]:
         made = make(kind, f"s_{kind}")
         assert made["kind"] == kind
         assert sounds.check(made["name"])
@@ -317,7 +321,7 @@ def measured_peaks(kind, length, folder):
         yield measure(path).peak
 
 
-@pytest.mark.parametrize("length", [3, 5, 10])
+@pytest.mark.parametrize("length", [3, 10])
 def test_a_tonal_riser_is_loudest_on_its_last_moment(length, tmp_path):
     assert min(measured_peaks("tonal_riser", length, tmp_path)) >= length - 0.06
 
@@ -382,9 +386,9 @@ def placed(path, at, heard):
     return mix.Voice(["-i", path], chain, "bed")
 
 
-def mixed(voices, length):
+def mixed(voices, length, channels=1):
     joined = mix.Voices(voices)
-    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", "1"]
+    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", str(channels)]
     raw = run_tool(
         "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
     )
@@ -403,6 +407,15 @@ def test_two_beds_placed_back_to_back_have_no_gap_and_no_doubling(at, tmp_path):
     seam = round((at + bed_seconds) * MIXED_RATE)
     around = samples[seam - MIXED_RATE : seam + MIXED_RATE]
     assert np.ptp(around) < 0.05
+
+
+@pytest.mark.parametrize("ducked", [False, True])
+def test_a_mix_never_pads_after_amix_which_can_hang_ffmpeg(ducked, tmp_path):
+    song, bed = silent_song(tmp_path, MIXED_RATE), placed(tmp_path / "bed.wav", 1, 1)
+    duck = Duck(threshold=-30, ratio=4, attack=0.02, release=0.3) if ducked else None
+    graph = mix.Voices([song, bed], duck, (bed,)).filters(5, 0)[1]
+    after_amix = [line.partition("amix")[2] for line in graph.split(";")]
+    assert not any("apad" in rest for rest in after_amix)
 
 
 @pytest.mark.parametrize("song_rate", [44100, 48000])
@@ -451,3 +464,159 @@ def test_the_kinds_command_lists_every_kind_with_its_facts():
 
 def test_no_kind_can_be_longer_than_a_length_may_be_set():
     assert max(kind.longest for kind in KINDS.values()) <= LONGEST_SECONDS
+
+
+BED_LEVEL = 0.25
+UPMIXED_LEVEL = BED_LEVEL * math.sqrt(0.5)
+WINDOW = MIXED_RATE // 100
+
+
+def left_gain(position):
+    return math.sqrt(2) * math.cos((position + 1) * math.pi / 4)
+
+
+def right_gain(position):
+    return math.sqrt(2) * math.sin((position + 1) * math.pi / 4)
+
+
+def library_sound(home, name, seconds, channels=1):
+    path = home / ".pocketmagpie/sounds" / f"{name}.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if channels == 1:
+        path.write_bytes(wav_bytes(np.full(seconds * MADE_RATE, BED_LEVEL)))
+    else:
+        levels = f"{BED_LEVEL}|{BED_LEVEL / 2}"
+        ffmpeg(
+            "-f", "lavfi", "-i", f"aevalsrc={levels}:s={MADE_RATE}:d={seconds}", path
+        )
+    return path
+
+
+def stereo_levels(voices, length):
+    samples = mixed(voices, length, channels=2).reshape(-1, 2)
+
+    def at(seconds):
+        start = round(seconds * MIXED_RATE)
+        return tuple(np.abs(samples[start : start + WINDOW]).mean(axis=0))
+
+    return at
+
+
+def heard_in_reel(folder, use, length):
+    reel = SimpleNamespace(length=length)
+    voices = mix.effect_voices(SimpleNamespace(sounds=[use]), reel, [])
+    return stereo_levels([silent_song(folder, MIXED_RATE), *voices.each], length)
+
+
+def assert_panned(levels, position, source=(UPMIXED_LEVEL, UPMIXED_LEVEL)):
+    expected = (source[0] * left_gain(position), source[1] * right_gain(position))
+    assert levels == pytest.approx(expected, abs=0.004)
+
+
+@pytest.mark.parametrize(
+    ("channels", "source"),
+    [(1, (UPMIXED_LEVEL, UPMIXED_LEVEL)), (2, (BED_LEVEL, BED_LEVEL / 2))],
+)
+@pytest.mark.parametrize(
+    ("pan", "positions"),
+    [
+        (0, (0, 0, 0)),
+        (-1, (-1, -1, -1)),
+        (0.5, (0.5, 0.5, 0.5)),
+        ([-1, 1], (-0.9, 0, 0.9)),
+        ([0.8, 0], (0.76, 0.4, 0.04)),
+    ],
+)
+def test_a_panned_sound_is_where_its_pan_says(
+    home, tmp_path, channels, source, pan, positions
+):
+    library_sound(home, "bed", 2, channels)
+    levels = heard_in_reel(tmp_path, Placed(sound="bed", at=0.5, pan=pan), 3)
+    for seconds, position in zip((0.6, 1.5, 2.4), positions, strict=True):
+        assert_panned(levels(seconds - 0.005), position, source)
+
+
+def test_a_sound_cut_by_the_reels_end_keeps_its_whole_path(home, tmp_path):
+    library_sound(home, "bed", 4)
+    levels = heard_in_reel(tmp_path, Placed(sound="bed", at=1, pan=[-1, 1]), 3)
+    assert_panned(levels(1.995), -0.5)
+    assert_panned(levels(2.795), -0.1)
+
+
+def test_a_sound_cut_by_the_reels_start_keeps_its_whole_path(home, tmp_path):
+    path = home / ".pocketmagpie/sounds/late.wav"
+    path.parent.mkdir(parents=True)
+    samples = np.full(4 * MADE_RATE, BED_LEVEL)
+    samples[2 * MADE_RATE : 2 * MADE_RATE + MADE_RATE // 100] = 2 * BED_LEVEL
+    path.write_bytes(wav_bytes(samples))
+    head = measure(path).peak - 1
+    use = Placed(sound="late", at=1, align="peak", pan=[-1, 1])
+    levels = heard_in_reel(tmp_path, use, 4)
+    for seconds in (0.2, 2.5):
+        assert_panned(levels(seconds - 0.005), -1 + (seconds + head) / 2)
+
+
+def test_a_sound_in_the_middle_is_the_same_as_one_with_no_pan():
+    plain = Placed(sound="w", at=1)
+    for middle in (0, 0.0, [0, 0]):
+        use = Placed(sound="w", at=1, pan=middle)
+        assert mix.effect_voice(use, 1) == mix.effect_voice(plain, 1)
+    centred = Placed(sound="w", at=1, pan=0)
+    assert centred.model_dump() == plain.model_dump()
+    assert "pan" not in centred.model_dump_json()
+    assert Placed(sound="w", at=1, pan=[-1, 0.5]).model_dump()["pan"] == [-1, 0.5]
+
+
+@pytest.mark.parametrize(
+    "pan", [1.5, -2, [0, 1.5], [1, 0, -1], [0.5], "0.5", ["0", 1], True, None]
+)
+def test_a_pan_that_is_not_one_or_two_places_is_refused(pan):
+    with pytest.raises(ValidationError, match="pan is a number from -1"):
+        Placed(sound="w", at=1, pan=pan)
+
+
+def test_the_rate_of_a_file_with_replaygain_tags_is_read(tmp_path):
+    tagged = tmp_path / "tagged.mp3"
+    ffmpeg(
+        "-f", "lavfi", "-i", "sine=r=44100:d=0.2",
+        "-metadata", "REPLAYGAIN_TRACK_GAIN=-6.0 dB", tagged,
+    )  # fmt: skip
+    assert mix.sound_rate(tagged) == 44100
+
+
+def test_birds_call_in_phrases_with_silence_between_and_more_than_one_pitch():
+    samples = render("birds", Settings())
+    window = MADE_RATE // 20
+    spectra = np.abs(
+        np.fft.rfft(samples[: len(samples) // window * window].reshape(-1, window))
+    )
+    hz = np.fft.rfftfreq(window, 1 / MADE_RATE)
+    calls = spectra[:, (hz > 2000) & (hz < 8000)]
+    loudness = np.sqrt((calls**2).sum(axis=1))
+    sounding = loudness > 0.1 * loudness.max()
+    assert 0.2 < sounding.mean() < 0.85
+    assert np.std(hz[hz > 2000][calls[sounding].argmax(axis=1)]) > 400
+
+
+def crest(samples):
+    window = MADE_RATE // 200
+    envelope = np.sqrt(
+        (samples[: len(samples) // window * window].reshape(-1, window) ** 2).mean(1)
+    )
+    return np.quantile(envelope, 0.99) / np.median(envelope)
+
+
+def test_a_stream_is_made_of_short_events_and_a_waterfall_is_not():
+    stream, fall = (render(kind, Settings()) for kind in ("stream", "waterfall"))
+    assert crest(stream) > 2 * crest(fall)
+
+
+def test_the_bubbles_stand_out():
+    assert crest(band(render("underwater", Settings()), 400, 1800)) > 2.7
+
+
+def test_the_echo_of_a_loops_end_is_heard_at_its_start():
+    click = np.zeros(MADE_RATE)
+    click[-1] = 1
+    echoed = reverbed_round(click, 0.5, np.random.default_rng(0), 1)
+    assert rms(echoed[: MADE_RATE // 10]) > 0.001

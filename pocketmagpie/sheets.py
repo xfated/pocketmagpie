@@ -41,6 +41,7 @@ from pocketmagpie.state import (
     UserError,
     clip_fix,
     folder_settings,
+    frame_at,
     replace_file,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -327,7 +328,7 @@ def _draft_format(folder: Folder) -> tuple[PlannedSize, float]:
 
 
 def _reel_length(cut: Revision, fps: float) -> Seconds:
-    return round(sum(clip.length for clip in cut.clips) * fps) / fps
+    return frame_at(sum(clip.length for clip in cut.clips), fps) / fps
 
 
 def _draft_stills(
@@ -470,7 +471,7 @@ def spread_frames(frames: list[int]) -> list[int]:
 
 def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> list[int]:
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
-    borders = [round(end * fps) for end in ends]
+    borders = [frame_at(end, fps) for end in ends]
     counts = [after - before for before, after in pairwise(borders)]
     total = borders[-1]
     wanted = [0, total - 1]
@@ -486,7 +487,7 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
 
 
 def _on_frame(time: float, fps: float) -> float:
-    return round(time * fps) / fps
+    return frame_at(time, fps) / fps
 
 
 def _nearest_hit(hits: Sequence[Seconds], time: Seconds) -> Seconds | None:
@@ -503,7 +504,7 @@ def cuts_on_beats(
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
     found = []
     for end in ends:
-        frame = round(end * beats.fps)
+        frame = frame_at(end, beats.fps)
         on_grid = frame / beats.fps
         nearest = min(beats.step_frames, key=lambda each: abs(each - frame))
         found.append(

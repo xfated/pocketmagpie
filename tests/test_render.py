@@ -1035,7 +1035,7 @@ def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path(monkeypatch):
 
     def followed(shown, freeze):
         shown = shown.model_copy(update={"freeze": freeze})
-        return render._followed(shown, file, 9 / 16, None, "fill", cut)
+        return render.followed(shown, file, 9 / 16, None, "fill", cut)
 
     for shown in (clip, inset):
         assert followed(shown, False) == "a path"
@@ -1082,7 +1082,16 @@ def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel(
     assert list(left) == sorted(left)
 
 
-def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
+@pytest.mark.parametrize(
+    ("reads_from_files", "option"),
+    [(True, "-/filter:v"), (False, "-filter_script:v")],
+)
+def test_a_long_filter_chain_goes_in_a_script_in_the_cache(
+    folder, monkeypatch, reads_from_files, option
+):
+    monkeypatch.setattr(
+        render, "ffmpeg_reads_options_from_files", lambda: reads_from_files
+    )
     file = next(f for f in library(folder).files if f.path == "a.mp4")
     keys = [Key(at=0, value=1), Key(at=100, value=2)]
     args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
@@ -1090,11 +1099,60 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
     short = render._filters(*args, Playback(1), (0, 30))
     assert short[-2] == "-vf"
     long = render._filters(*args, Playback(keys), (0, 2500))
-    script = Path(long[long.index("-filter_script:v") + 1])
+    script = Path(long[long.index(option) + 1])
     assert script.is_relative_to(folder.state / "cache")
     assert "-vf" not in long
     assert len(script.read_text()) > 100_000
     assert render._filters(*args, Playback(keys), (0, 2500)) == long
+
+
+@pytest.mark.parametrize(
+    ("reads_from_files", "option"),
+    [(True, "-/filter_complex"), (False, "-filter_complex_script")],
+)
+def test_a_long_whole_graph_goes_in_a_script(
+    tmp_path, monkeypatch, reads_from_files, option
+):
+    monkeypatch.setattr(
+        render, "ffmpeg_reads_options_from_files", lambda: reads_from_files
+    )
+    graph = long_chain("[0:v]", "[v]")
+    given, script = render._filter_option(open_folder(tmp_path), graph, whole=True)
+    assert given == option
+    assert Path(script).read_text() == graph
+
+
+def test_a_short_filter_chain_does_not_ask_for_the_version_of_ffmpeg(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(render, "ffmpeg_reads_options_from_files", pytest.fail)
+    folder = open_folder(tmp_path)
+    assert render._filter_option(folder, "null") == ["-vf", "null"]
+    assert render._filter_option(folder, "null", whole=True)[0] == "-filter_complex"
+
+
+def long_chain(start="", end=""):
+    padding = "x" * 1000
+    fillers = [
+        f"null@{n}{padding}" for n in range(render.LONGEST_INLINE_FILTERS // 1000)
+    ]
+    return start + ",".join(["negate", *fillers]) + end
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
+    clip = Path(__file__).parent / "synthetic/landscape.mp4"
+    ends = ("[0:v]", "[v]") if whole else ("", "")
+    chain = long_chain(*ends)
+    assert len(chain) > render.LONGEST_INLINE_FILTERS
+
+    def rendered(filters):
+        options = render._filter_option(open_folder(tmp_path), filters, whole=whole)
+        mapped = ["-map", "[v]"] if whole else []
+        raw = ["-frames:v", "3", "-pix_fmt", "gray", "-f", "rawvideo"]
+        return run_tool("ffmpeg", "-i", clip, *mapped, *options, *raw)
+
+    assert rendered(chain) == rendered("negate".join(ends))
 
 
 def frame_means(folder):

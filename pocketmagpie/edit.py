@@ -45,7 +45,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
-from pocketmagpie.keys import Key, Keyed, frame_at
+from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -75,7 +75,15 @@ from pocketmagpie.sound import (
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
-from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    actor,
+    frame_at,
+    locked,
+)
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
@@ -348,7 +356,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
 
 
 def _starts_before_the_end(start: float, total: float, fps: float) -> bool:
-    return round(start * fps) < round(total * fps)
+    return frame_at(start, fps) < frame_at(total, fps)
 
 
 def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str, Any]:
@@ -380,13 +388,13 @@ def reel_length(cut: Revision) -> Seconds:
 
 def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
     return [
-        (round(round(start * fps) / fps, 6), round(start + clip.length, 6))
+        (round(frame_at(start, fps) / fps, 6), round(start + clip.length, 6))
         for clip, start in reel_starts(cut.clips)
     ]
 
 
 def frames_of(spans: list[tuple[float, float]], fps: float) -> list[tuple[int, int]]:
-    return [(round(began * fps), round(until * fps)) for began, until in spans]
+    return [(frame_at(began, fps), frame_at(until, fps)) for began, until in spans]
 
 
 def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
@@ -989,7 +997,7 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     for (number, clip), began in zip(enumerate(clips, 1), (0.0, *cuts), strict=False):
         if not clip.moves or clip.file not in files:
             continue
-        frames = round(clip.length * fps)
+        frames = frame_at(began + clip.length, fps) - frame_at(began, fps)
         for name in (name for name in names if name in found.formats):
             style = found.formats[name]
             mode = style.mode or settings.framing.default_mode
@@ -1013,7 +1021,7 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
 
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     fps = output_fps(folder, project_settings(folder))
-    edges = [round(cut * fps) for cut in (0.0, *cuts)]
+    edges = [frame_at(cut, fps) for cut in (0.0, *cuts)]
     counts = [b - a for a, b in pairwise(edges)]
     lengths = load_shots(folder).lengths
     _, refused = plan_windows(clips, counts, fps, lengths)
@@ -1086,7 +1094,7 @@ def _with_moment(
 
 
 def _moment_end(last: Seconds, fps: float, length: Seconds) -> Seconds:
-    frames = round(last * fps) + math.floor(length * fps + 1e-6)
+    frames = frame_at(last, fps) + math.floor(length * fps + 1e-6)
     return round(frames / fps, 6)
 
 
@@ -1118,7 +1126,7 @@ def _clips(
         except ValidationError as error:
             problems += _wrong(error, [label])
             continue
-        cut = round(round(part.until * fps) / fps, 6)
+        cut = round(frame_at(part.until, fps) / fps, 6)
         length = cut - last
         then = _then(part.then, label, output, problems)
         moved = _moves(part.moves, label, (last, cut), beats, problems)
@@ -1288,7 +1296,7 @@ def _edit(
         return add_revision(folder, old, command, change([*old.clips]))
 
 
-def _clip(clips: list[Clip], number: int) -> Clip:
+def clip_numbered(clips: list[Clip], number: int) -> Clip:
     if not 1 <= number <= len(clips):
         raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
     return clips[number - 1]
@@ -1329,7 +1337,7 @@ def _left_out_shot(folder: Folder, shots: list[Shot], id: str) -> str | None:
 
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        old, found = _clip(clips, number), load_shots(folder)
+        old, found = clip_numbered(clips, number), load_shots(folder)
         here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
@@ -1372,8 +1380,8 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
 
 def move(folder: Folder, number: int, to: int) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        _clip(clips, to)
-        clips.remove(clip := _clip(clips, number))
+        clip_numbered(clips, to)
+        clips.remove(clip := clip_numbered(clips, number))
         clips.insert(to - 1, clip)
         return clips
 
@@ -1394,7 +1402,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
         return float(match[1]) * median(b - a for a, b in pairwise(song.beats))
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         _forward(old, number)
         rate = _plain_speed(old, number)
         if moves.keyed(old.moves):
@@ -1429,7 +1437,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 
 def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         _plain_speed(old, number)
         _not_frozen(old, number)
         files = {file.id: file.video for file in videos(folder)}
@@ -1511,7 +1519,7 @@ def crop(
     }
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         crops = {**old.crops}
         crop = crops.pop(format, Crop())
         if new:
@@ -1556,7 +1564,7 @@ def grade(
         return _set(folder, {"grade": new.model_dump()}, command)
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         clips[number - 1] = old.model_copy(
             update={"grade": changed(old.grade), "pinned": True}
         )
@@ -1573,7 +1581,7 @@ def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool
 
 def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        new = _clip(clips, number).model_copy(update={"pinned": pinned})
+        new = clip_numbered(clips, number).model_copy(update={"pinned": pinned})
         clips[number - 1] = new
         return clips
 

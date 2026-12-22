@@ -1565,3 +1565,54 @@ def test_motion_fps_holds_arriving_leaving_and_the_plate_wipe(
         found.append(box_of(page) if drawing_of == "box_of" else clips(page, ".plate"))
     page.close()
     assert found[0] == found[1] == found[2] != found[3]
+
+
+CURVED = {"size": 0.08, "curve": 120}
+LAID_OUT_AGAIN = {
+    "a later arrival": {"gap": 0.1},
+    "a font swap": {"gap": 0.1, "fonts": ["DejaVu Serif"], "font_every": 0.5},
+    "spacing keys": {"spacing": keys((0, 0), (30, 0.3))},
+    "blurred arrivals": {"gap": 0.1, "in_time": 0.5, "from_blur": 0.02},
+}
+
+
+def resting_letters(chrome, time, **settings):
+    page = opened(chrome, **CURVED, **settings)
+    for frame in range(round(time * FPS) + 1):
+        seek(page, frame / FPS)
+    found = [box for box in rects(page, ".inner") if any(box)]
+    page.close()
+    return np.array(found)
+
+
+@pytest.mark.parametrize("again", LAID_OUT_AGAIN)
+@pytest.mark.parametrize("words", ["AB CDE", "AB CDE\nFG H"])
+@pytest.mark.parametrize("piece", ["line", "word", "letter"])
+def test_a_curved_line_rests_its_letters_in_the_same_places_for_every_piece(
+    chrome, drawn, piece, words, again
+):
+    settings = {"words": words, **LAID_OUT_AGAIN[again]}
+    expected = resting_letters(chrome, 1.5, **settings, piece="all")
+    found = resting_letters(chrome, 1.5, **settings, piece=piece)
+    assert found == pytest.approx(expected, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("piece", "shown_alone"),
+    [("line", ["AB CDE", "FG H"]), ("word", ["AB", "CDE", "FG", "H"])],
+)
+def test_a_curved_piece_shown_alone_bows_as_it_would_as_the_whole_text(
+    chrome, drawn, piece, shown_alone
+):
+    times = [0.5 * n for n in range(len(shown_alone))]
+    for time, words in zip(times, shown_alone, strict=True):
+        expected = resting_letters(chrome, time + 0.2, words=words)
+        found = resting_letters(
+            chrome,
+            time + 0.2,
+            words="AB CDE\nFG H",
+            piece=piece,
+            times=times,
+            one_at_a_time=True,
+        )
+        assert found == pytest.approx(expected, abs=0.01)
