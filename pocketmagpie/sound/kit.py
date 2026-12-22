@@ -42,7 +42,6 @@ class KitSound(NamedTuple):
     tags: list[str]
     peak: Seconds
     place: str
-    lufs: float
     move_seconds: list[Seconds] | None = None
 
     @property
@@ -65,7 +64,7 @@ class KitSound(NamedTuple):
 
     @property
     def description(self) -> str:
-        return f"{self.about} Avoid: {'; '.join(self.avoid)}"
+        return f"{self.about} Fits: {'; '.join(self.fits)}"
 
 
 class Index(NamedTuple):
@@ -80,7 +79,7 @@ def index() -> Index:
 
 
 def archive_path() -> Path:
-    return Path.home() / ".pocketmagpie/downloads/sfx-0.7.0.tgz"
+    return Path.home() / ".pocketmagpie/downloads" / Path(ARCHIVE.address).name
 
 
 def is_downloaded() -> bool:
@@ -111,17 +110,14 @@ def _says(text: str, word: str) -> bool:
 
 
 def _score(wanted: list[str], sound: KitSound) -> int:
-    weighted = {
-        TITLE_WEIGHT: sound.name_and_tags,
-        FITS_WEIGHT: " ".join(sound.fits),
-        ABOUT_WEIGHT: f"{sound.about} {sound.mood}",
-        AVOID_WEIGHT: " ".join(sound.avoid),
-    }
+    weighted = (
+        (TITLE_WEIGHT, sound.name_and_tags),
+        (FITS_WEIGHT, " ".join(sound.fits)),
+        (ABOUT_WEIGHT, f"{sound.about} {sound.mood}"),
+        (AVOID_WEIGHT, " ".join(sound.avoid)),
+    )
     return sum(
-        weight
-        for weight, text in weighted.items()
-        for word in wanted
-        if _says(text, word)
+        weight for weight, text in weighted for word in wanted if _says(text, word)
     )
 
 
@@ -145,6 +141,10 @@ def keep_archive(received: Path) -> None:
     check_download(received, ARCHIVE)
     archive_path().parent.mkdir(parents=True, exist_ok=True)
     add_own_file(received, archive_path())
+
+
+def forget_archive() -> None:
+    archive_path().unlink(missing_ok=True)
 
 
 def take_out(sound: KitSound, target: Path) -> None:

@@ -365,8 +365,8 @@ def test_a_yes_used_during_the_download_leaves_no_sound(folder, served, monkeypa
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     store = online.get_sound
 
-    def store_then_lose_the_yes(row, name, role):
-        made = store(row, name, role)
+    def store_then_lose_the_yes(row, name, role, **more):
+        made = store(row, name, role, **more)
         request = machines.check_approval(
             folder,
             command="sounds get",

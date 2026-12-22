@@ -3904,7 +3904,8 @@ def get_sound(
     library.check_role(role)
     row = online.details(identifier)
     approval = None
-    if actor() == "claude" and online.needs_download(identifier):
+    needs_yes = actor() == "claude"
+    if needs_yes and online.needs_download(identifier):
         folder = announced_folder()
         approval = check_approval(
             folder,
@@ -3913,12 +3914,15 @@ def get_sound(
             inputs=identifier,
             detail=f" ({identifier}: {row['title']}, licence {row['licence']}{online.download_note(identifier)})",
         )
-    made = online.get_sound(row, name, role)
+    may_download = approval is not None or not needs_yes
+    made = online.get_sound(row, name, role, may_download=may_download)
     if approval is not None:
         try:
             mark_used(folder, approval)
         except NeedsApproval:
             library.remove_sound(name)
+            if row["source"] == "kit":
+                kit.forget_archive()
             raise
     if as_json:
         _print_json(made)

@@ -8,7 +8,6 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie.describe import DESCRIPTION_LENGTH
 from pocketmagpie.sound import kit, recordings
 from pocketmagpie.sound.library import (
     MOST_SOUND_BYTES,
@@ -347,8 +346,12 @@ def _decode_recording(identifier: str, scratch: Path, decoded: Path) -> None:
     )
 
 
-def _decode_kit_sound(sound: kit.KitSound, scratch: Path, decoded: Path) -> None:
+def _decode_kit_sound(
+    sound: kit.KitSound, scratch: Path, decoded: Path, *, may_download: bool
+) -> None:
     if not kit.is_downloaded():
+        if not may_download:
+            raise UserError("The kept kit is gone or damaged. Fix: run this again")
         received = scratch / "received"
         _receive(kit.ARCHIVE.address, kit.ARCHIVE.place, received)
         kit.keep_archive(received)
@@ -360,7 +363,7 @@ def _decode_kit_sound(sound: kit.KitSound, scratch: Path, decoded: Path) -> None
 def _kit_facts(sound: kit.KitSound) -> dict[str, Any]:
     return {
         "tags": sound.tags,
-        "description": sound.description[:DESCRIPTION_LENGTH],
+        "description": sound.description,
         "peak": sound.peak,
     }
 
@@ -375,7 +378,9 @@ def needs_download(identifier: str) -> bool:
     return not (identifier.startswith(kit.ID_PREFIX) and kit.is_downloaded())
 
 
-def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
+def get_sound(
+    row: dict[str, Any], name: str, role: str | None, *, may_download: bool = True
+) -> dict[str, Any]:
     known: dict[str, Any] = {}
     with scratch_folder("pmag-download-") as scratch:
         decoded = scratch / "decoded.wav"
@@ -383,7 +388,7 @@ def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any
             _decode_recording(row["id"], scratch, decoded)
         elif row["source"] == "kit":
             sound = kit.by_identifier(row["id"])
-            _decode_kit_sound(sound, scratch, decoded)
+            _decode_kit_sound(sound, scratch, decoded, may_download=may_download)
             known = _kit_facts(sound)
         else:
             received = scratch / "download"

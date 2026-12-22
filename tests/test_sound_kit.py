@@ -6,7 +6,9 @@ import pytest
 from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import cli
 from pocketmagpie.cli import app
+from pocketmagpie.machines import NeedsApproval
 from pocketmagpie.recommend import rank
 from pocketmagpie.sound import kit, online
 from pocketmagpie.sound.library import facts_of, sounds
@@ -63,8 +65,9 @@ def test_a_search_finds_sounds_by_what_they_are_for():
 
 
 def test_a_sound_to_avoid_for_the_words_ranks_below_one_that_fits():
-    calm = kit.search("calm", kit.index().sounds)
-    assert calm and all("calm" not in " ".join(each.avoid).lower() for each in calm[:3])
+    fits = SOUND._replace(fits=["calm scenes"], avoid=[])
+    avoided = fits._replace(avoid=["calm scenes with a voice"])
+    assert kit.search("calm", [avoided, fits]) == [fits]
 
 
 def test_a_group_lists_only_its_sounds():
@@ -115,16 +118,49 @@ def test_a_kit_sound_keeps_its_peak_and_can_be_recommended(downloads):
     assert (row["licence"], row["credit"], row["cleared"]) == ("cc0", None, True)
     assert row["peak"] == facts_of(sounds.check("end_card")).peak == SOUND.peak
     assert rank("sparkling logo")["recommended"][0]["name"] == "end_card"
+    assert rank("speech")["recommended"] == []
 
 
-def test_claude_needs_a_yes_only_for_the_download(downloads, monkeypatch):
+def test_a_peak_is_never_taken_off_the_moment_twice():
+    assert not [each.id for each in kit.index().sounds if "−" in each.place]
+
+
+def ask(sound, name):
+    return CliRunner().invoke(app, ["sounds", "get", sound.identifier, "--name", name])
+
+
+@pytest.fixture
+def approved(downloads, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    command = ["sounds", "get", SOUND.identifier, "--name", "end_card"]
-    refused = CliRunner().invoke(app, command)
+    refused = ask(SOUND, "end_card")
     assert refused.exit_code == 4 and "whole kit" in refused.stderr
     assert not downloads
+    request = refused.stderr.split("pmag approve ")[1].split()[0]
     monkeypatch.delenv("PMAG_ACTOR")
+    assert CliRunner().invoke(app, ["approve", request]).exit_code == 0
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+
+
+def test_claude_needs_a_yes_only_for_the_download(approved, downloads):
+    assert ask(SOUND, "end_card").exit_code == 0
+    assert ask(OTHER, "label").exit_code == 0
+    assert len(downloads) == 1
+
+
+def test_a_yes_taken_back_during_the_download_keeps_no_kit(approved, monkeypatch):
+    def taken_back(folder, request):
+        raise NeedsApproval("The user took back the request")
+
+    monkeypatch.setattr(cli, "mark_used", taken_back)
+    assert ask(SOUND, "end_card").exit_code == 4
+    assert not kit.is_downloaded() and not sounds.names()
+
+
+def test_claude_can_not_download_when_the_kept_kit_goes_away(downloads, monkeypatch):
     get(SOUND, "end_card")
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    get(OTHER, "label")
+    monkeypatch.setattr(online, "needs_download", lambda identifier: False)
+    kit.forget_archive()
+    refused = ask(OTHER, "label")
+    assert refused.exit_code == 1 and "run this again" in refused.stderr
     assert len(downloads) == 1

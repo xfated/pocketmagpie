@@ -16,8 +16,7 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   trip". An effect with no job is noise.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
-- Every sound goes with something the viewer sees happen. A big picture change usually gets
-  one; an ordinary cut does not (see **When a sound belongs**). Take sounds from the kit or
+- Put sounds only where they belong (see **When a sound belongs**). Take them from the kit or
   make them (see **The kit** and **Sound kinds**) and read `pmag sounds list --json` for each
   one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
@@ -82,16 +81,19 @@ and places.
 - `pmag sounds kit --json` lists the groups. `needs` says what must happen in the picture. If
   nothing in the shot answers it, take nothing from that group. Many groups are for text and
   graphics on screen or for a thing that is seen, not for scenery.
-- `pmag sounds kit <what happens> --json` or `--group <group>` lists sounds. Read `about`,
-  `fits`, `avoid` and `mood`: drop a sound when `avoid` describes this moment, even if its name
-  matches. The first row is only the best match of words. If none fits, use none.
+- `pmag sounds kit --group <group> --json` lists the sounds of a group, and
+  `pmag sounds kit <what happens> --json` searches all of them. Choosing the group by its
+  `needs` is surer: the first row of a search is only the best match of words. Read `about`,
+  `fits`, `avoid` and `mood`, and drop a sound when `avoid` describes this moment. If none
+  fits, use none. When `matches` is more than the rows you got, add `--count`.
 - Match the strength (soft, medium, hard) to the size of the change and the mood, and
   `move_seconds` to the length of the move.
 - `pmag sounds get <id> --name <name>` fetches it. Only the first one asks the user: it
   downloads the whole kit (24 MB). Get only what the edit uses.
-- Give every kit sound `"align": "peak"` and put `at` where `place` says. Its `peak` is the
-  moment meant to meet the picture, not always the loudest one, and is 0 for a sound that
-  starts with the action.
+- Give every kit sound `"align": "peak"` and make `at` the moment that `place` names. The
+  engine starts the sound earlier by its `peak`, so never subtract that yourself. `peak` is
+  the moment meant to meet the picture, not always the loudest one, and is 0 for a sound
+  that starts with the action.
 - Their levels are already set by role, so start at `volume` 0, lower under a voice.
 
 ## Sound kinds
