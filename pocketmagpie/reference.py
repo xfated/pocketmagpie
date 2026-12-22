@@ -4,7 +4,7 @@ import sys
 import tempfile
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -17,20 +17,23 @@ from pydantic import Field
 
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
-from pocketmagpie.framing import cg_image
+from pocketmagpie.framing import cg_image, vision_box
 from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
+from pocketmagpie.project import project_settings
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
-from pocketmagpie.sheets import reference_sheet
 from pocketmagpie.song import (
     RATE,
     Band,
+    decode_song,
     find_beats,
     lag_on_hits,
     later_by,
+    song_path,
     tempo_of,
 )
+from pocketmagpie.song_place import SongPlace, same_song
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.sound.timeline import Lufs, loudness
 from pocketmagpie.sound.tracks import best_track, probe_sound
@@ -51,12 +54,16 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-READING_VERSION = 4
+READING_VERSION = 5
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
+SONG_NOT_FOUND = (
+    "The reference's sound was not found in the project's song. It is another song, "
+    "version or speed."
+)
 HIDDEN_PLACE = "[hidden: it looks like a location]"
 LONGEST_READ_TEXT = 300
 COMMAND_NAMES = {"add", "list"}
@@ -170,10 +177,36 @@ class Rhythm(State):
     cuts: list[CutOnBeat]
 
 
+class SeenText(NamedTuple):
+    text: str
+    x: float
+    y: float
+    height: float
+
+
+Recognise = Callable[[Picture], list[SeenText]]
+
+
 class OnScreenText(State):
     start: Seconds
     end: Seconds
     text: str
+    x: float
+    y: float
+    height: float
+    reel: Seconds | None = None
+
+
+class SameSong(SongPlace):
+    reel: Seconds
+
+
+class SongFound(State):
+    place: SongPlace | None
+
+
+class Shots(State):
+    shots: list[ReferenceShot]
 
 
 class HeardSound(State):
@@ -200,6 +233,7 @@ class Reading(State):
     storyboard: str
     stills: int
     missing: dict[str, str]
+    song: SameSong | None = None
 
 
 class Beats(State):
@@ -330,14 +364,12 @@ def _copy(folder: Folder, source: Path, video: Video, target: Path) -> None:
 
 
 def read_reference(folder: Folder, name: str) -> Reading:
+    # Deferred: sheets imports this module for the review pack's reference check.
+    from pocketmagpie.sheets import reference_sheet
+
     path, video = reference_path(folder, name)
     settings = folder_settings(folder).reference
-    pictures = small_pictures(path, video)
-    fps = video.fps
-    length = len(pictures) / fps
-    measures = measure(pictures)
-    found = find_transitions(measures, fps, settings)
-    shots = shots_between(found, length, pictures, fps, measures.box)
+    shots, length = find_shots(path, video, settings)
     storyboard, stills = reference_sheet(
         folder,
         name,
@@ -348,25 +380,52 @@ def read_reference(folder: Folder, name: str) -> Reading:
     parts = Parts(folder, path)
     beats = parts.beats()
     onsets = parts.onsets()
+    song = parts.song(folder, project_settings(folder).song.reel_start)
+    text = parts.text(video, settings.text_every)
     return Reading(
         name=name,
         length=round(length, 3),
         width=video.width,
         height=video.height,
-        fps=round(fps, 3),
+        fps=round(video.fps, 3),
         shots=shots,
         pace=pace(shots, length, settings.pace_seconds),
         rhythm=None if beats is None else rhythm(shots, beats, settings.on_beat),
         sounds=None
         if onsets is None
         else heard_sounds(onsets, shots, beats, settings.on_beat),
-        text=parts.text(video, settings.text_every),
+        text=None if text is None else with_reel_times(text, song),
         speech=parts.speech(length),
         loudness=parts.loudness(length),
         storyboard=storyboard,
         stills=stills,
         missing=parts.missing,
+        song=song,
     )
+
+
+def with_reel_times(
+    texts: list[OnScreenText], song: SameSong | None
+) -> list[OnScreenText]:
+    return [each.model_copy(update={"reel": _reel_time(each, song)}) for each in texts]
+
+
+def _reel_time(text: OnScreenText, song: SameSong | None) -> Seconds | None:
+    if song is None or not song.start <= text.start < song.end:
+        return None
+    reel = round(text.start + song.reel, 3)
+    return reel if reel >= 0 else None
+
+
+def find_shots(
+    path: Path, video: Video, settings: ReferenceSettings
+) -> tuple[list[ReferenceShot], Seconds]:
+    pictures = small_pictures(path, video)
+    length = len(pictures) / video.fps
+    measures = measure(pictures)
+    found = find_transitions(measures, video.fps, settings)
+    shots = shots_between(found, length, pictures, video.fps, measures.box)
+    return shots, length
 
 
 def small_pictures(path: Path, video: Video) -> Pictures:
@@ -1001,32 +1060,196 @@ class Parts:
         )
         return kept.texts if kept else None
 
+    def song(self, folder: Folder, reel_start: Seconds) -> SameSong | None:
+        if self._no_sound("song"):
+            return None
+        path = song_path(folder)
+        if not path.is_file():
+            self.missing["song"] = "The project has no song."
+            return None
+        kept = self._kept(
+            f"song-{short_fingerprint(file_hash(path))}",
+            SongFound,
+            lambda: SongFound(place=same_song(self._samples(), decode_song(path))),
+        )
+        if kept is None:
+            return None
+        if kept.place is None:
+            self.missing["song"] = SONG_NOT_FOUND
+            return None
+        return SameSong(
+            **kept.place.model_dump(), reel=round(kept.place.at - reel_start, 3)
+        )
 
-def read_texts(path: Path, video: Video, every: Seconds) -> list[OnScreenText]:
-    width, height = video.width, video.height
+    def shots(self, video: Video, settings: ReferenceSettings) -> list[ReferenceShot]:
+        found = [
+            settings.cut,
+            settings.dark,
+            settings.bright,
+            settings.longest_transition,
+        ]
+        kept = self._kept(
+            f"shots-{short_fingerprint(found)}",
+            Shots,
+            lambda: Shots(shots=find_shots(self.path, video, settings)[0]),
+        )
+        return kept.shots if kept else []
+
+
+def read_texts(
+    path: Path, video: Video, every: Seconds, recognise: Recognise | None = None
+) -> list[OnScreenText]:
+    count = round(video.duration * video.fps)
+    step = every * video.fps
+    sampled = _decoded(path, video, [], f"select='{_sample_filter(step)}'")
+    samples = _sample_frames(count, step)
+    return find_texts(
+        sampled[: len(samples)],
+        samples[: len(sampled)],
+        lambda wanted: _window(path, video, wanted),
+        count,
+        video.fps,
+        recognise or recognise_text,
+    )
+
+
+# The filter and the list must pick the same frames: the first one at or after each step.
+def _sample_filter(step: float) -> str:
+    return f"gt(floor((n+1e-6)/{step!r}),floor((n-1+1e-6)/{step!r}))"
+
+
+def _sample_frames(count: int, step: float) -> list[int]:
+    return [
+        frame
+        for frame in range(count)
+        if math.floor((frame + 1e-6) / step) > math.floor((frame - 1 + 1e-6) / step)
+    ]
+
+
+def _window(path: Path, video: Video, wanted: range) -> Pictures:
+    # Half a frame early, so that rounding of the times can't skip the first one.
+    seek = ["-ss", f"{max(0.0, (wanted.start - 0.5) / video.fps):.6f}"]
+    return _decoded(path, video, seek, "null", "-frames:v", str(len(wanted)))
+
+
+def _decoded(
+    path: Path, video: Video, seek: list[str], chosen: str, *until: str
+) -> Pictures:
+    args: list[str | Path] = [*seek, "-i", path, "-map", "0:V:0", "-vf", chosen]
+    args += [*until, "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo"]
     raw = run_tool(
-        *("ffmpeg", "-i", path, "-map", "0:V:0", "-vf", f"fps=1/{every:g}"),
-        *("-pix_fmt", "rgb24", "-f", "rawvideo"),
+        "ffmpeg",
+        *args,
         timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * video.duration,
     )
-    pictures = np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
-    seen = [recognise_text(picture) for picture in pictures]
-    return text_spans(seen, every)
+    return np.frombuffer(raw, np.uint8).reshape(-1, video.height, video.width, 3)
 
 
-def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
-    spans: list[OnScreenText] = []
-    open_: dict[str, OnScreenText] = {}
+class _FrameReader:
+    def __init__(
+        self, frames: Callable[[range], Pictures], recognise: Recognise
+    ) -> None:
+        self.frames = frames
+        self.recognise = recognise
+        self.windows: dict[range, Pictures] = {}
+        self.readings: dict[int, dict[str, SeenText]] = {}
+
+    def read(self, frame: int, picture: Picture) -> dict[str, SeenText]:
+        if frame not in self.readings:
+            found: dict[str, SeenText] = {}
+            for each in self.recognise(picture):
+                found.setdefault(text_key(each.text), each)
+            self.readings[frame] = found
+        return self.readings[frame]
+
+    def first_frame_where(self, window: range, key: str, *, shown: bool) -> int:
+        low, high = window.start, window.stop
+        while low < high:
+            middle = (low + high) // 2
+            if (key in self.read_in(window, middle)) == shown:
+                high = middle
+            else:
+                low = middle + 1
+        return low
+
+    def read_in(self, window: range, frame: int) -> dict[str, SeenText]:
+        if frame in self.readings:
+            return self.readings[frame]
+        if window not in self.windows:
+            self.windows[window] = self.frames(window)
+        pictures = self.windows[window]
+        return self.read(frame, pictures[min(frame - window.start, len(pictures) - 1)])
+
+
+def find_texts(
+    sampled: Pictures,
+    samples: Sequence[int],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    recognise: Recognise,
+) -> list[OnScreenText]:
+    reader = _FrameReader(frames, recognise)
+    seen = [
+        list(reader.read(frame, picture).values())
+        for frame, picture in zip(samples, sampled, strict=True)
+    ]
+    every = [*samples, count]
+    spans = []
+    for text, first, stop in _sample_spans(seen):
+        key = text_key(text.text)
+        start = end = 0
+        if first:
+            window = range(every[first - 1] + 1, every[first])
+            start = reader.first_frame_where(window, key, shown=True)
+        window = range(every[stop - 1] + 1, every[stop])
+        end = reader.first_frame_where(window, key, shown=False)
+        spans.append(_span(text, start / fps, end / fps))
+    return _in_order(spans)
+
+
+def text_key(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum()) or text
+
+
+def _sample_spans(seen: list[list[SeenText]]) -> list[tuple[SeenText, int, int]]:
+    spans: list[tuple[SeenText, int, int]] = []
+    open_: dict[str, tuple[SeenText, int]] = {}
     for number, texts in enumerate([*seen, []]):
-        at = round(number * every, 3)
-        for text in list(open_):
-            if text not in texts:
-                spans.append(open_.pop(text).model_copy(update={"end": at}))
-        for text in texts:
-            open_.setdefault(
-                text, OnScreenText(start=at, end=at, text=_cleaned_text(text))
-            )
+        found: dict[str, SeenText] = {}
+        for each in texts:
+            found.setdefault(text_key(each.text), each)
+        for key in list(open_):
+            if key not in found:
+                text, first = open_.pop(key)
+                spans.append((text, first, number))
+        for key, text in found.items():
+            open_.setdefault(key, (text, number))
+    return spans
+
+
+def _span(seen: SeenText, start: Seconds, end: Seconds) -> OnScreenText:
+    return OnScreenText(
+        start=round(start, 3),
+        end=round(end, 3),
+        text=_cleaned_text(seen.text),
+        x=seen.x,
+        y=seen.y,
+        height=seen.height,
+    )
+
+
+def _in_order(spans: list[OnScreenText]) -> list[OnScreenText]:
     return sorted(spans, key=lambda span: (span.start, span.text))
+
+
+def text_spans(seen: list[list[SeenText]], every: Seconds) -> list[OnScreenText]:
+    return _in_order(
+        [
+            _span(text, first * every, stop * every)
+            for text, first, stop in _sample_spans(seen)
+        ]
+    )
 
 
 def _cleaned_text(text: str) -> str:
@@ -1038,7 +1261,7 @@ def _cleaned_line(line: Segment) -> Segment:
     return line.model_copy(update={"text": _cleaned_text(line.text), "words": []})
 
 
-def recognise_text(picture: Picture) -> list[str]:
+def recognise_text(picture: Picture) -> list[SeenText]:
     # Imported here because they take long to load.
     import objc
     import Vision
@@ -1052,10 +1275,18 @@ def recognise_text(picture: Picture) -> list[str]:
         if not done:
             raise UserError(f"Apple Vision could not read text: {error}")
         return [
-            str(found.topCandidates_(1)[0].string()).strip()
+            _seen_text(found)
             for found in request.results() or []
             if found.topCandidates_(1)
         ]
+
+
+def _seen_text(found: Any) -> SeenText:
+    text = str(found.topCandidates_(1)[0].string()).strip()
+    left, top, width, height = vision_box(found)
+    return SeenText(
+        text, round(left + width / 2, 3), round(top + height / 2, 3), height
+    )
 
 
 def sharpness(grey: NDArray[np.float64]) -> list[float]:

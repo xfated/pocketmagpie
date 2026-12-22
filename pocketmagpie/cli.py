@@ -698,6 +698,7 @@ DryRun = Annotated[
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
 PAGE_LIMIT = 28_000  # Claude Code shows about 30,000 characters of a command's output.
+KEPT_WHOLE = ("reference", "to_fix")
 Page = Annotated[
     int,
     typer.Option(
@@ -712,13 +713,13 @@ def say(text: object = "", err: bool = False) -> None:
     typer.echo(printable(text), err=err)
 
 
-def _print_json(result: dict[str, Any]) -> None:
+def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
     """Print one line. Long lists are cut, and `left_out` says by how many."""
     for name, value in result.items():
         if isinstance(value, str) and len(value) > LIMIT // 8:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
     left_out: dict[str, int] = {}
-    while len(text := json.dumps(result)) > LIMIT:
+    while len(text := json.dumps(result)) > limit:
         cuttable = [
             name
             for name, value in result.items()
@@ -728,7 +729,10 @@ def _print_json(result: dict[str, Any]) -> None:
             break
         name = max(
             cuttable,
-            key=lambda name: (name != "to_fix", len(json.dumps(result[name]))),
+            key=lambda name: (
+                -KEPT_WHOLE.index(name) if name in KEPT_WHOLE else 1,
+                len(json.dumps(result[name])),
+            ),
         )
         items = result[name]
         keep = len(items) * 9 // 10
@@ -4270,7 +4274,7 @@ def show_references(
 
 def _print_reading(found: Reading, as_json: bool) -> None:
     if as_json:
-        _print_json(found.model_dump(mode="json"))
+        _print_json(found.model_dump(mode="json"), limit=PAGE_LIMIT)
         return
     say(found.storyboard)
     for shot in found.shots:
@@ -4291,8 +4295,14 @@ def _print_reading(found: Reading, as_json: bool) -> None:
             f"Sound {sound.at:g} s: {sound.role} into shot {sound.shot} "
             f"({sound.change})"
         )
+    if song := found.song:
+        say(
+            f"Song: the reference starts {song.at:g} s into the song (reel "
+            f"{song.reel:g} s), same from {song.start:g} to {song.end:g} s"
+        )
     for text in found.text or []:
-        say(f"Text {text.start:g}-{text.end:g} s: {text.text}")
+        reel = "" if text.reel is None else f" (reel {text.reel:g} s)"
+        say(f"Text {text.start:g}-{text.end:g} s{reel}: {text.text}")
     for line in found.speech or []:
         say(f"Said {line.start:g}-{line.end:g} s: {line.text}")
     for missing, why in found.missing.items():

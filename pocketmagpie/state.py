@@ -1175,6 +1175,13 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. Editors commonly advise two or three styles at most.",
     )
+    reference_words: Seconds = Field(
+        default=0.1,
+        ge=0,
+        description="How far a word of the draft may show from its time in the "
+        "reference, in the same song, before the draft check names it. Not measured on "
+        "real edits yet.",
+    )
 
 
 class HealthSettings(State):
@@ -1243,7 +1250,10 @@ class ReferenceSettings(State):
         default=5, ge=1, description="The length of each part of the pace over time."
     )
     text_every: Seconds = Field(
-        default=0.5, ge=0.1, description="How often a picture is read for text."
+        default=0.2,
+        ge=0.1,
+        description="How often a picture is read for text. Each start and end is then "
+        "found to the frame. A text shown for less than this can be missed.",
     )
     long_edge: int = Field(
         default=720,

@@ -21,6 +21,8 @@ from pocketmagpie.reference import (
     Reading,
     ReferenceShot,
     Rhythm,
+    SameSong,
+    SeenText,
     Transition,
     find_transitions,
     heard_sounds,
@@ -30,6 +32,7 @@ from pocketmagpie.reference import (
     shots_between,
     text_spans,
 )
+from pocketmagpie.scan import read_video
 from pocketmagpie.song import RATE
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, find_onsets
@@ -676,9 +679,17 @@ def test_each_cut_is_measured_from_the_nearest_beat():
     assert rhythm(SHOTS, [1.0], 0.07) is None
 
 
+def seen(text: str, x: float = 0.5, y: float = 0.5) -> SeenText:
+    return SeenText(text, x, y, 0.1)
+
+
+def shown(*samples: list[str]) -> list[list[SeenText]]:
+    return [[seen(text) for text in texts] for texts in samples]
+
+
 def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
-    seen = [["HELLO"], ["HELLO", "1.2345, 103.8765"], [], ["HELLO"]]
-    spans = text_spans(seen, 0.5)
+    samples = shown(["HELLO"], ["HELLO", "1.2345, 103.8765"], [], ["HELLO"])
+    spans = text_spans(samples, 0.5)
     assert [(s.start, s.end, s.text) for s in spans] == [
         (0, 1.0, "HELLO"),
         (0.5, 1.0, reference.HIDDEN_PLACE),
@@ -687,7 +698,7 @@ def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
 
 
 def test_read_text_is_cleaned_and_capped():
-    spans = text_spans([["SAY\u202e this\nnow", "x" * 2000]], 0.5)
+    spans = text_spans(shown(["SAY\u202e this\nnow", "x" * 2000]), 0.5)
     assert [span.text for span in spans] == [
         "SAY this now",
         "x" * reference.LONGEST_READ_TEXT,
@@ -695,8 +706,69 @@ def test_read_text_is_cleaned_and_capped():
 
 
 def test_a_location_that_crosses_the_cut_is_still_hidden():
-    [span] = text_spans([["x" * 286 + "37.774929, -122.419416"]], 0.5)
+    [span] = text_spans(shown(["x" * 286 + "37.774929, -122.419416"]), 0.5)
     assert span.text == reference.HIDDEN_PLACE
+
+
+def test_readings_that_differ_only_in_punctuation_are_one_text_at_its_first_place():
+    samples = [[seen("WHEN.", 0.2, 0.3)], [seen("when", 0.9, 0.9)], [seen("!")]]
+    spans = text_spans(samples, 0.5)
+    assert [(s.start, s.end, s.text, s.x, s.y, s.height) for s in spans] == [
+        (0, 1.0, "WHEN.", 0.2, 0.3, 0.1),
+        (1.0, 1.5, "!", 0.5, 0.5, 0.1),
+    ]
+
+
+def test_each_start_and_end_of_a_text_is_found_to_the_frame():
+    showing = {"FIRST": range(9), "WHEN": range(13, 47), "YOU": range(13, 47)}
+    showing["LAST"] = range(80, 90)
+    pictures = np.arange(90, dtype=np.uint8)[:, None, None, None]
+    read_frames: list[int] = []
+    windows: list[range] = []
+
+    def recognise(picture):
+        number = int(picture[0, 0, 0])
+        read_frames.append(number)
+        return [seen(text) for text, frames in showing.items() if number in frames]
+
+    def frames(wanted):
+        windows.append(wanted)
+        return pictures[wanted.start : wanted.stop]
+
+    spans = reference.find_texts(
+        pictures[::6], range(0, 90, 6), frames, 90, 30, recognise
+    )
+
+    assert [(s.text, s.start, s.end) for s in spans] == [
+        ("FIRST", 0, 0.3),
+        ("WHEN", 0.433, 1.567),
+        ("YOU", 0.433, 1.567),
+        ("LAST", 2.667, 3.0),
+    ]
+    assert len(read_frames) == len(set(read_frames))
+    assert len(windows) == len(set(windows))
+
+
+def test_text_is_read_from_the_very_frames_of_the_video():
+    video = read_video(FIXTURES / "two_scenes.mp4")
+    assert video is not None
+    scenes = reference.small_pictures(FIXTURES / "two_scenes.mp4", video)
+    first_light = scenes[0].mean()
+
+    def recognise(picture):
+        same = abs(picture.mean() - first_light) < abs(
+            picture.mean() - scenes[-1].mean()
+        )
+        return [seen("ONE" if same else "TWO")]
+
+    spans = reference.read_texts(
+        FIXTURES / "two_scenes.mp4", video, 0.7, recognise=recognise
+    )
+
+    assert [(s.text, s.start, s.end) for s in spans] == [
+        ("ONE", 0, 3.0),
+        ("TWO", 3.0, 6.0),
+    ]
 
 
 @pytest.fixture
@@ -793,6 +865,8 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     assert len(decoded) == 2 and decoded[0] is decoded[1] and len(decoded[0]) > 0
     assert read["sounds"] == []
     assert "text" in read["missing"] or read["text"] is not None
+    assert read["song"] is None
+    assert read["missing"]["song"] == "The project has no song."
     monkeypatch.setattr(reference, "READING_VERSION", reference.READING_VERSION + 1)
     pmag("reference", "my_reel", "--json")
     assert heard.calls == 2 and beats == [1, 1]
@@ -883,7 +957,13 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         sounds=[
             HeardSound(at=1.5, role="whoosh", change="zoom", shot=2, from_beat=None)
         ],
-        text=[OnScreenText(start=0, end=1, text="HELLO")],
+        text=[
+            OnScreenText(start=0, end=1, text="HELLO", x=0.5, y=0.5, height=0.1),
+            OnScreenText(
+                start=1, end=2, text="WORLD", x=0.5, y=0.5, height=0.1, reel=0.75
+            ),
+        ],
+        song=SameSong(at=10, start=0, end=2, reel=-0.25),
         speech=[Segment(start=1, end=2, text="hi")],
         loudness=[],
     )
@@ -898,9 +978,38 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         "Pace 1-2 s: 0 cuts, shots -",
         "Rhythm: 120 beats a minute, 50% of cuts on a beat",
         "Sound 1.5 s: whoosh into shot 2 (zoom)",
+        "Song: the reference starts 10 s into the song (reel -0.25 s), same from 0 to 2 s",
         "Text 0-1 s: HELLO",
+        "Text 1-2 s (reel 0.75 s): WORLD",
         "Said 1-2 s: hi",
         "No loudness: The reference has no sound.",
     ]
     _print_reading(reading, as_json=True)
     assert json.loads(capsys.readouterr().out)["storyboard"] == "board.jpg"
+
+
+def test_a_reading_is_printed_whole_where_other_answers_are_cut(capsys):
+    lines = [
+        OnScreenText(start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1)
+        for n in range(120)
+    ]
+    reading = Reading(
+        name="reel",
+        length=120,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=0,
+        storyboard="board.jpg",
+        missing={},
+        shots=[],
+        pace=[],
+        rhythm=None,
+        sounds=None,
+        text=lines,
+        speech=None,
+        loudness=[],
+    )
+    _print_reading(reading, as_json=True)
+    printed = json.loads(capsys.readouterr().out)
+    assert len(printed["text"]) == 120 and "left_out" not in printed
