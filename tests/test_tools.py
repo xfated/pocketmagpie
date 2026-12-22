@@ -198,6 +198,62 @@ def test_processor_time_is_read_as_macos_and_linux_print_it(
     assert tools._cpu_seconds(1) == pytest.approx(seconds)
 
 
+def test_the_processor_time_of_a_program_and_all_it_started_is_read(monkeypatch):
+    asked = []
+
+    def run(name, command, timeout):
+        asked.append(command[-1])
+        return b"    7  0:01.23\n    8 00:01:02\n"
+
+    monkeypatch.setattr(tools, "_run", run)
+    monkeypatch.setattr(tools, "_below", lambda root: {8: "node", 9: "gone"})
+    assert tools._tree_cpu_seconds(7) == {7: pytest.approx(1.23), 8: 62}
+    assert asked == ["7,8,9"]
+
+
+def draw_while_working(tmp_path, monkeypatch, text, timeout):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_remote", lambda root, exempt: [])
+    run_program(
+        [script(tmp_path / "p", text)],
+        env={},
+        cwd=tmp_path,
+        timeout=timeout,
+        what="text layer",
+        failure="could not be drawn",
+        while_working=True,
+    )
+
+
+def test_a_program_that_keeps_working_may_take_longer_than_the_limit(
+    tmp_path, monkeypatch
+):
+    worked = itertools.count(1)
+    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: {root: next(worked)})
+    draw_while_working(tmp_path, monkeypatch, "/bin/sleep 1", timeout=0.2)
+    assert next(worked) > 2
+
+
+def test_a_program_that_does_no_work_is_stopped_with_what_it_started(
+    tmp_path, monkeypatch
+):
+    text = "/bin/sleep 30 &\necho $! > child\nwait"
+    message = "The text layer was stopped: it did no work for 0 s. Fix: quit other"
+    with pytest.raises(Stalled, match=message):
+        draw_while_working(tmp_path, monkeypatch, text, timeout=0.3)
+    assert_gone(int((tmp_path / "child").read_text()))
+
+
+def test_the_work_of_a_program_that_ended_is_not_taken_off_later_work(
+    tmp_path, monkeypatch
+):
+    readings = iter([{1: 0, 2: 100}, {1: 0.5}, {1: 0.5}])
+    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: next(readings))
+    with pytest.raises(Stalled):
+        draw_while_working(tmp_path, monkeypatch, "/bin/sleep 30", timeout=0.2)
+    assert next(readings, None) is None
+
+
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
     slow = tmp_path / "ffmpeg"
     slow.write_text("#!/bin/sh\n/bin/sleep 0.3\nexec /usr/bin/wc -c\n")
@@ -469,11 +525,14 @@ def test_a_program_and_what_it_started_are_stopped_on_the_event(tmp_path):
             )
     finally:
         stop.reset(token)
-    child = int((tmp_path / "child").read_text())
+    assert_gone(int((tmp_path / "child").read_text()))
+
+
+def assert_gone(pid):
     end = time.monotonic() + 5
     with pytest.raises(ProcessLookupError):
         while time.monotonic() < end:
-            os.kill(child, 0)
+            os.kill(pid, 0)
             time.sleep(0.05)
 
 

@@ -354,10 +354,7 @@ def _while_working(
             used = _cpu_seconds(process.pid)
             idle = used - used_before < LEAST_WORKING_CPU_SHARE * stall_seconds
             if idle and process.poll() is None:
-                raise Stalled(
-                    f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
-                    "Fix: quit other heavy apps, then try again"
-                ) from None
+                raise _stalled("ffmpeg", stall_seconds) from None
             # `communicate` takes its input only on the first call.
             unsent, used_before = None, used
 
@@ -368,10 +365,51 @@ def _cpu_seconds(pid: int) -> float:
         shown = _run("ps", command, LOOK_UP_SECONDS)
     except ToolError:
         return 0
+    return _clock_seconds(shown.decode())
+
+
+def _clock_seconds(clock: str) -> float:
     seconds = 0.0
-    for part in shown.decode().split(":"):
+    for part in clock.split(":"):
         seconds = seconds * 60 + float(part)
     return seconds
+
+
+def _stalled(what: str, seconds: float) -> Stalled:
+    return Stalled(
+        f"{what} was stopped: it did no work for {seconds:.0f} s. "
+        "Fix: quit other heavy apps, then try again"
+    )
+
+
+# A text layer's processes used 1% of a processor with the browser's pages frozen (5% for
+# 3 s) and at least 21% while drawing, on Linux with 4 cores and HyperFrames 0.10.46.
+LEAST_WORKING_CPU_SHARE_OF_A_TREE = 0.03
+
+
+def _tree_cpu_seconds(root: int) -> dict[int, float]:
+    try:
+        pids = ",".join(map(str, [root, *_below(root)]))
+        command = ["/bin/ps", "-o", "pid=,time=", "-p", pids]
+        shown = _run("ps", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return {}
+    rows = (line.split() for line in shown.decode().splitlines())
+    return {int(pid): _clock_seconds(clock) for pid, clock in rows}
+
+
+def _stop_if_idle(
+    process: subprocess.Popen[bytes],
+    what: str,
+    stall_seconds: float,
+    used_before: dict[int, float],
+) -> dict[int, float]:
+    used = _tree_cpu_seconds(process.pid)
+    worked = sum(seconds - used_before.get(pid, 0) for pid, seconds in used.items())
+    idle = worked < LEAST_WORKING_CPU_SHARE_OF_A_TREE * stall_seconds
+    if idle and process.poll() is None:
+        raise _stalled(f"The {what}", stall_seconds)
+    return used
 
 
 GH_SECONDS = 60
@@ -537,6 +575,7 @@ def run_program(
     exempt_launcher: str | None = None,
     online: bool = False,
     guard: Callable[[], UserError | None] | None = None,
+    while_working: bool = False,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
     # `online` is only for downloading a model that was asked for.
@@ -547,7 +586,8 @@ def run_program(
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
-        started, stopped = time.monotonic(), stop.get()
+        since, stopped = time.monotonic(), stop.get()
+        used: dict[int, float] = {}
         try:
             while process.poll() is None:
                 if stopped and stopped.is_set():
@@ -559,8 +599,11 @@ def run_program(
                     )
                 if guard and (stopping := guard()):
                     raise stopping
-                if time.monotonic() - started > timeout:
-                    raise UserError(f"The {what} took more than {timeout:.0f} s.")
+                if time.monotonic() - since > timeout:
+                    if not while_working:
+                        raise UserError(f"The {what} took more than {timeout:.0f} s.")
+                    used = _stop_if_idle(process, what, timeout, used)
+                    since = time.monotonic()
                 time.sleep(LOOK_EVERY_SECONDS)
         except BaseException:
             _stop(process)
