@@ -67,9 +67,11 @@ class BeatLine(NamedTuple):
     def nearest(self, time: Seconds, length: Seconds) -> Seconds:
         number = round((time - self.origin) / self.period)
         found = self.origin + number * self.period
-        if found < 0:
-            return found + self.period
-        return found - self.period if found > length else found
+        if found < -BEAT_EDGE_SECONDS:
+            found += self.period
+        elif found > length + BEAT_EDGE_SECONDS:
+            found -= self.period
+        return min(max(found, 0), length)
 
 
 @dataclass
@@ -101,7 +103,6 @@ class Plan(NamedTuple):
     pieces: list[Piece]
     fades: list[Fade]
     parts: list[JoinedPart]
-    length: Seconds
 
 
 def read_part(text: str) -> AskedPart:
@@ -126,7 +127,20 @@ def read_part(text: str) -> AskedPart:
     )
 
 
-def beat_line(beats: Sequence[Seconds], where: str = "This part") -> BeatLine:
+def _best_anchor(support: np.ndarray, times: np.ndarray, near: Seconds | None) -> int:
+    if near is not None:
+        closest = np.argsort(np.abs(times - near))[:FEWEST_FIT_BEATS]
+        best = int(closest[np.argmax(support[closest])])
+        if support[best] >= FEWEST_FIT_BEATS:
+            return best
+    return int(np.argmax(support))
+
+
+def beat_line(
+    beats: Sequence[Seconds],
+    where: str = "This part",
+    near: Seconds | None = None,
+) -> BeatLine:
     refused = UserError(
         f"{where} has fewer than {FEWEST_FIT_BEATS} beats on one beat length. "
         "Fix: take a longer part, or one with a steadier beat"
@@ -142,7 +156,7 @@ def beat_line(beats: Sequence[Seconds], where: str = "This part") -> BeatLine:
     period = near_usual.mean()
     counted = (times[None, :] - times[:, None]) / period
     fitting = np.abs(counted - np.round(counted)) <= MOST_BEAT_OFF_SHARE
-    anchor = int(np.argmax(fitting.sum(axis=1)))
+    anchor = _best_anchor(fitting.sum(axis=1), times, near)
     used = fitting[anchor]
     if used.sum() < FEWEST_FIT_BEATS:
         raise refused
@@ -161,7 +175,7 @@ def line_near(
         b for b in beats if start - BEAT_EDGE_SECONDS <= b <= end + BEAT_EDGE_SECONDS
     ]
     nearest = sorted(inside, key=lambda b: abs(b - time))[:MOST_FIT_BEATS]
-    return beat_line(sorted(nearest), f"{name} in {start:g}-{end:g} s")
+    return beat_line(sorted(nearest), f"{name} in {start:g}-{end:g} s", time)
 
 
 def fold_to_same_tempo(ratios: np.ndarray) -> np.ndarray:
@@ -274,8 +288,7 @@ def plan_join(
     for piece, fade in zip(pieces[1:], fades, strict=True):
         starts.append(total - fade.samples / 2)
         total += piece.samples - fade.samples
-    length = total / JOIN_RATE
-    if length > LONGEST_SECONDS:
+    if total / JOIN_RATE > LONGEST_SECONDS:
         raise UserError("The joined song would be over an hour. Fix: join less")
     parts = []
     for piece, start in zip(pieces, starts, strict=True):
@@ -292,7 +305,7 @@ def plan_join(
                 at=round(start / JOIN_RATE, 3),
             )
         )
-    return Plan(pieces, fades, parts, length)
+    return Plan(pieces, fades, parts)
 
 
 def _piece_filters(piece: Piece) -> list[str]:

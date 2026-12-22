@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie import song
 from pocketmagpie.cli import app
 from pocketmagpie.scan import scan
-from pocketmagpie.song_join import beat_line
+from pocketmagpie.song_join import beat_line, line_near
 from pocketmagpie.songs import KeptSong, joined_rights
 from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
@@ -343,6 +343,37 @@ def test_a_beat_line_is_not_bent_by_rounding_or_a_wrong_beat(extra, missed):
     line = beat_line(sorted(round(t * 50) / 50 for t in found))
     assert line.period == pytest.approx(0.48, abs=0.002)
     assert line.nearest(true[12] + 0.1, 100) == pytest.approx(true[12], abs=0.02)
+
+
+@pytest.mark.parametrize("tempo", [128, 124])
+@pytest.mark.parametrize("count", [16, 32, 64, 128])
+def test_a_song_trimmed_to_the_bar_keeps_its_edges(tempo, count):
+    length = count * 60 / tempo
+    beats = [round(i * 60 / tempo * 50) / 50 for i in range(count)]
+    for edge in (0, length):
+        line = line_near("trimmed", beats, 0, length, edge)
+        assert line.nearest(edge, length) == pytest.approx(edge, abs=0.01)
+
+
+@pytest.mark.parametrize("before_join", [3, 4, 5, 6, 7])
+def test_a_beat_line_follows_the_beats_by_the_join(before_join):
+    early = [i * 0.5 for i in range(20)]
+    late = [10.25 + i * 0.5 for i in range(before_join + 1)]
+    join = late[-1]
+    line = line_near("cut", early + late, 0, join, join)
+    assert line.nearest(join, 100) == pytest.approx(join, abs=0.01)
+
+
+def test_match_offers_no_place_that_join_would_move_far(tmp_path, monkeypatch):
+    def find(samples):
+        found = [round(float(t), 3) for t in click_times(samples)][:15]
+        found[12:] = [round(t + 0.25, 3) for t in found[12:]]
+        return found, found[::4]
+
+    monkeypatch.setattr(song, "find_beats", find)
+    add(tmp_path, "one", track(SECTION_A + SECTION_A))
+    found = pmag("match", "one", "--beats", 1, "--leave", "6.3-6.6")
+    assert found["places"] == []
 
 
 def test_beats_that_fit_no_one_beat_length_are_refused():

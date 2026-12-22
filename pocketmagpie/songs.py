@@ -91,6 +91,7 @@ MIN_CUT_SONG_SECONDS: Seconds = 1
 ASKED = "asked"
 # ebur128 reports silence as this.
 SILENT_LUFS = -70
+MOST_SNAP_SECONDS: Seconds = 0.1
 INHERITED = {
     "source",
     "licence",
@@ -589,9 +590,11 @@ def _join_periods(
     def period(time: Seconds) -> float:
         start, end = (0, time) if leaving else (time, record.length)
         try:
-            return line_near(name, record.beats, start, end, time).period
+            line = line_near(name, record.beats, start, end, time)
         except UserError:
             return np.nan
+        moved = abs(line.nearest(time, record.length) - time)
+        return np.nan if moved > MOST_SNAP_SECONDS else line.period
 
     return np.array([period(float(time)) for time in downbeat_times(heard)])
 
