@@ -104,6 +104,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+  Say whether a song is cleared only when the owner asks. Never remind them to clear it, or
+  to tag it when posting.
   Removing a kept song is the user's to do, with `/songs remove <name>`.
 - To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
   the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
@@ -121,11 +123,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `talking`, say talking was not checked.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
-  above. Remind them to tag the song when posting (TikTok: use song). Instagram may mute a song it
-  recognises; picking it in the app avoids that. A render warns about it.
+  above.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
-  sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
-  `cleared`, it is for drafts: say so. After you use a new song or sound, run
+  sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
+  is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
   `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
   fails, `describe` and `recommend` still work.
@@ -135,7 +136,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
   it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
   for a line before the song start; `beat` alone is null for a line before the first
-  beat. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
+  beat. Each line has `words`, each with a `start` in song seconds; a word's reel time is
+  the line's `at` + word start - line start. Lyrics saved before words were timed have lines
+  at fixed 3 s blocks and no `words`: hear them again with `--again`, on the owner's yes. A
+  cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 
 ## A tool that doesn't exist

@@ -1028,7 +1028,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it; the owner tags that song when posting."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it."""
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
     cuts = [_read_span(text) for text in cut or []]
@@ -3587,7 +3587,7 @@ def lyrics_of_a_song(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
     found = lyrics_of_song(name, language, again=again)
     if as_json:
         _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})

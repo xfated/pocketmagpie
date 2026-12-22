@@ -7,7 +7,6 @@ from typer.testing import CliRunner
 from pocketmagpie import song, songs
 from pocketmagpie.cli import app
 from pocketmagpie.reference import references_folder
-from pocketmagpie.render import song_warnings
 from pocketmagpie.scan import scan
 from pocketmagpie.state import open_folder
 from pocketmagpie.tools import find_tool
@@ -94,27 +93,6 @@ def test_a_reference_cannot_be_combined(folder, others):
     assert "give only one of a file, --kept or --reference" in (
         result.output + result.stderr
     )
-
-
-def test_a_render_without_a_reference_song_has_no_song_warning(folder):
-    assert song_warnings(folder) == []
-
-
-def test_a_render_warns_to_tag_the_reference_song(folder):
-    add_reference(folder)
-    pmag("--reference", "canada")
-    [note] = song_warnings(folder)
-    assert note == (
-        "The song is from the reference canada: tag that song when you post "
-        "(TikTok: use song)."
-    )
-
-
-def test_the_warning_stays_when_the_kept_song_is_deleted(folder):
-    add_reference(folder)
-    pmag("--reference", "canada", "--name", "hit")
-    songs.songs.path("hit").unlink()
-    assert len(song_warnings(folder)) == 1
 
 
 def test_a_cut_copy_keeps_its_reference(folder):

@@ -331,11 +331,16 @@ class State(BaseModel):
         return found
 
 
-DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_TRANSCRIBER = "whisper_cli"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 DEFAULT_WATCHER = "local"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
+
+
+class Word(State):
+    start: Seconds
+    text: str
 
 
 class Config(State):
@@ -346,7 +351,6 @@ class Config(State):
     whisper_model: Path | None = None
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
-    captions_queue: Seconds | None = Field(default=None, gt=0)
     graphics_launcher: Path | None = None
     graphics_node: Path | None = None
     graphics_browser: Path | None = None
@@ -366,7 +370,6 @@ PORTABLE_SETTINGS = (
     "vibes",
     "captions_language",
     "captions_transcriber",
-    "captions_queue",
     "sound_classifier",
     "sound_min_confidence",
     "watcher",

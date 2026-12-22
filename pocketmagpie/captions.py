@@ -6,11 +6,11 @@ import urllib.request
 from collections.abc import Callable
 from http.client import HTTPException
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from pydantic import Field
 
-from pocketmagpie import colour, timing
+from pocketmagpie import timing
 from pocketmagpie.assemble import Clip, load_revision, reel_starts
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
@@ -23,6 +23,7 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    Word,
     config,
     file_sha256,
     fingerprint,
@@ -30,7 +31,7 @@ from pocketmagpie.state import (
     tilde,
 )
 from pocketmagpie.timing import Speed
-from pocketmagpie.tools import ffmpeg_filters, run_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
 WHISPER_URL = (
@@ -39,15 +40,17 @@ WHISPER_URL = (
 )
 WHISPER_SHA256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 DOWNLOAD_TIMEOUT_SECONDS = 60
-WHISPER_FILTER = "whisper"
 FETCH_COMMAND = "pmag models fetch whisper"
-SECONDS_PER_MILLISECOND = 1e-3
+SECONDS_PER_CENTISECOND = 1e-2
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
-LOOSE_LINE = re.compile(
-    r'"start":\s*(?P<start>\d+).*?"end":\s*(?P<end>\d+).*?"text":\s*"(?P<text>.*?)"'
-    r'\s*(?:,\s*"language".*?)?\}\s*$'
+# On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
+LONGEST_WORD_SECONDS = 1.7
+SPACELESS_LANGUAGES = {"zh", "ja", "th", "lo", "my", "yue"}
+DTW_PRESETS = (
+    *("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en"),
+    *("large.v1", "large.v2", "large.v3", "large.v3.turbo"),
 )
 
 
@@ -55,6 +58,7 @@ class Segment(State):
     start: Seconds = Field(ge=0)
     end: Seconds = Field(ge=0)
     text: str
+    words: list[Word] = Field(default_factory=list)
 
 
 class Transcript(State):
@@ -92,20 +96,18 @@ class Transcriber(Protocol):
     ) -> list[Segment]: ...
 
 
-class FfmpegWhisper:
+class WhisperCli:
     name = DEFAULT_TRANSCRIBER
 
     def __init__(
         self,
         model: Path,
-        queue: Seconds | None = None,
         run: Callable[..., bytes] = run_tool,
-        filters: Callable[[], str] = ffmpeg_filters,
+        find: Callable[[str], str | None] = find_tool,
     ) -> None:
         self.model = model
-        self.queue = queue
         self.run = run
-        self.filters = filters
+        self.find = find
 
     def transcribe(
         self,
@@ -121,72 +123,140 @@ class FfmpegWhisper:
         ).strip():
             return []
         length = end - start
-        destination = scratch / "segments.jsonl"
+        scratch = scratch.resolve()
+        wav = scratch / "audio.wav"
+        timeout = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * length
+        # Fills in silence when the sound starts later than the picture, as on iPhone
+        # clips, which otherwise puts every time early by that gap.
         self.run(
             *("ffmpeg", "-ss", f"{start:.6f}", "-t", f"{length:.6f}"),
             *("-i", audio_source, "-map", "0:a:0"),
-            *("-af", self.filter(language, destination), "-f", "null"),
-            timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * length,
+            *("-af", "aresample=async=1:first_pts=0", "-ar", "16000", "-ac", "1"),
+            output=wav,
+            folder=scratch,
+            timeout=timeout,
         )
-        if not destination.exists():
+        words = scratch / "words"
+        # -nfa: the word times need flash attention off. -mc 0: with earlier text as
+        # context it skipped spoken intros and merged lines on a real song.
+        self.run(
+            *("whisper-cli", "-m", self.model, "-f", wav),
+            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(words)),
+            *("-nfa", "-dtw", dtw_preset(self.model), "-mc", "0", "-np"),
+            timeout=timeout,
+        )
+        found = words.with_suffix(".json")
+        if not found.exists():
             raise UserError(
-                "ffmpeg wrote no speech text. Fix: update ffmpeg with: "
-                "brew upgrade ffmpeg-full"
+                "whisper-cli wrote no speech text. Fix: update it with: "
+                "brew upgrade whisper.cpp"
             )
-        return parse_segments(destination.read_text())
-
-    def filter(self, language: str | None, destination: Path) -> str:
-        options = {
-            "model": colour.quote(self.model),
-            "language": language or AUTO_LANGUAGE,
-            "destination": colour.quote(destination),
-            "format": "json",
-        }
-        if self.queue is not None:
-            options["queue"] = f"{self.queue:g}"
-        return WHISPER_FILTER + "=" + ":".join(f"{k}={v}" for k, v in options.items())
+        return lines_of_words(found.read_bytes(), length)
 
     def check_ready(self) -> None:
-        if f" {WHISPER_FILTER} " not in self.filters():
+        if self.find("whisper-cli") is None:
             raise UserError(
-                "This ffmpeg has no whisper filter, so speech can't be turned into "
-                "text. Fix: brew install ffmpeg-full (ffmpeg 8 or later), or run: "
-                "just setup"
+                "There is no whisper-cli, so speech can't be turned into text. "
+                "Fix: brew install whisper.cpp, or run: just setup"
             )
         if not self.model.is_file():
             raise UserError(
                 f"The speech model is missing: {tilde(self.model)}. Fix: put "
                 f"{DEFAULT_MODEL.name} there, or run: {FETCH_COMMAND}"
             )
+        dtw_preset(self.model)
 
 
-def parse_segments(lines: str) -> list[Segment]:
-    found = []
-    for line in lines.splitlines():
-        heard = _read_line(line)
-        if heard:
-            start, end, text = heard
-            text = text.strip()
-            if text and not NOISE_MARKS.match(text):
-                found.append(Segment(start=start, end=end, text=text))
-    return found
+def dtw_preset(model: Path) -> str:
+    name = re.sub(r"-q\d+_\w+$", "", model.stem.removeprefix("ggml-")).replace("-", ".")
+    if not model.stem.startswith("ggml-") or name not in DTW_PRESETS:
+        raise UserError(
+            f"{model.name} is not a model whisper-cli can time words with. "
+            "Fix: use a model named ggml-<size>.bin, such as ggml-base.en.bin or "
+            f"ggml-large-v3-turbo-q5_0.bin (sizes: {', '.join(DTW_PRESETS)})"
+        )
+    return name
 
 
-def _read_line(line: str) -> tuple[Seconds, Seconds, str] | None:
+def _decoded(text: bytes) -> str:
+    return text.decode("utf-8", errors="replace").strip()
+
+
+def _has_letter(text: bytes) -> bool:
+    return bool(re.search(r"\w|\ufffd", _decoded(text)))
+
+
+# whisper-cli can split one character over two tokens, so tokens stay bytes until joined.
+def _ends_mid_character(text: bytes) -> bool:
     try:
-        each = json.loads(line)
-        start, end, text = each["start"], each["end"], str(each["text"])
-    except (ValueError, KeyError, TypeError):
-        # af_whisper may not escape the quotes in a text, which breaks the JSON.
-        loose = LOOSE_LINE.search(line)
-        if not loose:
-            return None
-        start, end, text = loose["start"], loose["end"], loose["text"]
-    return (
-        max(0, float(start) * SECONDS_PER_MILLISECOND),
-        max(0, float(end) * SECONDS_PER_MILLISECOND),
-        text,
-    )
+        text.decode("utf-8")
+    except UnicodeDecodeError as error:
+        return error.reason == "unexpected end of data"
+    return False
+
+
+def _starts_word(token: bytes, word: bytes, spaceless: bool) -> bool:
+    if token.startswith(b" "):
+        return True
+    if not spaceless or _ends_mid_character(word):
+        return False
+    inside_latin_word = word[-1:].isalnum() and token[:1].isalnum()
+    return _has_letter(word) and _has_letter(token) and not inside_latin_word
+
+
+HeardWord = tuple[Seconds, bytes]
+
+
+def _heard_words(tokens: list[dict[str, Any]], spaceless: bool) -> list[HeardWord]:
+    heard: list[HeardWord] = []
+    for token in tokens:
+        if token["text"].startswith("[_"):
+            continue
+        text = token["text"].encode("utf-8", errors="surrogateescape")
+        if not heard or _starts_word(text, heard[-1][1], spaceless):
+            heard.append((max(0, token["t_dtw"] * SECONDS_PER_CENTISECOND), text))
+        else:
+            start, word = heard[-1]
+            heard[-1] = start, word + text
+    return heard
+
+
+def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
+    lines: list[list[HeardWord]] = []
+    for each in heard:
+        if lines and each[0] - lines[-1][-1][0] <= LONGEST_WORD_SECONDS:
+            lines[-1].append(each)
+        else:
+            lines.append([each])
+    return lines
+
+
+def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
+    done = json.loads(raw.decode("utf-8", errors="surrogateescape"), strict=False)
+    spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
+    lines = [
+        line
+        for each in done["transcription"]
+        for line in _split_at_gaps(_heard_words(each["tokens"], spaceless))
+    ]
+    next_starts = [line[0][0] for line in lines[1:]] + [length]
+    found = []
+    for line, next_start in zip(lines, next_starts, strict=False):
+        joined = b"".join(word for _, word in line)
+        text = _decoded(joined)
+        if not _has_letter(joined) or NOISE_MARKS.match(text):
+            continue
+        start = line[0][0]
+        end = min(line[-1][0] + LONGEST_WORD_SECONDS, next_start, length)
+        found.append(
+            Segment(
+                start=start,
+                end=max(start, end),
+                text=text,
+                words=[Word(start=at, text=_decoded(word)) for at, word in line],
+            )
+        )
+    return found
 
 
 def model_path(settings: Config) -> Path:
@@ -234,9 +304,7 @@ def fetch_model(settings: Config) -> None:
 
 
 TRANSCRIBERS: dict[str, Callable[[Config], Transcriber]] = {
-    DEFAULT_TRANSCRIBER: lambda settings: FfmpegWhisper(
-        model_path(settings), settings.captions_queue
-    )
+    DEFAULT_TRANSCRIBER: lambda settings: WhisperCli(model_path(settings))
 }
 
 
