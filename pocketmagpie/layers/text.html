@@ -11,7 +11,7 @@ __FONTFACES__
 .line { display: inline-block; }
 .word, .letter, .inner { display: inline-block; white-space: pre; }
 .gone { display: none !important; }
-#behind, .plate { position: absolute; }
+#plates, .plate { position: absolute; }
 </style>
 </head>
 <body>
@@ -37,22 +37,21 @@ function withAlpha(colour, alpha) {
 }
 
 const perFrame = (value, frame) => Array.isArray(value) ? value[Math.min(Math.max(frame, 0), value.length - 1)] : value;
-const frameValue = (value) => Array.isArray(value) ? value[0] : value;
 function spaceLetters(frame) {
   const spacing = perFrame(S.spacing, frame) * fontSize;
   text.style.letterSpacing = spacing + "px";
   if (Array.isArray(S.spacing)) {
-    for (const line of lines) { line.style.marginInlineEnd = -spacing + "px"; }
+    for (const line of lines) { line.style.marginRight = -spacing + "px"; }
   }
 }
 
-function count(frame) {
+function writeNumbers(frame) {
   if (!S.numbers) { return; }
   const number = perFrame(S.numbers, frame);
   for (const { box, template } of counted) { box.textContent = withNumber(template, number); }
 }
 
-const withNumber = (words, number) => words.split("{number}").join(number);
+const withNumber = (words, number) => words.replaceAll("{number}", number);
 
 function placeAt(frame) {
   where.style.left = perFrame(S.x, frame) * W + "px";
@@ -69,7 +68,6 @@ where.style.maxWidth = S.wrap * W + "px";
 where.style.transform = `translate(-50%, -50%) rotate(${S.angle}deg)`;
 text.style.fontSize = fontSize + "px";
 text.style.textAlign = { left: "left", middle: "center", right: "right" }[S.align];
-text.style.letterSpacing = frameValue(S.spacing) * fontSize + "px";
 if (Array.isArray(S.spacing)) {
   text.style.whiteSpace = "nowrap";
   where.style.maxWidth = "none";
@@ -290,47 +288,65 @@ function showOnlyTheShownPieces(states) {
   holding.forEach(({ box, held }) => box.classList.toggle("gone", held.every((piece) => piece.classList.contains("gone"))));
 }
 
-const directions = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const GLYPH_OVERHANG = 0.1;
+const reveals = {
+  up: { step: [0, -1], towards: "top", from: "bottom" },
+  down: { step: [0, 1], towards: "bottom", from: "top" },
+  left: { step: [-1, 0], towards: "left", from: "right" },
+  right: { step: [1, 0], towards: "right", from: "left" },
+};
 const shadowReach = S.shadow > 0
   ? Math.hypot(S.shadow_x, S.shadow_y) * H + 2 * S.shadow_blur * H : 0;
-const inkRoom = (0.1 + S.outline) * fontSize + shadowReach;
-const openSide = -(fontSize + inkRoom);
+const inkRoom = (GLYPH_OVERHANG + S.outline) * fontSize;
+const openSide = -(W + H);
 const sides = ["top", "right", "bottom", "left"];
-const sideTowards = { up: "top", down: "bottom", left: "left", right: "right" };
-const sideAwayFrom = { up: "bottom", down: "top", left: "right", right: "left" };
 
-function revealMove(piece, way, hidden, sign) {
-  const [across, down] = directions[way];
-  const size = across ? piece.offsetWidth : piece.offsetHeight;
-  const travelled = hidden * (size + 2 * inkRoom);
+/* A word wider than wrap overflows the box of the whole text. */
+function inkSpan(piece) {
+  const inside = [...piece.querySelectorAll(".line")];
+  return {
+    left: Math.min(0, ...inside.map((line) => line.offsetLeft)),
+    right: Math.max(piece.offsetWidth, ...inside.map((line) => line.offsetLeft + line.offsetWidth)),
+  };
+}
+
+function revealMove(piece, ink, way, hidden, sign) {
+  const [across, down] = reveals[way].step;
+  const size = across ? ink.right - ink.left : piece.offsetHeight;
+  const travelled = hidden * (size + 2 * inkRoom + shadowReach);
   return { across: sign * across * travelled, down: sign * down * travelled, travelled };
 }
 
+const shadowRoomAtRest = (travelled) => Math.max(0, shadowReach - travelled);
+
 function reveal(piece, arrived, gone) {
+  const ink = inkSpan(piece);
   const moves = [];
   if (S.reveal_in !== "none") {
-    moves.push({ ...revealMove(piece, S.reveal_in, 1 - arrived, -1), edge: sideAwayFrom[S.reveal_in] });
+    moves.push({ ...revealMove(piece, ink, S.reveal_in, 1 - arrived, -1), edge: reveals[S.reveal_in].from });
   }
   if (S.reveal_out !== "none") {
-    moves.push({ ...revealMove(piece, S.reveal_out, gone, 1), edge: sideTowards[S.reveal_out] });
+    moves.push({ ...revealMove(piece, ink, S.reveal_out, gone, 1), edge: reveals[S.reveal_out].towards });
   }
-  const behind = moves.filter((move) => move.travelled > 0.001);
+  const clipping = moves.filter((move) => move.travelled > 0.001);
+  const overflow = { top: 0, right: ink.right - piece.offsetWidth, bottom: 0, left: -ink.left };
   const inset = (side) => {
-    const cut = behind.filter((move) => move.edge === side).map((move) => move.travelled - inkRoom);
+    const cut = clipping.filter((move) => move.edge === side)
+      .map((move) => move.travelled - inkRoom - shadowRoomAtRest(move.travelled) - overflow[side]);
     return (cut.length ? Math.max(...cut) : openSide) + "px";
   };
-  piece.style.clipPath = behind.length ? `inset(${sides.map(inset).join(" ")})` : "none";
+  piece.style.clipPath = clipping.length ? `inset(${sides.map(inset).join(" ")})` : "none";
   return {
     across: moves.reduce((sum, move) => sum + move.across, 0),
     down: moves.reduce((sum, move) => sum + move.down, 0),
   };
 }
 
-let behind = null;
+let plateLayer = null;
 if (S.plate) {
-  behind = where.parentNode.insertBefore(document.createElement("div"), where);
-  behind.id = "behind";
-  behind.style.opacity = S.plate_opacity;
+  plateLayer = where.parentNode.insertBefore(document.createElement("div"), where);
+  plateLayer.id = "plates";
+  plateLayer.style.opacity = S.plate_opacity;
 }
 
 function boxInPlace(element) {
@@ -350,12 +366,12 @@ const around = (boxes) => ({
   bottom: Math.max(...boxes.map((box) => box.bottom)),
 });
 
-/* Chrome puts the letter spacing after every letter, also the last of a line. */
+/* Chrome puts the letter spacing on the right of every letter, in right-to-left lines too. */
 function lineBox(line, spacing) {
   const words = [...line.querySelectorAll(".word")].filter((word) => word.offsetParent !== null);
   if (words.length === 0) { return null; }
   const box = around(words.map(boxInPlace));
-  if (line.dir === "rtl") { box.left += spacing; } else { box.right -= spacing; }
+  box.right -= spacing;
   return box;
 }
 
@@ -367,9 +383,8 @@ function plateBoxes(frame) {
 
 function putBehindTheText() {
   const style = getComputedStyle(where);
-  for (const name of ["left", "top", "width", "height", "transform"]) {
-    behind.style[name] = name === "transform" ? where.style.transform : style[name];
-  }
+  for (const name of ["left", "top", "width", "height"]) { plateLayer.style[name] = style[name]; }
+  plateLayer.style.transform = where.style.transform;
 }
 
 const wipes = {
@@ -381,13 +396,13 @@ const wipes = {
 };
 
 function plateShare(time) {
-  const on = slow(part(time, S.plate_in));
+  const on = slow(part(time - S.plate_delay, S.plate_in));
   const off = S.plate_out > 0 ? quick(part(time - (LAST - S.plate_out), S.plate_out)) : 0;
   return on * (1 - off);
 }
 
 function drawPlate(box, share) {
-  const plate = behind.appendChild(document.createElement("div"));
+  const plate = plateLayer.appendChild(document.createElement("div"));
   const across = S.plate_x * fontSize;
   const down = S.plate_y * fontSize;
   const height = box.bottom - box.top + 2 * down;
@@ -403,9 +418,9 @@ function drawPlate(box, share) {
 }
 
 function drawPlates(time) {
-  if (!behind) { return; }
+  if (!plateLayer) { return; }
   putBehindTheText();
-  behind.replaceChildren();
+  plateLayer.replaceChildren();
   const share = plateShare(time);
   for (const box of plateBoxes(frameOf(time))) { drawPlate(box, share); }
 }
@@ -420,14 +435,14 @@ const heldTime = (time) => S.held ? perFrame(S.held, frameOf(time)) / FPS : time
 
 function drawAt(seconds) {
   const time = heldTime(seconds);
-  count(frameOf(time));
+  writeNumbers(frameOf(time));
   spaceLetters(frameOf(time));
   placeAt(frameOf(time));
   const states = pieces.map((_, n) => stateOf(n, time));
   const family = familyAt(time);
   text.style.fontFamily = family;
   if (S.one_at_a_time) { showOnlyTheShownPieces(states); }
-  placeLettersOnTheArcWhenChanged(family + states.map((state) => state.started && !state.left ? "1" : "0").join(""));
+  placeLettersOnTheArcWhenChanged(family + perFrame(S.spacing, frameOf(time)) + states.map((state) => state.started && !state.left ? "1" : "0").join(""));
   pieces.forEach((piece, n) => {
     const { started, left, arrived, gone } = states[n];
     const coming = 1 - arrived;

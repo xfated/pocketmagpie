@@ -91,7 +91,10 @@ Wrap = Annotated[
 ]
 Align = Annotated[Alignment, Field(description="Of the lines.")]
 Spacing = Annotated[
-    float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
+    float,
+    Field(
+        ge=SPACING.low, le=SPACING.high, description="Between letters, part of size."
+    ),
 ]
 
 
@@ -115,13 +118,22 @@ def pieces_of(words: str, piece: Piece) -> int:
 
 
 def _refuse_clashing_reveal(settings: dict[str, Any]) -> None:
-    for way, time in (("reveal_in", "in_time"), ("reveal_out", "out_time")):
+    for way, time, edge_movers in (
+        ("reveal_in", "in_time", {"from_scale": 1, "from_turn": 0}),
+        ("reveal_out", "out_time", {"to_scale": 1, "to_turn": 0}),
+    ):
         if settings[way] == "none":
             continue
         if settings["curve"] != 0:
             raise UserError(f"{way} can't follow a curve. Fix: leave curve at 0")
         if settings[time] == 0:
             raise UserError(f"{way} needs {time}. Fix: set {time} above 0")
+        for name, unmoved in edge_movers.items():
+            if settings[name] != unmoved:
+                raise UserError(
+                    f"{way} cuts at the edge of the piece's box, which {name} would "
+                    f"move. Fix: {way} or {name}, not both"
+                )
 
 
 def _refuse_clashing_hollow(settings: dict[str, Any]) -> None:
@@ -157,10 +169,10 @@ def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
 
 
 def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> None:
-    needed = settings["plate_in"] + settings["plate_out"]
+    needed = sum(settings[name] for name in ("plate_delay", "plate_in", "plate_out"))
     if settings["plate"] is not None and needed > available + SLACK:
         raise UserError(
-            f"plate_in and plate_out need {needed:.2f} s, and the effect has "
+            f"plate_delay, plate_in and plate_out need {needed:.2f} s, and the effect has "
             f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
         )
 
@@ -240,10 +252,8 @@ def _rounded(value: float, decimals: int) -> Decimal:
 
 
 def _padded(whole: int, digits: int, thousands: Thousands) -> str:
-    padded = str(whole).zfill(digits)
-    head = len(padded) % 3 or 3
-    groups = [padded[:head], *(padded[n : n + 3] for n in range(head, len(padded), 3))]
-    return (NO_BREAK_SPACE if thousands == " " else thousands).join(groups)
+    between = NO_BREAK_SPACE if thousands == " " else thousands
+    return re.sub(r"(?<=\d)(?=(?:\d{3})+$)", between, str(whole).zfill(digits))
 
 
 def _clock(whole_seconds: int, digits: int) -> str:
@@ -504,14 +514,15 @@ def text(
         Field(
             description="The way a piece moves as it comes out from behind the edge "
             "of its own box over in_time: up rises from below. fade false gives the "
-            "clean masked look."
+            "clean masked look. Not with from_scale or from_turn."
         ),
     ] = "none",
     reveal_out: Annotated[
         Reveal,
         Field(
             description="The way a piece moves as it goes behind the edge of its own "
-            "box over out_time. fade false gives the clean masked look."
+            "box over out_time. fade false gives the clean masked look. Not with "
+            "to_scale or to_turn."
         ),
     ] = "none",
     fill: Annotated[
@@ -557,6 +568,13 @@ def text(
             "is a highlighter, 0.08 an underline.",
         ),
     ] = 1,
+    plate_delay: Annotated[
+        Duration,
+        Field(
+            description="Seconds after the effect starts before the plate starts to "
+            "wipe on, so it can come after the words are read."
+        ),
+    ] = 0,
     plate_in: Annotated[
         Duration,
         Field(description="Seconds the plate takes to wipe on, with ease."),

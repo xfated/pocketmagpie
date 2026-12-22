@@ -901,7 +901,7 @@ def clips(page, selector="#text"):
 def test_the_defaults_add_no_plate_clip_hold_or_hollow_letters(chrome, drawn):
     page = opened(chrome, words="ab cd", piece="word", in_time=0.2, out_time=0.2)
     seek(page, 0.1)
-    assert page.query_selector("#behind") is None
+    assert page.query_selector("#plates") is None
     assert clips(page, ".word") == ["none", "none"]
     assert page.eval_on_selector(
         "#text",
@@ -992,9 +992,62 @@ def test_a_reveal_starts_with_no_ink_from_descenders_outline_or_shadow(chrome, d
     page.close()
 
 
+WIDER_THAN_WRAP = {
+    "words": "HHHHHH",
+    "size": 0.05,
+    "wrap": 0.2,
+    "in_time": 1,
+    "fade": False,
+    "ease": "linear",
+}
+
+
+@pytest.mark.parametrize("way", ["up", "down", "left", "right"])
+def test_a_reveal_hides_all_of_a_word_wider_than_wrap(chrome, drawn, way):
+    _, nothing = box_and_ink(chrome, 0, **WIDER_THAN_WRAP, reveal_in=way)
+    assert nothing is None
+
+
+@pytest.mark.parametrize(("way", "time"), [("up", 0.5), ("left", 28 / FPS)])
+def test_a_reveal_does_not_cut_the_end_of_a_word_wider_than_wrap(
+    chrome, drawn, way, time
+):
+    _, at_rest = box_and_ink(chrome, 1.2, **WIDER_THAN_WRAP, reveal_in=way)
+    _, moving = box_and_ink(chrome, time, **WIDER_THAN_WRAP, reveal_in=way)
+    assert moving[2] >= at_rest[2]
+
+
+@pytest.mark.parametrize("way", ["up", "down"])
+def test_a_reveal_leaves_the_outline_at_the_other_sides(chrome, drawn, way):
+    settings = {**REVEALED, "outline": 0.2, "reveal_in": way}
+    box, at_rest = box_and_ink(chrome, 1.2, **settings)
+    _, half = box_and_ink(chrome, 0.5, **settings)
+    assert at_rest[0] < box[0] - 5 and at_rest[2] > box[2] + 5
+    assert (half[0], half[2]) == (at_rest[0], at_rest[2])
+
+
+SHADOWED = {**REVEALED, "shadow": 1, "shadow_y": 0.05, "shadow_blur": 0}
+
+
+def test_a_shadow_does_not_lower_the_edge_of_a_reveal(chrome, drawn):
+    box, _ = box_and_ink(chrome, 1.2, **SHADOWED, reveal_in="up")
+    _, half = box_and_ink(chrome, 0.5, **SHADOWED, reveal_in="up")
+    assert beyond_edge(box, half, "bottom") <= REVEAL_ROOM + 1
+
+
+def test_a_shadow_is_whole_as_a_reveal_comes_to_rest(chrome, drawn):
+    _, at_rest = box_and_ink(chrome, 1.2, **SHADOWED, reveal_in="up")
+    _, nearly = box_and_ink(chrome, 29 / FPS, **SHADOWED, reveal_in="up")
+    assert nearly[3] >= at_rest[3]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
+        ({"reveal_in": "up", "in_time": 0.1, "from_scale": 2}, "from_scale"),
+        ({"reveal_in": "up", "in_time": 0.1, "from_turn": 20}, "from_turn"),
+        ({"reveal_out": "up", "out_time": 0.1, "to_scale": 0}, "to_scale"),
+        ({"reveal_out": "up", "out_time": 0.1, "to_turn": 20}, "to_turn"),
         ({"reveal_in": "up", "in_time": 0.1, "curve": 90}, "curve"),
         ({"reveal_in": "up"}, "in_time"),
         ({"reveal_out": "left"}, "out_time"),
@@ -1013,6 +1066,12 @@ def test_settings_that_do_not_go_together_are_refused(tmp_path, drawn, change, m
     assert drawn == []
 
 
+def test_a_reveal_one_way_lets_the_other_way_scale_and_turn(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=60)
+    make(on, reveal_in="up", in_time=0.1, out_time=0.1, to_scale=2, to_turn=9)
+    make(on, reveal_out="up", in_time=0.1, out_time=0.1, from_scale=2, from_turn=9)
+
+
 def test_the_time_check_counts_delay_once_and_twice_with_an_out_time(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=31)
     make(on, delay=1)
@@ -1027,6 +1086,63 @@ def test_the_plate_must_have_time_to_wipe_on_and_off(tmp_path, drawn):
     make(on, plate="black", plate_in=0.5, plate_out=0.5)
     with pytest.raises(UserError, match="plate_in"):
         make(on, plate="black", plate_in=0.6, plate_out=0.5)
+
+
+def test_the_time_check_counts_plate_delay(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=31)
+    make(on, plate="black", plate_delay=0.5, plate_in=0.5)
+    with pytest.raises(UserError, match=r"plate_delay.*need 1\.10 s.*has 1\.00 s"):
+        make(on, plate="black", plate_delay=0.6, plate_in=0.5)
+
+
+def plate_shown(page):
+    return page.eval_on_selector(
+        ".plate", "(p) => p.checkVisibility({visibilityProperty: true})"
+    )
+
+
+def test_a_plate_with_no_wipe_appears_after_plate_delay(chrome, drawn):
+    page = opened(chrome, **PLATED, plate_delay=0.5)
+    seek(page, 14 / FPS)
+    assert not plate_shown(page)
+    seek(page, 15 / FPS)
+    assert plate_shown(page) and clips(page, ".plate") == ["none"]
+    page.close()
+
+
+def test_a_plate_starts_to_wipe_on_after_plate_delay(chrome, drawn):
+    page = opened(chrome, **PLATED, plate_delay=0.5, plate_in=0.4, ease="linear")
+    seek(page, 15 / FPS)
+    assert not plate_shown(page)
+    seek(page, 21 / FPS)
+    assert plate_shown(page)
+    assert clips(page, ".plate") == ["inset(0px 50% 0px 0px)"]
+    seek(page, 27 / FPS)
+    assert clips(page, ".plate") == ["none"]
+    page.close()
+
+
+def test_delay_with_one_at_a_time_swaps_and_leaves_that_much_later(chrome, drawn):
+    page = opened(
+        chrome,
+        words="a b",
+        piece="word",
+        times=[0, 0.5],
+        one_at_a_time=True,
+        delay=0.5,
+        out_time=0.1,
+    )
+    for time, shown in [
+        (14 / FPS, [0, 0]),
+        (15 / FPS, [1, 0]),
+        (29 / FPS, [1, 0]),
+        (30 / FPS, [0, 1]),
+        (LAST_FRAME - 0.5 - 4 / FPS, [0, 1]),
+        (LAST_FRAME - 0.5, [0, 0]),
+    ]:
+        seek(page, time)
+        assert displayed(page) == [bool(n) for n in shown]
+    page.close()
 
 
 def test_delay_holds_the_words_back_and_takes_them_away_early(chrome, drawn):
@@ -1046,12 +1162,13 @@ def keys(*pairs):
     return [{"at": START + frame / FPS, "value": value} for frame, value in pairs]
 
 
+@pytest.mark.parametrize("words", ["HHH HH", "\u05e9\u05dc\u05d5\u05dd \u05e2\u05dd"])
 def test_keyed_spacing_spreads_the_text_about_its_centre_without_wrapping(
-    chrome, drawn
+    chrome, drawn, words
 ):
     page = opened(
         chrome,
-        words="HHH HH",
+        words=words,
         size=0.05,
         wrap=0.3,
         spacing=keys((0, 0), (30, 1.0)),
@@ -1066,6 +1183,18 @@ def test_keyed_spacing_spreads_the_text_about_its_centre_without_wrapping(
     assert len({bottom - top for _, top, _, bottom in found}) == 1
     for left, _, right, _ in found:
         assert (left + right) / 2 == pytest.approx(180, abs=3)
+
+
+def test_a_curve_is_laid_out_again_when_keyed_spacing_changes(chrome, drawn):
+    settings = {"words": "ABCDE", "size": 0.1, "curve": 120}
+    spread = opened(chrome, **settings, spacing=0.5)
+    seek(spread, 1)
+    expected = letter_tops(spread)
+    spread.close()
+    page = opened(chrome, **settings, spacing=keys((0, 0), (30, 0.5)))
+    seek(page, 1)
+    assert letter_tops(page) == pytest.approx(expected, abs=1)
+    page.close()
 
 
 @pytest.mark.parametrize(("name", "values"), [("spacing", (0, 1)), ("number", (0, 10))])
@@ -1145,8 +1274,9 @@ def test_a_plate_for_each_line_fits_its_own_line(chrome, drawn):
     assert second == pytest.approx(grown(union(words[1:]), PAD_X, PAD_Y), abs=1.5)
 
 
-def test_a_plate_leaves_out_the_space_after_the_last_letter(chrome, drawn):
-    [plate], words = plates(chrome, words="HHHH", spacing=0.5, plate_x=0)
+@pytest.mark.parametrize("letters", ["HHHH", "\u05e9\u05dc\u05d5\u05dd"])
+def test_a_plate_leaves_out_the_space_after_the_last_letter(chrome, drawn, letters):
+    [plate], words = plates(chrome, words=letters, spacing=0.5, plate_x=0)
     left, _, right, _ = union(words)
     assert (plate[0], plate[2]) == pytest.approx(
         (left, right - 0.5 * FONT_PIXELS), abs=1.5
@@ -1348,21 +1478,6 @@ def test_the_page_counts_in_the_place_of_number_as_one_word_of_even_digits(
     page.close()
 
 
-@pytest.mark.parametrize(
-    ("motion_fps", "expected"),
-    [
-        (0, [7, 8, 9, 10, 11, 12, 13, 14]),
-        (10, [7, 7, 7, 10, 10, 10, 13, 14]),
-        (12, [7, 7, 7, 10, 10, 12, 12, 14]),
-        (60, [7, 8, 9, 10, 11, 12, 13, 14]),
-    ],
-)
-def test_held_frames_are_counted_from_the_start_and_end_on_the_last(
-    tmp_path, motion_fps, expected
-):
-    assert effects.held_frames(canvas(tmp_path, end=15), motion_fps) == expected
-
-
 def test_motion_fps_holds_each_drawing(chrome, drawn):
     page = opened(
         chrome,
@@ -1378,3 +1493,24 @@ def test_motion_fps_holds_each_drawing(chrome, drawn):
     page.close()
     assert found[0] == found[1] == found[2] != found[3]
     assert [shown for _, shown in found] == ["0", "0", "0", "3", "57", "59"]
+
+
+@pytest.mark.parametrize(
+    ("settings", "first", "drawing_of"),
+    [
+        ({"in_time": 1, "from_y": 0.2}, 3, "box_of"),
+        ({"out_time": 1, "to_y": 0.2}, 36, "box_of"),
+        ({"plate": "black", "plate_in": 1}, 3, "clips"),
+        ({"plate": "black", "plate_out": 1}, 36, "clips"),
+    ],
+)
+def test_motion_fps_holds_arriving_leaving_and_the_plate_wipe(
+    chrome, drawn, settings, first, drawing_of
+):
+    page = opened(chrome, **settings, ease="linear", motion_fps=10)
+    found = []
+    for frame in range(first, first + 4):
+        seek(page, frame / FPS)
+        found.append(box_of(page) if drawing_of == "box_of" else clips(page, ".plate"))
+    page.close()
+    assert found[0] == found[1] == found[2] != found[3]
