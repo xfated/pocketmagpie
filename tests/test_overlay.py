@@ -628,6 +628,31 @@ def test_a_tilted_picture_has_no_fringe(red_card, background, low, high):
         assert np.abs(frame[:, :, 1] - frame[:, :, 2]).max() <= 3
 
 
+def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path):
+    logo = tmp_path / "logo.png"
+    pixels = np.zeros((400, 800, 4), np.uint8)
+    pixels[100:300, 200:600] = (0, 0, 255, 255)
+    cv2.imwrite(str(logo), pixels)
+    add(logo, "--name", "logo")
+    [frame] = over(tmp_path, "white", width=0.5, tilt_y=30, rotation=10)
+    assert frame[:, :, 0].min() >= 252
+
+
+def test_many_keys_make_a_short_filter_however_they_ease(red_card):
+    swaying = [
+        {"at": n / 30, "value": 20 if n % 2 else -20, "ease": "cubic-in-out"}
+        for n in range(30)
+    ]
+    on = effects.Canvas(360, 640, 30, 0, 1, red_card / "cache", 0, 30, "o")
+    tool = effects.find("overlay")
+    settings = dict(
+        tool.settings.model_validate(
+            {"picture": "logo", "tilt_x": swaying, "tilt_y": swaying}
+        )
+    )
+    assert len(tool.make(on, **settings)) < 20_000
+
+
 def test_a_keyed_tilt_turns_the_picture_smoothly(red_card):
     frames = over(red_card, frames=31, width=0.6, tilt_y=turned_keys((0, 0), (1, 60)))
     widths = [np.ptp(np.where(covered(frame))[1]) for frame in frames]

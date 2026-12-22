@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, cast, get_args
 import regex
 from pydantic import AfterValidator, Field
 
+from pocketmagpie import tilt
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
@@ -49,7 +50,6 @@ Degrees = Annotated[float, Field(ge=-360, le=360)]
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 Tilt = Annotated[float | list[Key], TURN]
-Distance = Annotated[float, Field(ge=0.3, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SPACING = Keyed(-0.5, 2)
@@ -186,6 +186,80 @@ def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
         raise UserError("A curve has no box for a plate. Fix: leave curve at 0")
 
 
+# A guess that needs no font: most letters are narrower than this part of the size. CJK ones are 1,
+# and the room left before the viewer covers them.
+LETTER_WIDTH = 0.8
+# The line-height of text.html.
+LINE_HEIGHT = 1.2
+
+
+def _text_and_piece_boxes_guessed_without_the_font(
+    on: Canvas, settings: dict[str, Any]
+) -> tuple[tuple[float, float], ...]:
+    size = settings["size"] * on.height
+    letter = size * (LETTER_WIDTH + max(0, _largest(settings["spacing"])))
+    widest = settings["wrap"] * on.width
+    lines = [_split_as_the_page_does(line) for line in settings["words"].split("\n")]
+    longest_word = max(_letters_in(word) for line in lines for word in line) * letter
+    line_widths = [len(" ".join(line)) * letter for line in lines]
+    wrapped = sum(max(1, math.ceil(width / widest)) for width in line_widths)
+    width = max(longest_word, min(max(line_widths), widest))
+    text_box = (width, wrapped * LINE_HEIGHT * size)
+    piece_box = {
+        "all": text_box,
+        "line": (width, LINE_HEIGHT * size),
+        "word": (longest_word, LINE_HEIGHT * size),
+        "letter": (letter, LINE_HEIGHT * size),
+    }[settings["piece"]]
+    return text_box, piece_box
+
+
+def _largest(value: float | list[Key]) -> float:
+    return max(key.value for key in value) if isinstance(value, list) else value
+
+
+def _widest_sine(degrees: float) -> float:
+    return 1 if abs(degrees) >= 90 else math.sin(math.radians(abs(degrees)))
+
+
+def _refuse_passing_the_viewer(on: Canvas, settings: dict[str, Any]) -> None:
+    ways = [
+        way for way, time in (("from", "in_time"), ("to", "out_time")) if settings[time]
+    ]
+    scale = max([1, *(settings[f"{way}_scale"] for way in ways)])
+    own_x, own_y = (
+        max([0, *(_widest_sine(settings[f"{way}_tilt_{axis}"]) for way in ways)])
+        for axis in "xy"
+    )
+    move_x, move_y = (
+        max([0, *(abs(settings[f"{way}_{axis}"]) for way in ways)]) for axis in "xy"
+    )
+    (width, height), (piece_width, piece_height) = (
+        _text_and_piece_boxes_guessed_without_the_font(on, settings)
+    )
+    thickness = settings["depth"] * settings["size"] * on.height
+    covered = covered_frames(on)
+    tilt_x, tilt_y = (
+        on_frames(settings[name], on.fps, TURN) for name in ("tilt_x", "tilt_y")
+    )
+    for frame in covered:
+        turned = tilt.axes(tilt_x(frame), tilt_y(frame))
+        across_sine, down_sine = abs(turned.right[2]), abs(turned.down[2])
+        towards = (
+            (width - piece_width + 2 * move_x * on.width) / 2 * across_sine
+            + (height - piece_height + 2 * move_y * on.height) / 2 * down_sine
+            + scale * piece_width / 2 * min(1, across_sine + own_y)
+            + scale * piece_height / 2 * min(1, down_sine + own_x)
+            + scale * thickness * max(0, -turned.normal[2])
+        )
+        tilt.refuse_near_viewer(
+            towards,
+            settings["perspective"] * on.height,
+            "text",
+            "a larger perspective, smaller words or a smaller tilt",
+        )
+
+
 def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> None:
     needed = sum(settings[name] for name in ("plate_delay", "plate_in", "plate_out"))
     if settings["plate"] is not None and needed > available + SLACK:
@@ -303,8 +377,14 @@ def _on_covered_frames(
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = {name: value for name, value in settings.items() if name != "number"}
-    keyed = {"x": POSITION, "y": POSITION, "spacing": SPACING}
-    for name, bounds in (keyed | {"tilt_x": TURN, "tilt_y": TURN}).items():
+    keyed = {
+        "x": POSITION,
+        "y": POSITION,
+        "spacing": SPACING,
+        "tilt_x": TURN,
+        "tilt_y": TURN,
+    }
+    for name, bounds in keyed.items():
         if isinstance(settings[name], list):
             made[name] = _on_covered_frames(settings[name], bounds, on)
     if isinstance(settings["colour"], list):
@@ -450,7 +530,7 @@ def text(
         ),
     ] = 0,
     perspective: Annotated[
-        Distance,
+        tilt.ViewerDistance,
         Field(
             description="The viewer's distance from the video in its heights, for "
             "tilt and depth. Smaller is stronger."
@@ -468,7 +548,11 @@ def text(
     ] = 0,
     depth_colour: Annotated[
         Colour | None,
-        Field(description="Of the sides. Left out, a darker shade of colour."),
+        Field(
+            description="Of the sides. Left out, a darker shade of colour, or of "
+            "outline_colour where fill is false, and a lighter one where that is "
+            "black or nearly."
+        ),
     ] = None,
     curve: Annotated[
         Degrees,
@@ -709,6 +793,7 @@ def text(
     del settings["on"]
     _refuse_clashing_settings(settings)
     _refuse_bad_timing(on, settings)
+    _refuse_passing_the_viewer(on, settings)
     shown = shown_frames(on)
     if not shown:
         return "null"

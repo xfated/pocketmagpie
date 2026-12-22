@@ -111,9 +111,11 @@ def test_text_too_long_for_its_effect_is_refused_with_the_seconds(tmp_path, draw
 
 @pytest.fixture(scope="module")
 def chrome():
+    # 1024 is the least that HyperFrames gives Chrome on a Mac with 8 GB.
+    args = ["--disable-gpu", "--force-gpu-mem-available-mb=1024"]
     with (
         sync_playwright() as playwright,
-        playwright.chromium.launch(channel="chrome", args=["--disable-gpu"]) as browser,
+        playwright.chromium.launch(channel="chrome", args=args) as browser,
     ):
         yield browser
 
@@ -1106,6 +1108,10 @@ def test_a_reveal_does_not_cut_tightly_spaced_letters_as_it_comes_to_rest(
     [
         ({"reveal_in": "up", "in_time": 0.1, "from_scale": 2}, "from_scale"),
         ({"reveal_in": "up", "in_time": 0.1, "from_turn": 20}, "from_turn"),
+        ({"reveal_in": "up", "in_time": 0.1, "from_tilt_x": 90}, "from_tilt_x"),
+        ({"reveal_in": "up", "in_time": 0.1, "from_tilt_y": 90}, "from_tilt_y"),
+        ({"reveal_out": "up", "out_time": 0.1, "to_tilt_x": 90}, "to_tilt_x"),
+        ({"reveal_out": "up", "out_time": 0.1, "to_tilt_y": 90}, "to_tilt_y"),
         ({"reveal_out": "up", "out_time": 0.1, "to_scale": 0}, "to_scale"),
         ({"reveal_out": "up", "out_time": 0.1, "to_turn": 20}, "to_turn"),
         ({"reveal_in": "up", "in_time": 0.1, "curve": 90}, "curve"),
@@ -1130,6 +1136,11 @@ def test_a_reveal_one_way_lets_the_other_way_scale_and_turn(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=60)
     make(on, reveal_in="up", in_time=0.1, out_time=0.1, to_scale=2, to_turn=9)
     make(on, reveal_out="up", in_time=0.1, out_time=0.1, from_scale=2, from_turn=9)
+    for axis in "xy":
+        leaving = {f"to_tilt_{axis}": 90}
+        make(on, reveal_in="up", in_time=0.1, out_time=0.1, **leaving)
+        arriving = {f"from_tilt_{axis}": 90}
+        make(on, reveal_out="up", in_time=0.1, out_time=0.1, **arriving)
 
 
 def test_the_time_check_counts_delay_once_and_twice_with_an_out_time(tmp_path, drawn):
@@ -1856,19 +1867,101 @@ def test_unused_tilt_settings_leave_the_page_as_it_was(drawn):
     assert "preserve-3d" in drawing.page({**plain, "depth": 0.1}, 360, 640, 30, 45)
 
 
+def open_page(browser, width, height, frames=60, **settings):
+    checked = dict(
+        effects.EFFECTS["text"].settings.model_validate({**WORDS, **settings})
+    )
+    on = effects.Canvas(width, height, FPS, 0, frames / FPS, Path(), 0, frames, "text")
+    page = browser.new_page(viewport={"width": width, "height": height})
+    page.set_content(
+        drawing.page(
+            text_effect.layer_settings(checked, on), width, height, FPS, frames
+        )
+    )
+    return page
+
+
+def test_deep_text_on_a_4k_video_is_whole_on_every_frame(chrome, drawn):
+    settings = {
+        "words": "BIG",
+        "size": 0.2,
+        "depth": 1,
+        "tilt_y": 60,
+        "colour": keys((0, "#ff0000"), (59, "#00ff00")),
+    }
+    small = open_page(chrome, 1080, 1920, **settings)
+    whole = 4 * inked(screen(small)).sum()
+    small.close()
+    large = open_page(chrome, 2160, 3840, **settings)
+    large.set_default_timeout(90_000)
+    found = [inked(screen(large, time)).sum() for time in [1, 0.2, 1.5, 0.5]]
+    large.close()
+    assert found == pytest.approx([whole] * 4, rel=0.03)
+
+
+@pytest.mark.parametrize("scale", [1.5, 3])
+def test_a_scaled_up_piece_grows_in_depth_as_in_width(chrome, drawn, scale):
+    settings = {**DEEP, "depth": 0.3, "size": 0.1, "fade": False, "perspective": FAR}
+    swung = {"from_tilt_y": 80, "in_time": 1, "time": 0}
+    left, top, right, bottom = extent(inked(shown(chrome, **settings, **swung)))
+    grown = shown(chrome, **settings, **swung, from_scale=scale)
+    assert extent(inked(grown))[2] - extent(inked(grown))[0] == pytest.approx(
+        scale * (right - left), abs=4
+    )
+    _, top, _, bottom = extent(inked(grown))
+    for row in range(top + 5, bottom - 4):
+        columns = np.nonzero(inked(grown)[row])[0]
+        assert len(columns) == columns.max() - columns.min() + 1, row
+
+
+def soft_pixels(picture):
+    return ((picture[..., 3] > 10) & (picture[..., 3] < 245)).sum()
+
+
+def test_a_scaled_up_tilted_letter_stays_sharp(chrome, drawn):
+    settings = {"words": "R", "size": 0.05, "from_scale": 6, "in_time": 2}
+    settings |= {"fade": False, "ease": "linear"}
+    flat = soft_pixels(shown(chrome, time=0.1, **settings))
+    tilted = soft_pixels(shown(chrome, time=0.1, **settings, tilt_y=15))
+    assert tilted < 2.5 * flat
+
+
+@pytest.mark.parametrize(
+    ("face", "side"),
+    [
+        ({"fill": False, "outline": 0.05, "outline_colour": "#ff0000"}, (115, 0, 0)),
+        ({"colour": "black"}, (89, 89, 89)),
+        ({"colour": "#0a0a28"}, (96, 96, 115)),
+    ],
+    ids=["hollow", "black", "nearly black"],
+)
+def test_the_default_sides_are_a_shade_that_shows_the_depth(chrome, drawn, face, side):
+    settings = {**DEEP, "depth_colour": None, **face}
+    picture = shown(chrome, **settings, tilt_y=35)
+    assert of_colour(picture, *side).sum() > 500
+
+
 @pytest.mark.parametrize(
     "change",
-    [{"from_tilt_x": 90}, {"from_tilt_y": 90}],
+    [
+        {"tilt_y": 80},
+        {"tilt_y": keys((0, 0), (59, -80))},
+        {"tilt_y": 30, "from_scale": 8, "in_time": 1},
+        {"tilt_y": 150, "depth": 1, "size": 0.5},
+    ],
+    ids=["tilted", "keyed", "scaled", "from behind"],
 )
-def test_a_reveal_in_is_refused_with_a_tilt_in(tmp_path, drawn, change):
+def test_text_that_passes_the_viewer_is_refused(tmp_path, drawn, change):
     on = canvas(tmp_path, start=0, end=60)
-    with pytest.raises(UserError, match=next(iter(change))):
-        make(on, reveal_in="up", in_time=0.1, **change)
-    make(on, reveal_out="up", out_time=0.1, in_time=0.1, **change)
+    wide = {"words": "A WIDE TITLE", "size": 0.2, "perspective": 0.3}
+    tool = effects.EFFECTS["text"]
+    settings = dict(tool.settings.model_validate({**WORDS, **wide, **change}))
+    with pytest.raises(UserError, match="Fix: a larger perspective"):
+        tool.make(on, **settings)
+    assert drawn == []
 
 
-@pytest.mark.parametrize("change", [{"to_tilt_x": 90}, {"to_tilt_y": 90}])
-def test_a_reveal_out_is_refused_with_a_tilt_out(tmp_path, drawn, change):
+def test_small_tilted_words_and_wide_flat_ones_are_not_refused(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=60)
-    with pytest.raises(UserError, match=next(iter(change))):
-        make(on, reveal_out="up", out_time=0.1, **change)
+    make(on, tilt_y=80, depth=0.3)
+    make(on, words="A WIDE TITLE", size=0.2, perspective=0.3)
