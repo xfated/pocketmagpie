@@ -1380,8 +1380,8 @@ def captions(
     """Turn the speech in the cut's clips into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times or
-    its speed change.
+    once. The text is kept in the project, and is out of date when a clip, its times,
+    its speed, its sound_before or its sound_after change.
     """
     folder = announced_folder()
     if dry_run:

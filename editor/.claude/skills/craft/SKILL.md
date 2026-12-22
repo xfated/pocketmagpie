@@ -57,15 +57,17 @@ body. Break the chain only on purpose, best where the song changes.
   lands. Shorten one only when the user asks for pace, and then cut between actions.
 - **J and L cuts.** Sound and picture need not cut together. In a J cut the next shot's
   sound comes first: the train is heard, then seen. It pulls the viewer into a new place or
-  makes them curious. In an L cut a shot's sound carries on over the next picture: a line or
-  a laugh over the faces that hear it, or a place's sound over its details. It holds shots
+  makes them curious. In an L cut a shot's sound carries on over the next picture: a line
+  over the faces that hear it, or a place's sound over its details. It holds shots
   together as one scene.
   - Use one where the sound gives a reason: speech, a clear sound of the place, a reaction.
     A shot with nothing worth hearing gets a plain cut, and so does a hard contrast or a
     hit on the beat, where sound and picture landing together is the point.
   - The viewer must be able to tell what the early sound was once its picture comes, and a
     line of speech that starts or runs over a cut is heard as whole words.
-  - Under a loud song nobody hears it. Make room in the song there, or don't do it.
+  - Under a loud song nobody hears it. Make room in the song there, or don't do it. Where the
+    song itself opens up, let it, and bring the sound in after.
+  - Two clips of one moment can hold the same laugh or line. Hear it from one of them only.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
   makes the next one land harder.
 - **Let it breathe.** The best moment deserves a longer shot than the ones around it.

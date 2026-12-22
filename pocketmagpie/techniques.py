@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import edit
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import SOUND_EDGES, load_revision
 from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -396,13 +396,16 @@ def _filled(fragment: Any, clips: list[str]) -> Any:
     return fill(fragment)
 
 
-def _stretched_thens(fragment: dict[str, Any], ratio: float) -> dict[str, Any]:
+def _stretched_lengths(fragment: dict[str, Any], ratio: float) -> dict[str, Any]:
     shots = []
     for shot in fragment["clips"]:
         then = shot.get("then", {})
         if "length" in then:
             then = then | {"length": round(then["length"] * ratio, 6)}
-        shots.append(shot | {"then": then})
+        edges = {
+            name: round(shot[name] * ratio, 6) for name in SOUND_EDGES if name in shot
+        }
+        shots.append(shot | edges | {"then": then})
     return fragment | {"clips": shots}
 
 
@@ -419,7 +422,7 @@ def place(
     )
     moved = _moved(found.fragment, lambda time: round(start + time * ratio, 6))
     if ratio != 1.0:
-        moved = _stretched_thens(moved, ratio)
+        moved = _stretched_lengths(moved, ratio)
     open_holes = found.holes[len(clips) :]
     return Placed(_filled(moved, clips), round(ratio, 6), open_holes)
 

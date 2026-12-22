@@ -35,7 +35,8 @@ The values here are made up. Only the keys are fixed.
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
      "steady": {"smoothing": 1.0, "edges": "zoom"},
      "then": {"transition": "mix", "length": 0.5}},
-    {"clip": "c011", "in": 0.0, "until": "16b", "speed": 0.5, "sound": -12,
+    {"clip": "c011", "in": 4.0, "until": "16b", "speed": 0.5, "sound": -12,
+     "sound_before": "1 beat", "sound_fade_in": 0.3,
      "then": {"transition": "dip", "length": 1.0}}
   ],
   "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
@@ -59,10 +60,13 @@ The values here are made up. Only the keys are fixed.
   `speed` can't have `sound`: give it a steady speed.
 - `sound_before` and `sound_after` (with `sound`, in seconds of the reel or beats such as
   `"2 beats"`) make J and L cuts (craft): the shot's own sound starts that long before its
-  picture, or carries on that long after it, over the shots next to it and in sync with its
-  own picture. The clip needs that much more footage there, and `build` says how much it
-  has. Listen for what is in that footage with `pmag sound-timeline`, and take the times of
-  speech from `pmag captions`, so that no word is cut in half.
+  picture, or carries on that long after it, in sync with its own picture. It can pass over
+  a whole short shot, such as a silent one between two with sound, but not the ends of the
+  reel. Both count from the cut, also under a `mix`, which blends pictures and not sounds. The
+  clip needs that much more footage there, and `build` says how much it has. Check what is
+  heard in that footage with `pmag sound-timeline`. After the build, `pmag captions` gives
+  the lines heard: one that starts or ends exactly where the shot's sound does is probably
+  cut off, though its text shows the whole line, so move that end into a pause.
 - `sound_fade_in` and `sound_fade_out` (with `sound`, same units) fade the shot's own sound
   at the ends of what is heard. A sound of a place that starts or stops with no cut in the
   picture sounds like a mistake without one; speech needs only a very short one. When the

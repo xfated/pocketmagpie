@@ -43,7 +43,7 @@ from pocketmagpie.assemble import (
     revision_path,
     same_cut,
     slowest,
-    sound_room,
+    sound_reach,
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
@@ -596,7 +596,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
-            problems += _out_of_reach(clips, cuts, load_shots(folder).lengths)
+            problems += _out_of_reach(folder, clips, cuts)
         warnings: list[str] = []
         if not problems:
             astray = _astray(folder, clips, cuts, kept_effects)
@@ -1217,21 +1217,18 @@ def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[st
     return [*refused, *([last] if last else [])]
 
 
-def _out_of_reach(
-    clips: list[Clip], cuts: list[float], lengths: dict[str, Seconds]
-) -> list[str]:
+def _out_of_reach(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    lengths = load_shots(folder).lengths
+    frame = 1 / output_fps(folder, project_settings(folder))
     found = []
     spans = pairwise([0.0, *cuts])
-    for number, (clip, (began, until)) in enumerate(zip(clips, spans, strict=True), 1):
-        if not (clip.sound_before or clip.sound_after):
-            continue
-        footage_before, footage_after = sound_room(clip, lengths[clip.file])
-        for name, footage, reel, reel_edge in (
-            ("sound_before", footage_before, began, "starts"),
-            ("sound_after", footage_after, cuts[-1] - until, "ends"),
-        ):
+    for number, (clip, span) in enumerate(zip(clips, spans, strict=True), 1):
+        reach = sound_reach(clip, lengths[clip.file], span, cuts[-1])
+        for name, reel_edge in (("sound_before", "starts"), ("sound_after", "ends")):
+            footage, reel = reach[name]
             most = min(footage, reel)
-            if (getattr(clip, name) or 0) > most + ROUNDED_TIME_SECONDS:
+            wanted = getattr(clip, name) or 0
+            if wanted > min(footage, reel + frame) + ROUNDED_TIME_SECONDS:
                 why = (
                     "the clip has no more footage"
                     if footage < reel

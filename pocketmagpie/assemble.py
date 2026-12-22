@@ -121,12 +121,21 @@ def heard_footage(clip: Clip) -> tuple[float, float]:
     return start - before, end + after
 
 
-def sound_room(clip: Clip, file_seconds: Seconds) -> tuple[Seconds, Seconds]:
+def sound_reach(
+    clip: Clip,
+    file_seconds: Seconds,
+    span: tuple[Seconds, Seconds],
+    reel_length: Seconds,
+) -> dict[str, tuple[Seconds, Seconds]]:
     start, end = footage_span(clip)
     before, after = max(0, start), max(0, file_seconds - end)
     if clip.reverse:
         before, after = after, before
-    return timing.reel_time(clip.speed, before), timing.reel_time(clip.speed, after)
+    first, last = span
+    return {
+        "sound_before": (timing.reel_time(clip.speed, before), first),
+        "sound_after": (timing.reel_time(clip.speed, after), reel_length - last),
+    }
 
 
 def follow_from(clip: Clip | Inset) -> float:

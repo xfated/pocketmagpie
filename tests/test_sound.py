@@ -841,10 +841,11 @@ def test_the_song_is_ducked_while_a_sound_leads_its_picture(folder, home, monkey
 BEEP_AT_2_SECONDS = "if(between(t,2,2.1),sin(2*PI*1000*t),0)"
 
 
-def footage_with_sound(folder, sound):
-    source = f"aevalsrc='{sound}':s=48000:d=4"
+def footage_with_sound(folder, sound, sound_from=0, sound_until=4):
+    source = f"aevalsrc='{sound}':s=48000:d={sound_until - sound_from}"
     ffmpeg(
-        *("-f", "lavfi", "-i", "color=s=64x36:r=30:d=4", "-f", "lavfi", "-i", source),
+        *("-f", "lavfi", "-i", "color=s=64x36:r=30:d=4"),
+        *("-itsoffset", str(sound_from), "-f", "lavfi", "-i", source),
         *("-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", folder / "x.mov"),
     )
 
@@ -889,6 +890,36 @@ def test_a_sound_stays_in_sync_with_its_picture(
     assert heard_centre(plain) == pytest.approx(beep_in_the_reel, abs=0.02)
     assert heard_centre(wider) == pytest.approx(heard_centre(plain), abs=0.005)
     assert len(wider) - len(plain) == pytest.approx(0.6 * RATE, abs=0.02 * RATE)
+
+
+@pytest.mark.parametrize(
+    ("sound", "facts", "edges", "beep_in_the_reel"),
+    [
+        pytest.param(
+            {"sound": "if(between(t,1.5,1.6),sin(2*PI*1000*t),0)", "sound_from": 0.5},
+            {"in": 0.8},
+            {"sound_before": 0.6},
+            3.25,
+            id="sound starts late",
+        ),
+        pytest.param(
+            {"sound": BEEP_AT_2_SECONDS, "sound_until": 3},
+            {"reverse": True},
+            {"sound_before": 0.6},
+            2.75,
+            id="sound ends early, reversed",
+        ),
+    ],
+)
+def test_a_sound_stays_in_sync_where_the_file_has_no_sound_for_part_of_the_picture(
+    tmp_path, sound, facts, edges, beep_in_the_reel
+):
+    footage_with_sound(tmp_path, **sound)
+    plain, _ = heard_alone(tmp_path, **facts)
+    wider, warnings = heard_alone(tmp_path, **facts, **edges)
+    assert warnings == []
+    assert heard_centre(plain) == pytest.approx(beep_in_the_reel, abs=0.02)
+    assert heard_centre(wider) == pytest.approx(beep_in_the_reel, abs=0.02)
 
 
 @pytest.mark.parametrize(
@@ -1080,3 +1111,17 @@ def test_a_moved_shot_whose_sound_no_longer_fits_is_cut_short_with_a_warning(
         line for line in pmag("render", "--draft")["warnings"] if "sound_" in line
     ]
     assert warning.startswith("Clip 1: sound_before is cut from 0.3 to 0.00 s")
+
+
+def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    quiet_song(folder)
+    beat = 60 / 128
+    beats = [index * beat for index in range(6)]
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: (beats, [0]))
+    pmag("song", str(folder.state / "project/audio/song.flac"))
+    heard = sound_shot(until="3b", sound_before="1 beat", sound_after="1 beat")
+    clips = [silent_shot("1b"), heard, silent_shot("4b")]
+    built = pmag("build", json.dumps({"clips": clips}))
+    assert built["cuts"][0] < beat
+    assert built["cuts"][2] - built["cuts"][1] < beat

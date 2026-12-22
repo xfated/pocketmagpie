@@ -84,8 +84,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
-  while the sound is heard without its picture, the captions show whole words there, and no
-  other shot's speech is under it.
+  while the sound is heard without its picture, no line in `pmag captions` starts or
+  ends exactly where that sound does (it is probably cut off), and no other shot's speech is
+  under it.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.

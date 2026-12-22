@@ -10,9 +10,8 @@ from pocketmagpie.assemble import (
     Clip,
     Revision,
     begin,
-    footage_span,
     heard_footage,
-    sound_room,
+    sound_reach,
 )
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
@@ -158,7 +157,7 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     warnings,
                     clip.reverse,
                     clip.low_cut,
-                    earlier=footage_span(kept)[0] - heard_footage(kept)[0],
+                    earlier=kept.in_ - heard_footage(kept)[0],
                     fades=(kept.sound_fade_in or 0, kept.sound_fade_out or 0),
                 )
             )
@@ -172,17 +171,11 @@ def _within_reach(
     reel: Reel,
     warnings: list[str],
 ) -> Clip:
-    if not (clip.sound_before or clip.sound_after):
-        return clip
-    first, end = span
-    footage_before, footage_after = sound_room(clip, video.duration)
     kept = {}
-    for name, most in (
-        ("sound_before", min(footage_before, first)),
-        ("sound_after", min(footage_after, reel.length - end)),
-    ):
+    reach = sound_reach(clip, video.duration, span, reel.length)
+    for name, limits in reach.items():
         wanted = getattr(clip, name) or 0
-        kept[name] = max(0, min(wanted, most))
+        kept[name] = max(0, min(wanted, *limits))
         if wanted - kept[name] > 1 / reel.fps:
             warnings.append(
                 f"Clip {clip.slot}: {name} is cut from {wanted:g} to "
@@ -454,8 +447,10 @@ def clip_voice(
         "-i",
         source,
     ]
-    backwards = ["areverse"] if reverse else []
+    backwards = ["apad", f"atrim=duration={reach:.6f}", "areverse"] if reverse else []
     chain = [
+        # A file's sound can start after or end before its picture.
+        "aresample=async=1:first_pts=0",
         *backwards,
         *low_cut_filters(low_cut),
         *clean_filters(clean),
