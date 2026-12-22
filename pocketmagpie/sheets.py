@@ -1360,6 +1360,24 @@ def graded_cells(
     return _cells(cells, columns, size)
 
 
+def side_by_side(
+    folder: Folder, cut: Revision, planned: PlannedSize, label: str
+) -> Picture:
+    [clip] = cut.clips
+    [file] = [each for each in clips(folder) if each.id == clip.file]
+    width = SHEET_PIXELS // 2 - GAP_PIXELS
+    size = width, round(width * planned.height / planned.width / 2) * 2
+    versions = {
+        "before": (ungraded_reel(cut), ungraded(clip)),
+        "after": (cut, clip),
+    }
+    cells = [
+        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size))
+        for name, (shown, of) in versions.items()
+    ]
+    return _cells(cells, 2, size)
+
+
 def ungraded(clip: Clip) -> Clip:
     return clip.model_copy(update={"grade": Grade(), "zones": []})
 

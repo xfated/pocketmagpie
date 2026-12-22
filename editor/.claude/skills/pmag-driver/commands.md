@@ -1070,7 +1070,7 @@ Grade files. An entry replaces the grade of that file. Each entry is {"grade": {
 
 ### pmag grades list
 
-List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported) or none. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
+List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
 
 - `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
 - `--json` (bool): Print a short JSON result.
@@ -1083,11 +1083,12 @@ Make pictures of each file before and after its grade, whole, in pages.
 - `--before` (bool): Only the originals, more to a page.
 - `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
 - `--count` (int range, default 4): With --clip: how many times of a video.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag grades scopes
 
-Measure the light and colour of files, as pmag scopes does for clips.
+Measure the light and colour of files, as pmag scopes does for clips. A file without a grade has no graded, and project is left out when the folder has no tones. A photo is measured once. With --at, each entry is only clip and point.
 
 - `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
 - `--at` (str): With one clip: x,y, parts of its whole picture, on something that should be grey.

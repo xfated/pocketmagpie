@@ -167,9 +167,48 @@ def clip_scopes(
     number: int,
     label: int | str,
     spot: Spot | None,
+    *,
+    frames: int = FRAMES_PER_SHOT,
+    measure_graded: bool = True,
 ) -> ClipScopes:
     clip, file = clip_and_file(cut.clips, files, number)
     assert file.video and file.clip
+    before, after = _cameras(folder, cut, planned, clip, file)
+    point = _point(before, spot) if spot else None
+    start = begin(clip.in_, file.video)
+    times = sheets.times_across(clip, start, frames)
+    shot = before.pictures(times)
+    refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones)
+    return ClipScopes(
+        clip=label,
+        footage=file.clip,
+        times=times,
+        shot=_scope(shot),
+        graded=_scope(after.pictures(times))
+        if measure_graded and not refusals
+        else None,
+        warning="\n".join(refusals) or None,
+        balance=_balances(shot),
+        point=point,
+    )
+
+
+def clip_point(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    files: dict[str, File],
+    number: int,
+    spot: Spot,
+) -> PointBalance:
+    clip, file = clip_and_file(cut.clips, files, number)
+    before, _ = _cameras(folder, cut, planned, clip, file)
+    return _point(before, spot)
+
+
+def _cameras(
+    folder: Folder, cut: Revision, planned: PlannedSize, clip: Clip, file: File
+) -> tuple[Camera, Camera]:
     uncropped = clip.model_copy(update={"crops": {}, "subject": None})
     before = Camera(
         folder=folder,
@@ -178,22 +217,7 @@ def clip_scopes(
         file=file,
         clip=sheets.ungraded(uncropped),
     )
-    after = before._replace(cut=cut, clip=uncropped)
-    point = _point(before, spot) if spot else None
-    start = begin(clip.in_, file.video)
-    times = sheets.times_across(clip, start, FRAMES_PER_SHOT)
-    shot = before.pictures(times)
-    refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones)
-    return ClipScopes(
-        clip=label,
-        footage=file.clip,
-        times=times,
-        shot=_scope(shot),
-        graded=None if refusals else _scope(after.pictures(times)),
-        warning="\n".join(refusals) or None,
-        balance=_balances(shot),
-        point=point,
-    )
+    return before, before._replace(cut=cut, clip=uncropped)
 
 
 def _scope(pictures: list[Values]) -> Scope:

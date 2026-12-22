@@ -1,18 +1,21 @@
 import json
 import shutil
 import struct
+import threading
+from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 from heic import needs_heic_grids, write_heic
-from helpers import ffmpeg, pmag
-from typer.testing import CliRunner
+from helpers import a_video_file, fails, ffmpeg, pmag
 
-from pocketmagpie import zones
-from pocketmagpie.cli import app
+from pocketmagpie import file_grades, tools, zones
+from pocketmagpie.machines import cancel_render
+from pocketmagpie.presets import presets
+from pocketmagpie.project import project_folder
 from pocketmagpie.scan import scan
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 WIDE, HIGH, FRAMES, BOX = 160, 90, 20, 8
@@ -101,12 +104,6 @@ def clip(folder):
 
 def graded(entries):
     return pmag("grades", "set", json.dumps(entries))
-
-
-def fails(*args):
-    result = CliRunner().invoke(app, [*map(str, args), "--json"])
-    assert result.exit_code != 0, result.stdout
-    return " ".join(result.stderr.split())
 
 
 def everything(folder):
@@ -254,7 +251,7 @@ def test_a_jpeg_copy_is_upright_and_keeps_only_the_profile_and_capture_date(
     others = {
         name
         for name in found
-        if not name.startswith(own_structure) and name.split(":")[0] not in ("JFIF",)
+        if not name.startswith(own_structure) and name.split(":")[0] != "JFIF"
     }
     required_by_exif = {
         "IFD0:XResolution",
@@ -306,7 +303,7 @@ def test_a_rerun_skips_replaces_our_copy_and_leaves_the_users_file(folder, clip)
 
     graded({photo: WARMER})
     states = {each["clip"]: each["copy"] for each in pmag("grades", "list")["files"]}
-    assert (states[photo], states[png]) == ("old", "none")
+    assert (states[photo], states[png]) == ("old", "not_ours")
     copy = folder.root / "Exports/Graded/day/IMG_1-jpg.jpg"
     plain = copy.read_bytes()
     assert list(pmag("grades", "export")["made"]) == [photo]
@@ -316,6 +313,8 @@ def test_a_rerun_skips_replaces_our_copy_and_leaves_the_users_file(folder, clip)
     graded({photo: {}})
     last = pmag("grades", "export")
     assert photo in last["not_ours"] and not last["made"]
+    states = {each["clip"]: each["copy"] for each in pmag("grades", "list")["files"]}
+    assert states[photo] == "not_ours"
     assert copy.read_bytes() == b"edited by the user"
 
 
@@ -327,14 +326,17 @@ def test_one_broken_file_does_not_stop_the_rest(folder, clip):
     assert sorted(done["made"]) == sorted([clip(JPEG), clip(PNG)])
 
 
-def test_a_dry_run_says_what_it_would_make_and_writes_nothing(folder, clip):
+def test_a_dry_run_says_what_it_would_make_and_writes_nothing(
+    folder, clip, monkeypatch
+):
+    monkeypatch.setattr(file_grades, "ESTIMATED_JPEG_BYTES_PER_PIXEL", 1000)
     graded({clip(VIDEO): {}, clip(JPEG): {}})
     state = sorted(folder.root.rglob("*"))
     plan = pmag("grades", "export", "--dry-run")
     assert sorted(plan["to_make"]) == sorted([clip(VIDEO), clip(JPEG)])
     assert plan["undecided"] == [clip(PNG)]
     assert plan["video_seconds"] == pytest.approx(FRAMES * 1001 / 30000, abs=0.01)
-    assert plan["estimated_mb"] >= 0
+    assert plan["estimated_mb"] == pytest.approx(96 * 64 * 1000 / 1e6, abs=0.15)
     assert plan["place"] == str(folder.root / "Exports/Graded")
     assert sorted(folder.root.rglob("*")) == state
 
@@ -354,11 +356,251 @@ def test_sheets_and_scopes_need_no_cut_and_leave_one_alone(folder, clip):
         assert len(big["times"]) == times
         assert big["zones"][0]["cover"] > 0.5
     measured = pmag("grades", "scopes")
-    assert [each["clip"] for each in measured["clips"]] == sorted(
-        [clip(VIDEO), clip(JPEG), clip(PNG)]
-    )
+    assert measured.keys() == {"clips"}
+    found = {each["clip"]: each for each in measured["clips"]}
+    assert list(found) == sorted([clip(VIDEO), clip(JPEG), clip(PNG)])
+    every = {"clip", "times", "shot", "warning", "balance"}
+    assert found[clip(PNG)].keys() == every
+    assert found[clip(JPEG)].keys() == every | {"graded"}
+    assert [len(found[clip(path)]["times"]) for path in (VIDEO, JPEG, PNG)] == [3, 1, 1]
     spot = pmag("grades", "scopes", clip(JPEG), "--at", "0.5,0.25")
-    assert spot["clips"][0]["point"]["rgb"]
+    [at_the_point] = spot.pop("clips")
+    assert not spot and at_the_point.keys() == {"clip", "point"}
+    assert at_the_point["point"]["rgb"]
 
     assert sorted(head.parent.rglob("*")) == cut
     assert head.read_text() == "a cut that no command here may read"
+
+
+def folder_of(root, *photos):
+    for name in photos:
+        cv2.imwrite(str(root / name), np.full((64, 96, 3), 90, np.uint8))
+    return scanned(root)
+
+
+def scanned(root):
+    scan(open_folder(root))
+    pmag("proxies")
+    listed = pmag("grades", "list")["files"]
+    return {each["path"]: each["clip"] for each in listed}
+
+
+def copies_in(root):
+    return sorted(path.name for path in (root / "Exports/Graded").rglob("*"))
+
+
+@pytest.mark.parametrize(
+    ("average", "nominal", "copied_at"),
+    [
+        (24, 30, 30),
+        (29.8, 30, 29.8),
+        (30, 30, 30),
+        (100, 240, 240),
+        (29, 1000, 29),
+        (30, 15, 30),
+    ],
+)
+def test_a_copy_has_the_nominal_rate_when_the_average_is_well_below_it(
+    average, nominal, copied_at
+):
+    video = a_video_file().video
+    assert video
+    variable = video.model_copy(update={"fps": average, "nominal_fps": nominal})
+    assert file_grades.copy_fps(variable) == copied_at
+
+
+def test_the_size_estimate_counts_the_frames_of_the_copy(tmp_path):
+    found = presets(open_folder(tmp_path))
+    steady = a_video_file()
+    assert steady.video
+    slower = steady.video.model_copy(update={"fps": 15})
+    variable = steady.model_copy(update={"video": slower})
+    assert file_grades._estimated_bytes(found, variable) == pytest.approx(
+        file_grades._estimated_bytes(found, steady)
+    )
+
+
+def test_a_variable_rate_video_keeps_the_frames_of_its_bursts(tmp_path):
+    burst_then_one_in_five = "select='lt(n,15)+not(mod(n,5))'"
+    ffmpeg(
+        *("-f", "lavfi", "-i", "color=s=64x36:r=30:d=3,format=gray,geq=lum='20+2*N'"),
+        *("-vf", burst_then_one_in_five, "-fps_mode", "vfr", "-pix_fmt", "yuv420p"),
+        tmp_path / "v.mp4",
+    )
+    clip = scanned(tmp_path)["v.mp4"]
+    graded({clip: {}})
+    copy = pmag("grades", "export")["made"][clip]
+    picture = probed(copy)["streams"][0]
+    assert picture["avg_frame_rate"] == "30/1"
+    burst = frames_of(copy, 64, 36)[:15].mean((1, 2, 3))
+    assert (np.diff(burst) > 0).all()
+
+
+@pytest.mark.parametrize(("channels", "kept"), [(6, 6), (9, 2)])
+def test_sound_with_more_channels_than_aac_takes_comes_down_to_stereo(
+    tmp_path, channels, kept
+):
+    waves = "|".join(["sin(880*PI*t)"] * channels)
+    ffmpeg(
+        *("-f", "lavfi", "-i", f"aevalsrc={waves}:d=1", "-f", "lavfi"),
+        *("-i", "color=s=64x36:r=10:d=1", "-c:a", "pcm_s16le"),
+        *("-pix_fmt", "yuv420p", tmp_path / "s.mov"),
+    )
+    clip = scanned(tmp_path)["s.mov"]
+    graded({clip: {}})
+    copy = pmag("grades", "export")["made"][clip]
+    show = [
+        "-select_streams",
+        "a",
+        "-show_entries",
+        "stream=channels",
+        "-of",
+        "csv=p=0",
+    ]
+    assert int(run_tool("ffprobe", *show, copy)) == kept
+
+
+def test_any_error_of_one_file_is_reported_and_the_rest_are_made(
+    folder, clip, monkeypatch
+):
+    graded({clip(VIDEO): {}, clip(JPEG): {}})
+
+    def break_down(*args):
+        raise ValueError("cannot reshape the array")
+
+    monkeypatch.setattr(file_grades, "_video_copy", break_down)
+    done = pmag("grades", "export")
+    assert done["failed"] == {clip(VIDEO): "failed: cannot reshape the array"}
+    assert list(done["made"]) == [clip(JPEG)]
+
+
+def test_a_photo_that_cannot_be_encoded_says_so_and_leaves_nothing(
+    folder, clip, monkeypatch
+):
+    graded({clip(JPEG): {}})
+    monkeypatch.setattr(cv2, "imencode", lambda *args: (False, None))
+    done = pmag("grades", "export")
+    assert "Fix:" in done["failed"][clip(JPEG)] and not done["made"]
+    assert "IMG_1-jpg.jpg" not in copies_in(folder.root)
+
+
+def test_a_copy_keeps_its_name_when_a_namesake_arrives(tmp_path):
+    clips = folder_of(tmp_path, "IMG_1.jpg")
+    graded({clips["IMG_1.jpg"]: {}})
+    pmag("grades", "export")
+    clips = folder_of(tmp_path, "IMG_1.png")
+    graded({clips["IMG_1.png"]: {}})
+    done = pmag("grades", "export")
+    assert done["current"] == [clips["IMG_1.jpg"]]
+    assert copies_in(tmp_path) == ["IMG_1-png.jpg", "IMG_1.jpg"]
+
+
+def test_names_differing_only_in_case_or_unicode_form_are_told_apart(tmp_path):
+    composed, decomposed = "Caf\u00e9.jpg", "cafe\u0301.jpg"
+    files = {
+        name: a_video_file(id=name, clip=name, kind="photo").model_copy(
+            update={"path": path}
+        )
+        for name, path in (("c1", composed), ("c2", decomposed))
+    }
+    nothing_written = file_grades.WrittenCopies()
+    paths = file_grades.copy_paths(open_folder(tmp_path), files, nothing_written)
+    assert paths["c1"].endswith("-jpg.jpg")
+    assert paths["c2"].endswith("-jpg-c2.jpg")
+
+
+def test_a_record_cannot_give_a_copy_the_name_of_an_original(tmp_path):
+    clips = folder_of(tmp_path, "a.jpg")
+    original = tmp_path / "a.jpg"
+    stat, before = original.stat(), original.read_bytes()
+    [file] = file_grades.clips(open_folder(tmp_path))
+    record = file_grades.WrittenCopy(
+        made_from="x", size=stat.st_size, mtime_ns=stat.st_mtime_ns, file=file.id
+    )
+    planted = file_grades.WrittenCopies(copies={"a.jpg": record})
+    planted.save(tmp_path / ".pocketmagpie/graded-copies.json")
+    graded({clips["a.jpg"]: {}})
+    made = pmag("grades", "export")["made"][clips["a.jpg"]]
+    assert made.endswith("Exports/Graded/a.jpg")
+    assert original.read_bytes() == before
+
+
+@pytest.mark.parametrize("moved", [True, False])
+def test_a_copy_stays_ours_when_the_export_is_cut_off_around_the_move(
+    folder, clip, monkeypatch, moved
+):
+    photo = clip(JPEG)
+    graded({photo: {}})
+    pmag("grades", "export")
+    graded({photo: WARMER})
+    replace = Path.replace
+
+    def cut_off(source, target):
+        if "Exports" not in Path(target).parts:
+            return replace(source, target)
+        if moved:
+            replace(source, target)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            file_grades.export(folder, [])
+    [listed] = [f for f in pmag("grades", "list")["files"] if f["clip"] == photo]
+    assert listed["copy"] == ("current" if moved else "old")
+    assert not pmag("grades", "export")["not_ours"]
+
+
+def test_the_scratch_of_an_export_is_in_the_cache_that_clean_empties(
+    folder, clip, monkeypatch
+):
+    graded({clip(JPEG): {}})
+    scratch = []
+    move = file_grades._move_into_place
+
+    def seen(*args):
+        scratch.append(args[2])
+        move(*args)
+
+    monkeypatch.setattr(file_grades, "_move_into_place", seen)
+    pmag("grades", "export")
+    [new] = scratch
+    assert new.is_relative_to(folder.state.resolve() / "cache")
+    assert not new.parent.exists()
+
+
+def test_a_copy_without_a_profile_says_it_is_srgb(folder, clip):
+    graded({clip(PNG): {}})
+    copy = pmag("grades", "export")["made"][clip(PNG)]
+    assert tags(copy)["ExifIFD:ColorSpace"] == "sRGB"
+
+
+def test_a_cancelled_export_says_how_to_go_on(folder, clip, monkeypatch):
+    graded({clip(JPEG): {}})
+
+    def cancel_and_wait(*args):
+        stop = tools.stop.get()
+        assert stop
+        stamps = project_folder(folder) / "stamps"
+        threading.Thread(target=cancel_render, args=[stamps]).start()
+        assert stop.wait(10)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(file_grades, "_photo_copy", cancel_and_wait)
+    with pytest.raises(UserError, match="Fix: pmag grades export"):
+        file_grades.export(folder, [])
+
+
+def test_compare_shows_one_file_before_and_after_side_by_side(folder, clip):
+    graded({clip(VIDEO): {"grade": GREYED}})
+    assert "--clip" in fails("grades", "sheet", "--compare")
+    [sheet] = pmag("grades", "sheet", "--clip", clip(VIDEO), "--compare")["files"]
+    picture = cv2.imread(sheet).astype(int)
+    high, wide = picture.shape[:2]
+    assert high == pytest.approx(20 + wide / 2 * HIGH / WIDE, abs=4)
+    halves = (
+        picture[20 + 10 : high - 10, : wide // 2 - 10],
+        picture[20 + 10 : high - 10, wide // 2 + 10 : -10],
+    )
+    colourful = [np.ptp(half, axis=-1).mean() for half in halves]
+    assert colourful[1] < colourful[0] / 3

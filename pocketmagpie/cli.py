@@ -2940,9 +2940,10 @@ def set_file_grades(
 def list_file_grades(clips: Clips = None, as_json: Json = False) -> None:
     """List each photo and video with its grade, zones and graded copy.
 
-    copy is current, old (the grade changed since it was exported) or none. undecided
-    names the files without a grade, and unreadable the photos that can't be graded,
-    such as DNG.
+    copy is current, old (the grade changed since it was exported), none, or
+    not_ours: a file at the place of the copy that isn't pmag's own, or was changed
+    since, which export leaves alone. undecided names the files without a grade, and
+    unreadable the photos that can't be graded, such as DNG.
     """
     found = file_grades.listing(announced_folder(), clips or [])
     if as_json:
@@ -2972,17 +2973,29 @@ def sheet_of_files(
     count: Annotated[
         int, typer.Option(min=1, max=6, help="With --clip: how many times of a video.")
     ] = 4,
+    compare: Annotated[
+        bool,
+        typer.Option(
+            "--compare",
+            help="With --clip: only before and after, side by side and large, at the "
+            "middle of a video, without masks.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make pictures of each file before and after its grade, whole, in pages."""
+    if compare and not clip:
+        raise UserError("--compare shows one file. Fix: add --clip <name>")
     if clip and (clips or before):
         raise UserError("--clip is for one file alone. Fix: leave out the others")
     folder = announced_folder()
-    made = (
-        file_grades.clip_sheet(folder, clip, count)
-        if clip
-        else file_grades.sheet(folder, clips or [], before_only=before)
-    )
+    made: file_grades.Sheets
+    if compare and clip:
+        made = file_grades.compare_sheet(folder, clip)
+    elif clip:
+        made = file_grades.clip_sheet(folder, clip, count)
+    else:
+        made = file_grades.sheet(folder, clips or [], before_only=before)
     if as_json:
         _print_json(made.model_dump(mode="json"))
         return
@@ -3006,12 +3019,17 @@ def scopes_of_files(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Measure the light and colour of files, as pmag scopes does for clips."""
+    """Measure the light and colour of files, as pmag scopes does for clips.
+
+    A file without a grade has no graded, and project is left out when the folder has
+    no tones. A photo is measured once. With --at, each entry is only clip and point.
+    """
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
-    made = file_grades.file_scopes(announced_folder(), clips or [], spot)
-    _print_scopes(made, at is not None, as_json)
+    _print_scopes(
+        file_grades.file_scopes(announced_folder(), clips or [], spot), as_json
+    )
 
 
 @graded.command("export")
@@ -3101,30 +3119,32 @@ def scopes_(
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
     made = scopes.scopes(announced_folder(), clip, spot)
-    _print_scopes(made, at is not None, as_json)
+    unasked = None if at is not None else {"clips": {"__all__": {"point"}}}
+    _print_scopes(made.model_dump(exclude=unasked), as_json)
 
 
-def _print_scopes(made: scopes.Scopes, asked_at: bool, as_json: bool) -> None:
+def _print_scopes(answer: dict[str, Any], as_json: bool) -> None:
     if as_json:
-        unasked = None if asked_at else {"clips": {"__all__": {"point"}}}
-        _print_json(made.model_dump(exclude=unasked))
+        _print_json(answer)
         return
-    for each in made.clips:
-        say(f"Clip {each.clip} ({each.footage})")
-        for name, scope in (("shot", each.shot), ("graded", each.graded)):
-            if scope:
-                say(f"  {name}: {_listed(scope.model_dump())}")
-        if each.warning:
-            say(f"  graded not measured: {each.warning}")
+    for each in answer["clips"]:
+        footage = f" ({each['footage']})" if "footage" in each else ""
+        say(f"Clip {each['clip']}{footage}")
+        for name in ("shot", "graded"):
+            if found := each.get(name):
+                say(f"  {name}: {_listed(found)}")
+        if each.get("warning"):
+            say(f"  graded not measured: {each['warning']}")
+        balance = each.get("balance", {})
         for name, found in (
-            ("greys", each.balance.greys),
-            ("average", each.balance.average),
-            ("point", each.point),
+            ("greys", balance.get("greys")),
+            ("average", balance.get("average")),
+            ("point", each.get("point")),
         ):
             if found:
-                say(f"  {name}: {_listed(found.model_dump())}")
-    if made.project:
-        say(f"Typical of the project: {_listed(made.project.typical.model_dump())}")
+                say(f"  {name}: {_listed(found)}")
+    if project := answer.get("project"):
+        say(f"Typical of the project: {_listed(project['typical'])}")
 
 
 def _listed(values: dict[str, Any]) -> str:

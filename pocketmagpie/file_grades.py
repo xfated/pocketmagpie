@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC
@@ -27,7 +28,7 @@ from pocketmagpie.render import (
     frames_of_shot,
     with_long_filters_in_files,
 )
-from pocketmagpie.scan import File, library, original
+from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.state import (
     Folder,
     State,
@@ -37,8 +38,10 @@ from pocketmagpie.state import (
     fingerprint,
     folder_settings,
     frame_at,
+    in_words,
     locked,
     refuse_links,
+    refuse_own_link,
     refuse_unknown_clip,
     short_fingerprint,
 )
@@ -48,7 +51,7 @@ from pocketmagpie.tools import (
     required_tools,
     run_tool,
     still_filters,
-    still_input,
+    upright_still_input,
 )
 from pocketmagpie.zones import Zones, late_problem
 
@@ -58,10 +61,14 @@ ROWS_ON_A_SHEET = 6
 MOST_COLUMNS_FOR_A_PHOTO = 3
 WHOLE = 0.0, 0.0, 1.0, 1.0
 EXACT_SCALING = "lanczos+accurate_rnd+full_chroma_int"
-# About 6 MB for a 12 MP photo at quality 95 and 4:4:4. A guess, not measured.
 ESTIMATED_JPEG_BYTES_PER_PIXEL = 0.5
+# A variable-rate file's average is below the rate of its bursts, whose frames a copy
+# at the average would drop. Far above 240, the stated rate is only a time base.
+NOMINAL_RATE_MARGIN = 1.01
+HIGHEST_NOMINAL_RATE = 240
+MOST_AAC_CHANNELS = 8
 
-CopyState = Literal["none", "current", "old"]
+CopyState = Literal["none", "current", "old", "not_ours"]
 
 
 class FileGrade(State):
@@ -73,10 +80,15 @@ class FileGrades(State):
     files: dict[str, FileGrade] = Field(default_factory=dict)
 
 
-class WrittenCopy(State):
-    made: str
+class Stamp(State):
+    made_from: str
     size: int
     mtime_ns: int
+
+
+class WrittenCopy(Stamp):
+    file: str
+    previous: Stamp | None = None
 
 
 class WrittenCopies(State):
@@ -118,21 +130,20 @@ class ClipSheet(Sheets):
     zones: list[sheets.ZoneSeen]
 
 
-class Exported(State):
+class LeftOut(State):
+    current: list[str] = Field(default_factory=list)
+    undecided: list[str] = Field(default_factory=list)
+    not_ours: dict[str, str] = Field(default_factory=dict)
+    failed: dict[str, str] = Field(default_factory=dict)
+
+
+class Exported(LeftOut):
     made: dict[str, str]
-    current: list[str]
-    undecided: list[str]
-    not_ours: dict[str, str]
-    failed: dict[str, str]
     place: str
 
 
-class ExportPlan(State):
+class ExportPlan(LeftOut):
     to_make: list[str]
-    current: list[str]
-    undecided: list[str]
-    not_ours: dict[str, str]
-    failed: dict[str, str]
     video_seconds: float
     estimated_mb: float
     place: str
@@ -151,7 +162,7 @@ def load_grades(folder: Folder) -> FileGrades:
     return FileGrades.load(path) if path.exists() else FileGrades()
 
 
-def _written(folder: Folder) -> WrittenCopies:
+def _load_written_copies(folder: Folder) -> WrittenCopies:
     path = _copies_path(folder)
     return WrittenCopies.load(path) if path.exists() else WrittenCopies()
 
@@ -226,14 +237,14 @@ def _parsed(text: str, files: dict[str, File]) -> dict[str, FileGrade | None]:
 
 def listing(folder: Folder, names: Sequence[str] = ()) -> Listing:
     files = _files(folder)
-    grades, written, found = load_grades(folder), _written(folder), presets(folder)
-    paths = copy_paths(files)
+    grades, written = load_grades(folder), _load_written_copies(folder)
+    found = presets(folder)
+    paths = copy_paths(folder, files, written)
     listed = []
     for name in _chosen(files, names):
         file, entry = files[name], grades.files.get(name)
         assert file.video
-        made = _made_or_none(folder, found, file, entry)
-        state = _copy_state(folder, written, paths[name], made)
+        made_from = _made_from_or_none(folder, found, file, entry)
         listed.append(
             Listed(
                 clip=name,
@@ -250,7 +261,7 @@ def listing(folder: Folder, names: Sequence[str] = ()) -> Listing:
                 if entry
                 else [],
                 decided=entry is not None,
-                copy="none" if state == "not_ours" else state,
+                copy=_copy_state(folder, written, paths[name], made_from),
             )
         )
     return Listing(
@@ -264,13 +275,13 @@ def listing(folder: Folder, names: Sequence[str] = ()) -> Listing:
     )
 
 
-def _made_or_none(
+def _made_from_or_none(
     folder: Folder, found: Presets, file: File, entry: FileGrade | None
 ) -> str | None:
     if entry is None:
         return None
     try:
-        return _made(folder, found, file, entry)
+        return _made_from(folder, found, file, entry)
     except UserError:
         return None
 
@@ -318,6 +329,12 @@ def _cut_of(
     )
 
 
+def _alone(file: File, entry: FileGrade) -> tuple[Revision, Clip]:
+    name = str(file.clip)
+    cut = _cut_of({name: file}, [name], FileGrades(files={name: entry}))
+    return cut, cut.clips[0]
+
+
 def sheet(folder: Folder, names: Sequence[str], *, before_only: bool) -> Sheets:
     files = _files(folder)
     chosen = _chosen(files, names)
@@ -363,26 +380,64 @@ def clip_sheet(folder: Folder, name: str, count: int) -> ClipSheet:
     return ClipSheet(files=[made.file], warnings=[], times=made.times, zones=made.zones)
 
 
+def compare_sheet(folder: Folder, name: str) -> Sheets:
+    files = _files(folder)
+    cut = _cut_of(files, _chosen(files, [name]), load_grades(folder))
+    drawable, warnings = sheets.without_missing_cut_outs(folder, cut, [name])
+    video = files[name].video
+    assert video
+    height = round(sheets.SHEET_PIXELS * video.height / video.width / 2) * 2
+    shaped_like_the_file = _planned(folder).model_copy(update={"height": height})
+    picture = sheets.side_by_side(folder, drawable, shaped_like_the_file, name)
+    made = sheets.write_sheet(folder, f"file-{name}-compare.jpg", picture)
+    return Sheets(files=[made], warnings=warnings)
+
+
 def file_scopes(
     folder: Folder, names: Sequence[str], spot: scopes.Spot | None
-) -> scopes.Scopes:
+) -> dict[str, Any]:
     files = _files(folder)
     chosen = _chosen(files, names)
     if spot and len(chosen) != 1:
         raise UserError("--at is a point in one file. Fix: give one clip name")
-    cut = _cut_of(files, chosen, load_grades(folder))
+    grades = load_grades(folder)
+    cut = _cut_of(files, chosen, grades)
     by_id = {file.id: file for file in files.values()}
     planned = _planned(folder)
-    return scopes.Scopes(
+    if spot:
+        point = scopes.clip_point(folder, cut, planned, by_id, 1, spot)
+        return {"clips": [{"clip": chosen[0], "point": point.model_dump(mode="json")}]}
+    measured = scopes.Scopes(
         clips=[
-            scopes.clip_scopes(folder, cut, planned, by_id, number, name, spot)
+            scopes.clip_scopes(
+                folder,
+                cut,
+                planned,
+                by_id,
+                number,
+                name,
+                None,
+                frames=1 if files[name].kind == "photo" else scopes.FRAMES_PER_SHOT,
+                measure_graded=name in grades.files,
+            )
             for number, name in enumerate(chosen, 1)
         ],
         project=scopes.project_tones(folder),
     )
+    answer = measured.model_dump(
+        mode="json", exclude={"clips": {"__all__": {"footage", "point"}}}
+    )
+    for name, each in zip(chosen, answer["clips"], strict=True):
+        if name not in grades.files:
+            del each["graded"]
+    if measured.project is None:
+        del answer["project"]
+    return answer
 
 
-def copy_paths(files: dict[str, File]) -> dict[str, str]:
+def copy_paths(
+    folder: Folder, files: dict[str, File], written: WrittenCopies
+) -> dict[str, str]:
     def plain(file: File) -> PurePosixPath:
         path = PurePosixPath(file.path)
         ending = ".jpg" if file.kind == "photo" else ".mp4"
@@ -392,21 +447,50 @@ def copy_paths(files: dict[str, File]) -> dict[str, str]:
         extension = PurePosixPath(file.path).suffix[1:].lower()
         return path.with_name(f"{path.stem}-{extension}{path.suffix}")
 
-    wanted = {name: plain(file) for name, file in files.items()}
-    shared = Counter(str(path).casefold() for path in wanted.values())
-    for name, path in wanted.items():
-        if shared[str(path).casefold()] > 1:
-            wanted[name] = with_extension(files[name], path)
-    taken: set[str] = set()
-    for name, path in wanted.items():
-        if str(path).casefold() in taken:
+    paths = _kept_names(folder, files, written)
+    taken = {_same_on_disk(path) for path in paths.values()}
+    shared = Counter(_same_on_disk(plain(file)) for file in files.values())
+    for name, file in files.items():
+        if name in paths:
+            continue
+        path = plain(file)
+        if shared[_same_on_disk(path)] > 1 or _same_on_disk(path) in taken:
+            path = with_extension(file, path)
+        while _same_on_disk(path) in taken:
             path = path.with_name(f"{path.stem}-{name}{path.suffix}")
-        taken.add(str(path).casefold())
-        wanted[name] = path
-    return {name: str(path) for name, path in wanted.items()}
+        taken.add(_same_on_disk(path))
+        paths[name] = str(path)
+    return {name: paths[name] for name in files}
 
 
-def _made(folder: Folder, found: Presets, file: File, entry: FileGrade) -> str:
+def _same_on_disk(path: str | PurePosixPath) -> str:
+    """A Mac disk takes names that differ only in case or Unicode form as one."""
+    return unicodedata.normalize("NFC", str(path)).casefold()
+
+
+def _kept_names(
+    folder: Folder, files: dict[str, File], written: WrittenCopies
+) -> dict[str, str]:
+    """A record from someone else's folder must not name an original to write over."""
+    ours: dict[str, list[tuple[int, str]]] = {}
+    for relative, copy in written.copies.items():
+        path = PurePosixPath(relative)
+        if not path.is_relative_to(PLACE) or ".." in path.parts:
+            continue
+        if stamp := _our_stamp(folder, written, relative):
+            ours.setdefault(copy.file, []).append((stamp.mtime_ns, relative))
+    kept: dict[str, str] = {}
+    taken: set[str] = set()
+    for name, file in files.items():
+        for _, relative in sorted(ours.get(file.id, []), reverse=True):
+            if _same_on_disk(relative) not in taken:
+                taken.add(_same_on_disk(relative))
+                kept[name] = relative
+                break
+    return kept
+
+
+def _made_from(folder: Folder, found: Presets, file: File, entry: FileGrade) -> str:
     wanted: list[object] = [
         GRADED_COPY_VERSION,
         file.id,
@@ -424,19 +508,31 @@ def _made(folder: Folder, found: Presets, file: File, entry: FileGrade) -> str:
     return fingerprint(wanted)
 
 
+def _our_stamp(folder: Folder, written: WrittenCopies, relative: str) -> Stamp | None:
+    """The record that the file there still matches, as it was before or after a move."""
+    path = folder.root / relative
+    copy = written.copies.get(relative)
+    if not copy or path.is_symlink() or not path.is_file():
+        return None
+    stat = path.stat()
+    for stamp in (copy, copy.previous):
+        if stamp and (stamp.size, stamp.mtime_ns) == (stat.st_size, stat.st_mtime_ns):
+            return Stamp(
+                made_from=stamp.made_from, size=stamp.size, mtime_ns=stamp.mtime_ns
+            )
+    return None
+
+
 def _copy_state(
-    folder: Folder, written: WrittenCopies, relative: str, made: str | None
-) -> CopyState | Literal["not_ours"]:
+    folder: Folder, written: WrittenCopies, relative: str, made_from: str | None
+) -> CopyState:
     path = folder.root / relative
     if not path.exists() and not path.is_symlink():
         return "none"
-    ours = written.copies.get(relative)
-    if not ours or path.is_symlink() or not path.is_file():
+    stamp = _our_stamp(folder, written, relative)
+    if not stamp:
         return "not_ours"
-    stat = path.stat()
-    if (stat.st_size, stat.st_mtime_ns) != (ours.size, ours.mtime_ns):
-        return "not_ours"
-    return "current" if ours.made == made else "old"
+    return "current" if stamp.made_from == made_from else "old"
 
 
 def _not_ours(relative: str) -> str:
@@ -459,36 +555,38 @@ def _destination(folder: Folder, relative: str) -> Path:
 class _Work(NamedTuple):
     files: dict[str, File]
     todo: dict[str, tuple[str, FileGrade, str]]
-    current: list[str]
-    undecided: list[str]
-    not_ours: dict[str, str]
-    failed: dict[str, str]
+    left: LeftOut
 
 
 def _work(folder: Folder, names: Sequence[str]) -> _Work:
     files = _files(folder)
-    grades, written, found = load_grades(folder), _written(folder), presets(folder)
-    paths = copy_paths(files)
-    work = _Work(files, {}, [], [], {}, {})
+    grades, written = load_grades(folder), _load_written_copies(folder)
+    found = presets(folder)
+    paths = copy_paths(folder, files, written)
+    work = _Work(files, {}, LeftOut())
     for name in _chosen(files, names):
         entry = grades.files.get(name)
         if entry is None:
-            work.undecided.append(name)
+            work.left.undecided.append(name)
             continue
         try:
-            made = _made(folder, found, files[name], entry)
+            made_from = _made_from(folder, found, files[name], entry)
             _destination(folder, paths[name])
-            state = _copy_state(folder, written, paths[name], made)
-        except (UserError, OSError) as error:
-            work.failed[name] = str(error)
+            state = _copy_state(folder, written, paths[name], made_from)
+        except Exception as error:  # noqa: BLE001
+            work.left.failed[name] = _reason(error)
             continue
         if state == "current":
-            work.current.append(name)
+            work.left.current.append(name)
         elif state == "not_ours":
-            work.not_ours[name] = _not_ours(paths[name])
+            work.left.not_ours[name] = _not_ours(paths[name])
         else:
-            work.todo[name] = paths[name], entry, made
+            work.todo[name] = paths[name], entry, made_from
     return work
+
+
+def _reason(error: Exception) -> str:
+    return str(error) if isinstance(error, UserError) else in_words(error)
 
 
 def _estimated_bytes(found: Presets, file: File) -> float:
@@ -503,7 +601,13 @@ def _estimated_bytes(found: Presets, file: File) -> float:
 def _video_bits_per_second(found: Presets, file: File) -> float:
     assert file.video
     pixels = file.video.width * file.video.height
-    return found.graded_copy.bits_per_pixel * pixels * file.video.fps
+    return found.graded_copy.bits_per_pixel * pixels * copy_fps(file.video)
+
+
+def copy_fps(video: Video) -> float:
+    nominal = video.nominal_fps
+    faster = nominal > video.fps * NOMINAL_RATE_MARGIN
+    return nominal if faster and nominal <= HIGHEST_NOMINAL_RATE else video.fps
 
 
 def _totals(folder: Folder, work: _Work) -> tuple[float, float]:
@@ -519,11 +623,8 @@ def plan_export(folder: Folder, names: Sequence[str]) -> ExportPlan:
     work = _work(folder, names)
     seconds, size = _totals(folder, work)
     return ExportPlan(
+        **dict(work.left),
         to_make=list(work.todo),
-        current=work.current,
-        undecided=work.undecided,
-        not_ours=work.not_ours,
-        failed=work.failed,
         video_seconds=round(seconds, 2),
         estimated_mb=round(size / 1e6, 1),
         place=str(folder.root / PLACE),
@@ -535,29 +636,26 @@ def export(folder: Folder, names: Sequence[str]) -> Exported:
     _chosen(_files(folder), names)
     step = Step("grades", project_folder(folder) / "stamps", dict)
     settings = folder_settings(folder).health
-    with cancellable(step.stamps):
+    cancelled = (
+        "The export was cancelled, and the copies that are done stay. "
+        "Fix: pmag grades export to go on"
+    )
+    with cancellable(step.stamps, cancelled):
         health.wait_for_room("exporting", settings)
         with job(step):
             work = _work(folder, names)
             _refuse_full_disk(folder, work)
             made = {}
-            for name, (relative, entry, fingerprinted) in work.todo.items():
+            for name, (relative, entry, made_from) in work.todo.items():
                 health.require_room(settings)
                 try:
-                    _copy(folder, work.files[name], entry, relative, fingerprinted)
+                    _copy(folder, work.files[name], entry, relative, made_from)
                     made[name] = str(folder.root / relative)
                 except health.ShortOfMemory:
                     raise
-                except (UserError, OSError) as error:
-                    work.failed[name] = str(error)
-    return Exported(
-        made=made,
-        current=work.current,
-        undecided=work.undecided,
-        not_ours=work.not_ours,
-        failed=work.failed,
-        place=str(folder.root / PLACE),
-    )
+                except Exception as error:  # noqa: BLE001
+                    work.left.failed[name] = _reason(error)
+    return Exported(**dict(work.left), made=made, place=str(folder.root / PLACE))
 
 
 def _refuse_full_disk(folder: Folder, work: _Work) -> None:
@@ -572,31 +670,51 @@ def _refuse_full_disk(folder: Folder, work: _Work) -> None:
 
 
 def _copy(
-    folder: Folder, file: File, entry: FileGrade, relative: str, made: str
+    folder: Folder, file: File, entry: FileGrade, relative: str, made_from: str
 ) -> None:
     target = _destination(folder, relative)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".partial-", dir=target.parent) as scratch:
+    cache = folder.state / "cache"
+    refuse_own_link(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=cache) as scratch:
         new = Path(scratch).resolve() / f"copy{target.suffix}"
         if file.kind == "photo":
             _photo_copy(folder, file, entry, new)
         else:
             _video_copy(folder, file, entry, new)
-        _move_into_place(folder, new, relative, made)
+        _move_into_place(folder, file, new, relative, made_from)
 
 
-def _move_into_place(folder: Folder, new: Path, relative: str, made: str) -> None:
+def _move_into_place(
+    folder: Folder, file: File, new: Path, relative: str, made_from: str
+) -> None:
     with locked(folder.state / "stamps/graded-copies.lock"):
-        written = _written(folder)
+        written = _load_written_copies(folder)
         target = _destination(folder, relative)
-        if _copy_state(folder, written, relative, made) == "not_ours":
+        if _copy_state(folder, written, relative, made_from) == "not_ours":
             raise UserError(_not_ours(relative))
-        stat = new.stat()
+        _save_record_before_the_move(folder, written, file, new, relative, made_from)
         new.replace(target)
-        written.copies[relative] = WrittenCopy(
-            made=made, size=stat.st_size, mtime_ns=stat.st_mtime_ns
-        )
-        written.save(_copies_path(folder))
+
+
+def _save_record_before_the_move(
+    folder: Folder,
+    written: WrittenCopies,
+    file: File,
+    new: Path,
+    relative: str,
+    made_from: str,
+) -> None:
+    stat = new.stat()
+    written.copies[relative] = WrittenCopy(
+        made_from=made_from,
+        size=stat.st_size,
+        mtime_ns=stat.st_mtime_ns,
+        file=file.id,
+        previous=_our_stamp(folder, written, relative),
+    )
+    written.save(_copies_path(folder))
 
 
 def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None:
@@ -605,10 +723,9 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
     colour.check_lut(folder, file)
     source = original(folder, file)
     found = presets(folder)
-    fps = video.fps
+    fps = copy_fps(video)
     frames = max(1, frame_at(video.duration, fps))
-    clip = _whole_file(1, str(file.clip), file, entry)
-    cut = _cut_of({str(file.clip): file}, [str(file.clip)], FileGrades())
+    cut, clip = _alone(file, entry)
     graded = clip_grading(
         folder,
         clip,
@@ -642,6 +759,8 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         when = file.taken.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         taken = ["-metadata", f"creation_time={when}"]
     sound = f"aresample=async=1:first_pts=0,apad,atrim=end={frames / fps:.6f}"
+    if (channels := _sound_channels(source)) > MOST_AAC_CHANNELS:
+        sound = f"{_stereo_mix(channels)},{sound}"
     options = [
         *("-map", "0:V:0", "-map", "0:a:0?"),
         *("-vf", filters, "-frames:v", str(frames), "-r", str(fps)),
@@ -662,12 +781,25 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
     )
 
 
+def _sound_channels(source: Path) -> int:
+    show = ["-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "json"]
+    streams = json.loads(run_tool("ffprobe", *show, source))["streams"]
+    return int(streams[0]["channels"]) if streams else 0
+
+
+def _stereo_mix(channels: int) -> str:
+    """`-ac 2` fails for channels without a stated layout, as recorders write them."""
+    left, right = (
+        "+".join(f"c{number}" for number in range(side, channels, 2)) for side in (0, 1)
+    )
+    return f"pan=stereo|c0<{left}|c1<{right}"
+
+
 def _photo_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None:
     video = file.video
     assert video
     source = original(folder, file)
-    clip = _whole_file(1, str(file.clip), file, entry)
-    cut = _cut_of({str(file.clip): file}, [str(file.clip)], FileGrades())
+    cut, clip = _alone(file, entry)
     fps = video.fps
     graded = clip_grading(folder, clip, file, cut, fps, lambda _: [0])
     picture = main_picture(source)
@@ -682,10 +814,7 @@ def _photo_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
     )
     raw = run_tool(
         "ffmpeg",
-        # Without a specifier, -noautorotate leaves a HEIF grid turned by its irot box.
-        f"-noautorotate:{picture}",
-        *("-display_rotation", "0"),
-        *still_input(source),
+        *upright_still_input(source, picture),
         *("-i", source),
         *with_long_filters_in_files(folder, still_filters(picture, filters)),
         *("-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo"),
@@ -699,7 +828,13 @@ def _photo_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         cv2.IMWRITE_JPEG_SAMPLING_FACTOR,
         cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444,
     ]
-    new.write_bytes(cv2.imencode(".jpg", pixels, quality + sampling)[1].tobytes())
+    written, encoded = cv2.imencode(".jpg", pixels, quality + sampling)
+    if not written:
+        raise UserError(
+            f"{file.path} can't be written as a JPEG. "
+            "Fix: export the other files by name and leave this one out"
+        )
+    new.write_bytes(encoded.tobytes())
     _keep_profile_and_date(source, new)
 
 
@@ -710,6 +845,9 @@ def _keep_profile_and_date(source: Path, copy: Path) -> None:
     # The pixels are RGB now, so a grey or CMYK profile would be wrong.
     if str(json.loads(shown)[0].get("ColorSpaceData", "")).strip() == "RGB":
         wanted.append("-icc_profile")
+    else:
+        # exiftool makes the Exif block with ColorSpace=Uncalibrated.
+        wanted.append("-ColorSpace=sRGB")
     run_tool(
         "exiftool",
         "-q",
