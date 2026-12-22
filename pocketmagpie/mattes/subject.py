@@ -169,13 +169,31 @@ def _frames(
     if dilate:
         edge = 2 * max(1, round(dilate * on.height)) + 1
         grown = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge))
+    begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
         union = np.zeros((size[1], size[0]), np.uint8)
         for each, cut in zip(pieces, cuts, strict=True):
-            if frame_at(each.lands, on.fps) <= first + slot:
+            landing = max(frame_at(each.lands, on.fps), begins)
+            if _drawn_on(first + slot, landing, source.flash):
                 number = _cut_out_number(on, source, cut, slot)
                 union = np.maximum(union, _drawn(cut.matte(number), size))
         yield (union if grown is None else cv2.dilate(union, grown)).tobytes()
+
+
+def _drawn_on(frame: int, landing: int, flash: int | None) -> bool:
+    return landing <= frame and (flash is None or frame < landing + flash)
+
+
+def flashing(
+    settings: dict[str, Any], starts: Seconds, fps: float, flash: int, shown: range
+) -> bool:
+    begins = frame_at(starts, fps)
+    landings = (
+        max(frame_at(each["lands"], fps) - begins, 0) for each in settings["pieces"]
+    )
+    return any(
+        landing < shown.stop and shown.start < landing + flash for landing in landings
+    )
 
 
 @cache
@@ -205,6 +223,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
                 source.frames,
                 source.skipped,
             ),
+            *([source.flash] if source.flash else []),
         ],
         24,
     )

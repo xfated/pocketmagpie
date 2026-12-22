@@ -289,3 +289,18 @@ def test_scattered_blocks_open_in_strips(library):
 def test_one_strip_is_not_saved():
     assert "strips" not in mattes.check("tiles", {"strips": 1})
     assert mattes.check("tiles", {"strips": 3})["strips"] == 3
+
+
+def test_a_larger_strip_share_makes_each_strip_take_longer_to_open(library):
+    def part_open(share):
+        frames = opened(
+            library, columns=1, rows=1, strips=4, stagger=0, strip_share=share
+        )
+        return ((frames > 5) & (frames < 250)).any(axis=(1, 2)).sum()
+
+    assert part_open(1) > part_open(0.3) > part_open(0.05)
+
+
+def test_the_strip_share_left_at_its_default_is_not_saved():
+    assert "strip_share" not in mattes.check("tiles", {"strips": 3})
+    assert mattes.check("tiles", {"strip_share": 0.5})["strip_share"] == 0.5

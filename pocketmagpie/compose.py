@@ -7,16 +7,18 @@ from pocketmagpie import colour, mattes, moves, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
-    Colour,
-    colour_channels,
+    Mask,
     drawn_matte,
     enabled_on,
     finished_matte,
+    flat_colour,
+    held_cell_frames,
     matte_frames,
 )
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression
+from pocketmagpie.mattes.subject import flashing
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
@@ -163,11 +165,6 @@ def _pad(size: tuple[int, int], behind: str, at: str) -> str:
     return padded if behind == "black" else f"{padded}:color=0x{behind[1:]}"
 
 
-def _flat_colour(colour: Colour) -> str:
-    red, green, blue = colour_channels(colour)
-    return f"lutrgb=r={red}:g={green}:b={blue}"
-
-
 # Before the colours are changed to 8-bit RGB, pictures are 32-bit float RGB, which
 # overlay can't take.
 def fitted(
@@ -195,7 +192,7 @@ def converted_and_fitted(size: tuple[int, int], behind: str, blur: float) -> str
         backdrop = f"{RGB},{_blurred_copy(size, blur)},{OUT}"
     else:
         backdrop = (
-            f"scale={width}:{height},format=gbrp,{_flat_colour(behind)},{RGB},{OUT}"
+            f"scale={width}:{height},format=gbrp,{flat_colour(behind)},{RGB},{OUT}"
         )
     return f"{_over(OUT, backdrop, '', 'yuv420')},{HOLD_LAST}"
 
@@ -416,10 +413,10 @@ def _matted(
     inset = on.layer.inset
     assert inset.matte
     skipped = on.first - on.layer.first
-    own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
     if mattes.cut_from_the_inset(inset.matte.matte):
-        return _cut_out_matte(on, scene, size, framing, file, own_frames)
+        return _cut_out_matte(on, scene, size, framing, file, inset.matte)
     cache = scene.folder.state / "cache/effects"
+    own_frames = _own_frames(inset, scene.fps)
     drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
@@ -433,30 +430,81 @@ def _cut_out_matte(
     size: tuple[int, int],
     framing: Through,
     file: File,
-    own_frames: int,
+    mask: Mask,
+    flash: int | None = None,
 ) -> str:
     inset = on.layer.inset
-    assert inset.matte and file.video
+    assert file.video
+    skipped = on.first - on.layer.first
+    held = held_cell_frames(mask.cells, scene.fps) if mask.cells else 0
+    lead = min(skipped, held)
     source = Source(
         scene.folder,
         inset.shot,
         inset.in_,
         inset.freeze,
         inset.from_,
-        own_frames,
-        on.first - on.layer.first,
+        _own_frames(inset, scene.fps),
+        skipped - lead,
+        flash,
     )
     drawn = drawn_matte(
-        inset.matte,
+        mask,
         cut_out_size(file.video),
         scene.fps,
-        on.stop - on.first,
+        on.stop - on.first + lead,
         scene.folder.state / "cache/effects",
         source,
     )
     framed = _framed_like_the_picture(file, framing, scene.frame, size)
-    finished = finished_matte(inset.matte, size)
-    return f"{drawn},{framed}{finished},setpts=N/({scene.fps}*TB)"
+    finished = finished_matte(mask, size, scene.fps)
+    warmed_up = f",trim=start_frame={lead}" if lead else ""
+    return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"
+
+
+def _own_frames(inset: Inset, fps: float) -> int:
+    return frame_at(inset.to, fps) - frame_at(inset.from_, fps)
+
+
+def _flash_matte_of(mask: Mask) -> Mask:
+    if mask.cells is None:
+        return mask
+    return mask.model_copy(update={"cells": mask.cells.model_copy(update={"hold": 0})})
+
+
+def _flashed(
+    picture: str,
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    file: File,
+    number: int,
+) -> str:
+    inset = on.layer.inset
+    assert inset.flash
+    frames = max(1, round(inset.flash.seconds * scene.fps))
+    skipped = on.first - on.layer.first
+    paint = flat_colour(inset.flash.colour)
+    if not (inset.matte and mattes.cut_from_the_inset(inset.matte.matte)):
+        left = frames - skipped
+        if left <= 0:
+            return picture
+        return f"{picture},{paint}:{enabled_on(range(left), scene.fps)}"
+    shown = range(skipped, on.stop - on.layer.first)
+    if not flashing(inset.matte.settings, inset.from_, scene.fps, frames, shown):
+        return picture
+    matte = _cut_out_matte(
+        on, scene, size, framing, file, _flash_matte_of(inset.matte), frames
+    )
+    label = f"inset{number}"
+    return (
+        f"{picture},split[{label}_plain][{label}_paint];"
+        f"[{label}_paint]{paint}[{label}_flat];"
+        f"{matte}[{label}_flashing];"
+        f"[{label}_flat][{label}_flashing]alphamerge[{label}_flash];"
+        f"[{label}_plain][{label}_flash]overlay=format=gbrp:eof_action=pass"
+    )
 
 
 def _framed_like_the_picture(
@@ -508,7 +556,9 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.fill:
-        picture += f",{_flat_colour(inset.fill)}"
+        picture += f",{flat_colour(inset.fill)}"
+    if inset.flash:
+        picture = _flashed(picture, on, scene, size, framing, file, number)
     if inset.matte:
         picture += (
             f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"

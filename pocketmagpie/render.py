@@ -1148,7 +1148,13 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
     colour = then.settings["colour"]
     [hold] = hold_frames(then.settings.get("hold", 0), fps, covered)
     fade = {"way": "out", "colour": colour}
-    parts = [("fade", total - covered, total - hold, fade)]
+    if (ease := then.settings.get("ease", "linear")) != "linear":
+        fade["ease"] = ease
+    fading = covered - hold
+    if (fade_out := then.settings.get("fade_out", 1)) != 1:
+        rising = round((fading - 1) * fade_out)
+        fading = rising + 1 if rising else 0
+    parts = [("fade", total - hold - fading, total - hold, fade)] if fading else []
     if hold:
         parts.append(("flat", total - hold, total, {"colour": colour}))
     return [

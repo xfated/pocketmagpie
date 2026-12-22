@@ -25,6 +25,7 @@ UNSAVED_DEFAULTS: dict[str, Any] = {
     "sequence": [],
     "together": 1,
     "strips": 1,
+    "strip_share": 0.3,
     "layout": "grid",
     "count": SCATTER_COUNT,
     "ease": PACE.ease,

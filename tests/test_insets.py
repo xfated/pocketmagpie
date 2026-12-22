@@ -1260,3 +1260,99 @@ def test_a_frozen_matte_near_the_clip_end_uses_the_last_frame_the_picture_holds(
         monkeypatch, duration=5, clip_fps=24, reel_fps=30, clip_in=5.0, rate=24
     )
     assert (start, end) == (rounded(119 / 24), rounded(120 / 24))
+
+
+def test_cells_are_the_same_either_side_of_a_cut_as_in_one_shot(folder):
+    def sliding(number):
+        left = 0.02 * number
+        return area_of(left, 0.2, left + 0.15, 0.8)
+
+    def green(hold, one_shot):
+        plan = snapping(piece(FIRST_PIECE, 0.2), frozen=False)
+        cells = {"columns": 6, "rows": 1, "hold": hold}
+        plan["insets"][0]["matte"]["cells"] = cells
+        if one_shot:
+            plan["clips"] = [{"clip": RED, "in": 1, "until": 1.1}]
+        pmag("build", json.dumps(plan))
+        middles = [((column + 0.5) / 6, 0.5) for column in range(6)]
+        frames = draft_frames()
+        return [
+            [colour == "green" for colour in shown_at(frames, n, *middles)]
+            for n in range(6, 24)
+        ]
+
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, sliding, end=0.6)
+    held = green(0.3, one_shot=True)
+    assert green(0.3, one_shot=False) == held
+    assert np.sum(held) > np.sum(green(0, one_shot=True))
+
+
+BLUE_FLASH = {"colour": "#0000ff", "seconds": 0.1}
+
+
+def test_a_flash_shows_the_whole_inset_flat_for_its_first_frames(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 13 / FPS,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "flash": BLUE_FLASH,
+    }
+    pmag("build", json.dumps(shots(inset)))
+    frames = draft_frames()
+    shown = [seen(frames, n, 0.5, 0.5) for n in (13, 14, 15, 16, 20)]
+    assert shown == ["blue", "blue", "blue", "green", "green"]
+    assert seen(frames, 14, 0.1, 0.1) == "red"
+
+
+def test_each_piece_flashes_as_it_lands_and_then_shows_itself(folder):
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA))
+    cached_cutout(folder, SECOND_PIECE, area_of(*SECOND_AREA))
+    plan = snapping(piece(FIRST_PIECE, LANDS_FIRST), piece(SECOND_PIECE, LANDS_SECOND))
+    plan["insets"][0]["flash"] = {"seconds": 5 / FPS}
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    one, two = in_fitted_clip(0.25, 0.35), in_fitted_clip(0.75, 0.65)
+    outside = in_fitted_clip(0.5, 0.2)
+    expected = {
+        11: ["red", "red", "red"],
+        12: ["other", "red", "red"],
+        16: ["other", "blue", "blue"],
+        17: ["green", "blue", "blue"],
+        19: ["green", "other", "blue"],
+        23: ["green", "green", "blue"],
+    }
+    assert {n: shown_at(frames, n, one, two, outside) for n in expected} == expected
+
+
+def test_a_flash_is_saved_only_when_given_and_is_white_and_short_by_default(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+    }
+    pmag("build", json.dumps(shots(inset)))
+    assert "flash" not in load_revision(folder).fingerprinted()["insets"][0]
+    built = pmag("build", json.dumps(shots(inset | {"flash": {}})))
+    [saved] = load_revision(folder).fingerprinted()["insets"]
+    assert saved["flash"] == {"colour": "white", "seconds": 0.04}
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    assert json.loads(printed)["insets"][0]["flash"] == {}
+    assert pmag("build", printed)["revision"] == built["revision"]
+    levels = draft_frames()[[5, 6, 7], LONG_EDGE // 2, 90].astype(int)
+    assert levels[1].min() > 230
+    assert named_colour(levels[2]) == "green"
+
+
+def test_a_flash_that_an_inverted_cut_out_would_never_show_is_refused(folder):
+    plan = snapping(piece(FIRST_PIECE, LANDS_FIRST))
+    plan["insets"][0] |= {"flash": {}}
+    plan["insets"][0]["matte"]["invert"] = True
+    refusal = build_refusal(plan)
+    assert "flash would never show" in refusal
+    assert "Fix:" in refusal

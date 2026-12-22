@@ -93,7 +93,7 @@ def test_a_matte_that_starts_after_it_stops_is_refused():
 def celled(box, cache, **mask):
     on = window_of(cache)._replace(frames=1)
     drawn_box = grey_frames(on, f"255*{box}")
-    finished = finished_matte(Mask(matte="wipe", **mask), (EDGE, EDGE))
+    finished = finished_matte(Mask(matte="wipe", **mask), (EDGE, EDGE), 30)
     return decode(["-filter_complex", f"{drawn_box}{finished}"])[0, ..., 0]
 
 
@@ -150,3 +150,26 @@ def test_soft_with_cells_is_refused():
 
 def test_a_mask_without_cells_is_saved_as_before():
     assert "cells" not in Mask(matte="wipe").model_dump(mode="json")
+
+
+def top_left_cell_over_time(covered, hold, cache):
+    on = window_of(cache)
+    cells = TWO_BY_TWO | {"hold": hold}
+    finished = finished_matte(Mask(matte="wipe", cells=cells), (EDGE, EDGE), 30)
+    drawn_box = grey_frames(on, f"255*{QUARTER_OF_THE_TOP_LEFT_CELL}*{covered}")
+    frames = decode(["-filter_complex", f"{drawn_box}{finished}"])[:, 0, 0, 0]
+    return "".join("x" if level > 127 else "." for level in frames)
+
+
+@pytest.mark.parametrize(
+    ("covered", "hold", "lit"),
+    [
+        ("eq(N,2)", 0.1, "..xxxx......"),
+        ("eq(mod(N,4),0)", 0.1, "xxxxxxxxxxxx"),
+        ("eq(mod(N,4),0)", 0, "x...x...x..."),
+    ],
+)
+def test_a_cell_stays_white_for_its_hold_after_it_was_last_covered(
+    covered, hold, lit, library
+):
+    assert top_left_cell_over_time(covered, hold, library) == lit

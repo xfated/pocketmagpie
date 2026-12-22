@@ -27,6 +27,7 @@ PAN_EASE: Ease = "cubic-in-out"
         {"angle": 45, "blur": 0},
     ],
     version=2,
+    length=0.25,
 )
 def push(
     on: Window,

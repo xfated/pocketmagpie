@@ -1400,7 +1400,8 @@ def build(
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
     middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
-    transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
+    transitions`. `length` can be left out, and is then the transition's default, which
+    `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's
     `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time
     or beat inside the shot, so the shot slows into a moment and speeds out of it.
     `until` still fixes the cut, and build works out `out` from the speed. A keyed
@@ -1420,7 +1421,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    above_effects}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip
+    flash, above_effects}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip
     ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1429,14 +1430,17 @@ def build(
     fills its box around the clip's subject and is over the shots and transitions, under the
     effects; with `above_effects` true it is over the effects and collages too. `fill`
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
-    `matte` it is a silhouette. At most three insets can be on screen at once. An inset's `sound` is a level
+    `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
+    colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
+    matte each piece flashes from when it lands. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a
     matte from `pmag transitions` is white, drawn in its box over its own time, so a
     `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and
-    `cells` {columns, rows, share} rounds it to a grid over the box: a cell shows whole
-    once the matte covers `share` of it (0 to 1, default 0.15).
+    `cells` {columns, rows, share, hold} rounds it to a grid over the box: a cell shows
+    whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold`
+    seconds after it was last covered (0 to 2, default 0.3).
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
@@ -1492,6 +1496,8 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
         "examples": found.examples,
         "version": found.version,
     }
+    if length := found.extra.get("length"):
+        facts["default_length"] = length
     keyed = [each for each, shown in facts["settings"].items() if shown.get("keyed")]
     if keyed:
         facts["keyed"] = keyed
@@ -1500,6 +1506,15 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
 
 def _descriptions(registry: Registry) -> dict[str, str]:
     return {name: found.description for name, found in registry.items()}
+
+
+def _default_lengths(registries: Iterable[Registry]) -> dict[str, float]:
+    return {
+        name: length
+        for registry in registries
+        for name, found in registry.items()
+        if (length := found.extra.get("length"))
+    }
 
 
 def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> None:
@@ -1511,6 +1526,8 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
 
 def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     lines = [f"{name}: {shown['description']}"]
+    if "default_length" in shown:
+        lines.append(f"  length left out: {shown['default_length']:g} s")
     if "keyed" in shown:
         lines.append(f"  keyed ({', '.join(shown['keyed'])}): {KEYED_NOTE}")
     return lines + [
@@ -1526,11 +1543,15 @@ def _list_tools(
             key: _descriptions(found) for key, found in registries.items()
         }
         many = len(registries) > 1
+        lengths = _default_lengths(registries.values())
         lines = [
             f"{each}: {text}{f' ({key})' if many else ''}"
+            f"{f' Length left out: {lengths[each]:g} s.' if each in lengths else ''}"
             for key, found in shown.items()
             for each, text in found.items()
         ]
+        if lengths:
+            shown["default_lengths"] = lengths
     else:
         registry = next((r for r in registries.values() if name in r), None)
         if registry is None:
@@ -1623,6 +1644,8 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
         lines += [KEYED_NOTE, ""]
     for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
+        if "default_length" in facts:
+            lines += [f"`length` left out: {facts['default_length']:g} s.", ""]
         lines += [
             f"- `{each}`{' (required)' * (each in facts['required'])}: "
             f"{json.dumps(shown)}"

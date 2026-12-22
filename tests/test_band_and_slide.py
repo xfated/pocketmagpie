@@ -140,3 +140,10 @@ def test_a_slide_overlays_each_sample_by_the_size_of_the_frame_along_its_angle()
     assert sharp.startswith("[b]split=1[still0];[a]split=1[moving0]")
     assert "x='100.000000*" in sharp and "y='0.000000*" in sharp
     assert sharp.endswith("[slid0]null")
+
+
+def test_a_slide_takes_a_curve_and_never_passes_its_ends(library):
+    frames = transitioned("slide", library, angle=0, ease=[0.3, 1.8, 0.5, 1])
+    assert same(frames[0], shot_frames("a")[0]).all()
+    assert same(frames[-1], shot_frames("b")[-1]).all()
+    assert same(frames[-3], shot_frames("b")[-3]).all()
