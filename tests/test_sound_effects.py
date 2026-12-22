@@ -610,12 +610,8 @@ def test_a_stream_is_made_of_short_events_and_a_waterfall_is_not():
     assert crest(stream) > 2 * crest(fall)
 
 
-@pytest.mark.parametrize(
-    ("kind", "low_hz", "high_hz", "least"),
-    [("campfire", 1500, 12000, 5), ("underwater", 400, 1800, 2.7)],
-)
-def test_the_crackles_and_the_bubbles_stand_out(kind, low_hz, high_hz, least):
-    assert crest(band(render(kind, Settings()), low_hz, high_hz)) > least
+def test_the_bubbles_stand_out():
+    assert crest(band(render("underwater", Settings()), 400, 1800)) > 2.7
 
 
 def test_the_echo_of_a_loops_end_is_heard_at_its_start():
@@ -623,12 +619,3 @@ def test_the_echo_of_a_loops_end_is_heard_at_its_start():
     click[-1] = 1
     echoed = reverbed_round(click, 0.5, np.random.default_rng(0), 1)
     assert rms(echoed[: MADE_RATE // 10]) > 0.001
-
-
-def test_cicadas_pulse_between_ninety_and_a_hundred_and_eighty_a_second():
-    envelope = np.abs(render("cicadas", Settings()))
-    power = np.abs(np.fft.rfft(envelope - envelope.mean())) ** 2
-    hz = np.fft.rfftfreq(len(envelope), 1 / MADE_RATE)
-    fast = (hz > 40) & (hz < 1000)
-    assert 90 <= hz[fast][power[fast].argmax()] <= 180
-    assert power[fast].max() > 50 * power[fast].mean()

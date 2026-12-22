@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from pocketmagpie.sound import recordings
 from pocketmagpie.sound.library import (
     MOST_SOUND_BYTES,
     SoundRecord,
@@ -128,7 +129,7 @@ def _row(
     credit_to: tuple[Any, Any],
     page: str | None,
     length: float | None,
-    preview: str,
+    preview: str | None,
 ) -> dict[str, Any]:
     title = _clean(title)
     return {
@@ -141,6 +142,18 @@ def _row(
         "page": page,
         "source": identifier.partition(":")[0],
     }
+
+
+def _recorded_row(recording: recordings.Recording) -> dict[str, Any]:
+    return _row(
+        recording.identifier,
+        recording.licence,
+        recording.title,
+        (None, None),
+        recording.page,
+        recording.length,
+        None,
+    )
 
 
 def _openverse_row(found: dict[str, Any]) -> dict[str, Any] | None:
@@ -238,7 +251,7 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
             "There are no words to search for. Fix: pmag sounds find <words>"
         )
     count = min(count, MOST_COUNT)
-    rows: list[dict[str, Any]] = []
+    rows = [_recorded_row(each) for each in recordings.search(words)[:count]]
     notes: list[str] = []
     try:
         rows += _search_openverse(words, licence, count)
@@ -261,18 +274,22 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
 
 
 def _parse_id(identifier: str) -> tuple[str, str]:
+    if identifier.startswith(recordings.ID_PREFIX):
+        return "recorded", identifier
     if found := OPENVERSE_ID.fullmatch(identifier):
         return "openverse", found[1]
     if found := FREESOUND_ID.fullmatch(identifier):
         return "freesound", found[1]
     raise UserError(
         f"{identifier!r} is not a sound id. Fix: use an id from pmag sounds find, "
-        "such as openverse:<uuid> or freesound:<number>"
+        "such as recorded:<name>, openverse:<uuid> or freesound:<number>"
     )
 
 
 def details(identifier: str) -> dict[str, Any]:
     source, key = _parse_id(identifier)
+    if source == "recorded":
+        return _recorded_row(recordings.by_identifier(key))
     if source == "openverse":
         row = _openverse_row(_ask("Openverse", f"{OPENVERSE}{key}/") or {})
     else:
@@ -291,15 +308,28 @@ def details(identifier: str) -> dict[str, Any]:
     return row
 
 
+def _receive(row: dict[str, Any], target: Path) -> str | None:
+    try:
+        if row["source"] != "recorded":
+            download(row["preview"], target)
+            return None
+        recording = recordings.by_identifier(row["id"])
+        archive = target.with_name("archive")
+        download(recordings.ADDRESS, archive)
+    except NETWORK_FAILURES as error:
+        source = row["source"]
+        name = "Ubuntu's archive" if source == "recorded" else source.capitalize()
+        raise _no_answer(name, error) from None
+    recordings.unpack(archive, recording, target)
+    return recording.raised
+
+
 def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
     with scratch_folder("pmag-download-") as scratch:
         received = scratch / "download"
-        try:
-            download(row["preview"], received)
-        except NETWORK_FAILURES as error:
-            raise _no_answer(row["source"].capitalize(), error) from None
+        filters = _receive(row, received)
         decoded = scratch / "decoded.wav"
-        to_wav(received, decoded)
+        to_wav(received, decoded, filters=filters)
         read_sound(decoded)
         record = SoundRecord(
             role=role,
