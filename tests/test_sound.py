@@ -369,12 +369,12 @@ def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
     assert song_level(ducked, 0.8, 1.05) < 0.5 * song_level(ducked, 0.05, 0.4)
 
 
-def song_level_under_a_voice(tmp_path, at, until, lead, shape="anull"):
+def song_level_under_a_voice(tmp_path, at, until, lead, shape="anull", speed=1):
     song, voice = tmp_path / "song.wav", tmp_path / "voice.wav"
     ffmpeg("-y", "-f", "lavfi", "-i", f"sine={SONG_HERTZ}:r={RATE}:d=5", song)
-    tone = ["-f", "lavfi", "-i", f"sine=3000:r={RATE}:d={until - at}"]
+    tone = ["-f", "lavfi", "-i", f"sine=3000:r={RATE}:d={(until - at) * speed}"]
     ffmpeg("-y", *tone, "-af", shape, voice)
-    over = mix.Voice(["-i", voice], [f"adelay={at * 1000}:all=1"], "voice")
+    over = mix.Voice(*mix.clip_voice(voice, RATE, 0, speed, (at, until), 0), "voice")
     duck = mix.Duck(threshold=-40, ratio=20, attack=0.2, release=0.5, lead=lead)
     under = mix.Voice(["-i", song], ["anull"], "song")
     voices = mix.Voices([under, over], duck, (over,))
@@ -392,6 +392,12 @@ def test_a_dip_with_a_lead_starts_early_and_holds_until_the_sound_ends(until, tm
     for start in (1.75, 1.9, until - 0.1):
         assert level(start, start + 0.1) < 0.35
     assert level(until + 1, until + 1.2) > 0.9
+
+
+def test_a_voice_at_another_speed_dips_the_song_early_and_lets_it_come_back(tmp_path):
+    level = song_level_under_a_voice(tmp_path, 2, 3, lead=0.5, speed=1.37)
+    assert level(1.75, 1.85) < 0.5
+    assert level(4, 4.2) > 0.9
 
 
 def test_a_dip_without_a_lead_starts_with_the_sound(tmp_path):

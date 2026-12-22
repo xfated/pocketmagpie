@@ -243,9 +243,10 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
+    heard = length + RESAMPLER_TAIL_SECONDS
     return [
-        f"{_at_least(length, keys)},asplit=2[key_sound][heard]",
-        f"[key_sound]{','.join([*_loudest_ahead(duck.lead, length), _frames()])}[key]",
+        f"{_at_least(heard, keys)},asplit=2[key_sound][heard]",
+        f"[key_sound]{','.join([*_loudest_ahead(duck.lead, heard), _frames()])}[key]",
         f"{song}{_frames()}[song]",
         f"[song][key]sidechaincompress={squeeze}[ducked]",
     ]
@@ -254,7 +255,9 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
 def _loudest_ahead(lead: Seconds, length: Seconds) -> list[str]:
     if lead == 0:
         return []
+    # `atempo` leaves gaps in the time stamps, and `atrim` would cut by them.
     return [
+        "asetpts=N/SR/TB",
         f"atrim=duration={length:.6f}",
         f"aformat=sample_rates={LEVEL_RATE}:channel_layouts=stereo",
         "areverse",
@@ -274,8 +277,8 @@ def _smooth_level() -> str:
 def _hold(seconds: Seconds) -> str:
     held, samples_left = "ld(0)", "ld(1)"
     renew = f"st(0,val(0));st(1,{round(seconds * LEVEL_RATE)})"
-    louder_or_over = f"gte(val(0),{held})+lte({samples_left},0)"
-    return f"aeval='if({louder_or_over},{renew},st(1,{samples_left}-1));{held}'"
+    louder_or_expired = f"gte(val(0),{held})+lte({samples_left},0)"
+    return f"aeval='if({louder_or_expired},{renew},st(1,{samples_left}-1));{held}'"
 
 
 def _frames() -> str:
