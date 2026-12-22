@@ -1,6 +1,7 @@
 import math
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from itertools import accumulate, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -35,6 +36,7 @@ from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
+from pocketmagpie.machines import cancellable
 from pocketmagpie.moments import (
     Action,
     UnusedMoment,
@@ -52,6 +54,8 @@ from pocketmagpie.render import (
     frame_options,
     planned_sizes,
     render,
+    render_cut,
+    render_step,
     rendered,
 )
 from pocketmagpie.scan import File, moving_video
@@ -65,13 +69,17 @@ from pocketmagpie.state import (
     State,
     UserError,
     clip_fix,
+    empty_place,
     folder_settings,
     frame_at,
+    locked,
     replace_file,
+    short_fingerprint,
 )
 from pocketmagpie.steadying import Matte
 from pocketmagpie.to_fix import ToFix, to_fix
 from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.vet import Place, Vetted, vetted
 from pocketmagpie.windows import plan, shot_frames
 from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
@@ -83,6 +91,7 @@ GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
 
 Picture = NDArray[np.uint8]
+Crop = tuple[int, int, int, int]
 SavedSubjects = Mapping[str, Sequence[Sequence[Subject]]]
 
 
@@ -755,7 +764,6 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     )
     edit = show(folder)
     used = footage(folder, used_spans(cut, fps))
-    beat_fps = presets(folder).defaults.fps
     checks = folder_settings(folder).checks
     short = cut_short(
         cut,
@@ -788,6 +796,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             cut_short=short,
             unused_moments=used.unused_moments,
             open_comments=open_comments,
+            vetted=vetted(folder),
         ),
         shots_sheet=str(
             contact_sheet(
@@ -798,12 +807,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         song_start=edit.get("song_start"),
         song_delay=edit.get("song_delay"),
         shots=edit["clips"],
-        cuts=cuts_on_beats(
-            cut,
-            Beats.of(load_song(folder), cut.settings.song, beat_fps),
-            fps,
-            _hits_in_reel(folder, cut.settings.song),
-        ),
+        cuts=_cuts_of(folder, cut, fps),
         cut_short=short,
         song_parts=parts,
         clips_used=used.clips_used,
@@ -820,6 +824,247 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             if each.done and each.sort and each.sort.keep
         ],
     )
+
+
+def _cuts_of(folder: Folder, cut: Revision, fps: float) -> list[CutOnBeat]:
+    beat_fps = presets(folder).defaults.fps
+    return cuts_on_beats(
+        cut,
+        Beats.of(load_song(folder), cut.settings.song, beat_fps),
+        fps,
+        _hits_in_reel(folder, cut.settings.song),
+    )
+
+
+STILLS_ON_A_VET_SHEET = 12
+VET_COLUMNS = 4
+CHANGED_LEVELS = 24
+SPECK_PIXELS = 24
+CROP_MARGIN = 0.15
+NEARLY_THE_WHOLE_PICTURE = 0.8
+MOST_ENLARGED = 2
+SHOWS_NOTHING = "shows nothing: the draft is the same without it"
+
+
+class VetPlace(State):
+    id: str
+    kind: str
+    at: Seconds
+    shots: list[int]
+    what: str
+    sheet: str
+    off_by: Seconds | None = None
+    off_hit: Seconds | None = None
+
+
+class VetSheets(State):
+    places: list[VetPlace]
+    sheets: list[str]
+
+
+def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
+    video, size, fps, _ = newest_draft(folder)
+    cut = load_revision(folder)
+    wanted = [each for each in vetted(folder) if show_all or each.verdict is None]
+    shared = [each for each in wanted if each.place.kind != "masked"]
+    sheet_of: dict[str, str] = {}
+    what = {each.place.id: each.place.what for each in wanted}
+    for group in _sheets_of_places(shared):
+        path = _still_sheet(folder, video, size, fps, group)
+        sheet_of |= {each.place.id: path for each in group}
+    masked = [each for each in wanted if each.place.kind == "masked"]
+    if masked:
+        with _cache_for_partial_drafts(folder) as cache:
+            for each in masked:
+                without = _draft_without(folder, cut, size.format, each.place, cache)
+                path, shows = _pair_sheet(folder, video, without, size, fps, each)
+                sheet_of[each.place.id] = path
+                if not shows:
+                    what[each.place.id] += f"; {SHOWS_NOTHING}"
+    cuts = _cuts_of(folder, cut, fps)
+    places = []
+    for each in wanted:
+        place = each.place
+        beats = {}
+        if place.kind == "cut" and cuts:
+            on_beat = cuts[place.shots[0] - 1]
+            beats = {"off_by": on_beat.off_by, "off_hit": on_beat.off_hit}
+        places.append(
+            VetPlace(
+                id=place.id,
+                kind=place.kind,
+                at=round(place.at, 3),
+                shots=place.shots,
+                what=what[place.id],
+                sheet=sheet_of[place.id],
+                **beats,
+            )
+        )
+    return VetSheets(places=places, sheets=list(dict.fromkeys(sheet_of.values())))
+
+
+def _sheets_of_places(places: list[Vetted]) -> list[list[Vetted]]:
+    groups: list[list[Vetted]] = []
+    room = 0
+    for each in places:
+        if len(each.place.frames) > room:
+            groups.append([])
+            room = STILLS_ON_A_VET_SHEET
+        groups[-1].append(each)
+        room -= len(each.place.frames)
+    return groups
+
+
+def _still_captions(place: Place) -> list[str]:
+    count = len(place.frames)
+    if place.kind == "cut":
+        return ["before", "after"]
+    if place.kind == "transition":
+        return ["before", *(f"in {n}" for n in range(1, count - 1)), "after"]
+    return [""] * count
+
+
+def _still_sheet(
+    folder: Folder,
+    video: Path,
+    size: PlannedSize,
+    fps: float,
+    group: list[Vetted],
+) -> str:
+    width = SHEET_PIXELS // VET_COLUMNS - GAP_PIXELS
+    box = width, round(width * size.height / size.width)
+    cells = [
+        (
+            f"{each.place.id} {frame / fps:.2f}s {caption}",
+            _thumbnail(video, _moment(frame, fps), box),
+        )
+        for each in group
+        for frame, caption in zip(
+            each.place.frames, _still_captions(each.place), strict=True
+        )
+    ]
+    key = short_fingerprint([each.fingerprint for each in group])
+    path = project_folder(folder) / "sheets" / f"vet-{group[0].place.id}-{key}.jpg"
+    replace_file(path, _jpg(_cells(cells, VET_COLUMNS, box)))
+    return str(share_sheet(folder, path))
+
+
+@contextmanager
+def _cache_for_partial_drafts(folder: Folder) -> Iterator[Path]:
+    """Never `renders`, where the app and pmag would list them as drafts."""
+    step = render_step(folder, final=False)
+    with cancellable(step.stamps), locked(step.lock):
+        empty_place(folder, "cache", "vet")
+        cache = folder.state / "cache/vet"
+        cache.mkdir(parents=True, exist_ok=True)
+        yield cache
+
+
+def _draft_without(
+    folder: Folder, cut: Revision, format: str, place: Place, into: Path
+) -> Path:
+    assert place.removable
+    kind, number = place.removable
+    uses = getattr(cut, kind)
+    fewer = uses[:number] + uses[number + 1 :]
+    changed = cut.model_copy(update={kind: fewer, "sounds": []})
+    video, _ = render_cut(folder, changed, format, final=False, into=into)
+    return video
+
+
+def changed_box(one: Picture, other: Picture) -> Crop | None:
+    difference = cv2.absdiff(one, other).max(axis=2)
+    changed = (cv2.blur(difference, (3, 3)) > CHANGED_LEVELS).astype(np.uint8)
+    _, _, found, _ = cv2.connectedComponentsWithStats(changed)
+    kept = [each for each in found[1:] if each[cv2.CC_STAT_AREA] >= SPECK_PIXELS]
+    if not kept:
+        return None
+    return _around(
+        [
+            (x, y, x + wide, y + high)
+            for x, y, wide, high, _ in map(np.ndarray.tolist, kept)
+        ]
+    )
+
+
+def _around(boxes: Sequence[Crop]) -> Crop:
+    lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+    return min(lefts), min(tops), max(rights), max(bottoms)
+
+
+def parts_to_show(boxes: Sequence[Crop], width: int, height: int) -> list[Crop]:
+    whole = (0, 0, width, height)
+    if not boxes:
+        return [whole]
+    left, top, right, bottom = _around(boxes)
+    across = math.ceil((right - left) * CROP_MARGIN)
+    down = math.ceil((bottom - top) * CROP_MARGIN)
+    left, top = max(0, left - across), max(0, top - down)
+    right, bottom = min(width, right + across), min(height, bottom + down)
+    share = (right - left) * (bottom - top) / (width * height)
+    if share < NEARLY_THE_WHOLE_PICTURE:
+        return [(left, top, right, bottom)]
+    return [(0, 0, width, height // 2), (0, height // 2, width, height)]
+
+
+def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]:
+    columns, (wide, high) = _pane_grid(count, size)
+    rows = math.ceil(count / columns)
+    scale = min(
+        1.0,
+        SHEET_PIXELS / (rows * (CAPTION_PIXELS + high)),
+        MOST_ENLARGED * size[0] / wide,
+    )
+    return columns, (max(1, int(wide * scale)), max(1, int(high * scale)))
+
+
+def _pair_sheet(
+    folder: Folder,
+    video: Path,
+    without: Path,
+    size: PlannedSize,
+    fps: float,
+    each: Vetted,
+) -> tuple[str, bool]:
+    whole = size.width, size.height
+    pictures = [
+        [
+            first_frame(source, _moment(frame, fps), [], whole)
+            for source in (without, video)
+        ]
+        for frame in each.place.frames
+    ]
+    boxes = [box for before, after in pictures if (box := changed_box(before, after))]
+    parts = parts_to_show(boxes, *whole)
+    left, top, right, bottom = parts[0]
+    columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))
+    gap = np.zeros((pane[1], GAP_PIXELS, 3), np.uint8)
+    cells = []
+    for frame, pair in zip(each.place.frames, pictures, strict=True):
+        for number, (left, top, right, bottom) in enumerate(parts):
+            half = "" if len(parts) == 1 else (" top", " bottom")[number]
+            panes = [
+                cv2.resize(
+                    picture[top:bottom, left:right],
+                    pane,
+                    interpolation=cv2.INTER_AREA
+                    if pane[0] < right - left
+                    else cv2.INTER_CUBIC,
+                )
+                for picture in pair
+            ]
+            caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
+            shown = np.hstack([panes[0], gap, panes[1]]).astype(np.uint8)
+            cells.append((caption, shown))
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"vet-{each.place.id}-{short_fingerprint(each.fingerprint)}.jpg"
+    )
+    replace_file(
+        path, _jpg(_cells(cells, columns, (2 * pane[0] + GAP_PIXELS, pane[1])))
+    )
+    return str(share_sheet(folder, path)), bool(boxes)
 
 
 def contact_sheet(
@@ -889,8 +1134,6 @@ CUTOUT_COLUMNS = 4
 CUTOUT_LONGEST_SIDE = 2
 MAGENTA = (255, 0, 255)
 OUTLINE_YELLOW = (0, 255, 255)
-
-Crop = tuple[int, int, int, int]
 
 
 def frames_to_show(mattes: Iterable[Matte]) -> list[int]:

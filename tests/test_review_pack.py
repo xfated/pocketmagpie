@@ -66,7 +66,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
     assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
-    assert pack["to_fix"] == []
+    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted"]
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -235,7 +235,8 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.7)
-    [entry] = pmag("review-pack")["to_fix"]
+    [entry, unseen] = pmag("review-pack")["to_fix"]
+    assert unseen["what"] == "not_vetted"
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
@@ -251,7 +252,7 @@ def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     pack = pmag("review-pack")
     [warning] = pack["warnings"]
     assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
-    [entry] = pack["to_fix"]
+    [entry, _] = pack["to_fix"]
     assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
 
 

@@ -133,6 +133,7 @@ from pocketmagpie.sheets import (
     frame_sheet,
     moments_to_check,
     scene_sheet,
+    vet_sheets,
 )
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
@@ -186,6 +187,7 @@ from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
+from pocketmagpie.vet import set_verdicts
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -2612,7 +2614,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -3202,6 +3204,54 @@ def check_cutout_(
         _print_json({"id": cutout} | made.model_dump(mode="json"))
         return
     say(f"Cut-out {cutout} judged {verdict.value}.")
+
+
+@app.command("vet")
+def vet_(
+    ids: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="IDS", help="Places to judge, separated by commas, such as c3,t5."
+        ),
+    ] = None,
+    verdict: Annotated[
+        Verdict | None, typer.Argument(help="Whether they look right.")
+    ] = None,
+    seen: Annotated[str | None, typer.Option(help="What their sheet shows.")] = None,
+    show_all: Annotated[
+        bool, typer.Option("--all", help="Show judged places too.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Show every cut, transition and masked part of the draft close up, or judge them.
+
+    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 with a mask or an object, i1 inset 1 with a matte, start, end), kind, at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills. A masked effect or inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing.
+
+    With ids, good or bad and --seen it saves the verdict. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
+    """
+    folder = announced_folder()
+    if ids is not None:
+        if verdict is None or seen is None:
+            raise UserError(
+                'A verdict needs more. Fix: pmag vet <ids> good|bad --seen "..."'
+            )
+        named = [each for each in ids.split(",") if each]
+        made = set_verdicts(folder, named, verdict is Verdict.good, seen)
+        if as_json:
+            _print_json({"ids": named} | made.model_dump(mode="json"))
+            return
+        say(f"{', '.join(named)} judged {verdict.value}.")
+        return
+    shown = vet_sheets(folder, show_all=show_all)
+    if as_json:
+        _print_json(shown.model_dump(mode="json", exclude_unset=True))
+        return
+    for place in shown.places:
+        say(f"{place.id} {place.at:.2f} s: {place.what}")
+    for sheet in shown.sheets:
+        say(sheet)
+    if not shown.places:
+        say("Every place has a verdict. See them again with pmag vet --all.")
 
 
 @app.command()
