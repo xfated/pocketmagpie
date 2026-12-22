@@ -292,6 +292,10 @@ with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh
 licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
 and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
 work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
+`pmag sounds kit` holds 320 effects such as whooshes, hits, pops and clicks from
+[Wyzowl's SFX Kit](https://github.com/wyzowl/sfx-kit) (CC0, no credit needed), each with what it
+fits and what to avoid. The first `pmag sounds get kit:<id>` downloads the whole kit (24 MB) and
+keeps it in `~/.pocketmagpie/downloads`; after that Claude can use any of them without asking.
 `pmag sounds find <words>` looks for sounds you may use. Real recordings of nature
 and places come first, such as birds, rain, thunder, waves and a coffee shop. `pmag sounds get`
 fetches them from Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s

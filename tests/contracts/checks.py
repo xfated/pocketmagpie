@@ -28,8 +28,20 @@ RESAMPLED_EDGE_SHARE = 0.06
 # tests/test_overlay.py checks the keyed turn with a long bar instead.
 # A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
 # checks it over many frames instead.
+# A key on the flicker strength, dust or scratches can land on a frame where the wobble is
+# near zero, the dust is clean or the scratches are thinner than a pixel, so only the check that a key changes the picture skips them:
+# tests/effects/test_flicker.py keys them over many frames.
 # A text number is refused unless the words name it: tests/effects/test_text.py keys it.
-SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate"), ("text", "number")}
+SKIPPED_SETTINGS = {
+    ("overlay", "rotation"),
+    ("glitch", "rate"),
+    ("text", "number"),
+}
+SKIPPED_KEY_CHANGES = SKIPPED_SETTINGS | {
+    ("flicker", "strength"),
+    ("flicker", "dust"),
+    ("flicker", "scratches"),
+}
 # An echo has no older copy until its gap has passed, so its keys start later.
 FRAMES_BEFORE_A_CHANGE_SHOWS = {"echo": 3}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
@@ -200,8 +212,10 @@ def check_key_changes_the_picture_at_its_time(
     names = [
         name
         for name in keyed_numbers(tool)
-        if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
+        if (tool.settings.__name__, name) not in SKIPPED_KEY_CHANGES
     ]
+    if not names:
+        return
     changes = []
     for name in names:
         low, high = keyed_numbers(tool)[name]
@@ -415,14 +429,12 @@ def two_colour_frames(
     chains: tuple[str, str] = ("format=gbrp", "format=gbrp"),
 ) -> np.ndarray:
     solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
-    command = [find_tool("ffmpeg"), "-v", "error"]
+    command = []
     for colour in colours:
         command += ["-f", "lavfi", "-i", f"color={colour}:{solid}"]
-    command += [*graph_from_stdin(), "-frames:v", str(frames)]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    command += graph_from_stdin()
     script = f"[0:v]{chains[0]}[a];[1:v]{chains[1]}[b];{graph}".encode()
-    raw = subprocess.run(command, input=script, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return rgb_frames(command, width, height, frames, fed=script).astype(int)
 
 
 def biggest_jump(frame: np.ndarray) -> int:

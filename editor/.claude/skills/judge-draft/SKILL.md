@@ -55,8 +55,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
   said and no more often than its `budget`, a heavy transition (zoom, push, tiles) is not
-  repeated within four bars, every heavy transition has a sound near its cut and every sound
-  has a picture change, and a hold follows each burst. Read these from the edit and the
+  repeated within four bars, every heavy transition has a sound near its cut unless it was
+  left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
   draft's stills.
 - Each change in `song_parts` is seen as well as heard: a cut on it, or something in
   `on_screen`, and on the stills the picture turns there. A shot held through a change on

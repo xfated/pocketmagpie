@@ -64,10 +64,6 @@ def test_the_frames_around_the_effect_are_the_shot(smear):
     assert (out[10:20] != clip[10:20]).any()
 
 
-def lit_clip(frames: int = 30) -> np.ndarray:
-    return np.random.default_rng(1).integers(40, 200, (frames, 64, 36, 3), np.uint8)
-
-
 @pytest.mark.parametrize("smear", [0, 1])
 def test_steps_stay_on_the_reels_time_far_into_the_reel(smear):
     out = through_effect(
