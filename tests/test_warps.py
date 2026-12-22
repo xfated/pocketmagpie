@@ -161,6 +161,17 @@ def test_no_glow_leaves_the_middle_dark(tmp_path):
     assert frame[60:100, 30:60].max() < 25
 
 
+@pytest.mark.parametrize(
+    ("name", "settings"),
+    [("planet", {"spin": 1}), ("silk", {}), ("tide", {"waves": 1}), ("outlines", {})],
+)
+def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
+    frames = shown(tmp_path, name, ROWS, STRIPES, frames=48, **settings)
+    steps = np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2, 3))
+    assert steps[-1] < 1.2
+    assert steps[-12:].max() < 25
+
+
 @pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines"])
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
