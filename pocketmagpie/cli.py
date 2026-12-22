@@ -60,9 +60,11 @@ from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
+    Cancel,
     NeedsApproval,
     answer,
     asked_text,
+    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -83,7 +85,12 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, clean, project_settings
+from pocketmagpie.project import (
+    change_settings,
+    clean,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.recipes import (
     difference_lines,
@@ -1975,6 +1982,7 @@ def shell_(
         bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
     ] = False,
     port: Port = DEFAULT_PORT,
+    follow: Annotated[str | None, typer.Option("--follow", hidden=True)] = None,
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
@@ -1987,6 +1995,8 @@ def shell_(
     if as_json:
         _print_json(shell.describe(port, ai, watch, folder))
         return
+    if follow:
+        raise typer.Exit(shell.open_shell(port, "beside", follow))
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
     raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
@@ -1995,14 +2005,34 @@ def shell_(
 @app.command("app")
 def app_(
     port: Port = DEFAULT_PORT,
+    restart: Annotated[
+        bool,
+        typer.Option(
+            "--restart", help="Stop the app that runs on the port, then start it."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again."""
     # Imported here because it would slow down every other command.
     from pocketmagpie import server
 
+    server.refuse_claude_start()
+    url = f"http://127.0.0.1:{port}"
+    if restart:
+        if chat.stop_app(port) and not as_json:
+            say(f"Stopped the app at {url}.")
+    elif chat.is_pocketmagpie(port):
+        found = chat.reopen(port, "pmag app --restart")
+        say(
+            json.dumps({"url": found.url, "opened": found.opened})
+            if as_json
+            else found.note
+        )
+        return
+    elif chat.port_in_use(port) and chat.hung_app(port):
+        raise UserError(chat.not_answering(port, "pmag app --restart"))
     listener = server.listen(port)
-    url = f"http://{server.address(listener)}"
     if not as_json:
         say(f"PocketMagpie is at {url}")
     # Never printed: only the page that opens now may change anything.
@@ -2020,11 +2050,22 @@ def render(
     final: Annotated[
         bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
     ] = False,
+    cancel: Annotated[
+        bool,
+        typer.Option("--cancel", help="Stop the render that is running or waiting."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
+    if cancel and (final or dry_run):
+        message = (
+            "--cancel goes without --final and --dry-run. Fix: pmag render --cancel"
+        )
+        raise Misuse(message, message)
     folder = announced_folder()
+    if cancel:
+        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -2263,6 +2304,13 @@ def remove_technique(
         _print_json({"removed": name, "files": removed})
         return
     say(f"Removed technique {name}.")
+
+
+def _print_cancel(found: Cancel, as_json: bool) -> None:
+    if as_json:
+        _print_json({"cancelled": found.cancelled, "step": found.step})
+        return
+    say(found.words)
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:
