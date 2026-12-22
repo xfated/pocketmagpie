@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -59,6 +60,11 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
+APP_COMMAND = re.compile(
+    r"^(?:\S*/)?python[\d.]* (?:-m pocketmagpie|\S*/(?:pmag|pocketmagpie)) app(?: |$)",
+    re.IGNORECASE,
+)
+PAGE_PATH = "/api/page"
 APP_TITLE = b"<title>PocketMagpie</title>"
 MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
@@ -201,9 +207,81 @@ def is_pocketmagpie(port: int) -> bool:
         connection.close()
 
 
-def _port_taken(port: int, again: str) -> str:
+class PageAnswer(State):
+    opened: bool
+
+
+def reopen_page(port: int) -> bool | None:
+    connection = http.client.HTTPConnection(
+        "127.0.0.1", port, timeout=APP_START_SECONDS
+    )
+    try:
+        connection.request(
+            "POST", PAGE_PATH, headers={"Origin": f"http://127.0.0.1:{port}"}
+        )
+        answer = connection.getresponse()
+        body = answer.read(MAX_PAGE_BYTES)
+        return (
+            PageAnswer.model_validate_json(body).opened
+            if answer.status == 200
+            else None
+        )
+    except (OSError, http.client.HTTPException, ValidationError):
+        return None
+    finally:
+        connection.close()
+
+
+class Reopened(NamedTuple):
+    url: str
+    opened: bool
+    note: str
+
+
+def reopen(port: int, restart: str) -> Reopened:
+    url = f"http://127.0.0.1:{port}"
+    opened = reopen_page(port)
+    if opened is None:
+        raise UserError(
+            f"The app at {url} is running but didn't open its page. Fix: {restart}"
+        )
+    note = f"Opened the page again at {url}." if opened else no_browser_note(url)
+    return Reopened(url, opened, note)
+
+
+def stop_app(port: int) -> bool:
+    pids = tools.listening_pids(port)
+    for pid in pids:
+        if not APP_COMMAND.search(tools.command_of(pid)):
+            raise UserError(
+                f"Port {port} is used by something that isn't the PocketMagpie app. "
+                "Fix: quit it yourself, or start PocketMagpie with "
+                "pmag shell --port <number>."
+            )
+    for pid in pids:
+        tools.stop_pid(pid)
+    return bool(pids)
+
+
+def hung_app(port: int) -> bool:
+    try:
+        return any(
+            APP_COMMAND.search(tools.command_of(pid))
+            for pid in tools.listening_pids(port)
+        )
+    except UserError:
+        return False
+
+
+def not_answering(port: int, restart: str) -> str:
+    return f"The app at http://127.0.0.1:{port} isn't answering. Fix: {restart}"
+
+
+def _port_taken(port: int, again: str, restart: str) -> str:
     if is_pocketmagpie(port):
         return f"The app may already be running at http://127.0.0.1:{port}."
+    if hung_app(port):
+        return not_answering(port, restart)
     return (
         f"Something is already using port {port}, so the app didn't start. Fix: if it "
         f"isn't PocketMagpie, quit and run {again} --port <number>."
@@ -224,10 +302,10 @@ def say(note: str | None) -> None:
 
 
 def start_app(
-    port: int, report: Callable[[str], None], again: str
+    port: int, report: Callable[[str], None], again: str, restart: str
 ) -> tools.Detached | None:
     if port_in_use(port):
-        report(_port_taken(port, again))
+        report(_port_taken(port, again, restart))
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
@@ -412,7 +490,7 @@ def start(port: int, wait: str | None) -> int:
         app = None
         try:
             say(TRUST_NOTE)
-            app = start_app(port, say, "pmag chat")
+            app = start_app(port, say, "pmag chat", "pmag app --restart")
             if app:
                 _say_where_the_app_is(app)
             code = tools.run_attached(COMMAND, installed_kit(), session_env())

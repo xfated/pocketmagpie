@@ -18,7 +18,14 @@ from pocketmagpie.assemble import (
     same_cut,
     uses_left_out,
 )
-from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
+from pocketmagpie.machines import (
+    JOB,
+    Approval,
+    Job,
+    approvals,
+    cancellable,
+    last_job,
+)
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
@@ -478,7 +485,8 @@ def _render_again(
 ) -> tuple[Path, list[str]]:
     video = recipe.video
     place = folder.state / "renders/rebuilt"
-    with locked(render_step(folder, final=video.final).lock):
+    step = render_step(folder, final=video.final)
+    with cancellable(step.stamps), locked(step.lock):
         empty_place(folder, "renders", "rebuilt")
         place.mkdir(parents=True, exist_ok=True)
         return render_cut(folder, cut, video.format, final=video.final, into=place)

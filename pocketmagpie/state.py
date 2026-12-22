@@ -671,45 +671,70 @@ BUSY = "Another command is still working on this. Fix: try again when it is done
 
 @contextmanager
 def locked(
-    path: Path, patience: float | None = None, busy: str = BUSY
+    path: Path,
+    patience: float | None = None,
+    busy: str = BUSY,
+    kind: int = fcntl.LOCK_EX,
+    holder: str = "",
 ) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
         yield
         return
     end = time.monotonic() + (PATIENCE if patience is None else patience)
-    while not (lock := _flock(path)):
+    while not (lock := _flock(path, kind)):
         if time.monotonic() > end:
-            raise Busy(busy)
+            raise Busy((busy == BUSY and _holder_words(path)) or busy)
         time.sleep(0.05)
-    held.add(path)
     try:
+        if kind == fcntl.LOCK_EX:
+            _name_holder(lock, path, holder)
+        held.add(path)
         yield
     finally:
-        held.remove(path)
+        held.discard(path)
         os.close(lock)
 
 
-def _flock(path: Path) -> int | None:
+HOLDER_BYTES = 300
+
+
+def _holder_words(path: Path) -> str:
+    with path.open("rb") as file:
+        return file.read(HOLDER_BYTES).decode(errors="replace")
+
+
+def _name_holder(lock: int, path: Path, holder: str) -> None:
+    facts = os.fstat(lock)
+    if not holder and not facts.st_size:
+        return
+    # A hard link from a folder that came from someone else could be an original.
+    if facts.st_nlink > 1:
+        raise UserError(f"{path} has a second name. Fix: remove it.")
+    os.ftruncate(lock, 0)
+    os.write(lock, holder.encode())
+
+
+def _flock(path: Path, kind: int = fcntl.LOCK_EX) -> int | None:
     refuse_links(path)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, kind | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(lock)
         return None
     return lock
 
 
-def is_locked(path: Path) -> bool:
+def is_locked(path: Path, taking: int = fcntl.LOCK_SH) -> bool:
     refuse_devices(path)
     if not path.exists():
         return False
     with path.open() as file:
         try:
-            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(file, taking | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
     return False

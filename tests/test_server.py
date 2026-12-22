@@ -5,6 +5,7 @@ import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import ANY
@@ -127,9 +128,10 @@ def test_only_this_mac_can_connect():
         assert listener.getsockname()[0] == "127.0.0.1"
 
 
-def test_a_port_in_use_says_what_to_do(address):
-    port = address.split(":")[1]
-    result = CliRunner().invoke(app, ["app", "--port", port])
+def test_a_port_in_use_says_what_to_do():
+    with server.listen(0) as listener:
+        port = str(listener.getsockname()[1])
+        result = CliRunner().invoke(app, ["app", "--port", port])
     assert result.exit_code == 1
     assert "--port" in result.stderr
 
@@ -176,6 +178,28 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     assert activities(folder)[-1].command == f"open {folder.root}"
     found = status(address)
     assert (found["project"]["clips"]["total"], found["next"]) == (0, "pmag scan")
+
+
+def test_the_page_is_opened_again_with_the_key_but_only_for_this_app(
+    address, monkeypatch
+):
+    opened = []
+    monkeypatch.setattr(
+        server.tools, "open_page", lambda url: opened.append(url) or True
+    )
+    for headers in (
+        {"Origin": "http://evil.example"},
+        {"Origin": f"http://{address}", "Host": "evil.example"},
+        {"Origin": f"http://{address}", "Sec_Fetch_Site": "cross-site"},
+        {},
+    ):
+        assert ask(address, "/api/page", "POST", **headers)[0] == 403
+    assert opened == []
+
+    code, _, body = ask(address, "/api/page", "POST", Origin=f"http://{address}")
+    assert (code, json.loads(body)) == (200, {"opened": True})
+    assert opened == [f"http://{address}/#key=key"]
+    assert b"key" not in body.replace(b"opened", b"")
 
 
 def test_a_problem_the_user_can_fix_is_explained(address, folder):
@@ -603,6 +627,34 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     last = shown[0]
     assert (last["command"], last["actor"]) == ("proxies", "you-ui")
     assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
+
+
+def test_a_render_started_outside_the_app_can_be_stopped_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    add_cut(trip, 1)
+    started = threading.Event()
+
+    def make(*_, **__):
+        started.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.render.render_cut", make)
+    page, errors = chrome
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=False)
+        assert started.wait(5)
+        assert status(address)["project"]["ours"] is False
+        page.goto(f"http://{address}/#key=key")
+        page.get_by_role("link", name="Exports", exact=True).click()
+        page.get_by_role("button", name="Stop", exact=True).click()
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
+    code, answer = post(address, "stop", folder=str(trip.root))
+    assert (code, answer) == (400, {"error": "Nothing is rendering."})
+    shown = json.loads(ask(address, "/api/activity")[2])["commands"]
+    assert shown[-1]["command"] == "render --cancel"
+    assert errors == []
 
 
 def test_chrome_can_only_look_until_it_has_the_key(address, trip, chrome, monkeypatch):
