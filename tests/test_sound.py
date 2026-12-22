@@ -716,3 +716,16 @@ def test_a_draft_warns_of_an_uncleared_sound_and_gives_the_credit_of_a_by_sound(
     assert warning.startswith("guide is reference only")
     assert "fine for drafts, not for posting" in warning
     assert "Fix: swap it for a cleared sound" in warning
+
+
+def test_measuring_the_loudness_of_the_mix_may_be_slow(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(*args, **options):
+        calls.append(options)
+        return b"lavfi.r128.I=-14.0"
+
+    monkeypatch.setattr(loudness, "run_tool", fake)
+    voices = mix.Voices([mix.Voice(["-i", tmp_path / "song.flac"], [], "song")])
+    mix.loudness(voices, 8, -14)
+    assert [options.get("while_working") for options in calls] == [True]
