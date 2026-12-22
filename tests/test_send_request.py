@@ -258,6 +258,8 @@ def test_wide_spaces_are_sent_as_the_plain_spaces_that_the_preview_shows(github)
         ("Like IMG (1).mov", "a media file name"),
         ("Tell sam@example.com", "an e-mail address"),
         ("Blur\U000e0141 it", "hidden characters"),
+        ("Blur\ufe01 it", "hidden characters"),
+        ("Blur\ufe0e\ufe0f it", "hidden characters"),
     ],
 )
 @pytest.mark.parametrize("field", ["what", "why"])

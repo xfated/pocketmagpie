@@ -45,7 +45,8 @@ _PRIVATE = {
     "a media file name": rf"(?i)[\w)\]]\.(?:{_MEDIA})(?![a-z0-9])",
     # These show as nothing, so the preview would leave out what they carry.
     "hidden characters": (
-        r"[\u034f\u115f\u1160\u2800\u3164\uffa0\U000e0100-\U000e01ef]"
+        r"[\u034f\u115f\u1160\u2800\u3164\uffa0\ufe00-\ufe0d\U000e0100-\U000e01ef]"
+        r"|[\ufe0e\ufe0f]{2}"
     ),
     "an e-mail address": r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}",
 }

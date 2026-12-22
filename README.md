@@ -471,7 +471,7 @@ To get a tool that PocketMagpie lacks:
    public issue it would make, and `--yes` sends it. With [`gh`](https://cli.github.com) signed
    in, pmag posts it. Otherwise GitHub opens in your browser and you press Create.
 2. **Build it**, if you like. Anyone can: fork the repository, work on a branch and open a pull
-   request with "Closes #<issue>" in its description.
+   request with `Closes #<issue>` in its description.
 
 To work on the code, read [`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md)
 first, and run the tests with `just test`. `just screenshots` remakes the reel and pictures
