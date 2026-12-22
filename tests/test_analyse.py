@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import blue_strip_photo
 from typer.testing import CliRunner
 
 from pocketmagpie import analyse, pipeline
@@ -168,6 +169,16 @@ def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
     assert max(s.motion for s in scores) - min(s.motion for s in scores) < 0.15
 
 
+@pytest.fixture
+def folder_of_a_photo(folder):
+    for path in folder.root.glob("*.mp4"):
+        path.unlink()
+    blue_strip_photo(folder.root / "photo.jpg")
+    scan(folder)
+    pmag("proxies")
+    return folder
+
+
 PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
 
 
@@ -178,31 +189,31 @@ def computer(monkeypatch, *, finds_subjects):
 
 
 def people_seen(folder):
-    seen = analyse.load_shots(folder).subjects.values()
-    return [second for clip_seconds in seen for second in clip_seconds]
+    [seen] = analyse.load_shots(folder).subjects.values()
+    return seen
 
 
-def test_what_was_measured_without_subjects_is_measured_again_on_a_mac(
-    folder, monkeypatch
+def test_a_photo_measured_without_subjects_is_measured_again_on_a_mac(
+    folder_of_a_photo, monkeypatch
 ):
-    pmag("proxies")
     computer(monkeypatch, finds_subjects=False)
-    analyse.analyse(folder)
-    assert people_seen(folder) == [[]] * 5
+    analyse.analyse(folder_of_a_photo)
+    assert people_seen(folder_of_a_photo) == [[]]
 
     computer(monkeypatch, finds_subjects=True)
-    assert pipeline.status(folder).project["analyse"].status == "stale"
-    analyse.analyse(folder)
-    assert people_seen(folder) == [[PERSON]] * 5
+    assert pipeline.status(folder_of_a_photo).project["analyse"].status == "stale"
+    analyse.analyse(folder_of_a_photo)
+    assert people_seen(folder_of_a_photo) == [[PERSON]]
 
 
-def test_the_subjects_a_mac_found_are_kept_off_a_mac(folder, monkeypatch):
-    pmag("proxies")
+def test_the_subjects_a_mac_found_in_a_photo_are_kept_off_a_mac(
+    folder_of_a_photo, monkeypatch
+):
     computer(monkeypatch, finds_subjects=True)
-    analyse.analyse(folder)
+    analyse.analyse(folder_of_a_photo)
 
     computer(monkeypatch, finds_subjects=False)
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
-    assert pipeline.status(folder).project["analyse"].status == "ready"
-    analyse.analyse(folder)
-    assert people_seen(folder) == [[PERSON]] * 5
+    assert pipeline.status(folder_of_a_photo).project["analyse"].status == "ready"
+    analyse.analyse(folder_of_a_photo)
+    assert people_seen(folder_of_a_photo) == [[PERSON]]
