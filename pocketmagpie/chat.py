@@ -7,7 +7,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import socket
 import sys
 import time
@@ -61,8 +60,13 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
-APP_STOP_SECONDS = 5
-APP_COMMAND = re.compile(r"(?:-m pocketmagpie|\bpmag) app\b")
+APP_PATH = r"(?:/(?:(?! -)[^\n])*/)?"
+APP_INTERPRETER = APP_PATH + r"python[\d.]*"
+APP_COMMAND = re.compile(
+    rf"^(?:{APP_INTERPRETER} -m pocketmagpie"
+    rf"|(?:{APP_INTERPRETER} )?{APP_PATH}(?:pmag|pocketmagpie))"
+    r" app(?: |$)"
+)
 PAGE_PATH = "/api/page"
 APP_TITLE = b"<title>PocketMagpie</title>"
 MAX_PAGE_BYTES = 4096
@@ -231,44 +235,21 @@ def reopen_page(port: int) -> bool | None:
         connection.close()
 
 
-def reopen_note(port: int, again: str) -> str:
+class Reopened(NamedTuple):
+    url: str
+    opened: bool
+    note: str
+
+
+def reopen(port: int, restart: str) -> Reopened:
     url = f"http://127.0.0.1:{port}"
     opened = reopen_page(port)
     if opened is None:
-        return f"The app at {url} didn't open its page. Fix: {again}"
-    return f"Opened the page again at {url}." if opened else no_browser_note(url)
-
-
-def _has_stopped(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    return False
-
-
-def _wait_until_stopped(pid: int, seconds: float) -> bool:
-    deadline = time.monotonic() + seconds
-    while not _has_stopped(pid):
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(APP_POLL_SECONDS)
-    return True
-
-
-def _stop_pid(pid: int) -> None:
-    try:
-        os.kill(pid, signal.SIGTERM)
-        if _wait_until_stopped(pid, APP_STOP_SECONDS):
-            return
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        return
-    except PermissionError:
         raise UserError(
-            f"Can't stop process {pid}: permission denied. Fix: stop it yourself."
-        ) from None
-    _wait_until_stopped(pid, APP_STOP_SECONDS)
+            f"The app at {url} is running but didn't open its page. Fix: {restart}"
+        )
+    note = f"Opened the page again at {url}." if opened else no_browser_note(url)
+    return Reopened(url, opened, note)
 
 
 def stop_app(port: int) -> bool:
@@ -277,16 +258,33 @@ def stop_app(port: int) -> bool:
         if not APP_COMMAND.search(tools.command_of(pid)):
             raise UserError(
                 f"Port {port} is used by something that isn't the PocketMagpie app. "
-                f"Fix: quit it yourself, or run pmag app --port <number>."
+                "Fix: quit it yourself, or start PocketMagpie with "
+                "pmag shell --port <number>."
             )
     for pid in pids:
-        _stop_pid(pid)
+        tools.stop_pid(pid)
     return bool(pids)
 
 
-def _port_taken(port: int, again: str) -> str:
+def hung_app(port: int) -> bool:
+    try:
+        return any(
+            APP_COMMAND.search(tools.command_of(pid))
+            for pid in tools.listening_pids(port)
+        )
+    except UserError:
+        return False
+
+
+def not_answering(port: int, restart: str) -> str:
+    return f"The app at http://127.0.0.1:{port} isn't answering. Fix: {restart}"
+
+
+def _port_taken(port: int, again: str, restart: str) -> str:
     if is_pocketmagpie(port):
         return f"The app may already be running at http://127.0.0.1:{port}."
+    if hung_app(port):
+        return not_answering(port, restart)
     return (
         f"Something is already using port {port}, so the app didn't start. Fix: if it "
         f"isn't PocketMagpie, quit and run {again} --port <number>."
@@ -307,10 +305,10 @@ def say(note: str | None) -> None:
 
 
 def start_app(
-    port: int, report: Callable[[str], None], again: str
+    port: int, report: Callable[[str], None], again: str, restart: str
 ) -> tools.Detached | None:
     if port_in_use(port):
-        report(_port_taken(port, again))
+        report(_port_taken(port, again, restart))
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
@@ -495,7 +493,7 @@ def start(port: int, wait: str | None) -> int:
         app = None
         try:
             say(TRUST_NOTE)
-            app = start_app(port, say, "pmag chat")
+            app = start_app(port, say, "pmag chat", "pmag app --restart")
             if app:
                 _say_where_the_app_is(app)
             code = tools.run_attached(COMMAND, installed_kit(), session_env())

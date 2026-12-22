@@ -96,12 +96,15 @@ SPLIT_REFUSED = (
 )
 BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
 PANE_WAIT = "Press Enter to close."
+APP_RESTART = "/app restart"
 APP_STOPPED = "The app stopped at once. Fix: see {log}."
 STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
 SHELL_PANE_SHARE = "35%"
 CRASH_LOOP_SECONDS = 10
-CRASHED_NOTE = "The shell crashed and opened again. Fix: see {log} and report it."
-CRASH_LOOP_NOTE = "The shell crashed within {seconds} seconds of opening. Fix: see {log} and report it."
+CRASH_SAVED = "Fix: see {log}."
+CRASH_NOT_SAVED = "The details couldn't be saved. Fix: make {log} writable."
+CRASHED_NOTE = "The shell crashed and opened again. {details}"
+CRASH_LOOP_NOTE = "The shell crashed within {seconds} seconds of opening. {details}"
 NO_SHELL_PANE = "Couldn't open the shell beside Claude ({reason}). Fix: run pmag shell."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
@@ -821,7 +824,7 @@ class ShellApp(App[str | None]):
     def start_app(self, restart: bool = False) -> None:
         if self.background and not self.background.running():
             self.background = None
-        if self.launching:
+        if self.launching and not restart:
             self.write(f"The app is starting at http://127.0.0.1:{self.port}.")
             return
         self.launching = True
@@ -830,26 +833,39 @@ class ShellApp(App[str | None]):
     @work(thread=True, group="app")
     def launch_app(self, restart: bool) -> None:
         try:
-            if restart:
-                self.stop_app()
-            elif self.background or chat.is_pocketmagpie(self.port):
-                self.note_from_thread(chat.reopen_note(self.port, "/app restart"))
-                return
-            app = chat.start_app(self.port, self.note_from_thread, "pmag shell")
-            self.background = app
+            self.launch(restart)
         except UserError as error:
             self.note_from_thread(str(error))
-            return
         except OSError as error:
             self.note_from_thread(in_words(error))
-            return
         finally:
             self.launching = False
+
+    def launch(self, restart: bool) -> None:
+        if restart:
+            self.stop_app()
+        elif chat.is_pocketmagpie(self.port):
+            self.launching = False
+            self.reopen_page()
+            return
+        elif self.background:
+            self.note_from_thread(chat.not_answering(self.port, APP_RESTART))
+            return
+        app = chat.start_app(
+            self.port, self.note_from_thread, "pmag shell", APP_RESTART
+        )
+        self.background = app
         if app and self.exiting:
             app.stop()
         elif app:
             self.note_from_thread(f"Starting the app at http://127.0.0.1:{self.port}.")
             self.watch_app_start(app)
+
+    def reopen_page(self) -> None:
+        try:
+            self.note_from_thread(chat.reopen(self.port, APP_RESTART).note)
+        except UserError as error:
+            self.note_from_thread(str(error))
 
     def stop_app(self) -> None:
         if self.background:
@@ -860,6 +876,8 @@ class ShellApp(App[str | None]):
 
     def watch_app_start(self, app: tools.Detached) -> None:
         answer = chat.wait_for_app(app)
+        if app is not self.background:
+            return
         if not app.running():
             log = tilde(chat.app_log_file())
             self.note_from_thread(APP_STOPPED.format(log=log))
@@ -1093,11 +1111,6 @@ def _left_in_tmux() -> str | None:
     return STILL_IN_TMUX
 
 
-def _own_session_of(pane: str) -> bool:
-    name = tools.run_tmux("display-message", "-p", "-t", pane, "#{session_name}")
-    return name.startswith(f"{SESSION_PREFIX}-")
-
-
 def _alone_in_its_window(pane: str) -> bool:
     return tools.run_tmux("display-message", "-p", "-t", pane, "#{window_panes}") == "1"
 
@@ -1108,7 +1121,7 @@ def bring_back_the_shell(port: int) -> None:
         return
     pane = running.pane
     try:
-        if _own_session_of(pane) and _alone_in_its_window(pane):
+        if _in_own_session(pane) and _alone_in_its_window(pane):
             tools.run_tmux(
                 "split-window", "-h", "-d", "-l", SHELL_PANE_SHARE,
                 "-t", pane, "-c", str(_working_folder()),
@@ -1211,9 +1224,10 @@ def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) ->
     return open_shell(port, mode)
 
 
-def _in_own_session() -> bool:
+def _in_own_session(pane: str | None = None) -> bool:
+    target = ["-t", pane] if pane else []
     try:
-        name = tools.run_tmux("display-message", "-p", "#{session_name}")
+        name = tools.run_tmux("display-message", "-p", *target, "#{session_name}")
     except UserError:
         return False
     return name.startswith(f"{SESSION_PREFIX}-")
@@ -1223,13 +1237,17 @@ def shell_log_file() -> Path:
     return Path.home() / ".pocketmagpie/shell.log"
 
 
-def _log_crash(error: BaseException) -> None:
+def _log_crash(error: BaseException) -> bool:
     log = shell_log_file()
-    log.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     trace = "".join(traceback.format_exception(error))
-    with log.open("a") as file:
-        file.write(f"{stamp}\n{trace}\n")
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as file:
+            file.write(f"{stamp}\n{trace}\n")
+    except OSError:
+        return False
+    return True
 
 
 def open_shell(
@@ -1243,13 +1261,16 @@ def open_shell(
         answer = shown.run()
         # Textual keeps the error of a crash here; run() only returns None for it.
         if crash := shown._exception:
-            _log_crash(crash)
-            log = tilde(shell_log_file())
-            seconds = time.monotonic() - opened
-            if seconds < CRASH_LOOP_SECONDS:
-                chat.say(CRASH_LOOP_NOTE.format(seconds=CRASH_LOOP_SECONDS, log=log))
+            saved = _log_crash(crash)
+            details = (CRASH_SAVED if saved else CRASH_NOT_SAVED).format(
+                log=tilde(shell_log_file())
+            )
+            if time.monotonic() - opened < CRASH_LOOP_SECONDS:
+                chat.say(
+                    CRASH_LOOP_NOTE.format(seconds=CRASH_LOOP_SECONDS, details=details)
+                )
                 return 1
-            note = CRASHED_NOTE.format(log=log)
+            note = CRASHED_NOTE.format(details=details)
             continue
         if answer != "ai":
             return 0

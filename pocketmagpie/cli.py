@@ -2015,10 +2015,16 @@ def app_(
         if chat.stop_app(port) and not as_json:
             say(f"Stopped the app at {url}.")
     elif chat.is_pocketmagpie(port):
-        _reopen_the_page(port, url, as_json)
+        found = chat.reopen(port, "pmag app --restart")
+        say(
+            json.dumps({"url": found.url, "opened": found.opened})
+            if as_json
+            else found.note
+        )
         return
+    elif chat.port_in_use(port) and chat.hung_app(port):
+        raise UserError(chat.not_answering(port, "pmag app --restart"))
     listener = server.listen(port)
-    url = f"http://{server.address(listener)}"
     if not as_json:
         say(f"PocketMagpie is at {url}")
     # Never printed: only the page that opens now may change anything.
@@ -2029,20 +2035,6 @@ def app_(
     elif not opened:
         say(chat.no_browser_note(url))
     server.create(listener, key).run(sockets=[listener])
-
-
-def _reopen_the_page(port: int, url: str, as_json: bool) -> None:
-    opened = chat.reopen_page(port)
-    if opened is None:
-        raise UserError(
-            f"The app at {url} is running but didn't open its page. "
-            "Fix: pmag app --restart"
-        )
-    if as_json:
-        say(json.dumps({"url": url, "opened": opened}))
-        return
-    say(f"PocketMagpie is at {url}")
-    say("Opened the page again." if opened else chat.no_browser_note(url))
 
 
 @app.command()

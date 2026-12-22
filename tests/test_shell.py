@@ -61,6 +61,7 @@ def nothing_real_is_reached(monkeypatch):
         raise UserError("tmux failed: no server")
 
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    monkeypatch.setattr(chat, "hung_app", lambda port: False)
     monkeypatch.setattr(tools, "run_tmux", no_tmux)
 
 
@@ -641,12 +642,78 @@ def test_an_app_that_is_running_is_not_started_twice_but_opens_its_page_again(
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: shown.background and not shown.launching)
+        monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: "Opened the page again" in output_text(shown))
 
     drive(script, PORT)
     assert len(background.started) == 1
     assert reopened and reopened[0] != threading.get_ident()
+
+
+def test_an_app_that_runs_but_does_not_answer_says_it_is_not_answering(background):
+    says = f"The app at http://127.0.0.1:{PORT} isn't answering. Fix: /app restart"
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: shown.background and not shown.launching)
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+    assert len(background.started) == 1
+
+
+def test_a_hung_app_on_the_port_says_to_restart(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "hung_app", lambda port: True)
+    says = "isn't answering. Fix: /app restart"
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_is_starting_says_so_and_a_restart_does_not_wait_for_it(
+    background, monkeypatch
+):
+    waiting = threading.Event()
+    monkeypatch.setattr(chat, "wait_for_app", lambda app: waiting.wait(10) and None)
+    stopped = []
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.append(port) or False)
+    says = f"The app is starting at http://127.0.0.1:{PORT}."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Starting the app" in output_text(shown))
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in output_text(shown))
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: len(background.started) == 2)
+        waiting.set()
+
+    drive(script, PORT)
+    assert stopped == [PORT]
+
+
+def test_a_page_that_is_slow_to_open_does_not_hold_up_a_restart(
+    monkeypatch, background
+):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    slow = threading.Event()
+    monkeypatch.setattr(chat, "reopen_page", lambda port: slow.wait(10) or True)
+    monkeypatch.setattr(chat, "stop_app", lambda port: True)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.3)
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "Stopped the app." in output_text(shown))
+        slow.set()
+
+    drive(script, PORT)
 
 
 def test_another_app_on_the_port_is_asked_to_open_its_page_again(monkeypatch):
@@ -664,7 +731,7 @@ def test_another_app_on_the_port_is_asked_to_open_its_page_again(monkeypatch):
 def test_an_older_app_that_refuses_says_to_restart(monkeypatch):
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
     monkeypatch.setattr(chat, "reopen_page", lambda port: None)
-    says = f"The app at http://127.0.0.1:{PORT} didn't open its page. Fix: /app restart"
+    says = "is running but didn't open its page. Fix: /app restart"
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
@@ -2454,26 +2521,35 @@ def raised(message):
         return error
 
 
-def test_a_shell_that_crashed_is_logged_and_opened_again_where_it_was(crashes, capsys):
-    fake = crashes((60, raised("boom"), None), (5, None, None))
+def test_a_shell_that_crashed_is_logged_and_opened_again_where_it_was(crashes):
+    fake = crashes(
+        (60, raised("one"), None), (60, raised("two"), None), (5, None, None)
+    )
     assert shell.open_shell(PORT, "beside", "%4") == 0
-    assert [args[1:3] for args, _ in fake.made] == [("beside", "%4")] * 2
+    assert [args[1:3] for args, _ in fake.made] == [("beside", "%4")] * 3
     assert fake.made[0][1] is None
     assert (
         "The shell crashed and opened again. Fix: see ~/.pocketmagpie/shell.log"
         in (fake.made[1][1])
     )
     log = (Path.home() / ".pocketmagpie/shell.log").read_text()
-    assert "RuntimeError: boom" in log and "in inner" in log
+    assert "RuntimeError: one" in log and "in inner" in log
+    assert log.index("one") < log.index("two")
     assert "a-local-value" not in log
     assert datetime.fromisoformat(log.splitlines()[0])
 
 
-def test_a_shell_that_crashes_again_is_logged_again_after_the_first(crashes):
-    crashes((60, raised("one"), None), (60, raised("two"), None), (1, None, None))
-    shell.open_shell(PORT)
-    log = (Path.home() / ".pocketmagpie/shell.log").read_text()
-    assert log.index("one") < log.index("two")
+def test_a_crash_log_that_cannot_be_written_does_not_stop_the_shell_opening_again(
+    crashes, tmp_path
+):
+    (Path.home() / ".pocketmagpie").mkdir(parents=True)
+    (Path.home() / ".pocketmagpie/shell.log").mkdir()
+    fake = crashes((60, raised("boom"), None), (5, None, None))
+    assert shell.open_shell(PORT) == 0
+    assert (
+        "The details couldn't be saved. Fix: make ~/.pocketmagpie/shell.log"
+        in (fake.made[1][1])
+    )
 
 
 def test_a_shell_that_crashes_at_once_is_not_opened_again(crashes, capsys):
@@ -2546,15 +2622,12 @@ def test_pmag_chat_brings_the_shell_back_beside_a_chat_that_is_alone(joined):
     assert attached == [["tmux", "attach-session", "-t", "%3"]]
 
 
-def test_the_shell_is_not_split_into_a_session_that_is_not_pmags(joined):
-    window = TmuxWindow(session="work")
-    attached = joined(window)
-    shell.start_ai(PORT)
-    assert window.splits == [] and attached
-
-
-def test_the_shell_is_not_split_when_the_window_has_other_panes(joined):
-    window = TmuxWindow(panes="2")
+@pytest.mark.parametrize(
+    "window",
+    [TmuxWindow(session="work"), TmuxWindow(panes="2")],
+    ids=["the user's own session", "other panes"],
+)
+def test_the_shell_is_not_split_where_it_would_be_in_the_way(joined, window):
     attached = joined(window)
     shell.start_ai(PORT)
     assert window.splits == [] and attached

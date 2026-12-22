@@ -338,9 +338,8 @@ files: a file of yours there that Claude Code would load, such as `CLAUDE.local.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment;
 start the app again once a browser can open for that. If the app already runs, `pmag app`
-opens its page again with the key to comment, instead of failing on the port. If the app has
-crashed or hangs, `pmag app --restart` stops the one on the port, which must be a PocketMagpie
-app, and starts it again.
+opens its page again, with the key to comment, instead of failing on the port. If it crashed or hangs ("isn't answering"), `pmag app --restart` stops the
+one on the port and starts it again. It only stops a PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -357,8 +356,9 @@ drive that isn't connected or can't be read, the top says so and how to fix it.
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
-next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit; when the app already
-runs, `/app` opens its page again, and `/app restart` stops it and starts it again.
+next steps and fixes name commands as you type them there, such as `/scan`.
+`/app` starts the app, and it stops when you quit. When the app already runs, `/app` opens its
+page again; if it hangs, `/app restart` stops it and starts it again.
 Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
 program uses the port, the shell says what to do. If the shell itself crashes, it writes the
 error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 seconds of

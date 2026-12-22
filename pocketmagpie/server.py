@@ -176,7 +176,8 @@ def _app(address: str, key: str) -> Starlette:
         # A program on this Mac can send any header. It must not act as the user, for
         # example to render a final or comment as the user.
         given = headers.get("pmag-key", "")
-        # Opening the page gives the caller nothing: the key goes only to the browser.
+        # The key reaches the browser through the system and is never an argument of a program,
+        # so the caller of this route learns nothing from it.
         needs_key = (
             request.method not in ("GET", "HEAD") and request.url.path != chat.PAGE_PATH
         )
