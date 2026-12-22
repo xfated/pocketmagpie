@@ -40,7 +40,9 @@ def configure(tmp_path, **parts):
 
 def test_the_parts_for_drawing_are_found_or_named(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "")
-    with pytest.raises(UserError, match="needs launcher.*graphics_launcher"):
+    with pytest.raises(
+        UserError, match="needs launcher.*pmag models fetch text.*graphics_launcher"
+    ):
         drawing.tools()
     found = configure(tmp_path)
     assert drawing.tools() == (found["node"], found["launcher"], found["browser"])
@@ -49,7 +51,9 @@ def test_the_parts_for_drawing_are_found_or_named(tmp_path, monkeypatch):
     with pytest.raises(UserError, match="Node 22.18 is too old.*22.19.*graphics_node"):
         drawing.tools()
     configure(tmp_path, browser=tmp_path / "missing")
-    with pytest.raises(UserError, match="needs browser.*graphics_browser"):
+    with pytest.raises(
+        UserError, match="needs browser.*pmag models fetch text.*graphics_browser"
+    ):
         drawing.tools()
 
 

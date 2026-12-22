@@ -163,6 +163,13 @@ def own_home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_homebrew_node(tmp_path, monkeypatch):
+    from pocketmagpie import text_engine
+
+    monkeypatch.setattr(text_engine, "NODE_BIN", str(tmp_path / "no-node"))
+
+
+@pytest.fixture(autouse=True)
 def stray_search_inside_tmp(tmp_path, monkeypatch):
     from pocketmagpie import chat
 

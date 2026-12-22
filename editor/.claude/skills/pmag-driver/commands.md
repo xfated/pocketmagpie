@@ -504,9 +504,9 @@ Manage the model weights.
 
 ### pmag models fetch
 
-Download the model weights once, so that everything else works offline.
+Download the model weights and the parts that draw text once, so that everything else works offline.
 
-- `<what>` (str): One of beat, cutouts, watch, whisper. Left out: everything that is pinned.
+- `<what>` (str): One of beat, cutouts, text, watch, whisper. Left out: everything that is pinned.
 
 ### pmag luts
 
