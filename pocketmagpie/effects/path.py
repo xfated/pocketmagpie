@@ -5,10 +5,12 @@ from pydantic import AfterValidator, Field, ValidationInfo
 
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
+    LINE,
     Canvas,
     KeyedColour,
     KeyedFraction,
     MotionFps,
+    Moving,
     coloured_on_reel,
     covered_frames,
     effect,
@@ -16,15 +18,15 @@ from pocketmagpie.effects.base import (
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import FLOAT_NOISE, TURN, UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import FLOAT_NOISE, TURN, UNIT, Keyed, on_frames
 from pocketmagpie.layers import path as drawing
 from pocketmagpie.layers.path import Closing, End, Form, Pose
 from pocketmagpie.order import Seed
 
-LINE = Keyed(0, 0.5)
 SHIFT = Keyed(-2, 2)
 SCALE = Keyed(0, 10)
-Moving = float | list[Key]
+SHORTEST_DASH = 0.001
+ON_ONE_LINE = 1e-9
 Position = Annotated[float, Field(ge=-0.5, le=1.5)]
 Spot = Annotated[list[Position], Field(min_length=2, max_length=2)]
 
@@ -44,7 +46,40 @@ def _enough_to_close(form: Closing, info: ValidationInfo) -> Closing:
         raise ValueError(
             f"{form} needs at least 3 points. Fix: add a point, or use form open"
         )
+    if form == "filled" and points and not _spans_an_area(points):
+        raise ValueError(
+            "filled needs 3 different points that are not on one line. Fix: move a "
+            "point off the line, or use form open"
+        )
     return form
+
+
+def _spans_an_area(points: list[list[float]]) -> bool:
+    (x, y), *others = points
+    across, down = next(
+        ((px - x, py - y) for px, py in others if (px, py) != (x, y)), (0, 0)
+    )
+    return any(
+        abs(across * (py - y) - down * (px - x)) > ON_ONE_LINE for px, py in others
+    )
+
+
+def _long_enough_to_see(length: float, info: ValidationInfo) -> float:
+    if 0 < length < SHORTEST_DASH:
+        raise ValueError(
+            f"{info.field_name} under {SHORTEST_DASH} is too small to draw. Fix: use that or "
+            "more, or leave dash and gap at 0 for a solid line"
+        )
+    return length
+
+
+def _paired_with_dash(gap: float, info: ValidationInfo) -> float:
+    dash = info.data.get("dash")
+    if dash is not None and bool(dash) != bool(gap):
+        raise ValueError(
+            "dash and gap go together. Fix: set both above 0, or leave both at 0"
+        )
+    return gap
 
 
 def _only_on_an_open_path(end: End, info: ValidationInfo) -> End:
@@ -74,7 +109,7 @@ def _wobble_numbers(
     on: Canvas, frames: list[int], wobble: float, every: float
 ) -> list[int]:
     if not wobble or not every:
-        return [0 for _ in frames]
+        return [0] * len(frames)
     first = covered_frames(on).start
     return [math.floor((n - first) / on.fps / every + FLOAT_NOISE) for n in frames]
 
@@ -211,10 +246,18 @@ def path(
             description="Length of each dash, part of the height; 0 is a solid line. "
             "Dashes have square ends and stay in place as the line draws on.",
         ),
+        AfterValidator(_long_enough_to_see),
     ] = 0,
     gap: Annotated[
         float,
-        Field(ge=0, le=1, description="Space between dashes, part of the height."),
+        Field(
+            ge=0,
+            le=1,
+            description="Space between dashes, part of the height. Set it with dash.",
+            validate_default=True,
+        ),
+        AfterValidator(_long_enough_to_see),
+        AfterValidator(_paired_with_dash),
     ] = 0,
     x: Annotated[
         Moving, SHIFT, Field(description="Shift to the right, part of the width.")
@@ -241,7 +284,7 @@ def path(
             ge=0,
             le=0.1,
             description="How far the line strays, like a hand-drawn one, part of the "
-            "height.",
+            "height. A scale below 1 shrinks it with the path.",
         ),
     ] = 0,
     wobble_length: Annotated[

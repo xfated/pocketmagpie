@@ -4,24 +4,24 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
+    LINE,
     Canvas,
     KeyedColour,
     KeyedFraction,
     MotionFps,
+    Moving,
     coloured_on_reel,
     effect,
     held_frames,
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import TURN, UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import TURN, UNIT, Keyed, on_frames
 from pocketmagpie.layers import shape as drawing
 from pocketmagpie.layers.shape import Anchor, Form, Pose
 
 POSITION = Keyed(-0.5, 1.5)
 SIZE = Keyed(0, 2)
-LINE = Keyed(0, 0.5)
-Moving = float | list[Key]
 
 
 BOUNDS = {

@@ -6,14 +6,25 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
+from pocketmagpie.layers import (
+    SUBPIXEL_BITS,
+    cached_gray_layer,
+    drawn_once_while_held,
+    reached,
+)
 
 VERSION = 1
 SUPERSAMPLING = 4
-SUBPIXEL_BITS = 4
 SAMPLE_PIXELS = 2.0
 FINEST_SAMPLE_PIXELS = 0.5
 SAMPLES_A_BEND = 8
+BEND_COUNT_SPACING_HEIGHTS = 0.001
+BEND_COUNT_DIGITS = 2
+UNNOTICED_WIDTH_ERROR = 0.02
+# cv2's fill of a slanted line is up to 40% off at 1 sample wide, and on widths of
+# 0.0005 to 0.006 of the height within 10% from 8 even samples on.
+FEWEST_SAMPLES = 8
+SOLID = 255
 ROUND_JOIN_DEGREES = 20
 LINES_CLEAR_OF_AN_ARROW_TIP = 1.2
 LINE_STOPS_INSIDE_THE_ARROW = 0.8
@@ -36,6 +47,10 @@ class Form(NamedTuple):
     wobble_length: float
     seed: int
 
+    @property
+    def closed(self) -> bool:
+        return self.closing != "open"
+
 
 class Pose(NamedTuple):
     shift_x: float
@@ -49,7 +64,7 @@ class Pose(NamedTuple):
     wobble_number: int
 
 
-def without_repeats(points: tuple[Point, ...], closed: bool) -> list[Point]:
+def _without_repeats(points: tuple[Point, ...], closed: bool) -> list[Point]:
     kept = [points[0]]
     kept += [after for before, after in pairwise(points) if after != before]
     if closed and len(kept) > 1 and kept[0] == kept[-1]:
@@ -58,7 +73,7 @@ def without_repeats(points: tuple[Point, ...], closed: bool) -> list[Point]:
 
 
 def _placed(form: Form, pose: Pose) -> np.ndarray:
-    points = np.array(without_repeats(form.points, form.closing != "open"))
+    points = np.array(_without_repeats(form.points, form.closed))
     given = np.array(form.points)
     middle = (given.min(axis=0) + given.max(axis=0)) / 2
     turn = math.radians(pose.degrees)
@@ -71,13 +86,17 @@ def _placed(form: Form, pose: Pose) -> np.ndarray:
 
 
 def _centripetal_piece(
-    before: np.ndarray, start: np.ndarray, end: np.ndarray, after: np.ndarray
+    spacing: float,
+    before: np.ndarray,
+    start: np.ndarray,
+    end: np.ndarray,
+    after: np.ndarray,
 ) -> np.ndarray:
     points = [before, start, end, after]
     knots = [0.0]
     for one, next_one in pairwise(points):
         knots.append(knots[-1] + math.sqrt(math.dist(one, next_one)))
-    samples = math.ceil(math.dist(start, end) / SAMPLE_PIXELS) + 1
+    samples = math.ceil(math.dist(start, end) / spacing) + 1
     at = np.linspace(knots[1], knots[2], samples)[:, None]
 
     def between(a: np.ndarray, b: np.ndarray, low: int, high: int) -> np.ndarray:
@@ -91,7 +110,9 @@ def _centripetal_piece(
     return between(between(first, second, 0, 2), between(second, third, 1, 3), 1, 2)
 
 
-def _through(points: np.ndarray, closed: bool, smooth: bool) -> np.ndarray:
+def _through(
+    points: np.ndarray, closed: bool, smooth: bool, spacing: float = SAMPLE_PIXELS
+) -> np.ndarray:
     if not smooth:
         return np.vstack([points, points[:1]]) if closed else points
     if closed:
@@ -99,7 +120,9 @@ def _through(points: np.ndarray, closed: bool, smooth: bool) -> np.ndarray:
     else:
         before, after = 2 * points[0] - points[1], 2 * points[-1] - points[-2]
         ringed = np.vstack([before, points, after])
-    pieces = [_centripetal_piece(*ringed[n : n + 4]) for n in range(len(ringed) - 3)]
+    pieces = [
+        _centripetal_piece(spacing, *ringed[n : n + 4]) for n in range(len(ringed) - 3)
+    ]
     return np.vstack([pieces[0], *(piece[1:] for piece in pieces[1:])])
 
 
@@ -118,7 +141,8 @@ class Course(NamedTuple):
         )
 
     def between(self, start: float, stop: float) -> np.ndarray:
-        inside = self.points[(self.along > start) & (self.along < stop)]
+        first = np.searchsorted(self.along, start, "right")
+        inside = self.points[first : np.searchsorted(self.along, stop, "left")]
         return np.vstack([self.at(start), inside, self.at(stop)])
 
 
@@ -146,24 +170,31 @@ def _quadratic_bspline_noise(position: np.ndarray, values: np.ndarray) -> np.nda
     return mixed
 
 
-def _wobbled(course: Course, form: Form, pose: Pose) -> Course:
-    closed = form.closing != "open"
+def bends_round(form: Form, height: int) -> int:
+    points = np.array(_without_repeats(form.points, closed=True)) / height
+    flat = _through(points, True, form.smooth, BEND_COUNT_SPACING_HEIGHTS)
+    bends = _course_of(flat).length / (form.wobble_length / height)
+    return max(2, round(round(bends, BEND_COUNT_DIGITS)))
+
+
+def _wobbled(course: Course, form: Form, pose: Pose, height: int) -> Course:
     bend = form.wobble_length * pose.scale
     spacing = max(FINEST_SAMPLE_PIXELS, min(SAMPLE_PIXELS, bend / SAMPLES_A_BEND))
     fine = _resampled(course, spacing)
     random = np.random.default_rng([form.seed, pose.wobble_number])
-    if closed:
-        cells = max(2, round(fine.length / bend))
+    if form.closed:
+        cells = bends_round(form, height)
         position = fine.along / fine.length * cells
     else:
         position = fine.along / bend
         cells = int(position[-1]) + 3
-    offsets = form.wobble * _quadratic_bspline_noise(
+    amplitude = form.wobble * min(1, pose.scale)
+    offsets = amplitude * _quadratic_bspline_noise(
         position, random.uniform(-1, 1, cells)
     )
 
     def around(distances: np.ndarray) -> np.ndarray:
-        return fine.at(distances % fine.length if closed else distances)
+        return fine.at(distances % fine.length if form.closed else distances)
 
     reach = bend / 4
     tangents = around(fine.along + reach) - around(fine.along - reach)
@@ -172,12 +203,11 @@ def _wobbled(course: Course, form: Form, pose: Pose) -> Course:
     return _course_of(fine.points + normals * offsets[:, None])
 
 
-def _drawn_course(form: Form, pose: Pose) -> Course | None:
-    closed = form.closing != "open"
-    course = _course_of(_through(_placed(form, pose), closed, form.smooth))
+def _drawn_course(form: Form, pose: Pose, height: int) -> Course | None:
+    course = _course_of(_through(_placed(form, pose), form.closed, form.smooth))
     if course.length == 0:
         return None
-    return _wobbled(course, form, pose) if form.wobble else course
+    return _wobbled(course, form, pose, height) if form.wobble else course
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:
@@ -189,19 +219,52 @@ def _across(direction: np.ndarray) -> np.ndarray:
     return np.array([-direction[1], direction[0]])
 
 
-def _outwards(course: Course, at: float, back: float, length: float) -> np.ndarray:
-    inwards = min(course.length, max(0.0, at + back * length))
-    direction = course.at(at) - course.at(inwards)
+def _where_it_leaves(
+    course: Course, at: float, back: float, radius: float
+) -> tuple[np.ndarray, float]:
+    walk = (
+        course.between(at, course.length) if back > 0 else course.between(0, at)[::-1]
+    )
+    tip = walk[0]
+    away = np.hypot(*(walk - tip).T)
+    steps = np.hypot(*np.diff(walk, axis=0).T)
+    walked = np.concatenate([[0], np.cumsum(steps)])
+    outside = np.flatnonzero(away >= radius)
+    if not len(outside):
+        farthest = int(away.argmax())
+        return walk[farthest], math.inf
+    first = int(outside[0])
+    inner, step = walk[first - 1], walk[first] - walk[first - 1]
+    offset = inner - tip
+    a, b, c = step @ step, 2 * offset @ step, offset @ offset - radius**2
+    share = (-b + math.sqrt(max(b**2 - 4 * a * c, 0))) / (2 * a)
+    return inner + step * share, float(walked[first - 1] + steps[first - 1] * share)
+
+
+def _outwards(course: Course, at: float, back: float, radius: float) -> np.ndarray:
+    tip = course.at(at)
+    direction = tip - _where_it_leaves(course, at, back, radius)[0]
     if np.hypot(*direction) < 1e-6:
-        other = min(course.length, max(0.0, at - back * length))
-        direction = course.at(other) - course.at(at)
+        direction = _where_it_leaves(course, at, -back, radius)[0] - tip
     return _unit(direction)
+
+
+def _whole_samples(width: float) -> tuple[int, int]:
+    wanted = width * SUPERSAMPLING
+    nearest = round(wanted)
+    if nearest >= FEWEST_SAMPLES and abs(nearest - wanted) <= (
+        UNNOTICED_WIDTH_ERROR * wanted
+    ):
+        return nearest, SOLID
+    drawn = max(FEWEST_SAMPLES, 2 * math.ceil(wanted / 2))
+    return drawn, max(1, round(SOLID * wanted / drawn))
 
 
 class Brush:
     def __init__(self, origin: np.ndarray, size: tuple[int, int]) -> None:
         width, height = size
         self.origin = origin
+        self.far_corner = origin + size
         self.mask = np.zeros((height * SUPERSAMPLING, width * SUPERSAMPLING), np.uint8)
 
     def _fixed(self, points: np.ndarray) -> np.ndarray:
@@ -209,58 +272,69 @@ class Brush:
         fixed: np.ndarray = np.rint(sampled * 2**SUBPIXEL_BITS).astype(np.int32)
         return fixed
 
-    def polygon(self, points: np.ndarray) -> None:
+    def near(self, points: np.ndarray, margin: float) -> np.ndarray:
+        low = np.minimum(points[:-1], points[1:]) - margin
+        high = np.maximum(points[:-1], points[1:]) + margin
+        near: np.ndarray = np.all(
+            (low <= self.far_corner) & (high >= self.origin), axis=1
+        )
+        return near
+
+    def polygon(self, points: np.ndarray, ink: int = SOLID) -> None:
         cv2.fillConvexPoly(
-            self.mask, self._fixed(points), 255, cv2.LINE_8, SUBPIXEL_BITS
+            self.mask, self._fixed(points), ink, cv2.LINE_8, SUBPIXEL_BITS
         )
 
     def any_polygon(self, points: np.ndarray) -> None:
-        cv2.fillPoly(self.mask, [self._fixed(points)], 255, cv2.LINE_8, SUBPIXEL_BITS)
+        cv2.fillPoly(self.mask, [self._fixed(points)], SOLID, cv2.LINE_8, SUBPIXEL_BITS)
 
-    # cv2 also fills the pixels on a polygon's edge, which adds one sample to a width.
-    def _half(self, width: float) -> float:
-        return max(width * SUPERSAMPLING - 1, 0) / 2 / SUPERSAMPLING
-
-    def disc(self, centre: np.ndarray, width: float) -> None:
-        radius = self._half(width) * SUPERSAMPLING * 2**SUBPIXEL_BITS
+    def _dot(self, centre: np.ndarray, samples: float, ink: int) -> None:
+        # cv2 also fills the pixels on an edge, which adds one sample to a width.
+        radius = max(samples - 1, 0) / 2 * 2**SUBPIXEL_BITS
         x, y = self._fixed(centre)
         cv2.circle(
             self.mask,
             (int(x), int(y)),
             round(radius),
-            255,
+            ink,
             -1,
             cv2.LINE_8,
             SUBPIXEL_BITS,
         )
 
+    def disc(self, centre: np.ndarray, width: float, ink: int = SOLID) -> None:
+        self._dot(centre, width * SUPERSAMPLING, ink)
+
     def stroke(self, points: np.ndarray, width: float, round_ends: bool) -> None:
-        half = self._half(width)
-        steps = np.diff(points, axis=0)
-        kept = np.hypot(*steps.T) > 1e-9
-        points = np.vstack([points[:1], points[1:][kept]])
-        steps = np.diff(points, axis=0)
-        if not len(steps):
+        points = _course_of(points).points
+        if len(points) < 2:
             return
+        samples, ink = _whole_samples(width)
+        steps = np.diff(points, axis=0)
         directions = steps / np.hypot(*steps.T)[:, None]
-        sides = np.stack([-directions[:, 1], directions[:, 0]], axis=1) * half
-        for start, stop, side in zip(points[:-1], points[1:], sides, strict=True):
+        # The edge pixels cv2 adds are this much of a sample, measured across a slant.
+        edge = np.abs(directions).max(axis=1)
+        normals = np.stack([-directions[:, 1], directions[:, 0]], axis=1)
+        sides = normals * ((samples - edge) / 2 / SUPERSAMPLING)[:, None]
+        near = self.near(points, width)
+        for n in np.flatnonzero(near):
+            start, stop, side = points[n], points[n + 1], sides[n]
             self.polygon(
-                np.array([start + side, stop + side, stop - side, start - side])
+                np.array([start + side, stop + side, stop - side, start - side]), ink
             )
         turns = np.sum(directions[:-1] * directions[1:], axis=1)
         sharp = turns < math.cos(math.radians(ROUND_JOIN_DEGREES))
-        for joint, before, after, is_sharp in zip(
-            points[1:-1], sides[:-1], sides[1:], sharp, strict=True
-        ):
-            if is_sharp:
-                self.disc(joint, width)
+        for n in np.flatnonzero(near[:-1] | near[1:]):
+            joint = points[n + 1]
+            if sharp[n]:
+                self._dot(joint, samples, ink)
                 continue
-            self.polygon(np.array([joint, joint + before, joint + after]))
-            self.polygon(np.array([joint, joint - before, joint - after]))
+            for way in (1, -1):
+                wedge = [joint, joint + way * sides[n], joint + way * sides[n + 1]]
+                self.polygon(np.array(wedge), ink)
         if round_ends:
-            self.disc(points[0], width)
-            self.disc(points[-1], width)
+            self._dot(points[0], samples, ink)
+            self._dot(points[-1], samples, ink)
 
     def shrunk(self) -> np.ndarray:
         height, width = (side // SUPERSAMPLING for side in self.mask.shape)
@@ -268,14 +342,25 @@ class Brush:
 
 
 def _dashes(start: float, stop: float, dash: float, gap: float) -> list[Point]:
-    if not dash or not gap:
-        return [(start, stop)]
     period = dash + gap
     spans = (
         (max(start, number * period), min(stop, number * period + dash))
         for number in range(math.floor(start / period), math.ceil(stop / period))
     )
-    return [(low, high) for low, high in spans if high > low]
+    trim = 0.5 / SUPERSAMPLING
+    return [(low + trim, high - trim) for low, high in spans if high - low > 2 * trim]
+
+
+def _stretches_in_reach(
+    brush: Brush, course: Course, start: float, stop: float, margin: float
+) -> list[Point]:
+    near = brush.near(course.points, margin).astype(np.int8)
+    edges = np.flatnonzero(np.diff(near, prepend=0, append=0))
+    stretches = (
+        (max(start, course.along[first]), min(stop, course.along[last]))
+        for first, last in zip(edges[::2], edges[1::2], strict=True)
+    )
+    return [(float(low), float(high)) for low, high in stretches if high > low]
 
 
 def _head(
@@ -286,62 +371,50 @@ def _head(
     back: float,
     line: float,
     size: float,
+    ink: int,
 ) -> None:
     tip = course.at(at)
     if kind == "dot":
-        brush.disc(tip, size)
+        brush.disc(tip, size, ink)
         return
     if kind == "arrow":
         direction = _outwards(course, at, back, size)
         base = tip - direction * size
         half = _across(direction) * size / 2
-        brush.polygon(np.array([tip, base + half, base - half]))
+        brush.polygon(np.array([tip, base + half, base - half]), ink)
         return
-    direction = _outwards(course, at, back, line)
-    half = _across(direction) * size / 2
-    thick = direction * line / 2
-    brush.polygon(
-        np.array(
-            [
-                tip + half + thick,
-                tip - half + thick,
-                tip - half - thick,
-                tip + half - thick,
-            ]
-        )
-    )
+    half = _across(_outwards(course, at, back, line)) * size / 2
+    brush.stroke(np.array([tip + half, tip - half]), line, round_ends=False)
 
 
-def _stops_short(kind: End, line: float, size: float) -> float:
+def _stops_short(
+    kind: End, course: Course, at: float, back: float, line: float, size: float
+) -> float:
     if kind != "arrow":
         return 0
-    return max(LINE_STOPS_INSIDE_THE_ARROW * size, LINES_CLEAR_OF_AN_ARROW_TIP * line)
+    inside = max(LINE_STOPS_INSIDE_THE_ARROW * size, LINES_CLEAR_OF_AN_ARROW_TIP * line)
+    return _where_it_leaves(course, at, back, inside)[1]
 
 
 def _stroke_the_part(
     brush: Brush, form: Form, course: Course, part: Point, line: float
 ) -> None:
     start, stop = part
-    size = form.head_in_lines * line
-    first = start + _stops_short(form.start, line, size)
-    last = stop - _stops_short(form.end, line, size)
-    if last > first:
-        dashed = bool(form.dash and form.gap)
-        for low, high in _dashes(first, last, form.dash, form.gap):
-            brush.stroke(course.between(low, high), line, round_ends=not dashed)
+    thinnest = 1 / SUPERSAMPLING
+    head_line = max(line, thinnest)
+    size = form.head_in_lines * head_line
+    first = start + _stops_short(form.start, course, start, 1, head_line, size)
+    last = stop - _stops_short(form.end, course, stop, -1, head_line, size)
+    if last > first and not form.dash:
+        brush.stroke(course.between(first, last), line, round_ends=True)
+    elif last > first:
+        for near_from, near_to in _stretches_in_reach(brush, course, first, last, line):
+            for low, high in _dashes(near_from, near_to, form.dash, form.gap):
+                brush.stroke(course.between(low, high), line, round_ends=False)
+    ink = max(1, round(SOLID * min(1, line / thinnest)))
     for kind, at, back in ((form.start, start, 1), (form.end, stop, -1)):
         if kind != "none":
-            _head(brush, kind, course, at, back, line, size)
-
-
-def _reached(
-    course: Course, margin: float, size: tuple[int, int]
-) -> tuple[slice, slice]:
-    low = np.floor(course.points.min(axis=0) - margin)
-    high = np.ceil(course.points.max(axis=0) + margin)
-    left, top = (int(each) for each in np.clip(low, 0, size))
-    right, bottom = (int(each) for each in np.clip(high, 0, size))
-    return slice(top, bottom), slice(left, right)
+            _head(brush, kind, course, at, back, head_line, size, ink)
 
 
 def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
@@ -354,14 +427,16 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
         or pose.scale <= 0
         or (not filled and pose.line <= 0)
     )
-    course = None if nothing_to_show else _drawn_course(form, pose)
+    course = None if nothing_to_show else _drawn_course(form, pose, height)
     if course is None:
         return drawn
-    line = max(pose.line, 1 / SUPERSAMPLING)
-    faded = 1 if filled else min(1, pose.line * SUPERSAMPLING)
-    margin = line * (max(form.head_in_lines, 1) + 1) + 2
-    rows, columns = _reached(course, margin, size)
-    if rows.start >= rows.stop or columns.start >= columns.stop:
+    margin = max(pose.line, 1 / SUPERSAMPLING) * (form.head_in_lines + 1) + 2
+    rows, columns = reached(
+        (course.points.min(axis=0) - margin).tolist(),
+        (course.points.max(axis=0) + margin).tolist(),
+        size,
+    )
+    if rows.start == rows.stop or columns.start == columns.stop:
         return drawn
     brush = Brush(
         np.array([columns.start, rows.start]),
@@ -371,9 +446,8 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
         brush.any_polygon(course.points)
     else:
         part = (pose.draw_from * course.length, pose.draw_to * course.length)
-        _stroke_the_part(brush, form, course, part, line)
-    shown = brush.shrunk() * (pose.opacity * faded)
-    drawn[rows, columns] = np.rint(shown).astype(np.uint8)
+        _stroke_the_part(brush, form, course, part, pose.line)
+    drawn[rows, columns] = np.rint(brush.shrunk() * pose.opacity).astype(np.uint8)
     return drawn
 
 
