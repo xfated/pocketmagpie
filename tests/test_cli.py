@@ -314,6 +314,7 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
         (["open", "."], 1, "type /open <path> in the pmag pane beside the chat"),
         (["app"], 1, "Claude can't start the app"),
         (["chat"], 1, "Claude can't start another editor session"),
+        (["claude-skill"], 1, "Claude can't change your Claude Code skills"),
         (["tool-requests", "--built", "1"], 1, "A builder marks a tool as built"),
         (["send-request", "1"], 1, "Only a person sends a tool request"),
     ],

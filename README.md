@@ -383,6 +383,9 @@ originals never change, and the copies hold no location. HDR videos come out in 
 
 Not happy with some? Say so, such as "the beach ones are too warm", and only those are made again.
 
+To ask from Claude Code itself instead, run `pmag claude-skill` once. Then open Claude Code in any
+folder and ask: "color grade everything in this folder". `pmag claude-skill --remove` takes it away.
+
 ## The shell
 
 Type `pmag` on its own in a terminal to open the shell. It first asks which folder to work
@@ -473,6 +476,7 @@ but only to `~/Downloads`.
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
+| `pmag claude-skill` | Let Claude Code, opened in any folder, grade its photos and videos |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag scopes` | Measure the light and colour of the clips, before and after their grade, and the warmth and tint that would make a grey neutral |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
