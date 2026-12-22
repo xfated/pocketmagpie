@@ -220,7 +220,8 @@ The times must fit inside the effect's length, or the render says how long it ne
 
 Moving graphics are made from general effects, layered in the order they are listed: `flat`
 fills the frame or a box with one colour, `shape` draws a box or an ellipse that can move,
-grow, turn, draw itself on with `sweep` or be only a line, `path` draws a line through any
+grow, turn, draw itself on with `sweep` or be only a line, `paper` lays a sheet with torn
+edges under words or round a picture, `path` draws a line through any
 points (straight or curved, closed or filled, with arrows or dots, dashes and a hand-drawn
 wobble, drawing itself on with `draw_to`), `text` brings words in and out,
 and `overlay` places a picture from `pmag pictures`. `pmag effects shape` gives its
@@ -235,7 +236,7 @@ Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "setti
 white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
 `soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
 too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
-draws (such as flat, shape, path, text, overlay, grid, light_leak, flare, rain, gate) adds to the shot: `add` or
+draws (such as flat, paper, shape, path, text, overlay, grid, light_leak, flare, rain, gate) adds to the shot: `add` or
 `screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
 `soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
 of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that

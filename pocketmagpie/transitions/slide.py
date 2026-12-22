@@ -3,12 +3,15 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.keys import EASES_LISTED, Ease, eased
+from pocketmagpie.keys import EASES_LISTED, Ease
 from pocketmagpie.layers.radial import smeared, straight_move_positions
-from pocketmagpie.transitions.base import Window, off_the_frame, transition
-
-# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
-CURVE_STEPS = 10000
+from pocketmagpie.transitions.base import (
+    Window,
+    eased_to_the_end,
+    frame_by_time,
+    off_the_frame,
+    transition,
+)
 
 
 @transition(
@@ -87,12 +90,8 @@ def _shifts(blur: float) -> list[float]:
 
 def _travelled(on: Window, ease: Ease, shift: float, way: str) -> str:
     steps = max(on.frames - 1, 1)
-    # overlay counts n from 1 on the window's first frame and crop from 0, so both
-    # use the time.
-    frame = f"round(t*{on.fps:.6f})"
+    frame = frame_by_time(on.fps)
     smear = f"{shift:.6f}*min(1,min({frame},{steps}-{frame}))"
     progress = f"min(1,max(0,{frame}/{steps}+{smear}))"
-    shaped = eased(ease, progress)
-    if isinstance(ease, list):
-        shaped = f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    shaped = eased_to_the_end(ease, progress)
     return f"({shaped})" if way == "out" else f"(({shaped})-1)"
