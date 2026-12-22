@@ -1,5 +1,7 @@
+import os
 import subprocess
 
+import cv2
 import numpy as np
 import pytest
 from helpers import PRORES_4444
@@ -364,6 +366,145 @@ def test_two_glass_texts_work_in_one_reel(tmp_path, letters):
     second = filter_of(on, **BARE | {"glass_tint": 0.5})
     out = rendered(f"{first},{second}", grey())
     assert out[0][MIDDLE, 48, 0] > 250
+
+
+def test_a_fading_letter_that_touches_a_fuller_one_is_still_glass(tmp_path, letters):
+    faded_right = slice(62, 72)
+
+    def lit_edge(case, gap):
+        def pair(*_):
+            picture = block(left=14, right=40 - gap, alpha=255)
+            picture[..., 3] += block(left=40, right=72, alpha=100)[..., 3]
+            return picture
+
+        letters(pair)
+        cache = tmp_path / case
+        lit = seen(cache / "lit", **BARE | {"glass_shine": 1}, glass_light=0)
+        return (lit - seen(cache / "bare", **BARE))[MIDDLE, faded_right, 0]
+
+    apart = lit_edge("apart", 6)
+    assert apart.max() > 15
+    assert np.abs(lit_edge("touching", 0) - apart).max() <= 3
+
+
+FINE = 8
+
+
+def stroked(width, height, *strokes):
+    fine = np.zeros((height * FINE, width * FINE), np.uint8)
+    for points, thickness in strokes:
+        path = np.rint(np.asarray(points) * FINE).astype(np.int32)
+        cv2.polylines(fine, [path], False, 255, round(thickness * FINE))
+    picture = np.full((height, width, 4), 255, np.uint8)
+    picture[..., 3] = cv2.resize(fine, (width, height), interpolation=cv2.INTER_AREA)
+    return picture
+
+
+def diagonal():
+    return np.linspace((20.3, 30.1), (75.7, 101.4), 200)
+
+
+def circle():
+    turns = np.linspace(0, 2 * np.pi, 400)
+    return np.stack([48.3 + 29.7 * np.cos(turns), 64.6 + 29.7 * np.sin(turns)], axis=1)
+
+
+@pytest.mark.parametrize("path", [diagonal, circle])
+@pytest.mark.parametrize("thickness", [1, 2])
+def test_the_rim_of_a_thin_stroke_does_not_break_into_dashes(
+    tmp_path, letters, path, thickness
+):
+    letters(lambda *_: stroked(WIDTH, HEIGHT, (path(), thickness)))
+    out = seen(tmp_path, glass=True)
+    change = np.abs(out - 100).max(axis=-1)
+    along = [
+        change[int(y) - 1 : int(y) + 2, int(x) - 1 : int(x) + 2].max()
+        for x, y in path()[2:-2]
+    ]
+    assert min(along) > 30
+
+
+@pytest.mark.parametrize("stem", [0.02, 0.09])
+def test_small_text_looks_the_same_in_a_draft_as_in_a_final(tmp_path, letters, stem):
+    size = 0.05
+
+    def strokes(frame, width, height):
+        em = size * height
+        turns = np.linspace(0, 2 * np.pi, 200)
+        ring = np.stack([np.cos(turns), np.sin(turns)], axis=1) * 0.3 * em
+        middle = np.array((width / 2, height / 2))
+        upright = np.array([(0, -0.35), (0, 0.35)]) * em
+        slanted = np.array([(-0.2, 0.35), (0.2, -0.35)]) * em
+        return stroked(
+            width,
+            height,
+            (middle + ring, stem * em),
+            (middle + upright + (0.6 * em, 0), stem * em),
+            (middle + slanted - (0.6 * em, 0), stem * em),
+        )
+
+    def total_change(width, height):
+        letters(strokes)
+        on = canvas(tmp_path / str(width), frames=1, shot=(0, 1), size=(width, height))
+        filter_text = filter_of(on, glass=True, size=size)
+        out = rendered(filter_text, grey(width, height), frames=1)[0]
+        return np.abs(out - 100).sum() * (1080 / width) ** 2
+
+    assert total_change(540, 960) / total_change(1080, 1920) == pytest.approx(
+        1, abs=0.15
+    )
+
+
+def test_saturation_1_leaves_the_shot_in_the_letters_as_it_is(tmp_path, letters):
+    shot = grey()
+    shot[:] = (180, 90, 60)
+    inside = MIDDLE, 48
+    plain = filter_of(canvas(tmp_path), **BARE, glass_saturation=1)
+    assert "colorchannelmixer" not in plain
+    assert np.abs(rendered(plain, shot)[0] - shot.astype(int)).max() <= 1
+    assert np.ptp(seen(tmp_path, shot, **BARE)[inside]) > 125
+    assert np.ptp(seen(tmp_path, shot, **BARE, glass_saturation=0)[inside]) <= 1
+
+
+@pytest.mark.parametrize(("start", "frames"), [(0, 3), (3, 4), (7, 3), (0, 10)])
+def test_the_frames_of_the_shot_outside_the_effect_are_kept_to_the_bit(
+    tmp_path, letters, start, frames
+):
+    shot = np.random.default_rng(0).integers(0, 256, (HEIGHT, WIDTH, 3), np.uint8)
+    on = canvas(tmp_path, start=start + 90, frames=frames, shot=(90, 10))
+    out = rendered(filter_of(on, **BARE | {"glass_tint": 1}), shot, 90, frames=10)
+    for n, picture in enumerate(out):
+        if start <= n < start + frames:
+            assert picture[MIDDLE, 48, 0] > 240, n
+        else:
+            assert (picture == shot).all(), n
+
+
+def peak_memory_of_ffmpeg(filter_text, frames):
+    source = f"testsrc2=s=640x360:r={FPS}:d={frames / FPS},format=gbrp"
+    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
+    command += ["-vf", filter_text, "-f", "null", "-"]
+    with subprocess.Popen(command) as process:
+        _, status, used = os.wait4(process.pid, 0)
+        process.returncode = os.waitstatus_to_exitcode(status)
+    assert process.returncode == 0
+    return used.ru_maxrss
+
+
+def test_a_late_glass_text_does_not_hold_the_shot_before_it(tmp_path, letters):
+    letters(lambda _, width, height: np.full((height, width, 4), 255, np.uint8))
+
+    def peak(start):
+        on = canvas(
+            tmp_path / str(start),
+            start=start,
+            frames=3,
+            shot=(0, 180),
+            size=(640, 360),
+        )
+        return peak_memory_of_ffmpeg(filter_of(on, glass=True), 180)
+
+    assert peak(150) < 1.3 * peak(0)
 
 
 def test_glass_with_a_plate_is_refused(drawn, tmp_path):

@@ -1,5 +1,4 @@
 import math
-from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -7,28 +6,32 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie.layers import cached_layer, reached
+from pocketmagpie.layers import cached_layer, drawn_once_while_held, reached
 from pocketmagpie.tools import decode_rgba_frames
 
-VERSION = 2
+VERSION = 3
 # ffmpeg's remap takes the nearest pixel, so it reads from the shot scaled up this much.
 SHOT_SCALE = 2
-# Low, so that a letter that is nearly gone still has its shape.
-LEAST_LETTER_ALPHA = 4
-# The outline is found on the letters scaled up this much, or the rim is jagged.
+LEAST_ALPHA_OF_A_NEARLY_GONE_LETTER = 4
 OUTLINE_SCALE = 2
 # Constants of the look, taken from a prototype on 1080x1920 frames; shares of the font size.
 REFRACTIVE_INDEX = 1.5
 SMOOTHING_SHARE = 0.014
 RIM_SHARE = 0.012
-# A thinner rim breaks up into dots, so the prototype held it at this many pixels.
-LEAST_RIM_PX = 1.5
 GLOW_SHARE = 0.035
-# Where the glass is this flat the edge faces nowhere, or thin letters come out speckled.
-FLAT_RISE = 0.02
+# A rim that covers fewer pixels than this is lit on enlarged letters and averaged down, or
+# it breaks into dots. Enlarging further than the limit costs too much memory.
+LEAST_RIM_SAMPLES = 2
+MOST_LIGHT_SCALE = 3
+# A stroke narrower than this share of the font size, or than the pixels, has no room for
+# two rims, so it is lit as one outline. Chosen by eye on Inter Thin at 720x1280 to
+# 1080x1920; larger shares reach the hairlines of bold serif letters.
+HAIR_SHARE = 0.02
+LEAST_HAIR_PX = 3
+HAIR_SHINE = 0.45
+RISE_TOO_FLAT_TO_FACE_ANYWHERE = 0.02
 
-# The shift where the edge is as steep as a wall.
-MOST_BENT = 1 / math.sqrt(REFRACTIVE_INDEX**2 - 1)
+SHIFT_AT_A_WALL = 1 / math.sqrt(REFRACTIVE_INDEX**2 - 1)
 
 
 class Shape(NamedTuple):
@@ -65,38 +68,53 @@ class Paint(NamedTuple):
 
 
 class Surface(NamedTuple):
-    out_x: np.ndarray
-    out_y: np.ndarray
+    outward_x: np.ndarray
+    outward_y: np.ndarray
     steepness: np.ndarray
     depth: np.ndarray
 
 
-def _fullest_of_each_letter(alpha: NDArray[np.uint8]) -> NDArray[np.uint8]:
-    count, letter = cv2.connectedComponents(
-        (alpha > LEAST_LETTER_ALPHA).astype(np.uint8)
-    )
-    fullest = np.zeros(count, np.uint8)
-    np.maximum.at(fullest, letter.ravel().astype(np.intp), alpha.ravel())
-    fullest[0] = 255
-    each: NDArray[np.uint8] = fullest[letter]
-    return each
+def _square(side: int) -> NDArray[np.uint8]:
+    return np.ones((side, side), np.uint8)
 
 
-def _depth_inside(alpha: NDArray[np.uint8], fullest: NDArray[np.uint8]) -> np.ndarray:
-    fine = cv2.resize(alpha, None, fx=OUTLINE_SCALE, fy=OUTLINE_SCALE)
-    fullest_fine = cv2.resize(
-        fullest,
-        (fine.shape[1], fine.shape[0]),
-        interpolation=cv2.INTER_NEAREST,
+def _fullest_near(alpha: NDArray[np.uint8], edge_px: float) -> NDArray[np.uint8]:
+    reach = max(1, round(edge_px / 2))
+    fullest: NDArray[np.uint8] = cv2.dilate(alpha, _square(2 * reach + 1)).astype(
+        np.uint8
     )
-    letters = (fine > LEAST_LETTER_ALPHA) & (fine > fullest_fine // 2)
+    return fullest
+
+
+def _enlarged(
+    picture: NDArray[np.uint8], scale: int, how: int = cv2.INTER_LINEAR
+) -> NDArray[np.uint8]:
+    larger = cv2.resize(picture, None, fx=scale, fy=scale, interpolation=how)
+    return larger.astype(np.uint8)
+
+
+def _averaged_down(picture: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    height, width = size
+    shrunk: np.ndarray = cv2.resize(
+        picture, (width, height), interpolation=cv2.INTER_AREA
+    )
+    return shrunk
+
+
+def _depth_inside(
+    alpha: NDArray[np.uint8], fullest: NDArray[np.uint8], samples: int
+) -> np.ndarray:
+    scale = max(OUTLINE_SCALE, samples)
+    fine = _enlarged(alpha, scale)
+    fullest_fine = _enlarged(fullest, scale, cv2.INTER_NEAREST)
+    letters = (fine > LEAST_ALPHA_OF_A_NEARLY_GONE_LETTER) & (fine > fullest_fine // 2)
     depth = cv2.distanceTransform(
         letters.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
     )
     height, width = alpha.shape
-    shrunk = cv2.resize(depth, (width, height), interpolation=cv2.INTER_AREA)
-    inside: np.ndarray = shrunk / OUTLINE_SCALE
-    return inside
+    return _averaged_down(depth, (height * samples, width * samples)) * (
+        samples / scale
+    )
 
 
 def _surface(
@@ -104,22 +122,23 @@ def _surface(
     fullest: NDArray[np.uint8],
     size_px: float,
     edge_px: float,
+    samples: int = 1,
 ) -> Surface:
-    depth = _depth_inside(alpha, fullest)
-    in_from_edge = np.clip(depth / edge_px, 0, 1)
-    dome = np.cbrt(1 - (1 - in_from_edge) ** 3).astype(np.float32) * edge_px
-    height = cv2.GaussianBlur(dome, (0, 0), SMOOTHING_SHARE * size_px)
+    depth = _depth_inside(alpha, fullest, samples)
+    in_from_edge = np.clip(depth / (edge_px * samples), 0, 1)
+    dome = np.cbrt(1 - (1 - in_from_edge) ** 3).astype(np.float32) * edge_px * samples
+    height = cv2.GaussianBlur(dome, (0, 0), SMOOTHING_SHARE * size_px * samples)
     rise_x = cv2.Sobel(height, cv2.CV_32F, 1, 0, scale=1 / 8)
     rise_y = cv2.Sobel(height, cv2.CV_32F, 0, 1, scale=1 / 8)
     steepness = np.hypot(rise_x, rise_y)
-    facing = steepness + FLAT_RISE
+    facing = steepness + RISE_TOO_FLAT_TO_FACE_ANYWHERE
     return Surface(-rise_x / facing, -rise_y / facing, steepness, depth)
 
 
 def _refracted(steepness: np.ndarray) -> np.ndarray:
     turn = np.arctan(steepness)
     bent: np.ndarray = np.tan(turn - np.arcsin(np.sin(turn) / REFRACTIVE_INDEX))
-    return bent / MOST_BENT
+    return bent / SHIFT_AT_A_WALL
 
 
 Box = tuple[slice, slice]
@@ -151,17 +170,18 @@ def _shape_picture(rgba: np.ndarray, shape: Shape) -> np.ndarray:
     if box is None:
         return tiles
     rows, columns = box
-    fullest = _fullest_of_each_letter(alpha[box])
+    fullest = _fullest_near(alpha[box], shape.edge_px)
     surface = _surface(alpha[box], fullest, shape.size_px, shape.edge_px)
-    opacity = np.where(alpha[box] > LEAST_LETTER_ALPHA, fullest, 0) / np.float32(255)
+    covered = alpha[box] > LEAST_ALPHA_OF_A_NEARLY_GONE_LETTER
+    opacity = np.where(covered, fullest, 0) / np.float32(255)
     bend = shape.bend_px * _refracted(surface.steepness) * opacity
     across = np.arange(columns.start, columns.stop, dtype=np.float32)
     down = np.arange(rows.start, rows.stop, dtype=np.float32)[:, None]
     tiles[0][box] = alpha[box].astype(np.uint16) * 257
     for n, spread in enumerate(shape.spreads):
         inwards = -bend * spread
-        tiles[1 + 2 * n][box] = _read_from(across, inwards * surface.out_x, width)
-        tiles[2 + 2 * n][box] = _read_from(down, inwards * surface.out_y, height)
+        tiles[1 + 2 * n][box] = _read_from(across, inwards * surface.outward_x, width)
+        tiles[2 + 2 * n][box] = _read_from(down, inwards * surface.outward_y, height)
     return tiles
 
 
@@ -176,21 +196,61 @@ class _Coat:
         self.alpha = self.alpha * (1 - alpha) + alpha
 
 
-def _lit_edges(surface: Surface, rgb: np.ndarray, paint: Paint, light: float) -> _Coat:
+def _dark_and_light(
+    surface: Surface, size_px: float, light: float
+) -> tuple[np.ndarray, np.ndarray]:
     cos, sin = math.cos(math.radians(light)), math.sin(math.radians(light))
-    facing = surface.out_x * cos + surface.out_y * sin
+    facing = surface.outward_x * cos + surface.outward_y * sin
     lit, back = np.clip(facing, 0, 1), np.clip(-facing, 0, 1)
     inside = surface.depth > 0
     slope = surface.steepness / np.sqrt(1 + surface.steepness**2)
-    glow = np.exp(-surface.depth / (GLOW_SHARE * paint.size_px)) * slope * inside
-    width = max(RIM_SHARE * paint.size_px, LEAST_RIM_PX)
+    glow = np.exp(-surface.depth / (GLOW_SHARE * size_px)) * slope * inside
+    width = RIM_SHARE * size_px
     rim = np.exp(-(((surface.depth - 0.8 * width) / (0.75 * width)) ** 2)) * inside
     dark = glow * (0.10 + 0.32 * (1 - lit) * (1 - back))
     shine = rim * (0.07 + 1.1 * lit**2.5 + 0.85 * back**3)
     shine += glow * (0.95 * lit**3 + 0.5 * back**4)
-    coat = _Coat(rgb, np.full(slope.shape, paint.tint, np.float32))
-    coat.add(0, dark * paint.shine)
-    coat.add(255, np.clip(shine, 0, 1) * paint.shine)
+    return dark, np.clip(shine, 0, 1)
+
+
+def _light_scale(size_px: float) -> int:
+    return min(MOST_LIGHT_SCALE, math.ceil(LEAST_RIM_SAMPLES / (RIM_SHARE * size_px)))
+
+
+def _over_the_covered_part(
+    light_and_dark: tuple[np.ndarray, ...], inside: np.ndarray, size: tuple[int, int]
+) -> list[np.ndarray]:
+    covered = _averaged_down(inside.astype(np.float32), size)
+    return [
+        _averaged_down(each.astype(np.float32), size) / np.maximum(covered, 1e-6)
+        for each in light_and_dark
+    ]
+
+
+def _hair_share(alpha: NDArray[np.uint8], size_px: float) -> np.ndarray:
+    side = max(LEAST_HAIR_PX, round(HAIR_SHARE * size_px))
+    wide = cv2.morphologyEx(alpha, cv2.MORPH_OPEN, _square(side))
+    by_a_wide_part = cv2.dilate(wide, _square(3))
+    hair = cv2.subtract(alpha, by_a_wide_part).astype(np.float32)
+    share: np.ndarray = hair / np.maximum(alpha, 1)
+    return share
+
+
+def _lit_edges(
+    alpha: NDArray[np.uint8], rgb: np.ndarray, paint: Paint, light: float
+) -> _Coat:
+    samples = _light_scale(paint.size_px)
+    fullest = _fullest_near(alpha, paint.edge_px)
+    surface = _surface(alpha, fullest, paint.size_px, paint.edge_px, samples)
+    dark, shine = _dark_and_light(surface, paint.size_px * samples, light)
+    if samples > 1:
+        inside, size = surface.depth > 0, alpha.shape
+        dark, shine = _over_the_covered_part((dark, shine), inside, size)
+    hair = _hair_share(alpha, paint.size_px)
+    shine = np.maximum(shine, HAIR_SHINE * hair)
+    coat = _Coat(rgb, np.full(alpha.shape, paint.tint, np.float32))
+    coat.add(0, dark * (1 - hair) * paint.shine)
+    coat.add(255, shine * paint.shine)
     return coat
 
 
@@ -228,9 +288,7 @@ def _paint_picture(rgba: np.ndarray, paint: Paint, light: float) -> np.ndarray:
         return painted
     crop = rgba[box]
     alpha = crop[..., 3]
-    fullest = _fullest_of_each_letter(alpha)
-    surface = _surface(alpha, fullest, paint.size_px, paint.edge_px)
-    coat = _lit_edges(surface, crop[..., :3].astype(np.float32), paint, light)
+    coat = _lit_edges(alpha, crop[..., :3].astype(np.float32), paint, light)
     own = alpha.astype(np.float32) / 255
     premultiplied = coat.premultiplied * own[..., None]
     covering = coat.alpha * own
@@ -243,29 +301,17 @@ def _paint_picture(rgba: np.ndarray, paint: Paint, light: float) -> np.ndarray:
     return painted
 
 
-def _drawn_once_while_unchanged[P](
-    text: Path,
-    size: tuple[int, int],
-    poses: Sequence[P],
-    draw: Callable[[np.ndarray, P], np.ndarray],
-) -> Iterator[bytes]:
-    before: tuple[bytes, P, bytes] | None = None
-    for frame, pose in zip(decode_rgba_frames(text, size), poses, strict=True):
-        if before is None or before[1] != pose or before[0] != frame:
-            rgba = np.frombuffer(frame, np.uint8).reshape(size[1], size[0], 4)
-            before = (frame, pose, draw(rgba, pose).tobytes())
-        yield before[2]
+def _as_picture(frame: bytes, size: tuple[int, int]) -> np.ndarray:
+    return np.frombuffer(frame, np.uint8).reshape(size[1], size[0], 4)
 
 
 def shape_layer(
-    text: Path,
-    shape: Shape,
-    size: tuple[int, int],
-    fps: float,
-    frames: int,
-    cache: Path,
+    text: Path, shape: Shape, size: tuple[int, int], fps: float, cache: Path
 ) -> Path:
-    pictures = _drawn_once_while_unchanged(text, size, [shape] * frames, _shape_picture)
+    def draw(frame: bytes) -> np.ndarray:
+        return _shape_picture(_as_picture(frame, size), shape)
+
+    pictures = drawn_once_while_held(decode_rgba_frames(text, size), draw)
     made_from = [text.name, shape, size, fps, VERSION]
     stacked = (size[0], size[1] * shape.tiles)
     return cached_layer(
@@ -281,9 +327,11 @@ def paint_layer(
     fps: float,
     cache: Path,
 ) -> Path:
-    def draw(rgba: np.ndarray, light: float) -> np.ndarray:
-        return _paint_picture(rgba, paint, light)
+    def draw(lit: tuple[bytes, float]) -> np.ndarray:
+        frame, light = lit
+        return _paint_picture(_as_picture(frame, size), paint, light)
 
-    pictures = _drawn_once_while_unchanged(text, size, lights, draw)
+    frames = zip(decode_rgba_frames(text, size), lights, strict=True)
+    pictures = drawn_once_while_held(frames, draw)
     made_from = [text.name, paint, lights, size, fps, VERSION]
     return cached_layer("glass-paint", made_from, pictures, size, fps, cache, "rgba")

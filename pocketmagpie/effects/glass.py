@@ -40,7 +40,7 @@ def _shape(on: Canvas, settings: dict[str, Any]) -> drawing.Shape:
 def _layers(
     on: Canvas, text: Path, shape: drawing.Shape, settings: dict[str, Any]
 ) -> tuple[Path, Path]:
-    size, frames = (on.width, on.height), len(covered_frames(on))
+    size = (on.width, on.height)
     shadow = drawing.Shadow(
         settings["shadow"],
         settings["shadow_x"] * on.height,
@@ -57,7 +57,7 @@ def _layers(
         shadow,
     )
     return (
-        drawing.shape_layer(text, shape, size, on.fps, frames, on.cache),
+        drawing.shape_layer(text, shape, size, on.fps, on.cache),
         drawing.paint_layer(text, paint, _lights(on, settings), size, on.fps, on.cache),
     )
 
