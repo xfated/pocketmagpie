@@ -107,6 +107,28 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
     return done.stdout if done.returncode == 0 else None
 
 
+def copy_to_mac_clipboard(text: str) -> None:
+    pbcopy = find_tool("pbcopy")
+    if pbcopy is None:
+        return
+    # pbcopy reads its input as Mac Roman unless the locale says UTF-8, and LC_ALL
+    # would override LC_CTYPE.
+    environment = {
+        name: value for name, value in os.environ.items() if name != "LC_ALL"
+    }
+    try:
+        subprocess.run(
+            [pbcopy],
+            input=text.encode(),
+            env=environment | {"LC_CTYPE": "UTF-8"},
+            check=True,
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise UserError(f"Couldn't copy: {error}. Fix: try again.") from None
+
+
 class ToolError(UserError): ...
 
 

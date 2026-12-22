@@ -56,14 +56,20 @@ HOLDS_A_GRANDCHILD = [
 ESCAPE = "\x1b]52;c;AAAA\x07"
 
 
+@pytest.fixture
+def copied():
+    return []
+
+
 @pytest.fixture(autouse=True)
-def nothing_real_is_reached(monkeypatch):
+def nothing_real_is_reached(monkeypatch, copied):
     def no_tmux(*args):
         raise UserError("tmux failed: no server")
 
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
     monkeypatch.setattr(chat, "hung_app", lambda port: False)
     monkeypatch.setattr(tools, "run_tmux", no_tmux)
+    monkeypatch.setattr(tools, "copy_to_mac_clipboard", copied.append)
 
 
 @pytest.fixture
@@ -2777,3 +2783,162 @@ def test_quitting_stops_both_the_command_and_the_background_app_when_either_fail
     with pytest.raises(UserError):
         drive(script, PORT)
     assert stopped == ["command", "app"]
+
+
+ERROR = "Traceback: scan failed for clip_01.mov"
+
+
+def output_cell(shown, text):
+    output = shown.query_one("#output", RichLog)
+    for row, strip in enumerate(output.lines):
+        if text in strip.text:
+            return (strip.text.index(text), row - int(output.scroll_offset.y))
+    raise AssertionError(f"{text!r} is not shown")
+
+
+async def drag(pilot, start, end, selector="#output", end_selector="#output"):
+    await pilot.mouse_down(selector, offset=start)
+    await pilot.hover(end_selector, offset=end)
+    await pilot.mouse_up(end_selector, offset=end)
+    await pilot.pause(0.1)
+
+
+async def written(pilot, shown, *lines):
+    await pilot.pause(0.2)
+    for line in lines:
+        shown.write(line, verbatim=True)
+    await pilot.pause(0.2)
+
+
+def toasts(shown):
+    return [each.message for each in shown._notifications]
+
+
+def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, f"before {ERROR} after")
+        x, y = output_cell(shown, ERROR)
+        await drag(pilot, (x, y), (x + len(ERROR) - 1, y))
+        assert copied == [ERROR]
+        assert toasts(shown) == ["Copied."]
+
+    drive(script, PORT)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "a" * 200,
+        "/very/long/" + "folder_name/" * 20,
+        "word " * 40 + "end",
+        "{full_row} then the rest",
+        "{full_row}      after several spaces",
+    ],
+)
+def test_a_line_wrapped_by_the_pane_is_copied_as_one_line(trip, copied, line):
+    async def script(pilot, shown):
+        await pilot.pause(0.2)
+        output = shown.query_one("#output", RichLog)
+        width = output.scrollable_content_region.width
+        whole = line.format(full_row="x" * width)
+        await written(pilot, shown, whole)
+        rows = len(output.lines)
+        assert rows > 1
+        await drag(pilot, (0, 0), (width - 1, rows - 1))
+        assert copied == [whole]
+
+    drive(script, PORT)
+
+
+def test_a_long_error_wraps_inside_a_narrow_pane():
+    async def script(pilot, shown):
+        await written(pilot, shown, f"{ERROR} because the drive is not connected.")
+        output = shown.query_one("#output", RichLog)
+        width = output.scrollable_content_region.width
+        assert max(strip.cell_length for strip in output.lines) <= width
+
+    drive(script, PORT, size=(45, 30))
+
+
+def test_separate_and_blank_lines_are_copied_as_they_are(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, "first line", "", "", "second line\nthird line")
+        await drag(pilot, (0, 0), (60, 4))
+        assert copied == ["first line\n\n\nsecond line\nthird line"]
+
+    drive(script, PORT)
+
+
+def test_dragging_over_the_status_panel_copies_it(trip, copied):
+    async def script(pilot, shown):
+        await until(pilot, lambda: "Next: /scan" in panel_text(shown))
+        await drag(pilot, (2, 1), (6, 1), "#panel", "#panel")
+        assert copied == [str(trip.root)[:5]]
+
+    drive(script, PORT)
+
+
+def test_a_click_or_a_second_release_copies_nothing(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, ERROR)
+        await pilot.click("#output", offset=(3, 0))
+        await pilot.pause(0.1)
+        assert copied == []
+        await drag(pilot, (0, 0), (4, 0))
+        await pilot.mouse_up("#output", offset=(9, 0))
+        await pilot.pause(0.1)
+        assert copied == ["Trace"]
+
+    drive(script, PORT)
+
+
+def test_a_double_click_leaves_nothing_selected_to_copy_later(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, ERROR)
+        await pilot.double_click("#output", offset=(3, 0))
+        await pilot.pause(0.1)
+        assert shown.screen.selections == {}
+        assert copied == []
+
+    drive(script, PORT)
+
+
+def test_the_selected_text_is_highlighted_during_the_drag(trip):
+    async def script(pilot, shown):
+        await written(pilot, shown, ERROR)
+        output = shown.query_one("#output", RichLog)
+
+        def backgrounds():
+            return [
+                segment.style.bgcolor
+                for segment in output.render_line(0)
+                for _ in segment.text
+            ]
+
+        output.focus()
+        await pilot.pause(0.1)
+        before = backgrounds()
+        await pilot.mouse_down("#output", offset=(2, 0))
+        await pilot.hover("#output", offset=(5, 0))
+        await pilot.pause(0.1)
+        changed = [
+            at for at, colour in enumerate(backgrounds()) if colour != before[at]
+        ]
+        assert changed == [2, 3, 4, 5]
+
+    drive(script, PORT)
+
+
+def test_a_copy_that_fails_is_said_and_not_called_copied(trip, monkeypatch):
+    def broken(text):
+        raise UserError("Couldn't copy: pbcopy broke.")
+
+    monkeypatch.setattr(tools, "copy_to_mac_clipboard", broken)
+
+    async def script(pilot, shown):
+        await written(pilot, shown, ERROR)
+        await drag(pilot, (0, 0), (4, 0))
+        assert "Couldn't copy: pbcopy broke." in output_text(shown)
+        assert toasts(shown) == []
+
+    drive(script, PORT)

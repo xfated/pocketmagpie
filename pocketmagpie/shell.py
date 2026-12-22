@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import os
 import re
 import shlex
@@ -15,14 +16,19 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
+from rich.cells import cell_len
 from rich.console import Console
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Key, Resize
+from textual.events import Click, Key, Resize
 from textual.geometry import Size
 from textual.message import Message
+from textual.selection import Selection
+from textual.strip import Strip
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
@@ -584,6 +590,83 @@ class WaitingOutput:
             return taken
 
 
+class Row(NamedTuple):
+    line: int | None = None
+    source: str = ""
+    text: str = ""
+
+
+def _row(strip: Strip) -> Row:
+    for segment in strip:
+        meta = segment.style.meta if segment.style else {}
+        if "line" in meta:
+            return Row(meta["line"], meta["source"], strip.text)
+    return Row()
+
+
+def _spaces_dropped_at_the_wrap(above: Row, below: Row) -> str:
+    found = re.search(
+        rf"{re.escape(above.text)}(\s*){re.escape(below.text)}", below.source
+    )
+    return found[1] if found else ""
+
+
+class Output(RichLog):
+    def __init__(self) -> None:
+        super().__init__(
+            id="output",
+            wrap=True,
+            markup=False,
+            highlight=False,
+            max_lines=MAX_OUTPUT_LINES,
+            min_width=0,
+        )
+        self.line_numbers = itertools.count()
+
+    def write_text(self, text: str) -> None:
+        for each in text.split("\n"):
+            line = Text(each)
+            line.expand_tabs()
+            meta = {"line": next(self.line_numbers), "source": line.plain}
+            line.stylize(Style(meta=meta))
+            self.write(line)
+
+    def render_line(self, y: int) -> Strip:
+        scroll_x, scroll_y = self.scroll_offset
+        row = scroll_y + y
+        strip = super().render_line(y)
+        selection = self.text_selection
+        span = selection.get_span(row) if selection else None
+        if span:
+            strip = self.highlighted(strip, span[0] - scroll_x, span[1], scroll_x)
+        return strip.apply_offsets(scroll_x, row)
+
+    def highlighted(self, strip: Strip, start: int, end: int, scroll_x: int) -> Strip:
+        stop = len(strip.text) if end == -1 else end - scroll_x
+        cuts = [cell_len(strip.text[: max(at, 0)]) for at in (start, stop)]
+        before, selected, after = strip.divide([*cuts, strip.cell_length])
+        style = self.screen.get_component_rich_style("screen--selection")
+        marked = Strip(Segment.apply_style(selected, post_style=style))
+        return Strip.join([before, marked, after])
+
+    def get_selection(self, selection: Selection) -> tuple[str, str] | None:
+        copied: list[str] = []
+        above = Row()
+        for y, strip in enumerate(self.lines):
+            span = selection.get_span(y)
+            if span is None:
+                continue
+            start, end = span
+            row = _row(strip)
+            part = row.text[start : None if end == -1 else end]
+            if row.line is not None and row.line == above.line:
+                copied[-1] += _spaces_dropped_at_the_wrap(above, row) + part
+            else:
+                copied.append(part)
+            above = row
+        return "\n".join(copied), "\n"
+
+
 class CommandLine(Input):
     BINDINGS: ClassVar = [
         Binding("tab", "app.complete", show=False),
@@ -640,13 +723,7 @@ class ShellApp(App[str | None]):
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
-        yield RichLog(
-            id="output",
-            wrap=True,
-            markup=False,
-            highlight=False,
-            max_lines=MAX_OUTPUT_LINES,
-        )
+        yield Output()
         yield Static(id="hints")
         yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
         yield Static(
@@ -755,7 +832,36 @@ class ShellApp(App[str | None]):
 
     def write(self, line: str, verbatim: bool = False) -> None:
         shown = line if verbatim else in_shell(line, self.commands)
-        self.query_one("#output", RichLog).write(Text(printable(shown)))
+        self.query_one(Output).write_text(printable(shown))
+
+    def on_text_selected(self) -> None:
+        text = self.screen.get_selected_text()
+        if not text:
+            return
+        # A later release, such as after dragging the scrollbar, would copy it again.
+        self.screen.clear_selection()
+        if self.copy_and_report(text):
+            self.notify("Copied.", timeout=2)
+
+    def on_click(self, event: Click) -> None:
+        # Textual selects the whole widget on a double click, after the release
+        # that would have copied it.
+        if event.chain > 1:
+            self.screen.clear_selection()
+
+    def copy_to_clipboard(self, text: str) -> None:
+        self.copy_and_report(text)
+
+    def copy_and_report(self, text: str) -> bool:
+        # Textual's own copy is an escape code that macOS Terminal ignores and tmux
+        # drops by default.
+        super().copy_to_clipboard(text)
+        try:
+            tools.copy_to_mac_clipboard(text)
+        except UserError as error:
+            self.write(str(error), verbatim=True)
+            return False
+        return True
 
     def on_input_changed(self, event: Input.Changed) -> None:
         value = event.value

@@ -655,3 +655,17 @@ def test_decoding_frames_leaves_standard_input_alone(tmp_path):
             os.dup2(kept, 0)
             os.close(kept)
     assert read == 0
+
+
+def test_copying_gives_pbcopy_utf8_text_and_says_when_it_fails(tmp_path, monkeypatch):
+    fake = tmp_path / "pbcopy"
+    got = tmp_path / "got"
+    fake.write_text(f'#!/bin/sh\ncat > "{got}"\necho "$LC_CTYPE $LC_ALL" >> "{got}"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(tools, "find_tool", lambda name: str(fake))
+    monkeypatch.setenv("LC_ALL", "C")
+    tools.copy_to_mac_clipboard("Zürich …")
+    assert got.read_bytes() == "Zürich …UTF-8 \n".encode()
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    with pytest.raises(UserError, match="Couldn't copy"):
+        tools.copy_to_mac_clipboard("lost")
