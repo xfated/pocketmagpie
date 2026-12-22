@@ -26,6 +26,7 @@ from pocketmagpie import (
     moves,
     recipes,
     shape_follow,
+    signoff,
     steady,
     timing,
     transitions,
@@ -54,10 +55,12 @@ from pocketmagpie.presets import (
     MIN_EDGE,
     Format,
     Presets,
+    Signoff,
     check_formats,
     decoder,
     h264,
     presets,
+    unrendered_parts,
 )
 from pocketmagpie.project import (
     Framing,
@@ -148,7 +151,9 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
-        "presets": fingerprint(found.model_dump(exclude={"proxy", "graded_copy"})),
+        "presets": fingerprint(
+            found.model_dump(exclude={"proxy", "graded_copy", *unrendered_parts(found)})
+        ),
         recipes.CLIPS_KEY: fingerprint(
             [
                 proxy_path(folder, files[clip.file]).name
@@ -158,6 +163,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
@@ -443,11 +449,27 @@ def render_cut(
                 shoot.window(number, windows[number], first, counts[number])
             )
 
+    card_frames = 0
+    if found.signoff.end_card:
+        card_frames = round(found.signoff.seconds * style.fps)
+        card = _end_card(
+            folder,
+            segments[-1],
+            (width, height),
+            style.fps,
+            card_frames,
+            shoot._encode(),
+            found.signoff,
+        )
+        segments.append(card)
+    card_seconds = card_frames / style.fps
+
     audio = presets(folder).audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
+    sounded = voices._replace(tail=card_seconds)
     options = [
-        *("-map", "0:v:0", "-map", voices.output(1), "-c:v", "copy"),
-        *voices.filters(length, 1, loudness_filter),
+        *("-map", "0:v:0", "-map", sounded.output(1), "-c:v", "copy"),
+        *sounded.filters(length, 1, loudness_filter),
         *("-c:a", "aac", "-b:a", f"{audio.bitrate_kbps}k", "-movflags", "+faststart"),
     ]
     song_voice, *other_voices = voices.each
@@ -479,7 +501,7 @@ def render_cut(
                 join=segments,
                 output=output,
                 folder=place,
-                timeout=60 + 10 * length,
+                timeout=60 + 10 * (length + card_seconds),
                 while_working=True,
             )
         except ToolError as error:
@@ -1678,6 +1700,24 @@ def _make_fed_segment(
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
+
+
+def _end_card(
+    folder: Folder,
+    last: Path,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    encoding: list[str],
+    chosen: Signoff,
+) -> Path:
+    look = [chosen.look, chosen.background]
+    key = [last.name, size, fps, frames, encoding, look, signoff.VERSION]
+    output = _segment_file(folder, fingerprint(key).removeprefix("b2:"))
+    if not output.exists():
+        refuse_links(output)
+        signoff.encode_end_card(last, output, size, fps, frames, encoding, chosen)
+    return output
 
 
 def _segment_file(folder: Folder, made: str) -> Path:

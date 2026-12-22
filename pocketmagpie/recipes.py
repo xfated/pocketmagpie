@@ -27,7 +27,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.collage import Cell
 from pocketmagpie.insets import Inset
-from pocketmagpie.presets import h264, presets
+from pocketmagpie.presets import h264, presets, unrendered_parts
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxies_step, proxy_options, proxy_path
 from pocketmagpie.scan import File, scan_step
@@ -599,6 +599,11 @@ def describes(folder: Folder, video: Path) -> bool:
     return path.exists() and Recipe.load(path).video.sha256 == full_hash(folder, video)
 
 
+def _recorded_presets(folder: Folder) -> dict[str, Any]:
+    found = presets(folder)
+    return found.model_dump(mode="json", exclude=unrendered_parts(found))
+
+
 def write(
     folder: Folder,
     cut: Revision,
@@ -622,7 +627,7 @@ def write(
         inputs=_inputs(folder, cut, final),
         steps=recipe_steps(folder, cut, made),
         revision=cut.model_dump(mode="json", by_alias=True),
-        presets=presets(folder).model_dump(mode="json"),
+        presets=_recorded_presets(folder),
         render_fingerprints=fingerprints,
         environment=where,
         packages=packages(),
@@ -760,7 +765,7 @@ def differences(a: Recipe, b: Recipe) -> list[Difference]:
 
 
 def preset_differences(folder: Folder, recipe: Recipe) -> list[Difference]:
-    now = presets(folder).model_dump(mode="json")
+    now = _recorded_presets(folder)
     return _compare(_flat({"presets": recipe.presets}), _flat({"presets": now}))
 
 

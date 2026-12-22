@@ -160,6 +160,31 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 
+## The "made with PocketMagpie" sign-off
+
+An optional short card after the video, off until the user says yes. `pmag signoff --json`
+shows what is used, and `answered`: whether they have said yes or no.
+
+When `answered` is false, ask once, near the first finished video: after they are happy with a
+draft and before its final. In one pass, never stop for it: deliver the video first, then ask.
+For example:
+
+> One small thing: would you like your videos to end on a short 'made with PocketMagpie' card?
+> It helps other people find PocketMagpie. It's completely up to you, and you can change it any
+> time.
+
+- Save the answer for every video: `pmag signoff --end-card --every-video` or
+  `pmag signoff --no-end-card --every-video`.
+- On a yes, if a video is already final, offer to render it again.
+- No is a full answer: don't ask again, don't persuade, and don't mention it again unless they
+  raise it.
+- If they move on without answering, save it as a no, so that they are asked only once.
+- Never turn it on without a yes.
+
+When they ask for it themselves, `pmag signoff --end-card` is for this video; add
+`--every-video` only when they say all their videos. `--look magpie|soft` chooses the card
+and `--background auto|white|black` what is behind the magpie. A new render shows it.
+
 ## A tool that doesn't exist
 
 Say so, and suggest it. If the user wants it, run

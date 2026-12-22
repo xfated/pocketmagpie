@@ -72,7 +72,8 @@ There is no fixed number of rounds here. Between rounds send at most one line.
 
 One message, in this order: that the draft is ready and what to look at first, what you fixed
 on the way, your choices (the idea, the transitions, what you left out), what still isn't right
-and why, and what you can't judge, such as how it sounds.
+and why, and what you can't judge, such as how it sounds. After it, if `pmag signoff --json`
+says `answered` is false, ask about the end card once, as pmag-driver says.
 
 Then run `pmag brief set --no-one-pass`: the permission was for this video, and another pass needs
 a new request. Comments go through fix-comments, so that the next pass starts ahead of this one.

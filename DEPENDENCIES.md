@@ -37,6 +37,10 @@ are covered by the automatic checks below.
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
 | gh (optional) | Posts a tool request as a GitHub issue with `pmag send-request`, with its usage reports off. Not installed by `just setup`; without it the browser is used | GitHub | MIT; run as a separate program | Signing in to GitHub without pmag holding a token |
 
+The letters of the "made with PocketMagpie" end card in `pocketmagpie/signoff.json` are drawn
+from the Figtree font (SIL Open Font License 1.1) and saved as outlines, so no font file is
+in the repo or needed.
+
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`
 in `pocketmagpie/models.py`.
 

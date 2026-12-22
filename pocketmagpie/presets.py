@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -11,6 +12,7 @@ from pocketmagpie.framing import Mode
 from pocketmagpie.state import (
     Folder,
     FolderSettings,
+    Seconds,
     State,
     UserError,
     config,
@@ -146,6 +148,24 @@ class Defaults(State):
     fps: float = Field(ge=10, le=240)
 
 
+class CardLook(StrEnum):
+    MAGPIE = "magpie"
+    SOFT = "soft"
+
+
+class CardBackground(StrEnum):
+    AUTO = "auto"
+    WHITE = "white"
+    BLACK = "black"
+
+
+class Signoff(State):
+    end_card: bool
+    seconds: Seconds = Field(ge=1.2, le=5)
+    look: CardLook
+    background: CardBackground
+
+
 class Presets(State):
     proxy: Proxy
     photo: Photo
@@ -155,6 +175,11 @@ class Presets(State):
     audio: Audio
     defaults: Defaults
     graded_copy: GradedCopy = Field(alias="copy")
+    signoff: Signoff
+
+
+def unrendered_parts(found: Presets) -> set[str]:
+    return set() if found.signoff.end_card else {"signoff"}
 
 
 def _built_in(name: str) -> dict[str, Any]:
@@ -228,6 +253,31 @@ def _without_none(values: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def signoff_answered(folder: Folder) -> bool:
+    kept = (config().presets, folder_settings(folder).presets)
+    return any("end_card" in each.get("signoff", {}) for each in kept)
+
+
+def change_signoff(
+    folder: Folder, changes: dict[str, Any], *, every_video: bool, save: bool
+) -> Signoff:
+    if not changes:
+        return presets(folder).signoff
+    wanted = {"signoff": changes}
+    if not every_video:
+        changed = change_folder(folder, {"presets": wanted}, save=save)
+        return presets(folder, changed).signoff
+    with locked(config_lock()):
+        saved = config()
+        saved.presets = merge_settings(saved.presets, wanted)
+        every = merge_settings(_built_in("presets"), saved.presets)
+        _checked(every)
+        used = _checked(merge_settings(every, folder_settings(folder).presets))
+        if save:
+            _save_with_backup(saved, config_path())
+    return used.signoff
+
+
 def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
     vibe = changes.get("vibe")
     if vibe is None:
@@ -242,6 +292,10 @@ def presets(folder: Folder, settings: FolderSettings | None = None) -> Presets:
     merged = _built_in("presets")
     for changes in (config().presets, (settings or folder_settings(folder)).presets):
         merged = merge_settings(merged, changes)
+    return _checked(merged)
+
+
+def _checked(merged: dict[str, Any]) -> Presets:
     try:
         return Presets.model_validate(merged)
     except ValidationError as error:

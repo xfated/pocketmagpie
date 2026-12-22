@@ -101,6 +101,18 @@ Change the settings of the folder: camera colours, presets, how scenes and camer
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag signoff
+
+The optional "made with PocketMagpie" end card, off unless you turn it on. Shows what is used, if no option is given.
+
+- `--end-card, --no-end-card` (bool): End on a short "made with PocketMagpie" card, in silence.
+- `--seconds` (float): How long the end card lasts, 1.2 to 5.
+- `--look` (magpie|soft): magpie: the last picture shrinks into the bird. soft: it blurs and darkens, and the bird is drawn over it in white.
+- `--background` (auto|white|black): Behind the magpie look: auto picks warm white, or dark for a very light picture. No effect with the soft look.
+- `--every-video` (bool): For all videos, not only this folder's.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag save-vibe
 
 Keep the pacing, weights, look and fade of the project as a vibe for every folder.
