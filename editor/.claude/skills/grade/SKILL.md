@@ -1,6 +1,6 @@
 ---
 name: grade
-description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when light or the subject should stand out, or when the pitch names a look.
+description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when a landscape is flat and could be relit, when light or the subject should stand out, or when the pitch names a look.
 ---
 
 # Grading
@@ -86,7 +86,8 @@ else instead.
   because `follow: inside` drifts on a shape under a twentieth of the picture's width.
 
 They run in the order of the list, after the clip's grade and before the reel's, and each
-sees what the one before left. Up to 8 a shot; one or two is usual.
+sees what the one before left. Up to 8 a shot: use as many as it needs. One often fixes a
+sky or a glare, and relighting a flat landscape can take four or five.
 
 The numbers and points here are examples. Take yours from the shot.
 
@@ -96,6 +97,34 @@ The numbers and points here are examples. Take yours from the shot.
 - **The subject stands out**, the rest a little darker and duller: `[{"name": "off the subject", "object": {"at": [0.5, 0.55], "of": "people", "soft": 0.03}, "invert": true, "grade": {"exposure": -0.5, "saturation": -0.2}}]`
 - **Harsh indoor light**: you decide how far to go, by the look of the project. Aim the shot at the clips most like it (indoors, at night, with people), or at `typical` when none are: its `graded` light and white should sit with theirs, `graded` against `graded` where they have a grade too. Judge warmth by eye on the sheets, because under strong lamps `red` and `blue` are null or read far too small. Side by side it should look filmed on the same day. Don't make it neutral or dark when they are warm and bright. When most of the project is lit this harshly, calm every one of those shots, the milder ones by less. First the clip's own grade, such as `pmag edit grade --clip <n> --exposure -0.4 --highlights -0.3 --shadows 0.1 --warmth -0.65 --tint 0.1`, which leaves some of the lamp's warmth in. Then darken what glares more than the people, and give the hottest part its warmth back, or it turns blue: `[{"name": "glare", "key": {"light": [0.72, 1], "soft": 0.35}, "grade": {"exposure": -0.9, "warmth": 0.2}}, {"name": "hot wall", "key": {"light": [0.8, 1], "soft": 0.2}, "grade": {"warmth": 0.45, "tint": 0.35}}]`. A key sees the shot after the clip's grade. Raise the low end of `light` until the faces are nearly black in the mask of the glare; some lit skin in it is fine. To go further, make the clip's own `exposure` and `warmth` stronger first, about -0.8 at most, and add `"saturation": [0, 0.3]` to the glare's key, which keeps skin out of it. Stop when skin turns grey, dull or blotchy. What was recorded as pure white has no detail to bring back, and these controls leave it white, so say that when `blown` is large.
 - **Calmer greens**, which often look too strong from a phone: `[{"name": "greens", "key": {"hue": [70, 160], "saturation": [0.2, 1]}, "grade": {"saturation": -0.3, "warmth": 0.1}}]`
+
+### Relight a flat landscape
+
+A landscape under a dull or even light can get depth and one place to look. Do it without
+being asked when a shot is flat, stays on screen long enough to be seen and the pitch has
+room for mood. Leave a shot that is already well lit, or whose flat, bright look is the point.
+
+1. **Find the light that is there.** Look at `pmag frames` for the brighter side of the sky,
+   a sunlit face, a glow in mist or a reflection, and for where the shadows fall. Say it in a
+   line: "low sun from the right". Every mask follows that one light. When there is no sign of
+   a direction, only darken the edges and lift the subject: never invent a sun.
+2. **Take the whole shot down first** with the clip's own grade, so that the light has room to
+   show: more `contrast`, less `exposure`, and a little less `highlights` when the sky is pale.
+3. **Then one zone for each thing the light does**, each in the shape of the real thing: the
+   beam or glow, the face it hits, its reflection on water, the side in shade, the sky and the
+   foreground away from it. Light parts go warmer and brighter, the rest darker and a little
+   cooler. Give light in the air and dark edges a wide `soft`, and a ridge or a tree line a narrow one.
+4. **Look after each few zones** and take out any that you can't see the use of.
+
+An example, for sun through mist from the top right over a dark wood and a river, after
+`pmag edit grade --clip <n> --exposure -0.9 --contrast 0.45 --highlights -0.3 --warmth 0.15`:
+`[{"name": "sky away from the sun", "shape": {"points": [[-0.3, -0.3], [0.7, -0.3], [0.42, 0.2], [0.2, 0.36], [-0.3, 0.4]], "at": 1.0, "soft": 0.25}, "grade": {"exposure": -1.5, "warmth": -0.15}}, {"name": "sun in the mist", "shape": {"points": [[0.8, -0.1], [1.3, -0.1], [1.2, 0.3], [0.5, 0.6], [0.28, 0.52]], "at": 1.0, "soft": 0.2}, "key": {"light": [0.35, 1], "soft": 0.25}, "grade": {"exposure": 0.9, "warmth": 0.9, "tint": -0.35}}, {"name": "wood in shade", "shape": {"points": [[-0.3, -0.02], [0.16, 0.08], [0.34, 0.34], [0.36, 0.62], [-0.3, 0.66]], "at": 1.0, "soft": 0.12}, "grade": {"exposure": -0.8, "warmth": -0.35}}, {"name": "near water", "shape": {"points": [[-0.3, 0.72], [1.3, 0.72], [1.3, 1.3], [-0.3, 1.3]], "at": 1.0, "soft": 0.35}, "grade": {"exposure": -1.2, "warmth": -0.3}}]`
+
+- The `key` keeps the lift off dark trees that stand in the light, so they don't turn grey.
+- Strong warmth turns a grey sky or mist pink. Take `tint` below 0 in the same zone until it is gold.
+- **Neighbours match.** Shots side by side get the same depth, warmth and strength, or the relit one
+  looks like it came from another video. In one place, the light comes from the same side.
+  Relight the flat ones towards the best lit one, then compare them on `pmag contact-sheet --grade`.
 
 **Check the mask every time:** `pmag contact-sheet --grade --clip <n> --json` shows the shot
 at several times: before, each zone's mask (white is graded), after. The mask must hold on
