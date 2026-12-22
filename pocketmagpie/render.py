@@ -76,6 +76,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
     refuse_links,
+    write_atomically,
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
@@ -604,7 +605,7 @@ def frame_options(
     width, height = size
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
-    return _filters(
+    options = _filters(
         folder,
         file,
         part,
@@ -619,6 +620,7 @@ def frame_options(
         behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
         blur=cut.settings.framing.behind_blur,
     )
+    return _with_long_filters_in_files(folder, options)
 
 
 def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
@@ -730,30 +732,39 @@ def _filters(
         around = compose.fitted(size, behind, blur, label="base_")
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
-        return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
+        return ["-map", "[v]", "-an", "-filter_complex", graph]
     if under:
         around = compose.fitted(size, behind, blur)
         filters += f"{around},{RGB},{timed(before, under)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, behind, blur)
-    return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
+    return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
 # One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
 LONGEST_INLINE_FILTERS = 60_000
+OPTIONS_TO_READ_FILTERS_FROM_A_FILE = {
+    "-vf": ("-/filter:v", "-filter_script:v"),
+    "-filter_complex": ("-/filter_complex", "-filter_complex_script"),
+}
 
 
-def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list[str]:
-    if len(filters) <= LONGEST_INLINE_FILTERS:
-        return ["-filter_complex" if whole else "-vf", filters]
+def _with_long_filters_in_files(folder: Folder, options: list[str]) -> list[str]:
+    given = list(options)
+    for at, (option, filters) in enumerate(pairwise(options)):
+        spellings = OPTIONS_TO_READ_FILTERS_FROM_A_FILE.get(option)
+        if spellings and len(filters) > LONGEST_INLINE_FILTERS:
+            newer, older = spellings
+            read_as = newer if ffmpeg_reads_options_from_files() else older
+            given[at : at + 2] = read_as, str(_filters_file(folder, filters))
+    return given
+
+
+def _filters_file(folder: Folder, filters: str) -> Path:
     script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
     if not script.exists():
-        refuse_links(script)
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(filters)
-    if ffmpeg_reads_options_from_files():
-        return ["-/filter_complex" if whole else "-/filter:v", str(script)]
-    return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
+        write_atomically(script, lambda file: file.write(filters.encode()))
+    return script
 
 
 def instance_names(uses: list[effects.Use]) -> list[str]:
@@ -1180,7 +1191,7 @@ def _make_fed_segment(
     made = fingerprint(key).removeprefix("b2:")
     if not _segment_file(folder, made).exists():
         for stabilising, path, start in measured:
-            _measure(stabilising, path, start)
+            _measure(folder, stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
 
 
@@ -1208,11 +1219,13 @@ def _make_segment(
         timeout=timeout,
         while_working=True,
     )
-    _play(make, sources, options)
+    _play(folder, make, sources, options)
     return output
 
 
-def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
+def _measure(
+    folder: Folder, stabilising: Stabilising, source: Path, start: str
+) -> None:
     if stabilising.trace.exists():
         return
     steady.check_ready()
@@ -1223,6 +1236,7 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
+            folder,
             partial(
                 run_tool,
                 "ffmpeg",
@@ -1235,6 +1249,7 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
 
 
 def _play(
+    folder: Folder,
     make: Callable[..., object],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
@@ -1243,13 +1258,14 @@ def _play(
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
-        make(*seeking, *options)
+        make(*seeking, *_with_long_filters_in_files(folder, options))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
         slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
-        make(*playing, *(_trimmed(option, slowed) for option in options))
+        trimmed = [_trimmed(option, slowed) for option in options]
+        make(*playing, *_with_long_filters_in_files(folder, trimmed))
 
 
 def _plain(speed: Speed) -> float:
