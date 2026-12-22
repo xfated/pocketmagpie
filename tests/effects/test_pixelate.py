@@ -1,5 +1,5 @@
 import numpy as np
-from looks import look_frames
+from looks import look_frames, made_filter
 
 from pocketmagpie import effects
 
@@ -37,8 +37,8 @@ def test_keyed_blocks_change_with_their_frames():
 
 def test_blocks_larger_than_ffmpeg_takes_are_held_at_its_largest():
     tool = effects.EFFECTS["pixelate"]
-    on = effects.Canvas(2160, 3840, 30, 0, 1, None, 0, 30, "n")
-    assert "w=1024:h=1024" in tool.make(on, size=0.3)
+    on = effects.Canvas(2160, 4320, 30, 0, 1, None, 0, 30, "n")
+    assert "w=1024:h=1024" in tool.make(on, size=0.26)
 
 
 def test_a_mask_hides_only_a_part(tmp_path):
@@ -47,3 +47,11 @@ def test_a_mask_hides_only_a_part(tmp_path):
     hidden = made(64, frames=30, size=0.25, mask=mask, cache=tmp_path)[29]
     assert (hidden[:8, :8] == plain[:8, :8]).all()
     assert np.abs(hidden[24:40, 24:40] - plain[24:40, 24:40]).mean() > 10
+
+
+def test_the_largest_size_is_not_capped_on_a_final():
+    most = effects.EFFECTS["pixelate"].settings.model_json_schema()
+    largest = most["properties"]["size"]["maximum"]
+    assert made_filter("pixelate", 2160, 3840, size=largest).startswith(
+        f"pixelize@pixelate=w={round(largest * 3840)}:"
+    )

@@ -5,8 +5,8 @@ from pydantic import Field
 from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
 from pocketmagpie.keys import Key, Keyed, first_value, on_frames, sendcmd_script
 
-SIZE = Keyed(0.002, 0.3)
-# ffmpeg's pixelize takes blocks of at most 1024 pixels.
+SIZE = Keyed(0.002, 0.26)
+# ffmpeg's pixelize takes blocks of at most 1024 pixels: a 3840-row final has at most 0.26.
 LARGEST_BLOCK = 1024
 
 

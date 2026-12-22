@@ -1444,7 +1444,7 @@ Examples:
 
 Turn the picture into square blocks; with a mask, hide a part of it.
 
-- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.3, "minimum": 0.002, "title": "Size", "type": "number"}
+- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.26, "minimum": 0.002, "title": "Size", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
 
