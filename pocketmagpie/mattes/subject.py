@@ -1,23 +1,23 @@
 from collections.abc import Iterator
-from functools import cache
 from pathlib import Path
 from typing import Annotated, Any
 
 import cv2
 import numpy as np
-from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.cutouts import (
-    FORMAT_VERSION,
     Of,
     SavedCutouts,
     clip_video,
+    cut_out_hash,
+    cutout_inputs,
     frame_at_or_before,
     load_saved,
     picture_frame,
     proxy_rate,
+    resized,
     rounded,
     saved_cutouts,
 )
@@ -26,13 +26,9 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.sam import Guess
 from pocketmagpie.state import (
-    Folder,
     Seconds,
     State,
     UserError,
-    file_hash,
-    fingerprint,
-    folder_settings,
     frame_at,
     refuse_links,
     short_fingerprint,
@@ -139,21 +135,12 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def _drawn(shown: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
-    if shown.shape == (size[1], size[0]):
-        return shown
-    return np.asarray(
-        cv2.resize(shown, size, interpolation=cv2.INTER_NEAREST), np.uint8
-    )
-
-
 def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
     seek = _seek(source) + source.skipped / on.fps
     shown = picture_frame(slot, seek, cut.fps, on.fps)
-    number = shown - round(cut.start * cut.fps)
-    return min(max(0, number), len(cut.present) - 1)
+    return cut.number_of(shown)
 
 
 def _frames(
@@ -174,18 +161,8 @@ def _frames(
         for each, cut in zip(pieces, cuts, strict=True):
             if frame_at(each.lands, on.fps) <= first + slot:
                 number = _cut_out_number(on, source, cut, slot)
-                union = np.maximum(union, _drawn(cut.matte(number), size))
+                union = np.maximum(union, resized(cut.matte(number), size))
         yield (union if grown is None else cv2.dilate(union, grown)).tobytes()
-
-
-@cache
-def _hashed(path: Path, modified: int, size: int) -> str:
-    return file_hash(path)
-
-
-def _cut_out_hash(path: Path) -> str:
-    found = path.stat()
-    return _hashed(path, found.st_mtime_ns, found.st_size)
 
 
 def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> Path:
@@ -194,7 +171,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     made = short_fingerprint(
         [
             find("subject").version,
-            [_cut_out_hash(path) for path in paths],
+            [cut_out_hash(path) for path in paths],
             [each.model_dump(mode="json") for each in pieces],
             dilate,
             (size, on.fps, on.frames),
@@ -219,15 +196,11 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     return output
 
 
-def _cutout_inputs(folder: Folder) -> str:
-    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
-
-
 @matte(
     version=2,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
-    inputs=_cutout_inputs,
+    inputs=cutout_inputs,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},
         {
