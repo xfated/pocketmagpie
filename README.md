@@ -338,8 +338,9 @@ files: a file of yours there that Claude Code would load, such as `CLAUDE.local.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment;
 start the app again once a browser can open for that. If the app already runs, `pmag app`
-opens its page again, with the key to comment, instead of failing on the port. If it crashed or hangs ("isn't answering"), `pmag app --restart` stops the
-one on the port and starts it again. It only stops a PocketMagpie app, and says so otherwise.
+opens its page again, with the key to comment, instead of failing on the port. If it crashed
+or hangs, `pmag app --restart` stops the one on the port and starts it again. It only stops a
+PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 

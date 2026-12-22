@@ -252,11 +252,23 @@ def test_the_app_starts_on_the_port_given(started):
     assert set(started.checked) == {5000}
 
 
+def test_an_app_that_already_exited_is_not_signalled_again_by_its_pid(monkeypatch):
+    signalled = []
+    monkeypatch.setattr(tools, "stop_pid", signalled.append)
+    gone = tools.Detached([sys.executable, "-c", "pass"])
+    gone._process.wait()
+    gone.stop()
+    assert signalled == []
+
+
 def test_the_app_runs_in_its_own_session(monkeypatch):
     popen = {}
 
     class FakeProcess:
         pid = 77
+
+        def poll(self):
+            return None
 
         def __init__(self, command, **options):
             popen.update(options, command=command, ended=[])
@@ -979,9 +991,11 @@ def test_nothing_on_the_port_stops_nothing(monkeypatch):
         "ssh -L 5000:x y",
         "",
         '/usr/bin/python -m http.server --directory "x/pmag app"',
-        "/usr/bin/python -m http.server --directory /x/python -m pocketmagpie app",
-        "/usr/bin/python /srv/serve.py --root /y/pmag app",
-        "/usr/bin/vim pmag app",
+        "/usr/bin/python /s/serve.py /s/pmag app",
+        "/usr/bin/vim /x/pmag app",
+        "node /srv/s.js /y/pmag app",
+        "/venv/bin/pmag chat",
+        "/Users/A B/.venv/bin/python -m pocketmagpie app",
     ],
 )
 def test_another_program_on_the_port_is_never_stopped(listening_app, command):
@@ -996,14 +1010,12 @@ def test_another_program_on_the_port_is_never_stopped(listening_app, command):
 @pytest.mark.parametrize(
     "command",
     [
-        "/venv/bin/python -m pocketmagpie app --json --port 5000",
+        "/venv/bin/python -m pocketmagpie app --json --port 4747",
         "/venv/bin/python3.12 -m pocketmagpie app",
         "/venv/bin/python /venv/bin/pmag app",
-        "/venv/bin/pmag app",
-        "/venv/bin/pocketmagpie app --port 5000",
-        "pocketmagpie app",
-        "/Users/A B/.venv/bin/python -m pocketmagpie app --json",
-        "/Users/A B/.venv/bin/python /Users/A B/.venv/bin/pmag app",
+        "/venv/bin/python /venv/bin/pocketmagpie app --port 5000",
+        "python -m pocketmagpie app",
+        "/opt/homebrew/Cellar/python@3.12/3.12.1/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python -m pocketmagpie app --json",
     ],
 )
 def test_the_app_is_known_by_how_it_was_started(listening_app, command):

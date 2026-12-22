@@ -60,12 +60,9 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
-APP_PATH = r"(?:/(?:(?! -)[^\n])*/)?"
-APP_INTERPRETER = APP_PATH + r"python[\d.]*"
 APP_COMMAND = re.compile(
-    rf"^(?:{APP_INTERPRETER} -m pocketmagpie"
-    rf"|(?:{APP_INTERPRETER} )?{APP_PATH}(?:pmag|pocketmagpie))"
-    r" app(?: |$)"
+    r"^(?:\S*/)?python[\d.]* (?:-m pocketmagpie|\S*/(?:pmag|pocketmagpie)) app(?: |$)",
+    re.IGNORECASE,
 )
 PAGE_PATH = "/api/page"
 APP_TITLE = b"<title>PocketMagpie</title>"

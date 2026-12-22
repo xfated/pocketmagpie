@@ -698,7 +698,7 @@ def test_an_app_that_is_starting_says_so_and_a_restart_does_not_wait_for_it(
     assert stopped == [PORT]
 
 
-def test_a_page_that_is_slow_to_open_does_not_hold_up_a_restart(
+def test_a_page_reopen_gives_up_the_launch_so_a_slow_page_does_not_hold_up_a_restart(
     monkeypatch, background
 ):
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
@@ -2656,3 +2656,26 @@ def test_the_hidden_follow_option_opens_the_shell_beside_that_pane(monkeypatch):
     assert result.exit_code == 0
     assert opened == [(4741, "beside", "%3")]
     assert "--follow" not in CliRunner().invoke(app, ["shell", "--help"]).stdout
+
+
+def test_two_quick_restarts_start_one_app_and_it_stops_on_quit(background, monkeypatch):
+    stopped = threading.Event()
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.wait(0.5) or False)
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app restart")
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: "The app is restarting." in output_text(shown))
+        await until(pilot, lambda: shown.background and not shown.launching)
+        assert len(Stoppable.started) == 1
+
+    drive(script, PORT)
+    assert len(stops) == 1

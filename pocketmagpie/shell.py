@@ -628,6 +628,7 @@ class ShellApp(App[str | None]):
         self.stopping = False
         self.background: tools.Detached | None = None
         self.launching = False
+        self.restarting = False
         self.exiting = False
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
@@ -824,10 +825,14 @@ class ShellApp(App[str | None]):
     def start_app(self, restart: bool = False) -> None:
         if self.background and not self.background.running():
             self.background = None
+        if self.restarting:
+            self.write("The app is restarting.")
+            return
         if self.launching and not restart:
             self.write(f"The app is starting at http://127.0.0.1:{self.port}.")
             return
         self.launching = True
+        self.restarting = restart
         self.launch_app(restart)
 
     @work(thread=True, group="app")
@@ -840,6 +845,7 @@ class ShellApp(App[str | None]):
             self.note_from_thread(in_words(error))
         finally:
             self.launching = False
+            self.restarting = self.restarting and not restart
 
     def launch(self, restart: bool) -> None:
         if restart:

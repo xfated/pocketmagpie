@@ -405,8 +405,7 @@ def _opened_by(url: str, browser: Any) -> bool:
 
 
 def open_page(url: str) -> bool:
-    """The address goes to the browser through the system, not as an argument of a program
-    that `ps` lists: the page's address holds the key."""
+    """The address holds the key, so it goes to the browser as no program's argument."""
     if sys.platform != "darwin":
         return False
     return any(_opened_by(url, browser) for browser in _browsers())
@@ -433,6 +432,8 @@ class Detached:
         return self._process.poll() is None
 
     def stop(self) -> None:
+        if self._process.poll() is not None:
+            return
         stop_pid(self._process.pid)
         self._process.wait()
 
