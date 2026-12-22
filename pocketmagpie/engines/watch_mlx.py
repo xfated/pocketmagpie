@@ -9,6 +9,7 @@
 import json
 import sys
 from collections.abc import Iterator
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -21,13 +22,19 @@ def batches(jobs: list[dict[str, Any]], at_once: int) -> Iterator[list[int]]:
         shared = (job["fps"], job["max_tokens"], job["temperature"])
         alike.setdefault(shared, []).append(number)
     for numbers in alike.values():
-        for first in range(0, len(numbers), at_once):
-            yield numbers[first : first + at_once]
+        yield from map(list, batched(numbers, at_once))
+
+
+# mlx-vlm 0.8.4 counts a batch's picture features from 0 again in each piece of the prompt
+# and in each group of prompts with a similar length, so a part could be told apart by
+# another part's pictures. One piece and one group keep them in step.
+def keep_each_part_with_its_own_pictures(generator: Any) -> None:
+    generator._admit_prefill = lambda self, prompts: (list(prompts), None)
 
 
 def watch(request: Path, reply: Path) -> None:
     from mlx_vlm import load
-    from mlx_vlm.generate import batch_generate
+    from mlx_vlm.generate import BatchGenerator, batch_generate
     from mlx_vlm.sample_utils import make_sampler
     from mlx_vlm.structured import build_json_schema_logits_processor
 
@@ -36,8 +43,9 @@ def watch(request: Path, reply: Path) -> None:
     if not folder.is_dir():
         raise SystemExit(f"The model folder {folder.name} is missing.")
     model, processor = load(str(folder))
+    keep_each_part_with_its_own_pictures(BatchGenerator)
 
-    def held_to(schema: dict[str, Any] | None) -> list[Any]:
+    def schema_processors(schema: dict[str, Any] | None) -> list[Any]:
         if not schema:
             return []
         return [build_json_schema_logits_processor(processor.tokenizer, schema)]
@@ -58,7 +66,8 @@ def watch(request: Path, reply: Path) -> None:
             videos=[job["video"] for job in batch],
             fps=batch[0]["fps"],
             max_tokens=batch[0]["max_tokens"],
-            logits_processors=[held_to(job.get("schema")) for job in batch],
+            logits_processors=[schema_processors(job.get("schema")) for job in batch],
+            prefill_step_size=None,
             **sampling,
         )
         for number, text in zip(numbers, found.texts, strict=True):

@@ -221,18 +221,20 @@ def test_only_five_events_are_kept(folder):
     assert [e.what for e in found.notes.events] == [f"Step {n}." for n in range(5)]
 
 
-def test_neighbouring_events_with_the_same_words_become_one():
+def test_events_with_the_same_words_that_follow_at_once_become_one():
     events = [
         {"start": 0, "end": 0.2, "what": "A man waves.", "sure": True},
         {"start": 0.2, "end": 0.4, "what": "a man waves", "sure": False},
         {"start": 0.4, "end": 0.6, "what": "He sits.", "sure": True},
         {"start": 0.6, "end": 0.8, "what": "A man waves.", "sure": True},
+        {"start": 1.2, "end": 1.5, "what": "A man waves.", "sure": True},
     ]
     found = watch.read_reply(notes_reply(events=events), part()).notes.events
     assert [(e.start, e.end, e.what, e.sure) for e in found] == [
         (0, 0.4, "A man waves.", False),
         (0.4, 0.6, "He sits.", True),
         (0.6, 0.8, "A man waves.", True),
+        (1.2, 1.5, "A man waves.", True),
     ]
 
 
@@ -257,9 +259,11 @@ def test_the_schema_holds_the_reply_to_the_keys_and_the_bounds():
     assert clip["awkward"]["maxItems"] == watch.MAX_AWKWARD
     assert clip["shapes"]["maxItems"] == watch.MAX_SHAPES
     event = shape(clip["events"]["items"])
-    marks = {"enum": watch.time_marks(2.5, 2)}
-    assert (event["start"], event["end"]) == (marks, marks)
-    assert shape(clip["awkward"]["items"])["at"] == marks
+    assert (event["start"], event["end"]) == (
+        {"enum": [0, 1, 2]},
+        {"enum": [1, 2, 2.5]},
+    )
+    assert shape(clip["awkward"]["items"])["at"] == {"enum": [0, 1, 2, 2.5]}
     assert event["what"]["maxLength"] == 160
     assert clip["camera_in"] == {"enum": list(watch.CAMERA_PLACES)}
     assert clip["sound_sources"]["items"] == {"enum": list(watch.SOUND_SOURCES)}
@@ -269,6 +273,22 @@ def test_the_schema_holds_the_reply_to_the_keys_and_the_bounds():
     story = shape(watch.story_schema(watch.time_marks(2.5, 2)))
     assert list(story) == list(watch.StoryNotes.model_fields)
     assert story["events"] == clip["events"]
+
+
+def test_good_replies_are_kept_when_asking_again_for_a_bad_one_stops(folder):
+    pmag("set-folder", "watch.max_seconds=1")
+
+    class Stops(Fake):
+        def watch(self, jobs, scratch):
+            if self.batches:
+                raise ShortOfMemory(SHORT_OF_MEMORY)
+            return super().watch(jobs, scratch)
+
+    stops = Stops(lambda job: "?" if job.video.name == "part-0.mp4" else notes_reply())
+    with pytest.raises(ShortOfMemory):
+        watch_clip(folder, "c001", 0, 2, stops)
+    again = watch_clip(folder, "c001", 0, 2, Fake())
+    assert [each.watched for each in again] == [True, False]
 
 
 def test_an_old_note_without_events_still_loads(folder):
@@ -441,7 +461,6 @@ def test_the_prompt_asks_for_json_and_never_for_places():
         "written text",
     ):
         assert word in text
-    assert "at most 5 objects" in text
     assert "under 15 words" in text
     assert "under 15 words" in watch.story_prompt([0, 4])
     assert "something" in text
@@ -570,7 +589,8 @@ def test_a_time_at_the_edge_of_the_part_is_kept_and_one_beyond_it_is_dropped():
     assert [(e.start, e.end) for e in read(-edge, 2 + edge)] == [(10, 12)]
     assert read(-edge * 2, 2) == []
     assert read(0, 2 + edge * 2) == []
-    assert read(1, 1) == []
+    assert [(e.start, e.end) for e in read(1, 1)] == [(11, 12)]
+    assert [(e.start, e.end) for e in read(1.5, 1.5)] == [(11.5, 12)]
 
 
 @pytest.mark.parametrize("text", ["no braces", "} then {", "{", '{"a": 1} tail }'])
@@ -821,7 +841,7 @@ def test_a_part_the_model_could_not_read_counts_as_a_failed_clip(folder):
 
 
 def test_all_writes_progress_as_it_goes(folder, monkeypatch):
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     seen = []
 
     class Looks(Fake):
@@ -843,7 +863,7 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
     folder, monkeypatch
 ):
     pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 3)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 3)
     runs, progress = [], []
     real = watch.watch_parts
 
@@ -871,7 +891,7 @@ def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
     (project_folder(folder) / "shots.json").unlink()
     pmag("set", "exclude_clips=c002")
     pmag("set-folder", "watch.max_seconds=1")
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     fake = Fake(lambda job: notes_reply(camera=str(len(fake.batches))))
     found = watch.watch_all(folder, fake)
     order = [each.notes.camera for each in found.parts]
@@ -882,7 +902,7 @@ def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
 def test_the_other_parts_of_a_clip_that_broke_are_not_tried(folder, monkeypatch):
     pmag("set", "exclude_clips=c002")
     pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     calls = []
 
     class Breaks(Fake):
@@ -1318,7 +1338,7 @@ def memory_gate(monkeypatch, *, give_up_at=None):
 
 
 def test_the_queue_waits_for_room_before_each_run(folder, monkeypatch):
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     asked = memory_gate(monkeypatch)
     watch.watch_all(folder, Fake())
     assert asked == ["watching c001", "watching c002"]
@@ -1327,7 +1347,7 @@ def test_the_queue_waits_for_room_before_each_run(folder, monkeypatch):
 def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
     folder, monkeypatch
 ):
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     memory_gate(monkeypatch, give_up_at=2)
     with pytest.raises(ShortOfMemory):
         watch.watch_all(folder, Fake())
@@ -1343,7 +1363,7 @@ def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
 
 
 def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monkeypatch):
-    monkeypatch.setattr(watch, "PARTS_PER_RUN", 1)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     asked = memory_gate(monkeypatch)
     calls = []
 

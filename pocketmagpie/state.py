@@ -358,6 +358,7 @@ class State(BaseModel):
 DEFAULT_TRANSCRIBER = "whisper_cli"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 DEFAULT_WATCHER = "local"
+WATCH_PARTS_PER_RUN = 12
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -1187,7 +1188,7 @@ class HealthSettings(State):
     parts_at_once: int = Field(
         default=3,
         ge=1,
-        le=12,
+        le=WATCH_PARTS_PER_RUN,
         description="How many parts the video model watches at once. More is faster "
         "and needs more memory.",
     )

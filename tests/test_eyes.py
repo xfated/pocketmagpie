@@ -345,11 +345,15 @@ def run_engine_file(tmp_path, monkeypatch, request):
         calls.append({"prompts": prompts, "videos": videos} | options)
         return SimpleNamespace(texts=[f"reply to {prompt}" for prompt in prompts])
 
+    generator = type("BatchGenerator", (), {})
     modules = {
         "mlx_vlm": {
             "load": lambda folder: ("model", SimpleNamespace(tokenizer="words"))
         },
-        "mlx_vlm.generate": {"batch_generate": batch_generate},
+        "mlx_vlm.generate": {
+            "batch_generate": batch_generate,
+            "BatchGenerator": generator,
+        },
         "mlx_vlm.sample_utils": {"make_sampler": lambda temp: f"sampler at {temp}"},
         "mlx_vlm.structured": {
             "build_json_schema_logits_processor": lambda tokenizer, schema: (
@@ -368,6 +372,7 @@ def run_engine_file(tmp_path, monkeypatch, request):
     asked, reply = tmp_path / "request.json", tmp_path / "reply.json"
     asked.write_text(json.dumps({"model": str(tmp_path)} | request))
     engine.watch(asked, reply)
+    assert generator()._admit_prefill(["short", "long"]) == (["short", "long"], None)
     return calls, json.loads(reply.read_text())["texts"]
 
 

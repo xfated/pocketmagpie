@@ -82,7 +82,7 @@ class LocalWatcher:
 
     def watch(self, jobs: list[Job], scratch: Path) -> list[str]:
         request, reply = scratch / "request.json", scratch / "reply.json"
-        asked = [
+        asked_jobs = [
             {
                 "video": str(job.video),
                 "fps": job.fps,
@@ -93,12 +93,12 @@ class LocalWatcher:
             }
             for job in jobs
         ]
-        whole = {
+        asked = {
             "model": str(self.model),
             "at_once": self.health.parts_at_once,
-            "jobs": asked,
+            "jobs": asked_jobs,
         }
-        request.write_text(json.dumps(whole))
+        request.write_text(json.dumps(asked))
         localmodel.run_engine(
             self.run,
             ENGINE,
