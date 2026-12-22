@@ -119,6 +119,7 @@ PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
 MAX_SUGGESTIONS = 8
 MAX_OUTPUT_LINES = 5000
+STILL_DRAG_COPIES_SECONDS = 0.5
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
@@ -680,22 +681,38 @@ class Output(RichLog):
             self.scroll_offset.x + event.x,
         )
 
+    def on_mount(self) -> None:
+        # tmux doesn't report a release over another pane, such as Claude's.
+        self.copy_soon = self.set_interval(
+            STILL_DRAG_COPIES_SECONDS, self.copy_dragged, pause=True
+        )
+
     def on_mouse_down(self, event: MouseDown) -> None:
         self.pressed = self.cell_under(event)
         self.auto_scroll = False
         self.capture_mouse()
 
     def on_mouse_move(self, event: MouseMove) -> None:
-        if self.pressed:
-            self.dragged = Dragged(self.pressed, self.cell_under(event))
-            self.refresh()
+        here = self.cell_under(event)
+        # Some terminals also report moves within one cell, so a click can come with one.
+        slipped = here == self.pressed and not self.dragged
+        if not self.pressed or not event.button or slipped:
+            return
+        self.dragged = Dragged(self.pressed, here)
+        self.copy_soon.reset()
+        self.refresh()
 
     def on_mouse_up(self) -> None:
         self.release_mouse()
+        self.copy_dragged()
+        self.pressed = None
+
+    def copy_dragged(self) -> None:
+        self.copy_soon.pause()
         self.auto_scroll = True
         if self.dragged:
             self.app.copy_to_clipboard(self.text_in(self.dragged))
-        self.pressed = self.dragged = None
+        self.dragged = None
         self.refresh()
 
     def render_line(self, y: int) -> Strip:
