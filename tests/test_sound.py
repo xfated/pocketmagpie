@@ -88,7 +88,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
             {"clip": "c002", "in": 0.5, "until": 1.1, "sound": 0},
         ],
         "sounds": [
-            {"sound": "blip", "at": 0.2},
+            {"sound": "blip", "at": 0.2, "pan": [-0.5, 0.5]},
             {"sound": "blip", "at": 5},
         ],
     }
@@ -105,6 +105,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
     assert pmag("build", json.dumps(plan))["sounds"] == 2
     shown = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     assert [use["at"] for use in shown["sounds"]] == [0.2, 5]
+    assert [use.get("pan") for use in shown["sounds"]] == [[-0.5, 0.5], None]
     drafted = pmag("render", "--draft")
     assert (
         "Sound 2, blip is left out: it starts after the reel ends"
