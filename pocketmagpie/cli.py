@@ -2251,6 +2251,23 @@ def place_technique(
         say(f"Still to fill: {line}")
 
 
+@technique.command("rename")
+def rename_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    new_name: Annotated[
+        str,
+        typer.Argument(help="1 to 40 lowercase letters, digits and _, not used yet."),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Give a saved technique another name, with its example and its sheet. Do it only when the user asks. A pitch motif that names it keeps the old name."""
+    renamed = techniques.rename(name, new_name)
+    if as_json:
+        _print_json({"renamed": name, "to": renamed.name})
+        return
+    say(f"Renamed technique {name} to {renamed.name}.")
+
+
 @technique.command("remove")
 def remove_technique(
     name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],

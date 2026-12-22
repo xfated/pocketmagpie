@@ -433,3 +433,18 @@ def remove(name: str) -> list[str]:
                 path.unlink()
                 removed.append(path.name)
     return removed
+
+
+def rename(old: str, new: str) -> Technique:
+    found = find(old)
+    check_name(new)
+    with locked(_lock()):
+        if exists(new):
+            raise UserError(f"The name {new} is already used. Fix: choose another name")
+        for suffix in SUFFIXES[1:]:
+            if _file(old, suffix).is_symlink() or _file(old, suffix).is_file():
+                _file(old, suffix).replace(_file(new, suffix))
+        renamed = found.model_copy(update={"name": new})
+        renamed.save(_file(new, ".json"))
+        _file(old, ".json").unlink()
+    return renamed

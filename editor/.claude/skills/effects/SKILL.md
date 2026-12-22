@@ -112,7 +112,9 @@ sounds, and a short example clip the user can watch on the Taste page.
   ends at `--at` and set each shot's `in` (it is 0 in the fragment). Add its `effects`,
   `insets`, `collages` and `sounds` to yours, and `pmag build` the whole edit. The last
   shot's `then` leads into the shot after it.
-- **Remove** a technique with `pmag technique remove <name>` only when the user asks.
+- **Rename** with `pmag technique rename <name> <new-name>` and **remove** with
+  `pmag technique remove <name>` only when the user asks. A pitch motif that names it keeps
+  the old name.
 
 ## Recipes
 

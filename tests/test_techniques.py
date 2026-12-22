@@ -173,3 +173,81 @@ def test_removing_a_technique_deletes_its_files_and_leaves_a_link_s_target(
     assert list(techniques.folder().iterdir()) == []
     assert outside.read_bytes() == b"kept"
     assert run("technique", "remove", "once").exit_code == 1
+
+
+def keep_technique(name, *suffixes):
+    kept = techniques.folder()
+    kept.mkdir(parents=True, exist_ok=True)
+    techniques.Technique(
+        name=name,
+        about="cells land",
+        length=1.5,
+        shots=1,
+        holes=[],
+        fragment={"clips": []},
+        by="claude",
+        at="2026-01-01T00:00:00+00:00",
+    ).save(kept / f"{name}.json")
+    for suffix in suffixes:
+        (kept / f"{name}{suffix}").write_bytes(suffix.encode())
+
+
+def test_renaming_moves_the_example_and_the_sheet_and_the_name_inside(tmp_path):
+    keep_technique("grid", ".mp4", ".jpg")
+    assert run("technique", "rename", "grid", "cells").exit_code == 0
+    assert sorted(path.name for path in techniques.folder().iterdir()) == [
+        "cells.jpg",
+        "cells.json",
+        "cells.mp4",
+    ]
+    assert techniques.find("cells").name == "cells"
+    assert (techniques.folder() / "cells.mp4").read_bytes() == b".mp4"
+
+
+def test_renaming_refuses_a_missing_name_a_bad_name_a_taken_name_and_a_linked_folder(
+    tmp_path,
+):
+    keep_technique("grid")
+    keep_technique("cells")
+    for old, new, said in [
+        ("nothing", "other", "no technique called nothing"),
+        ("grid", "Not Allowed", "is not allowed"),
+        ("grid", "cells", "already used"),
+    ]:
+        result = run("technique", "rename", old, new)
+        assert result.exit_code == 1 and said in result.stderr
+    assert techniques.names() == ["cells", "grid"]
+    moved = tmp_path / "moved"
+    techniques.folder().rename(moved)
+    techniques.folder().symlink_to(moved)
+    result = run("technique", "rename", "grid", "other")
+    assert result.exit_code == 1 and "is a link" in result.stderr
+    assert sorted(path.name for path in moved.iterdir()) == ["cells.json", "grid.json"]
+
+
+def test_renaming_moves_a_linked_example_without_following_it(tmp_path):
+    keep_technique("grid")
+    outside = tmp_path / "private.mp4"
+    outside.write_bytes(b"private")
+    (techniques.folder() / "grid.mp4").symlink_to(outside)
+    assert run("technique", "rename", "grid", "cells").exit_code == 0
+    assert outside.read_bytes() == b"private"
+    assert techniques.shown("cells").example is None
+    assert not (techniques.folder() / "grid.mp4").is_symlink()
+
+
+def test_a_rename_that_stops_half_way_leaves_the_technique_under_its_old_name(
+    monkeypatch,
+):
+    keep_technique("grid", ".mp4", ".jpg")
+
+    def stop(self, path):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(techniques.Technique, "save", stop)
+        with pytest.raises(OSError):
+            techniques.rename("grid", "cells")
+    assert techniques.find("grid").name == "grid"
+    assert run("technique", "rename", "grid", "cells").exit_code == 0
+    assert (techniques.folder() / "cells.mp4").read_bytes() == b".mp4"

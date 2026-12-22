@@ -946,6 +946,14 @@ Print a technique as a fragment of what pmag build takes, with reel times from -
 - `--stretch, --no-stretch` (bool, default True): Stretch its times to this song's beat. --no-stretch keeps its seconds.
 - `--json` (bool): Print a short JSON result.
 
+### pmag technique rename
+
+Give a saved technique another name, with its example and its sheet. Do it only when the user asks. A pitch motif that names it keeps the old name.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `<new-name>` (str, required): 1 to 40 lowercase letters, digits and _, not used yet.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag technique remove
 
 Delete a saved technique, its example and its sheet. Do it only when the user asks.
