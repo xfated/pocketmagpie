@@ -98,26 +98,38 @@ The numbers and points here are examples. Take yours from the shot.
 - **Harsh indoor light**: you decide how far to go, by the look of the project. Aim the shot at the clips most like it (indoors, at night, with people), or at `typical` when none are: its `graded` light and white should sit with theirs, `graded` against `graded` where they have a grade too. Judge warmth by eye on the sheets, because under strong lamps `red` and `blue` are null or read far too small. Side by side it should look filmed on the same day. Don't make it neutral or dark when they are warm and bright. When most of the project is lit this harshly, calm every one of those shots, the milder ones by less. First the clip's own grade, such as `pmag edit grade --clip <n> --exposure -0.4 --highlights -0.3 --shadows 0.1 --warmth -0.65 --tint 0.1`, which leaves some of the lamp's warmth in. Then darken what glares more than the people, and give the hottest part its warmth back, or it turns blue: `[{"name": "glare", "key": {"light": [0.72, 1], "soft": 0.35}, "grade": {"exposure": -0.9, "warmth": 0.2}}, {"name": "hot wall", "key": {"light": [0.8, 1], "soft": 0.2}, "grade": {"warmth": 0.45, "tint": 0.35}}]`. A key sees the shot after the clip's grade. Raise the low end of `light` until the faces are nearly black in the mask of the glare; some lit skin in it is fine. To go further, make the clip's own `exposure` and `warmth` stronger first, about -0.8 at most, and add `"saturation": [0, 0.3]` to the glare's key, which keeps skin out of it. Stop when skin turns grey, dull or blotchy. What was recorded as pure white has no detail to bring back, and these controls leave it white, so say that when `blown` is large.
 - **Calmer greens**, which often look too strong from a phone: `[{"name": "greens", "key": {"hue": [70, 160], "saturation": [0.2, 1]}, "grade": {"saturation": -0.3, "warmth": 0.1}}]`
 
+**Check the mask every time:** `pmag contact-sheet --grade --clip <n> --json` shows the shot
+at several times: before, each zone's mask (white is graded), after. The mask must hold on
+the thing in every column. `lost` above 0.1 means that the shape lost its place: draw it at
+another `at`, or use a key or an object. A hard or speckled mask needs more `soft` or a wider
+range. A blocky one usually comes from a `hue` key on nearly grey parts, such as mist or snow in
+the shade: raise the low end of its `saturation` to about 0.2, or add a shape. Where a key finds
+the edge of the thing, draw the shape loosely, past that edge. A zone that you can see as a zone
+is too strong or too hard.
+
 ### Relight a flat landscape
 
 A landscape under a dull or even light can get depth and one place to look. Do it without
-being asked when a shot is flat, stays on screen long enough to be seen and the pitch has
+being asked when a shot is flat and stays on screen long enough to be seen, and the pitch has
 room for mood. Leave a shot that is already well lit, or whose flat, bright look is the point.
 
 1. **Find the light that is there.** Look at `pmag frames` for the brighter side of the sky,
    a sunlit face, a glow in mist or a reflection, and for where the shadows fall. Say it in a
    line: "low sun from the right". Every mask follows that one light. When there is no sign of
-   a direction, only darken the edges and lift the subject: never invent a sun.
+   a direction, only darken the edges and lift the subject: never invent a sun. The sheet of
+   step 4 shows whether the lit part is inside the reel's crop.
 2. **Take the whole shot down first** with the clip's own grade, so that the light has room to
    show: more `contrast`, less `exposure`, and a little less `highlights` when the sky is pale.
+   A sky recorded as pure white stays white (`blown` is large) and glares over darkened land:
+   take such a shot down only a little, or leave it.
 3. **Then one zone for each thing the light does**, each in the shape of the real thing: the
    beam or glow, the face it hits, its reflection on water, the side in shade, the sky and the
    foreground away from it. Light parts go warmer and brighter, the rest darker and a little
    cooler. Give light in the air and dark edges a wide `soft`, and a ridge or a tree line a
    narrow one.
-4. **Check every few zones** and take out any that you can't see the use of. Go far enough:
-   next to the ungraded shot it should plainly have more depth and one lit place, and still look
-   filmed that way. A clip exposure near -0.8, with zone exposures of 0.5 to 1.5 up or down, did
+4. **Check every few zones** on `pmag contact-sheet --grade --clip <n>`, and take out any that
+   you can't see the use of. Go far enough: next to the ungraded shot it should plainly have more
+   depth and one lit place, and still look filmed that way. A clip exposure near -0.8, with zone exposures of 0.5 to 1.5 up or down, did
    that on dull daylight shots; a third as much was hardly seen.
 
 An example, for sun through mist from the top right over a dark wood and a river, after
@@ -127,21 +139,13 @@ An example, for sun through mist from the top right over a dark wood and a river
 - The `key` on "sun in the mist" keeps the lift off dark trees that stand in the light, so they
   don't turn grey.
 - Strong warmth turns a grey sky or mist pink, and darkening one can turn it mauve. Take `tint`
-  below 0 in the same zone until the cast is gone.
+  below 0 in the same zone until the pink or mauve is gone and the warmth is left; too far turns
+  it green.
 - **Neighbours match** in depth and warmth too, or a relit shot looks like it came from another
   video. Relight the flat shots towards the best lit one, which gets a light hand at most, then
   compare them on `pmag contact-sheet --grade`. In one place, the light comes from one direction:
   the same side of the picture when the camera faces the same way, the other side when it faces
   back. Where a shot shows its own light, follow that.
-
-**Check the mask every time:** `pmag contact-sheet --grade --clip <n> --json` shows the shot
-at several times: before, each zone's mask (white is graded), after. The mask must hold on
-the thing in every column. `lost` above 0.1 means that the shape lost its place: draw it at
-another `at`, or use a key or an object. A hard or speckled mask needs more `soft` or a wider
-range. A blocky one usually comes from a `hue` key on nearly grey parts, such as mist or snow in
-the shade: raise the low end of its `saturation` to about 0.2, or add a shape. Where a key finds
-the edge of the thing, draw the shape loosely, past that edge. A zone that you can see as a zone
-is too strong or too hard.
 
 ## 5. The look, last
 
