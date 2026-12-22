@@ -41,7 +41,8 @@ def cut(tmp_path, run, count=2, detail="fast"):
     return sam.cut_out(
         tmp_path / "f.npy",
         count,
-        (0.3, 0.4),
+        ((0.3, 0.4), (0.5, 0.6)),
+        (1, 0),
         sam.Guess.largest,
         detail,
         tmp_path,
@@ -50,7 +51,7 @@ def cut(tmp_path, run, count=2, detail="fast"):
     )
 
 
-def test_the_program_is_asked_for_the_frames_the_point_and_the_edge(mac, uv, tmp_path):
+def test_the_program_is_asked_for_the_frames_the_points_and_the_edge(mac, uv, tmp_path):
     seen = {}
 
     def program(command, **options):
@@ -66,7 +67,8 @@ def test_the_program_is_asked_for_the_frames_the_point_and_the_edge(mac, uv, tmp
         "model": str(sam.model_path()),
         "frames": str(tmp_path / "f.npy"),
         "count": 2,
-        "at": [0.3, 0.4],
+        "points": [[0.3, 0.4], [0.5, 0.6]],
+        "labels": [1, 0],
         "guess": "largest",
         "edge": 1024,
     }

@@ -9,6 +9,7 @@ from helpers import CLICKS, ffmpeg, pmag
 
 from pocketmagpie import render, steady
 from pocketmagpie.assemble import Clip
+from pocketmagpie.keys import Key
 from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library, scan
@@ -320,7 +321,7 @@ def test_measuring_stops_with_a_fix_before_running_when_vidstab_is_missing(
         Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30, ""
     )
     with pytest.raises(UserError, match="vidstab"):
-        render._measure(waiting, tmp_path / "in.mp4", "0")
+        render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
     assert ran == []
 
 
@@ -337,8 +338,30 @@ def test_measuring_may_be_slow(tmp_path, monkeypatch):
     waiting = Stabilising(
         Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "trace", 1, 30, ""
     )
-    render._measure(waiting, tmp_path / "in.mp4", "0")
+    render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
     assert [options.get("while_working") for options in calls] == [True]
+
+
+def test_long_measuring_filters_reach_ffmpeg_in_a_file(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(steady, "check_ready", lambda: None)
+    monkeypatch.setattr(steady, "writing", lambda trace: nullcontext(trace))
+    monkeypatch.setattr(render, "run_tool", lambda *args, **_: calls.append(args))
+    monkeypatch.setattr(render, "ffmpeg_reads_options_from_files", lambda: True)
+    keys = [Key(at=0, value=1), Key(at=100, value=2)]
+    waiting = Stabilising(
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, 2500),
+        tmp_path / "trace",
+        keys,
+        30,
+        "",
+    )
+    render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
+    [args] = calls
+    assert "-vf" not in args
+    script = Path(args[args.index("-/filter:v") + 1])
+    assert script.read_text() == waiting.measuring_filters(tmp_path / "trace")
 
 
 @pytest.mark.parametrize(

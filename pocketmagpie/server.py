@@ -506,7 +506,8 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     has_song = (project_folder(folder) / "beats.json").exists()
     return {
         "length": length,
-        "graded": any(
+        "graded": any(clip.zones for clip in cut.clips)
+        or any(
             not grade.is_neutral
             for grade in [cut.settings.grade, *(clip.grade for clip in cut.clips)]
         ),
@@ -958,7 +959,7 @@ def _grade_sheet(request: Request) -> Response:
             folder,
             Head.model_validate(made.model_dump(include={"alternative", "revision"})),
         )
-    return _send(folder, grade_sheet(folder, cut))
+    return _send(folder, Path(grade_sheet(folder, cut).file))
 
 
 def _part(read: Callable[[], Any]) -> Any:

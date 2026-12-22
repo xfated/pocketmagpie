@@ -35,6 +35,7 @@ from pocketmagpie import (
     recommend,
     sam,
     samples,
+    scopes,
     techniques,
     transitions,
 )
@@ -55,7 +56,8 @@ from pocketmagpie.comments import (
     reopen_comment,
     sort_comment,
 )
-from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
+from pocketmagpie.cutout_checks import check_command, check_of, set_check
+from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
@@ -124,7 +126,9 @@ from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
     check_sheet,
+    clip_grade_sheet,
     comment_view,
+    cutout_sheet,
     draft_sheet,
     frame_sheet,
     moments_to_check,
@@ -619,6 +623,22 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+Also = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--also",
+        help="With SAM, one more point of the first frame that belongs to the thing: "
+        "x,y. Repeat for more.",
+    ),
+]
+Without = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--without",
+        help="With SAM, a point of the first frame that does not belong to the thing: "
+        "x,y. Repeat for more.",
+    ),
+]
 Port = Annotated[int, typer.Option(min=1024, max=65535)]
 DEFAULT_PORT = 4747
 DryRun = Annotated[
@@ -1908,6 +1928,33 @@ def edit_grade(
     _edited(as_json, edit.grade, clip, given, reset, did=f"Graded {target}.")
 
 
+@edits.command("zones")
+def edit_zones(
+    clip: Number,
+    zones: Annotated[
+        str, typer.Argument(help="A JSON list of zones. [] takes them all away.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Grade parts of a clip, at most 8. The list replaces the clip's zones, which are
+    graded in order after its grade and before the reel's grade and the look. A zone
+    is {name, grade, key, shape, object, invert}. grade takes the controls of pmag
+    edit grade and is needed, with at least one of key, shape and object; where
+    several are given, the zone is what all of them pick. invert grades everything
+    else instead. key picks by colour: {light: [low, high], hue: [from, to],
+    saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees
+    and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the
+    footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the
+    clip's whole picture, at the second of the clip they were drawn on, follow scene
+    (moves as the picture does), inside (as what is inside it does) or none. To take in
+    an edge of the picture fully, put the points beyond it, such as -0.2. object
+    picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft
+    is the width of an edge. A zoned clip is pinned. Look at the masks with pmag
+    contact-sheet --grade --clip <number>."""
+    did = f"Set the zones of clip {clip}."
+    _edited(as_json, edit.zones, clip, zones, did=did)
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
@@ -2456,17 +2503,55 @@ def contact_sheet(
             "first draft format.",
         ),
     ] = False,
+    clip: Annotated[
+        int | None,
+        typer.Option(
+            help="With --grade: one clip of the reel, in columns of times across the "
+            "shot, and rows before, one for the mask of each zone (white is graded) "
+            "and after.",
+        ),
+    ] = None,
+    count: Annotated[
+        int, typer.Option(min=1, max=6, help="With --clip: how many times.")
+    ] = 4,
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
     folder = announced_folder()
-    path = (
-        make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
-    )
+    if clip is not None:
+        if not grade:
+            raise UserError("--clip is for the grade sheet. Fix: add --grade")
+        _print_clip_grade(folder, clip, count, as_json)
+        return
+    if grade:
+        _print_grade_sheet(folder, as_json)
+        return
+    path = make_sheet(folder, top=top, draft=draft)
     if as_json:
         _print_json({"file": str(path)})
     else:
         say(path)
+
+
+def _print_grade_sheet(folder: Folder, as_json: bool) -> None:
+    made = make_grade_sheet(folder)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(made.file)
+    for each in made.warnings:
+        say(f"Drawn without its object zones. {each}")
+
+
+def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> None:
+    made = clip_grade_sheet(folder, clip, count)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(made.file)
+    for each in made.zones:
+        lost = "" if each.lost is None else f", lost its place in {each.lost:.0%}"
+        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
 @app.command("review-pack")
@@ -2715,6 +2800,75 @@ def hits_(
         say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
 
 
+@app.command("scopes")
+def scopes_(
+    clip: Annotated[
+        int | None,
+        typer.Option(help="The number of the clip in the reel. Without it, all."),
+    ] = None,
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="With --clip: x,y, parts of the clip's whole picture, on something "
+            "that should be grey."
+        ),
+    ] = None,
+    time: Annotated[
+        float | None,
+        typer.Option(
+            help="With --at: the second of the clip. Default the middle of the shot."
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Measure the light and colour of the clips of the reel. It changes nothing.
+
+    For each clip, the median of 3 frames across the shot, of the whole picture: shot
+    is what the clip's grade receives (normal colours and the match to the other
+    clips) and graded is after its grade, its zones, the reel's grade and the look;
+    graded is null, with a warning, for a clip with an object zone that has no cut-out.
+    light is the mean, black and white the 1st and 99th percentile, all from 0 to 1.
+    crushed and blown are the shares of pixels that are black or clipped, saturation
+    the mean chroma, and red and blue how far the grey parts lean from green (null
+    without enough grey). balance gives the warmth and tint of pmag edit grade --clip
+    that would make a grey neutral, from the near-grey pixels (greys, null if too
+    few) and from an average of all (average); reaches is false when the controls
+    can't go that far. Neither knows what should be grey: with --at, point gives rgb,
+    warmth and tint for one spot of the shot. project gives the light, black, white,
+    grey, red and blue of every analysed clip that isn't left out, in the reel or
+    not, before any match or grade, and their median (typical), so that a shot can be
+    brought to the look of the others; it is null before pmag analyse.
+    """
+    if time is not None and at is None:
+        raise UserError("--time is the second to read --at. Fix: add --at x,y")
+    spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
+    made = scopes.scopes(announced_folder(), clip, spot)
+    if as_json:
+        unasked = None if at else {"clips": {"__all__": {"point"}}}
+        _print_json(made.model_dump(exclude=unasked))
+        return
+    for each in made.clips:
+        say(f"Clip {each.clip} ({each.footage})")
+        for name, scope in (("shot", each.shot), ("graded", each.graded)):
+            if scope:
+                say(f"  {name}: {_listed(scope.model_dump())}")
+        if each.warning:
+            say(f"  graded not measured: {each.warning}")
+        for name, found in (
+            ("greys", each.balance.greys),
+            ("average", each.balance.average),
+            ("point", each.point),
+        ):
+            if found:
+                say(f"  {name}: {_listed(found.model_dump())}")
+    if made.project:
+        say(f"Typical of the project: {_listed(made.project.typical.model_dump())}")
+
+
+def _listed(values: dict[str, Any]) -> str:
+    return ", ".join(f"{name} {value}" for name, value in values.items())
+
+
 @app.command("object-keys")
 def object_keys_(
     shot: Annotated[
@@ -2733,6 +2887,8 @@ def object_keys_(
         Of, typer.Option(help="things, such as a tree or a car, or people.")
     ] = Of.things,
     guess: Annotated[Guess, typer.Option(help="As in pmag cutouts.")] = Guess.best,
+    also: Also = None,
+    without: Without = None,
     from_: Annotated[
         float | None,
         typer.Option("--from", min=0, help="Reel seconds. Left out: the shot's start."),
@@ -2781,9 +2937,7 @@ def object_keys_(
     and effects that move the whole picture are not followed.
     """
     tracking = Tracking(
-        of=of,
-        at=parse_point(at) if at else None,
-        guess=guess,
+        target=_target(of, at, guess, also, without),
         anchor=anchor,
         offset=parse_offset(offset),
         smooth=smooth,
@@ -2873,6 +3027,8 @@ def cutouts_(
             "or largest (the one that covers most of the picture)."
         ),
     ] = Guess.best,
+    also: Also = None,
+    without: Without = None,
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
@@ -2884,9 +3040,13 @@ def cutouts_(
     0 to 1, counting only frames that were found, not filled), cover (the median part
     of the frame the cut-out fills), box (left, top, width and height of every
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
-    Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or
-    swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers),
-    and check it on pmag frames.
+    Judge it by looking at sheet, a picture of up to 8 frames (the first, the last,
+    both sides of the two biggest changes in the cut-out's size and of an edge of its
+    longest empty run, the rest spread evenly), each cropped to the same size around
+    that frame's cut-out: the picture with the matte's outline, and the cut-out on
+    magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5)
+    are only hints. No effect or command that draws from a cut-out takes it until it
+    is judged with pmag check-cutout under its id; check is that verdict, or null.
 
     People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
     out and followed by the SAM 2.1 model, which needs Apple silicon and
@@ -2897,17 +3057,32 @@ def cutouts_(
 
     Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing,
     or the one at --at, which is refused when the point is not on a subject on the
-    first frame that has one. With it jump is never under cutouts.follow, and a subject
-    lost for more than cutouts.fill frames is picked again.
+    first frame that has one. A subject lost for more than cutouts.fill frames is
+    picked again.
+
+    With SAM, --also x,y adds a point of the first frame that belongs to the thing
+    too, and --without x,y one that does not; both repeat. They repair a cut-out that
+    misses a part or takes in something else.
+
+    Then every pixel is voted on by the frames within cutouts.steady seconds each way,
+    following the picture's motion, so that an edge stops flickering and a part missed
+    on a few frames comes back.
 
     Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
-    yet). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
+    yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
+    the saved cut-outs. Needs a Mac.
     """
-    point = parse_point(at) if at else None
-    made = clip_cutouts(announced_folder(), clip, start, end, of, point, guess)
+    target = _target(of, at, guess, also, without)
+    folder = announced_folder()
+    made = clip_cutouts(folder, clip, start, end, target)
+    cutout = Path(made.path).stem
+    sheet = cutout_sheet(folder, made)
+    check = check_of(folder, cutout)
     if as_json:
-        _print_json(made.model_dump())
+        judged = check.model_dump(mode="json") if check else None
+        found = {"id": cutout, "sheet": str(sheet), "check": judged}
+        _print_json(made.model_dump(mode="json") | found)
         return
     say(
         f"Cut-outs of {made.of.value} in {made.clip}  {made.start:g}-{made.end:g} s: "
@@ -2918,6 +3093,62 @@ def cutouts_(
             f"Overlap from frame to frame: median {made.jump.median:g}, p10 {made.jump.p10:g}"
         )
     say(f"Cover {made.cover:g}  saved in {made.path}")
+    say(str(sheet))
+    if check:
+        verdict = Verdict.good if check.good else Verdict.bad
+        say(f"Judged {verdict.value}: {check.seen}")
+    else:
+        say(f"Not checked yet. Look at the sheet, then: {check_command(cutout)}")
+
+
+def _target(
+    of: Of,
+    at: str | None,
+    guess: Guess,
+    also: list[str] | None,
+    without: list[str] | None,
+) -> Target:
+    return Target(
+        of,
+        parse_point(at) if at else None,
+        guess,
+        tuple(parse_point(each, "--also") for each in also or []),
+        tuple(parse_point(each, "--without") for each in without or []),
+    )
+
+
+class Verdict(StrEnum):
+    good = "good"
+    bad = "bad"
+
+
+@app.command("check-cutout")
+def check_cutout_(
+    cutout: Annotated[
+        str, typer.Argument(metavar="ID", help="The id that pmag cutouts printed.")
+    ],
+    verdict: Annotated[
+        Verdict, typer.Argument(help="Whether it cuts out what it should.")
+    ],
+    subject: Annotated[str, typer.Option(help="What it should cut out.")],
+    seen: Annotated[str, typer.Option(help="What its sheet shows.")],
+    as_json: Json = False,
+) -> None:
+    """Save the judgement of a cut-out, after looking at the sheet of pmag cutouts.
+
+    Judge it good only when the whole subject is in every cell (head, hands, feet,
+    things held unless another cut-out has them), with nothing extra and no flicker
+    between cells. A cut-out that is not judged good is refused by the subject matte
+    and pmag object-keys. The verdict belongs to this cut-out: another point, range or
+    setting makes a new one, which needs its own look. Judging it again replaces the
+    verdict.
+    """
+    good = verdict is Verdict.good
+    made = set_check(announced_folder(), cutout, good, subject, seen)
+    if as_json:
+        _print_json({"id": cutout} | made.model_dump(mode="json"))
+        return
+    say(f"Cut-out {cutout} judged {verdict.value}.")
 
 
 @app.command()

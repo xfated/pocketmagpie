@@ -41,7 +41,12 @@ def free(device: str) -> None:
 
 
 def guesses(
-    folder: Path, picture: Any, at: list[float], device: str, dtype: Any
+    folder: Path,
+    picture: Any,
+    points: list[list[float]],
+    labels: list[int],
+    device: str,
+    dtype: Any,
 ) -> tuple[Any, Any]:
     import torch
     from transformers import Sam2Model, Sam2Processor
@@ -53,8 +58,8 @@ def guesses(
     with torch.inference_mode():
         inputs = processor(
             images=picture,
-            input_points=[[[[at[0] * width, at[1] * height]]]],
-            input_labels=[[[1]]],
+            input_points=[[[[x * width, y * height] for x, y in points]]],
+            input_labels=[[labels]],
             return_tensors="pt",
         ).to(device)
         inputs["pixel_values"] = inputs["pixel_values"].to(dtype)
@@ -156,7 +161,10 @@ def cut(request: Path, reply: Path) -> None:
     frames = np.load(asked["frames"], mmap_mode="r")
     count = asked["count"]
     device, dtype = device_and_dtype()
-    masks, scores = guesses(folder, np.asarray(frames[0]), asked["at"], device, dtype)
+    first = np.asarray(frames[0])
+    masks, scores = guesses(
+        folder, first, asked["points"], asked["labels"], device, dtype
+    )
     seed = choose(masks, scores, asked["guess"])
     free(device)
     found = [np.packbits(seed)]

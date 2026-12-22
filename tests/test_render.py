@@ -2,6 +2,7 @@ import json
 import math
 import shutil
 import subprocess
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated
@@ -607,6 +608,16 @@ def test_the_grade_sheet_shows_each_clip_before_and_after(folder):
     )
 
 
+def test_a_grade_sheet_with_long_filters_is_the_same(folder, monkeypatch):
+    inline = Path(pmag("contact-sheet", "--grade")["file"])
+    pixels = cv2.imread(str(inline))
+    inline.unlink()
+    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 10)
+    from_files = Path(pmag("contact-sheet", "--grade")["file"])
+    assert list((folder.state / "cache/filters").iterdir())
+    assert np.array_equal(cv2.imread(str(from_files)), pixels)
+
+
 def test_a_grade_sheet_is_made_once_for_a_revision(folder):
     cut = load_revision(folder)
     path = Path(pmag("contact-sheet", "--grade")["file"])
@@ -1086,7 +1097,7 @@ def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel(
     ("reads_from_files", "option"),
     [(True, "-/filter:v"), (False, "-filter_script:v")],
 )
-def test_a_long_filter_chain_goes_in_a_script_in_the_cache(
+def test_a_long_filter_chain_of_a_shot_stays_text_until_ffmpeg_gets_it_in_a_file(
     folder, monkeypatch, reads_from_files, option
 ):
     monkeypatch.setattr(
@@ -1096,14 +1107,16 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(
     keys = [Key(at=0, value=1), Key(at=100, value=2)]
     args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
 
-    short = render._filters(*args, Playback(1), (0, 30))
-    assert short[-2] == "-vf"
     long = render._filters(*args, Playback(keys), (0, 2500))
-    script = Path(long[long.index(option) + 1])
+    assert long[-2] == "-vf"
+    assert len(long[-1]) > 100_000
+    given = render._with_long_filters_in_files(folder, long)
+    script = Path(given[-1])
+    assert given[:-2] == long[:-2]
+    assert given[-2] == option
     assert script.is_relative_to(folder.state / "cache")
-    assert "-vf" not in long
-    assert len(script.read_text()) > 100_000
-    assert render._filters(*args, Playback(keys), (0, 2500)) == long
+    assert script.read_text() == long[-1]
+    assert render._with_long_filters_in_files(folder, long) == given
 
 
 @pytest.mark.parametrize(
@@ -1117,7 +1130,9 @@ def test_a_long_whole_graph_goes_in_a_script(
         render, "ffmpeg_reads_options_from_files", lambda: reads_from_files
     )
     graph = long_chain("[0:v]", "[v]")
-    given, script = render._filter_option(open_folder(tmp_path), graph, whole=True)
+    given, script = render._with_long_filters_in_files(
+        open_folder(tmp_path), ["-filter_complex", graph]
+    )
     assert given == option
     assert Path(script).read_text() == graph
 
@@ -1126,9 +1141,8 @@ def test_a_short_filter_chain_does_not_ask_for_the_version_of_ffmpeg(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(render, "ffmpeg_reads_options_from_files", pytest.fail)
-    folder = open_folder(tmp_path)
-    assert render._filter_option(folder, "null") == ["-vf", "null"]
-    assert render._filter_option(folder, "null", whole=True)[0] == "-filter_complex"
+    options = ["-vf", "null", "-filter_complex", "null"]
+    assert render._with_long_filters_in_files(open_folder(tmp_path), options) == options
 
 
 def long_chain(start="", end=""):
@@ -1147,12 +1161,41 @@ def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
     assert len(chain) > render.LONGEST_INLINE_FILTERS
 
     def rendered(filters):
-        options = render._filter_option(open_folder(tmp_path), filters, whole=whole)
+        inline = ["-filter_complex" if whole else "-vf", filters]
+        options = render._with_long_filters_in_files(open_folder(tmp_path), inline)
         mapped = ["-map", "[v]"] if whole else []
         raw = ["-frames:v", "3", "-pix_fmt", "gray", "-f", "rawvideo"]
         return run_tool("ffmpeg", "-i", clip, *mapped, *options, *raw)
 
     assert rendered(chain) == rendered("negate".join(ends))
+
+
+def picture_that_stays(made):
+    levels = "color=s=64x64:r=30:d=1,format=gray,geq=lum='8*N'"
+    stays = "duration='if(eq(N,29),5/TB,DURATION)'"
+    ffmpeg("-f", "lavfi", "-i", levels, "-bf", "0", "-bsf:v", f"setts={stays}", made)
+    return made
+
+
+def test_a_long_chain_shows_the_same_last_picture_that_stays_as_a_short_one(tmp_path):
+    clip = picture_that_stays(tmp_path / "stays.mp4")
+    folder = open_folder(tmp_path)
+
+    def shown(filters):
+        output = folder.state / "shown.mkv"
+        output.unlink(missing_ok=True)
+        output.parent.mkdir(exist_ok=True)
+        render._play(
+            folder,
+            partial(run_tool, "ffmpeg", output=output, folder=folder.state),
+            [(clip, "3.000000", 1)],
+            ["-vf", f"fps=30:start_time=0,{filters}", "-frames:v", "3", "-c:v", "ffv1"],
+        )
+        return run_tool("ffmpeg", "-i", output, "-pix_fmt", "gray", "-f", "rawvideo")
+
+    short = shown("negate")
+    assert shown(long_chain()) == short
+    assert np.frombuffer(short, np.uint8).mean() < 50
 
 
 def frame_means(folder):
@@ -1205,7 +1248,7 @@ def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
         raise Stalled("stuck")
 
     with pytest.raises(Stalled):
-        render._play(stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+        render._play(open_folder(tmp_path), stuck, [(tmp_path / "a.mp4", "1", 1)], [])
     assert len(calls) == 1
 
 
@@ -1242,7 +1285,7 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
         laid.update(cells=cells, columns=columns, box=box)
         return np.zeros((1, 1, 3), np.uint8)
 
-    monkeypatch.setattr(sheets, "_frame", fake_frame)
+    monkeypatch.setattr(sheets, "clip_frame", fake_frame)
     monkeypatch.setattr(sheets, "_cells", fake_cells)
     cut = load_revision(folder)
     sheets._graded_cells(folder, cut)

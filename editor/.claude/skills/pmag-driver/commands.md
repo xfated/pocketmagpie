@@ -244,6 +244,8 @@ Make one picture with a numbered thumbnail of each shot.
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
 - `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
+- `--clip` (int): With --grade: one clip of the reel, in columns of times across the shot, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag review-pack
@@ -299,6 +301,15 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 - `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
+### pmag scopes
+
+Measure the light and colour of the clips of the reel. It changes nothing. For each clip, the median of 3 frames across the shot, of the whole picture: shot is what the clip's grade receives (normal colours and the match to the other clips) and graded is after its grade, its zones, the reel's grade and the look; graded is null, with a warning, for a clip with an object zone that has no cut-out. light is the mean, black and white the 1st and 99th percentile, all from 0 to 1. crushed and blown are the shares of pixels that are black or clipped, saturation the mean chroma, and red and blue how far the grey parts lean from green (null without enough grey). balance gives the warmth and tint of pmag edit grade --clip that would make a grey neutral, from the near-grey pixels (greys, null if too few) and from an average of all (average); reaches is false when the controls can't go that far. Neither knows what should be grey: with --at, point gives rgb, warmth and tint for one spot of the shot. project gives the light, black, white, grey, red and blue of every analysed clip that isn't left out, in the reel or not, before any match or grade, and their median (typical), so that a shot can be brought to the look of the others; it is null before pmag analyse.
+
+- `--clip` (int): The number of the clip in the reel. Without it, all.
+- `--at` (str): With --clip: x,y, parts of the clip's whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the clip. Default the middle of the shot.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag object-keys
 
 Give x and y keys that follow an object of a shot, to make a call-out stay on it. Paste them into text, shape, overlay or path (a path with points around 0,0 and these keys as its x and y is a leader line that stays on the object). The keys are in reel seconds and in parts of the frame, with linear ease. They go from -0.5 to 1.5, so that a label leaves the frame with its object: text, shape and path take that, and overlay takes only 0 to 1. There is one list per format of the project, because formats crop differently, but one effects list serves every format: set the project to one format (pmag set formats=...) before you paste its keys and render. It writes nothing into the edit and runs no model: it reads the cut-out that pmag cutouts saved for the part of the clip the span shows, and otherwise prints the command to run. empty_share is the part of the cut-out's frames with no mask (they are filled in a straight line, and the ends hold). outside lists the reel spans where the point, after --offset, is off the frame. A shot with moves, steady or a crop that follows its subject, and a photo, are refused. Transitions and effects that move the whole picture are not followed.
@@ -307,6 +318,8 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 - `--at` (str): A point on the object, read off the clip at the --start of the pmag cutouts command this prints (the first frame of the cut-out with the subject): x,y as parts of the frame from 0 to 1, such as 0.5,0.4.
 - `--of` (people|things, default things): things, such as a tree or a car, or people.
 - `--guess` (best|largest, default best): As in pmag cutouts.
+- `--also` (list[str]): With SAM, one more point of the first frame that belongs to the thing: x,y. Repeat for more.
+- `--without` (list[str]): With SAM, a point of the first frame that does not belong to the thing: x,y. Repeat for more.
 - `--from` (float range): Reel seconds. Left out: the shot's start.
 - `--to` (float range): Reel seconds. Left out: the shot's end.
 - `--anchor` (middle|top|bottom|left|right, default middle): The point of the object's box that the keys follow.
@@ -327,7 +340,7 @@ Tell how the camera moves in a clip, which stills can't show. Gives segments (st
 
 ### pmag cutouts
 
-Cut a subject out of a clip, frame by frame, for effects that need a matte. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers), and check it on pmag frames. People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs Apple silicon and `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. With it jump is never under cutouts.follow, and a subject lost for more than cutouts.fill frames is picked again. Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
+Cut a subject out of a clip, frame by frame, for effects that need a matte. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by looking at sheet, a picture of up to 8 frames (the first, the last, both sides of the two biggest changes in the cut-out's size and of an edge of its longest empty run, the rest spread evenly), each cropped to the same size around that frame's cut-out: the picture with the matte's outline, and the cut-out on magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5) are only hints. No effect or command that draws from a cut-out takes it until it is judged with pmag check-cutout under its id; check is that verdict, or null. People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs Apple silicon and `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. A subject lost for more than cutouts.fill frames is picked again. With SAM, --also x,y adds a point of the first frame that belongs to the thing too, and --without x,y one that does not; both repeat. They repair a cut-out that misses a part or takes in something else. Then every pixel is voted on by the frames within cutouts.steady seconds each way, following the picture's motion, so that an edge stops flickering and a part missed on a few frames comes back. Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -335,6 +348,18 @@ Cut a subject out of a clip, frame by frame, for effects that need a matte. Give
 - `--of` (people|things, default people): people cuts out every person; things the main objects.
 - `--at` (str): Follow the thing at this point of the first frame that has one, as two parts of the frame from 0 to 1: x,y such as 0.5,0.4.
 - `--guess` (best|largest, default best): With --of things, --at and cutouts.engine sam, which of the model's three guesses of what is at the point to keep: best (its own top score) or largest (the one that covers most of the picture).
+- `--also` (list[str]): With SAM, one more point of the first frame that belongs to the thing: x,y. Repeat for more.
+- `--without` (list[str]): With SAM, a point of the first frame that does not belong to the thing: x,y. Repeat for more.
+- `--json` (bool): Print a short JSON result.
+
+### pmag check-cutout
+
+Save the judgement of a cut-out, after looking at the sheet of pmag cutouts. Judge it good only when the whole subject is in every cell (head, hands, feet, things held unless another cut-out has them), with nothing extra and no flicker between cells. A cut-out that is not judged good is refused by the subject matte and pmag object-keys. The verdict belongs to this cut-out: another point, range or setting makes a new one, which needs its own look. Judging it again replaces the verdict.
+
+- `<cutout>` (str, required): The id that pmag cutouts printed.
+- `<verdict>` (good|bad, required): Whether it cuts out what it should.
+- `--subject` (str, required): What it should cut out.
+- `--seen` (str, required): What its sheet shows.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag frames
@@ -1078,6 +1103,14 @@ Grade the colours of a clip, or of the whole reel. 0 changes nothing, and option
 - `--reset` (bool): Set every control to 0 first.
 - `--json` (bool): Print a short JSON result.
 
+### pmag edit zones
+
+Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, key, shape, object, invert}. grade takes the controls of pmag edit grade and is needed, with at least one of key, shape and object; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft is the width of an edge. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
+
+- `<clip>` (int, required): The number of the clip in the reel.
+- `<zones>` (str, required): A JSON list of zones. [] takes them all away.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit pin
 
 Keep a clip when the reel is cut again.
@@ -1671,7 +1704,7 @@ Real objects cut out of the inset's own clip, which snap in one by one: a piece 
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
 - `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
+- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
 
 Examples:
