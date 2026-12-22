@@ -11,5 +11,5 @@
   },
   "audio": { "bitrate_kbps": 256, "loudness_lufs": -14 },
   "defaults": { "formats": ["reels_vertical"], "fps": 30 },
-  "signoff": { "end_card": false, "corner_mark": false, "seconds": 2, "corner": "right" }
+  "signoff": { "end_card": false, "seconds": 1.8 }
 }

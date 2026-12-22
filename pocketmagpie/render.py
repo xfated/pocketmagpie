@@ -160,7 +160,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
-        **({"signoff": str(signoff.VERSION)} if found.signoff.shown else {}),
+        **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
         **_making_of_inputs(cut.clips),
@@ -427,13 +427,6 @@ def render_cut(
         uses,
         layers,
         readings,
-        (
-            signoff.CornerMark(
-                found.signoff.corner, (width, height), style.fps, total_frames, cache
-            )
-            if found.signoff.corner_mark
-            else None
-        ),
     )
     segments = []
     for number, clip in enumerate(cut.clips):
@@ -455,9 +448,15 @@ def render_cut(
     card_frames = 0
     if found.signoff.end_card:
         card_frames = round(found.signoff.seconds * style.fps)
-        card = signoff.end_card_options((width, height), style.fps, card_frames, cache)
-        encoding = [*shoot._encode(), "-frames:v", str(card_frames)]
-        segments.append(_end_card(folder, segments[-1], [*card, *encoding]))
+        card = _end_card(
+            folder,
+            segments[-1],
+            (width, height),
+            style.fps,
+            card_frames,
+            shoot._encode(),
+        )
+        segments.append(card)
     card_seconds = card_frames / style.fps
 
     audio = presets(folder).audio
@@ -1153,7 +1152,6 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
-    corner_mark: signoff.CornerMark | None = None
 
     def _stabilising_of(self, number: int) -> Stabilising | None:
         clip = self.cut.clips[number]
@@ -1248,9 +1246,6 @@ class Shoot:
         }
         if gathered:
             versions["collage"] = collage.VERSION
-        if self.corner_mark:
-            under.append(self.corner_mark.over(first, frames))
-            versions["signoff"] = signoff.VERSION
         used = [use for use, _ in touching]
         return under, versions | effects.matte_versions(used)
 
@@ -1662,21 +1657,19 @@ def _make_fed_segment(
     return _make_segment(folder, made, seeking, options, timeout)
 
 
-def _end_card(folder: Folder, last: Path, options: list[str]) -> Path:
-    made = fingerprint([last.name, options, signoff.VERSION]).removeprefix("b2:")
-    output = _segment_file(folder, made)
-    if output.exists():
-        return output
-    refuse_links(output)
-    run_tool(
-        "ffmpeg",
-        *("-sseof", f"-{signoff.LAST_FRAME_SEARCH_SECONDS}", "-i", last),
-        *options,
-        output=output,
-        folder=folder.state,
-        timeout=600,
-        while_working=True,
-    )
+def _end_card(
+    folder: Folder,
+    last: Path,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    encoding: list[str],
+) -> Path:
+    key = [last.name, size, fps, frames, encoding, signoff.VERSION]
+    output = _segment_file(folder, fingerprint(key).removeprefix("b2:"))
+    if not output.exists():
+        refuse_links(output)
+        signoff.encode_end_card(last, output, size, fps, frames, encoding)
     return output
 
 

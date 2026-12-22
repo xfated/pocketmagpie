@@ -297,11 +297,12 @@ def encode_frames(
     fps: float,
     output: Path,
     pixels: str = "gray",
+    codec: Sequence[str] = ("-c:v", "ffv1"),
 ) -> None:
     width, height = size
     command: list[str | Path] = [_ffmpeg(), "-v", "error", "-n", "-f", "rawvideo"]
     command += ["-pix_fmt", pixels, "-s", f"{width}x{height}"]
-    command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", "-c:v", "ffv1"]
+    command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", *codec]
     command += ["-abort_on", "empty_output_stream"]
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=output.parent) as new:
         partial = Path(new, "out" + output.suffix)

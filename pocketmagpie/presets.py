@@ -142,13 +142,7 @@ class Defaults(State):
 
 class Signoff(State):
     end_card: bool
-    corner_mark: bool
-    seconds: Seconds = Field(ge=1, le=5)
-    corner: Literal["left", "right"]
-
-    @property
-    def shown(self) -> bool:
-        return self.end_card or self.corner_mark
+    seconds: Seconds = Field(ge=1.2, le=5)
 
 
 class Presets(State):
@@ -163,7 +157,7 @@ class Presets(State):
 
 
 def unrendered_parts(found: Presets) -> set[str]:
-    return set() if found.signoff.shown else {"signoff"}
+    return set() if found.signoff.end_card else {"signoff"}
 
 
 def _built_in(name: str) -> dict[str, Any]:

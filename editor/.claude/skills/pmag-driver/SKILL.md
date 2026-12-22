@@ -156,10 +156,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 
 ## The "made with PocketMagpie" sign-off
 
-`pmag signoff` shows whether the end card and the corner mark are on. Use it only when the user
-asks for one of them, or when it is already on. Never suggest it. `pmag signoff --end-card` and
-`--corner-mark` are for this video; add `--every-video` only when the user says all their videos.
-A new render shows it.
+`pmag signoff` shows whether the end card is on. Use it only when the user asks for it, or when
+it is already on. Never suggest it. `pmag signoff --end-card` is for this video; add
+`--every-video` only when the user says all their videos. A new render shows it.
 
 ## A tool that doesn't exist
 

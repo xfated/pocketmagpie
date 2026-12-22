@@ -1349,19 +1349,9 @@ def signoff_(
             help='End on a short "made with PocketMagpie" card, in silence.',
         ),
     ] = None,
-    corner_mark: Annotated[
-        bool | None,
-        typer.Option(
-            "--corner-mark/--no-corner-mark",
-            help="Keep a small mark in a top corner of the reel.",
-        ),
-    ] = None,
     seconds: Annotated[
         float | None,
-        typer.Option("--seconds", help="How long the end card lasts, 1 to 5."),
-    ] = None,
-    corner: Annotated[
-        str | None, typer.Option("--corner", help="left or right, for the mark.")
+        typer.Option("--seconds", help="How long the end card lasts, 1.2 to 5."),
     ] = None,
     every_video: Annotated[
         bool,
@@ -1370,15 +1360,10 @@ def signoff_(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """The optional "made with PocketMagpie" end card and corner mark, both off unless
-    you turn them on. Shows what is used, if no option is given."""
+    """The optional "made with PocketMagpie" end card, off unless you turn it on. Shows
+    what is used, if no option is given."""
     folder = announced_folder()
-    given = {
-        "end_card": end_card,
-        "corner_mark": corner_mark,
-        "seconds": seconds,
-        "corner": corner,
-    }
+    given = {"end_card": end_card, "seconds": seconds}
     changes = {name: value for name, value in given.items() if value is not None}
     used = change_signoff(
         folder, changes, every_video=every_video, save=not dry_run

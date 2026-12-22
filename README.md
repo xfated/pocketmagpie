@@ -324,11 +324,10 @@ or letters that arrive one by one. Every look is a setting and no style is appli
 choose it: `pmag effects text` lists every setting.
 
 **Made with PocketMagpie.** If you want to say what you edited with, `pmag signoff --end-card`
-adds a short card after your reel (2 seconds, or 1 to 5 with `--seconds`) over a soft copy of
-its last picture, in silence, and `pmag signoff --corner-mark` keeps a small mark in a top
-corner (`--corner left` or `right`). Both are off unless you turn them on. They are for this
-folder's video; add `--every-video` for all of yours. Turn one off with `--no-end-card` or
-`--no-corner-mark`, then render again.
+adds a short card after your reel, in silence: its last picture shrinks into a magpie and
+"made with PocketMagpie" rises below it (1.8 seconds, or 1.2 to 5 with `--seconds`). It is off
+unless you turn it on. It is for this folder's video; add `--every-video` for all of yours.
+Turn it off with `--no-end-card`, then render again.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.
@@ -472,7 +471,7 @@ but only to `~/Downloads`.
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
-| `pmag signoff` | Add or remove the "made with PocketMagpie" end card and corner mark (both off by default) |
+| `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |

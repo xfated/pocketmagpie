@@ -37,8 +37,6 @@ def renders(shared_template):
             _keep(folder, "plain")
             pmag("signoff", "--end-card", "--seconds", CARD_SECONDS)
             _keep(folder, "card")
-            pmag("signoff", "--corner-mark", "--corner", "left")
-            _keep(folder, "both")
 
     return shared_template("signoff", build)
 
@@ -54,9 +52,9 @@ def _video(folder, name):
 
 def _frames(path):
     raw = run_tool(
-        "ffmpeg", "-i", path, "-an", "-f", "rawvideo", "-pix_fmt", "gray", timeout=60
+        "ffmpeg", "-i", path, "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", timeout=60
     )
-    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH).astype(np.int16)
+    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH, 3).astype(np.int16)
 
 
 def _sound(path):
@@ -66,9 +64,16 @@ def _sound(path):
     return np.frombuffer(raw, np.float32)
 
 
+def _film(width, height, light=0):
+    across = np.linspace(0, 1, width)[None, :].repeat(height, 0)
+    down = np.linspace(0, 1, height)[:, None].repeat(width, 1)
+    picture = np.dstack([across, down, 1 - across]) * (255 - light) + light
+    return picture.astype(np.uint8)
+
+
 def test_it_is_off_and_adds_nothing(renders):
     folder = open_folder(renders)
-    pmag("signoff", "--no-end-card", "--no-corner-mark")
+    pmag("signoff", "--no-end-card")
     inputs = render_inputs(folder, load_revision(folder))
     without = presets(folder).model_dump(exclude={"proxy", "signoff"})
     assert "signoff" not in inputs
@@ -81,11 +86,10 @@ def test_the_end_card_follows_an_unchanged_edit(renders):
     assert len(card) == len(plain) + added
     assert np.array_equal(card[: len(plain)], plain)
     assert np.abs(card[len(plain)] - plain[-1]).mean() < 4
-    middle = card[len(plain) + added * 2 // 3]
-    centre = middle[HEIGHT // 2 - 30 : HEIGHT // 2 + 30, 30:-30]
-    assert centre.max() > 180
-    assert middle[: HEIGHT // 4].max() < 110
-    assert card[-1].max() < 30
+    drawn = signoff.EndCard(plain[-1].astype(np.uint8))
+    assert np.abs(card[-1] - drawn.frame(CARD_SECONDS)).mean() < 3
+    for corner in [card[-1][:8, :8], card[-1][-8:, -8:]]:
+        assert np.abs(corner - drawn.paper).max() < 6
 
 
 def test_the_sound_is_the_same_and_then_silent(renders):
@@ -96,27 +100,37 @@ def test_the_sound_is_the_same_and_then_silent(renders):
     assert np.abs(card[len(plain) + 800 :]).max() < 0.001
 
 
-def test_the_corner_mark_is_in_its_corner_over_the_reel_only(renders):
-    card, both = (_frames(_video(renders, name)) for name in ["card", "both"])
-    edit = len(card) - round(CARD_SECONDS * FPS)
-    changed = np.abs(both[edit // 2] - card[edit // 2])
-    top = int(0.14 * HEIGHT) - 4
-    corner = changed[top : top + 30, : WIDTH // 2]
-    assert corner.max() > 60
-    rest = changed.copy()
-    rest[top : top + 30, : WIDTH // 2] = 0
-    assert np.percentile(rest, 99.5) < 8
-    assert np.abs(both[0] - card[0]).max() < 20
-    mid_card = edit + round(CARD_SECONDS * FPS) // 2
-    assert np.percentile(np.abs(both[mid_card] - card[mid_card]), 99.9) < 8
+@pytest.mark.parametrize("size", [(216, 384), (384, 216), (270, 270)])
+def test_the_card_starts_as_the_whole_last_frame_and_ends_as_the_bird(size):
+    film = _film(*size)
+    frames = [
+        np.frombuffer(each, np.uint8).reshape(film.shape).astype(np.int16)
+        for each in signoff.card_frames(film, FPS, round(1.8 * FPS))
+    ]
+    assert len(frames) == 54
+    assert np.abs(frames[0] - film).mean() < 1
+    settled = frames[-1]
+    assert np.array_equal(settled[0, 0], signoff.WARM_WHITE)
+    assert np.array_equal(settled[-1, -1], signoff.WARM_WHITE)
+    coloured = np.ptp(settled, axis=2) > 100
+    assert coloured.mean() > 0.004
+    assert (np.abs(settled - signoff.DARK_INK).max(axis=2) < 10).sum() > 20
 
 
-def test_the_mark_is_drawn_with_its_holes(tmp_path):
-    drawn = cv2.imread(str(signoff.mark("corner", 800, tmp_path)), cv2.IMREAD_UNCHANGED)
-    solid = (drawn[..., 3] > 250) & (drawn[..., 0] > 250)
-    count, _, _, _ = cv2.connectedComponentsWithStats((~solid).astype(np.uint8))
-    assert drawn[..., 3][0, 0] == 0
-    assert count > 3
+def test_a_film_too_light_for_warm_white_gets_dark_paper():
+    settled = signoff.EndCard(_film(216, 384, light=225)).frame(2)
+    assert np.array_equal(settled[0, 0], signoff.DARK_INK)
+    assert (np.abs(settled.astype(int) - signoff.WARM_WHITE).max(axis=2) < 10).any()
+
+
+def test_the_bird_is_drawn_with_the_hole_in_its_wing():
+    card = signoff.EndCard(_film(1080, 1920))
+    body, wing = card._bird(1)
+    x, y = wing.mean(0).astype(int)
+    assert np.array_equal(card.frame(2)[y, x], card.paper)
+    assert (
+        cv2.pointPolygonTest(body.astype(np.float32), (float(x), float(y)), False) > 0
+    )
 
 
 def _signoff(*args):
@@ -129,9 +143,7 @@ def test_the_command_sets_this_video_or_every_video(tmp_path):
     open_folder(tmp_path)
     assert _signoff()["signoff"] == {
         "end_card": False,
-        "corner_mark": False,
-        "seconds": 2.0,
-        "corner": "right",
+        "seconds": 1.8,
     }
     assert _signoff("--end-card", "--every-video", "--dry-run")["signoff"]["end_card"]
     assert config().presets == {}
@@ -146,8 +158,8 @@ def test_the_command_sets_this_video_or_every_video(tmp_path):
 
 def test_a_wrong_value_is_refused_and_saves_nothing(tmp_path):
     open_folder(tmp_path)
-    for every in [[], ["--every-video"]]:
-        result = CliRunner().invoke(app, ["signoff", "--seconds", "9", *every])
+    for seconds, every in [("9", []), ("1", ["--every-video"])]:
+        result = CliRunner().invoke(app, ["signoff", "--seconds", seconds, *every])
         assert result.exit_code == 1
         assert "signoff.seconds" in result.stderr
     assert config().presets == {}
