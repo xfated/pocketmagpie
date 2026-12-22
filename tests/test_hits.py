@@ -158,6 +158,19 @@ def test_a_snare_on_a_sung_note_is_a_hit_and_the_note_alone_is_not(pitch, vibrat
     assert any(abs(at - 1.02) < 0.03 for at in hit_times(0.03, note, snare))
 
 
+def test_a_soft_hat_over_a_loud_held_bass_is_a_hit():
+    bass = (0.4 * faded_tone(55, 1.5, 0.01, 10), 0.5)
+    hat = (0.02 * np.diff(noise(0.1, 0.025, 3), prepend=0), 1)
+    assert any(abs(at - 1) < 0.03 for at in hit_times(0.03, bass, hat))
+
+
+def test_a_drum_whose_onset_is_found_a_moment_late_is_a_hit():
+    samples = np.random.default_rng(1).normal(size=3 * RATE) * 0.01
+    add(samples, 0.3 * noise(0.25, 0.05, 4), 1)
+    late = Onset(at=1.014, band="low", rise=0.01, strength=20)
+    assert onsets._struck(samples.astype(np.float32), [late]) == [late]
+
+
 def test_a_clap_of_several_bursts_over_a_pad_is_a_hit():
     assert any(abs(at - 1) < 0.03 for at in hit_times(0.06, (clap_of_bursts(), 1)))
 

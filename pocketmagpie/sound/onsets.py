@@ -50,11 +50,12 @@ HIT_LATER_SECONDS = 0.02
 # Measured on made snares, hats and pianos on a sung note: the onset's strongest band is often
 # the voice's, so a jump in any band counts. 6, 10 and 15 dB kept nearly the same hits.
 HIT_BAND_JUMP_DB = 10
-# Measured on made sung notes: their faint overtones above 4 kHz start like a drum, and a
-# limit of 20 dB drops most of those and keeps soft hats.
+# Measured on made songs, against the sound above the bass: a sung note's faint overtones
+# above 4 kHz start like a drum, and this limit drops most of those. Against the whole sound
+# it also dropped soft hats over a loud bass.
 HIT_BAND_MOST_BELOW_DB = 20
 BAND_JUMP_AFTER_SECONDS = 0.02
-BAND_JUMP_BEFORE_SECONDS = 0.05
+BAND_JUMP_BEFORE_SECONDS = 0.065
 # Measured on made claps of several bursts and doubled drums: outside the middle band, where
 # quickly sung notes do the same, their first 10 ms mostly come within 4 dB of the loudest
 # point of their first 100 ms.
@@ -65,8 +66,9 @@ HIT_MOST_BELOW_PEAK_DB = 4
 # note but lifts the whole sound far more than 15 dB, and no made sung note lifts it 11 dB.
 HIT_CLEAR_JUMP_DB = 15
 JUMP_AFTER_SECONDS = 0.05
-JUMP_BEFORE_SECONDS = 0.1
-JUMP_MARGIN_SECONDS = 0.005
+JUMP_BEFORE_SECONDS = 0.115
+# Measured on made snares: an onset in the low band can be found 14 ms after the strike.
+JUMP_MARGIN_SECONDS = 0.02
 
 BANDS: dict[Band, tuple[float, float]] = {
     "low": (0, 250),
@@ -211,11 +213,12 @@ def _struck(samples: NDArray[np.float32], onsets: list[Onset]) -> list[Onset]:
     if not onsets:
         return []
     bands = {band: _song_in_band(samples, band) for band in BANDS}
+    above_bass = samples - bands["low"]
     return [
         each
         for each in onsets
         if any(
-            _is_struck(heard, band, each.at) and _is_audible(heard, samples, each.at)
+            _is_struck(heard, band, each.at) and _is_audible(heard, above_bass, each.at)
             for band, heard in bands.items()
         )
         or _jump_db(samples, each.at, JUMP_AFTER_SECONDS, JUMP_BEFORE_SECONDS)
@@ -230,10 +233,10 @@ def _song_in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float3
 
 
 def _is_audible(
-    heard: NDArray[np.float32], samples: NDArray[np.float32], at: Seconds
+    heard: NDArray[np.float32], above_bass: NDArray[np.float32], at: Seconds
 ) -> bool:
     end = at + BAND_JUMP_AFTER_SECONDS
-    below = _level_db(samples, at, end) - _level_db(heard, at, end)
+    below = _level_db(above_bass, at, end) - _level_db(heard, at, end)
     return below <= HIT_BAND_MOST_BELOW_DB
 
 
