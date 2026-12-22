@@ -79,8 +79,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - `link` says what ties the shot to the one before (craft, "Linking shots"), or why the chain
   breaks there. Every shot after the first needs one. If you can't name a link, change the
   order or the shot.
-- `sound` is the clip's own sound the shot keeps and how it sits with the song. Left out,
-  the shot is silent under the song. A photo has no sound.
+- `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
+  it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
+  out, the shot is silent under the song. A photo has no sound.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a

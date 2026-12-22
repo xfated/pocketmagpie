@@ -15,6 +15,7 @@ from pocketmagpie.effects.text import (
     Wrap,
     still_layer,
 )
+from pocketmagpie.layers import grown_text
 from pocketmagpie.mattes.base import matte, refuse_pacing
 from pocketmagpie.transitions.base import Window
 
@@ -28,8 +29,9 @@ Margin = Annotated[
 ]
 
 
-def _fixed_shape(settings: dict[str, Any]) -> None:
-    refuse_pacing(settings, "The text matte is a fixed shape")
+def _fixed_shape_unless_grown(settings: dict[str, Any]) -> None:
+    if not settings["grow"]:
+        refuse_pacing(settings, "The text matte is a fixed shape without grow")
 
 
 def _white_words(matte_settings: dict[str, Any]) -> dict[str, Any]:
@@ -46,7 +48,7 @@ def _white_words(matte_settings: dict[str, Any]) -> dict[str, Any]:
 
 
 @matte(
-    settled=_fixed_shape,
+    settled=_fixed_shape_unless_grown,
     examples=[
         {"words": "ME", "font": "Helvetica", "size": 0.3},
         {
@@ -57,6 +59,13 @@ def _white_words(matte_settings: dict[str, Any]) -> dict[str, Any]:
             "y": 0.6,
             "angle": -8,
             "margin": 0.06,
+        },
+        {
+            "words": "GO",
+            "font": "Helvetica",
+            "size": 0.3,
+            "grow": True,
+            "ease": "cubic-in",
         },
     ],
 )
@@ -76,11 +85,25 @@ def text(
     wrap: Wrap = 0.9,
     align: Align = "middle",
     margin: Margin = 0,
+    grow: Annotated[
+        bool,
+        Field(
+            description="The words grow until one letter covers the frame, so the "
+            "picture inside them fills it. ease, way, from and to shape the growth."
+        ),
+    ] = False,
 ) -> str:
-    """The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused."""
+    """The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused."""
     settings = {**locals()}
-    del settings["on"]
-    made = still_layer(
-        _white_words(settings), (on.width, on.height), on.fps, on.frames, on.cache
-    )
-    return f"{colour.movie_filter(made)},alphaextract,format=gray,trim=end_frame={on.frames}"
+    del settings["on"], settings["grow"]
+    words_drawn = _white_words(settings)
+    frame = (on.width, on.height)
+    if grow:
+        large = grown_text.large_size(frame)
+        drawing = still_layer(words_drawn, large, on.fps, 1, on.cache)
+        made = grown_text.layer(drawing, frame, on.fps, on.frames, on.pace, on.cache)
+        read = "format=gray"
+    else:
+        made = still_layer(words_drawn, frame, on.fps, on.frames, on.cache)
+        read = "alphaextract,format=gray"
+    return f"{colour.movie_filter(made)},{read},trim=end_frame={on.frames}"

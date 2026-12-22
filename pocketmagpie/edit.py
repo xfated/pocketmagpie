@@ -14,15 +14,24 @@ from pydantic import (
     BeforeValidator,
     Field,
     ValidationError,
-    ValidationInfo,
     field_validator,
 )
 
-from pocketmagpie import collage, effects, insets, mattes, moves, timing, transitions
+from pocketmagpie import (
+    collage,
+    effects,
+    insets,
+    making_of,
+    mattes,
+    moves,
+    timing,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST_SECONDS,
+    SOUND_EDGES,
     TOLERANCE,
     Clip,
     Head,
@@ -42,11 +51,13 @@ from pocketmagpie.assemble import (
     revision_path,
     same_cut,
     slowest,
+    sound_reach,
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
+from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -61,11 +72,13 @@ from pocketmagpie.proxies import kept_clips as videos
 from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
+    LONGEST_TIME_SECONDS,
     Beats,
     Song,
     Time,
     analyse_song,
     load_song,
+    read_length,
     song_step,
 )
 from pocketmagpie.songs import known_beats
@@ -106,25 +119,10 @@ LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
-LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
-
-
-def _read_length(value: Any, info: ValidationInfo) -> Any:
-    if isinstance(value, bool):
-        raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
-    if not isinstance(value, str):
-        return value
-    found = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) beats?", value)
-    if not found or not info.context:
-        raise ValueError("must be seconds or beats such as '2 beats'")
-    times = info.context.times
-    if len(times) < 2:
-        raise ValueError("the song has only one beat, so use seconds")
-    return round(float(found[1]) * median(b - a for a, b in pairwise(times)), 6)
 
 
 Length = Annotated[
-    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(_read_length)
+    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(read_length)
 ]
 
 
@@ -164,6 +162,10 @@ class Part(State):
         default_factory=list,
         description="Grades for parts of the shot, as in pmag edit zones.",
     )
+    making_of: MakingOf | None = Field(
+        default=None,
+        description="Shows the grade being built, as in pmag edit making-of.",
+    )
     sound: Level | None = Field(
         default=None,
         description="The level in dB of the shot's own sound. Left out: no sound.",
@@ -175,6 +177,26 @@ class Part(State):
     low_cut: LowCut | None = Field(
         default=None,
         description="Cut the shot's own sound below this many Hz, for wind and rumble.",
+    )
+    sound_before: Length | None = Field(
+        default=None,
+        description="How long the shot's own sound starts before its picture (a J "
+        "cut), in seconds or beats. Left out: none.",
+    )
+    sound_after: Length | None = Field(
+        default=None,
+        description="How long the shot's own sound carries on after its picture (an "
+        "L cut), in seconds or beats. Left out: none.",
+    )
+    sound_fade_in: Length | None = Field(
+        default=None,
+        description="Fade in of the shot's own sound where it is first heard, in "
+        "seconds or beats. Left out: none.",
+    )
+    sound_fade_out: Length | None = Field(
+        default=None,
+        description="Fade out of the shot's own sound where it is last heard, in "
+        "seconds or beats. Left out: none.",
     )
     steady: Steady | None = Field(
         default=None,
@@ -358,11 +380,13 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "crops": clip.crops,
                     "grade": clip.grade,
                     "zones": clip.zones,
+                    "making_of": clip.making_of,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
                     "low_cut": clip.low_cut,
                     "steady": clip.steady,
+                    **{name: getattr(clip, name) for name in SOUND_EDGES},
                 }
             )
         )
@@ -580,6 +604,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
+            problems += _out_of_reach(folder, clips, cuts)
         warnings: list[str] = []
         if not problems:
             astray = _astray(folder, clips, cuts, kept_effects)
@@ -859,7 +884,7 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
-PHOTO_UNSET = ("sound", "clean", "low_cut", "steady")
+PHOTO_UNSET = ("sound", "clean", "low_cut", "steady", *SOUND_EDGES)
 
 
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
@@ -868,7 +893,7 @@ def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
     used = {
         "speed": given.speed != 1,
         "reverse": given.reverse,
-        **{name: getattr(given, name) is not None for name in PHOTO_UNSET},
+        **{name: getattr(given, name, None) is not None for name in PHOTO_UNSET},
         "in follow": given.in_ == "follow",
     }
     name = next((name for name, on in used.items() if on), None)
@@ -1102,7 +1127,16 @@ def moves_past_the_picture(
     return warnings
 
 
-KEPT_ONLY_IF_GIVEN = ("grade", "zones", "crops", "steady", "clean", "low_cut")
+KEPT_ONLY_IF_GIVEN = (
+    "grade",
+    "zones",
+    "making_of",
+    "crops",
+    "steady",
+    "clean",
+    "low_cut",
+    *SOUND_EDGES,
+)
 
 
 def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]:
@@ -1201,6 +1235,31 @@ def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[st
     refused = _joins(folder, clips, cuts).refused
     last = last_shot_problem(clips[-1]) if clips else None
     return [*refused, *([last] if last else [])]
+
+
+def _out_of_reach(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    lengths = load_shots(folder).lengths
+    frame = 1 / output_fps(folder, project_settings(folder))
+    found = []
+    spans = pairwise([0.0, *cuts])
+    for number, (clip, span) in enumerate(zip(clips, spans, strict=True), 1):
+        reach = sound_reach(clip, lengths[clip.file], span, cuts[-1])
+        for name, reel_edge in (("sound_before", "starts"), ("sound_after", "ends")):
+            footage, reel = reach[name]
+            most = min(footage, reel)
+            wanted = getattr(clip, name) or 0
+            if wanted > min(footage, reel + frame) + ROUNDED_TIME_SECONDS:
+                why = (
+                    "the clip has no more footage"
+                    if footage < reel
+                    else f"the reel {reel_edge}"
+                )
+                found.append(
+                    f"Shot {number}: {name} can be at most "
+                    f"{math.floor(most * 100 + 1e-6) / 100:.2f} s, because {why} "
+                    f"there. Fix: a shorter {name}, or leave it out"
+                )
+    return found
 
 
 def _then(
@@ -1318,6 +1377,8 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif refused := making_of.refusal(part, last, length, fps):
+            problems.append(f"{label}: making_of: {refused}")
         elif problem := _photo_problem(part, label, file) or _part_problem(
             (part := _held(part, file)), label, last, cut, before
         ):
@@ -1363,9 +1424,11 @@ def _clips(
                         crops=part.crops,
                         grade=part.grade,
                         zones=part.zones,
+                        making_of=part.making_of,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
+                        **{name: getattr(part, name) for name in SOUND_EDGES},
                         steady=part.steady,
                         then=then,
                         moves=moved,
@@ -1407,8 +1470,8 @@ def _moves(
 
 
 def _needs_sound(given: Part | Laid, label: str) -> str | None:
-    for name in ("clean", "low_cut"):
-        if getattr(given, name) is not None and given.sound is None:
+    for name in ("clean", "low_cut", *SOUND_EDGES):
+        if getattr(given, name, None) is not None and given.sound is None:
             return f"{label}: {name} needs sound. Fix: set sound, or leave out {name}"
     return None
 
@@ -1471,7 +1534,22 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        return add_revision(folder, old, command, change([*old.clips]))
+        clips = change([*old.clips])
+        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
+        return add_revision(folder, old, command, clips)
+
+
+def _refuse_unshowable_making_of(
+    before: list[Clip], clips: list[Clip], fps: float
+) -> None:
+    for number, (clip, starts) in enumerate(reel_starts(clips), 1):
+        if clip in before:
+            continue
+        if refused := making_of.refusal(clip, starts, clip.length, fps):
+            raise UserError(
+                f"Clip {number}: making-of: {refused}, or take it off with "
+                f"pmag edit making-of {number} null"
+            )
 
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
@@ -1557,6 +1635,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "crops": {},
             "grade": Grade(),
             "zones": [],
+            "making_of": None,
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1778,6 +1857,34 @@ def zones(folder: Folder, number: int, text: str) -> Revision:
 
     given = ZONES.dump_json(found, exclude_defaults=True).decode()
     return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
+
+
+def set_making_of(folder: Folder, number: int, text: str) -> Revision:
+    song, fps = load_song(folder), presets(folder).defaults.fps
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = clip_numbered(clips, number)
+        beats = Beats.of(song, load_revision(folder).settings.song, fps)
+        made = _parsed_making_of(text, beats)
+        clips[number - 1] = old.model_copy(update={"making_of": made, "pinned": True})
+        return clips
+
+    return _edit(folder, f"edit making-of {number} {shlex.quote(text)}", change)
+
+
+def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
+    fix = "Fix: give a JSON object or null, see pmag edit making-of --help"
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise UserError(f"making-of: that isn't JSON. {fix}") from None
+    if given is None:
+        return None
+    try:
+        return MakingOf.model_validate(given, context=beats)
+    except ValidationError as error:
+        said = "\n".join(_wrong(error, ["making_of"]))
+        raise UserError(f"{said}\n{fix}") from None
 
 
 def _parsed_zones(text: str) -> list[Zone]:
