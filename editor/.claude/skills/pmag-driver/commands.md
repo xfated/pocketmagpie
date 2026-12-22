@@ -1949,25 +1949,24 @@ Examples:
 
 ### drops
 
-A raindrop falls and lands on the ground or water, and the next shot opens inside its spreading ring, rippling like a reflection. More drops land, their rings meet, and the water settles. Place it with align.
+Rain lands on the picture as on a glass floor seen from below: a few soft puddles open the next shot, spread wide and join into one pool that fills the frame, while small drops only ripple. Place it with align.
 
-`length` left out: 1.6 s.
+`length` left out: 1.5 s.
 
-- `x`: {"default": 0.45, "description": "Where the first drop lands, from the left. Put it on water or wet ground.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.72, "description": "Where the first drop lands, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `count`: {"default": 5, "description": "How many drops open the next shot.", "maximum": 12, "minimum": 1, "title": "Count", "type": "integer"}
-- `drizzle`: {"default": 16, "description": "How many small drops land around them and only make ripples.", "maximum": 80, "minimum": 0, "title": "Drizzle", "type": "integer"}
-- `ground`: {"default": 0.5, "description": "Where the water or ground starts, from the top edge. Drops land only below it.", "maximum": 0.95, "minimum": 0, "title": "Ground", "type": "number"}
-- `tilt`: {"default": 0.4, "description": "The height of a ring as a part of its width: 1 is ground seen from straight above, 0.3 ground seen from standing height.", "maximum": 1, "minimum": 0.15, "title": "Tilt", "type": "number"}
-- `ripples`: {"default": 0.5, "description": "How strongly the rings bend and light the picture.", "maximum": 1, "minimum": 0, "title": "Ripples", "type": "number"}
-- `splash`: {"default": 0.5, "description": "How much water jumps up where a drop lands.", "maximum": 1, "minimum": 0, "title": "Splash", "type": "number"}
+- `x`: {"default": 0.42, "description": "Where the first and largest puddle opens, from the left.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.4, "description": "Where the first puddle opens, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `count`: {"default": 3, "description": "How many puddles open the next shot. They land far apart and soon join. 1 opens a single one.", "maximum": 8, "minimum": 1, "title": "Count", "type": "integer"}
+- `size`: {"default": 0.12, "description": "The radius of the first puddle just after it lands, of the height. The others are smaller.", "maximum": 0.3, "minimum": 0.03, "title": "Size", "type": "number"}
+- `drizzle`: {"default": 18, "description": "How many small drops land too. They only make a clear ripple that fades, and never open the next shot.", "maximum": 100, "minimum": 0, "title": "Drizzle", "type": "integer"}
+- `bend`: {"default": 0.5, "description": "How strongly the rims and ripples bend the picture.", "maximum": 1, "minimum": 0, "title": "Bend", "type": "number"}
+- `shine`: {"default": 0.4, "description": "How bright the light on the rims and ripples is.", "maximum": 1, "minimum": 0, "title": "Shine", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 
 Examples:
 
 - `{}`
-- `{"count": 1, "drizzle": 0, "tilt": 1, "ground": 0, "splash": 0}`
-- `{"x": 0.3, "y": 0.6, "count": 8, "ripples": 1, "seed": 4}`
+- `{"x": 0.7, "y": 0.7, "count": 1, "size": 0.2, "drizzle": 0}`
+- `{"count": 6, "drizzle": 60, "bend": 1, "shine": 0, "seed": 4}`
 
 ### mix
 
@@ -2012,7 +2011,7 @@ The shot curls up into a tiny planet, which spins while the next shot comes roun
 - `horizon`: {"default": 0.5, "description": "The ground line of the shot before, from the top edge. What is below it becomes the planet, what is above it the sky around it.", "maximum": 0.9, "minimum": 0.1, "title": "Horizon", "type": "number"}
 - `next_horizon`: {"default": 0.5, "description": "The ground line of the next shot.", "maximum": 0.9, "minimum": 0.1, "title": "Next Horizon", "type": "number"}
 - `size`: {"default": 0.32, "description": "The planet's radius, of the frame's shorter side.", "maximum": 0.48, "minimum": 0.1, "title": "Size", "type": "number"}
-- `spin`: {"default": 1, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 3, "minimum": -3, "title": "Spin", "type": "integer"}
+- `spin`: {"default": 2, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 6, "minimum": -6, "title": "Spin", "type": "integer"}
 
 Examples:
 
@@ -2093,7 +2092,7 @@ Water rises from the bottom of the frame with the next shot under its surface, r
 
 `length` left out: 1.4 s.
 
-- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
+- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it. It only darkens, so a pale colour hardly shows.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
 - `murk`: {"default": 0.25, "description": "How strongly the water colours the shot. 0 is clear.", "maximum": 1, "minimum": 0, "title": "Murk", "type": "number"}
 - `waves`: {"default": 0.5, "description": "How high the waves are and how much the water bends the shot under it. 0 is a flat, still surface.", "maximum": 1, "minimum": 0, "title": "Waves", "type": "number"}
 

@@ -10,9 +10,9 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
-from typing import Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, ValidationError
 
 from pocketmagpie import eyes, health, tools
 from pocketmagpie.analyse import Shot, load_shots
@@ -180,9 +180,21 @@ class Event(Reading):
     sure: bool = False
 
 
+def _text_or_nothing(answer: Any) -> str:
+    return answer if isinstance(answer, str) else ""
+
+
+def _objects(answer: Any) -> list[Any]:
+    listed = answer if isinstance(answer, list) else []
+    return [each for each in listed if isinstance(each, (dict, Reading))]
+
+
+type OptionalText = Annotated[str, BeforeValidator(_text_or_nothing)]
+
+
 class StillShape(Reading):
-    what: str = ""
-    where: Any = ""
+    what: OptionalText = ""
+    where: OptionalText = ""
 
 
 class ClipNotes(Reading):
@@ -193,8 +205,10 @@ class ClipNotes(Reading):
     awkward: list[Awkward] = Field(default_factory=list)
     camera_in: Any = ""
     sound_sources: Any = None
-    shapes: list[StillShape] = Field(default_factory=list)
-    light: str = ""
+    shapes: Annotated[list[StillShape], BeforeValidator(_objects)] = Field(
+        default_factory=list
+    )
+    light: OptionalText = ""
 
 
 class StoryNotes(Reading):
@@ -452,6 +466,10 @@ def _chosen(names: tuple[str, ...], answers: list[Any]) -> list[str]:
     return [name for name in names if name in given]
 
 
+def _one_of(names: tuple[str, ...], answer: Any) -> str:
+    return next(iter(_chosen(names, [answer])), "")
+
+
 def _sources(answer: Any) -> list[str] | None:
     if not isinstance(answer, list):
         return None
@@ -464,7 +482,7 @@ def _clean_shapes(shapes: list[StillShape], cleaner: Cleaner) -> list[StillShape
     cleaned = []
     for shape in shapes:
         what = cleaner.text(shape.what)
-        where = next(iter(_chosen(FRAME_PLACES, [shape.where])), "")
+        where = _one_of(FRAME_PLACES, _plain(shape.where).replace("center", "centre"))
         if what and where:
             cleaned.append(StillShape(what=what, where=where))
     return cleaned[:MAX_SHAPES]
@@ -484,7 +502,7 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
-        camera_in=next(iter(_chosen(CAMERA_PLACES, [notes.camera_in])), ""),
+        camera_in=_one_of(CAMERA_PLACES, notes.camera_in),
         sound_sources=_sources(notes.sound_sources),
         shapes=_clean_shapes(notes.shapes, cleaner),
         light=cleaner.text(notes.light),

@@ -19,11 +19,10 @@ from pocketmagpie.transitions.base import Window, transition
 # Picked by eye on 720x1280 travel footage, until the outlines read as light on black. Blurs
 # are parts of the height.
 LINE_SOFTNESS = 0.0012
-EDGE_STRENGTH = 1
 AROUND_A_LINE = 0.0375
 COLOUR_SOFTNESS = 0.0024
 CLOSE_GLOW, WIDE_GLOW = 0.0078, 0.031
-SMALLER = 4
+GLOW_SHRINK = 4
 SATURATED = 2.4
 LEFT_OF_THE_SHOT = 0.05
 FADED_AFTER, TURNS_FROM, TURNS_UNTIL, RETURNS_FROM = 0.28, 0.38, 0.62, 0.68
@@ -59,51 +58,62 @@ def _bright_colours(shot: str, on: Window) -> list[str]:
         f"[{shot}_top]format=gray,format=gbrp[{shot}_tops]",
         (
             f"[{shot}_rich][{shot}_tops]"
-            f"{_both_planes('clip(x*255/(y+1)+25,0,255)')}[{shot}_bright]"
+            f"{_on_each_plane('clip(x*255/(y+1)+25,0,255)')}[{shot}_bright]"
         ),
     ]
 
 
-def _both_planes(expression: str) -> str:
+def _on_each_plane(expression: str) -> str:
     return "lut2=" + ":".join(f"c{plane}='{expression}'" for plane in range(3))
 
 
-def _glowing(shot: str, on: Window, colour: str | None, detail: float) -> list[str]:
-    small = f"scale={on.width // SMALLER}:{on.height // SMALLER}:flags=area"
-    full = f"scale={on.width}:{on.height}:flags=bilinear"
+def _blurred(part: float, on: Window) -> str:
+    small = f"scale={on.width // GLOW_SHRINK}:{on.height // GLOW_SHRINK}:flags=area"
+    sigma = max(0.1, part * on.height / GLOW_SHRINK)
+    return (
+        f"{small},gblur=sigma={sigma:.3f},scale={on.width}:{on.height}:flags=bilinear"
+    )
 
-    def blurred(part: float) -> str:
-        return f"gblur=sigma={max(0.1, part * on.height / SMALLER):.3f}"
 
+def _lines(shot: str, on: Window, detail: float) -> list[str]:
     softness = max(0.4, LINE_SOFTNESS * on.height)
-    stands_out, soft = 1.7 - 1.1 * detail, 62 - 72 * detail
+    stands_out, soft = 1.7 - 1.1 * detail, max(1, 62 - 72 * detail)
     return [
         (
             f"[{shot}_edges]gblur=sigma={softness:.3f},"
-            f"sobel=scale={EDGE_STRENGTH * softness:.4f}[{shot}_steep]"
+            f"sobel=scale={softness:.4f}[{shot}_steep]"
         ),
         *_brightest(f"{shot}_steep", f"{shot}_edge"),
         f"[{shot}_edge]split=2[{shot}_sharp][{shot}_wide]",
-        f"[{shot}_wide]{small},{blurred(AROUND_A_LINE)},{full}[{shot}_around]",
+        f"[{shot}_wide]{_blurred(AROUND_A_LINE, on)}[{shot}_around]",
         (
             f"[{shot}_sharp][{shot}_around]lut2="
             f"'clip((x-{stands_out:.3f}*y)/(1.8*y+{soft:.1f})*255,0,255)',"
             f"format=gray,format=gbrp[{shot}_lines]"
         ),
-        *(
-            _bright_colours(shot, on)
-            if colour is None
-            else [f"[{shot}_colours]{flat_colour(colour)}[{shot}_bright]"]
-        ),
+    ]
+
+
+def _with_bloom(shot: str, on: Window) -> list[str]:
+    return [
         (
             f"[{shot}_bright][{shot}_lines]blend=all_mode=multiply,"
             f"split=3[{shot}_lit][{shot}_to_close][{shot}_to_far]"
         ),
-        f"[{shot}_to_close]{small},{blurred(CLOSE_GLOW)},{full}[{shot}_close]",
-        f"[{shot}_to_far]{small},{blurred(WIDE_GLOW)},{full}[{shot}_far]",
+        f"[{shot}_to_close]{_blurred(CLOSE_GLOW, on)}[{shot}_close]",
+        f"[{shot}_to_far]{_blurred(WIDE_GLOW, on)}[{shot}_far]",
         f"[{shot}_lit][{shot}_close]blend=all_mode=addition[{shot}_near]",
         f"[{shot}_near][{shot}_far]blend=all_mode=addition,format=gbrp[{shot}_glow]",
     ]
+
+
+def _glowing(shot: str, on: Window, colour: str | None, detail: float) -> list[str]:
+    colours = (
+        _bright_colours(shot, on)
+        if colour is None
+        else [f"[{shot}_colours]{flat_colour(colour)}[{shot}_bright]"]
+    )
+    return [*_lines(shot, on, detail), *colours, *_with_bloom(shot, on)]
 
 
 @transition(

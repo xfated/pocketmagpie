@@ -14,7 +14,6 @@ SPIN_EASE = 2.2
 SOFT_DAWN = 0.22
 NEARLY_FLAT = 1e-3
 JOIN = 0.5
-MIRRORED_REPEATS = 2
 
 
 def _spun(at: float) -> float:
@@ -75,8 +74,8 @@ def _next_share(angle: Plane, at: float, turned: float) -> Plane:
     along = (at - CURLED_AT) / (UNCURLS_AT - CURLED_AT)
     from_dawn = np.abs(_wrapped(angle - math.pi * (0.75 - turned))) / math.pi
     ahead = (along * (1 + SOFT_DAWN) - from_dawn) / SOFT_DAWN
-    lit: Plane = np.clip(ahead, 0, 1)
-    return lit * lit * (3 - 2 * lit)
+    lit: Plane = smooth(0, 1, ahead)
+    return lit
 
 
 def _wrapped(angle: Plane) -> Plane:
@@ -117,34 +116,38 @@ def planet(
     spin: Annotated[
         int,
         Field(
-            ge=-3,
-            le=3,
+            ge=-6,
+            le=6,
             description="Whole turns of the planet, clockwise; a minus turns it the "
             "other way, 0 keeps it still.",
         ),
-    ] = 1,
+    ] = 2,
 ) -> str:
     """The shot curls up into a tiny planet, which spins while the next shot comes round it, then unrolls flat. Best with a level horizon and open sky in both shots. Place it with align."""
     radius = size * min(on.width, on.height)
 
     def draw(grid: Grid, frame: int) -> Picture:
         at = progress(on, frame)
+        curled = _curled(at)
+        if curled == 0:
+            plain = Look("before" if at < 0.5 else "next", grid.x, grid.y)
+            return Picture(plain, plain, np.zeros_like(grid.x))
         crossed = smooth(CURLED_AT, UNCURLS_AT, at)
         ground = (horizon + (next_horizon - horizon) * crossed) * on.height
-        bent = _bent(grid, on, _curled(at), ground, radius)
-        turned = -spin * _spun(at) * MIRRORED_REPEATS % MIRRORED_REPEATS
+        bent = _bent(grid, on, curled, ground, radius)
+        turned = -spin * _spun(at)
 
         def look(shot: Literal["before", "next"], angle: Plane) -> Look:
             own = horizon if shot == "before" else next_horizon
-            return _look(shot, bent, angle, turned, own * on.height, on)
+            lands_level = turned if shot == "before" else turned + spin
+            return _look(shot, bent, angle, lands_level, own * on.height, on)
 
         if CURLED_AT < at < UNCURLS_AT:
             share = _next_share(bent.angle, at, turned)
             return Picture(look("before", bent.angle), look("next", bent.angle), share)
         shot: Literal["before", "next"] = "before" if at <= 0.5 else "next"
         round_the_back = bent.angle - np.sign(bent.angle) * 2 * math.pi
-        from_the_back = np.clip((math.pi - np.abs(bent.angle)) / JOIN, 0, 1)
-        joined = 0.5 * (1 - from_the_back**2 * (3 - 2 * from_the_back))
+        joined = 0.5 * (1 - smooth(0, JOIN, math.pi - np.abs(bent.angle)))
         return Picture(look(shot, bent.angle), look(shot, round_the_back), joined)
 
     return warped(on, "planet", [horizon, next_horizon, size, spin], draw)

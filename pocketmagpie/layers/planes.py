@@ -6,8 +6,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour
-from pocketmagpie.state import refuse_links, short_fingerprint
-from pocketmagpie.tools import encode_frames
+from pocketmagpie.effects.base import FINE_TIME_BASE
+from pocketmagpie.layers import cached_layer
 from pocketmagpie.transitions.base import Window, find
 
 PLANES_VERSION = 1
@@ -61,11 +61,6 @@ def _saved(
     cells = _cells(on)
     size = [on.width, on.height, on.fps, on.frames]
     wanted = [PLANES_VERSION, name, find(name).version, size, made_from]
-    output = on.cache / "mattes" / f"{name}-{short_fingerprint(wanted, 24)}.mkv"
-    refuse_links(output)
-    if output.exists():
-        return output
-    output.parent.mkdir(parents=True, exist_ok=True)
     grid = _grid(cells)
 
     def levels(frame: int) -> bytes:
@@ -74,13 +69,15 @@ def _saved(
         return whole.tobytes()
 
     stack = (cells.columns, cells.rows * count)
-    encode_frames(map(levels, range(on.frames)), stack, on.fps, output, "gray16le")
-    return output
+    frames = map(levels, range(on.frames))
+    return cached_layer(
+        name, wanted, frames, stack, on.fps, on.cache / "mattes", "gray16le"
+    )
 
 
 def in_step(on: Window) -> str:
     # The filters pair frames by time, and the file's own clock counts whole milliseconds.
-    return f"settb=AVTB,setpts=N/({on.fps}*TB)"
+    return f"{FINE_TIME_BASE},setpts=N/({on.fps}*TB)"
 
 
 def _enlarged(number: int, cells: _Cells, on: Window, times: int) -> str:

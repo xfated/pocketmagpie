@@ -1445,7 +1445,7 @@ def test_only_known_camera_places_and_sound_sources_are_kept(folder):
 
 
 def test_still_shapes_are_kept_with_a_known_place_in_the_frame(folder):
-    clock = {"what": "a round clock", "where": "Upper centre."}
+    clock = {"what": "a round clock", "where": "Upper Center."}
     reply = notes_reply(
         shapes=[{"what": "a tower", "where": "far away"}, {"where": "lower left"}]
         + [clock] * 4,
@@ -1456,6 +1456,15 @@ def test_still_shapes_are_kept_with_a_known_place_in_the_frame(folder):
         ("a round clock", "upper centre")
     ] * watch.MAX_SHAPES
     assert found.notes.light == "warm, low, from the left"
+
+
+@pytest.mark.parametrize("answer", [None, {}, "a tower", ["a tower", None], [{}]])
+def test_an_unreadable_answer_on_shapes_or_light_keeps_the_rest(folder, answer):
+    light = answer if not isinstance(answer, str) else None
+    reply = notes_reply(shapes=answer, light=light)
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert found.notes.action_arc
+    assert (found.notes.shapes, found.notes.light) == ([], "")
 
 
 def test_shapes_and_light_never_keep_a_place(folder):

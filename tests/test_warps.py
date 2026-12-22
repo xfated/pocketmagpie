@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 from looks import flat, joined
@@ -19,41 +20,45 @@ def is_next(frame):
     return frame[..., 2] > frame[..., 0]
 
 
-def test_drops_open_the_next_shot_where_the_first_one_lands(tmp_path):
-    frames = shown(
-        tmp_path, "drops", x=0.3, y=0.7, count=1, drizzle=0, splash=0, tilt=0.4
-    )
+def holes(frame):
+    return cv2.connectedComponents(is_next(frame).astype("u1"))[0] - 1
+
+
+def test_the_first_puddle_opens_at_its_place(tmp_path):
+    frames = shown(tmp_path, "drops", x=0.3, y=0.7, count=1, drizzle=0, frames=48)
     first = next(frame for frame in frames if is_next(frame).sum() > 60)
     rows, columns = np.nonzero(is_next(first))
     assert columns.mean() / FRAME[0] == pytest.approx(0.3, abs=0.08)
-    assert rows.mean() / FRAME[1] == pytest.approx(0.7, abs=0.04)
-    assert np.ptp(columns) > 1.5 * np.ptp(rows)
+    assert rows.mean() / FRAME[1] == pytest.approx(0.7, abs=0.05)
 
 
-def test_seen_from_above_the_rings_of_drops_are_round(tmp_path):
-    frames = shown(
-        tmp_path, "drops", x=0.5, y=0.5, count=1, drizzle=0, splash=0, tilt=1, ground=0
-    )
-    first = next(frame for frame in frames if is_next(frame).sum() > 200)
-    rows, columns = np.nonzero(is_next(first))
-    assert np.ptp(columns) == pytest.approx(np.ptp(rows), rel=0.2)
+@pytest.mark.parametrize("seed", range(4))
+def test_drops_never_make_a_cluster_of_holes(tmp_path, seed):
+    frames = shown(tmp_path, "drops", count=3, drizzle=100, seed=seed, frames=48)
+    assert max(holes(frame) for frame in frames) in (2, 3)
 
 
-def test_drops_open_the_next_shot_only_from_the_ground(tmp_path):
-    frames = shown(tmp_path, "drops", y=0.9, ground=0.8, count=6, tilt=0.3, splash=0)
-    third = frames[FRAMES // 3]
-    assert is_next(third)[int(0.8 * FRAME[1]) :].any()
-    assert not is_next(third)[: FRAME[1] // 2].any()
+def test_puddles_only_grow(tmp_path):
+    opened = [is_next(frame).mean() for frame in shown(tmp_path, "drops")]
+    assert opened == sorted(opened)
+    assert opened[0] == 0
+    assert opened[-1] == 1
 
 
-def test_drizzle_only_ripples(tmp_path):
+def test_the_next_shot_fades_in_inside_a_puddle(tmp_path):
+    frames = shown(tmp_path, "drops", x=0.5, y=0.5, count=1, frames=48)
+    blue = frames[:, 78:82, 43:47, 2].mean(axis=(1, 2))
+    assert np.diff(blue).max() < 0.4 * (blue[-1] - blue[0])
+
+
+def test_drizzle_ripples_without_opening_the_next_shot(tmp_path):
     calm, wet = (
-        shown(tmp_path, "drops", ROWS, ROWS, count=1, drizzle=many, ripples=1)[3]
-        for many in (0, 60)
+        shown(tmp_path, "drops", STRIPES, STRIPES, drizzle=many, bend=1)[4]
+        for many in (0, 100)
     )
     assert np.abs(wet - calm).max() > 8
-    changed = shown(tmp_path, "drops", count=1, drizzle=60, ripples=1, splash=0)[1]
-    assert not is_next(changed).any()
+    alone = shown(tmp_path, "drops", count=1, drizzle=100, shine=0, frames=48)[12]
+    assert holes(alone) <= 1
 
 
 def test_a_planet_has_the_land_inside_and_the_sky_around_it(tmp_path):
@@ -66,11 +71,24 @@ def test_a_planet_has_the_land_inside_and_the_sky_around_it(tmp_path):
     assert not land[away > radius + 3].any()
 
 
-def test_a_planet_spins_clockwise(tmp_path):
-    frames = shown(tmp_path, "planet", STRIPES, STRIPES, spin=1, frames=48)
-    still = shown(tmp_path, "planet", STRIPES, STRIPES, spin=0, frames=48)
-    assert np.abs(frames[20] - still[20]).mean() > 10
-    assert np.abs(frames[24] - still[24]).mean() > 10
+@pytest.mark.parametrize(("spin", "side"), [(1, 1), (-1, -1)])
+def test_a_planet_spins_clockwise_unless_told_otherwise(tmp_path, spin, side):
+    def top(turns):
+        frame = shown(tmp_path, "planet", STRIPES, STRIPES, spin=turns, frames=48)[19]
+        beside = FRAME[0] // 2 + side * 15
+        return is_next(frame[45:55, beside - 3 : beside + 3]).mean()
+
+    assert top(0) == (side > 0)
+    assert top(spin) == (side < 0)
+
+
+def test_a_planet_begins_and_ends_on_the_plain_shots(tmp_path):
+    fine = "nullsrc=d=9,format=gbrp,geq=r='255*mod(X+Y,2)':g=60:b='255*mod(Y,2)'"
+    for name, frame in (("first", 0), ("last", -1)):
+        both = {"before": fine, "after": fine, "frame": (270, 480), "frames": 12}
+        shot = joined(tmp_path, "planet", **both)[frame]
+        rows, columns = np.mgrid[:480, :270]
+        assert np.abs(shot[..., 0] - 255 * ((rows + columns) % 2)).max() < 6, name
 
 
 def test_silk_draws_one_line_out_over_the_frame(tmp_path):

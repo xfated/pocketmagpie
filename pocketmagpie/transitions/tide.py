@@ -29,7 +29,11 @@ SURFACE_SHADOW = 0.0062
 def tide(
     on: Window,
     water: Annotated[
-        Colour, Field(description="The colour the water gives to the shot under it.")
+        Colour,
+        Field(
+            description="The colour the water gives to the shot under it. "
+            "It only darkens, so a pale colour hardly shows."
+        ),
     ] = "#0a5a78",
     murk: Annotated[
         Fraction,
