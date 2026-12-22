@@ -189,12 +189,12 @@ def _objects(answer: Any) -> list[Any]:
     return [each for each in listed if isinstance(each, (dict, Reading))]
 
 
-type OptionalText = Annotated[str, BeforeValidator(_text_or_nothing)]
+type TextOrNothing = Annotated[str, BeforeValidator(_text_or_nothing)]
 
 
 class StillShape(Reading):
-    what: OptionalText = ""
-    where: OptionalText = ""
+    what: TextOrNothing = ""
+    where: TextOrNothing = ""
 
 
 class ClipNotes(Reading):
@@ -208,7 +208,7 @@ class ClipNotes(Reading):
     shapes: Annotated[list[StillShape], BeforeValidator(_objects)] = Field(
         default_factory=list
     )
-    light: OptionalText = ""
+    light: TextOrNothing = ""
 
 
 class StoryNotes(Reading):

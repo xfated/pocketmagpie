@@ -8,12 +8,12 @@ from numpy.typing import NDArray
 from pocketmagpie import colour
 from pocketmagpie.effects.base import FINE_TIME_BASE
 from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers.noise import DEEPEST
 from pocketmagpie.transitions.base import Window, find
 
 PLANES_VERSION = 1
 ROWS = 640
 MARGIN_CELLS = 2
-DEEPEST = 65535
 
 Plane = NDArray[np.float64]
 

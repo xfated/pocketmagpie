@@ -50,6 +50,11 @@ class Window(NamedTuple):
     label: str = "matte"
 
 
+def in_whole_frames(on: Window) -> str:
+    # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
+    return f"settb=1/{on.fps:.6f},setpts=N"
+
+
 class Then(State):
     transition: str = CUT
     length: Seconds | None = Field(default=None, gt=0)

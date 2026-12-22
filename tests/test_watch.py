@@ -1497,14 +1497,10 @@ def test_a_part_with_an_answer_off_the_list_is_not_complete(folder, monkeypatch)
     assert sight.sights(folder, "c001") == [sight.Sight(0, 3, {"on foot"}, False)]
 
 
-def test_the_prompt_offers_every_camera_place_and_sound_source():
+def test_the_prompt_offers_every_choice():
     prompt = watch.clip_prompt(3)
     assert f"at most {watch.MAX_EVENTS} objects" in prompt
     assert f"at most {watch.MAX_AWKWARD} objects" in prompt
-    assert all(name in prompt for name in watch.CAMERA_PLACES + watch.SOUND_SOURCES)
-
-
-def test_the_prompt_asks_for_still_shapes_in_a_known_place():
-    prompt = watch.clip_prompt(3)
     assert f"at most {watch.MAX_SHAPES} objects" in prompt
-    assert all(name in prompt for name in watch.FRAME_PLACES)
+    choices = watch.CAMERA_PLACES + watch.SOUND_SOURCES + watch.FRAME_PLACES
+    assert all(name in prompt for name in choices)

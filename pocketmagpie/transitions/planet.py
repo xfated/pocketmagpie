@@ -1,11 +1,11 @@
 import math
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, NamedTuple
 
 import numpy as np
 from pydantic import Field
 
 from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
-from pocketmagpie.layers.warp import Look, Picture, warped
+from pocketmagpie.layers.warp import Look, Picture, Side, warped
 from pocketmagpie.transitions.base import Window, transition
 
 # Picked by eye on 720x1280 travel footage.
@@ -55,7 +55,7 @@ def _bent(grid: Grid, on: Window, curled: float, ground: float, radius: float) -
 
 
 def _look(
-    shot: Literal["before", "next"],
+    shot: Side,
     bent: _Bent,
     angle: Plane,
     turned: float,
@@ -137,7 +137,7 @@ def planet(
         bent = _bent(grid, on, curled, ground, radius)
         turned = -spin * _spun(at)
 
-        def look(shot: Literal["before", "next"], angle: Plane) -> Look:
+        def look(shot: Side, angle: Plane) -> Look:
             own = horizon if shot == "before" else next_horizon
             lands_level = turned if shot == "before" else turned + spin
             return _look(shot, bent, angle, lands_level, own * on.height, on)
@@ -145,7 +145,7 @@ def planet(
         if CURLED_AT < at < UNCURLS_AT:
             share = _next_share(bent.angle, at, turned)
             return Picture(look("before", bent.angle), look("next", bent.angle), share)
-        shot: Literal["before", "next"] = "before" if at <= 0.5 else "next"
+        shot: Side = "before" if at <= 0.5 else "next"
         round_the_back = bent.angle - np.sign(bent.angle) * 2 * math.pi
         joined = 0.5 * (1 - smooth(0, JOIN, math.pi - np.abs(bent.angle)))
         return Picture(look(shot, bent.angle), look(shot, round_the_back), joined)

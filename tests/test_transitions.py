@@ -67,6 +67,16 @@ def two_shots(folder, monkeypatch, first, second=None):
     return pmag("build", json.dumps({"clips": plan}))
 
 
+@pytest.mark.parametrize("name", ["drops", "planet", "silk", "tide", "outlines"])
+def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    plain = middles()
+    two_shots(folder, monkeypatch, {"transition": name, "length": 0.2})
+    joined = middles()
+    assert len(joined) == len(plain)
+    assert np.abs(joined[-8:] - plain[-8:]).max() < 2
+
+
 def test_every_shot_has_a_then_and_the_printed_edit_builds_again(folder, monkeypatch):
     matte = {"matte": "shape", "settings": {"shape": "box"}}
     then = {"transition": "reveal", "length": 0.2, "settings": {"matte": matte}}

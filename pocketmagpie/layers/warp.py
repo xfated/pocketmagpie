@@ -4,16 +4,20 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 
 from pocketmagpie.effects.base import colour_channels
-from pocketmagpie.layers.planes import DEEPEST, Grid, Plane, Wanted, in_step, planes
-from pocketmagpie.transitions.base import Window
+from pocketmagpie.layers.noise import DEEPEST
+from pocketmagpie.layers.planes import Grid, Plane, Wanted, in_step, planes
+from pocketmagpie.transitions.base import Window, in_whole_frames
 
 # remap shows the nearest pixel only, so it runs on shots of twice the size.
 OVERSAMPLED = 2
 SHARP_WITHIN_PIXELS = 0.5
 
 
+type Side = Literal["before", "next"]
+
+
 class Look(NamedTuple):
-    shot: Literal["before", "next"]
+    shot: Side
     x: Plane
     y: Plane
 
@@ -29,7 +33,7 @@ class Picture(NamedTuple):
 type Draw = Callable[[Grid, int], Picture]
 
 
-def mirrored(at: Plane, size: int) -> Plane:
+def _mirrored(at: Plane, size: int) -> Plane:
     folded: Plane = size - np.abs(np.mod(at, 2 * size) - size)
     return folded
 
@@ -43,7 +47,7 @@ def _pointing(look: Look, on: Window) -> tuple[Plane, Plane]:
     levels = _levels_per_pixel(on)
 
     def pixel(at: Plane, size: int) -> Plane:
-        inside = mirrored(at, size) * OVERSAMPLED - 0.5
+        inside = _mirrored(at, size) * OVERSAMPLED - 0.5
         return np.clip(inside, 0, size * OVERSAMPLED - 1)
 
     across = pixel(look.x, on.width) + beside * OVERSAMPLED
@@ -68,11 +72,21 @@ def _levels(picture: Picture, grid: Grid, on: Window) -> Sequence[Plane]:
     empty = np.zeros_like(grid.x)
     shade = empty if picture.shade is None else picture.shade
     shine = empty if picture.shine is None else picture.shine
-    kept = (_untouched(picture, shot, grid) for shot in ("before", "next"))
+    before, after = (_untouched(picture, shot, grid) for shot in ("before", "next"))
+    left_by_after = np.maximum(1 - after, 1 / DEEPEST)
     return [
         *_pointing(picture.under, on),
         *_pointing(picture.over, on),
-        *(each * DEEPEST for each in (picture.over_share, shade, shine, *kept)),
+        *(
+            each * DEEPEST
+            for each in (
+                picture.over_share,
+                shade,
+                shine,
+                before / left_by_after,
+                after,
+            )
+        ),
     ]
 
 
@@ -125,6 +139,7 @@ def warped(
         "[with_a][b_plain][kept_b]maskedmerge[plain]",
         f"[shade]lutrgb={_light_left(shade_colour)}[light]",
         "[plain][light]blend=all_mode=multiply:shortest=1[shaded]",
-        "[shaded][shine]blend=all_mode=screen:shortest=1,format=gbrp",
+        "[shaded][shine]blend=all_mode=screen:shortest=1,format=gbrp,"
+        + in_whole_frames(on),
     ]
     return ";".join(chains)

@@ -5,7 +5,7 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.layers.planes import Grid, progress, smooth
+from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
 from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.transitions.base import Window, transition
 
@@ -82,7 +82,7 @@ def silk(
         across = loose * on.height * SWAY * sway * (swaying + 0.3 * np.cos(fold))
         lit = 0.6 * folds * loose * np.sin(fold)
 
-        def drawn_out(line: float) -> tuple[np.ndarray, np.ndarray]:
+        def drawn_out(line: float) -> tuple[Plane, Plane]:
             held = line * on.height
             return grid.x + across, held + (grid.y - held) * slack
 
@@ -97,4 +97,4 @@ def silk(
         )
 
     threads = warped(on, "silk", [row, next_row, sway, folds], draw)
-    return threads + _blurred_while_stretched(on)
+    return f"{threads}{_blurred_while_stretched(on)}"

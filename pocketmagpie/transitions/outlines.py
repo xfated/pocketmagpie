@@ -4,8 +4,8 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction, flat_colour
+from pocketmagpie.layers.noise import DEEPEST
 from pocketmagpie.layers.planes import (
-    DEEPEST,
     Grid,
     Plane,
     Wanted,
@@ -14,7 +14,7 @@ from pocketmagpie.layers.planes import (
     progress,
     smooth,
 )
-from pocketmagpie.transitions.base import Window, transition
+from pocketmagpie.transitions.base import Window, in_whole_frames, transition
 
 # Picked by eye on 720x1280 travel footage, until the outlines read as light on black. Blurs
 # are parts of the height.
@@ -194,6 +194,6 @@ def outlines(
             "[b_glow][b_glow_share]blend=all_mode=multiply:shortest=1[b_light]",
             "[a_left][b_left]blend=all_mode=addition[shots]",
             "[a_light][b_light]blend=all_mode=addition[lights]",
-            "[shots][lights]blend=all_mode=screen,format=gbrp",
+            "[shots][lights]blend=all_mode=screen,format=gbrp," + in_whole_frames(on),
         ]
     )

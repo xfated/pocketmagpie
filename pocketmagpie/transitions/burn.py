@@ -20,7 +20,7 @@ from pocketmagpie.layers.noise import (
 )
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds
-from pocketmagpie.transitions.base import Window, cut_frame, transition
+from pocketmagpie.transitions.base import Window, cut_frame, in_whole_frames, transition
 from pocketmagpie.transitions.cut import first_then_next
 from pocketmagpie.transitions.dip import hold_frames
 
@@ -157,7 +157,6 @@ def burn(
         f"{_coloured(colour)},gblur=sigma={GLOW * ROWS:.3f},"
         f"scale={on.width}:{on.height}:flags=bilinear"
     )
-    in_whole_frames = f"settb=1/{on.fps:.6f},setpts=N"
     return ";".join(
         [
             f"{first_then_next(on)},{FINE_TIME_BASE},setpts=N/({on.fps:.6f}*TB)[burn_shots]",
@@ -165,6 +164,6 @@ def burn(
             _still(on, colours.movie_filter(drift), ROWS + DRIFT_ROWS, "burn_tall"),
             f"[burn_tall]crop=w={columns}:h={ROWS}:x=0:{moving}[burn_drift]",
             f"[burn_heat][burn_drift]blend=all_expr='{field}',{glow}[burn_light]",
-            f"[burn_shots][burn_light]blend=all_mode=screen:shortest=1,{in_whole_frames}",
+            f"[burn_shots][burn_light]blend=all_mode=screen:shortest=1,{in_whole_frames(on)}",
         ]
     )

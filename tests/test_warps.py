@@ -20,8 +20,15 @@ def is_next(frame):
     return frame[..., 2] > frame[..., 0]
 
 
+def test_a_half_open_puddle_is_even_where_the_water_bends_it(tmp_path):
+    settings = {"x": 0.5, "y": 0.5, "count": 1, "size": 0.3, "bend": 1, "shine": 0}
+    frames = shown(tmp_path, "drops", frames=48, **settings)
+    middle = frames[:, 70:90, 35:55, 2]
+    assert np.ptp(middle, axis=(1, 2)).max() < 6
+
+
 def holes(frame):
-    return cv2.connectedComponents(is_next(frame).astype("u1"))[0] - 1
+    return cv2.connectedComponents((frame[..., 2] > 150).astype("u1"))[0] - 1
 
 
 def test_the_first_puddle_opens_at_its_place(tmp_path):
@@ -32,9 +39,17 @@ def test_the_first_puddle_opens_at_its_place(tmp_path):
     assert rows.mean() / FRAME[1] == pytest.approx(0.7, abs=0.05)
 
 
+@pytest.mark.parametrize("settings", [{}, {"count": 8, "size": 0.3}])
+def test_what_a_puddle_has_opened_stays_open(tmp_path, settings):
+    frames = shown(tmp_path, "drops", drizzle=0, bend=0, shine=0, **settings)
+    fallen = np.maximum.accumulate(frames[..., 2], axis=0) - frames[..., 2]
+    assert fallen.max() < 0.15 * 160
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_drops_never_make_a_cluster_of_holes(tmp_path, seed):
-    frames = shown(tmp_path, "drops", count=3, drizzle=100, seed=seed, frames=48)
+    settings = {"count": 3, "drizzle": 100, "shine": 0, "seed": seed}
+    frames = shown(tmp_path, "drops", frames=48, **settings)
     assert max(holes(frame) for frame in frames) in (2, 3)
 
 
