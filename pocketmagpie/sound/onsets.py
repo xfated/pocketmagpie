@@ -55,7 +55,8 @@ HIT_BAND_JUMP_DB = 10
 # it also dropped soft hats over a loud bass.
 HIT_BAND_MOST_BELOW_DB = 20
 BAND_JUMP_AFTER_SECONDS = 0.02
-BAND_JUMP_BEFORE_SECONDS = 0.065
+# Measured on made patterns: a longer window hears the last hit of fast 16ths still ringing.
+BAND_JUMP_BEFORE_SECONDS = 0.04
 # Measured on made claps of several bursts and doubled drums: outside the middle band, where
 # quickly sung notes do the same, their first 10 ms mostly come within 4 dB of the loudest
 # point of their first 100 ms.

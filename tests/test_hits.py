@@ -171,6 +171,18 @@ def test_a_drum_whose_onset_is_found_a_moment_late_is_a_hit():
     assert onsets._struck(samples.astype(np.float32), [late]) == [late]
 
 
+def test_fast_snares_that_still_ring_are_hits():
+    strikes = [0.3 + 0.125 * number for number in range(20)]
+    samples = np.random.default_rng(1).normal(size=3 * RATE) * 1e-4
+    for number, at in enumerate(strikes):
+        loudness = 0.5 if number % 4 == 0 else 0.3
+        add(samples, loudness * noise(0.25, 0.05, number), at)
+    samples = samples.astype(np.float32)
+    found = onsets.find_onsets(samples)
+    assert len(found) > 10
+    assert onsets._struck(samples, found) == found
+
+
 def test_a_clap_of_several_bursts_over_a_pad_is_a_hit():
     assert any(abs(at - 1) < 0.03 for at in hit_times(0.06, (clap_of_bursts(), 1)))
 
