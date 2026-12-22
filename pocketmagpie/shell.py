@@ -29,6 +29,7 @@ from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
+from pocketmagpie.send_request import QUOTED_INDENT
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
     Activity,
@@ -924,7 +925,8 @@ class ShellApp(App[str | None]):
         if skipped:
             self.write(f"…{skipped} lines skipped", verbatim=True)
         for line in lines:
-            self.write(line, verbatim=self.verbatim_output)
+            quoted = line.startswith(QUOTED_INDENT)
+            self.write(line, verbatim=self.verbatim_output or quoted)
         if message.code is None:
             return
         self.process = None
