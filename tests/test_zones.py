@@ -36,7 +36,7 @@ from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
-    encode_gray_frames,
+    encode_frames,
     ffmpeg_filters,
     find_tool,
     run_tool,
@@ -257,7 +257,7 @@ def test_the_picture_moves_towards_the_grade_by_the_mask(tmp_path, invert):
     )
     window = np.arange(64, dtype=np.uint8)[None].repeat(64, 0) * 4
     mask = tmp_path / "mask.mkv"
-    encode_gray_frames([window.tobytes()], (64, 64), 30, mask)
+    encode_frames([window.tobytes()], (64, 64), 30, mask)
     source = "color=c=0x9a7050:s=64x64:r=30,format=rgb24"
     stage = zones.stage(tmp_path / "cubes", zone, mask)
     picture = colours_through(Zoned(()), tmp_path, source)

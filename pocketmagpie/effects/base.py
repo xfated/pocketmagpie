@@ -34,12 +34,17 @@ from pocketmagpie.keys import (
     sendcmd_prefix,
 )
 from pocketmagpie.pictures import pictures
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.song import Beats, Time
-from pocketmagpie.state import Seconds, State, UserError, frame_at
+from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 
 if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from pocketmagpie.framing import Box
     from pocketmagpie.transitions.base import Source
 
 FINE_TIME_BASE = "settb=AVTB"
@@ -77,7 +82,7 @@ class ColourKey(State):
 
 
 PLAIN_COLOUR, COLOUR_KEYS = "plain-colour", "colour-keys"
-UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS})
+UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS, PLACE_NAME, GIVEN_PLACE})
 
 
 def _keyed_or_plain(value: Any) -> str:
@@ -159,9 +164,16 @@ MotionFps = Annotated[
         le=60,
         description="Pictures a second that the motion shows, counted from the "
         "effect's start, each held until the next, for stepped motion; the last frame "
-        "always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.",
+        "always shows its own. 0 moves on every frame. Colour keys of shape, path "
+        "and trace are not held.",
     ),
 ]
+
+
+class ObjectInShot(NamedTuple):
+    made_from: object
+    region: "Box"
+    matte: Callable[[int], "NDArray[np.uint8] | None"]
 
 
 class Canvas(NamedTuple):
@@ -175,6 +187,7 @@ class Canvas(NamedTuple):
     shot_frames: int
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
+    objects: Callable[[PointedObject], ObjectInShot] | None = None
 
 
 class Use(State):
@@ -334,8 +347,8 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, text, overlay, grid, light_leak, "
-                    "flare, rain, gate): on effects that change the shot (blur, glitch, "
+                    "something new (flat, shape, path, trace, map, text, overlay, grid, "
+                    "light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
                     "normal: the others change little, or tint the shot grey.",
@@ -415,6 +428,14 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
         | matte_versions(uses)
         | pictures.hashes({name for name in named if name})
     )
+
+
+def used_inputs(folder: Folder, uses: list[Use]) -> dict[str, str]:
+    return {
+        f"effects/{name}/inputs": found(folder)
+        for name in {use.effect for use in uses}
+        if (found := find(name).extra.get("inputs"))
+    }
 
 
 # ffmpeg 6.1 refuses a gblur sigma above 1024.
@@ -606,10 +627,13 @@ def covered_frames(on: Canvas) -> range:
 
 
 def held_frames(on: Canvas, motion_fps: int) -> list[int]:
-    covered = covered_frames(on)
-    if not 0 < motion_fps < on.fps or not covered:
+    return held(covered_frames(on), on.fps, motion_fps)
+
+
+def held(covered: range, fps: float, motion_fps: int) -> list[int]:
+    if not 0 < motion_fps < fps or not covered:
         return list(covered)
-    pictures_a_frame = motion_fps / on.fps
+    pictures_a_frame = motion_fps / fps
     held = [
         covered.start
         + math.ceil(

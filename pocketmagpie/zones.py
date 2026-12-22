@@ -22,7 +22,7 @@ from pocketmagpie.cutouts import (
     saved_cutouts,
     smooth_edged,
 )
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
@@ -35,7 +35,7 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 from pocketmagpie.timing import Playback
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.tools import encode_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.assemble import Clip
@@ -444,7 +444,7 @@ def following(
     return shape_follow.follow(filmed.folder.state / "cache/zones", footage, at, inside)
 
 
-def _cut_out(filmed: Filmed, thing: SoftObject) -> Path:
+def cut_out_of_shot(filmed: Filmed, thing: PointedObject) -> Path:
     start, end = filmed.in_, filmed.out
     if filmed.freeze:
         first = picture_frame(0, start, filmed.rate, filmed.rate)
@@ -465,7 +465,7 @@ def missing_cut_outs(filmed: Filmed, zones: Sequence[Zone]) -> list[str]:
     for zone in zones:
         if zone.object:
             try:
-                _cut_out(filmed, zone.object)
+                cut_out_of_shot(filmed, zone.object)
             except UserError as refusal:
                 refusals.append(str(refusal))
     return refusals
@@ -479,7 +479,7 @@ def window_video(
     fps: float,
 ) -> Path:
     track = following(filmed, shape, frames) if shape else None
-    cut_out = _cut_out(filmed, thing) if thing else None
+    cut_out = cut_out_of_shot(filmed, thing) if thing else None
     proxy = ready_proxy(filmed.folder, filmed.file)
     stat = proxy.stat()
     made = short_fingerprint(
@@ -509,7 +509,7 @@ def window_video(
     )
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    encode_gray_frames(_drawn(window, frames), filmed.size, fps, output)
+    encode_frames(_drawn(window, frames), filmed.size, fps, output)
     return output
 
 
