@@ -23,6 +23,22 @@ RATIO = Keyed(0.2, 5)
 SCALE = Keyed(0.05, 1)
 MASK_VERSION = 1
 
+RATIO_HELP = (
+    "Width over height of the window. The window is the largest "
+    "of this ratio that fits the frame, times scale."
+)
+SCALE_HELP = "Size of the window, as a part of the largest that fits."
+CentreX = Annotated[
+    Fraction, Field(description="Centre of the window, from the left edge.")
+]
+CentreY = Annotated[
+    Fraction, Field(description="Centre of the window, from the top edge.")
+]
+Rounding = Annotated[
+    Fraction,
+    Field(description="Corner radius, as a part of half the window's shorter side."),
+]
+
 
 class Window(NamedTuple):
     left: float
@@ -43,7 +59,7 @@ def _past_the_border_if_on_it(
     )
 
 
-def _window(
+def gate_window(
     size: tuple[int, int],
     ratio: float,
     scale: float,
@@ -74,7 +90,7 @@ def _open_share(distance: np.ndarray, soft_edge: float) -> np.ndarray:
     return np.clip(0.5 - distance / soft_edge, 0, 1)
 
 
-def _mask(window: Window, size: tuple[int, int]) -> np.ndarray:
+def gate_mask(window: Window, size: tuple[int, int]) -> np.ndarray:
     width, height = size
     across = _outside_by(width, window.left, window.right, window.corner)
     down = _outside_by(height, window.top, window.bottom, window.corner)
@@ -101,31 +117,11 @@ def _mask(window: Window, size: tuple[int, int]) -> np.ndarray:
 )
 def gate(
     on: Canvas,
-    ratio: Annotated[
-        Moving,
-        RATIO,
-        Field(
-            description="Width over height of the window. The window is the largest "
-            "of this ratio that fits the frame, times scale."
-        ),
-    ] = 1.85,
-    scale: Annotated[
-        Moving,
-        SCALE,
-        Field(description="Size of the window, as a part of the largest that fits."),
-    ] = 1,
-    x: Annotated[
-        Fraction, Field(description="Centre of the window, from the left edge.")
-    ] = 0.5,
-    y: Annotated[
-        Fraction, Field(description="Centre of the window, from the top edge.")
-    ] = 0.5,
-    round: Annotated[
-        Fraction,
-        Field(
-            description="Corner radius, as a part of half the window's shorter side."
-        ),
-    ] = 0,
+    ratio: Annotated[Moving, RATIO, Field(description=RATIO_HELP)] = 1.85,
+    scale: Annotated[Moving, SCALE, Field(description=SCALE_HELP)] = 1,
+    x: CentreX = 0.5,
+    y: CentreY = 0.5,
+    round: Rounding = 0,
     softness: Annotated[
         float,
         Field(ge=0, le=0.2, description="Width of a soft edge, part of the height."),
@@ -143,7 +139,7 @@ def gate(
     scale_on = on_frames(scale, on.fps, SCALE)
     opacity_on = on_frames(opacity, on.fps, UNIT)
     windows = [
-        _window(
+        gate_window(
             size,
             ratio_on(frame),
             scale_on(frame),
@@ -156,7 +152,7 @@ def gate(
     ]
     still = len(set(windows)) == 1
     drawn = windows[:1] if still else windows
-    frames = drawn_once_while_held(drawn, lambda window: _mask(window, size))
+    frames = drawn_once_while_held(drawn, lambda window: gate_mask(window, size))
     made_from = [drawn, size, on.fps, MASK_VERSION]
     made = cached_layer("gate", made_from, frames, size, on.fps, on.cache)
     repeats = len(windows) - 1 if still else 0
