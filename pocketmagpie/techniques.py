@@ -442,8 +442,7 @@ def remove(name: str) -> list[str]:
 
 def rename(old: str, new: str) -> Technique:
     check_name(new)
-    if not folder().parent.exists():
-        find(old)
+    folder().parent.mkdir(parents=True, exist_ok=True)
     with locked(_lock()):
         found = find(old)
         if exists(new):

@@ -180,8 +180,11 @@ def _drop_older(name: str, kept: Path) -> None:
 
 def sample(name: str) -> Path:
     kind, tool = _found(name)
-    if folder().is_symlink():
-        raise UserError(f"{tilde(folder())} is a link. Fix: remove the link")
+    if folder().resolve() != Path.home().resolve() / ".pocketmagpie/samples":
+        raise UserError(
+            f"{tilde(folder())} is or is inside a link. Fix: remove the link, so that "
+            "~/.pocketmagpie is a normal folder"
+        )
     example = _with_a_picture(name, kind, tool.examples[0])
     target = _file(name, tool, kind, example)
     if not target.is_symlink() and target.is_file():
@@ -191,12 +194,6 @@ def sample(name: str) -> Path:
         if target.is_symlink():
             target.unlink()
         if not target.is_file():
-            try:
-                _make(kind, name, example, target)
-            except ValueError:
-                raise UserError(
-                    f"{tilde(folder())} is or is inside a link. Fix: remove the link, so that "
-                    "~/.pocketmagpie is a normal folder"
-                ) from None
+            _make(kind, name, example, target)
             _drop_older(name, target)
     return target

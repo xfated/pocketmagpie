@@ -211,37 +211,41 @@ function techniqueRow({ name, about, shots, length, by, at }) {
 
 const sampleCards = {};
 
-function samplesCard(kind, title, samples) {
-  sampleCards[kind] ??= makeSamplesCard(
-    title,
-    samples.filter((sample) => sample.kind === kind),
-  );
-  return sampleCards[kind];
-}
-
-function makeSamplesCard(title, samples) {
-  const slots = samples.map(() => el("p", { className: "quiet" }, "Making the sample..."));
+function samplesCard(kind, title, all) {
+  if (sampleCards[kind]) return sampleCards[kind];
+  const samples = all.filter((sample) => sample.kind === kind);
+  const slots = samples.map(() => el("p", { className: "quiet" }));
   const tiles = samples.map(({ name, description }, n) =>
     el("li", {}, el("strong", {}, named(name)), el("div", { className: "quiet" }, description), slots[n]),
   );
   let making = false;
   const open = async () => {
     making = true;
-    for (const [n, { name }] of samples.entries()) {
-      if (slots[n].localName === "p") slots[n] = await showSample(name, slots[n]);
+    try {
+      for (const [n, { name }] of samples.entries()) {
+        if (slots[n].localName !== "p") continue;
+        slots[n].textContent = "Making the sample...";
+        slots[n] = await showSample(name, slots[n]);
+      }
+    } finally {
+      making = false;
     }
-    making = false;
   };
   const toggled = (event) => event.target.open && !making && open();
   const list = el("ul", { className: "tiles" }, ...tiles);
-  return el("section", { className: "card" }, el("details", { ontoggle: toggled }, el("summary", {}, title), list));
+  sampleCards[kind] = el(
+    "section",
+    { className: "card" },
+    el("details", { ontoggle: toggled }, el("summary", {}, title), list),
+  );
+  return sampleCards[kind];
 }
 
 async function showSample(name, slot) {
   const src = `/sample/${encodeURIComponent(name)}`;
   const answer = await fetch(src).catch(() => null);
   if (answer?.ok) {
-    await answer.body?.cancel();
+    await answer.body?.cancel().catch(() => {});
     const video = el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" });
     slot.replaceWith(video);
     return video;

@@ -1192,19 +1192,24 @@ def test_a_technique_is_renamed_and_deleted_after_a_question_in_chrome(
         ).save(techniques.folder() / f"{name}.json")
 
     keep("grid")
+    keep("other")
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#taste")
     row = page.locator("#taste li").first
     expect(row).to_contain_text("grid")
     row.get_by_role("button", name="Rename").click()
+    row.get_by_label("New name").fill("other")
+    row.get_by_role("button", name="Rename").click()
+    expect(page.locator("#message")).to_contain_text("already used")
     row.get_by_label("New name").fill("cells")
-    keep("other")
+    keep("late")
     page.wait_for_timeout(2500)
     expect(row.get_by_label("New name")).to_have_value("cells")
     row.get_by_role("button", name="Rename").click()
     expect(row).to_contain_text("cells")
-    assert techniques.names() == ["cells", "other"]
+    expect(page.locator("#message")).to_have_text("")
+    assert techniques.names() == ["cells", "late", "other"]
     row.get_by_role("button", name="Delete").click()
     question = row.get_by_text("Delete cells? It can't be brought back.")
     expect(question).to_be_visible()
@@ -1213,11 +1218,11 @@ def test_a_technique_is_renamed_and_deleted_after_a_question_in_chrome(
     expect(question).to_be_visible()
     row.get_by_role("button", name="Keep it").click()
     expect(row.get_by_role("button", name="Delete")).to_be_visible()
-    assert techniques.names() == ["cells", "other", "zeta"]
+    assert techniques.names() == ["cells", "late", "other", "zeta"]
     row.get_by_role("button", name="Delete").click()
     row.get_by_role("button", name="Delete").click()
     expect(page.locator("#taste")).not_to_contain_text("cells")
-    assert techniques.names() == ["other", "zeta"]
+    assert techniques.names() == ["late", "other", "zeta"]
     assert errors == []
 
 

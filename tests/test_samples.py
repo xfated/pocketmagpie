@@ -78,17 +78,17 @@ def test_a_transition_sample_plays_from_the_first_shot_to_the_next(name, library
     assert played.shape[:3] == (2 * shot + window, samples.HEIGHT, samples.WIDTH)
     shot_a = drawn_plain(samples._sunset, shot + window)
     shot_b = drawn_plain(samples._ripples, window + shot)
-    middle, end = shot + window // 2, shot + window - 1
-    assert gaps(played[:1], shot_a[:1]).max() < SHOWN
-    assert gaps(played[-1:], shot_b[-1:]).max() < SAME_AFTER_MOTION
-    assert (
-        gaps(played[end : end + 1], shot_b[window - 1 : window]).max()
-        < SAME_AFTER_MOTION
-    )
+
+    def gap(frame, reference, at):
+        return gaps(played[frame][None], reference[at][None]).max()
+
+    middle, end = window // 2, window - 1
+    assert gap(0, shot_a, 0) < SHOWN
+    assert gap(-1, shot_b, -1) < SAME_AFTER_MOTION
+    assert gap(shot + end, shot_b, end) < SAME_AFTER_MOTION
     if name != "cut":
-        halfway = played[middle : middle + 1]
-        assert gaps(halfway, shot_a[middle : middle + 1]).max() > MIXED
-        assert gaps(halfway, shot_b[window // 2 : window // 2 + 1]).max() > MIXED
+        assert gap(shot + middle, shot_a, shot + middle) > MIXED
+        assert gap(shot + middle, shot_b, middle) > MIXED
     assert gaps(played[:1], played[-1:]).max() > 20
 
 
@@ -136,7 +136,7 @@ def test_a_linked_samples_folder_is_refused(tmp_path):
     elsewhere.mkdir()
     samples.folder().parent.mkdir(parents=True)
     samples.folder().symlink_to(elsewhere)
-    with pytest.raises(UserError, match="is a link"):
+    with pytest.raises(UserError, match="is or is inside a link"):
         samples.sample("cut")
     assert list(elsewhere.iterdir()) == []
 
@@ -148,22 +148,30 @@ def test_the_command_prints_the_path_and_refuses_an_unknown_name(library):
     assert result.exit_code == 1 and "choose from blur" in result.stderr
 
 
-def test_a_new_transition_version_makes_another_file(library, monkeypatch):
-    old = samples.sample("mix")
+def new_transition_version(monkeypatch):
     tool = transitions.TRANSITIONS["mix"]
     monkeypatch.setitem(
         transitions.TRANSITIONS, "mix", tool._replace(version=tool.version + 1)
     )
-    new = samples.sample("mix")
-    assert new != old and new.is_file() and not old.exists()
 
 
-def test_a_replaced_picture_of_the_same_name_makes_another_file():
-    picture = Path.home() / ".pocketmagpie/pictures/logo.png"
-    make_picture(picture)
-    old = samples.sample("overlay")
-    ffmpeg("-f", "lavfi", "-i", "color=blue:s=16x16", "-frames:v", "1", "-y", picture)
-    new = samples.sample("overlay")
+def replaced_picture(monkeypatch):
+    ffmpeg(
+        *("-f", "lavfi", "-i", "color=blue:s=16x16", "-frames:v", "1", "-y"),
+        Path.home() / ".pocketmagpie/pictures/logo.png",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [("mix", new_transition_version), ("overlay", replaced_picture)],
+)
+def test_a_new_tool_version_or_a_replaced_picture_makes_another_file(
+    name, change, library, monkeypatch
+):
+    old = samples.sample(name)
+    change(monkeypatch)
+    new = samples.sample(name)
     assert new != old and new.is_file() and not old.exists()
 
 

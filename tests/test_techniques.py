@@ -1,8 +1,7 @@
 import json
 import shutil
 import subprocess
-import threading
-import time
+from contextlib import contextmanager
 
 import pytest
 from helpers import CLICKS, cut, make_trip, pmag
@@ -14,7 +13,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
 from pocketmagpie.scan import library
 from pocketmagpie.sound import Placed
-from pocketmagpie.state import FolderSettings, UserError, locked, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool
 from pocketmagpie.transitions import Then
 
@@ -227,7 +226,7 @@ def test_renaming_refuses_a_missing_name_a_bad_name_a_taken_name_and_a_linked_fo
     assert sorted(path.name for path in moved.iterdir()) == ["cells.json", "grid.json"]
 
 
-def test_renaming_moves_a_linked_example_without_following_it(tmp_path):
+def test_renaming_drops_a_linked_example_without_following_it(tmp_path):
     keep_technique("grid")
     outside = tmp_path / "private.mp4"
     outside.write_bytes(b"private")
@@ -264,22 +263,20 @@ def test_a_stray_clip_of_the_new_name_is_not_adopted():
     assert techniques.shown("cells").example is None
 
 
-def test_a_technique_removed_while_a_rename_waits_for_the_lock_is_not_brought_back():
+def test_a_technique_removed_while_a_rename_waits_for_the_lock_is_not_brought_back(
+    monkeypatch,
+):
     keep_technique("grid", ".mp4")
-    refused = []
+    real = techniques.locked
 
-    def rename():
-        try:
-            techniques.rename("grid", "cells")
-        except UserError as error:
-            refused.append(str(error))
+    @contextmanager
+    def removed_first(path):
+        for each in techniques.folder().glob("grid.*"):
+            each.unlink()
+        with real(path):
+            yield
 
-    with locked(techniques._lock()):
-        waiting = threading.Thread(target=rename)
-        waiting.start()
-        time.sleep(0.3)
-        for path in techniques.folder().glob("grid.*"):
-            path.unlink()
-    waiting.join()
-    assert "no technique called grid" in refused[0]
+    monkeypatch.setattr(techniques, "locked", removed_first)
+    with pytest.raises(UserError, match="no technique called grid"):
+        techniques.rename("grid", "cells")
     assert list(techniques.folder().iterdir()) == []
