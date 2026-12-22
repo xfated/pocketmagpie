@@ -2159,7 +2159,7 @@ Examples:
 
 ### text
 
-The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
@@ -2175,11 +2175,13 @@ The shape of words, white where the letters are: a knockout. It is a fixed shape
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "title": "Margin", "type": "number"}
+- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "title": "Grow", "type": "boolean"}
 
 Examples:
 
 - `{"words": "ME", "font": "Helvetica", "size": 0.3}`
 - `{"words": "NO\nWAY", "font": "Helvetica", "size": 0.2, "x": 0.3, "y": 0.6, "angle": -8, "margin": 0.06}`
+- `{"words": "GO", "font": "Helvetica", "size": 0.3, "grow": true, "ease": "cubic-in"}`
 
 ### tiles
 

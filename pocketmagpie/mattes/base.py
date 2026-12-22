@@ -22,6 +22,7 @@ PACE = Pace()
 PACING = ("ease", "way", "from", "to")
 UNSAVED_DEFAULTS: dict[str, Any] = {
     "dilate": 0,
+    "grow": False,
     "reverse": False,
     "sequence": [],
     "together": 1,
