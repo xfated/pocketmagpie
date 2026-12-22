@@ -227,8 +227,8 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
 - **Look at every cut-out before it is used.** Read its `sheet` once: up to 8 frames, cropped
   around each frame's cut-out, each as the picture with the matte's outline and the cut-out on
   magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
-  "what the sheet shows"`. The `subject` matte and `object-keys` refuse one that is not
-  judged good. `check` in the answer is the verdict already given: don't look again.
+  "what the sheet shows"`. The `subject` matte, `object-keys` and grade zones refuse one
+  that is not judged good. `check` in the answer is the verdict already given: don't look again.
 - Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
   held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
   front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
@@ -258,7 +258,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in**), and `pmag object-keys` reads them to place keys (see **Call-out that follows**). No other effect, transition or mask reads them yet, so do not promise one that does.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in**), and `pmag object-keys` reads them to place keys (see **Call-out that follows**), and a grade zone's `object` reads them (see the grade skill). No other effect, transition or mask reads them yet, so do not promise one that does.
 
 ## Not built yet
 

@@ -3,6 +3,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
+from functools import cache
 from math import ceil, floor
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -26,6 +27,8 @@ from pocketmagpie.state import (
     UserError,
     clamp_range,
     clip_fix,
+    file_hash,
+    fingerprint,
     folder_settings,
     refuse_links,
     replace_file,
@@ -35,6 +38,7 @@ from pocketmagpie.steadying import Matte, Packed, steadied, unpack
 from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 2
+LAND_EARLIER_FIX = "land the piece earlier, move `in` earlier, or end the inset earlier"
 NO_SUBJECT_FIX = "try the other --of, or another range."
 NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
 HALF = 127
@@ -463,6 +467,10 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
+    def number_of(self, proxy_frame: int) -> int:
+        number = proxy_frame - round(self.start * self.fps)
+        return min(max(0, number), len(self.present) - 1)
+
     def matte(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
@@ -479,6 +487,28 @@ def load_saved(path: Path) -> SavedCutouts:
             float(saved["fps"]),
             float(saved["start"]),
         )
+
+
+def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
+    if matte.shape == (size[1], size[0]):
+        return matte
+    return np.asarray(
+        cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
+    )
+
+
+@cache
+def _hashed(path: Path, modified: int, size: int) -> str:
+    return file_hash(path)
+
+
+def cut_out_hash(path: Path) -> str:
+    found = path.stat()
+    return _hashed(path, found.st_mtime_ns, found.st_size)
+
+
+def cutout_inputs(folder: Folder) -> str:
+    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
 
 
 def cutouts_command(clip: str, start: Seconds, end: Seconds, target: Target) -> str:
@@ -582,16 +612,10 @@ def saved_cutouts(
     start: Seconds,
     end: Seconds,
     target: Target,
+    shorter_fix: str = LAND_EARLIER_FIX,
     afterwards: str = "render again",
 ) -> Path:
-    found = _located(
-        folder,
-        clip,
-        start,
-        end,
-        target,
-        "land the piece earlier, move `in` earlier, or end the inset earlier",
-    )
+    found = _located(folder, clip, start, end, target, shorter_fix)
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
     if not found.path.exists():
