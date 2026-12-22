@@ -199,6 +199,7 @@ def _states(
 
 @effect(
     inputs=lambda folder: maps.version_in_use(),
+    draws=True,
     examples=[
         {
             "show": ["Westmark", "Eastmark"],

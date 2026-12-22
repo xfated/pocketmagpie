@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from pocketmagpie import timing
-from pocketmagpie.colour import Gamma
+from pocketmagpie.colour import Gamma, Grade
 from pocketmagpie.effects.base import Blend, Colour, Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
@@ -88,6 +88,9 @@ class Inset(State):
     blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
+    grade: Grade = Field(
+        default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
+    )
 
     @property
     def playback(self) -> Playback:

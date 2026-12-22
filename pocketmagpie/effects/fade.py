@@ -20,7 +20,8 @@ from pocketmagpie.keys import EASES_LISTED, Ease, Key
         {"way": "in"},
         {"way": "out", "colour": "white"},
         {"way": "out", "ease": "cubic-in", "amount": 0.5},
-    ]
+    ],
+    over_its_span=True,
 )
 def fade(
     on: Canvas,

@@ -5,6 +5,32 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 # Fixing comments
 
+## Find the cause first
+
+A note says where something felt wrong. The thing it names is the nearest thing the user could
+point at, and a cause they give is a clue. You are the director: find what is really wrong.
+Before you change anything, work out these four for each note:
+
+1. **What is there.** Look at that place: frames, the edit, the song and the sounds. Measure
+   what can be measured, such as how far a hit is from the beat or how large a zoom is.
+2. **Why it bothers a viewer.** Imagine only the named thing changed: another colour, a
+   shorter length. If the place would still feel wrong, the cause is larger: the effect
+   itself, the shot, too many alike, or where it sits in the song.
+3. **Where else.** Find every other place in the edit with the same cause, and settle them
+   together. A trick that keeps coming back often covers for something, such as too few shots.
+4. **Your pick and why**, out of everything the kit can do and not only the tool that is there
+   now. Then one or two other ways, and the plain one, such as a straight cut.
+
+Then act:
+
+- **They told you what to do, and it can be done** ("one second longer", "black and white"):
+  do exactly that. If you see something better, add it in one line.
+- **The cause is larger than the note:** build your pick, not the small change with a doubt
+  beside it. Say what you did instead of the literal note, why, and the other ways.
+- **The readings lead to really different videos**, or your pick loses something they said they
+  love: show the options with your pick first, and fix the other notes meanwhile.
+- **They say it again after hearing your reason:** do it their way.
+
 ## For each comment
 
 1. Start from `pmag comments --json`, open ones first. A comment can also come in the chat:
@@ -28,7 +54,8 @@ description: Turn the user's comments on a draft into changes, and say what chan
    - About how the user likes videos in general (pacing, how long shots hold, fonts,
      effects, length), such as "cuts too fast, I can't focus on a scene": keep it with
      `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
-     "<their point, about the style>"` and add `--taste <id>`. A comment can be both.
+     "<their point, about the style>"` and add `--taste <id>`. Write the cause you found and
+     not only the thing they named, so that the next video avoids it. A comment can be both.
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
      taste (such as "let an action finish before the cut" for craft): ask the user once
@@ -36,7 +63,7 @@ description: Turn the user's comments on a draft into changes, and say what chan
      exist").
    - Say in one line what was kept, such as "Kept as taste: hold a shot long enough to
      follow it." Sorting again replaces the old sort.
-5. Make the smallest change that answers it:
+5. Make the smallest change that removes the cause:
    - another shot: `pmag edit swap <number> <shot>`;
    - longer or shorter: `pmag edit trim <number> --out <change>`;
    - order: `pmag edit move <number> --to <number>`;
@@ -54,11 +81,10 @@ description: Turn the user's comments on a draft into changes, and say what chan
    since the comment; undo, redo, restore and pick don't count. If no change is needed, or no
    tool can do it, leave the comment open and say why in the chat.
 7. Say in one line what changed, such as "At 0:12, shot 4 ends a beat earlier."
+   Where you did more or other than the note asked, add the cause and the other ways.
 
 ## Rules
 
-- When a comment can be read two ways that differ a lot, ask. Otherwise take the likely
-  reading, and say which.
 - When no tool can do what a comment asks, say so, and offer `pmag request-tool`.
 - A change can be taken back with `pmag edit undo`.
 - After all the comments, render one draft and judge it, then report.

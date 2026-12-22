@@ -172,6 +172,12 @@ class Hits(State):
     hits: list[Onset]
 
 
+def loud_hits(samples: NDArray[np.float32], least_db: float) -> list[Onset]:
+    onsets = find_onsets(samples)
+    least = median(each.strength for each in onsets) + least_db if onsets else 0
+    return [each for each in onsets if each.strength >= least]
+
+
 def song_hits(folder: Folder) -> list[Onset]:
     path = song_path(folder)
     if not path.exists():
@@ -181,9 +187,7 @@ def song_hits(folder: Folder) -> list[Onset]:
     kept = folder.state / "cache/hits" / f"{key}.json"
     if kept.exists():
         return Hits.load(kept).hits
-    onsets = find_onsets(decode_song(path))
-    least = median(each.strength for each in onsets) + least_db if onsets else 0
-    hits = [each for each in onsets if each.strength >= least]
+    hits = loud_hits(decode_song(path), least_db)
     kept.parent.mkdir(parents=True, exist_ok=True)
     Hits(hits=hits).save(kept)
     return hits

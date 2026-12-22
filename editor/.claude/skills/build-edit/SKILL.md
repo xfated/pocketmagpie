@@ -35,7 +35,8 @@ The values here are made up. Only the keys are fixed.
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
      "steady": {"smoothing": 1.0, "edges": "zoom"},
      "then": {"transition": "mix", "length": 0.5}},
-    {"clip": "c011", "in": 0.0, "until": "16b", "speed": 0.5, "sound": -12,
+    {"clip": "c011", "in": 4.0, "until": "16b", "speed": 0.5, "sound": -12,
+     "sound_before": "1 beat", "sound_fade_in": 0.3,
      "then": {"transition": "dip", "length": 1.0}}
   ],
   "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
@@ -57,6 +58,20 @@ The values here are made up. Only the keys are fixed.
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
   the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
   `speed` can't have `sound`: give it a steady speed.
+- `sound_before` and `sound_after` (with `sound`, in seconds of the reel or beats such as
+  `"2 beats"`) make J and L cuts (craft): the shot's own sound starts that long before its
+  picture, or carries on that long after it, in sync with its own picture. It can pass over
+  a whole short shot, such as a silent one between two with sound, but not the ends of the
+  reel. Both count from the cut, also under a `mix`, which blends pictures and not sounds. The
+  clip needs that much more footage there, and `build` says how much it has. Check what is
+  heard in that footage with `pmag sound-timeline`. After the build, `pmag captions` gives
+  the lines heard: one that starts or ends exactly where the shot's sound does is probably
+  cut off, though its text shows the whole line, so move that end into a pause.
+- `sound_fade_in` and `sound_fade_out` (with `sound`, same units) fade the shot's own sound
+  at the ends of what is heard. A sound of a place that starts or stops with no cut in the
+  picture sounds like a mistake without one; speech needs only a very short one. Where
+  two shots' sounds overlap, fade one out as the other comes in, and never overlap two lines
+  of speech.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears
@@ -133,8 +148,9 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 `width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
 `y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets. `fill` paints an inset one flat colour, for a silhouette with a
-matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
+as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
+the grade of a shot of the same clip, so repeat it where the two must match. `fill` paints an
+inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
 (`colour` and `seconds` change it). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
@@ -251,8 +267,9 @@ times to fit the reel, or build something else from the same effects.
    black|blur|#1a1a1a` is what shows around a fitted shot (add `--mode fit` to a shot
    that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
-   `zoom`. To frame fitted shots in a box with round corners, over a colour or the blur,
-   see the effects skill, **Rounded frame**.
+   `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
+   round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
+   edge (see the effects skill, **Rounded frame**).
 2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.

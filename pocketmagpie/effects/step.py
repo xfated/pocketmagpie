@@ -115,7 +115,8 @@ def _smeared(on: Canvas, steps: _Steps, smear: float, label: str) -> tuple[str, 
         {"rate": 8},
         {"rate": 6, "smear": 1},
         {"rate": 12, "smear": 0.5},
-    ]
+    ],
+    by_reel_frame=True,
 )
 def step(
     on: Canvas,

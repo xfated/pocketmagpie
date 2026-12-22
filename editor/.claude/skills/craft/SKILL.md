@@ -8,6 +8,25 @@ description: How a skilled director and editor thinks about story, shots, cuttin
 These are ways to think, not rules. Every choice comes from the brief, the reference, the
 footage and the user's comments, and the pitch says why.
 
+## The standard
+
+Whatever the mode, the user can post what you show them as it is, without checking it, and it
+looks like the work of a good creator today:
+
+- The footage carries it. An effect moves the footage or answers something in it. One that
+  would sit just as well on anyone's clips looks like a template: leave it out.
+- Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
+  clear of faces and of the app's own buttons and caption.
+- Colour looks meant: skin looks right, and the shots of one part match.
+- Every second has a job, and nothing is there to fill time.
+
+An old look is fine when it is the idea, such as home video, and wrong when it is a habit.
+
+What looks current changes, and what you learned has a date. Take it first from what this user
+shows you: their references, the techniques they saved, the drafts they picked and their newest
+taste notes. When nothing there tells you, keep it plain rather than guess at a trend, and ask
+for a video they like when you show the draft.
+
 ## Story
 
 - **A hook.** The first moments decide whether anyone keeps watching. Open on the
@@ -55,7 +74,19 @@ body. Break the chain only on purpose, best where the song changes.
 - **Let interactions play out.** A shot built on an interaction (a glance answered, a
   hand on a shoulder, a laugh) runs until the action ends, so the viewer sees how it
   lands. Shorten one only when the user asks for pace, and then cut between actions.
-- **J and L cuts.** Let a clip's sound start before its picture, or run on after it.
+- **J and L cuts.** Sound and picture need not cut together. In a J cut the next shot's
+  sound comes first: the train is heard, then seen. It pulls the viewer into a new place or
+  makes them curious. In an L cut a shot's sound carries on over the next picture: a line
+  over the faces that hear it, or a place's sound over its details. It holds shots
+  together as one scene.
+  - Use one where the sound gives a reason: speech, a clear sound of the place, a reaction.
+    A shot with nothing worth hearing gets a plain cut, and so does a hard contrast or a
+    hit on the beat, where sound and picture landing together is the point.
+  - The viewer must be able to tell what the early sound was once its picture comes, and a
+    line of speech that starts or runs over a cut is heard as whole words.
+  - Under a loud song nobody hears it: make room in the song there, or don't do it. Don't
+    cover a moment where the song opens up. Bring the sound in after it.
+  - Two clips of one moment can hold the same laugh or line. Hear it from one of them only.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
   makes the next one land harder.
 - **Let it breathe.** The best moment deserves a longer shot than the ones around it.
@@ -82,7 +113,8 @@ body. Break the chain only on purpose, best where the song changes.
 
 - One grade for the reel first, so clips feel like one place and one day (grade).
 - Light leads the eye. Where a shot has a ray of light or a clear subject, darken the rest
-  a little with a zone (grade) so that it stands out.
+  a little with a zone (grade) so that it stands out. A flat landscape can be relit with
+  several, along the light that is already there.
 - A change of look marks a change of part, such as night after day, or the past.
 - Ask what each effect does for the idea. One that does nothing makes the reel look
   cheaper.
