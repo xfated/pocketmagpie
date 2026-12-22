@@ -165,10 +165,10 @@ def test_the_soft_bird_is_drawn_from_tail_to_beak():
     assert early.mask[:, beak].sum() < 0.1 * whole.mask[:, beak].sum()
 
 
-def test_the_bird_is_drawn_with_the_hole_in_its_wing():
+def test_the_bird_is_drawn_with_the_white_patch_on_its_wing():
     card = signoff.MagpieCard(_film(1080, 1920), CardBackground.AUTO)
-    body, wing = card._bird(1)
-    x, y = wing.mean(0).astype(int)
+    body, patch, _belly = card._bird(1)
+    x, y = patch.mean(0).astype(int)
     assert np.array_equal(card.frame(2)[y, x], card.paper)
     assert (
         cv2.pointPolygonTest(body.astype(np.float32), (float(x), float(y)), False) > 0
