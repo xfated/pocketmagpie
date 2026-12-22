@@ -122,6 +122,7 @@ def _result_in_words(result: object) -> object:
 
 
 Seconds = float
+Fraction = Annotated[float, Field(ge=0, le=1)]
 
 # Saved times keep six decimals, so their sums can drift just past a half frame. Real times
 # in 29.97 and 23.976 fps formats sit on thousandths of a frame, so the limit is off them.

@@ -45,6 +45,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
+from pocketmagpie.pointed import SoftObject
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -92,6 +93,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
+    behind_problems,
     last_shot_problem,
     plan,
     used_versions,
@@ -134,6 +136,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **_zone_inputs(folder, cut.clips),
+        **_behind_inputs(folder, cut.effects),
     }
 
 
@@ -146,6 +149,15 @@ def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
     if any(zone.object for zone in used):
         found["zones/inputs"] = cutout_inputs(folder)
     return found
+
+
+def _behind_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, str]:
+    if not any(use.settings.get("behind") for use in uses):
+        return {}
+    return {
+        "behind": str(zones.ZONES_VERSION),
+        "behind/inputs": cutout_inputs(folder),
+    }
 
 
 def render_step(folder: Folder, *, final: bool) -> Step:
@@ -353,6 +365,8 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
+    if astray := behind_problems(cut.effects, counts, windows, style.fps):
+        raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
     uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
@@ -903,7 +917,12 @@ class Shoot:
             over,
         )
 
-    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
+    def _under(
+        self,
+        first: int,
+        frames: int,
+        matte_of: Callable[[SoftObject], str] | None = None,
+    ) -> tuple[list[str], dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -918,6 +937,7 @@ class Shoot:
                     first,
                     frames,
                     f"effect{number}",
+                    matte_of,
                 ),
             )
             for number, use in enumerate(self.uses)
@@ -1045,14 +1065,50 @@ class Shoot:
         )
         return clip.playback._replace(follow=path)
 
+    def _object_matte(
+        self,
+        clip: Clip,
+        file: File,
+        playback: Playback,
+        span: tuple[int, int],
+        stabilising: Stabilising | None,
+        thing: SoftObject,
+    ) -> str:
+        fps = self.style.fps
+        filmed = zones.Filmed.of(self.folder, file, clip)
+        shown = _frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        placed_as = compose.geometry(
+            self.folder,
+            file,
+            self._part(clip, file),
+            self.size,
+            fps,
+            self.final,
+            playback,
+            span,
+            clip.moves,
+            stabilising,
+        )
+        return compose.mask_over_shot(
+            zones.window_video(filmed, None, thing, shown, fps),
+            placed_as,
+            self.size,
+            fps,
+            span[1],
+            playback.reverse,
+        )
+
     def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
-        under, versions = self._under(first, frames)
+        playback = self._playback(clip, file)
+        matte_of = partial(
+            self._object_matte, clip, file, playback, (skip, frames), stabilising
+        )
+        under, versions = self._under(first, frames, matte_of)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(clip)
-        playback = self._playback(clip, file)
         graded = _clip_grading(
             self.folder,
             clip,

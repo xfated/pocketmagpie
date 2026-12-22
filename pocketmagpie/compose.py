@@ -1,6 +1,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import NamedTuple
 
 from pocketmagpie import colour, mattes, moves, steady, timing
@@ -22,7 +23,7 @@ from pocketmagpie.state import Folder, Seconds, frame_at
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import Source
-from pocketmagpie.zones import Zoned
+from pocketmagpie.zones import Zoned, shown_mask
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -220,6 +221,68 @@ def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
     )
 
 
+class Geometry(NamedTuple):
+    cropping: str
+    mask_cropping: str
+    working: Sequence[int]
+    moving: str
+    inner: list[int]
+
+
+def geometry(
+    folder: Folder,
+    file: File,
+    part: Box,
+    size: tuple[int, int],
+    fps: float,
+    final: bool,
+    playback: Playback,
+    span: tuple[int, int],
+    shot_moves: Sequence[moves.Use],
+    stabilising: Stabilising | None,
+) -> Geometry:
+    first = span[0]
+    left, top, across, down = part
+    assert file.video
+    inner = inner_size(file, part, size)
+    corner = f"iw*{left:.6f}:ih*{top:.6f}"
+    if playback.follow:
+        x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
+        corner = f"'{x}':'{y}'"
+    cropping = f"crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
+    mask_cropping = cropping
+    if stabilising:
+        whole = (
+            (file.video.width, file.video.height)
+            if reads_original(file, final)
+            else proxy_size(folder, file)
+        )
+        scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
+        mask_cropping = stabilised(stabilising, first, scaled) + cropping
+    working, moving = tuple(inner), ""
+    if shot_moves:
+        working, moving = moves.stage(shot_moves, pixels(file, part), inner, fps, first)
+    return Geometry(cropping, mask_cropping, working, moving, inner)
+
+
+def mask_over_shot(
+    mask: Path,
+    placed_as: Geometry,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    reverse: bool,
+) -> str:
+    filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
+    filters += f",{HOLD_LAST},trim=end_frame={frames}"
+    if reverse:
+        filters += f",{BACKWARDS}"
+    if placed_as.moving:
+        wide, high = placed_as.inner
+        filters += f",{placed_as.moving},scale={wide}:{high}:flags=bilinear"
+    return f"{filters},{_pad(size, 'black', EVEN_MIDDLE)},format=gray"
+
+
 def prepare(
     folder: Folder,
     file: File,
@@ -242,35 +305,26 @@ def prepare(
     prepared, convert = converted(folder, file, final, stabilising)
     if stabilising:
         timed += stabilised(stabilising, first, prepared)
-    left, top, across, down = part
-    assert file.video
-    wide, high = pixels(file, part)
-    inner = inner_size(file, part, size)
-    corner = f"iw*{left:.6f}:ih*{top:.6f}"
-    if playback.follow:
-        x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
-        corner = f"'{x}':'{y}'"
-    cropping = f"crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
-    filters = f"{timed}{cropping}"
-    moved = (
-        moves.stage(shot_moves, (wide, high), inner, fps, first) if shot_moves else None
+    shown = geometry(
+        folder,
+        file,
+        part,
+        size,
+        fps,
+        final,
+        playback,
+        span,
+        shot_moves,
+        stabilising,
     )
-    working = moved[0] if moved else inner
+    working, inner = shown.working, shown.inner
+    filters = f"{timed}{shown.cropping}"
     filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
     if gamma:
         filters += colour.curves(gamma)
     filters += grading
     if zoned:
-        if stabilising:
-            direct = reads_original(file, final)
-            whole = (
-                (file.video.width, file.video.height)
-                if direct
-                else proxy_size(folder, file)
-            )
-            scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
-            cropping = stabilised(stabilising, first, scaled) + cropping
-        filters += zoned.filters(cropping, working, fps)
+        filters += zoned.filters(shown.mask_cropping, working, fps)
     if look.preset and look.strength:
         lut = colour.lut_filter(colour.look_path(look.preset))
         filters += (
@@ -279,8 +333,10 @@ def prepare(
         )
     if playback.reverse:
         filters += f"{BACKWARDS},"
-    if moved:
-        filters += f"{RGB},{moved[1]},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
+    if shown.moving:
+        filters += (
+            f"{RGB},{shown.moving},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
+        )
     return filters, inner
 
 
