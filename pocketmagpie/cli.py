@@ -1544,7 +1544,7 @@ def sample_(
     ],
     as_json: Json = False,
 ) -> None:
-    """Make, or find, a short example video of a built-in effect or transition on two drawn pictures, and print its path. The Taste page shows them to the user. Kept in ~/.pocketmagpie/samples."""
+    """Make, or find, a short example video of a built-in effect or transition on pictures drawn by the engine, and print its path."""
     made = samples.sample(name)
     if as_json:
         _print_json({"sample": name, "file": str(made)})

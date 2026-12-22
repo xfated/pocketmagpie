@@ -162,7 +162,7 @@ List the transitions and mattes that an edit can use, or the settings of one.
 
 ### pmag sample
 
-Make, or find, a short example video of a built-in effect or transition on two drawn pictures, and print its path. The Taste page shows them to the user. Kept in ~/.pocketmagpie/samples.
+Make, or find, a short example video of a built-in effect or transition on pictures drawn by the engine, and print its path.
 
 - `<name>` (str, required): An effect or transition from pmag effects or pmag transitions.
 - `--json` (bool): Print a short JSON result.

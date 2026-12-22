@@ -1,4 +1,4 @@
-import { $, ask, day, draw, el, named, seconds, shownFolder, who } from "./common.js";
+import { $, APP_STOPPED, ask, day, draw, el, named, say, seconds, shownFolder, UNEXPECTED, who } from "./common.js";
 
 const NOTE_LENGTH = 300;
 
@@ -34,8 +34,8 @@ async function load(force) {
         ),
       ),
       techniquesCard(techniques),
-      builtinCard("transition", "Built-in transitions", samples),
-      builtinCard("effect", "Built-in effects", samples),
+      samplesCard("transition", "Built-in transitions", samples),
+      samplesCard("effect", "Built-in effects", samples),
       keptCard(kept),
     ];
   });
@@ -43,7 +43,10 @@ async function load(force) {
 }
 
 async function change(path, details) {
-  if (await ask(path, details)) load(true);
+  if (await ask(path, details)) {
+    say("");
+    load(true);
+  }
 }
 
 const choice = (label, options, value) => {
@@ -206,38 +209,44 @@ function techniqueRow({ name, about, shots, length, by, at }) {
   );
 }
 
-const builtin = {};
+const sampleCards = {};
 
-function builtinCard(kind, title, samples) {
-  builtin[kind] ??= samplesCard(
+function samplesCard(kind, title, samples) {
+  sampleCards[kind] ??= makeSamplesCard(
     title,
     samples.filter((sample) => sample.kind === kind),
   );
-  return builtin[kind];
+  return sampleCards[kind];
 }
 
-function samplesCard(title, samples) {
-  const list = el("ul", { className: "tiles" });
+function makeSamplesCard(title, samples) {
+  const slots = samples.map(() => el("p", { className: "quiet" }, "Making the sample..."));
+  const tiles = samples.map(({ name, description }, n) =>
+    el("li", {}, el("strong", {}, named(name)), el("div", { className: "quiet" }, description), slots[n]),
+  );
+  let making = false;
   const open = async () => {
-    const slots = samples.map(() => el("p", { className: "quiet" }, "Making the sample..."));
-    list.replaceChildren(...samples.map((sample, n) => sampleTile(sample, slots[n])));
-    for (const [n, { name }] of samples.entries()) await showSample(name, slots[n]);
+    making = true;
+    for (const [n, { name }] of samples.entries()) {
+      if (slots[n].localName === "p") slots[n] = await showSample(name, slots[n]);
+    }
+    making = false;
   };
-  const toggled = (event) => event.target.open && !list.children.length && open();
+  const toggled = (event) => event.target.open && !making && open();
+  const list = el("ul", { className: "tiles" }, ...tiles);
   return el("section", { className: "card" }, el("details", { ontoggle: toggled }, el("summary", {}, title), list));
 }
 
-const sampleTile = ({ name, description }, slot) =>
-  el("li", {}, el("strong", {}, named(name)), el("div", { className: "quiet" }, description), slot);
-
 async function showSample(name, slot) {
-  const answer = await fetch(`/sample/${encodeURIComponent(name)}`).catch(() => null);
+  const src = `/sample/${encodeURIComponent(name)}`;
+  const answer = await fetch(src).catch(() => null);
   if (answer?.ok) {
     await answer.body?.cancel();
-    const src = `/sample/${encodeURIComponent(name)}`;
-    slot.replaceWith(el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" }));
-    return;
+    const video = el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" });
+    slot.replaceWith(video);
+    return video;
   }
   const { error } = (await answer?.json().catch(() => null)) ?? {};
-  slot.textContent = error ?? "The sample could not be made. The terminal that runs pmag app says why.";
+  slot.textContent = answer ? (error ?? UNEXPECTED) : APP_STOPPED;
+  return slot;
 }

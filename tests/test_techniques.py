@@ -1,6 +1,8 @@
 import json
 import shutil
 import subprocess
+import threading
+import time
 
 import pytest
 from helpers import CLICKS, cut, make_trip, pmag
@@ -12,7 +14,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
 from pocketmagpie.scan import library
 from pocketmagpie.sound import Placed
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, locked, open_folder
 from pocketmagpie.tools import find_tool
 from pocketmagpie.transitions import Then
 
@@ -249,5 +251,35 @@ def test_a_rename_that_stops_half_way_leaves_the_technique_under_its_old_name(
         with pytest.raises(OSError):
             techniques.rename("grid", "cells")
     assert techniques.find("grid").name == "grid"
+    assert (techniques.folder() / "grid.mp4").read_bytes() == b".mp4"
+    assert (techniques.folder() / "grid.jpg").read_bytes() == b".jpg"
     assert run("technique", "rename", "grid", "cells").exit_code == 0
     assert (techniques.folder() / "cells.mp4").read_bytes() == b".mp4"
+
+
+def test_a_stray_clip_of_the_new_name_is_not_adopted():
+    keep_technique("grid")
+    (techniques.folder() / "cells.mp4").write_bytes(b"stray")
+    assert run("technique", "rename", "grid", "cells").exit_code == 0
+    assert techniques.shown("cells").example is None
+
+
+def test_a_technique_removed_while_a_rename_waits_for_the_lock_is_not_brought_back():
+    keep_technique("grid", ".mp4")
+    refused = []
+
+    def rename():
+        try:
+            techniques.rename("grid", "cells")
+        except UserError as error:
+            refused.append(str(error))
+
+    with locked(techniques._lock()):
+        waiting = threading.Thread(target=rename)
+        waiting.start()
+        time.sleep(0.3)
+        for path in techniques.folder().glob("grid.*"):
+            path.unlink()
+    waiting.join()
+    assert "no technique called grid" in refused[0]
+    assert list(techniques.folder().iterdir()) == []

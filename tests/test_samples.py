@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from contracts.checks import make_picture
+from contracts.checks import ffmpeg, make_picture
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, samples, transitions
@@ -18,6 +18,7 @@ SMALL_HEIGHT = 128
 SHOWN = 1.0
 HIDDEN_MORE = 0.5
 SAME_AFTER_MOTION = 5
+MIXED = 20
 PLAIN_FRAMES, EFFECT_FRAMES_AFTER = 10, 20
 
 
@@ -67,7 +68,6 @@ def test_an_effect_sample_plays_and_changes_the_picture_only_after_it_starts(
     assert played.shape[:3] == (samples.EFFECT_FRAMES, samples.HEIGHT, samples.WIDTH)
     gap = gaps(played, drawn_plain(samples._sunset, samples.EFFECT_FRAMES))
     before, during = gap[:PLAIN_FRAMES].max(), gap[EFFECT_FRAMES_AFTER:].max()
-    print(name, round(before, 2), round(during, 2))
     assert during > SHOWN and during > before + HIDDEN_MORE
 
 
@@ -76,10 +76,19 @@ def test_a_transition_sample_plays_from_the_first_shot_to_the_next(name, library
     played = frames_of(samples.sample(name))
     shot, window = samples.SHOT_FRAMES, samples.WINDOW_FRAMES
     assert played.shape[:3] == (2 * shot + window, samples.HEIGHT, samples.WIDTH)
-    first = drawn_plain(samples._sunset, shot + window)[:1]
-    last = drawn_plain(samples._ripples, window + shot)[-1:]
-    assert gaps(played[:1], first).max() < SHOWN
-    assert gaps(played[-1:], last).max() < SAME_AFTER_MOTION
+    shot_a = drawn_plain(samples._sunset, shot + window)
+    shot_b = drawn_plain(samples._ripples, window + shot)
+    middle, end = shot + window // 2, shot + window - 1
+    assert gaps(played[:1], shot_a[:1]).max() < SHOWN
+    assert gaps(played[-1:], shot_b[-1:]).max() < SAME_AFTER_MOTION
+    assert (
+        gaps(played[end : end + 1], shot_b[window - 1 : window]).max()
+        < SAME_AFTER_MOTION
+    )
+    if name != "cut":
+        halfway = played[middle : middle + 1]
+        assert gaps(halfway, shot_a[middle : middle + 1]).max() > MIXED
+        assert gaps(halfway, shot_b[window // 2 : window // 2 + 1]).max() > MIXED
     assert gaps(played[:1], played[-1:]).max() > 20
 
 
@@ -137,3 +146,42 @@ def test_the_command_prints_the_path_and_refuses_an_unknown_name(library):
     assert Path(made["file"]).is_file() and made["sample"] == "cut"
     result = CliRunner().invoke(app, ["sample", "nothing"])
     assert result.exit_code == 1 and "choose from blur" in result.stderr
+
+
+def test_a_new_transition_version_makes_another_file(library, monkeypatch):
+    old = samples.sample("mix")
+    tool = transitions.TRANSITIONS["mix"]
+    monkeypatch.setitem(
+        transitions.TRANSITIONS, "mix", tool._replace(version=tool.version + 1)
+    )
+    new = samples.sample("mix")
+    assert new != old and new.is_file() and not old.exists()
+
+
+def test_a_replaced_picture_of_the_same_name_makes_another_file():
+    picture = Path.home() / ".pocketmagpie/pictures/logo.png"
+    make_picture(picture)
+    old = samples.sample("overlay")
+    ffmpeg("-f", "lavfi", "-i", "color=blue:s=16x16", "-frames:v", "1", "-y", picture)
+    new = samples.sample("overlay")
+    assert new != old and new.is_file() and not old.exists()
+
+
+def test_a_linked_sample_is_replaced_and_never_served(library, tmp_path):
+    made = samples.sample("cut")
+    outside = tmp_path / "private.mp4"
+    outside.write_bytes(b"private")
+    made.unlink()
+    made.symlink_to(outside)
+    served = samples.sample("cut")
+    assert served == made and not served.is_symlink() and served.stat().st_size > 1000
+    assert outside.read_bytes() == b"private"
+
+
+def test_a_linked_pocketmagpie_folder_says_the_fix(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    Path.home().mkdir(parents=True, exist_ok=True)
+    (Path.home() / ".pocketmagpie").symlink_to(real)
+    with pytest.raises(UserError, match="inside a link. Fix: remove the link"):
+        samples.sample("cut")

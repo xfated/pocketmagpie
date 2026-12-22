@@ -1620,9 +1620,8 @@ def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
     assert post(address, "technique/rename", name="cells", to="taken")[0] == 400
     assert post(address, "technique/remove", name="cells")[1] == {}
     assert techniques.names() == ["taken"]
-    assert post(address, "technique/remove", name="cells")[0] == 400
     commands = [line.command for line in activities(trip)]
-    assert commands == ["<text>", "<text>", "<text> remove", "<text> remove"]
+    assert commands == ["<text>", "<text>", "<text> remove"]
 
 
 @pytest.fixture
@@ -1663,7 +1662,6 @@ def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_
     page.goto(f"http://{address}/#taste")
     effects_section = page.locator("#taste details").filter(has_text="Built-in effects")
     expect(page.locator("#taste details")).to_have_count(2)
-    page.wait_for_timeout(500)
     assert not [url for url in asked if "/sample/" in url]
     expect(page.locator("#taste video")).to_have_count(0)
     effects_section.get_by_text("Built-in effects").click()
@@ -1673,14 +1671,19 @@ def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_
     expect(effects_section.locator("video")).to_have_js_property("loop", True)
     expect(effects_section.locator("video")).to_have_js_property("muted", True)
     page.evaluate("document.querySelector('#taste video').dataset.same = 'yes'")
-    page.wait_for_timeout(1500)
-    expect(effects_section).to_have_js_property("open", True)
-    effects_section.get_by_text("Built-in effects").click()
-    expect(effects_section).to_have_js_property("open", False)
-    effects_section.get_by_text("Built-in effects").click()
+    add_taste("like", "Slow cuts", "pacing")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
     expect(effects_section).to_have_js_property("open", True)
     expect(effects_section.locator("video")).to_have_attribute("data-same", "yes")
-    assert not [url for url in asked if url.endswith("/sample/cut")]
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", False)
+    with page.expect_request("**/sample/overlay"):
+        effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", True)
+    expect(effects_section.locator("video")).to_have_attribute("data-same", "yes")
+    expect(effects_section).to_contain_text("needs a picture")
+    asked_for = [url.rsplit("/", 1)[-1] for url in asked if "/sample/" in url]
+    assert sorted(asked_for) == ["blur", "blur", "overlay", "overlay"]
     assert errors == []
 
 

@@ -188,7 +188,15 @@ def sample(name: str) -> Path:
         return target
     folder().mkdir(parents=True, exist_ok=True)
     with locked(_lock(), MAKING_SECONDS):
+        if target.is_symlink():
+            target.unlink()
         if not target.is_file():
-            _make(kind, name, example, target)
+            try:
+                _make(kind, name, example, target)
+            except ValueError:
+                raise UserError(
+                    f"{tilde(folder())} is or is inside a link. Fix: remove the link, so that "
+                    "~/.pocketmagpie is a normal folder"
+                ) from None
             _drop_older(name, target)
     return target

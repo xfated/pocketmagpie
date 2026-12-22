@@ -1,5 +1,6 @@
 import math
 import re
+import shutil
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -423,28 +424,36 @@ def place(
     return Placed(_filled(moved, clips), round(ratio, 6), open_holes)
 
 
-def remove(name: str) -> list[str]:
-    find(name)
+def _delete_files(name: str) -> list[str]:
     removed = []
-    with locked(_lock()):
-        for suffix in SUFFIXES:
-            path = _file(name, suffix)
-            if path.is_symlink() or path.is_file():
-                path.unlink()
-                removed.append(path.name)
+    for suffix in SUFFIXES:
+        path = _file(name, suffix)
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+            removed.append(path.name)
     return removed
 
 
-def rename(old: str, new: str) -> Technique:
-    found = find(old)
-    check_name(new)
+def remove(name: str) -> list[str]:
+    find(name)
     with locked(_lock()):
+        return _delete_files(name)
+
+
+def rename(old: str, new: str) -> Technique:
+    check_name(new)
+    if not folder().parent.exists():
+        find(old)
+    with locked(_lock()):
+        found = find(old)
         if exists(new):
             raise UserError(f"The name {new} is already used. Fix: choose another name")
+        _delete_files(new)
         for suffix in SUFFIXES[1:]:
-            if _file(old, suffix).is_symlink() or _file(old, suffix).is_file():
-                _file(old, suffix).replace(_file(new, suffix))
+            example = _file(old, suffix)
+            if example.is_file() and not example.is_symlink():
+                shutil.copyfile(example, _file(new, suffix))
         renamed = found.model_copy(update={"name": new})
         renamed.save(_file(new, ".json"))
-        _file(old, ".json").unlink()
+        _delete_files(old)
     return renamed
