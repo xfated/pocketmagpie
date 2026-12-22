@@ -265,7 +265,7 @@ def uses(
 
 
 def draws_text(cut: "Revision") -> bool:
-    return draws_labels(cut) or any(use.effect == "text" for use in cut.effects)
+    return any(use.effect == "text" for use in cut.effects) or draws_labels(cut)
 
 
 def draws_labels(cut: "Revision") -> bool:
