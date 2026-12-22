@@ -142,7 +142,7 @@ from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_change
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
-from pocketmagpie.sound import extract, library, online, recordings
+from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
@@ -3842,7 +3842,7 @@ def find_sounds(
     ] = online.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    """Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first, then effects of the Wyzowl kit (see `sounds kit`; nothing is sent for either), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
     found = online.find(" ".join(words), licence, count)
     if as_json:
         _print_json(found)
@@ -3856,6 +3856,40 @@ def find_sounds(
         say(note)
 
 
+@sounds.command("kit")
+def list_kit(
+    words: Annotated[
+        list[str] | None,
+        typer.Argument(help="What happens in the picture, such as whip pan or title."),
+    ] = None,
+    group: Annotated[
+        str | None, typer.Option(help="Only this group, such as whooshes.")
+    ] = None,
+    count: Annotated[int, typer.Option(min=1, help="Most sounds.")] = kit.DEFAULT_COUNT,
+    as_json: Json = False,
+) -> None:
+    """Choose from the 320 sound effects of Wyzowl's kit, which need no credit. Nothing is sent or downloaded. Alone it lists the groups, each with what must happen in the picture for it to fit (`needs`). With words or --group it lists sounds, best match first: what the picture `needs`, what each `fits`, what to `avoid`, its `mood`, the length of move it suits (`move_seconds`), the moment that meets the picture (`peak`) and how to `place` it. `sounds get` fetches one."""
+    if not words and group is None:
+        groups = kit.index().groups
+        if as_json:
+            _print_json({"groups": groups})
+            return
+        for each in groups:
+            say(f"{each['group']:<20} {each['needs']}")
+        return
+    among = kit.index().sounds if group is None else kit.in_group(group)
+    found = kit.search(" ".join(words), among) if words else among
+    if as_json:
+        rows = [
+            sound._asdict() | {"id": sound.identifier, "needs": sound.needs}
+            for sound in found[:count]
+        ]
+        _print_json({"sounds": rows, "matches": len(found)})
+        return
+    for sound in found[:count]:
+        say(f"{sound.identifier}  {sound.length:g} s  {sound.about}")
+
+
 @sounds.command("get")
 def get_sound(
     identifier: Annotated[str, typer.Argument(help="An id from pmag sounds find.")],
@@ -3865,26 +3899,30 @@ def get_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. Freesound gives a preview quality file."""
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. The first kit: id downloads the whole Wyzowl kit (24 MB, from the npm registry) and keeps it, so later ones need no download and no yes. Freesound gives a preview quality file."""
     library.check_free_name(name)
     library.check_role(role)
     row = online.details(identifier)
     approval = None
-    if actor() == "claude":
+    by_claude = actor() == "claude"
+    if by_claude and online.needs_download(identifier):
         folder = announced_folder()
         approval = check_approval(
             folder,
             command="sounds get",
             revision=current_revision(folder),
             inputs=identifier,
-            detail=f" ({identifier}: {row['title']}, licence {row['licence']})",
+            detail=f" ({identifier}: {row['title']}, licence {row['licence']}{online.download_note(identifier)})",
         )
-    made = online.get_sound(row, name, role)
+    may_download = approval is not None or not by_claude
+    made = online.get_sound(row, name, role, may_download=may_download)
     if approval is not None:
         try:
             mark_used(folder, approval)
         except NeedsApproval:
             library.remove_sound(name)
+            if row["source"] == "kit":
+                kit.forget_archive()
             raise
     if as_json:
         _print_json(made)

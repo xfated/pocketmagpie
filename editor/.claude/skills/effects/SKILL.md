@@ -16,10 +16,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   trip". An effect with no job is noise.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
-- Every big picture change gets a sound, and every sound goes with a picture change. Make
-  the sounds with `pmag sounds make` (see **Sound kinds**) and read
-  `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
-  riser or a whoomp so that its peak lands on the cut.
+- Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
+  a whoosh, a riser, a whoomp or any kit sound; the engine then lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
   `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
@@ -55,6 +53,47 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
+## When a sound belongs
+
+Decide this for the whole reel before you look for any sound.
+
+1. Read the brief, the mood and what the shots keep of their own sound. A calm, tender or
+   sad reel, a voice that tells the story, or a song that carries it, often needs no added
+   effect. None is a good answer: say so in one line and why.
+2. Go through the edit and list only the moments that ask for a sound: a move or change the
+   viewer notices, text or a graphic that arrives, a thing seen to happen whose own sound is
+   missing or weak. If the clip's own sound is good, keep that and add nothing.
+3. Choose the few that matter most. Leave plain cuts silent, and don't put the same sound on
+   every change. Two or three well-placed sounds usually beat ten.
+4. For each, name the moment, the job and how strong it should be. A sound with no job, or
+   one that only fills a gap, goes.
+5. Tell the user which moments got a sound and which you left silent on purpose. You can't
+   hear them, so ask how they sound.
+
+## The kit
+
+`pmag sounds kit` holds 320 effects by Wyzowl that need no credit. Prefer it to a made kind
+for a single effect. Use a made kind for an exact length or a loop, and a recording for nature
+and places.
+
+- `pmag sounds kit --json` lists the groups. `needs` says what must happen in the picture. If
+  nothing in the shot answers it, take nothing from that group. Many groups are for text and
+  graphics on screen or for a thing that is seen, not for scenery.
+- `pmag sounds kit --group <group> --json` lists the sounds of a group, and
+  `pmag sounds kit <what happens> --json` searches all of them. Choosing the group by its
+  `needs` is surer: the first row of a search is only the best match of words. Read `about`,
+  `fits`, `avoid` and `mood`, and drop a sound when `avoid` describes this moment. If none
+  fits, use none. When `matches` is more than the rows you got, add `--count`.
+- Match the strength (soft, medium, hard) to the size of the change and the mood, and
+  `move_seconds` to the length of the move.
+- `pmag sounds get <id> --name <name>` fetches it. Only the first one asks the user: it
+  downloads the whole kit (24 MB). Get only what the edit uses.
+- Give every kit sound `"align": "peak"` and make `at` the moment that `place` names. The
+  engine starts the sound earlier by its `peak`, so never subtract that yourself. `peak` is
+  the moment meant to meet the picture, not always the loudest one, and is 0 for a sound
+  that starts with the action.
+- Their levels are already set by role, so start at `volume` 0, lower under a voice.
+
 ## Sound kinds
 
 `pmag sounds kinds --json` lists every kind with what it is for, its own length, its longest
@@ -84,7 +123,7 @@ also lists the recordings (`recordings`).
   campfire`, then `pmag sounds get recorded:fireplace --name fire`. There are recordings of
   birds, a stream, a fireplace, crickets, wind, a boat, a coffee shop, rain, rain with
   thunder, thunder and waves; search online for cicadas. The made `rain` sounds
-  like static, so use it, like any made kind, only when offline or when no download is wanted.
+  like static, so use it only when offline or when no download is wanted.
   A recording does not loop with no seam as a made bed does, and a part cut from a longer
   one starts and ends abruptly: give it `fade_in` and `fade_out`.
 - Search shows only sounds that need no credit. Leave it so: `--licence any` brings sounds

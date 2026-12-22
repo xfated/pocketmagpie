@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie.sound import recordings
+from pocketmagpie.sound import kit, recordings
 from pocketmagpie.sound.library import (
     MOST_SOUND_BYTES,
     SoundRecord,
@@ -156,6 +156,18 @@ def _recorded_row(recording: recordings.Recording) -> dict[str, Any]:
     )
 
 
+def _kit_row(sound: kit.KitSound) -> dict[str, Any]:
+    return _row(
+        sound.identifier,
+        kit.LICENCE,
+        sound.title,
+        (None, None),
+        kit.PAGE,
+        sound.length,
+        None,
+    ) | {"about": sound.about, "needs": sound.needs, "avoid": sound.avoid}
+
+
 def _openverse_row(found: dict[str, Any]) -> dict[str, Any] | None:
     licence = found.get("license")
     if licence not in ALL_LICENCES or not found.get("id") or not found.get("url"):
@@ -252,6 +264,7 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
         )
     count = min(count, MOST_COUNT)
     rows = [_recorded_row(each) for each in recordings.search(words)[:count]]
+    rows += [_kit_row(each) for each in kit.named(words)[:count]]
     notes: list[str] = []
     try:
         rows += _search_openverse(words, licence, count)
@@ -276,13 +289,15 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
 def _parse_id(identifier: str) -> tuple[str, str]:
     if identifier.startswith(recordings.ID_PREFIX):
         return "recorded", identifier
+    if identifier.startswith(kit.ID_PREFIX):
+        return "kit", identifier
     if found := OPENVERSE_ID.fullmatch(identifier):
         return "openverse", found[1]
     if found := FREESOUND_ID.fullmatch(identifier):
         return "freesound", found[1]
     raise UserError(
         f"{identifier!r} is not a sound id. Fix: use an id from pmag sounds find, "
-        "such as recorded:<name>, openverse:<uuid> or freesound:<number>"
+        "such as recorded:<name>, kit:<name>, openverse:<uuid> or freesound:<number>"
     )
 
 
@@ -290,6 +305,8 @@ def details(identifier: str) -> dict[str, Any]:
     source, key = _parse_id(identifier)
     if source == "recorded":
         return _recorded_row(recordings.by_identifier(key))
+    if source == "kit":
+        return _kit_row(kit.by_identifier(key))
     if source == "openverse":
         row = _openverse_row(_ask("Openverse", f"{OPENVERSE}{key}/") or {})
     else:
@@ -329,11 +346,50 @@ def _decode_recording(identifier: str, scratch: Path, decoded: Path) -> None:
     )
 
 
-def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
+def _decode_kit_sound(
+    sound: kit.KitSound, scratch: Path, decoded: Path, *, may_download: bool
+) -> None:
+    if not kit.is_downloaded():
+        if not may_download:
+            raise UserError("The kept kit is gone or damaged. Fix: run this again")
+        received = scratch / "received"
+        _receive(kit.ARCHIVE.address, kit.ARCHIVE.place, received)
+        kit.keep_archive(received)
+    taken = scratch / "sound"
+    kit.take_out(sound, taken)
+    to_wav(taken, decoded)
+
+
+def _kit_facts(sound: kit.KitSound) -> dict[str, Any]:
+    return {
+        "tags": sound.tags,
+        "description": sound.description,
+        "peak": sound.peak,
+    }
+
+
+def download_note(identifier: str) -> str:
+    if not identifier.startswith(kit.ID_PREFIX):
+        return ""
+    return "; downloads the whole kit, 24 MB, and later kit sounds need no yes"
+
+
+def needs_download(identifier: str) -> bool:
+    return not (identifier.startswith(kit.ID_PREFIX) and kit.is_downloaded())
+
+
+def get_sound(
+    row: dict[str, Any], name: str, role: str | None, *, may_download: bool = True
+) -> dict[str, Any]:
+    known: dict[str, Any] = {}
     with scratch_folder("pmag-download-") as scratch:
         decoded = scratch / "decoded.wav"
         if row["source"] == "recorded":
             _decode_recording(row["id"], scratch, decoded)
+        elif row["source"] == "kit":
+            sound = kit.by_identifier(row["id"])
+            _decode_kit_sound(sound, scratch, decoded, may_download=may_download)
+            known = _kit_facts(sound)
         else:
             received = scratch / "download"
             _receive(row["preview"], row["source"].capitalize(), received)
@@ -345,6 +401,7 @@ def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any
             licence=row["licence"],
             url=row["page"],
             credit=row["credit"],
+            **known,
         )
         made = store_sound(name, record, lambda target: shutil.move(decoded, target))
     quality = "preview" if row["source"] == "freesound" else "original"
