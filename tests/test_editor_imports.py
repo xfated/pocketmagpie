@@ -1,6 +1,10 @@
+import shutil
 import subprocess
+from functools import partial
+from pathlib import Path
 
 import pytest
+from contracts.checks import make_picture
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -8,6 +12,7 @@ from pocketmagpie.song import song_path
 from pocketmagpie.songs import take
 from pocketmagpie.state import open_folder
 
+SYNTHETIC = Path(__file__).parent / "synthetic"
 CUBE = "LUT_3D_SIZE 2\n" + "\n".join(
     f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)
 )
@@ -75,6 +80,37 @@ def test_the_user_can_still_add_them(outside, tmp_path):
     assert pmag("luts", "add", outside / "look.cube", "--kind", "look").exit_code == 0
     added = [path for path in library_files(tmp_path) if path.suffix != ".json"]
     assert len(added) == 2
+
+
+@pytest.mark.parametrize("typed", ["~/clip", "~draft"])
+@pytest.mark.parametrize(
+    ("command", "suffix", "make"),
+    [
+        (["luts", "add", "--kind", "look"], ".cube", lambda to: to.write_text(CUBE)),
+        (["sounds", "add"], ".flac", partial(shutil.copy, SYNTHETIC / "clicks.flac")),
+        (["pictures", "add"], ".png", make_picture),
+        (
+            ["reference", "add"],
+            ".mp4",
+            partial(shutil.copy, SYNTHETIC / "landscape.mp4"),
+        ),
+    ],
+    ids=["luts", "sounds", "pictures", "reference"],
+)
+def test_a_file_typed_with_a_tilde_is_added(
+    command, suffix, make, typed, folder, tmp_path, monkeypatch
+):
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    home.mkdir(exist_ok=True)
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    make(
+        (home if typed.startswith("~/") else elsewhere) / f"{Path(typed).name}{suffix}"
+    )
+
+    result = pmag(*command, f"{typed}{suffix}", "--name", "mine")
+
+    assert result.exit_code == 0, result.stderr
 
 
 def test_claude_can_take_a_song_only_from_inside_the_open_folder(
