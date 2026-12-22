@@ -376,6 +376,20 @@ PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
+## Grade a whole folder
+
+To get graded copies of your photos and videos, without making a video of them, start
+`pmag chat <folder>` and ask: "Colour grade all the photos and videos in this folder." You need no
+song and no settings. Claude looks at every file, fixes its colours, lights parts of it with masks
+where that helps, and makes files from the same place match. It shows you before and after, and
+asks once before it writes the copies.
+
+The copies go to `Exports/Graded` in your folder, with the same names, ending in
+.jpg or .mp4. Photos keep their full size, and videos their size, length and sound. Your
+originals never change, and the copies hold no location. HDR videos come out in normal colour. RAW photos (DNG) can't be graded yet.
+
+Not happy with some? Say so, such as "the beach ones are too warm", and only those are made again.
+
 ## The shell
 
 Type `pmag` on its own in a terminal to open the shell. It first asks which folder to work
@@ -469,6 +483,7 @@ but only to `~/Downloads`.
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag scopes` | Measure the light and colour of the clips, before and after their grade, and the warmth and tint that would make a grey neutral |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
+| `pmag grades` | Grade every photo and video of the folder by itself, with no edit: `set`, `list`, `sheet` (before and after), `scopes`, `export` (graded copies) |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |

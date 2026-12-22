@@ -36,14 +36,14 @@ def listed(*args):
 
 def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert listed() == [
-        {"clip": "c001", "length": 7.5, "note": None},
-        {"clip": "c002", "length": 7.5, "note": None},
-        {"clip": "c003", "length": 7.5, "note": None},
+        {"clip": "c001", "length": 7.5},
+        {"clip": "c002", "length": 7.5},
+        {"clip": "c003", "length": 7.5},
     ]
     assert '"clips_without_notes": 3' in pmag("status", "--json").stdout
     assert pmag("notes", "set", "c002", " Waves.  ").exit_code == 0
     assert pmag("notes", "set", "c002", " Waves at dusk.  ").exit_code == 0
-    assert [c["note"] for c in listed()] == [None, "Waves at dusk.", None]
+    assert [c.get("note") for c in listed()] == [None, "Waves at dusk.", None]
     assert [c["clip"] for c in listed("--missing")] == ["c001", "c003"]
     assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
@@ -52,7 +52,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     library = Library.load(folder.state / "library.json")
     library.files[1].id = "b2"
     library.save(folder.state / "library.json")
-    assert [c["note"] for c in listed()] == [None, None, None]
+    assert [c.get("note") for c in listed()] == [None, None, None]
     old = json.loads((folder.state / "notes.json").read_text())["notes"]
     assert old["b"]["text"] == "Waves at dusk."
     assert old["b"]["actor"] == "you-terminal"
