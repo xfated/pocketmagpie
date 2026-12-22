@@ -9,7 +9,13 @@ from helpers import cut, make_trip, pmag
 from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.captions import Segment, make_captions
-from pocketmagpie.state import Config, UserError, config_path, open_folder
+from pocketmagpie.state import (
+    Config,
+    UserError,
+    config_path,
+    fingerprint,
+    open_folder,
+)
 
 MODEL = Path("/models/ggml-test.bin")
 
@@ -471,3 +477,38 @@ def test_a_link_at_the_model_path_is_refused_and_its_target_kept(tmp_path, monke
     with pytest.raises(UserError, match="is a link"):
         captions.fetch_model(Config(whisper_model=None))
     assert precious.read_text() == "mine"
+
+
+def heard_clip(slot, file, in_, out, **sound):
+    return clip(slot, file, in_, out).model_copy(update=sound)
+
+
+def test_words_heard_before_or_after_the_picture_get_captions_at_their_time():
+    clips = [
+        heard_clip(1, "x", 1, 2, sound_before=0.5),
+        heard_clip(2, "y", 5, 6, sound_before=0.4, sound_after=0.5),
+        heard_clip(3, "z", 1, 2, sound_after=0.5),
+    ]
+    words = {
+        "x": segments((0.6, 1.0, "before the reel")),
+        "y": segments((4.7, 4.9, "lead"), (6.2, 6.4, "tail"), (7, 8, "unheard")),
+        "z": segments((1.9, 2.4, "after the reel"), (2.0, 2.4, "past the end")),
+    }
+    found = captions.to_reel(clips, words)
+    assert [(each.text, each.start, each.end, each.clip) for each in found] == [
+        ("lead", 0.7, 0.9, 2),
+        ("tail", 2.2, 2.4, 2),
+        ("after the reel", 2.9, 3.0, 3),
+    ]
+
+
+@pytest.mark.parametrize("name", ["sound_before", "sound_after"])
+def test_captions_are_stale_when_what_is_heard_changes(name):
+    silent = clip(1, "x", 1, 2)
+    assert captions._timing([silent]) != captions._timing(
+        [silent.model_copy(update={name: 0.5})]
+    )
+    assert captions._timing([silent]) == captions._timing(
+        [silent.model_copy(update={"sound_fade_in": 0.5})]
+    )
+    assert captions._timing([silent]) == fingerprint([[1, "x", 1.0, 2.0, 1.0]])

@@ -9,7 +9,7 @@ from typing import Any, NamedTuple, Protocol
 from pydantic import Field
 
 from pocketmagpie import timing
-from pocketmagpie.assemble import Clip, load_revision, reel_starts
+from pocketmagpie.assemble import Clip, heard_footage, load_revision, reel_starts
 from pocketmagpie.download import download
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
@@ -331,6 +331,11 @@ def _timing(clips: list[Clip]) -> str:
         [
             [c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)]
             + ([c.freeze, c.reverse] if c.freeze or c.reverse else [])
+            + (
+                [c.sound_before, c.sound_after]
+                if c.sound_before or c.sound_after
+                else []
+            )
             for c in clips
         ]
     )
@@ -375,7 +380,13 @@ def to_reel(clips: list[Clip], heard: dict[str, list[Segment]]) -> list[Caption]
     found = []
     for clip, reel_start in reel_starts(clips):
         found += _place(clip, reel_start, heard.get(clip.file, []))
-    return sorted(found, key=lambda each: (each.start, each.end))
+    end = round(sum(clip.length for clip in clips), 3)
+    inside = [
+        each.model_copy(update={"start": max(0, each.start), "end": min(end, each.end)})
+        for each in found
+        if each.end > 0 and each.start < end
+    ]
+    return sorted(inside, key=lambda each: (each.start, each.end))
 
 
 def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Caption]:
@@ -385,8 +396,9 @@ def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Cap
     if clip.freeze or clip.reverse:
         return []
     found = []
+    heard_from, heard_to = heard_footage(clip)
     for segment in segments:
-        first, last = max(segment.start, clip.in_), min(segment.end, clip.out)
+        first, last = max(segment.start, heard_from), min(segment.end, heard_to)
         if last > first:
             found.append(
                 Caption(

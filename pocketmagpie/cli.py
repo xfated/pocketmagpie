@@ -1452,8 +1452,8 @@ def captions(
     """Turn the speech in the cut's clips into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times or
-    its speed change.
+    once. The text is kept in the project, and is out of date when a clip, its times,
+    its speed, its sound_before or its sound_after change.
     """
     folder = announced_folder()
     if dry_run:
@@ -1497,7 +1497,13 @@ def build(
     all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
-    `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
+    `clean` (1 to 40) is the dB of noise taken out of it.
+    A clip's `sound_before` is how long its own sound starts before its picture (a J cut)
+    and `sound_after` how long it carries on after the picture (an L cut), in step with the
+    picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard.
+    All four are seconds or beats ("2 beats"), and need `sound`. Build refuses more than
+    the clip's footage or the reel has there; a later edit that leaves too little cuts
+    them short with a warning in the draft. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
     song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
@@ -2071,6 +2077,34 @@ def edit_zones(
     contact-sheet --grade --clip <number>."""
     did = f"Set the zones of clip {clip}."
     _edited(as_json, edit.zones, clip, zones, did=did)
+
+
+@edits.command("making-of")
+def edit_making_of(
+    clip: Number,
+    settings: Annotated[
+        str, typer.Argument(help="A JSON object. null takes it off the clip.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Show a clip's grade being built: its grade, then its zones one by one. Give
+    {start, every, steps, fade, outlines, labels} with at least one of steps, outlines
+    and labels, such as {"steps": true, "outlines": {}, "labels": {}}. start is the
+    second of the shot when the grade lands (0.7; 0 is from the first frame) and every
+    the seconds from there to each next zone (0.7), both also in beats such as "2
+    beats", counted in the shot's reel time, so that a cut on a beat and every of whole
+    beats lands on beats. steps brings the grade and the zones in one at a time, each
+    over fade seconds (0.15; 0 is at once); without it the grade is finished from the
+    first frame. The reel's grade and the look are on throughout. outlines draws a line
+    round each zone that has a shape or an object, {line, colour, opacity, lead}: it
+    shows lead seconds (every at most) before its zone lands and goes when the next one
+    comes, the last after every seconds. A shot with moves or steady can't have
+    outlines. labels names each step, {original, graded, numbered, style}: "Original"
+    (only with steps), "Whole picture graded", then "Mask 1: <zone name>", style being
+    settings of the text effect. A clip with no clip grade keeps that step all the same,
+    so the first zone still lands at start + every. A clip with making-of is pinned."""
+    did = f"Set the making-of of clip {clip}."
+    _edited(as_json, edit.set_making_of, clip, settings, did=did)
 
 
 @edits.command("pin")

@@ -197,7 +197,7 @@ def rectangle(left, top, right, bottom):
     return matte
 
 
-def drawn(cache, matte, frames=1, size=(WIDTH, HEIGHT), **more):
+def drawn(cache, matte, frames=1, size=(WIDTH, HEIGHT), runs_off=False, **more):
     calls = []
 
     def seen(frame):
@@ -214,7 +214,9 @@ def drawn(cache, matte, frames=1, size=(WIDTH, HEIGHT), **more):
         0,
         frames,
         "effect",
-        objects=lambda pointed: effects.ObjectInShot([cache.name, more], whole, seen),
+        objects=lambda pointed: effects.ObjectInShot(
+            [cache.name, more], whole, seen, runs_off
+        ),
     )
     use = effects.Use(
         effect="trace",
@@ -251,6 +253,14 @@ def test_an_object_cut_by_the_bottom_has_no_line_along_the_bottom(tmp_path):
     assert not lit[620:, 90:270].any()
     assert lit[625, 75:85].any()
     assert not lit[636:].any()
+
+
+@pytest.mark.parametrize("smooth", [0, 0.004])
+def test_a_line_that_runs_off_reaches_the_border_and_not_along_it(tmp_path, smooth):
+    [picture], _ = drawn(tmp_path, building, runs_off=True, smooth=smooth, line=0.02)
+    lit = picture > 127
+    assert lit[HEIGHT - 1, 75:85].any() and lit[HEIGHT - 1, 275:285].any()
+    assert not lit[620:, 100:260].any()
 
 
 def test_offset_moves_the_line_by_that_part_of_the_height(tmp_path):
