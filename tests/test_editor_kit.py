@@ -141,6 +141,7 @@ def test_the_example_pitch_is_one_that_pitch_add_reads():
     text = (SKILLS / "pitch/SKILL.md").read_text()
     [block] = re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
     pitch = PitchDraft.model_validate_json(block)
+    assert all(shot.link for shot in pitch.storyboard[1:])
     for shot in pitch.storyboard:
         assert all(
             tool in effects.EFFECTS or tool in transitions.TRANSITIONS

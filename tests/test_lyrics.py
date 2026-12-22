@@ -12,6 +12,7 @@ from pocketmagpie.captions import TRANSCRIBERS, Segment
 from pocketmagpie.cli import _say_lyrics, app
 from pocketmagpie.project import SongSettings
 from pocketmagpie.scan import scan
+from pocketmagpie.song_changes import ReelChange
 from pocketmagpie.song_cuts import Cut
 from pocketmagpie.songs import (
     LyricLine,
@@ -176,7 +177,7 @@ def test_recommend_matches_an_accented_lyric_word(tmp_path, fake, monkeypatch):
 def test_the_projects_song_shows_the_beat_each_line_starts_on(folder, tmp_path, fake):
     keep_song(tmp_path)
     lyrics()
-    shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    shown = run_pmag("song", "--kept", "tune")["lyrics"]
     assert [(line["start"], line["at"], line["beat"]) for line in shown] == [
         (1.0, 1.0, 2),
         (3.0, 3.0, 6),
@@ -188,25 +189,25 @@ def test_the_beat_counts_reel_beats_from_the_song_start(folder, tmp_path, fake):
     keep_song(tmp_path)
     lyrics()
     run_pmag("set", "song.start=2")
-    shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    shown = run_pmag("song", "--kept", "tune")["lyrics"]
     assert [(line["start"], line["at"], line["beat"]) for line in shown] == [
-        (1.0, None, None),
         (3.0, 1.0, 2),
         (5.0, 3.0, 6),
+        (1.0, None, None),
     ]
 
     run_pmag("set", "song.delay=1")
-    later = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    later = run_pmag("song", "--kept", "tune")["lyrics"]
     assert [(line["at"], line["beat"]) for line in later] == [
-        (None, None),
         (2.0, 2),
         (4.0, 6),
+        (None, None),
     ]
 
 
 def test_the_projects_song_has_no_lyrics_before_they_are_saved(folder, tmp_path, fake):
     keep_song(tmp_path)
-    assert run_pmag("song", "--kept", "tune")["kept"]["lyrics"] is None
+    assert run_pmag("song", "--kept", "tune")["lyrics"] is None
 
 
 def test_the_plain_answer_names_the_beat_to_use_in_an_edit(folder, tmp_path, fake):
@@ -242,7 +243,7 @@ def test_a_cut_copy_has_its_parents_lyrics_mapped_through_the_cuts(
     keep_song(tmp_path)
     lyrics()
     run_pmag("song", "--kept", "tune")
-    made = run_pmag("song", "--cut", "3-4", "--name", "short")["kept"]
+    made = run_pmag("song", "--cut", "3-4", "--name", "short")
     assert [(line["start"], line["text"]) for line in made["lyrics"]] == [
         (1.0, "sailing on the sea"),
         (4.0, "boat at night"),
@@ -275,9 +276,9 @@ def test_nothing_is_saved_if_the_song_changed_while_transcribing(tmp_path, fake)
 
 def test_a_line_after_the_start_but_before_the_first_beat_is_named_so(capsys):
     placed = _placed_line(
-        LyricLine(start=10.2, end=11, text="hi"), SongSettings(start=10), [0.5, 1.0]
+        LyricLine(start=10.2, end=11, text="hi"), SongSettings(start=10), [0.5, 1.0], 40
     )
-    _say_lyrics({"lyrics": [placed]})
+    _say_lyrics([placed])
     assert "before the first beat" in capsys.readouterr().out
 
 
@@ -294,8 +295,42 @@ def test_the_words_of_each_line_are_saved_and_shown(tmp_path, fake):
 def test_the_projects_song_shows_the_words(folder, tmp_path, fake):
     keep_song(tmp_path)
     lyrics()
-    shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    shown = run_pmag("song", "--kept", "tune")["lyrics"]
     assert shown[0]["words"][1] == {"start": 1.5, "text": "on"}
+
+
+def test_a_long_song_keeps_every_line_and_the_words_heard_in_the_reel(
+    folder, tmp_path, fake, monkeypatch
+):
+    sung = [
+        Segment(
+            start=2 * line,
+            end=2 * line + 1.5,
+            text="sailing over the cold sea",
+            words=[Word(start=2 * line + 0.3 * n, text="sailing") for n in range(5)],
+        )
+        for line in range(40)
+    ]
+    monkeypatch.setattr(fake, "transcribe", lambda *args: sung)
+    change = dict.fromkeys(("level", "low", "mid", "high", "notes"), -12.3)
+    changes = [
+        ReelChange(at=100.5 + n, reel=80.5 + n, beat="123b", strength=12.3, **change)
+        for n in range(15)
+    ]
+    monkeypatch.setattr("pocketmagpie.cli.reel_changes", lambda folder: changes)
+    made = tone(tmp_path / "long.flac", 440, 80)
+    assert run("songs", "add", made, "--name", "tune").exit_code == 0
+    lyrics()
+    run_pmag("set", "song.start=20", "song.delay=1", "length=17")
+
+    found = run_pmag("song", "--kept", "tune")
+
+    assert "left_out" not in found
+    assert len(found["changes"]) == 15
+    assert len(found["lyrics"]) == 40
+    with_words = [line["start"] for line in found["lyrics"] if "words" in line]
+    assert with_words == [20, 22, 24, 26, 28, 30, 32, 34]
+    assert all("words" in line for line in found["lyrics"][:8])
 
 
 def test_lyrics_saved_without_words_still_load():

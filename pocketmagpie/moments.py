@@ -1,16 +1,18 @@
 import re
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, NamedTuple
 
 from pocketmagpie.looks import checked, checker
 from pocketmagpie.notes import brief, checked_text, clip_file
-from pocketmagpie.proxies import clips
+from pocketmagpie.proxies import clips, kept_clips
 from pocketmagpie.scan import moving_video
 from pocketmagpie.state import (
     Folder,
     Moment,
     Moments,
     Seconds,
+    State,
     UserError,
     actor,
     locked,
@@ -189,3 +191,70 @@ def moment_actions(folder: Folder) -> list[Action]:
         )
         for moment in _moments(folder).moments
     ]
+
+
+class UnusedMoment(State):
+    id: str
+    clip: str
+    start: Seconds
+    end: Seconds
+    text: str
+
+
+class Footage(State):
+    clips_used: int
+    usable_clips: int
+    unused_moments: list[UnusedMoment]
+
+
+UsedSpan = tuple[str, Seconds, Seconds]
+
+
+def _overlaps(span: UsedSpan, moment: Moment) -> bool:
+    file, start, end = span
+    if file != moment.file:
+        return False
+    if start == end:
+        return moment.start <= start <= moment.end
+    return max(start, moment.start) < min(end, moment.end)
+
+
+def unused_footage(
+    spans: Iterable[UsedSpan],
+    usable: Mapping[str, str],
+    checked_moments: Iterable[Moment],
+) -> Footage:
+    used = list(spans)
+    return Footage(
+        clips_used=len({file for file, _, _ in used if file in usable}),
+        usable_clips=len(usable),
+        unused_moments=[
+            UnusedMoment(
+                id=moment.id,
+                clip=usable[moment.file],
+                start=moment.start,
+                end=moment.end,
+                text=moment.text,
+            )
+            for moment in checked_moments
+            if moment.file in usable
+            and not any(_overlaps(span, moment) for span in used)
+        ],
+    )
+
+
+def footage(folder: Folder, spans: Iterable[UsedSpan]) -> Footage:
+    usable = {file.id: file.clip for file in kept_clips(folder) if file.clip}
+    is_checked = checker(folder)
+    checked_moments = [
+        moment
+        for moment in _moments(folder).moments
+        if is_checked(moment.file, moment.start, moment.end)
+    ]
+    return unused_footage(spans, usable, sorted(checked_moments, key=_number))
+
+
+def footage_line(found: Footage) -> str:
+    unused = ", ".join(moment.id for moment in found.unused_moments) or "none"
+    clips_used = f"Uses {found.clips_used} of {found.usable_clips} clips"
+    return f"{clips_used}. Unused checked moments: {unused}"
