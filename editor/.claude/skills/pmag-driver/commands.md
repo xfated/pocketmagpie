@@ -160,6 +160,13 @@ List the transitions and mattes that an edit can use, or the settings of one.
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sample
+
+Make, or find, a short example video of a built-in effect or transition on pictures drawn by the engine, and print its path.
+
+- `<name>` (str, required): An effect or transition from pmag effects or pmag transitions.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag docs
 
 Make the command reference from the commands: print it, or write the kit's.
@@ -974,6 +981,14 @@ Print a technique as a fragment of what pmag build takes, with reel times from -
 - `--at` (str, required): Where it starts in this reel: seconds, or a beat such as 16b.
 - `--clips` (str): Clip names for ?1, ?2... in order, separated by commas.
 - `--stretch, --no-stretch` (bool, default True): Stretch its times to this song's beat. --no-stretch keeps its seconds.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique rename
+
+Give a saved technique another name, with its example and its sheet. Do it only when the user asks. A pitch motif that names it keeps the old name.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `<new-name>` (str, required): 1 to 40 lowercase letters, digits and _, not used yet.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag technique remove

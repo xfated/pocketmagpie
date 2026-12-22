@@ -16,7 +16,7 @@ from helpers import look_at_every_clip, make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, server, techniques, tools
+from pocketmagpie import chat, edit, health, samples, server, techniques, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -958,12 +958,12 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     edit.pick(folder, "a")
     render(folder, final=False)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
-    page.get_by_label("Draft").select_option(index=0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     edit.pick(folder, "b")
     render(folder, final=False)
     expect(older).not_to_contain_text("This draft is of an earlier cut.")
-    page.get_by_label("Draft").select_option(index=1)
+    page.get_by_label("Draft", exact=True).select_option(index=1)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
     expect(older).to_contain_text("This draft is of an earlier cut.")
     video.evaluate("video => (video.currentTime = video.duration - 0.2)")
@@ -974,7 +974,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     broken = project_folder(folder) / "edits/a/r0001.json"
     broken.write_text("{")
     expect(page.locator("#review-empty")).to_contain_text("r0001.json")
-    page.get_by_label("Draft").select_option(index=0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     assert errors == []
 
@@ -1130,7 +1130,7 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     name = "trip-square-r1b-draft-0123abcd.mp4"
     shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
-    page.get_by_label("Draft").select_option(index=1)
+    page.get_by_label("Draft", exact=True).select_option(index=1)
     expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r4-draft-"))
     page.goto(f"http://{address}/#pitches")
     shown.get_by_role("link", name="Review").last.click()
@@ -1174,6 +1174,56 @@ def test_the_taste_screen_keeps_what_is_being_typed_while_it_refreshes_in_chrome
     expect(editing).to_have_value("Slower cuts")
     page.get_by_role("button", name="Cancel").click()
     expect(page.locator("#taste")).to_contain_text("Calm music", timeout=5000)
+    assert errors == []
+
+
+def test_a_technique_is_renamed_and_deleted_after_a_question_in_chrome(
+    address, trip, chrome
+):
+    def keep(name):
+        techniques.folder().mkdir(parents=True, exist_ok=True)
+        techniques.Technique(
+            name=name,
+            by="claude",
+            at=datetime.now().astimezone(),
+            length=1.5,
+            shots=2,
+            holes=[],
+            fragment={"clips": []},
+        ).save(techniques.folder() / f"{name}.json")
+
+    keep("grid")
+    keep("other")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    row = page.locator("#taste li").first
+    expect(row).to_contain_text("grid")
+    row.get_by_role("button", name="Rename").click()
+    row.get_by_label("New name").fill("other")
+    row.get_by_role("button", name="Rename").click()
+    expect(page.locator("#message")).to_contain_text("already used")
+    row.get_by_label("New name").fill("cells")
+    keep("late")
+    page.wait_for_timeout(2500)
+    expect(row.get_by_label("New name")).to_have_value("cells")
+    row.get_by_role("button", name="Rename").click()
+    expect(row).to_contain_text("cells")
+    expect(page.locator("#message")).to_have_text("")
+    assert techniques.names() == ["cells", "late", "other"]
+    row.get_by_role("button", name="Delete").click()
+    question = row.get_by_text("Delete cells? It can't be brought back.")
+    expect(question).to_be_visible()
+    keep("zeta")
+    page.wait_for_timeout(2500)
+    expect(question).to_be_visible()
+    row.get_by_role("button", name="Keep it").click()
+    expect(row.get_by_role("button", name="Delete")).to_be_visible()
+    assert techniques.names() == ["cells", "late", "other", "zeta"]
+    row.get_by_role("button", name="Delete").click()
+    row.get_by_role("button", name="Delete").click()
+    expect(page.locator("#taste")).not_to_contain_text("cells")
+    assert techniques.names() == ["late", "other", "zeta"]
     assert errors == []
 
 
@@ -1556,6 +1606,91 @@ def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
     kept.rename(moved)
     kept.symlink_to(moved)
     assert ask(address, "/technique/grid")[0] == 404
+
+
+def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
+    address, trip
+):
+    kept = techniques.folder()
+    kept.mkdir(parents=True)
+    facts = {"length": 1.5, "shots": 2, "holes": [], "fragment": {"clips": []}}
+    for name in ("grid", "taken"):
+        techniques.Technique(
+            name=name,
+            by="claude",
+            at=datetime.now().astimezone(),
+            **facts,
+        ).save(kept / f"{name}.json")
+    assert post(address, "technique/rename", name="grid", to="cells")[1] == {}
+    assert techniques.names() == ["cells", "taken"]
+    assert post(address, "technique/rename", name="cells", to="taken")[0] == 400
+    assert post(address, "technique/remove", name="cells")[1] == {}
+    assert techniques.names() == ["taken"]
+    commands = [line.command for line in activities(trip)]
+    assert commands == ["<text>", "<text>", "<text> remove"]
+
+
+@pytest.fixture
+def few_small_samples(monkeypatch):
+    kinds = {
+        "transition": {"cut": samples.KINDS["transition"]["cut"]},
+        "effect": {key: samples.KINDS["effect"][key] for key in ("blur", "overlay")},
+    }
+    monkeypatch.setattr(samples, "KINDS", kinds)
+    monkeypatch.setattr(samples, "HEIGHT", 64)
+    monkeypatch.setattr(samples, "WIDTH", 36)
+
+
+def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_says_the_fix(
+    address, few_small_samples
+):
+    _, _, body = ask(address, "/api/taste")
+    assert [(each["name"], each["kind"]) for each in json.loads(body)["samples"]] == [
+        ("cut", "transition"),
+        ("blur", "effect"),
+        ("overlay", "effect"),
+    ]
+    status, headers, video = ask(address, "/sample/cut")
+    assert (status, headers["content-type"], video[4:8]) == (200, "video/mp4", b"ftyp")
+    assert ask(address, "/sample/nothing")[0] == 404
+    assert ask(address, "/sample/..%2Fcut")[0] == 404
+    status, _, body = ask(address, "/sample/overlay")
+    assert status == 400 and "pmag pictures add" in json.loads(body)["error"]
+
+
+def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_in_chrome(
+    address, trip, chrome, few_small_samples
+):
+    page, errors = chrome
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    effects_section = page.locator("#taste details").filter(has_text="Built-in effects")
+    expect(page.locator("#taste details")).to_have_count(2)
+    assert not [url for url in asked if "/sample/" in url]
+    expect(page.locator("#taste video")).to_have_count(0)
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section.locator("video")).to_have_count(1)
+    expect(effects_section).to_contain_text("needs a picture")
+    expect(effects_section.locator("video")).to_have_js_property("readyState", 4)
+    expect(effects_section.locator("video")).to_have_js_property("loop", True)
+    expect(effects_section.locator("video")).to_have_js_property("muted", True)
+    page.evaluate("document.querySelector('#taste video').dataset.same = 'yes'")
+    add_taste("like", "Slow cuts", "pacing")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    expect(effects_section).to_have_js_property("open", True)
+    expect(effects_section.locator("video")).to_have_attribute("data-same", "yes")
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", False)
+    with page.expect_request("**/sample/overlay"):
+        effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", True)
+    expect(effects_section.locator("video")).to_have_attribute("data-same", "yes")
+    expect(effects_section).to_contain_text("needs a picture")
+    asked_for = [url.rsplit("/", 1)[-1] for url in asked if "/sample/" in url]
+    assert sorted(asked_for) == ["blur", "blur", "overlay", "overlay"]
+    assert errors == []
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

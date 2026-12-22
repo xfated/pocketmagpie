@@ -34,6 +34,7 @@ from pocketmagpie import (
     recipe_apply,
     recommend,
     sam,
+    samples,
     scopes,
     techniques,
     transitions,
@@ -1538,6 +1539,24 @@ def transitions_(
     )
 
 
+@app.command("sample")
+def sample_(
+    name: Annotated[
+        str,
+        typer.Argument(
+            help="An effect or transition from pmag effects or pmag transitions."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Make, or find, a short example video of a built-in effect or transition on pictures drawn by the engine, and print its path."""
+    made = samples.sample(name)
+    if as_json:
+        _print_json({"sample": name, "file": str(made)})
+        return
+    say(made)
+
+
 TOOL_SECTIONS = [
     ("Effects", effects.EFFECTS),
     ("Transitions", transitions.TRANSITIONS),
@@ -2322,6 +2341,23 @@ def place_technique(
     say(json.dumps(found.fragment))
     for line in found.holes:
         say(f"Still to fill: {line}")
+
+
+@technique.command("rename")
+def rename_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    new_name: Annotated[
+        str,
+        typer.Argument(help="1 to 40 lowercase letters, digits and _, not used yet."),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Give a saved technique another name, with its example and its sheet. Do it only when the user asks. A pitch motif that names it keeps the old name."""
+    renamed = techniques.rename(name, new_name)
+    if as_json:
+        _print_json({"renamed": name, "to": renamed.name})
+        return
+    say(f"Renamed technique {name} to {renamed.name}.")
 
 
 @technique.command("remove")
