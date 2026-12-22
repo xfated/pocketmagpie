@@ -544,12 +544,12 @@ def _spans(
     touches = sorted(
         Touch(first, last, side)
         for side, column in zip(sides, (inside[:, 0], inside[:, -1]))
-        for first, last in _runs(column)
+        for first, last in runs(column)
     )
     return _by_touching(touches) or _by_travel(inside, sides, travel)
 
 
-def _runs(rows: NDArray[np.bool_]) -> list[tuple[int, int]]:
+def runs(rows: NDArray[np.bool_]) -> list[tuple[int, int]]:
     edges = np.flatnonzero(np.diff(np.concatenate([[False], rows, [False]])))
     return [(int(start), int(end) - 1) for start, end in zip(edges[::2], edges[1::2])]
 

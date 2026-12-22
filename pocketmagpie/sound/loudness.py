@@ -12,6 +12,14 @@ def limiter(decibels: float = PEAK_LIMIT_DECIBELS) -> str:
     return f"alimiter=limit={decibels}dB:level=disabled:latency=1"
 
 
-def measured_loudness(*args: str | Path, timeout: Seconds = 60) -> float:
-    printed = run_tool("ffmpeg", *args, "-f", "null", timeout=timeout)
+def measured_loudness(
+    *args: str | Path, timeout: Seconds = 60, while_working: bool = False
+) -> float:
+    printed = run_tool(
+        "ffmpeg",
+        *args,
+        *("-f", "null"),
+        timeout=timeout,
+        while_working=while_working,
+    )
     return float(printed.decode().rsplit("=", 1)[-1])

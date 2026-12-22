@@ -1,8 +1,12 @@
+import itertools
+import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -11,8 +15,10 @@ from helpers import script
 from pocketmagpie import tools
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import (
+    Stalled,
     ToolError,
     ffmpeg_filters,
+    ffmpeg_reads_options_from_files,
     find_tool,
     node_version,
     printed_by,
@@ -111,6 +117,164 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
             output = tmp_path / "a.mp4"
             run_tool("ffmpeg", *args, output=output, folder=tmp_path, timeout=limit)
     assert not list(tmp_path.iterdir())
+
+
+def ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, cpu_readings):
+    fake = tmp_path / "ffmpeg"
+    fake.write_text(f"""#!{sys.executable}
+import pathlib, sys, time
+time.sleep(1)
+pathlib.Path(sys.argv[-1]).write_bytes(sys.stdin.buffer.read())
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: str(fake))
+    monkeypatch.setattr(tools, "_cpu_seconds", lambda pid: next(cpu_readings))
+    folder = tmp_path / "out"
+    folder.mkdir()
+    return folder
+
+
+def test_a_run_that_keeps_working_may_take_longer_than_the_limit(tmp_path, monkeypatch):
+    readings = itertools.count(0.01, 0.01)
+    folder = ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, readings)
+    output = folder / "a.mp4"
+    joined = [tmp_path / "shot.mp4"]
+    run_tool(
+        "ffmpeg",
+        join=joined,
+        output=output,
+        folder=folder,
+        timeout=0.2,
+        while_working=True,
+    )
+    assert output.read_text() == f"file 'file:{joined[0]}'\n"
+
+
+def test_a_run_that_stops_working_is_stopped_and_leaves_nothing(tmp_path, monkeypatch):
+    readings = itertools.count(5, 0.001)
+    folder = ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, readings)
+    message = "did no work for 0 s. Fix: quit other heavy apps"
+    with pytest.raises(Stalled, match=message):
+        output = folder / "a.mp4"
+        run_tool(
+            "ffmpeg", output=output, folder=folder, timeout=0.2, while_working=True
+        )
+    assert not list(folder.iterdir())
+
+
+def test_a_run_that_ends_while_its_processor_time_is_read_keeps_its_output(
+    tmp_path, monkeypatch
+):
+    def ended_meanwhile():
+        time.sleep(1.5)
+        yield 0
+
+    folder = ffmpeg_that_waits_then_saves_its_input(
+        tmp_path, monkeypatch, ended_meanwhile()
+    )
+    output = folder / "a.mp4"
+    run_tool("ffmpeg", output=output, folder=folder, timeout=0.5, while_working=True)
+    assert output.exists()
+
+
+def test_a_process_that_is_gone_used_no_processor_time():
+    gone = subprocess.Popen(["/bin/sh", "-c", "exit"])
+    gone.wait()
+    assert tools._cpu_seconds(gone.pid) == 0
+
+
+def test_the_processor_time_of_a_process_can_be_read():
+    read = tools._cpu_seconds(os.getpid())
+    assert read == pytest.approx(time.process_time(), abs=1.5)
+
+
+@pytest.mark.parametrize(
+    ("printed", "seconds"),
+    [(b"   0:01.23\n", 1.23), (b"00:01:02\n", 62), (b"75:01.50\n", 4501.5)],
+)
+def test_processor_time_is_read_as_macos_and_linux_print_it(
+    monkeypatch, printed, seconds
+):
+    monkeypatch.setattr(tools, "_run", lambda *args: printed)
+    assert tools._cpu_seconds(1) == pytest.approx(seconds)
+
+
+def test_the_processor_time_of_a_program_and_all_it_started_is_read(monkeypatch):
+    asked = []
+
+    def run(name, command, timeout):
+        asked.append(command[-1])
+        return b"    7  0:01.23\n    8 00:01:02\n"
+
+    monkeypatch.setattr(tools, "_run", run)
+    monkeypatch.setattr(tools, "_below", lambda root: {8: "node", 9: "gone"})
+    assert tools._tree_cpu_seconds(7) == {7: pytest.approx(1.23), 8: 62}
+    assert asked == ["7,8,9"]
+
+
+def draw_while_working(tmp_path, monkeypatch, text, timeout):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_remote", lambda root, exempt: [])
+    run_program(
+        [script(tmp_path / "p", text)],
+        env={},
+        cwd=tmp_path,
+        timeout=timeout,
+        what="text layer",
+        failure="could not be drawn",
+        while_working=True,
+    )
+
+
+def test_a_program_that_keeps_working_may_take_longer_than_the_limit(
+    tmp_path, monkeypatch
+):
+    worked = itertools.count(1)
+    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: {root: next(worked)})
+    draw_while_working(tmp_path, monkeypatch, "/bin/sleep 1", timeout=0.2)
+    assert next(worked) > 2
+
+
+def test_a_program_that_does_no_work_is_stopped_with_what_it_started(
+    tmp_path, monkeypatch
+):
+    text = "/bin/sleep 30 &\necho $! > child\nwait"
+    message = "The text layer was stopped: it did no work for 2 s. Fix: quit other"
+    with pytest.raises(Stalled, match=message):
+        draw_while_working(tmp_path, monkeypatch, text, timeout=2)
+    assert_gone(int((tmp_path / "child").read_text()))
+
+
+def stalled_at(monkeypatch, readings):
+    clock = itertools.count(0, 10)
+    monkeypatch.setattr(tools.time, "monotonic", lambda: next(clock))
+    left = iter(readings)
+    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: next(left))
+    work = tools._TreeWork(1, 100)
+    return [10 * n for n in range(1, len(readings) + 1) if work.has_stalled()]
+
+
+def test_a_program_is_stuck_when_all_it_started_did_too_little_for_the_limit(
+    monkeypatch,
+):
+    quiet = [{1: 5 + 0.2 * n} for n in range(12)]
+    assert stalled_at(monkeypatch, quiet) == [120]
+
+
+def test_work_counts_when_the_process_that_did_it_has_ended(monkeypatch):
+    drawing = [{1: 0, 2: 5 * n} for n in range(9)]
+    closing = [{1: 0}] * 8
+    assert stalled_at(monkeypatch, [*drawing, *closing]) == []
+
+
+def test_a_process_whose_time_reads_lower_takes_no_work_off(monkeypatch):
+    readings = [{1: 4 * n, 2: 0 if n else 100} for n in range(15)]
+    assert stalled_at(monkeypatch, readings) == []
+
+
+def test_a_failed_reading_does_not_make_old_work_count_again(monkeypatch):
+    readings = [{} if n == 8 else {1: 50} for n in range(12)]
+    assert stalled_at(monkeypatch, readings) == [120]
 
 
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
@@ -364,3 +528,93 @@ def test_printed_by_gives_what_a_program_prints_and_nothing_when_it_fails():
 )
 def test_a_failed_tool_shows_its_first_and_last_line(printed, shown):
     assert str(tools._failed("ffmpeg", printed)) == shown
+
+
+def test_a_program_and_what_it_started_are_stopped_on_the_event(tmp_path):
+    program = script(tmp_path / "p", "sleep 30 &\necho $! > child\nwait")
+    stopped = threading.Event()
+    token = stop.set(stopped)
+    threading.Timer(0.5, stopped.set).start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_program(
+                [program],
+                env={},
+                cwd=tmp_path,
+                timeout=10,
+                what="text layer",
+                failure="could not be drawn",
+                online=True,
+            )
+    finally:
+        stop.reset(token)
+    assert_gone(int((tmp_path / "child").read_text()))
+
+
+def assert_gone(pid):
+    end = time.monotonic() + 5
+    with pytest.raises(ProcessLookupError):
+        while time.monotonic() < end:
+            os.kill(pid, 0)
+            time.sleep(0.05)
+
+
+def test_an_ignored_hangup_stays_ignored():
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with tools.exiting_on_hangup():
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+            assert callable(signal.getsignal(signal.SIGTERM))
+    finally:
+        signal.signal(signal.SIGHUP, before)
+
+
+def test_a_tool_is_killed_when_the_command_ends_just_after_it_started(monkeypatch):
+    def start(thread):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    token = stop.set(threading.Event())
+    began = time.monotonic()
+    try:
+        with pytest.raises(SystemExit):
+            tools._run("sleep", ["/bin/sleep", "5"], 10)
+    finally:
+        stop.reset(token)
+    assert time.monotonic() - began < 4
+
+
+@pytest.mark.parametrize(
+    ("first_line", "reads_from_files"),
+    [
+        ("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023", False),
+        ("ffmpeg version 7.0.2 Copyright (c) 2000-2024", True),
+        ("ffmpeg version n8.0.1 Copyright (c) 2000-2025", True),
+        ("ffmpeg version 9.1 Copyright (c) 2000-2026", True),
+        ("ffmpeg version N-118000-gabcdef Copyright (c) 2000-2025", True),
+        (None, True),
+    ],
+)
+def test_the_version_of_ffmpeg_chooses_how_it_reads_options_from_files(
+    first_line, reads_from_files, tmp_path, monkeypatch
+):
+    printed = first_line and f"{first_line}\nbuilt with gcc 6.1\n"
+    monkeypatch.setattr(tools, "_ffmpeg", lambda: str(tmp_path / "ffmpeg"))
+    monkeypatch.setattr(tools, "printed_by", lambda *args: printed)
+    assert ffmpeg_reads_options_from_files() is reads_from_files
+
+
+def test_each_ffmpeg_is_asked_for_its_version_once(tmp_path, monkeypatch):
+    asked = []
+
+    def version(program, *args):
+        asked.append(program)
+        return f"ffmpeg version {6 if program.endswith('old') else 8}.0"
+
+    monkeypatch.setattr(tools, "printed_by", version)
+    answers = []
+    for name in ("old", "old", "new"):
+        monkeypatch.setattr(tools, "_ffmpeg", lambda name=name: str(tmp_path / name))
+        answers.append(ffmpeg_reads_options_from_files())
+    assert answers == [False, False, True]
+    assert asked == [str(tmp_path / "old"), str(tmp_path / "new")]

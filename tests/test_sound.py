@@ -88,7 +88,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
             {"clip": "c002", "in": 0.5, "until": 1.1, "sound": 0},
         ],
         "sounds": [
-            {"sound": "blip", "at": 0.2},
+            {"sound": "blip", "at": 0.2, "pan": [-0.5, 0.5]},
             {"sound": "blip", "at": 5},
         ],
     }
@@ -105,6 +105,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
     assert pmag("build", json.dumps(plan))["sounds"] == 2
     shown = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     assert [use["at"] for use in shown["sounds"]] == [0.2, 5]
+    assert [use.get("pan") for use in shown["sounds"]] == [[-0.5, 0.5], None]
     drafted = pmag("render", "--draft")
     assert (
         "Sound 2, blip is left out: it starts after the reel ends"
@@ -716,3 +717,16 @@ def test_a_draft_warns_of_an_uncleared_sound_and_gives_the_credit_of_a_by_sound(
     assert warning.startswith("guide is reference only")
     assert "fine for drafts, not for posting" in warning
     assert "Fix: swap it for a cleared sound" in warning
+
+
+def test_measuring_the_loudness_of_the_mix_may_be_slow(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(*args, **options):
+        calls.append(options)
+        return b"lavfi.r128.I=-14.0"
+
+    monkeypatch.setattr(loudness, "run_tool", fake)
+    voices = mix.Voices([mix.Voice(["-i", tmp_path / "song.flac"], [], "song")])
+    mix.loudness(voices, 8, -14)
+    assert [options.get("while_working") for options in calls] == [True]

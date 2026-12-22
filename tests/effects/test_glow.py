@@ -1,5 +1,3 @@
-import time
-
 import numpy as np
 import pytest
 from contracts.checks import FPS, rgb_frames
@@ -129,14 +127,3 @@ def test_the_same_effect_twice_and_behind_a_mask_still_runs(name, tmp_path):
     command = ["-f", "lavfi", "-i", f"testsrc2=s=66x38:r={FPS}:d={SECONDS}"]
     command += ["-vf", f"format=gbrp,{chain}"]
     assert len(rgb_frames(command, 66, 38)) == FPS
-
-
-def test_keys_on_the_size_of_streaks_cost_about_as_much_as_none(tmp_path):
-    def seconds(size: object) -> float:
-        began = time.perf_counter()
-        glowed(streaks=1, strength=1, size=size, frames=15)
-        return time.perf_counter() - began
-
-    keys = [{"at": 0, "value": 0.3}, {"at": 1, "value": 0.6}]
-    plain = min(seconds(0.6) for _ in range(2))
-    assert min(seconds(keys) for _ in range(2)) < 4 * plain

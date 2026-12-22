@@ -40,9 +40,8 @@ from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import frame_at
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import job
+from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -74,12 +73,18 @@ from pocketmagpie.state import (
     file_hash,
     fingerprint,
     folder_settings,
+    frame_at,
     locked,
     refuse_links,
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, required_tools, run_tool
+from pocketmagpie.tools import (
+    ToolError,
+    ffmpeg_reads_options_from_files,
+    required_tools,
+    run_tool,
+)
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -180,9 +185,16 @@ def _place(folder: Folder, final: bool) -> Path:
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
-    health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
+    with cancellable(step.stamps):
+        health.wait_for_room("rendering", folder_settings(folder).health)
+        return _rendered_now(folder, step, final=final, confirmed=confirmed)
+
+
+def _rendered_now(
+    folder: Folder, step: Step, *, final: bool, confirmed: str | None
+) -> Rendered:
     started = None
 
     def check() -> None:
@@ -219,7 +231,9 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
     if not final:
         with job(step):
             return step.run(work)
-    with locked(step.stamps / "edit.lock"), locked(step.lock):
+    holder = render_holder(step.name)
+    edit_lock = step.stamps / "edit.lock"
+    with locked(edit_lock, holder=holder), locked(step.lock, holder=holder):
         started = fingerprint(step.inputs())
         if confirmed is not None and started != confirmed:
             raise UserError(
@@ -276,7 +290,9 @@ def render_cut(
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
-    counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
+    counts = [
+        frame_at(b, style.fps) - frame_at(a, style.fps) for a, b in pairwise(ends)
+    ]
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
@@ -394,6 +410,7 @@ def render_cut(
                 output=output,
                 folder=place,
                 timeout=60 + 10 * length,
+                while_working=True,
             )
         except ToolError as error:
             raise ToolError(
@@ -456,7 +473,7 @@ def _stabilising(
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
 
 
-def _followed(
+def followed(
     shown: Clip | Inset,
     file: File,
     shape: float,
@@ -494,9 +511,7 @@ def _with_follow(
         frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
     )
     mode = shot_mode if inset.window else "fill"
-    path = _followed(
-        inset, layer.file, width / height, inset.crops.get(name), mode, cut
-    )
+    path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
@@ -736,6 +751,8 @@ def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list
         refuse_links(script)
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(filters)
+    if ffmpeg_reads_options_from_files():
+        return ["-/filter_complex" if whole else "-/filter:v", str(script)]
     return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
 
 
@@ -934,7 +951,7 @@ class Shoot:
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
-        path = _followed(
+        path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)
@@ -1186,7 +1203,12 @@ def _make_segment(
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     make = partial(
-        run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
+        run_tool,
+        "ffmpeg",
+        output=output,
+        folder=folder.state,
+        timeout=timeout,
+        while_working=True,
     )
     _play(make, sources, options)
     return output
@@ -1203,7 +1225,12 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
-            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
+            partial(
+                run_tool,
+                "ffmpeg",
+                timeout=stabilising.measuring_timeout,
+                while_working=True,
+            ),
             [(source, start, stabilising.speed)],
             options,
         )

@@ -164,6 +164,10 @@ pmag render                     # a new draft of the latest cut
 Every change is a new revision, so you can always go back with `pmag edit undo` or
 `pmag edit restore`.
 
+To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
+of the open project, wherever it was started, and returns once it has ended. Finished videos
+stay.
+
 **5. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post.
@@ -283,9 +287,12 @@ with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh
 licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
 and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
 work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
-`pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
-`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes
-in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+`pmag sounds find <words>` looks for sounds you may use. Real recordings of birds, a
+stream, wind, a fire, crickets, a boat and a coffee shop come first: `pmag sounds get` fetches them from
+Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s sounds (an 18 MB
+download each time). Then it looks on Openverse and, with a free key in
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. It shows only sounds that need no credit.
+`--licence any` adds CC BY ones, whose credit must go in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
 
 A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
@@ -338,7 +345,10 @@ stops before anything starts and says what to do. The kit folder keeps only its 
 files: a file of yours there that Claude Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment;
-start the app again once a browser can open for that.
+start the app again once a browser can open for that. If the app already runs, `pmag app`
+opens its page again, with the key to comment, instead of failing on the port. If it crashed
+or hangs, `pmag app --restart` stops the one on the port and starts it again. It only stops a
+PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -355,9 +365,13 @@ drive that isn't connected or can't be read, the top says so and how to fix it.
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
-next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
+next steps and fixes name commands as you type them there, such as `/scan`.
+`/app` starts the app, and it stops when you quit. When the app already runs, `/app` opens its
+page again; if it hangs, `/app restart` stops it and starts it again.
 Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
-program uses the port, the shell says what to do.
+program uses the port, the shell says what to do. If the shell itself crashes, it writes the
+error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 seconds of
+opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
@@ -386,7 +400,8 @@ until you press Enter. Without tmux, Claude runs in the terminal as before, and 
 in a second terminal gives a read-only view of what Claude runs; if Claude stops with an error
 there, the note waits for Enter before the shell comes back. If tmux can't split the window
 (too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
-while Claude runs, `pmag chat` takes you back to it.
+while Claude runs, `pmag chat` takes you back to it. In the tmux session pmag made, if the
+shell pane beside Claude has closed, `pmag chat` opens it again before it takes you back.
 
 ## Move to another Mac
 
@@ -429,6 +444,7 @@ but only to `~/Downloads`.
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
+| `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |

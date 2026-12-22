@@ -27,12 +27,11 @@ from pocketmagpie.keys import (
     check_key_order,
     check_within,
     expression,
-    frame_at,
     on_frames,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats, Time
-from pocketmagpie.state import Seconds, State, UserError
+from pocketmagpie.state import Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 
 if TYPE_CHECKING:
@@ -150,7 +149,7 @@ MotionFps = Annotated[
         le=60,
         description="Pictures a second that the motion shows, counted from the "
         "effect's start, each held until the next, for stepped motion; the last frame "
-        "always shows its own. 0 moves on every frame. Colour keys are not held.",
+        "always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.",
     ),
 ]
 

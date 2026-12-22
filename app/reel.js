@@ -13,7 +13,7 @@ export function work({ jobs, clips, ours }) {
     "div",
     { className: "work" },
     el("label", {}, text, el("progress", making ? { value: clips.ready, max: clips.total } : {})),
-    ours
+    job || ours
       ? el("button", { onclick: stop }, "Stop")
       : el("span", { className: "quiet" }, "Started outside the app"),
   );

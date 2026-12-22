@@ -30,6 +30,11 @@ description: Two or three ideas for the video that really differ, honest about t
   Motifs the user liked before (in taste) are the first ones you propose, and so are the
   techniques they saved (`pmag technique list --json`): a motif that is one names it in
   `technique`.
+- Natural sound: which shots keep their own sound, in the shot's `sound` (craft). Take it
+  from the brief, the notes, the moments tagged `sound` and
+  `pmag sound-timeline --all --json`, using only kinds that were seen, or unchecked ones you
+  checked on stills. Consider it in every pitch, and say why when a pitch
+  keeps none.
 - Length and formats.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.
@@ -60,12 +65,15 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
      "tools": ["fade"]},
     {"clip": "c021", "start": 96.0, "end": 100.0,
      "see": "Mia blows out the candles", "why": "The peak, on the drop",
-     "text": "Happy birthday", "tools": ["mix"]}
+     "text": "Happy birthday", "sound": "The cheer as the candles go out, the song lowered under it",
+     "tools": ["mix"]}
   ]
 }
 ```
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
+- `sound` is the clip's own sound the shot keeps and how it sits with the song. Left out,
+  the shot is silent under the song. A photo has no sound.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a

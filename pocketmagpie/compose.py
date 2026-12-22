@@ -16,11 +16,11 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
-from pocketmagpie.keys import UNIT, Key, expression, frame_at
+from pocketmagpie.keys import UNIT, Key, expression
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, Seconds
+from pocketmagpie.state import Folder, Seconds, frame_at
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import Source
@@ -344,7 +344,7 @@ class Span(NamedTuple):
     stop: int
 
 
-def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
+def shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
     inner = inner_size(file, shot, frame)
     starts = [
         math.trunc((edge - size) / 4) * 2
@@ -390,7 +390,7 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     shot = view(file.video, width / height, inset.subject, crop, scene.mode)
     behind = behind_for(crop, scene.mode, scene.framing)
     shot_x, shot_y = (
-        _shot_spans(file, shot, scene.frame)
+        shot_spans(file, shot, scene.frame)
         if behind == "black"
         else (Span(0, width), Span(0, height))
     )

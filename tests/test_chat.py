@@ -7,9 +7,11 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from typer.testing import CliRunner
@@ -17,7 +19,7 @@ from typer.testing import CliRunner
 from pocketmagpie import chat, tools
 from pocketmagpie import cli as cli_module
 from pocketmagpie.cli import app
-from pocketmagpie.state import Folder, config, open_folder
+from pocketmagpie.state import Folder, UserError, config, open_folder
 
 
 @pytest.fixture
@@ -250,25 +252,46 @@ def test_the_app_starts_on_the_port_given(started):
     assert set(started.checked) == {5000}
 
 
+def test_an_app_that_already_exited_is_not_signalled_again_by_its_pid(monkeypatch):
+    signalled = []
+    monkeypatch.setattr(tools, "stop_pid", signalled.append)
+    gone = tools.Detached([sys.executable, "-c", "pass"])
+    gone._process.wait()
+    gone.stop()
+    assert signalled == []
+
+
 def test_the_app_runs_in_its_own_session(monkeypatch):
     popen = {}
 
     class FakeProcess:
-        def __init__(self, command, **options):
-            popen.update(options, command=command)
+        pid = 77
 
-        def terminate(self):
-            popen["ended"] = ["terminate"]
+        def poll(self):
+            return None
+
+        def __init__(self, command, **options):
+            popen.update(options, command=command, ended=[])
 
         def wait(self):
             popen["ended"].append("wait")
 
     monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    monkeypatch.setattr(tools, "stop_pid", lambda pid: popen["ended"].append(pid))
     tools.Detached(["pmag"]).stop()
     assert popen["command"] == ["pmag"]
     assert popen["start_new_session"] is True
     assert "env" not in popen
-    assert popen["ended"] == ["terminate", "wait"]
+    assert popen["ended"] == [77, "wait"]
+
+
+def test_an_app_that_ignores_terminate_is_killed_when_the_chat_stops_it(monkeypatch):
+    monkeypatch.setattr(tools, "STOP_SECONDS", 0.5)
+    ignoring = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+    hung = tools.Detached([sys.executable, "-c", ignoring])
+    time.sleep(1)
+    hung.stop()
+    assert hung.running() is False
 
 
 def test_the_app_is_stopped_after_claude_exits(started):
@@ -299,10 +322,20 @@ def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
 def test_a_port_taken_by_the_app_starts_no_app_and_says_so(started, monkeypatch):
     monkeypatch.setattr(chat, "port_in_use", lambda port: True)
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: pytest.fail("opened a page"))
     result = run_chat("--port", "5000")
     assert started.apps == []
     assert "http://127.0.0.1:5000" in result.stdout
     assert "already be running" in result.stdout
+
+
+def test_a_port_taken_by_a_hung_app_says_to_restart_it(started, monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    monkeypatch.setattr(chat, "hung_app", lambda port: True)
+    result = run_chat("--port", "5000")
+    assert started.apps == []
+    assert "isn't answering. Fix: pmag app --restart" in result.stdout
 
 
 def test_a_port_taken_by_another_program_says_how_to_choose_another(
@@ -310,6 +343,7 @@ def test_a_port_taken_by_another_program_says_how_to_choose_another(
 ):
     monkeypatch.setattr(chat, "port_in_use", lambda port: True)
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    monkeypatch.setattr(chat, "hung_app", lambda port: False)
     result = run_chat("--port", "5000")
     assert started.apps == []
     assert (
@@ -826,29 +860,212 @@ def test_the_key_goes_only_to_the_page_that_opens(served, monkeypatch, args):
     assert KEY not in result.stdout and KEY not in result.stderr
 
 
-def test_the_default_browser_is_the_fallback_when_chrome_fails(monkeypatch):
-    tried = []
+class Answering(http.server.BaseHTTPRequestHandler):
+    status = 200
+    body = b'{"opened": true}'
+    asked: ClassVar[list] = []
 
-    def run(name, command, timeout):
-        tried.append(command)
-        if "-a" in command:
-            raise tools.ToolError("no chrome")
-        return b""
+    def do_POST(self):
+        self.asked.append((self.path, self.headers["Origin"], self.headers["Host"]))
+        self.send_response(self.status)
+        self.end_headers()
+        self.wfile.write(self.body)
 
-    monkeypatch.setattr(tools, "_run", run)
-    assert tools.open_page("http://x") is True
-    assert tried == [
-        ["open", "-a", "Google Chrome", "http://x"],
-        ["open", "http://x"],
-    ]
+    def log_message(self, *args):
+        pass
 
 
-def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
-    def run(name, command, timeout):
-        raise FileNotFoundError("open")
+def answering(**fields):
+    handler = type("Handler", (Answering,), {"asked": [], **fields})
+    found = http.server.HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=found.handle_request, daemon=True).start()
+    return found, handler
 
-    monkeypatch.setattr(tools, "_run", run)
-    assert tools.open_page("http://x") is False
+
+@pytest.mark.parametrize(
+    ("fields", "result"),
+    [
+        ({}, True),
+        ({"body": b'{"opened": false}'}, False),
+        ({"status": 403, "body": b'{"error": "Refused"}'}, None),
+        ({"body": b"<html>"}, None),
+    ],
+    ids=["opened", "no browser", "older app refuses", "not the app"],
+)
+def test_the_page_is_asked_for_again_as_this_apps_own_origin(fields, result):
+    with answering(**fields)[0] as found:
+        port = found.server_address[1]
+        assert chat.reopen_page(port) is result
+    handler = found.RequestHandlerClass
+    origin = f"http://127.0.0.1:{port}"
+    assert handler.asked == [("/api/page", origin, f"127.0.0.1:{port}")]
+
+
+def test_a_page_asked_of_nothing_answers_none():
+    with socket.create_server(("127.0.0.1", 0)) as closed:
+        port = closed.getsockname()[1]
+    assert chat.reopen_page(port) is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (True, "Opened the page again at http://127.0.0.1:5000."),
+        (False, "Couldn't open a browser. Open http://127.0.0.1:5000 yourself"),
+    ],
+)
+def test_the_note_says_what_happened_to_the_page(monkeypatch, answer, says):
+    monkeypatch.setattr(chat, "reopen_page", lambda port: answer)
+    found = chat.reopen(5000, "/app restart")
+    assert (found.url, found.opened) == ("http://127.0.0.1:5000", answer)
+    assert says in found.note
+
+
+def test_an_app_that_does_not_open_its_page_says_to_restart_it(monkeypatch):
+    monkeypatch.setattr(chat, "reopen_page", lambda port: None)
+    with pytest.raises(UserError, match="didn't open its page. Fix: /app restart"):
+        chat.reopen(5000, "/app restart")
+
+
+APP_COMMAND = "/venv/bin/python -m pocketmagpie app --json --port 5000"
+IGNORES_TERMINATE = (
+    "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+    "print('ready', flush=True); time.sleep(60)"
+)
+
+
+@pytest.fixture
+def listening_app(monkeypatch):
+    started = []
+
+    def run(
+        code="print('ready', flush=True); import time; time.sleep(60)",
+        command=APP_COMMAND,
+    ):
+        child = subprocess.Popen(
+            [sys.executable, "-c", code], stdout=subprocess.PIPE, text=True
+        )
+        started.append(child)
+        child.stdout.readline()
+        monkeypatch.setattr(tools, "listening_pids", lambda port: [child.pid])
+        monkeypatch.setattr(tools, "command_of", lambda pid: command)
+        return child
+
+    yield run
+    for child in started:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+
+
+def test_an_app_that_nothing_reaps_is_stopped_without_waiting_for_the_whole_time(
+    listening_app, monkeypatch
+):
+    monkeypatch.setattr(tools, "STOP_SECONDS", 4)
+    child = listening_app()
+    started = time.monotonic()
+    assert chat.stop_app(5000) is True
+    assert time.monotonic() - started < 2
+    assert child.wait(timeout=5) == -signal.SIGTERM
+
+
+def test_an_app_that_ignores_terminate_is_killed_after_the_wait(
+    listening_app, monkeypatch
+):
+    monkeypatch.setattr(tools, "STOP_SECONDS", 1)
+    child = listening_app(IGNORES_TERMINATE)
+    assert chat.stop_app(5000) is True
+    assert child.wait(timeout=5) == -signal.SIGKILL
+
+
+def test_nothing_on_the_port_stops_nothing(monkeypatch):
+    monkeypatch.setattr(tools, "listening_pids", lambda port: [])
+    assert chat.stop_app(5000) is False
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/usr/bin/python -m http.server 5000",
+        "ssh -L 5000:x y",
+        "",
+        '/usr/bin/python -m http.server --directory "x/pmag app"',
+        "/usr/bin/python /s/serve.py /s/pmag app",
+        "/usr/bin/vim /x/pmag app",
+        "node /srv/s.js /y/pmag app",
+        "/venv/bin/pmag chat",
+        "/Users/A B/.venv/bin/python -m pocketmagpie app",
+    ],
+)
+def test_another_program_on_the_port_is_never_stopped(listening_app, command):
+    child = listening_app(command=command)
+    with pytest.raises(
+        UserError, match="isn't the PocketMagpie app. Fix: .*pmag shell --port"
+    ):
+        chat.stop_app(5000)
+    assert child.poll() is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/venv/bin/python -m pocketmagpie app --json --port 4747",
+        "/venv/bin/python3.12 -m pocketmagpie app",
+        "/venv/bin/python /venv/bin/pmag app",
+        "/venv/bin/python /venv/bin/pocketmagpie app --port 5000",
+        "python -m pocketmagpie app",
+        "/opt/homebrew/Cellar/python@3.12/3.12.1/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python -m pocketmagpie app --json",
+    ],
+)
+def test_the_app_is_known_by_how_it_was_started(listening_app, command):
+    child = listening_app(command=command)
+    assert chat.stop_app(5000) is True
+    assert child.wait(timeout=5)
+
+
+def test_the_pids_come_from_lsof_for_that_port(monkeypatch):
+    asked = []
+
+    def run(command, **options):
+        asked.append(command)
+        return subprocess.CompletedProcess(command, 0, "12\n34\n", "")
+
+    monkeypatch.setattr(tools.subprocess, "run", run)
+    assert tools.listening_pids(5000) == [12, 34]
+    assert asked == [["lsof", "-nP", "-iTCP:5000", "-sTCP:LISTEN", "-t"]]
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "tried", "opened"),
+    [
+        ([True], ["chrome"], True),
+        ([False, True], ["chrome", None], True),
+        ([False, False], ["chrome", None], False),
+    ],
+    ids=["chrome", "default browser", "none"],
+)
+def test_the_default_browser_is_the_fallback_when_chrome_fails(
+    monkeypatch, outcomes, tried, opened
+):
+    attempts = []
+    answers = iter(outcomes)
+    monkeypatch.setattr(tools, "_browsers", lambda: ["chrome", None])
+    monkeypatch.setattr(
+        tools,
+        "_opened_by",
+        lambda url, browser: attempts.append(browser) or next(answers),
+    )
+    assert tools.open_page("http://x/#key=k") is opened
+    assert attempts == tried
+
+
+def test_the_page_address_is_never_an_argument_of_a_program(monkeypatch):
+    monkeypatch.setattr(tools, "_browsers", lambda: [None])
+    monkeypatch.setattr(tools, "_opened_by", lambda url, browser: True)
+    monkeypatch.setattr(
+        tools.subprocess, "Popen", lambda *a, **o: pytest.fail("started a program")
+    )
+    assert tools.open_page("http://x/#key=k") is True
 
 
 class Terminal:
@@ -1112,3 +1329,65 @@ def test_a_quoted_path_is_found(typed, tmp_path):
     (tmp_path / "My Clips").mkdir()
     typed.append(f"'{tmp_path / 'My Clips'}'")
     assert chat.ask_for_folder() == tmp_path / "My Clips"
+
+
+def test_the_app_that_runs_is_asked_to_open_its_page_again(monkeypatch):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: True)
+    result = CliRunner().invoke(app, ["app", "--port", "4794"])
+    assert result.exit_code == 0
+    assert "Opened the page again at http://127.0.0.1:4794." in result.stdout
+
+
+def test_the_app_json_that_runs_gives_the_url_and_whether_the_page_opened(monkeypatch):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: False)
+    result = CliRunner().invoke(app, ["app", "--port", "4794", "--json"])
+    assert json.loads(result.stdout) == {
+        "url": "http://127.0.0.1:4794",
+        "opened": False,
+    }
+
+
+def test_an_app_that_runs_but_does_not_answer_says_to_restart_it(monkeypatch):
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
+    monkeypatch.setattr(chat, "reopen_page", lambda port: None)
+    result = CliRunner().invoke(app, ["app", "--port", "4794"])
+    assert result.exit_code == 1
+    assert "didn't open its page. Fix: pmag app --restart" in result.stderr
+
+
+def test_an_app_that_hangs_says_it_is_not_answering_and_how_to_restart_it(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    monkeypatch.setattr(chat, "hung_app", lambda port: True)
+    result = CliRunner().invoke(app, ["app", "--port", "4794"])
+    assert result.exit_code == 1
+    assert "isn't answering. Fix: pmag app --restart" in result.stderr
+
+
+def test_restart_stops_the_app_on_the_port_then_starts_it(served, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(chat, "stop_app", lambda port: stopped.append(port) or True)
+    monkeypatch.setattr(cli_module, "open_page", lambda url: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: pytest.fail("reopened"))
+    result = CliRunner().invoke(app, ["app", "--port", "4792", "--restart"])
+    assert result.exit_code == 0
+    assert stopped == [4792] and len(served) == 1
+    assert "Stopped the app at http://127.0.0.1:4792." in result.stdout
+
+
+def test_restart_with_nothing_running_just_starts(served, monkeypatch):
+    monkeypatch.setattr(chat, "stop_app", lambda port: False)
+    monkeypatch.setattr(cli_module, "open_page", lambda url: True)
+    result = CliRunner().invoke(app, ["app", "--port", "4791", "--restart", "--json"])
+    assert result.exit_code == 0 and len(served) == 1
+    assert json.loads(result.stdout)["opened"] is True
+
+
+def test_restart_refuses_claude_before_stopping_anything(monkeypatch):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr(chat, "stop_app", lambda port: pytest.fail("stopped"))
+    result = CliRunner().invoke(app, ["app", "--port", "4793", "--restart"])
+    assert result.exit_code == 1
+    assert "Claude can't start the app" in result.stderr

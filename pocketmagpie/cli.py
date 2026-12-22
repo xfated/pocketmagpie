@@ -60,15 +60,18 @@ from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
+    Cancel,
     NeedsApproval,
     answer,
     asked_text,
+    cancel_render,
     check_approval,
     current_revision,
     mark_used,
 )
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
+from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
@@ -82,7 +85,12 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, clean, project_settings
+from pocketmagpie.project import (
+    change_settings,
+    clean,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.recipes import (
     difference_lines,
@@ -122,11 +130,11 @@ from pocketmagpie.song import analyse_song
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
-from pocketmagpie.sound import extract, library, online
+from pocketmagpie.sound import extract, library, online, recordings
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
-from pocketmagpie.sound.timeline import sound_timeline
+from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -1343,7 +1351,9 @@ def build(
     keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
     song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
-    at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how
+    at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
+    puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
+    middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
     `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time
@@ -1977,6 +1987,7 @@ def shell_(
         bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
     ] = False,
     port: Port = DEFAULT_PORT,
+    follow: Annotated[str | None, typer.Option("--follow", hidden=True)] = None,
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
@@ -1989,6 +2000,8 @@ def shell_(
     if as_json:
         _print_json(shell.describe(port, ai, watch, folder))
         return
+    if follow:
+        raise typer.Exit(shell.open_shell(port, "beside", follow))
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
     raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
@@ -1997,14 +2010,34 @@ def shell_(
 @app.command("app")
 def app_(
     port: Port = DEFAULT_PORT,
+    restart: Annotated[
+        bool,
+        typer.Option(
+            "--restart", help="Stop the app that runs on the port, then start it."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again."""
     # Imported here because it would slow down every other command.
     from pocketmagpie import server
 
+    server.refuse_claude_start()
+    url = f"http://127.0.0.1:{port}"
+    if restart:
+        if chat.stop_app(port) and not as_json:
+            say(f"Stopped the app at {url}.")
+    elif chat.is_pocketmagpie(port):
+        found = chat.reopen(port, "pmag app --restart")
+        say(
+            json.dumps({"url": found.url, "opened": found.opened})
+            if as_json
+            else found.note
+        )
+        return
+    elif chat.port_in_use(port) and chat.hung_app(port):
+        raise UserError(chat.not_answering(port, "pmag app --restart"))
     listener = server.listen(port)
-    url = f"http://{server.address(listener)}"
     if not as_json:
         say(f"PocketMagpie is at {url}")
     # Never printed: only the page that opens now may change anything.
@@ -2022,11 +2055,22 @@ def render(
     final: Annotated[
         bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
     ] = False,
+    cancel: Annotated[
+        bool,
+        typer.Option("--cancel", help="Stop the render that is running or waiting."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
+    if cancel and (final or dry_run):
+        message = (
+            "--cancel goes without --final and --dry-run. Fix: pmag render --cancel"
+        )
+        raise Misuse(message, message)
     folder = announced_folder()
+    if cancel:
+        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -2265,6 +2309,13 @@ def remove_technique(
         _print_json({"removed": name, "files": removed})
         return
     say(f"Removed technique {name}.")
+
+
+def _print_cancel(found: Cancel, as_json: bool) -> None:
+    if as_json:
+        _print_json({"cancelled": found.cancelled, "step": found.step})
+        return
+    say(found.words)
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:
@@ -2582,6 +2633,96 @@ def hits_(
         say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
 
 
+@app.command("object-keys")
+def object_keys_(
+    shot: Annotated[
+        int,
+        typer.Argument(help="The number of the shot in the reel, as for pmag edit."),
+    ],
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="A point on the object, read off the clip at the --start of the pmag "
+            "cutouts command this prints (the first frame of the cut-out with the "
+            "subject): x,y as parts of the frame from 0 to 1, such as 0.5,0.4."
+        ),
+    ] = None,
+    of: Annotated[
+        Of, typer.Option(help="things, such as a tree or a car, or people.")
+    ] = Of.things,
+    guess: Annotated[Guess, typer.Option(help="As in pmag cutouts.")] = Guess.best,
+    from_: Annotated[
+        float | None,
+        typer.Option("--from", min=0, help="Reel seconds. Left out: the shot's start."),
+    ] = None,
+    to: Annotated[
+        float | None,
+        typer.Option(min=0, help="Reel seconds. Left out: the shot's end."),
+    ] = None,
+    anchor: Annotated[
+        Anchor, typer.Option(help="The point of the object's box that the keys follow.")
+    ] = Anchor.middle,
+    offset: Annotated[
+        str,
+        typer.Option(
+            help="dx,dy added to every key, as parts of the frame, right and down."
+        ),
+    ] = "0,0",
+    smooth: Annotated[
+        float, typer.Option(min=0, help="Seconds of moving average. 0 is none.")
+    ] = 0.2,
+    tolerance: Annotated[
+        float,
+        typer.Option(
+            min=0,
+            help="Part of the frame a frame may be off by, so that fewer keys are "
+            "given.",
+        ),
+    ] = 0.004,
+    as_json: Json = False,
+) -> None:
+    """Give x and y keys that follow an object of a shot, to make a call-out stay on it.
+
+    Paste them into text, shape, overlay or path (a path with points around 0,0 and
+    these keys as its x and y is a leader line that stays on the object). The keys are
+    in reel seconds and in parts of the frame, with linear ease. They go from -0.5 to
+    1.5, so that a label leaves the frame with its object: text, shape and path take
+    that, and overlay takes only 0 to 1. There is one list per format of the project,
+    because formats crop differently, but one effects list serves every format: set
+    the project to one format (pmag set formats=...) before you paste its keys and
+    render. It writes nothing into the edit and runs no model: it reads the cut-out
+    that pmag cutouts saved for the part of the clip the span shows, and otherwise
+    prints the command to run. empty_share is the part of the cut-out's frames with no
+    mask (they are filled in a straight line, and the ends hold). outside lists the
+    reel spans where the point, after --offset, is off the frame. A shot with moves,
+    steady or a crop that follows its subject, and a photo, are refused. Transitions
+    and effects that move the whole picture are not followed.
+    """
+    tracking = Tracking(
+        of=of,
+        at=parse_point(at) if at else None,
+        guess=guess,
+        anchor=anchor,
+        offset=parse_offset(offset),
+        smooth=smooth,
+        tolerance=tolerance,
+    )
+    found = object_keys(announced_folder(), shot, from_, to, tracking)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(
+        f"Shot {found.shot} ({found.clip}), {found.from_}-{found.to} s. "
+        f"Empty share {found.empty_share:g}. {found.note}"
+    )
+    for name, keys in found.formats.items():
+        say(f"{name}:")
+        for axis, values in (("x", keys.x), ("y", keys.y)):
+            say(f"  {axis}: {json.dumps([each.model_dump() for each in values])}")
+        for start, end in keys.outside:
+            say(f"  Off the frame {start}-{end} s")
+
+
 @app.command("motion")
 def motion_(
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
@@ -2742,7 +2883,16 @@ def frames(
 
 @app.command("sound-timeline")
 def sound_timeline_(
-    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    clip: Annotated[
+        str | None, typer.Argument(help="Such as c014. Left out: give --all.")
+    ] = None,
+    every: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Every clip that is not left out.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -2758,13 +2908,34 @@ def sound_timeline_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
-    applause, music or speech, each with how sure the classifier is.
+    """Hear a clip: its loudness in each second, and when each kind of sound is in it,
+    with how sure the classifier is. The kinds are people (laughter, cheering, applause,
+    speech, chatter, shouting, singing, clinks, footsteps), music, places and things
+    (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
+    (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone.
 
+    Each sound is checked against what the video model saw in the same part of the clip
+    (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it
+    (a car for traffic, on foot for footsteps), false when it saw none in the watched parts
+    the sound overlaps, and null when no part of it is watched yet, the model's answer was unclear, the sound isn't a thing to see
+    (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting).
+
+    With --all, hear every clip with a sound track and say which kinds each one has,
+    for how many seconds. Spans with `seen` false are not counted, and a kind with no
+    other span is left out of `sounds` and named in `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
-    found = sound_timeline(announced_folder(), clip, start, end, sure)
+    if every:
+        if clip is not None or start or end is not None:
+            raise typer.BadParameter(
+                "--all hears whole clips: leave out the clip, --start and --end"
+            )
+        _say_every_clip(every_clip(announced_folder(), sure), as_json)
+        return
+    if clip is None:
+        raise typer.BadParameter("give a clip, such as c014, or --all")
+    found = seen_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -2772,10 +2943,28 @@ def sound_timeline_(
         say("No sound track.")
         return
     for each in found.events:
-        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+        sight = {True: "seen", False: "not seen", None: "unchecked"}[each.seen]
+        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}  {sight}")
     levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
     say(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
     say(f"{len(found.events)} events.")
+
+
+def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
+    if as_json:
+        _print_json({"clips": [each.model_dump(mode="json") for each in found]})
+        return
+    if not found:
+        say("No clip has a sound track.")
+        return
+    for each in found:
+        heard = ", ".join(
+            f"{total.label} {total.seconds:g} s ({total.peak:.2f}, "
+            f"{'seen' if total.seen else 'unchecked'})"
+            for total in each.sounds
+        )
+        unseen = f"; not seen: {', '.join(each.unseen)}" if each.unseen else ""
+        say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}{unseen}")
 
 
 @luts.callback()
@@ -3332,15 +3521,15 @@ def find_sounds(
     licence: Annotated[
         str,
         typer.Option(
-            help="any: cc0, public domain or by (needs a credit). cc0: no credit."
+            help="cc0: cc0 and public domain, which need no credit. any: also by, which needs a credit in every post."
         ),
-    ] = "any",
+    ] = "cc0",
     count: Annotated[
         int, typer.Option(min=1, help="Most sounds from each place.")
     ] = online.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    """Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
     found = online.find(" ".join(words), licence, count)
     if as_json:
         _print_json(found)
@@ -3363,7 +3552,7 @@ def get_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads an 18 MB archive from Ubuntu and keeps the one recording, raised to an even loudness. Freesound gives a preview quality file."""
     library.check_free_name(name)
     library.check_role(role)
     row = online.details(identifier)
@@ -3495,10 +3684,19 @@ def make_sound(
 
 @sounds.command("kinds")
 def sound_kinds(as_json: Json = False) -> None:
-    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam."""
+    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam. Also lists the recordings that `sounds get` can download."""
     groups = sound_make.kinds_by_group()
+    recorded = [
+        {
+            "id": each.identifier,
+            "title": each.title,
+            "length": each.length,
+            "licence": each.licence,
+        }
+        for each in recordings.RECORDINGS
+    ]
     if as_json:
-        _print_json({"groups": groups})
+        _print_json({"groups": groups, "recordings": recorded})
         return
     for group, kinds in groups.items():
         say(f"{group}:")
@@ -3507,6 +3705,9 @@ def sound_kinds(as_json: Json = False) -> None:
             say(
                 f"  {name:<15} {facts['length']:g} s, up to {facts['longest']:g} s{loops}. {facts['about']}"
             )
+    say("recordings (pmag sounds get <id>):")
+    for row in recorded:
+        say(f"  {row['id']:<22} {row['length']:g} s, {row['licence']}")
 
 
 @sounds.command("tag")
@@ -4121,8 +4322,9 @@ def add_a_pitch(
     from_reference (which parts follow the reference video, if there is one), left_out,
     unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
     that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
-    storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
-    are seconds in the clip, and tools are names from pmag effects and pmag
+    storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end
+    and still are seconds in the clip, sound is the clip's own sound the shot keeps and
+    how it sits with the song, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
     mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
@@ -4193,6 +4395,8 @@ def show_a_pitch(
         say(
             f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
         )
+        if shot.sound:
+            say(f"   Its own sound: {shot.sound}")
     for need in found.needs:
         shots = ", ".join(map(str, need.shots)) or "all"
         say(f"Needs: {need.what} (shots: {shots})")

@@ -78,13 +78,13 @@ class Voices(NamedTuple):
             rest = [name for name in names[1:] if name not in keyed]
             names = ["[ducked]", "[heard]", *rest]
         stages = [
-            _sum(len(names)),
-            *_to_length(length),
+            _at_least(length, names),
+            f"atrim=duration={length:.6f}",
             _fade_tail(length),
             limiter(),
             *last,
         ]
-        lines.append(f"{''.join(names)}{','.join(stages)}[out]")
+        lines.append(f"{','.join(stages)}[out]")
         return ["-filter_complex", ";".join(lines)]
 
 
@@ -239,7 +239,7 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
-    key = f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f},{_frames()}"
+    key = f"{_at_least(length, keys)},{_frames()}"
     return [
         f"{key},asplit=2[key][heard]",
         f"{song}{_frames()}[song]",
@@ -251,12 +251,15 @@ def _frames() -> str:
     return f"asetnsamples=n={DUCK_FRAME_SAMPLES}:p=0"
 
 
-def _sum(count: int) -> str:
-    return f"amix=inputs={count}:duration=longest:normalize=0:dropout_transition=0"
-
-
-def _to_length(length: Seconds) -> list[str]:
-    return ["apad", f"atrim=duration={length:.6f}"]
+def _at_least(length: Seconds, names: list[str]) -> str:
+    """Silence in the mix holds its length. On ffmpeg 8.0, `apad` after `amix` hung in 5%
+    of 600 renders, and `apad=whole_dur` left the padding out in 9% of 1200."""
+    silence = f"rest_of_{names[0].strip('[]')}"
+    return (
+        f"anullsrc=r={PLACING_RATE}:cl=stereo:d={length:.6f}[{silence}];"
+        f"{''.join(names)}[{silence}]amix=inputs={len(names) + 1}"
+        ":duration=longest:normalize=0:dropout_transition=0"
+    )
 
 
 def _fade_tail(length: Seconds) -> str:
@@ -269,7 +272,7 @@ def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
     for _ in range(4):  # The limiter takes some of the gain back, so measure again.
         measured = voices.filters(length, 0, f"{louder},{LOUDNESS_METER}")
         missing = wanted - measured_loudness(
-            *voices.inputs, "-map", voices.output(0), *measured
+            *voices.inputs, "-map", voices.output(0), *measured, while_working=True
         )
         if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
             break
@@ -281,7 +284,7 @@ def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
 def sound_rate(path: Path) -> int | None:
     found = run_tool(
         *("ffprobe", "-select_streams", "a:0"),
-        *("-show_entries", "stream=sample_rate", "-of", "csv=p=0", path),
+        *("-show_entries", "stream=sample_rate", "-of", "default=nw=1:nk=1", path),
     )
     return int(found.split()[0]) if found.strip() else None
 
@@ -421,6 +424,18 @@ def footage_source(
     return Voices([voice], keys=(voice,))
 
 
+def _constant_power_pan(
+    ends: tuple[float, float], head: Seconds, whole: Seconds
+) -> list[str]:
+    first, last = ends
+    position = f"({first:.6f}+{last - first:.6f}*(t+{head:.6f})/{whole:.6f})"
+    angle = f"({position}+1)*PI/4"
+    return [
+        "aformat=channel_layouts=stereo",
+        f"aeval='val(0)*sqrt(2)*cos({angle})|val(1)*sqrt(2)*sin({angle})':c=same",
+    ]
+
+
 def effect_voice(
     use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
@@ -430,5 +445,7 @@ def effect_voice(
     if use.fade_out:
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
+    if use.pan_ends != (0, 0):
+        chain += _constant_power_pan(use.pan_ends, head, head + heard)
     start = use.at if begins is None else begins
     return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]
