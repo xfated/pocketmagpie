@@ -21,7 +21,7 @@ FILTERS = {
 }
 ENCODERS = {"h264_videotoolbox", "hevc_videotoolbox"}
 FIX_FFMPEG = "brew install ffmpeg-full"
-OPTIONAL_FILTER = "whisper"
+FIX_WHISPER = "brew install whisper.cpp"
 
 
 def ffmpeg_output(ffmpeg: str, *args: str) -> str:
@@ -67,19 +67,9 @@ def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
 
 
 def optional_notes() -> Iterator[str]:
-    ffmpeg = find_tool("ffmpeg")
-    try:
-        has_whisper = ffmpeg and f" {OPTIONAL_FILTER} " in ffmpeg_output(
-            ffmpeg, "-filters"
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return
-    if ffmpeg and not has_whisper:
-        yield (
-            "Optional: this ffmpeg has no whisper filter, "
-            "so `pmag captions` will not work."
-        )
-        yield f"  Fix: {FIX_FFMPEG}"
+    if not find_tool("whisper-cli"):
+        yield "Optional: there is no whisper-cli, so `pmag captions` will not work."
+        yield f"  Fix: {FIX_WHISPER}"
 
 
 def main() -> int:

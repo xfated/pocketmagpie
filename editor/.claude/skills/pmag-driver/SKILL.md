@@ -131,7 +131,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
   it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
   for a line before the song start; `beat` alone is null for a line before the first
-  beat. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
+  beat. Each line has `words`, each with a `start` in song seconds; a word's reel time is
+  the line's `at` + word start - line start. Lyrics saved before words were timed have lines
+  at fixed 3 s blocks and no `words`: hear them again with `--again`, on the owner's yes. A
+  cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 
 ## A tool that doesn't exist
