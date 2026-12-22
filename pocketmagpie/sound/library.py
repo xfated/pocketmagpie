@@ -22,7 +22,7 @@ from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import SoundFacts, measure
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.make import Settings, render, wav_bytes
-from pocketmagpie.sound.tracks import best_track, probe_sound
+from pocketmagpie.sound.tracks import best_track, is_decodable, probe_sound
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
@@ -220,7 +220,7 @@ def _keep_readable_track(source: Path, target: Path) -> None:
         raise UserError(
             f"{source.name} has no sound that can be used. Fix: use another file"
         )
-    if len(probed["streams"]) == 1:
+    if all(map(is_decodable, probed["streams"])):
         add_own_file(source, target)
         return
     run_tool(
