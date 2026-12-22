@@ -408,6 +408,11 @@ def test_a_reveal_may_ease_its_matte():
     assert use.settings["ease"] == "cubic-in"
 
 
+def test_a_burn_renders_as_many_frames_as_a_cut(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "burn", "length": 0.2})
+    assert len(middles()) == round(1.1 * FPS)
+
+
 def dipped_white(**settings):
     then = Then(transition="dip", length=0.4, settings={"colour": "white"} | settings)
     return levels_through(then, before=100, after=200)

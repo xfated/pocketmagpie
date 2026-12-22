@@ -47,6 +47,7 @@ class Window(NamedTuple):
     cache: Path
     pace: Pace = Pace()
     source: Source | None = None
+    label: str = "matte"
 
 
 class Then(State):

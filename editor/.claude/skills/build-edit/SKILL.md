@@ -89,9 +89,9 @@ The values here are made up. Only the keys are fixed.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both.
 - `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
-  out is the transition's default. `mix` and `reveal`
-  need spare footage on both sides of the cut, and `build` says how much is missing. The last
-  shot can only cut or dip.
+  out is the transition's default. `mix` and `reveal` need spare footage on both sides of the
+  cut (`burn` needs none), and `build` says how much is missing. The last shot can only cut
+  or dip.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -148,6 +148,7 @@ matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows 
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
+  The `noise` matte opens the inset through blotches like ink, or as a torn edge.
   The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
@@ -156,6 +157,8 @@ matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows 
   Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
   `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
   and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
+- **Blend:** `blend` on an inset joins its picture with what is under it, by the names of an
+  effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
@@ -216,12 +219,12 @@ Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "setti
 white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
 `soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
 too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
-draws (such as flat, shape, path, text, overlay, grid, light_leak, rain) adds to the shot: `add` or
+draws (such as flat, shape, path, text, overlay, grid, light_leak, flare, rain, gate) adds to the shot: `add` or
 `screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
 `soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
 of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that
-change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: a blend changes
-little, or tints the shot grey. Masks cost render time, so try them on a draft first.
+change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens,
+colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: a blend changes little, or tints the shot grey. Masks cost render time, so try them on a draft first.
 
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.

@@ -5,30 +5,20 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
-    ColourKey,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
-    colour_channels,
-    covered_frames,
     effect,
-    enabled_on,
-    just_before_each_frame,
-    on_reel_time,
-    over_the_shot,
+    screened_plane,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, expression
+from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Key, Keyed, expression
+from pocketmagpie.layers.light import channel_shares
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
-X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
-
-
-def channel_shares(colour: str | list[ColourKey], fps: float) -> list[str]:
-    if isinstance(colour, list):
-        return [f"({level})/255" for level in channel_expressions(colour, fps)]
-    return [f"{level / 255:.6f}" for level in colour_channels(colour)]
+X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(
+    FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 5
+)
 
 
 def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) -> str:
@@ -81,12 +71,4 @@ def light_leak(
         f"{plane}='{glow};ld({GLOW_VARIABLE})*{share}'"
         for plane, share in zip("rgb", channel_shares(colour, on.fps), strict=True)
     )
-    plane = (
-        f"color=c=black:s={plane_width}x{PLANE_ROWS}:r={on.fps},format=gbrp"
-        f",{on_reel_time(on, shown)}"
-        f",geq={light}"
-        f",scale={on.width}:{on.height}:flags=bilinear"
-        f",{just_before_each_frame(on)}"
-    )
-    mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled_on(covered_frames(on), on.fps)}"
-    return over_the_shot(plane, "glow", mix)
+    return screened_plane(on, (plane_width, PLANE_ROWS), light, "glow")

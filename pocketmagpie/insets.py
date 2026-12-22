@@ -6,7 +6,7 @@ from pydantic import Field
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma
-from pocketmagpie.effects.base import Colour, Mask
+from pocketmagpie.effects.base import Blend, Colour, Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
@@ -85,6 +85,7 @@ class Inset(State):
     steady: Steady | None = None
     matte: Mask | None = None
     window: bool = False
+    blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
 
