@@ -2750,21 +2750,30 @@ def test_a_message_from_a_thread_that_arrives_after_closing_began_is_dropped(
     getattr(shown, handler)(late)
 
 
-def test_a_background_app_that_fails_to_stop_does_not_leave_the_command_running(
-    monkeypatch,
+@pytest.mark.parametrize("command_fails", [False, True])
+def test_quitting_stops_both_the_command_and_the_background_app_when_either_fails(
+    monkeypatch, command_fails
 ):
     stopped = []
-    monkeypatch.setattr(tools, "stop_process", stopped.append)
 
-    class Unstoppable:
+    def stop_process(process):
+        stopped.append(process)
+        if command_fails:
+            raise UserError("command stuck")
+
+    monkeypatch.setattr(tools, "stop_process", stop_process)
+
+    class Background:
         def stop(self):
-            raise UserError("ps failed")
+            stopped.append("app")
+            if not command_fails:
+                raise UserError("ps failed")
 
     async def script(pilot, shown):
         shown.process = "command"
-        shown.background = Unstoppable()
+        shown.background = Background()
         shown.exit(None)
 
-    with pytest.raises(UserError, match="ps failed"):
+    with pytest.raises(UserError):
         drive(script, PORT)
-    assert stopped == ["command"]
+    assert stopped == ["command", "app"]

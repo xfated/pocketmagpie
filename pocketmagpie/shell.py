@@ -667,10 +667,12 @@ class ShellApp(App[str | None]):
 
     def on_unmount(self) -> None:
         self.exiting = True
-        if self.process:
-            tools.stop_process(self.process)
-        if self.background:
-            self.background.stop()
+        try:
+            if self.process:
+                tools.stop_process(self.process)
+        finally:
+            if self.background:
+                self.background.stop()
 
     def post_from_thread(self, message: Message) -> None:
         try:
