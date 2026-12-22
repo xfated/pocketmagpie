@@ -115,7 +115,7 @@ def _part_way_at_the_cut(ease: Ease | None) -> Ease | None:
 CutEase = Annotated[Ease | None, AfterValidator(_part_way_at_the_cut)]
 
 
-def _reached(ease: Ease, progress: float) -> float:
+def clamped_ease(ease: Ease, progress: float) -> float:
     return min(1, max(0, eased_value(ease, progress)))
 
 
@@ -123,9 +123,9 @@ def _eased_travel(ease: Ease, frame: str, on: Window, *, arriving: bool) -> str 
     here, last = cut_frame(on.frames), on.frames - 1
     shaped = eased(ease, f"min(({frame}+{here * arriving})/{last},1)")
     if arriving:
-        shaped, beside_cut = f"(1-{shaped})", 1 - _reached(ease, here / last)
+        shaped, beside_cut = f"(1-{shaped})", 1 - clamped_ease(ease, here / last)
     else:
-        beside_cut = _reached(ease, (here - 1) / last)
+        beside_cut = clamped_ease(ease, (here - 1) / last)
     if beside_cut < MOVES_LITTLE:
         return None
     return f"min(1,max(0,{shaped}*{1 / beside_cut:.6f}))"

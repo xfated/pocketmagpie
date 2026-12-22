@@ -35,7 +35,7 @@ from pocketmagpie.keys import (
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
-from pocketmagpie.pointed import PointedObject, SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
@@ -82,7 +82,10 @@ class ColourKey(State):
 
 
 PLAIN_COLOUR, COLOUR_KEYS = "plain-colour", "colour-keys"
-UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS, PLACE_NAME, GIVEN_PLACE})
+POINTED, ZONE_OUTLINE = "pointed-object", "zone-outline"
+UNION_TAGS = frozenset(
+    {PLAIN_COLOUR, COLOUR_KEYS, PLACE_NAME, GIVEN_PLACE, POINTED, ZONE_OUTLINE}
+)
 
 
 def _keyed_or_plain(value: Any) -> str:
@@ -174,6 +177,7 @@ class ObjectInShot(NamedTuple):
     made_from: object
     region: "Box"
     matte: Callable[[int], "NDArray[np.uint8] | None"]
+    runs_off_the_frame: bool = False
 
 
 class Canvas(NamedTuple):
@@ -187,7 +191,7 @@ class Canvas(NamedTuple):
     shot_frames: int
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
-    objects: Callable[[PointedObject], ObjectInShot] | None = None
+    objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
 
 
 class Use(State):

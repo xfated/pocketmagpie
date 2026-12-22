@@ -12,7 +12,7 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 from pydantic import AwareDatetime, Field
 
-from pocketmagpie import effects
+from pocketmagpie import effects, making_of
 from pocketmagpie import fonts as font_set
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import (
@@ -65,6 +65,7 @@ CLIP_FIELDS = {
     "crops",
     "shot",
     "zones",
+    "making_of",
 }
 INSET_FIELDS = {"file", "in_", "out"}
 VIDEO_NAME = re.compile(
@@ -291,7 +292,9 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
             "closely, not the bytes."
         )
-    if any(use.effect == "text" and _uses_installed_fonts(use) for use in cut.effects):
+    if making_of.draws_labels(cut) or any(
+        use.effect == "text" and _uses_installed_fonts(use) for use in cut.effects
+    ):
         found.append(
             "Text outside the font set, or with letters its font lacks, is drawn "
             "with fonts installed on this computer; another computer can draw it "
@@ -347,6 +350,8 @@ def _clip_rule(number: int, clip: Clip) -> str:
     left = [zone.name or f"zone {place}" for place, zone in enumerate(clip.zones, 1)]
     if left:
         rule += f"; zones not carried over: {', '.join(left)}"
+    if clip.making_of:
+        rule += "; making_of not carried over"
     return rule
 
 

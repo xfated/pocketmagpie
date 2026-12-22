@@ -204,13 +204,15 @@ def test_the_catalogue_is_sound():
 
 
 def test_installed_fonts_and_letters_a_font_may_lack_make_a_recipe_not_exact():
-    def cut(font, *more, words="Hi"):
+    def cut(font, *more, words="Hi", labels=False):
         settings = {"font": font, "fonts": list(more), "words": words}
         use = SimpleNamespace(effect="text", settings=settings)
-        return SimpleNamespace(effects=[use])
+        clip = SimpleNamespace(making_of=SimpleNamespace(labels=labels))
+        return SimpleNamespace(effects=[use], clips=[clip])
 
     where = SimpleNamespace(encoder="libx264")
     assert recipes.not_exact(cut("Inter Black", "Allura"), where) == []
     assert recipes.not_exact(cut("Helvetica"), where)
     assert recipes.not_exact(cut("Inter", "Didot"), where)
     assert recipes.not_exact(cut("Inter", words="Hi 🎉"), where)
+    assert recipes.not_exact(cut("Inter", labels=True), where)
