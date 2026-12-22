@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -20,6 +20,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
     from pocketmagpie.sheets import CutShort, SongPart
+    from pocketmagpie.vet import Vetted
 
 MOST_ENTRIES = 20
 DETAIL_JSON_CHARACTERS = 160
@@ -36,6 +37,8 @@ type What = Literal[
     "transitions",
     "uneven_transition",
     "comment",
+    "not_vetted",
+    "vetted_bad",
     "more",
 ]
 
@@ -93,14 +96,22 @@ def to_fix(
     cut_short: Sequence[CutShort],
     unused_moments: Sequence[UnusedMoment],
     open_comments: Sequence[dict[str, Any]],
+    vetted: Sequence[Vetted] = (),
+    warning_shots: Mapping[str, Sequence[int]] | None = None,
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
     joined, _ = plan(cut.clips, counts, fps, footage_lengths)
     used = _transitions_used(cut.clips, joined, borders, fps)
+    shots_of = warning_shots or {}
     found = [
         *(_comment(cut, each) for each in open_comments),
-        *(_entry("warning", warning) for warning in dict.fromkeys(warnings)),
+        *(
+            _entry("warning", warning, shots=shots_of.get(warning, ()))
+            for warning in dict.fromkeys(warnings)
+        ),
+        *_not_vetted(vetted),
+        *_vetted_bad(vetted),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *_even_pace(song_parts, checks.even_pace),
         *(
@@ -142,6 +153,35 @@ def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
         comment["start"],
         [clip["slot"] for clip in comment["clips"]],
     )
+
+
+def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
+    ids = [each.place.id for each in vetted if each.verdict is None]
+    if not ids:
+        return
+    noun = "place" if len(ids) == 1 else "places"
+    named = len(ids)
+    while True:
+        more = f" and {len(ids) - named} more" if named < len(ids) else ""
+        detail = (
+            f"{len(ids)} {noun} nobody has looked at: {', '.join(ids[:named])}{more}. "
+            "Run pmag vet."
+        )
+        if named == 1 or _json_characters(detail) <= DETAIL_JSON_CHARACTERS:
+            break
+        named -= 1
+    yield _entry("not_vetted", detail)
+
+
+def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
+    for place, _, verdict in vetted:
+        if verdict and not verdict.good:
+            yield _entry(
+                "vetted_bad",
+                f"{place.id} was judged bad: {verdict.seen}",
+                place.at,
+                place.shots,
+            )
 
 
 def _over_a_frame(fps: float) -> Seconds:

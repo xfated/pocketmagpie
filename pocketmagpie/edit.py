@@ -60,6 +60,7 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
+from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     Beats,
@@ -278,6 +279,11 @@ class Laid(State):
         "defaults. With a subject matte each piece flashes from when it lands, "
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
+    )
+    grade: Grade = Field(
+        default_factory=Grade,
+        description="As on a clip, for the inset's own picture; the reel's grade comes "
+        "after it. An inset does not take the grade or zones of a shot of the same clip.",
     )
     out: float | None = Field(
         default=None,
@@ -536,6 +542,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -637,6 +644,16 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             warnings=[
                 *warnings,
                 *moves_past_the_picture(folder, clips, cuts),
+                *(
+                    each.text
+                    for each in soft_zooms(
+                        folder,
+                        clips,
+                        laid if laid is not None else old.insets if old else [],
+                        kept,
+                        settings,
+                    )
+                ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
             ],
             collages=len(kept),
@@ -1037,6 +1054,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "grade": each.grade,
             "crops": each.crops,
         }
     )

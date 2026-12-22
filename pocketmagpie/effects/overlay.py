@@ -86,7 +86,8 @@ def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
         {"picture": "logo"},
         {"picture": "logo", "x": 0.2, "opacity": 0.5},
         {"picture": "logo", "width": 0.5, "rotation": 45},
-    ]
+    ],
+    draws=True,
 )
 def overlay(
     on: Canvas,

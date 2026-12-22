@@ -57,6 +57,7 @@ def _ellipse_at(on: Canvas, pointed: PointedObject) -> ObjectInShot:
 
 
 @effect(
+    draws=True,
     inputs=cutout_inputs,
     examples=[
         {"around": {"at": [0.5, 0.5]}, "line": 0.02, "colour": "white"},
