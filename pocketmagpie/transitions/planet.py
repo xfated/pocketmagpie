@@ -4,7 +4,8 @@ from typing import Annotated, Literal, NamedTuple
 import numpy as np
 from pydantic import Field
 
-from pocketmagpie.layers.warp import Grid, Look, Picture, Plane, warped
+from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
+from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.transitions.base import Window, transition
 
 # Picked by eye on 720x1280 travel footage.
@@ -16,21 +17,16 @@ JOIN = 0.5
 MIRRORED_REPEATS = 2
 
 
-def _smooth(along: float) -> float:
-    inside = min(1.0, max(0.0, along))
-    return inside * inside * (3 - 2 * inside)
-
-
-def _spun(progress: float) -> float:
-    along = min(1.0, max(0.0, (progress - 0.1) / 0.8))
+def _spun(at: float) -> float:
+    along = min(1.0, max(0.0, (at - 0.1) / 0.8))
     rising, falling = math.pow(along, SPIN_EASE), math.pow(1 - along, SPIN_EASE)
     return rising / (rising + falling)
 
 
-def _curled(progress: float) -> float:
-    if progress < 0.5:
-        return _smooth(progress / CURLED_AT)
-    return 1 - _smooth((progress - UNCURLS_AT) / (1 - UNCURLS_AT))
+def _curled(at: float) -> float:
+    if at < 0.5:
+        return float(smooth(0, CURLED_AT, at))
+    return 1 - float(smooth(UNCURLS_AT, 1, at))
 
 
 class _Bent(NamedTuple):
@@ -75,8 +71,8 @@ def _look(
     )
 
 
-def _next_share(angle: Plane, progress: float, turned: float) -> Plane:
-    along = (progress - CURLED_AT) / (UNCURLS_AT - CURLED_AT)
+def _next_share(angle: Plane, at: float, turned: float) -> Plane:
+    along = (at - CURLED_AT) / (UNCURLS_AT - CURLED_AT)
     from_dawn = np.abs(_wrapped(angle - math.pi * (0.75 - turned))) / math.pi
     ahead = (along * (1 + SOFT_DAWN) - from_dawn) / SOFT_DAWN
     lit: Plane = np.clip(ahead, 0, 1)
@@ -132,20 +128,20 @@ def planet(
     radius = size * min(on.width, on.height)
 
     def draw(grid: Grid, frame: int) -> Picture:
-        progress = frame / max(1, on.frames - 1)
-        crossed = _smooth((progress - CURLED_AT) / (UNCURLS_AT - CURLED_AT))
+        at = progress(on, frame)
+        crossed = smooth(CURLED_AT, UNCURLS_AT, at)
         ground = (horizon + (next_horizon - horizon) * crossed) * on.height
-        bent = _bent(grid, on, _curled(progress), ground, radius)
-        turned = -spin * _spun(progress) * MIRRORED_REPEATS % MIRRORED_REPEATS
+        bent = _bent(grid, on, _curled(at), ground, radius)
+        turned = -spin * _spun(at) * MIRRORED_REPEATS % MIRRORED_REPEATS
 
         def look(shot: Literal["before", "next"], angle: Plane) -> Look:
             own = horizon if shot == "before" else next_horizon
             return _look(shot, bent, angle, turned, own * on.height, on)
 
-        if CURLED_AT < progress < UNCURLS_AT:
-            share = _next_share(bent.angle, progress, turned)
+        if CURLED_AT < at < UNCURLS_AT:
+            share = _next_share(bent.angle, at, turned)
             return Picture(look("before", bent.angle), look("next", bent.angle), share)
-        shot: Literal["before", "next"] = "before" if progress <= 0.5 else "next"
+        shot: Literal["before", "next"] = "before" if at <= 0.5 else "next"
         round_the_back = bent.angle - np.sign(bent.angle) * 2 * math.pi
         from_the_back = np.clip((math.pi - np.abs(bent.angle)) / JOIN, 0, 1)
         joined = 0.5 * (1 - from_the_back**2 * (3 - 2 * from_the_back))

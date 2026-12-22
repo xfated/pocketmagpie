@@ -6,7 +6,8 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.layers.warp import Grid, Look, Picture, Plane, warped
+from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
+from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.order import Seed
 from pocketmagpie.transitions.base import Window, transition
 
@@ -41,11 +42,6 @@ class Drop(NamedTuple):
     runs_after: float
     speed: float
     turn: float
-
-
-def _smooth(low: float, high: float, at: float) -> float:
-    along = min(1.0, max(0.0, (at - low) / (high - low)))
-    return along * along * (3 - 2 * along)
 
 
 def _rain(
@@ -160,10 +156,10 @@ class _Glass:
         return depth
 
 
-def _wet_depth(rain: list[Drop], progress: float, grid: Grid, on: Window) -> Plane:
+def _wet_depth(rain: list[Drop], at: float, grid: Grid, on: Window) -> Plane:
     glass = _Glass(grid, on)
     for drop in rain:
-        age = progress - drop.lands
+        age = at - drop.lands
         if age <= 0:
             continue
         fallen = _fallen_by(drop, age)
@@ -226,15 +222,13 @@ def drops(
     rain = _rain(count, size, running, seed, on.width / on.height)
 
     def draw(grid: Grid, frame: int) -> Picture:
-        progress = frame / max(1, on.frames - 1)
-        depth = _wet_depth(rain, progress, grid, on)
+        at = progress(on, frame)
+        depth = _wet_depth(rain, at, grid, on)
         away = np.maximum(-depth, 0)
-        spread = (
-            _smooth(SPREADS_FROM, SPREADS_UNTIL, progress) ** SPREADS_SLOWLY_AT_FIRST
-        )
+        spread = smooth(SPREADS_FROM, SPREADS_UNTIL, at) ** SPREADS_SLOWLY_AT_FIRST
         reached = spread * (float(away.max()) + SPREADS_SOFTLY) - away
         changed = np.clip(reached / SPREADS_SOFTLY, 0, 1)
-        fading = 1 - _smooth(SETTLES, 1, progress)
+        fading = 1 - smooth(SETTLES, 1, at)
         from_rim = 1 - np.clip(depth / RIM, 0, 1)
         cell = float(grid.y[1, 0] - grid.y[0, 0]) / on.height
         thick = cv2.GaussianBlur(
@@ -246,7 +240,7 @@ def drops(
         moved = bend * DEEPEST_BEND * on.height * fading
         towards_light = -0.45 * across - 0.89 * down
         inside = np.clip(depth * on.height / 2 + 0.5, 0, 1)
-        beside = np.exp(-away / 0.004) * (progress > 0)
+        beside = np.exp(-away / 0.004) * (at > 0)
         light = shine * fading
         bent = grid.x + across * moved * inside, grid.y + down * moved * inside
         return Picture(
