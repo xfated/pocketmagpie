@@ -240,6 +240,11 @@ def sleeping(seconds):
     tools._run("sleep", ["/bin/sleep", str(seconds)], 120)
 
 
+def wait_for(path):
+    while not path.exists():
+        time.sleep(0.01)
+
+
 def rendering_with(monkeypatch, work):
     started = threading.Event()
     make = render.render_cut
@@ -390,11 +395,7 @@ def test_cancel_says_when_nothing_renders(folder):
 def test_cancel_says_when_the_render_ended_first(folder, monkeypatch):
     asked = folder.state / "project/stamps/render-cancel"
 
-    def until_asked():
-        while not asked.exists():
-            time.sleep(0.01)
-
-    started, _ = rendering_with(monkeypatch, until_asked)
+    started, _ = rendering_with(monkeypatch, lambda: wait_for(asked))
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=False)
         assert started.wait(5)
@@ -450,8 +451,7 @@ def test_cancel_does_not_wait_for_a_render_that_starts_after_it(folder, monkeypa
     release = threading.Event()
 
     def later_render():
-        while not asked.exists():
-            time.sleep(0.01)
+        wait_for(asked)
         with cancellable(stamps):
             release.wait(10)
 
@@ -473,8 +473,7 @@ def test_cancel_does_not_claim_a_rebuild_that_ended_by_itself(folder):
     def rebuild():
         with cancellable(stamps):
             inside.set()
-            while not asked.exists():
-                time.sleep(0.01)
+            wait_for(asked)
 
     with ThreadPoolExecutor() as pool:
         pool.submit(rebuild)
@@ -489,3 +488,48 @@ def test_cancel_during_an_import_says_nothing_renders(folder):
     with locked(stamps / "render-active.lock"):
         found = machines.cancel_render(stamps)
     assert found == (False, None, "Nothing is rendering.")
+
+
+def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
+    folder, monkeypatch
+):
+    stamps = folder.state / "project/stamps"
+    inside = threading.Event()
+
+    def waiting_render():
+        with cancellable(stamps):
+            inside.set()
+            tools.stop.get().wait(10)
+            raise KeyboardInterrupt
+
+    started, _ = rendering_with(monkeypatch, lambda: wait_for(stamps / "render-cancel"))
+    with ThreadPoolExecutor() as pool:
+        waiting = pool.submit(waiting_render)
+        assert inside.wait(5)
+        pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        found = machines.cancel_render(stamps)
+        assert isinstance(waiting.exception(5), machines.UserError)
+    assert found == (True, None, "The render was cancelled.")
+    assert jobs(folder) == ["done"]
+
+
+def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
+    stamps = folder.state / "project/stamps"
+    inside = threading.Event()
+
+    def waiting_render():
+        with cancellable(stamps):
+            inside.set()
+            tools.stop.get().wait(10)
+            time.sleep(0.2)
+            raise KeyboardInterrupt
+
+    with ThreadPoolExecutor() as pool:
+        pool.submit(waiting_render)
+        assert inside.wait(5)
+        first = pool.submit(machines.cancel_render, stamps)
+        time.sleep(0.03)
+        second = pool.submit(machines.cancel_render, stamps)
+        assert first.result(5).cancelled
+        assert second.result(5).cancelled

@@ -315,14 +315,21 @@ def _is_rendering(active: Path) -> bool:
     return not is_locked(active, fcntl.LOCK_SH) and is_locked(active, fcntl.LOCK_EX)
 
 
-def _wait_until_ended(stamps: Path, asked: list[Job]) -> None:
-    active = _render_files(stamps).active
-    end = time.monotonic() + CANCEL_WAIT_SECONDS
-    while is_locked(active, fcntl.LOCK_EX):
-        latest = _latest(stamps, asked)
-        if latest and all(job.state not in ("running", "queued") for job in latest):
+def _has_ended(stamps: Path, asked: list[Job], obeyed_before: bytes) -> bool:
+    if not asked:
+        return _token(_render_files(stamps).obeyed) != obeyed_before
+    live = ("running", "queued")
+    return all(job.state not in live for job in _latest(stamps, asked))
+
+
+def _wait_until_ended(stamps: Path, asked: list[Job], obeyed_before: bytes) -> None:
+    start = time.monotonic()
+    while is_locked(_render_files(stamps).active, fcntl.LOCK_EX):
+        waited = time.monotonic() - start
+        every_render_looked = waited > 2 * CANCEL_LOOK_SECONDS
+        if every_render_looked and _has_ended(stamps, asked, obeyed_before):
             return
-        if time.monotonic() > end:
+        if waited > CANCEL_WAIT_SECONDS:
             raise Busy(
                 "The render was told to stop but is still ending. Fix: see pmag status"
             )
@@ -334,13 +341,15 @@ def cancel_render(stamps: Path) -> Cancel:
     if not _is_rendering(files.active):
         return Cancel(False, None, NOTHING_RENDERS)
     asked = _live_renders(stamps)
-    token = secrets.token_hex(8).encode()
-    replace_file(files.request, token)
-    _wait_until_ended(stamps, asked)
+    obeyed_before = _token(files.obeyed)
+    replace_file(files.request, secrets.token_hex(8).encode())
+    _wait_until_ended(stamps, asked, obeyed_before)
     ended = _latest(stamps, asked)
     stopped = [job for job in ended if job.state == "cancelled"]
-    step = next((job.step for job in [*stopped, *ended]), None)
+    cancelled = bool(stopped) or _token(files.obeyed) != obeyed_before
+    step = next((job.step for job in (stopped if cancelled else ended)), None)
     name = f"The {step} render" if step else "The render"
-    if stopped or _token(files.obeyed) == token:
-        return Cancel(True, step, f"{name} was cancelled.")
-    return Cancel(False, step, f"{name} ended by itself before it could be cancelled.")
+    how = (
+        "was cancelled" if cancelled else "ended by itself before it could be cancelled"
+    )
+    return Cancel(cancelled, step, f"{name} {how}.")
