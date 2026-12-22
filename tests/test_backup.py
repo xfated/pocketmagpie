@@ -59,6 +59,7 @@ def fill_home() -> None:
     put(home() / "editor/.claude/settings.json", "{}")
     put(home() / "songs.lock", "")
     put(home() / "app.log", "log")
+    put(home() / "shell.log", "trace")
     put(home() / "notes/CLAUDE.md", "instructions")
     put(chat_folder() / "abc.jsonl", '{"chat": 1}\n')
     put(chat_folder() / "memory/MEMORY.md", "memory")

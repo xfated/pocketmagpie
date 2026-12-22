@@ -136,7 +136,7 @@ MotionFps = Annotated[
         le=60,
         description="Pictures a second that the motion shows, counted from the "
         "effect's start, each held until the next, for stepped motion; the last frame "
-        "always shows its own. 0 moves on every frame. Colour keys are not held.",
+        "always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.",
     ),
 ]
 

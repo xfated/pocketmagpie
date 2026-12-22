@@ -90,7 +90,11 @@ class Keyed:
         def check(value: float | list[Key]) -> float | list[Key]:
             if isinstance(value, list):
                 _check_keys(value, self.low, self.high)
-            elif self.plain_too and not self.low <= value <= self.high:
+            elif (
+                value is not None
+                and self.plain_too
+                and not (self.low <= value <= self.high)
+            ):
                 raise ValueError(f"must be from {self.low:g} to {self.high:g}")
             return value
 
