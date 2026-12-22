@@ -1695,12 +1695,13 @@ def fetch_fonts(
     find: Annotated[
         str,
         typer.Argument(
-            help="Only fonts that match this, as in pmag fonts, large ones too."
+            help="Only fonts that match this, as in pmag fonts. Large ones only by "
+            "name or language."
         ),
     ] = "",
     as_json: Json = False,
 ) -> None:
-    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you name them."""
+    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you give their name or language."""
     fetched, left_out = font_set.fetch(find)
     where = tilde(font_set.folder())
     lines = [

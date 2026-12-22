@@ -127,6 +127,15 @@ def matching(find: str) -> dict[str, Family]:
     }
 
 
+def _named_or_in_language(find: str) -> dict[str, Family]:
+    wanted = find.lower()
+    return {
+        name: facts
+        for name, facts in catalogue().items()
+        if any(wanted in each.lower() for each in (name, *facts.languages))
+    }
+
+
 def _fetch_one(style: Style) -> None:
     target = path_of(style)
     refuse_devices(target)
@@ -149,10 +158,11 @@ def fetch(find: str = "") -> Fetched:
     missing = {
         name: style for name, style in styles(chosen).items() if not _is_there(style)
     }
+    asked_for = styles(_named_or_in_language(find)) if find else {}
     left_out = [
         name
         for name, style in missing.items()
-        if not find and style.bytes > LARGE_BYTES
+        if style.bytes > LARGE_BYTES and name not in asked_for
     ]
     wanted = {
         name: style for name, style in missing.items() if name not in set(left_out)

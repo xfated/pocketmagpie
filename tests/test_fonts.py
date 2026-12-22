@@ -85,6 +85,7 @@ def test_fetch_leaves_large_fonts_out_and_skips_what_is_there(asked):
     assert kept_files() == files_of("Loop", "Loop Black")
     assert fonts.fetch() == ([], ["Han"])
     assert len(asked) == 2
+    assert fonts.fetch("neutral") == ([], ["Han"])
     assert fonts.fetch("japanese") == (["Han"], [])
     assert fonts.fetch() == ([], [])
 
