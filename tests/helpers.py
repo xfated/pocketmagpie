@@ -4,15 +4,25 @@ import stat
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
+from pocketmagpie.cutouts import (
+    CutoutsReport,
+    cache_path,
+    frame_range,
+    rounded,
+    save,
+)
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
+from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Folder, open_folder
+from pocketmagpie.state import Folder, folder_settings, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -142,6 +152,36 @@ def prepare_two_shots(made, before=None):
         if before:
             before(folder)
         build_two_shots(folder, patch)
+
+
+def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on):
+    file = next(each for each in clips(folder) if each.clip == clip)
+    proxy, rate = ready_proxy(folder, file), proxy_fps(folder, file)
+    first, total = frame_range(start, end, rate)
+    report = CutoutsReport(
+        clip=clip,
+        start=rounded(first / rate),
+        end=end,
+        of=of,
+        frames=total,
+        fps=rate,
+        empty_share=0,
+        filled=0,
+        jump=None,
+        cover=0.1,
+        box=(0, 0, 1, 1),
+        path="x",
+    )
+    path = cache_path(
+        folder, proxy, start, end, of, at, folder_settings(folder).cutouts, Guess.best
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mattes = [matte_on(first + number) for number in range(total)]
+    kept = [
+        None if each is None or not each.any() else np.packbits(each) for each in mattes
+    ]
+    save(path, kept, shape, report)
+    return path
 
 
 PRORES_4444 = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]

@@ -79,7 +79,12 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, required_tools, run_tool
+from pocketmagpie.tools import (
+    ToolError,
+    ffmpeg_reads_options_from_files,
+    required_tools,
+    run_tool,
+)
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -466,7 +471,7 @@ def _stabilising(
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
 
 
-def _followed(
+def followed(
     shown: Clip | Inset,
     file: File,
     shape: float,
@@ -504,9 +509,7 @@ def _with_follow(
         frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
     )
     mode = shot_mode if inset.window else "fill"
-    path = _followed(
-        inset, layer.file, width / height, inset.crops.get(name), mode, cut
-    )
+    path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
@@ -746,6 +749,8 @@ def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list
         refuse_links(script)
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(filters)
+    if ffmpeg_reads_options_from_files():
+        return ["-/filter_complex" if whole else "-/filter:v", str(script)]
     return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
 
 
@@ -944,7 +949,7 @@ class Shoot:
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
-        path = _followed(
+        path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)

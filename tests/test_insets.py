@@ -6,33 +6,29 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import ffmpeg, pmag, prepare_two_shots
+from helpers import ffmpeg, pmag, prepare_two_shots, save_fake_cutouts
 from typer.testing import CliRunner
 
 from pocketmagpie import render
 from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
-    CutoutsReport,
     Of,
-    cache_path,
     frame_range,
     rounded,
-    save,
     save_no_subject,
     saved_cutouts,
 )
 from pocketmagpie.effects.base import Mask, drawn_matte
 from pocketmagpie.mattes.subject import _clip_range
 from pocketmagpie.project import Framing
-from pocketmagpie.proxies import clips, make_proxies, proxy_fps, ready_proxy
+from pocketmagpie.proxies import clips, make_proxies, proxy_fps
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import (
     FolderSettings,
     UserError,
     fingerprint,
-    folder_settings,
     open_folder,
 )
 from pocketmagpie.timing import FollowPoint
@@ -759,35 +755,14 @@ def cached_cutout(
     shape=CUT_OUT_SHAPE,
 ):
     file = next(each for each in clips(folder) if each.clip == clip)
-    proxy, rate = ready_proxy(folder, file), proxy_fps(folder, file)
+    rate = proxy_fps(folder, file)
     end = rounded(start + 1 / rate) if end is None else end
-    first, total = frame_range(start, end, rate)
-    report = CutoutsReport(
-        clip=clip,
-        start=rounded(first / rate),
-        end=end,
-        of=of,
-        frames=total,
-        fps=rate,
-        empty_share=0,
-        filled=0,
-        jump=None,
-        cover=0.1,
-        box=(0, 0, 1, 1),
-        path="x",
-    )
-    path = cache_path(
-        folder, proxy, start, end, of, at, folder_settings(folder).cutouts, Guess.best
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    shown = [area(number) if callable(area) else area for number in range(total)]
-    save(
-        path,
-        [np.packbits(each) if each.any() else None for each in shown],
-        shape,
-        report,
-    )
-    return path
+    first, _ = frame_range(start, end, rate)
+
+    def matte_on(frame):
+        return area(frame - first) if callable(area) else area
+
+    return save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on)
 
 
 def snapping(*pieces, frozen=True, **more):
@@ -970,7 +945,7 @@ def test_a_playing_subject_inset_whose_framing_follows_is_refused_at_render(
 ):
     path = (FollowPoint(0, 0.1, 0), FollowPoint(1, 0.2, 0))
     monkeypatch.setattr(
-        render, "_followed", lambda shown, *_: path if shown.matte else ()
+        render, "followed", lambda shown, *_: path if shown.matte else ()
     )
     cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA), end=0.6)
     pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3), frozen=False)))

@@ -164,19 +164,36 @@ def slow_wave(
     return np.asarray(np.sin(TWO_PI * hz * time + rng.uniform(0, TWO_PI)), dtype=float)
 
 
-def reverbed(
-    dry: np.ndarray, tail_seconds: Seconds, rng: np.random.Generator, wet: float
+def room_echoes(
+    count: int, tail_seconds: Seconds, rng: np.random.Generator
 ) -> np.ndarray:
-    count = max(min(int(tail_seconds * RATE), len(dry)), 1)
     time = np.arange(count) / RATE
     decay = np.exp(-time * REVERB_DECAY_60_DB / tail_seconds)
     dark = band(noise(count, rng), 80, 2500) * decay
     air = band(noise(count, rng), 2500, 9000) * decay**2.5
     room = dark + 0.6 * air
-    room /= max(float(np.sqrt((room**2).sum())), SILENT_BELOW)
+    return np.asarray(
+        room / max(float(np.sqrt((room**2).sum())), SILENT_BELOW), dtype=float
+    )
+
+
+def reverbed(
+    dry: np.ndarray, tail_seconds: Seconds, rng: np.random.Generator, wet: float
+) -> np.ndarray:
+    count = max(min(int(tail_seconds * RATE), len(dry)), 1)
+    room = room_echoes(count, tail_seconds, rng)
     size = 1 << (len(dry) + count).bit_length()
     echoes = np.fft.irfft(np.fft.rfft(dry, size) * np.fft.rfft(room, size), size)
     return np.asarray(dry + wet * echoes[: len(dry)], dtype=float)
+
+
+def reverbed_round(
+    dry: np.ndarray, tail_seconds: Seconds, rng: np.random.Generator, wet: float
+) -> np.ndarray:
+    room = np.zeros(len(dry))
+    place_round(room, room_echoes(int(tail_seconds * RATE), tail_seconds, rng), 0)
+    echoes = np.fft.irfft(np.fft.rfft(dry) * np.fft.rfft(room), len(dry))
+    return np.asarray(dry + wet * echoes, dtype=float)
 
 
 def place(
