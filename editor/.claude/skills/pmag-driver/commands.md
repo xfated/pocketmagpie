@@ -259,6 +259,15 @@ List the tools that were asked for, the open ones first, and who asked.
 - `--built` (int): Mark this one as built. Only a builder can do this.
 - `--json` (bool): Print a short JSON result.
 
+### pmag send-request
+
+Send a tool request to the maker of PocketMagpie as a public GitHub issue. Only a person can. Without --yes it sends nothing and shows the exact title and text. With --yes it posts them with gh if you are signed in to it, or opens GitHub with them filled in for you to press Create.
+
+- `<number>` (int, required): From pmag tool-requests.
+- `--yes` (bool): Send it, after you have read the preview.
+- `--browser` (bool): Send it from GitHub's page, not with gh.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag scenes
 
 List the scenes of a clip, with one picture that holds a numbered still of each. Each scene has its start, end and still time. A scene starts where the picture changes at least scenes.threshold, and lasts at least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are not measured yet. A scene list is a suggestion: confirm it from the stills. The picture shows at most 48 stills; every scene is listed. Look closer at a scene with pmag frames <clip> --start <start> --end <end>.

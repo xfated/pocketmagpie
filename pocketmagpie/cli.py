@@ -105,6 +105,7 @@ from pocketmagpie.render import render as render_reel
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
+from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
     check_sheet,
@@ -2373,7 +2374,7 @@ def request_tool_(
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
-        say(f"Recorded as tool request {made.id}.")
+        say(saved_message(made.id))
 
 
 @app.command("tool-requests")
@@ -2396,10 +2397,35 @@ def tool_requests_(
         skill = f", skill {each.skill}" if each.skill else ""
         say(
             f"{each.id} ({state}, by {each.actor}{skill}): {each.what}\n"
-            f"  For: {each.why}"
+            f"  For: {each.why}\n"
+            f"  {whereabouts(each)}"
         )
     if not found:
         say("No tools were asked for.")
+
+
+@app.command("send-request")
+def send_request_(
+    number: Annotated[int, typer.Argument(help="From pmag tool-requests.")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Send it, after you have read the preview.")
+    ] = False,
+    browser: Annotated[
+        bool, typer.Option("--browser", help="Send it from GitHub's page, not with gh.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Send a tool request to the maker of PocketMagpie as a public GitHub issue. Only a person can.
+
+    Without --yes it sends nothing and shows the exact title and text. With --yes it posts
+    them with gh if you are signed in to it, or opens GitHub with them filled in for you
+    to press Create.
+    """
+    made, message = send_request(number, yes=yes, browser=browser, plain=not as_json)
+    if as_json:
+        _print_json(asdict(made))
+    else:
+        say(message)
 
 
 @app.command()

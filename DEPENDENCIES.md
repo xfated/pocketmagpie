@@ -32,6 +32,7 @@ are covered by the automatic checks below.
 | tmux | Splits the terminal for the shell's AI mode | Nicholas Marriott and contributors | ISC; run as a separate program | Terminal handling |
 | Google Chrome | Shows the app | Google | Proprietary; installed only if missing | Browser |
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
+| gh (optional) | Posts a tool request as a GitHub issue with `pmag send-request`, with its usage reports off. Not installed by `just setup`; without it the browser is used | GitHub | MIT; run as a separate program | Signing in to GitHub without pmag holding a token |
 
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`
 in `pocketmagpie/models.py`.

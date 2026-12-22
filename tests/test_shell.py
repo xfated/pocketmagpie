@@ -2276,3 +2276,18 @@ def test_the_panel_fits_its_trim_again_once_claude_finishes(trip, monkeypatch):
         assert panel.region.height >= panel_text(shown).count("\n") + 1 + 2
 
     drive(script, PORT, "beside", "%7", size=(80, 24))
+
+
+def test_the_preview_of_a_request_reads_in_the_shell_as_it_is_sent(monkeypatch):
+    CliRunner().invoke(app, ["request-tool", "Speed up pmag scan", "--why", "Long"])
+    monkeypatch.setenv("PATH", "")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/send-request 1")
+        await until(pilot, lambda: "To send it:" in output_text(shown))
+        text = output_text(shown)
+        assert "    Tool request: Speed up pmag scan" in text
+        assert "    Speed up pmag scan" in text
+        assert "To send it: /send-request 1 --yes" in text
+
+    drive(script, PORT)
