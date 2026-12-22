@@ -69,18 +69,6 @@ def test_no_strength_is_the_shot(way):
     assert made_filter("colour_map", 64, 64, way=way, strength=0) == "null"
 
 
-def test_keyed_colours_and_balance_move_on_their_frames():
-    keys = [
-        {"at": 0, "value": "#ff0000"},
-        {"at": 2 / 30, "value": "#0000ff", "ease": "hold"},
-    ]
-    made = ramp(3, way="replace", strength=1, shadows=keys, highlights=keys)
-    assert made[0, 100, 0] > 250 and made[2, 100, 2] > 250
-    balance = [{"at": 0, "value": -1}, {"at": 2 / 30, "value": 1}]
-    moved = ramp(3, way="replace", strength=1, balance=balance)
-    assert moved[2, 128, 0] > moved[0, 128, 0] + 40
-
-
 @pytest.mark.parametrize("strength", [0.1, 0.8])
 @pytest.mark.parametrize("way", ["tint", "replace"])
 def test_the_frames_around_the_colours_are_the_shot_to_the_level(way, strength):

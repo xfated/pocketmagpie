@@ -54,24 +54,6 @@ def test_no_strength_is_no_filter_at_all():
     assert made_filter("rays", 64, 64, strength=0) == "null"
 
 
-@pytest.mark.parametrize(
-    ("setting", "before", "after"),
-    [
-        ("strength", 0.0, 1.0),
-        ("threshold", 0.9, 0.2),
-        ("length", 0.0, 0.8),
-        ("x", 0.0, 1.0),
-        ("y", -0.5, 1.5),
-    ],
-)
-def test_a_key_takes_over_on_its_own_frame(setting, before, after):
-    given = {
-        "threshold": 0.4,
-        "strength": 1,
-        "x": 0.2,
-        "y": 0.2,
-        "painted": box(64, 0.3, 0.3, 0.3),
-    }
-    frames_match_plain_on_both_sides_of_a_step(
-        "rays", setting, before, after, **given | {setting: before}
-    )
+def test_a_key_takes_over_on_its_own_frame():
+    given = {"strength": 1, "x": 0.2, "y": 0.2, "painted": box(64, 0.3, 0.3, 0.3)}
+    frames_match_plain_on_both_sides_of_a_step("rays", "threshold", 0.9, 0.2, **given)

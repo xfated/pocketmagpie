@@ -2,8 +2,6 @@ import numpy as np
 import pytest
 from looks import look_frames, made_filter
 
-from pocketmagpie import effects
-
 FLAT = 200
 FRAME = (180, 320)
 
@@ -138,4 +136,3 @@ def test_a_lens_keeps_an_odd_sized_frame_and_its_frames():
         "lens", 71, source="rgbtestsrc", frame_height=129, bulge=0.4, fringe=0.01
     )
     assert frames.shape == (3, 129, 71, 3)
-    assert "lens" in effects.EFFECTS

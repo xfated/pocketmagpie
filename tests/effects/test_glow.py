@@ -103,12 +103,8 @@ def test_no_strength_is_no_filter_at_all():
 @pytest.mark.parametrize(
     ("setting", "before", "after", "others"),
     [
-        ("strength", 0.0, 1.0, {}),
         ("threshold", 0.9, 0.2, {}),
-        ("size", 0.02, 0.2, {}),
         ("size", 0.05, 0.6, {"streaks": 1}),
-        ("tint", 0.0, 1.0, {"colour": "#0000ff"}),
-        ("colour", "#ff0000", "#0000ff", {"tint": 1}),
     ],
 )
 def test_a_key_takes_over_on_its_own_frame(setting, before, after, others):

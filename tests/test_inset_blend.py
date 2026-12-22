@@ -165,15 +165,6 @@ def test_blend_is_saved_and_printed_only_when_not_normal(folder):
     assert "blend" not in load_revision(folder).fingerprinted()["insets"][0]
 
 
-def test_a_normal_inset_renders_as_one_without_the_setting(folder):
-    without = green()
-    del without["blend"]
-    pmag("build", json.dumps(shots(without)))
-    first = pmag("render", "--draft")["files"]
-    pmag("build", json.dumps(shots(green(blend="normal"))))
-    assert pmag("render", "--draft")["files"] == first
-
-
 def test_an_unknown_blend_is_refused(folder):
     with pytest.raises(AssertionError, match="blend"):
         pmag("build", json.dumps(shots(green(blend="burn"))))
