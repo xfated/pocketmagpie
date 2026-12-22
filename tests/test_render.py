@@ -1202,7 +1202,7 @@ def test_a_filter_script_that_fails_to_be_written_leaves_nothing(folder, monkeyp
 
     monkeypatch.setattr("pocketmagpie.state.os.fsync", full)
     with pytest.raises(OSError, match="disk full"):
-        render._filter_option(folder, "null," * render.LONGEST_INLINE_FILTERS)
+        render._filters_file(folder, "null")
     assert not list((folder.state / "cache/filters").iterdir())
 
 
