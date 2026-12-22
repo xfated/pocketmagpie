@@ -699,19 +699,23 @@ def placed_facts(folder: Folder) -> dict[str, Any] | None:
 def _placed_lyrics(folder: Folder, record: KeptSong) -> list[dict[str, Any]] | None:
     if not record.lyrics:
         return None
-    song = project_settings(folder).song
+    settings = project_settings(folder)
+    song = settings.song
     beats = Beats.of(load_song(folder), song, 1).times
-    return [_placed_line(line, song, beats) for line in record.lyrics.lines]
+    end = song.reel_start + settings.length
+    return [_placed_line(line, song, beats, end) for line in record.lyrics.lines]
 
 
 def _placed_line(
-    line: LyricLine, song: SongSettings, beats: list[Seconds]
+    line: LyricLine, song: SongSettings, beats: list[Seconds], reel_end: Seconds
 ) -> dict[str, Any]:
+    heard = line.end > song.start and line.start < reel_end
+    shown = line.model_dump(exclude=None if heard else {"words"})
     at = line.start - song.reel_start
     if line.start < song.start:
-        return line.model_dump() | {"at": None, "beat": None}
+        return shown | {"at": None, "beat": None}
     beat = bisect_right(beats, at) - 1
-    return line.model_dump() | {"at": at, "beat": beat if beat >= 0 else None}
+    return shown | {"at": round(at, 3), "beat": beat if beat >= 0 else None}
 
 
 def said_facts(record: KeptSong) -> dict[str, Any]:

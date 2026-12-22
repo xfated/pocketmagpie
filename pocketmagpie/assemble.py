@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from functools import partial
 from itertools import accumulate, combinations, groupby, pairwise
@@ -37,17 +37,20 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import kept_clips, left_out_files
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
+from pocketmagpie.song_changes import song_changes
 from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Folder,
     Seconds,
+    SongChangesSettings,
     State,
     Step,
     UserError,
     actor,
     file_hash,
+    folder_settings,
     frame_at,
 )
 from pocketmagpie.steady import Steady
@@ -270,6 +273,9 @@ def assemble_step(folder: Folder) -> Step:
         }
         settings = project_settings(folder)
         fps = f"{presets(folder).defaults.fps} {output_fps(folder, settings)}"
+        changes = folder_settings(folder).song_changes
+        if changes != SongChangesSettings():
+            found["song_changes"] = str(changes)
         return found | _setting_inputs(settings) | {"fps": fps}
 
     return Step("assemble", place / "stamps", inputs)
@@ -455,7 +461,9 @@ def assemble(
         shots = [s for s in found.shots if s.file in here]
         usable = [lengths[s.file] for s in _usable(shots, lengths, settings)]
         longest = max(usable or lengths.values(), default=0)
-        slots = cut_points(song, settings, fps, longest)
+        heard = song_changes(folder) if song_path(folder).exists() else []
+        changes = [change.at for change in heard]
+        slots = cut_points(song, settings, fps, longest, changes)
         slots = keep_pinned(slots, pinned, int(longest * fps) / fps)
         if slots[-1].end > song.duration + 1 / fps:
             raise UserError(
@@ -494,7 +502,11 @@ def assemble(
 
 
 def cut_points(
-    song: Song, settings: ProjectSettings, fps: float, longest: float
+    song: Song,
+    settings: ProjectSettings,
+    fps: float,
+    longest: float,
+    changes: Sequence[Seconds] = (),
 ) -> list[Slot]:
     heard_from, reel_start = settings.song.start, settings.song.reel_start
     last = min(reel_start + settings.length, song.duration)
@@ -510,16 +522,11 @@ def cut_points(
             "song.delay=<shorter>, or a longer length="
         )
     starts = [
-        (max(start, heard_from), band)
-        for start, band in _starts(song, settings.pacing)
+        (max(start, heard_from), band, start >= heard_from and _near(start, changes))
+        for start, band in _starts(song, settings.pacing, changes)
         if start < last - SHORTEST_SECONDS
     ]
-    places: list[tuple[float, Band]] = []
-    for start, band in starts:
-        if places and start - places[-1][0] < SHORTEST_SECONDS:
-            places[-1] = (places[-1][0], band)
-        else:
-            places.append((start, band))
+    places = _apart(starts)
     wanted = settings.pacing.max_seconds + 0.1
     slots = []
     if settings.song.delay >= SHORTEST_SECONDS:
@@ -551,24 +558,51 @@ def _silence(reel_start: float, heard_from: float, longest: float) -> list[Slot]
     return [Slot(start=a, end=b, band="low") for a, b in pairwise([*edges, heard_from])]
 
 
-def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
+def _apart(starts: list[tuple[float, Band, bool]]) -> list[tuple[float, Band]]:
+    places: list[tuple[float, Band]] = []
+    last_is_change = False
+    for start, band, changed in starts:
+        if not places or start - places[-1][0] >= SHORTEST_SECONDS:
+            places.append((start, band))
+            last_is_change = changed
+        elif changed and not last_is_change and len(places) > 1:
+            places[-1] = (start, band)
+            last_is_change = True
+        else:
+            places[-1] = (places[-1][0], band)
+    return places
+
+
+def _near(start: Seconds, changes: Sequence[Seconds]) -> bool:
+    return any(abs(change - start) < 0.1 for change in changes)
+
+
+def _starts(
+    song: Song, pacing: Pacing, changes: Sequence[Seconds]
+) -> Iterator[tuple[float, Band]]:
     for band, run in groupby(song.bars, key=lambda bar: bar.band):
         number, unit = getattr(pacing, band).split()
         every = int(number)
-        for place, bar in enumerate(run):
+        place = 0
+        for bar in run:
+            if _near(bar.start, changes):
+                place = 0
+            inside = {c for c in changes if bar.start + 0.1 <= c < bar.end - 0.1}
             if unit.startswith("beat"):
                 yield bar.start, band
                 # The first beat of the bar can be a little off its start.
-                inside = [b for b in song.beats if bar.start + 0.1 <= b < bar.end]
-                for beat in inside[every - 1 :: every]:
-                    if (
-                        bar.start + SHORTEST_SECONDS
-                        <= beat
-                        <= bar.end - SHORTEST_SECONDS
-                    ):
-                        yield beat, band
+                beats = [b for b in song.beats if bar.start + 0.1 <= b < bar.end]
+                inside.update(
+                    beat
+                    for beat in beats[every - 1 :: every]
+                    if bar.start + SHORTEST_SECONDS
+                    <= beat
+                    <= bar.end - SHORTEST_SECONDS
+                )
             elif place % every == 0:
                 yield bar.start, band
+            yield from ((start, band) for start in sorted(inside))
+            place += 1
 
 
 def _split(

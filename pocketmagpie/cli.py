@@ -71,7 +71,12 @@ from pocketmagpie.machines import (
     current_revision,
     mark_used,
 )
-from pocketmagpie.moments import add_moment, moment_rows, remove_moments
+from pocketmagpie.moments import (
+    add_moment,
+    footage_line,
+    moment_rows,
+    remove_moments,
+)
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
 from pocketmagpie.pictures import list_pictures
@@ -80,6 +85,7 @@ from pocketmagpie.pitches import (
     add_pitch,
     choose_pitch,
     list_line,
+    pitch_footage,
     pitch_rows,
     revise_pitch,
     send_back,
@@ -130,6 +136,7 @@ from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import analyse_song
+from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_changes
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
@@ -143,6 +150,7 @@ from pocketmagpie.state import (
     Brief,
     Config,
     Folder,
+    Seconds,
     StepStatus,
     UserError,
     actor,
@@ -658,7 +666,7 @@ def _print_json(result: dict[str, Any]) -> None:
             break
         name = sizes[max(sizes)]
         items = result[name]
-        keep = len(items) // 2
+        keep = len(items) * 9 // 10
         left_out[name] = left_out.get(name, 0) + len(items) - keep
         kept = (
             dict(list(items.items())[:keep])
@@ -1055,7 +1063,14 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it.
+
+    `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
+
+    `lyrics` lists the saved lines of the kept song (null if there are none), each with start and end (song seconds), at (reel seconds) and beat; the lines heard in the reel (from song.start, for the project's length) come first, and only they have their words.
+
+    `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of the later of start and song.start, null when the stretch ends at or before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
+    """
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
     cuts = [_read_span(text) for text in cut or []]
@@ -1084,12 +1099,21 @@ def song(
     found = analyse_song(folder, partial(song_library.known_beats, folder))
     bands = " ".join(bar.band for bar in found.bars)
     kept_as = song_library.placed_facts(folder)
+    lyrics = kept_as.pop("lyrics") if kept_as else None
+    heard = reel_changes(folder)
+    unbeaten = no_beats(folder)
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         shown = {"duration": found.duration, **counts, "bands": bands}
-        _print_json(shown | {"kept": kept_as})
+        listed = [change.model_dump() for change in heard]
+        gaps = [stretch.model_dump() for stretch in unbeaten]
+        timed = {"changes": listed, "no_beats": gaps}
+        in_reel_first = lyrics and sorted(lyrics, key=lambda line: "words" not in line)
+        _print_json(shown | {"kept": kept_as, "lyrics": in_reel_first} | timed)
         return
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+    _say_changes(heard)
+    _say_no_beats(unbeaten)
     if kept_as:
         licence = printable(kept_as["licence"] or "?")
         cleared = _cleared_text(kept_as["cleared"])
@@ -1098,7 +1122,28 @@ def song(
             f"To use it again: pmag song --kept {kept_as['name']}"
         )
         _say_proposals(kept_as)
-        _say_lyrics(kept_as)
+        _say_lyrics(lyrics or [])
+
+
+def _reel_place(reel: Seconds | None) -> str:
+    return "before the song start" if reel is None else f"reel {reel:g} s"
+
+
+def _say_changes(changes: list[ReelChange]) -> None:
+    for each in changes:
+        beat = f", {each.beat}" if each.beat else ""
+        where = _reel_place(each.reel) + beat
+        say(
+            f"Change at {each.at:g} s ({where}): {each.strength:g} dB, level "
+            f"{each.level:+g}, low {each.low:+g}, mid {each.mid:+g}, high "
+            f"{each.high:+g}, notes {each.notes:g}"
+        )
+
+
+def _say_no_beats(stretches: list[NoBeats]) -> None:
+    for each in stretches:
+        where = _reel_place(each.reel)
+        say(f"No beats from {each.start:g} to {each.end:g} s ({where})")
 
 
 def _read_span(text: str) -> Span:
@@ -1113,8 +1158,7 @@ def _read_span(text: str) -> Span:
 MOST_LYRIC_LINES_SHOWN = 20
 
 
-def _say_lyrics(kept_as: dict[str, Any]) -> None:
-    lines = kept_as["lyrics"] or []
+def _say_lyrics(lines: list[dict[str, Any]]) -> None:
     for line in lines[:MOST_LYRIC_LINES_SHOWN]:
         where = (
             "before the song start"
@@ -2446,6 +2490,8 @@ def contact_sheet(
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
+
+    song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest and longest (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
 
@@ -4450,14 +4496,16 @@ def add_a_pitch(
     from_reference (which parts follow the reference video, if there is one), left_out,
     unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
     that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
-    storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end
+    storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end
     and still are seconds in the clip, sound is the clip's own sound the shot keeps and
     how it sits with the song, and tools are names from pmag effects and pmag
-    transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
+    transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
     mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
     """
-    made, sheet = add_pitch(announced_folder(), text)
+    folder = announced_folder()
+    made, sheet = add_pitch(folder, text)
+    footage = pitch_footage(folder, made)
     if as_json:
         _print_json(
             {
@@ -4467,6 +4515,7 @@ def add_a_pitch(
                 "needs": [need.model_dump() for need in made.needs],
                 "state": made.state,
             }
+            | footage.model_dump()
         )
         return
     needs = len(made.needs)
@@ -4474,6 +4523,7 @@ def add_a_pitch(
         f"Pitch {made.id}: {len(made.storyboard)} shots, {needs} need"
         f"{'' if needs == 1 else 's'}."
     )
+    say(footage_line(footage))
     say(sheet)
 
 
@@ -4491,7 +4541,9 @@ def revise_a_pitch(
     The newest version stands for the pitch, a chosen pitch stays chosen, and the
     earlier versions stay as history. A JSON that starts with `-` goes after `--`.
     """
-    made, sheet = revise_pitch(announced_folder(), id_, text, changes)
+    folder = announced_folder()
+    made, sheet = revise_pitch(folder, id_, text, changes)
+    footage = pitch_footage(folder, made)
     if as_json:
         _print_json(
             {
@@ -4502,9 +4554,11 @@ def revise_a_pitch(
                 "needs": [need.model_dump() for need in made.needs],
                 "state": made.state,
             }
+            | footage.model_dump()
         )
         return
     say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
+    say(footage_line(footage))
     say(sheet)
 
 
@@ -4520,8 +4574,10 @@ def show_a_pitch(
         return
     say(sheet)
     for place, shot in enumerate(found.storyboard, 1):
+        linked = f" (link: {shot.link})" if shot.link else ""
         say(
-            f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
+            f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. "
+            f"{shot.why}{linked}"
         )
         if shot.sound:
             say(f"   Its own sound: {shot.sound}")

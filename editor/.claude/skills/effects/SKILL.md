@@ -40,7 +40,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   the opposite one (two crossers that overlap in the frame may be missed); its `widest`
   moment may suit an object wipe into the next shot, with a whoosh whose `pan` goes from
   its `entry` side to its `exit` side (left to right is `[-0.5, 0.5]`).
-- Big moments sit on downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
+- The biggest moments sit on the song's `changes` (`pmag song --json`), big ones on
+  downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
   beat, and `busy` in `pmag fits --json` where they come fast.
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
