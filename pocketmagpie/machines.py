@@ -263,7 +263,9 @@ def _ending_on_hangup() -> AbstractContextManager[None]:
 
 
 @contextmanager
-def cancellable(stamps: Path) -> Iterator[None]:
+def cancellable(
+    stamps: Path, cancelled_words: str = RENDER_CANCELLED
+) -> Iterator[None]:
     files = _render_files(stamps)
     token_before_lock = _token(files.request)
     with _ending_on_hangup(), locked(files.active, kind=fcntl.LOCK_SH):
@@ -285,7 +287,7 @@ def cancellable(stamps: Path) -> Iterator[None]:
         except KeyboardInterrupt:
             if cancelled.is_set():
                 replace_file(files.obeyed, _token(files.request))
-                raise UserError(RENDER_CANCELLED) from None
+                raise UserError(cancelled_words) from None
             raise
         finally:
             ended.set()

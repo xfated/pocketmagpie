@@ -125,6 +125,11 @@ def still_input(path: Path) -> list[str]:
     return ["-f", format_name]
 
 
+def upright_still_input(path: Path, picture: str) -> list[str]:
+    # Without a specifier, -noautorotate leaves a HEIF grid turned by its irot box.
+    return [f"-noautorotate:{picture}", "-display_rotation", "0", *still_input(path)]
+
+
 def still_size(path: Path) -> tuple[int, int]:
     width, height = _stated_size(path)
     if width <= 0 or height <= 0:

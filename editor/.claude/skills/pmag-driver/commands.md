@@ -330,7 +330,7 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 
 ### pmag motion
 
-Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle where it is first and last seen, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -392,6 +392,7 @@ Hear a clip: its loudness in each second, and when each kind of sound is in it, 
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag export
@@ -465,6 +466,7 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--progress` (bool): Show how far the clips being watched in the background are.
 - `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.
 - `--results` (bool): Show what was already watched, for one clip or as a short summary of every clip. The model is never started.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models
@@ -775,9 +777,10 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of the project with its length and note.
+Show each clip of the project with its length and note. With --json, a clip without a note has no note field.
 
 - `--missing` (bool): Only the clips without a note.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag notes set
@@ -794,11 +797,12 @@ Timed, tagged moments in clips, to find and use in an edit.
 
 ### pmag moments list
 
-Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them.
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is what moves over the moment, for match cuts, with only the parts that are known: subject (how the main subject moves on screen: left, right, up, down, closer, away or still), from and to (its middle where it is first and last seen, in one picture a second, x and y as parts of the frame from the top left; confirm a match on pmag frames) and camera (its first and last move, as pmag motion names them). A camera that follows a subject can make it still on screen. A moment has no movement when the clip has no saved measurements (pmag motion makes them). It has only camera when the subject's path can't be told, as pmag motion says, so always off a Mac. With --json, empty fields are left out.
 
 - `--tag` (list[str]): Only moments with this tag.
 - `--clip` (list[str]): Only moments of this clip.
 - `--person` (list[str]): Only moments with this person.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag moments add
@@ -899,6 +903,7 @@ Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch ad
 Show the whole pitch, its shots by number, and its storyboard sheet.
 
 - `<id>` (int, required): The pitch.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch choose
@@ -1055,6 +1060,52 @@ Give a saved technique another name, with its example and its sheet. Do it only 
 Delete a saved technique, its example and its sheet. Do it only when the user asks.
 
 - `<name>` (str, required): A technique from pmag technique list.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades
+
+Grade every photo and video of the folder, outside any cut.
+
+### pmag grades set
+
+Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at is a second of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
+
+- `<grades>` (str, required): JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades list
+
+List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades sheet
+
+Make pictures of each file before and after its grade, whole, in pages.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--before` (bool): Only the originals, more to a page.
+- `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times of a video.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades scopes
+
+Measure the light and colour of files, as pmag scopes does for clips. A file without a grade has no graded, and project is left out when the folder has no tones. A photo is measured once. With --at, each entry is only clip and point.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--at` (str): With one clip: x,y, parts of its whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the file. Default the middle.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades export
+
+Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit

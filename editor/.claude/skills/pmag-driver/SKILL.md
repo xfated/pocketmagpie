@@ -35,6 +35,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
    render of the project, also a waiting one, so ask first if the user may have started one.
 
+When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
+model or notes, so ask none of the questions above.
+
 ## Which skill
 
 | Job | Skill |
@@ -45,7 +48,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
-| Colour | grade |
+| Colour, in an edit | grade |
+| Grade every photo and video of a folder, with no video to make | grade-folder |
 | Check a draft before the user sees it (`pmag review-pack`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
@@ -62,7 +66,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - Add `--json` and keep lists short, such as `pmag shots --top 10 --json` and
   `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. A long clip's
   answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
-  `left_out` appears, narrow with more filters.
+  `left_out` appears, rows are missing: narrow with more filters.
+- An answer with `pages` is not whole: run the same command with `--page 2`, and on to the
+  last page, before you plan from it.
 - `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
   The answer's `excluded` says whether that clip is left out.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
