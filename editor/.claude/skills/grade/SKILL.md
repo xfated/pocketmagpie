@@ -103,9 +103,9 @@ at several times: before, each zone's mask (white is graded), after. The mask mu
 the thing in every column. `lost` above 0.1 means that the shape lost its place: draw it at
 another `at`, or use a key or an object. A hard or speckled mask needs more `soft` or a wider
 range. A blocky one usually comes from a `hue` key on nearly grey parts, such as mist or snow in
-the shade: raise the low end of its `saturation` to about 0.2, or add a shape. Where a key finds
-the edge of the thing, draw the shape loosely, past that edge. A zone that you can see as a zone
-is too strong or too hard.
+the shade: raise the low end of its `saturation` to about 0.2, or add a shape. In a zone with
+both, where the key finds the edge of the thing, draw the shape loosely, past that edge. A zone
+that you can see as a zone is too strong or too hard.
 
 ### Relight a flat landscape
 
@@ -119,7 +119,7 @@ room for mood. Leave a shot that is already well lit, or whose flat, bright look
    a direction, only darken the edges and lift the subject: never invent a sun. The sheet of
    step 4 shows whether the lit part is inside the reel's crop.
 2. **Take the whole shot down first** with the clip's own grade, so that the light has room to
-   show: more `contrast`, less `exposure`, and a little less `highlights` when the sky is pale.
+   show: raise `contrast`, lower `exposure`, and lower `highlights` a little if the sky is pale.
    A sky recorded as pure white stays white (`blown` is large) and glares over darkened land:
    take such a shot down only a little, or leave it.
 3. **Then one zone for each thing the light does**, each in the shape of the real thing: the
@@ -127,10 +127,11 @@ room for mood. Leave a shot that is already well lit, or whose flat, bright look
    foreground away from it. Light parts go warmer and brighter, the rest darker and a little
    cooler. Give light in the air and dark edges a wide `soft`, and a ridge or a tree line a
    narrow one.
-4. **Check every few zones** on `pmag contact-sheet --grade --clip <n>`, and take out any that
-   you can't see the use of. Go far enough: next to the ungraded shot it should plainly have more
-   depth and one lit place, and still look filmed that way. A clip exposure near -0.8, with zone exposures of 0.5 to 1.5 up or down, did
-   that on dull daylight shots; a third as much was hardly seen.
+4. **Check after every few zones** on `pmag contact-sheet --grade --clip <n>`, and take out any
+   zone that you can't see the use of. Go far enough: next to the ungraded shot it should plainly
+   have more depth and one lit place, and still look filmed that way. A clip exposure near -0.8,
+   with zone exposures of 0.5 to 1.5 up or down, did that on dull daylight shots; a third as much
+   was hardly seen.
 
 An example, for sun through mist from the top right over a dark wood and a river, after
 `pmag edit grade --clip <n> --exposure -0.9 --contrast 0.45 --highlights -0.3 --warmth 0.15`:
