@@ -300,6 +300,14 @@ def current_cut(folder: Folder) -> tuple[Revision, str] | None:
     return None
 
 
+SOUND_EDGE_LINES = {
+    "sound_before": "starts {} s before the picture",
+    "sound_after": "carries on {} s after the picture",
+    "sound_fade_in": "fades in over {} s",
+    "sound_fade_out": "fades out over {} s",
+}
+
+
 def _sound_lines(folder: Folder) -> list[str]:
     with suppress(UserError):
         cut = load_revision(folder)
@@ -316,8 +324,14 @@ def _sound_lines(folder: Folder) -> list[str]:
             for c in cut.clips
             if c.low_cut is not None
         ]
+        edges = [
+            f"clip {c.slot}: sound {words.format(f'{seconds:g}')}"
+            for c in cut.clips
+            for name, words in SOUND_EDGE_LINES.items()
+            if (seconds := getattr(c, name)) is not None
+        ]
         heard = [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
-        return own + cleaned + cut_low + heard + _mix_lines(cut.mix)
+        return own + cleaned + cut_low + edges + heard + _mix_lines(cut.mix)
     return []
 
 
