@@ -502,3 +502,57 @@ def test_the_beats_of_a_reference_are_moved_onto_its_hits(folder, monkeypatch):
     found = reference.Parts(folder, track).beats()
 
     assert found == pytest.approx(hits, abs=0.01)
+
+
+def analysed_before_beats_moved(folder, monkeypatch):
+    hits = [0.5 + number / 2 for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
+    file = kicks(folder.root / "kicks.wav", hits, 8.5)
+    pmag(file)
+    path = folder.state / "project/beats.json"
+    saved = json.loads(path.read_text())
+    del saved["audio"]
+    path.write_text(json.dumps(saved | {"beats": late, "beats_moved": 0}))
+    monkeypatch.setattr("pocketmagpie.cli.last_revision", lambda folder: True)
+    return file, hits, late
+
+
+def fail_to_analyse(monkeypatch, error, *args, at="measure"):
+    def fail(*_):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(song, at, fail)
+        result = CliRunner().invoke(app, ["song", *map(str, args)])
+    assert result.exit_code != 0
+
+
+@pytest.mark.parametrize(
+    "error", [RuntimeError, KeyboardInterrupt], ids=["failed", "stopped"]
+)
+def test_a_reanalysis_that_does_not_finish_keeps_where_the_beats_are(
+    folder, monkeypatch, error
+):
+    file, _, late = analysed_before_beats_moved(folder, monkeypatch)
+
+    fail_to_analyse(monkeypatch, error, "--downbeat-offset", "1")
+    fail_to_analyse(monkeypatch, error, "--downbeat-offset", "1")
+    plain = pmag()
+
+    assert plain["beats_moved"] == 0
+    assert song.load_song(folder).beats == late
+    fail_to_analyse(monkeypatch, error)
+    [warning] = pmag(file)["warnings"]
+    assert "The beats moved by -42 ms" in warning
+
+
+def test_a_failed_analysis_of_another_song_does_not_pass_on_the_old_beats(
+    folder, monkeypatch
+):
+    _, hits, _ = analysed_before_beats_moved(folder, monkeypatch)
+    other = kicks(folder.root / "other.wav", hits, 9)
+
+    fail_to_analyse(monkeypatch, RuntimeError, other, at="decode_song")
+
+    assert pmag()["beats_moved"] == pytest.approx(-0.042, abs=0.01)

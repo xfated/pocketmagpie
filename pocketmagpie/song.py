@@ -69,6 +69,7 @@ class Song(State):
     downbeats: list[float]
     bars: list[Bar] = Field(min_length=1)
     beats_moved: Seconds = 0
+    audio: str | None = None
 
 
 class SongSource(State):
@@ -297,15 +298,34 @@ def song_facts(samples: Samples) -> SongFacts:
     return SongFacts(beats, downbeats, found.duration, tempo, bands)
 
 
-def analysed_song(folder: Folder) -> Song | None:
-    """The saved analysis, if it is of the song that is in the project now."""
-    stamp, path = song_step(folder).stamp(), song_path(folder)
-    saved = project_folder(folder) / "beats.json"
-    if not stamp or stamp.result != "ok" or not (path.exists() and saved.exists()):
+def _analysis_path(folder: Folder) -> Path:
+    return project_folder(folder) / "beats.json"
+
+
+def _saved_analysis(folder: Folder) -> Song | None:
+    path = _analysis_path(folder)
+    if not path.exists():
         return None
-    if stamp.inputs.get("audio/song.flac") != file_hash(path):
+    try:
+        saved = Song.load(path)
+    except UserError:
         return None
-    return Song.load(saved)
+    stamp = song_step(folder).stamp()
+    if not saved.audio and stamp and stamp.result == "ok":
+        saved.audio = stamp.inputs.get("audio/song.flac")
+    return saved
+
+
+def _write_audio_while_the_stamp_proves_it(folder: Folder) -> None:
+    if saved := _saved_analysis(folder):
+        saved.save(_analysis_path(folder))
+
+
+def analysis_of_placed_song(folder: Folder) -> Song | None:
+    saved, path = _saved_analysis(folder), song_path(folder)
+    if not saved or not path.exists() or saved.audio != file_hash(path):
+        return None
+    return saved
 
 
 def analyse_song(
@@ -319,15 +339,17 @@ def analyse_song(
         raise UserError("No song yet. Fix: pmag song <file>")
 
     def work() -> tuple[Song, list[Path]]:
+        _write_audio_while_the_stamp_proves_it(folder)
         samples = decode_song(path)
         beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
-        before = None if afresh else analysed_song(folder)
+        before = None if afresh else analysis_of_placed_song(folder)
         moved = before.beats_moved if before else lag_on_hits(beats, samples)
         beats, downbeats = later_by(moved, beats), later_by(moved, downbeats)
         song = measure(samples, beats, shift(beats, downbeats, offset))
         song.beats_moved = moved
-        made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]
+        song.audio = file_hash(path)
+        made = [_analysis_path(folder), project_folder(folder) / "waveform.json"]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made

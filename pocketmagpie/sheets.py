@@ -826,15 +826,13 @@ def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
     every = vetted(folder)
     wanted = [each for each in every if show_all or each.verdict is None]
     sheet_of, shows_nothing = _draw_sheets(folder, cut, drafts, wanted)
-    cuts = {name: cuts_of(folder, cut, draft.fps) for name, draft in drafts.items()}
     several = len({each.place.format for each in every}) > 1
     places = []
     for each in wanted:
         place = each.place
         beats: dict[str, Any] = {"format": place.format} if several else {}
-        if place.kind == "cut" and cuts[place.format]:
-            on_beat = cuts[place.format][place.shots[0] - 1]
-            beats |= {"off_by": on_beat.off_by, "off_hit": on_beat.off_hit}
+        if place.off_by is not None:
+            beats |= {"off_by": place.off_by, "off_hit": place.off_hit}
         nothing = f"; {SHOWS_NOTHING}" if place.id in shows_nothing else ""
         places.append(
             VetPlace(

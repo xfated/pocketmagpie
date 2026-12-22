@@ -141,7 +141,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
-from pocketmagpie.song import Song, analyse_song, analysed_song, song_path
+from pocketmagpie.song import Song, analyse_song, analysis_of_placed_song
 from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_changes
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
@@ -162,7 +162,6 @@ from pocketmagpie.state import (
     actor,
     ask_user_to,
     config,
-    file_hash,
     mark_built,
     merge_settings,
     open_folder,
@@ -1101,7 +1100,7 @@ def song(
     if dry_run:
         asked = file or kept or reference or cutting or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
-    before = _analysis_to_redo(folder) if file else None
+    before = analysis_of_placed_song(folder) if file else None
     if file:
         song_library.take(folder, file, None if cutting else name)
     if reference:
@@ -1154,19 +1153,11 @@ def song(
         _say_lyrics(lyrics or [])
 
 
-def _analysis_to_redo(folder: Folder) -> tuple[str, Song] | None:
-    saved = analysed_song(folder)
-    return (file_hash(song_path(folder)), saved) if saved else None
-
-
-def _moved_under_the_edit(
-    folder: Folder, before: tuple[str, Song] | None, found: Song
-) -> list[str]:
-    if not before or not last_revision(folder):
+def _moved_under_the_edit(folder: Folder, old: Song | None, found: Song) -> list[str]:
+    if not old or not last_revision(folder):
         return []
-    audio, old = before
     moved = found.beats_moved - old.beats_moved
-    if not moved or audio != file_hash(song_path(folder)):
+    if not moved or old.audio != found.audio:
         return []
     warning = (
         f"The beats moved by {moved * 1000:+.0f} ms. The current edit was cut to the "
@@ -3336,7 +3327,7 @@ def vet_(
 ) -> None:
     """Show every cut, transition, collage, inset and drawn effect of the draft close up, or judge them.
 
-    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing. When the edit has formats of different shapes, each shape has its own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
+    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing. Formats that differ in shape, mode or crops each have their own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
 
     With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes, or a cut moves against the beat. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
     """

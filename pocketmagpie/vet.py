@@ -22,6 +22,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, proxy_path
 from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File
+from pocketmagpie.song import FARTHEST_HIT_OF_A_BEAT
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -64,6 +65,8 @@ class Place(NamedTuple):
     span: range
     removable: tuple[Literal["effects", "insets"], int] | None = None
     format: str = ""
+    off_by: Seconds | None = None
+    off_hit: Seconds | None = None
 
 
 class Vetted(NamedTuple):
@@ -109,13 +112,20 @@ class _Reel(NamedTuple):
         ]
 
 
-def _formats_that_look_different(folder: Folder) -> list[str]:
+def _formats_that_look_different(folder: Folder, cut: Revision) -> list[str]:
     styles = presets(folder).formats
-    by_shape: dict[float, str] = {}
+    cells = [cell for each in cut.collages for cell in each.cells]
+    framed: list[Clip | Inset | Cell] = [*cut.clips, *cut.insets, *cells]
+    by_picture: dict[str, str] = {}
     for size in planned_sizes(folder, final=False):
         across, down = styles[size.format].shape()
-        by_shape.setdefault(round(across / down, 3), size.format)
-    return list(by_shape.values())
+        crops = [
+            crop.model_dump(mode="json") if crop else None
+            for crop in (each.crops.get(size.format) for each in framed)
+        ]
+        picture = fingerprint([round(across / down, 3), size.mode, crops])
+        by_picture.setdefault(picture, size.format)
+    return list(by_picture.values())
 
 
 def _reel(folder: Folder, cut: Revision, name: str) -> _Reel:
@@ -143,6 +153,7 @@ def _borders(reel: _Reel) -> list[Place]:
         shots = [number, number + 1]
         if border not in reel.windows:
             what = f"cut from shot {number} to shot {number + 1}"
+            on_beat = reel.cuts[border] if reel.cuts else None
             found.append(
                 Place(
                     f"c{number}",
@@ -152,6 +163,8 @@ def _borders(reel: _Reel) -> list[Place]:
                     what,
                     [frame - 1, frame],
                     range(frame - 1, frame + 1),
+                    off_by=on_beat.off_by if on_beat else None,
+                    off_hit=on_beat.off_hit if on_beat else None,
                 )
             )
             continue
@@ -306,13 +319,15 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
     folder, cut, fps = reel.folder, reel.cut, reel.fps
     anchor, span = place.span.start, place.span
     found = presets(folder)
-    numbers = reel.shot_numbers(span)
-    shown = [cut.clips[number - 1] for number in numbers]
-    joins = [
-        (window, cut.clips[border])
+    joined = {
+        border: window
         for border in reel.windows
         if _overlap(window := reel.window_range(border), span)
-    ]
+    }
+    sides = {border + side for border in joined for side in (1, 2)}
+    numbers = sorted(sides.union(reel.shot_numbers(span)))
+    shown = [cut.clips[number - 1] for number in numbers]
+    joins = [(window, cut.clips[border]) for border, window in joined.items()]
     dip = reel.dip_out_frames
     if dip and _overlap(range(reel.total - dip, reel.total), span):
         joins.append((range(reel.total, reel.total), cut.clips[-1]))
@@ -355,12 +370,12 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
         use.settings.get("object") for use in uses
     )
     slid = None
-    if place.kind == "cut" and reel.cuts:
-        on_beat = reel.cuts[place.shots[0] - 1]
-        slid = [
-            None if off is None else round(off * fps)
-            for off in (on_beat.off_by, on_beat.off_hit)
-        ]
+    if place.off_by is not None:
+        hit = place.off_hit
+        near = None
+        if hit is not None and abs(hit) <= FARTHEST_HIT_OF_A_BEAT:
+            near = round(hit * fps)
+        slid = [round(place.off_by * fps), near]
     return fingerprint(
         {
             "kind": place.kind,
@@ -418,7 +433,7 @@ def _saved(folder: Folder) -> Verdicts:
 
 def vetted(folder: Folder) -> list[Vetted]:
     cut = load_revision(folder)
-    formats = _formats_that_look_different(folder)
+    formats = _formats_that_look_different(folder, cut)
     saved = _saved(folder).verdicts
     found = []
     for name in formats:

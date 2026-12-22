@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import beat_cuts, effects, health, sheets
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.presets import change_folder
 from pocketmagpie.sheets import changed_box, parts_to_show
 from pocketmagpie.song import load_song
 from pocketmagpie.vet import vetted
@@ -391,3 +392,63 @@ def test_the_drafts_that_vet_compares_need_memory_and_are_not_kept(folder, monke
     result = CliRunner().invoke(app, ["vet", "--all"])
 
     assert "short of memory" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "other_shot"),
+    [(0.4, 0.5, 1), (0.5, 0.6, 0)],
+    ids=["the shot after shows through", "the shot before shows through"],
+)
+def test_a_verdict_over_part_of_a_mix_dies_with_a_change_of_the_other_shot(
+    folder, monkeypatch, start, end, other_shot
+):
+    two_shots(folder, monkeypatch, mix())
+    add_effects(white_box(start, end))
+    before = places(folder)["e1"].fingerprint
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    edit["clips"][other_shot]["in"] += 0.2
+
+    pmag("build", json.dumps(edit))
+
+    assert places(folder)["e1"].fingerprint != before
+
+
+@pytest.mark.parametrize("differs", ["mode", "clips", "insets", "collages"])
+def test_formats_of_one_shape_that_frame_differently_are_vetted_apart(
+    folder, monkeypatch, differs
+):
+    two_shots(folder, monkeypatch, CUT)
+    story = {"size": "360x640", "fps": 30, "bitrate_mbps": 8, "max_upscale": 4}
+    if differs == "mode":
+        story["mode"] = "fit"
+    change_folder(folder, {"presets": {"formats": {"story": story}}})
+    pmag("set", "formats=reels_vertical,story")
+    crops = {"crops": {"story": {"x": 0.1}}}
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}
+    inset = {"clip": "c002", "in": 0.5, "from": 0, "to": 0.4, "box": box}
+    cell = {"clip": "c002", "in": 0.5, "column": 1, "row": 1, "lands": 0.6}
+    collage = {"from": 0.6, "to": 1.0, "columns": 1, "rows": 1, "cells": [cell]}
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    if differs == "clips":
+        edit["clips"][0] |= crops
+    if differs == "insets":
+        edit["insets"] = [inset | crops]
+    if differs == "collages":
+        edit["collages"] = [collage | {"cells": [cell | crops]}]
+
+    pmag("build", json.dumps(edit))
+
+    assert {"c1@reels_vertical", "c1@story"} <= set(places(folder))
+
+
+@pytest.mark.parametrize(
+    ("lag", "kept"), [(0.3, True), (0.03, False)], ids=["far", "near"]
+)
+def test_only_a_hit_near_a_cut_is_part_of_its_verdict(folder, monkeypatch, lag, kept):
+    two_shots(folder, monkeypatch, CUT)
+    monkeypatch.setattr(beat_cuts, "hits_in_reel", lambda folder, song: [1.5])
+    before = places(folder)["c1"].fingerprint
+
+    monkeypatch.setattr(beat_cuts, "hits_in_reel", lambda folder, song: [0.5 + lag])
+
+    assert (places(folder)["c1"].fingerprint == before) == kept
