@@ -25,6 +25,7 @@ from pocketmagpie.proxies import clips
 from pocketmagpie.render import PlannedSize, planned_sizes
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, State, UserError
+from pocketmagpie.zones import Filmed, missing_cut_outs
 
 FRAMES_PER_SHOT = 3
 LONG_EDGE = 320
@@ -63,7 +64,8 @@ class ClipScopes(State):
     footage: str
     times: list[Seconds]
     shot: Scope
-    graded: Scope
+    graded: Scope | None
+    warning: str | None = None
     balance: Balances
     point: PointBalance | None = None
 
@@ -142,12 +144,14 @@ def _clip_scopes(
     start = begin(clip.in_, file.video)
     times = sheets.times_across(clip, start, FRAMES_PER_SHOT)
     shot = before.pictures(times)
+    refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones)
     return ClipScopes(
         clip=number,
         footage=file.clip,
         times=times,
         shot=_scope(shot),
-        graded=_scope(after.pictures(times)),
+        graded=None if refusals else _scope(after.pictures(times)),
+        warning="\n".join(refusals) or None,
         balance=_balances(shot),
         point=point,
     )

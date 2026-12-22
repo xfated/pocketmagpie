@@ -29,6 +29,7 @@ from pocketmagpie.state import (
     Folder,
     Seconds,
     State,
+    UserError,
     refuse_links,
     short_fingerprint,
 )
@@ -469,6 +470,17 @@ def _cut_out(filmed: Filmed, thing: Object) -> Path:
         thing.guess,
         "make the shot longer with pmag build",
     )
+
+
+def missing_cut_outs(filmed: Filmed, zones: Sequence[Zone]) -> list[str]:
+    refusals = []
+    for zone in zones:
+        if zone.object:
+            try:
+                _cut_out(filmed, zone.object)
+            except UserError as refusal:
+                refusals.append(str(refusal))
+    return refusals
 
 
 def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> Path:

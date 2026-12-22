@@ -53,7 +53,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import plan
-from pocketmagpie.zones import Filmed, lost_share
+from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
@@ -716,16 +716,36 @@ def _moment(frame: float, fps: float) -> float:
     return max(0, (frame - 0.5) / fps)
 
 
-def grade_sheet(folder: Folder, cut: Revision | None = None) -> Path:
+class GradeSheet(State):
+    file: str
+    warnings: list[str]
+
+
+def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     cut = cut or load_revision(folder)
-    path = (
-        project_folder(folder)
-        / "sheets"
-        / f"grade-{cut.alternative}-{cut.revision}.jpg"
-    )
-    if not path.exists():
-        replace_file(path, _jpg(_graded_cells(folder, cut)))
-    return share_sheet(folder, path)
+    drawable, warnings = _without_missing_cut_outs(folder, cut)
+    name = f"grade-{cut.alternative}-{cut.revision}"
+    if warnings:
+        name += "-incomplete"
+    path = project_folder(folder) / "sheets" / f"{name}.jpg"
+    if warnings or not path.exists():
+        replace_file(path, _jpg(_graded_cells(folder, drawable)))
+    return GradeSheet(file=str(share_sheet(folder, path)), warnings=warnings)
+
+
+def _without_missing_cut_outs(
+    folder: Folder, cut: Revision
+) -> tuple[Revision, list[str]]:
+    files = {file.id: file for file in clips(folder)}
+    drawable, warnings = [], []
+    for number, clip in enumerate(cut.clips, 1):
+        filmed = Filmed.of(folder, files[clip.file], clip)
+        if refusals := missing_cut_outs(filmed, clip.zones):
+            warnings += [f"Clip {number}: {refusal}" for refusal in refusals]
+            kept = [zone for zone in clip.zones if not zone.object]
+            clip = clip.model_copy(update={"zones": kept})
+        drawable.append(clip)
+    return cut.model_copy(update={"clips": drawable}), warnings
 
 
 def _graded_cells(folder: Folder, cut: Revision) -> Picture:

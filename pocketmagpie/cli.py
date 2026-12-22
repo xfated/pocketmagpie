@@ -2374,13 +2374,24 @@ def contact_sheet(
             raise UserError("--clip is for the grade sheet. Fix: add --grade")
         _print_clip_grade(folder, clip, count, as_json)
         return
-    path = (
-        make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
-    )
+    if grade:
+        _print_grade_sheet(folder, as_json)
+        return
+    path = make_sheet(folder, top=top, draft=draft)
     if as_json:
         _print_json({"file": str(path)})
     else:
         say(path)
+
+
+def _print_grade_sheet(folder: Folder, as_json: bool) -> None:
+    made = make_grade_sheet(folder)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(made.file)
+    for each in made.warnings:
+        say(f"Drawn without its object zones. {each}")
 
 
 def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> None:
@@ -2660,7 +2671,8 @@ def scopes_(
 
     For each clip, the median of 3 frames across the shot, of the whole picture: shot
     is what the clip's grade receives (normal colours and the match to the other
-    clips) and graded is after its grade, its zones, the reel's grade and the look.
+    clips) and graded is after its grade, its zones, the reel's grade and the look;
+    graded is null, with a warning, for a clip with an object zone that has no cut-out.
     light is the mean, black and white the 1st and 99th percentile, all from 0 to 1.
     crushed and blown are the shares of pixels that are black or clipped, saturation
     the mean chroma, and red and blue how far the grey parts lean from green (null
@@ -2681,7 +2693,10 @@ def scopes_(
     for each in made.clips:
         say(f"Clip {each.clip} ({each.footage})")
         for name, scope in (("shot", each.shot), ("graded", each.graded)):
-            say(f"  {name}: {_listed(scope.model_dump())}")
+            if scope:
+                say(f"  {name}: {_listed(scope.model_dump())}")
+        if each.warning:
+            say(f"  graded not measured: {each.warning}")
         for name, found in (
             ("greys", each.balance.greys),
             ("average", each.balance.average),

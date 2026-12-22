@@ -667,3 +667,29 @@ def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_cove
     assert mask[:, :180].mean() > 240 and mask[:, 220:].mean() < 15
     assert "Fix: add --grade" in fails("contact-sheet", "--clip", 1)
     assert "choose from 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
+
+
+def test_a_missing_cut_out_holds_back_only_its_own_clip(project, monkeypatch):
+    build_mix(project, monkeypatch)
+    plain = pmag("contact-sheet", "--grade")
+    assert plain["warnings"] == []
+    grey_left = {"grade": GREYED, "object": {"at": [0.6, 0.5]}}
+    pmag("edit", "zones", 1, json.dumps([grey_left]))
+    pmag("edit", "zones", 2, json.dumps([{"grade": GREYED, "key": {"light": [0, 1]}}]))
+    measured = pmag("scopes")["clips"]
+    assert measured[0]["graded"] is None
+    assert "pmag cutouts" in measured[0]["warning"]
+    assert measured[0]["shot"]["saturation"] > 0
+    assert measured[1]["warning"] is None
+    assert measured[1]["graded"]["saturation"] < 0.02
+    made = pmag("contact-sheet", "--grade")
+    [warned] = made["warnings"]
+    assert "Clip 1" in warned and "pmag cutouts" in warned
+    said = CliRunner().invoke(app, ["contact-sheet", "--grade"]).stdout
+    assert "pmag cutouts" in said
+    size = cut_out_size(file_of(project, "pan.mp4").video)
+    saved_cut_out(project, 0, 0.6, (0.6, 0.5), np.ones((size[1], size[0]), bool))
+    whole = pmag("contact-sheet", "--grade")
+    assert whole["warnings"] == []
+    assert whole["file"] != made["file"]
+    assert np.abs(cv2.imread(whole["file"]) - cv2.imread(made["file"]) * 1.0).max() > 40
