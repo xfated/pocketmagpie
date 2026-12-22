@@ -110,7 +110,7 @@ def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings
         sized = f"{first}:s={width}x{height}:r={FPS}{comma}{rest}"
         command += ["-f", "lavfi", "-i", sized]
     inputs = ";".join(
-        f"[{number}:v]format=gbrp,trim=end_frame={frames}[{label}]"
+        f"[{number}:v]{TO_RGB},trim=end_frame={frames}[{label}]"
         for number, label in enumerate("ab")
     )
     command += ["-filter_complex", f"{inputs};{graph}[out]", "-map", "[out]"]
