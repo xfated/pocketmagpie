@@ -642,13 +642,13 @@ def test_a_graded_inset_changes_only_its_own_picture(folder):
     }
     coloured = {**grey, "box": box(0.75, 0.75, 0.5, 0.5), "grade": {}}
     pmag("build", json.dumps(shots(grey, coloured)))
-    frame = draft_frames()[12]
-    height, width = frame.shape[:2]
-    left = frame[height // 2, width // 4].astype(int)
+    frames = draft_frames()
+    height, width = frames.shape[1:3]
+    left = frames[12, height // 2, width // 4].astype(int)
     assert np.ptp(left) <= 4
     assert left.min() > 40
-    assert seen([frame], 0, 0.75, 0.75) == "green"
-    assert seen([frame], 0, 0.75, 0.25) == "red"
+    assert seen(frames, 12, 0.75, 0.75) == "green"
+    assert seen(frames, 12, 0.75, 0.25) == "red"
 
 
 def test_the_reel_grade_comes_on_top_of_the_grade_of_an_inset(folder):
