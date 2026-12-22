@@ -277,9 +277,13 @@ def test_moments_show_the_saved_movement_and_never_measure(folder, monkeypatch):
     pmag("proxies")
     with monkeypatch.context() as patch:
         forbid_media(patch)
-        assert listed()[0]["movement"] is None
+        assert "movement" not in listed()[0]
     file = library(folder).files[0]
     features = analyse.clip_features(folder, file)
+    features.subjects = [[] for _ in features.subjects]
+    features.save(analyse._features_path(folder, file))
+    assert listed()[0]["movement"] == {"camera": ["static", "static"]}
+    assert "(camera static)" in pmag("moments", "list").stdout
     walking = [[person(n / 10, 0.3)] for n in range(len(features.subjects))]
     features.subjects = walking
     features.save(analyse._features_path(folder, file))

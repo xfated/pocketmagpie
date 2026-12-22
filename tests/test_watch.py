@@ -1067,9 +1067,7 @@ def test_results_count_the_parts_of_a_failed_clip_as_failed(folder, monkeypatch)
     assert "not JSON" in first["reason"]
 
 
-def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
-    folder, monkeypatch
-):
+def test_the_results_summary_of_300_clips_lists_every_clip(folder, monkeypatch):
     long = ClipResult(
         clip="c001",
         start=0,
@@ -1077,7 +1075,7 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
         watched=True,
         notes=watch.ClipNotes(action_arc="word " * 100, camera="", mood=""),
     )
-    names = [f"c{number:03d}" for number in range(1, 151)]
+    names = [f"c{number:03d}" for number in range(1, 301)]
     stubs = [SimpleNamespace(clip=name, id=name) for name in names]
     monkeypatch.setattr(watch, "clips", lambda folder: stubs)
     monkeypatch.setattr(watch, "_known_shots", lambda folder: [])
@@ -1091,7 +1089,7 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     out = CliRunner().invoke(app, ["watch", "--results", "--json"]).stdout
     shown = json.loads(out)
-    assert len(out) <= 8000
+    assert len(out) < 30_000
     assert "left_out" not in shown
     assert [each["clip"] for each in shown["clips"]] == names
     assert "pmag watch --results" in shown["hint"]

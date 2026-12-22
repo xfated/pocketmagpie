@@ -6,6 +6,8 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.looks import Look, record_looks
+from pocketmagpie.moments import add_moment
+from pocketmagpie.notes import set_note
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -86,7 +88,6 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
         "people": ["Mia"],
         "text": "Secretword blows out",
         "checked": False,
-        "movement": None,
     }
     assert [r["id"] for r in listed("--tag", "LAUGHING")] == ["m3", "m1"]
     assert [r["id"] for r in listed("--tag", "toast", "--tag", "cake")] == ["m2", "m1"]
@@ -241,3 +242,31 @@ def test_a_moment_is_listed_as_checked_once_close_stills_cover_it(folder):
     assert "(not checked)" not in text
     add("c002", 1, 2, "toast", "Again")
     assert "c002  1-2 s (not checked)" in pmag("moments", "list").stdout
+
+
+def every_page(*args):
+    pages = [pmag(*args, "--json").stdout]
+    for number in range(2, json.loads(pages[0]).get("pages", 1) + 1):
+        pages.append(pmag(*args, "--page", str(number), "--json").stdout)
+    assert max(map(len, pages)) < 30_000
+    return [json.loads(page) for page in pages]
+
+
+def test_long_lists_of_moments_and_notes_come_whole_in_pages(folder):
+    for n in range(150):
+        add_moment(folder, "c001", 1, 2, "laughing", "", f"{n} " + "laughs " * 30)
+    for clip in ("c001", "c002"):
+        set_note(folder, clip, "boat " * 290)
+    pages = every_page("moments", "list")
+    assert len(pages) == pages[0]["pages"] > 1
+    ids = [row["id"] for page in pages for row in page["moments"]]
+    assert ids == [f"m{n}" for n in range(1, 151)]
+    assert "people" not in pages[0]["moments"][0]
+    [notes] = every_page("notes", "list")
+    assert [sorted(row) for row in notes["clips"]] == [
+        ["clip", "length", "note"],
+        ["clip", "length", "note"],
+        ["clip", "length"],
+    ]
+    refused = pmag("moments", "list", "--page", "9", "--json")
+    assert "Fix: --page 2" in refused.stderr

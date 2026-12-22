@@ -60,8 +60,11 @@ class SubjectPath(State):
     to: Middle
 
 
-class Movement(SubjectPath):
-    camera: tuple[Move, Move] | None
+class Movement(State):
+    subject: SubjectMove | None = None
+    from_: Middle | None = Field(None, alias="from")
+    to: Middle | None = None
+    camera: tuple[Move, Move] | None = None
 
 
 class MotionReport(State):
@@ -168,11 +171,12 @@ def movement_of(
     end: Seconds,
 ) -> Movement | None:
     path = subject_path(_seconds_between(subjects, start, end), settings)
-    if path is None:
-        return None
     first, last = window_edges(steps, start, end, settings)
     camera = (first, last) if first and last else None
-    return Movement(**path.model_dump(), camera=camera)
+    if path is None and camera is None:
+        return None
+    known = path.model_dump() if path else {}
+    return Movement(**known, camera=camera)
 
 
 def _seconds_between(

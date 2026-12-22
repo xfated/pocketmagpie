@@ -8,7 +8,7 @@ import pytest
 from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import watch
+from pocketmagpie import cli, watch
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import sight, timeline
@@ -355,6 +355,22 @@ def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
         ("birds", 1, None),
     ]
     assert sight._unseen(found) == ["train"]
+
+
+def test_all_clips_of_a_big_folder_are_heard_without_a_cut(folder, monkeypatch):
+    total = sight.KindTotal(label="wind", seconds=12, peak=0.8, seen=None)
+    found = [
+        sight.ClipSounds(clip=f"c{n}", length=40, sounds=[total], unseen=[])
+        for n in range(500)
+    ]
+    monkeypatch.setattr(cli, "every_clip", lambda *_: found)
+    Config(active_folder=folder.root).save(config_path())
+    first = pmag("sound-timeline", "--all")
+    rows = [*first["clips"]]
+    for page in range(2, first["pages"] + 1):
+        rows += pmag("sound-timeline", "--all", "--page", str(page))["clips"]
+    assert [row["clip"] for row in rows] == [each.clip for each in found]
+    assert rows[0]["sounds"][0]["seen"] is None
 
 
 def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
