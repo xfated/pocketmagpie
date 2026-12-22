@@ -37,9 +37,7 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 1
-LAND_EARLIER_FIX = (
-    "land the piece earlier, move `in` earlier, or end the inset earlier"
-)
+LAND_EARLIER_FIX = "land the piece earlier, move `in` earlier, or end the inset earlier"
 NO_SUBJECT_FIX = "try the other --of, or another range."
 NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
 HALF = 127
