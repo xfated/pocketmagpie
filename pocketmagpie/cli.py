@@ -1413,8 +1413,8 @@ def build(
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
     `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
-    keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
-    song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
+    keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
+    song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
@@ -3865,7 +3865,7 @@ def get_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads an 18 MB archive from Ubuntu and keeps the one recording, raised to an even loudness. Freesound gives a preview quality file."""
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. Freesound gives a preview quality file."""
     library.check_free_name(name)
     library.check_role(role)
     row = online.details(identifier)

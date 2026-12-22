@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.colour import Tone, measure_tone
-from pocketmagpie.framing import Subject, find_subjects
+from pocketmagpie.framing import Subject, can_find_subjects, find_subjects
 from pocketmagpie.motion import (
     MotionReport,
     MotionStep,
@@ -231,8 +231,12 @@ def _average(seconds: list[Scores]) -> Scores:
 
 
 def _features_path(folder: Folder, file: File) -> Path:
-    name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}.json"
-    return folder.state / "cache/features" / name
+    cache = folder.state / "cache/features"
+    name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}"
+    with_subjects = cache / f"{name}.json"
+    if can_find_subjects() or with_subjects.exists():
+        return with_subjects
+    return cache / f"{name}-no-subjects.json"
 
 
 def clip_features(folder: Folder, file: File) -> Features:

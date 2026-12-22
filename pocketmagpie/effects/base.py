@@ -18,6 +18,7 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
+from pocketmagpie import state
 from pocketmagpie.keys import (
     FLOAT_NOISE,
     UNIT,
@@ -30,6 +31,7 @@ from pocketmagpie.keys import (
     on_frames,
 )
 from pocketmagpie.pictures import pictures
+from pocketmagpie.pointed import SoftObject
 from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
@@ -41,8 +43,8 @@ FINE_TIME_BASE = "settb=AVTB"
 COLOUR_PATTERN = "^(black|white|#[0-9a-fA-F]{6})$"
 Colour = Annotated[str, Field(pattern=COLOUR_PATTERN)]
 LEVEL = Keyed(0, 255)
+Fraction = state.Fraction
 NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
-Fraction = Annotated[float, Field(ge=0, le=1)]
 MOST_CELLS_ON_A_SIDE = 24
 CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
@@ -150,6 +152,7 @@ class Canvas(NamedTuple):
     shot_first_frame: int
     shot_frames: int
     instance: str
+    matte_of: Callable[[SoftObject], str] | None = None
 
 
 class Use(State):
@@ -179,7 +182,7 @@ BLEND_MODES = {
     "darken": BlendMode("darken", "white"),
     "difference": BlendMode("difference", "black"),
 }
-DEFAULTS = {"mask": None, "blend": "normal"}
+DEFAULTS = {"mask": None, "blend": "normal", "object": None}
 type Blend = Literal[
     "normal",
     "add",
@@ -233,6 +236,10 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
     return mask
 
 
+class EffectObject(SoftObject):
+    invert: bool = False
+
+
 EffectMask = Annotated[Mask | None, AfterValidator(_matte_of_effect)]
 
 
@@ -269,6 +276,19 @@ def effect[F: Callable[..., str]](
                     "use normal: the others change little, or tint the shot grey.",
                 ),
             ),
+            object=(
+                EffectObject | None,
+                Field(
+                    None,
+                    description="{at, of, guess, also, without, soft, invert}: the "
+                    "effect shows only on this object of the shot, or with invert "
+                    "everywhere but on it, so that a title stands behind a person. It "
+                    "reads the cut-out that pmag cutouts saved and pmag check-cutout "
+                    "called good; a render without one prints the command. The effect "
+                    "must start and end inside one shot, outside its transitions. It "
+                    "works with mask and blend.",
+                ),
+            ),
         )
 
         def with_mask_and_blend(
@@ -276,9 +296,10 @@ def effect[F: Callable[..., str]](
             *given: Any,
             mask: Mask | None = None,
             blend: Blend = "normal",
+            object: EffectObject | None = None,
             **named: Any,
         ) -> str:
-            return _joined(on, make(on, *given, **named), mask, blend)
+            return _joined(on, make(on, *given, **named), mask, blend, object)
 
         EFFECTS[make.__name__] = registered._replace(
             settings=settings, make=with_mask_and_blend
@@ -397,36 +418,73 @@ def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     return f"split=2[{name}_keep][{name}_draw];{blended}"
 
 
-def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
+def _shown_part(on: Canvas, first_frame: int) -> str:
+    shown = shown_frames(on)
+    start = shown.start - first_frame
+    return (
+        f"trim=start_frame={start}:end_frame={start + len(shown)},"
+        f"{on_reel_time(on, shown)}"
+    )
+
+
+def _mask_on_reel(on: Canvas, mask: Mask) -> str:
+    covered = covered_frames(on)
+    return (
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
+        f"{_shown_part(on, covered.start)}"
+    )
+
+
+def _object_on_reel(on: Canvas, thing: EffectObject) -> str:
+    assert on.matte_of
+    inverted = ",negate" if thing.invert else ""
+    return f"{on.matte_of(thing)}{inverted},{_shown_part(on, on.shot_first_frame)}"
+
+
+def _shown_where(on: Canvas, mask: Mask | None, thing: EffectObject | None) -> str:
+    mattes = []
+    if mask:
+        mattes.append(_mask_on_reel(on, mask))
+    if thing:
+        mattes.append(_object_on_reel(on, thing))
+    if len(mattes) == 1:
+        return mattes[0]
     name = on.instance
-    shown, covered = shown_frames(on), covered_frames(on)
-    shot_start = shown.start - on.shot_first_frame
-    matte_start = shown.start - covered.start
-    count = len(shown)
+    return (
+        f"{mattes[0]}[{name}_mask];{mattes[1]}[{name}_object];"
+        f"[{name}_mask][{name}_object]blend=all_mode=multiply"
+    )
+
+
+def _masked(on: Canvas, chain: str, matte: str, blend: Blend) -> str:
+    name = on.instance
     copies = 2 if blend == "normal" else 3
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
-    reel_time = on_reel_time(on, shown)
     timed = (
         f"{_blended(name, chain, blend, f'{name}_base')},"
-        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
-    )
-    matte = (
-        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
-        f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
+        f"{_shown_part(on, on.shot_first_frame)}[{name}_timed]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
     over = (
         f"[{name}_keep][{name}_layer]overlay=format=gbrp:eof_action=pass:repeatlast=0"
     )
-    return f"split={copies}{names};{timed};{matte};{layer};{over}"
+    return f"split={copies}{names};{timed};{matte}[{name}_matte];{layer};{over}"
 
 
-def _joined(on: Canvas, chain: str, mask: Mask | None, blend: Blend) -> str:
-    if (mask is None and blend == "normal") or not touches(on):
+def _joined(
+    on: Canvas,
+    chain: str,
+    mask: Mask | None,
+    blend: Blend,
+    thing: EffectObject | None,
+) -> str:
+    if not touches(on):
         return chain
-    if mask is None:
-        return _blend_only(on, chain, blend)
-    return _masked(on, chain, mask, blend)
+    if mask or thing:
+        return _masked(on, chain, _shown_where(on, mask, thing), blend)
+    if blend == "normal":
+        return chain
+    return _blend_only(on, chain, blend)
 
 
 def filters(use: Use, on: Canvas) -> str:

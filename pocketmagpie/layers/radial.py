@@ -1,9 +1,22 @@
 from typing import Literal
 
 SAMPLES = 5
+# 7 copies showed as repeated edges while playing; 64 steps a black to white edge by 4 of 255.
+STRAIGHT_MOVE_SAMPLES = 64
+
+
+def straight_move_positions(blur: float) -> list[float]:
+    if not blur:
+        return [0]
+    return [
+        number / (STRAIGHT_MOVE_SAMPLES - 1) - 0.5
+        for number in range(STRAIGHT_MOVE_SAMPLES)
+    ]
 
 
 def smeared(label: str, samples: list[str], prefix: str = "") -> str:
+    if len(samples) == 1:
+        return f"{prefix},{samples[0]}"
     names = [f"{label}_s{number}" for number in range(len(samples))]
     copies = "".join(f"[{name}]" for name in names)
     drawn = ";".join(
