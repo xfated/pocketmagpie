@@ -250,7 +250,7 @@ def test_the_schema_holds_the_reply_to_the_keys_and_the_bounds():
         assert schema["additionalProperties"] is False
         return schema["properties"]
 
-    clip = shape(watch.clip_schema(2.5, 2))
+    clip = shape(watch.clip_schema(watch.time_marks(2.5, 2)))
     assert list(clip) == list(watch.ClipNotes.model_fields)
     assert clip["action_arc"] == {"type": "string", "maxLength": 300}
     assert clip["events"]["maxItems"] == watch.MAX_EVENTS
@@ -266,7 +266,7 @@ def test_the_schema_holds_the_reply_to_the_keys_and_the_bounds():
     assert clip["sound_sources"]["maxItems"] == 6
     where = shape(clip["shapes"]["items"])["where"]
     assert where == {"enum": list(watch.FRAME_PLACES)}
-    story = shape(watch.story_schema(2.5, 2))
+    story = shape(watch.story_schema(watch.time_marks(2.5, 2)))
     assert list(story) == list(watch.StoryNotes.model_fields)
     assert story["events"] == clip["events"]
 
@@ -428,7 +428,8 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
 
 
 def test_the_prompt_asks_for_json_and_never_for_places():
-    text = watch.clip_prompt(4)
+    text = watch.clip_prompt([0, 1, 2.5])
+    assert "Every time is one of: 0; 1; 2.5." in text
     assert "JSON" in text
     assert f"at most {watch.MAX_EVENTS} objects" in text
     assert f"at most {watch.MAX_AWKWARD} objects" in text
@@ -442,7 +443,7 @@ def test_the_prompt_asks_for_json_and_never_for_places():
         assert word in text
     assert "at most 5 objects" in text
     assert "under 15 words" in text
-    assert "under 15 words" in watch.story_prompt(4)
+    assert "under 15 words" in watch.story_prompt([0, 4])
     assert "something" in text
 
 
@@ -611,8 +612,8 @@ def test_a_part_asks_for_the_clip_notes(folder):
     watch_clip(folder, "c001", 0, 1, fake)
     [[(job, _, _)]] = fake.batches
     assert job.max_tokens == watch.CLIP_MAX_TOKENS
-    assert job.prompt == watch.clip_prompt(1)
-    assert job.schema == watch.clip_schema(1, 2)
+    assert job.prompt == watch.clip_prompt([0, 1])
+    assert job.schema == watch.clip_schema([0, 1])
 
 
 def test_the_cache_name_has_the_part_and_twelve_characters_of_what_it_depends_on(
@@ -1424,8 +1425,9 @@ def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
     assert all(each.end - each.start <= 6 for each in found)
     [batch] = fake.batches
     for (job, _, _), each in zip(batch, found):
-        assert job.prompt == watch.story_prompt(each.end - each.start)
-        assert job.schema == watch.story_schema(each.end - each.start, 2)
+        times = watch.time_marks(each.end - each.start, 2)
+        assert job.prompt == watch.story_prompt(times)
+        assert job.schema == watch.story_schema(times)
     second = found[1].notes
     assert second.what_happens == "A person walks across a field."
     assert second.who == ""
@@ -1620,7 +1622,7 @@ def test_a_part_with_an_answer_off_the_list_is_not_complete(folder, monkeypatch)
 
 
 def test_the_prompt_offers_every_choice():
-    prompt = watch.clip_prompt(3)
+    prompt = watch.clip_prompt([0, 3])
     assert f"at most {watch.MAX_EVENTS} objects" in prompt
     assert f"at most {watch.MAX_AWKWARD} objects" in prompt
     assert f"at most {watch.MAX_SHAPES} objects" in prompt

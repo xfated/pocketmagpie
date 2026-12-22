@@ -131,15 +131,14 @@ FRAME_PLACES = tuple(
 SHORT_REPLY = (
     "Keep every text under 15 words. One event lasts as long as the same thing goes "
     "on: add no new event when nothing new happens, and do not list camera moves as "
-    "events. Most parts have 1 to 3 events. Every time is a whole step of the video "
-    "or its end. "
+    "events. Most parts have 1 to 3 events. Every time is one of: {times}. "
 )
 
 
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
 "action_arc": one or two sentences on what happens from the start to the end,
-"camera": how the camera moves (such as static, pan left, push in, handheld),
+"camera": how the camera moves. Compare the first and the last picture: things that get bigger mean push in, things that get smaller mean pull out, and things that slide across mean a pan or a tilt. Say static only if nothing shifts, and add handheld if it shakes,
 "mood": two or three words,
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
 "awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
@@ -166,9 +165,14 @@ All times are the seconds shown in the video, between 0 and {length:.1f}. """
 )
 
 
-def clip_prompt(length: Seconds) -> str:
+def _listed(times: list[Seconds]) -> str:
+    return "; ".join(f"{time:g}" for time in times)
+
+
+def clip_prompt(times: list[Seconds]) -> str:
     return CLIP_PROMPT.format(
-        length=length,
+        length=times[-1],
+        times=_listed(times),
         max_events=MAX_EVENTS,
         max_awkward=MAX_AWKWARD,
         places="; ".join(CAMERA_PLACES),
@@ -178,8 +182,10 @@ def clip_prompt(length: Seconds) -> str:
     )
 
 
-def story_prompt(length: Seconds) -> str:
-    return STORY_PROMPT.format(length=length, max_events=MAX_EVENTS)
+def story_prompt(times: list[Seconds]) -> str:
+    return STORY_PROMPT.format(
+        length=times[-1], times=_listed(times), max_events=MAX_EVENTS
+    )
 
 
 Schema = dict[str, Any]
@@ -223,8 +229,8 @@ def _events_schema(time: Schema) -> Schema:
     return _list_of(event, MAX_EVENTS)
 
 
-def clip_schema(length: Seconds, fps: float) -> Schema:
-    time = {"enum": time_marks(length, fps)}
+def clip_schema(times: list[Seconds]) -> Schema:
+    time = {"enum": times}
     awkward = _object_of(at=time, why=_text_of_at_most(NAMES_SCHEMA_CHARACTERS))
     shape = _object_of(
         what=_text_of_at_most(SHAPE_SCHEMA_CHARACTERS),
@@ -243,12 +249,12 @@ def clip_schema(length: Seconds, fps: float) -> Schema:
     )
 
 
-def story_schema(length: Seconds, fps: float) -> Schema:
+def story_schema(times: list[Seconds]) -> Schema:
     return _object_of(
         what_happens=_text_of_at_most(ARC_SCHEMA_CHARACTERS),
         who=_text_of_at_most(NAMES_SCHEMA_CHARACTERS),
         mood=_text_of_at_most(MOOD_SCHEMA_CHARACTERS),
-        events=_events_schema({"enum": time_marks(length, fps)}),
+        events=_events_schema({"enum": times}),
     )
 
 
@@ -621,10 +627,10 @@ def _clean_story_notes(notes: Any, part: Part, cleaner: Cleaner) -> StoryNotes:
 
 
 class Viewing(NamedTuple):
-    prompt: Callable[[Seconds], str]
+    prompt: Callable[[list[Seconds]], str]
     version: int
     clean: Callable[[Any, Part, Cleaner], ClipNotes | StoryNotes]
-    schema: Callable[[Seconds, float], Schema]
+    schema: Callable[[list[Seconds]], Schema]
 
 
 CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
@@ -707,16 +713,16 @@ def _watch_new(
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work, prefix="work-") as made:
         scratch = Path(made)
-        jobs = {
-            path: Job(
+        jobs = {}
+        for number, (path, part) in enumerate(todo.items()):
+            times = time_marks(part.length, settings.fps)
+            jobs[path] = Job(
                 _small_copy(folder, part, settings, scratch, number),
                 settings.fps,
-                viewing.prompt(part.length),
+                viewing.prompt(times),
                 CLIP_MAX_TOKENS,
-                schema=viewing.schema(part.length, settings.fps),
+                schema=viewing.schema(times),
             )
-            for number, (path, part) in enumerate(todo.items())
-        }
         replies = _ask(todo, jobs, watcher, scratch, viewing)
         retry = {
             path: jobs[path]._replace(
