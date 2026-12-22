@@ -76,6 +76,8 @@ def extract_sound(
         answer["cleanup"] = cleanup.model_dump(exclude_defaults=True)
         answer["before"] = before
     if role in make.KINDS:
-        longest = min(max(row["length"], make.SHORTEST_SECONDS), make.LONGEST_SECONDS)
+        longest = min(
+            max(row["length"], make.SHORTEST_SECONDS), make.KINDS[role].longest
+        )
         answer["make"] = {"kind": role, "length": round(longest, 2)}
     return answer
