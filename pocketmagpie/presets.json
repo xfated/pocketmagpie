@@ -9,6 +9,7 @@
     "feed_portrait": { "aspect": "4:5", "long_edge": 1350, "fps": 30, "bitrate_mbps": 12, "max_upscale": 1.5 },
     "square": { "aspect": "1:1", "long_edge": 1080, "fps": 30, "bitrate_mbps": 10, "max_upscale": 1.5 }
   },
+  "copy": { "bits_per_pixel": 0.2, "jpeg_quality": 95 },
   "audio": { "bitrate_kbps": 256, "loudness_lufs": -14 },
   "defaults": { "formats": ["reels_vertical"], "fps": 30 }
 }

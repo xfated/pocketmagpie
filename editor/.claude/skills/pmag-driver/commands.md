@@ -1062,6 +1062,52 @@ Delete a saved technique, its example and its sheet. Do it only when the user as
 - `<name>` (str, required): A technique from pmag technique list.
 - `--json` (bool): Print a short JSON result.
 
+### pmag grades
+
+Grade every photo and video of the folder, outside any cut.
+
+### pmag grades set
+
+Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at is a second of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
+
+- `<grades>` (str, required): JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades list
+
+List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades sheet
+
+Make pictures of each file before and after its grade, whole, in pages.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--before` (bool): Only the originals, more to a page.
+- `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times of a video.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades scopes
+
+Measure the light and colour of files, as pmag scopes does for clips. A file without a grade has no graded, and project is left out when the folder has no tones. A photo is measured once. With --at, each entry is only clip and point.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--at` (str): With one clip: x,y, parts of its whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the file. Default the middle.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades export
+
+Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.
@@ -2155,7 +2201,7 @@ Examples:
 
 ### text
 
-The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
@@ -2171,11 +2217,13 @@ The shape of words, white where the letters are: a knockout. It is a fixed shape
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "title": "Margin", "type": "number"}
+- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "title": "Grow", "type": "boolean"}
 
 Examples:
 
 - `{"words": "ME", "font": "Helvetica", "size": 0.3}`
 - `{"words": "NO\nWAY", "font": "Helvetica", "size": 0.2, "x": 0.3, "y": 0.6, "angle": -8, "margin": 0.06}`
+- `{"words": "GO", "font": "Helvetica", "size": 0.3, "grow": true, "ease": "cubic-in"}`
 
 ### tiles
 

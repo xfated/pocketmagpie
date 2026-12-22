@@ -35,6 +35,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
    render of the project, also a waiting one, so ask first if the user may have started one.
 
+When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
+model or notes, so ask none of the questions above.
+
 ## Which skill
 
 | Job | Skill |
@@ -45,7 +48,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
-| Colour | grade |
+| Colour, in an edit | grade |
+| Grade every photo and video of a folder, with no video to make | grade-folder |
 | Check a draft before the user sees it (`pmag review-pack`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
