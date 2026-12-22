@@ -44,6 +44,7 @@ def unit(seed: int, first: np.ndarray, second: np.ndarray, salt: int) -> np.ndar
 
 WIDEST_LINE = 48
 CALIBRATION_LENGTH = 100
+SUBPIXEL_BITS = 4
 
 
 @cache
@@ -51,7 +52,10 @@ def _ink_widths() -> list[float]:
     widths = []
     for thickness in range(1, WIDEST_LINE + 1):
         drawn = np.zeros((CALIBRATION_LENGTH + 2, 4 * WIDEST_LINE), np.uint8)
-        top, bottom = (np.array([[2 * WIDEST_LINE, y]]) * 16 for y in (1, 101))
+        top, bottom = (
+            np.array([[2 * WIDEST_LINE, y]]) * (1 << SUBPIXEL_BITS)
+            for y in (1, 1 + CALIBRATION_LENGTH)
+        )
         cv2.polylines(
             drawn,
             [np.concatenate([top, bottom]).astype(np.int32)],
@@ -59,7 +63,7 @@ def _ink_widths() -> list[float]:
             255,
             thickness,
             cv2.LINE_AA,
-            4,
+            SUBPIXEL_BITS,
         )
         widths.append(float(drawn.sum()) / 255 / CALIBRATION_LENGTH)
     return widths

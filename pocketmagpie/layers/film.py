@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_gray_layer, line_width, unit
+from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, line_width, unit
 
 VERSION = 1
 SPECKS_PER_SQUARE_HEIGHT = 100
@@ -20,9 +20,9 @@ SCRATCH_DRIFT_PER_SECOND = 0.012
 LINE_WIDTH = 0.0018
 SCRATCH_SHARE_THAT_SHOW = 0.75
 MARK_STRENGTH = (0.45, 0.95)
-SUBPIXEL_BITS = 4
 SPECK_SALT, HAIR_SALT, LIFE_SALT, PLACE_SALT = 1, 2, 3, 4
 DRAWN_PARTS = 7
+SECONDS_NOISE = 1e-9
 CIRCLE_EDGE_PIXELS = (
     0.3  # OpenCV anti-aliased circles reach about 0.3 px past their radius
 )
@@ -47,7 +47,7 @@ def _fixed(points: np.ndarray) -> np.ndarray:
     return np.rint(points * (1 << SUBPIXEL_BITS)).astype(np.int32)
 
 
-def _grey(share: float, thinness: float = 1) -> int:
+def _grey(share: float, thinness: float) -> int:
     return round(255 * thinness * _between(MARK_STRENGTH, share))
 
 
@@ -113,10 +113,10 @@ def _scratch_ends(
     seed: int, slot: int, frame: int, size: tuple[int, int], fps: float
 ) -> tuple[np.ndarray, float] | None:
     width, height = size
-    seconds = _between(SCRATCH_LIFE_SECONDS, _slot_number(seed, slot, LIFE_SALT))
-    life = max(1, round(seconds * fps))
-    shift = int(_slot_number(seed, slot, LIFE_SALT + 1) * life)
-    stretch, age = divmod(frame + shift, life)
+    life = _between(SCRATCH_LIFE_SECONDS, _slot_number(seed, slot, LIFE_SALT))
+    shift = _slot_number(seed, slot, LIFE_SALT + 1) * life
+    stretch, age = divmod(frame / fps + shift + SECONDS_NOISE, life)
+    stretch = int(stretch)
     place = [
         _slot_number(seed, slot, PLACE_SALT * 16 + n, stretch)
         for n in range(DRAWN_PARTS)
@@ -125,7 +125,7 @@ def _scratch_ends(
         return None
     x = (
         place[1] * width
-        + (place[2] - 0.5) * 2 * SCRATCH_DRIFT_PER_SECOND * height * age / fps
+        + (place[2] - 0.5) * 2 * SCRATCH_DRIFT_PER_SECOND * height * age
     )
     lean = (place[3] - 0.5) * 2 * SCRATCH_LEAN * height
     top = place[4] * height / 2
@@ -138,11 +138,11 @@ def scratch_alpha(
 ) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
+    pixels, thinness = line_width(LINE_WIDTH, height)
     for slot in range(math.ceil(amount * SCRATCHES)):
         found = _scratch_ends(seed, slot, frame, size, fps)
         if found:
             ends, strength = found
-            pixels, thinness = line_width(LINE_WIDTH, height)
             cv2.polylines(
                 drawn,
                 [_fixed(ends)],

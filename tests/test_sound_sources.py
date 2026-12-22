@@ -467,15 +467,15 @@ def test_extract_saves_an_uncleared_guide_and_lists_only_cleared_sounds(
     assert sounds.check("guide").suffix == ".wav"
 
 
-def test_an_extracted_rain_can_be_made_as_long_as_it_is(folder, tmp_path):
+def test_an_extracted_whoosh_is_clamped_to_its_own_longest(folder, tmp_path):
     reference_with_sound(folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=8")
     found = pmag(
         "sounds",
         "extract",
         "my_reel",
-        *("--start", "0", "--end", "5.8", "--name", "guide", "--role", "rain"),
+        *("--start", "0", "--end", "5.8", "--name", "guide", "--role", "whoosh"),
     )
-    assert found["make"]["length"] == pytest.approx(5.8, abs=0.05)
+    assert found["make"]["length"] == pytest.approx(5, abs=0.05)
 
 
 def band_energy(name, hertz):

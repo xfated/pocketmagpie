@@ -6,7 +6,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_gray_layer, line_width, unit
+from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, line_width, unit
 
 VERSION = 1
 DEPTH_LEVELS = 5
@@ -14,7 +14,6 @@ DROPS_PER_SQUARE_HEIGHT = 550
 NEARNESS_BIAS = 1.5
 THICKNESS_PER_HEIGHT = 0.0018
 LEAST_BRIGHTNESS = 0.3
-SUBPIXEL_BITS = 4
 SMALLEST_BLUR_PIXELS = 0.3
 FIRST_SALT, PHASE_SALT, COLUMN_SALT = 1, 2, 3
 

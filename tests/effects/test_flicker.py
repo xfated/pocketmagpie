@@ -94,15 +94,16 @@ def test_the_same_ink_per_area_falls_on_a_draft_and_on_4k(draw):
     assert draft == pytest.approx(big, rel=0.15)
 
 
-def test_scratches_last_as_long_in_seconds_at_any_frame_rate():
-    def lives(fps):
-        lit = [
-            film.scratch_alpha(0, 1, frame, (64, 64), fps).any()
-            for frame in range(int(5 * fps))
-        ]
-        return sum(lit) / fps
-
-    assert lives(60) == pytest.approx(lives(24), rel=0.35)
+def test_scratches_are_the_same_at_the_same_second_at_any_frame_rate():
+    size = (640, 640)
+    for slot in range(film.SCRATCHES):
+        for frame in range(75):
+            fine = film._scratch_ends(0, slot, 2 * frame, size, 60)
+            coarse = film._scratch_ends(0, slot, frame, size, 30)
+            assert (fine is None) == (coarse is None)
+            if fine:
+                assert fine[0] == pytest.approx(coarse[0])
+                assert fine[1] == pytest.approx(coarse[1])
 
 
 @pytest.mark.parametrize("draw", [film.dust_alpha, film.scratch_alpha])
