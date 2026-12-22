@@ -169,9 +169,10 @@ Make, or find, a short example video of a built-in effect or transition on pictu
 
 ### pmag docs
 
-Make the command reference from the commands: print it, or write the kit's.
+Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit.
 
 - `--for-editor` (bool): Write the editor kit's reference.
+- `--skill` (str): Print one of the editor kit's skills, such as grade.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag approve
@@ -189,6 +190,14 @@ Start the app and Claude Code in the editor kit, to edit with Claude. Only a per
 - `<folder>` (path): The folder of videos to work on. Without it, pmag chat asks.
 - `--port` (int range, default 4747)
 - `--here` (bool): Run Claude in this terminal, with no split.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
+### pmag claude-skill
+
+Add a skill to Claude Code, so that it can grade the photos and videos of the folder you open it in. Only a person can do this.
+
+- `--remove` (bool): Take the skill away again.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 

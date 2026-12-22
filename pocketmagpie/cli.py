@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 from pocketmagpie import (
     backup,
     chat,
+    claude_skill,
     colour,
     edit,
     effects,
@@ -1791,14 +1792,30 @@ def command_reference() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _print_skill(name: str, as_json: bool) -> None:
+    if name not in (known := chat.kit_skills()):
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
+    text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
+    _print_every_row({"skill": name, "text": text}) if as_json else say(text)
+
+
 @app.command("docs")
 def docs(
     for_editor: Annotated[
         bool, typer.Option("--for-editor", help="Write the editor kit's reference.")
     ] = False,
+    skill: Annotated[
+        str | None,
+        typer.Option(help="Print one of the editor kit's skills, such as grade."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Make the command reference from the commands: print it, or write the kit's."""
+    """Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit."""
+    if skill is not None:
+        if for_editor:
+            raise UserError("--skill only prints. Fix: leave out --for-editor.")
+        _print_skill(skill, as_json)
+        return
     text = command_reference()
     if for_editor and actor() == "claude":
         raise UserError(
@@ -2209,6 +2226,39 @@ def chat_(
         )
         return
     say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+
+
+@app.command("claude-skill")
+def claude_skill_(
+    remove: Annotated[
+        bool, typer.Option("--remove", help="Take the skill away again.")
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Add a skill to Claude Code, so that it can grade the photos and videos of the folder you open it in. Only a person can do this."""
+    chat.refuse_claude_session("change your Claude Code skills", "pmag claude-skill")
+    file = tilde(claude_skill.installed_skill())
+    if remove:
+        changed = claude_skill.remove_skill(dry_run=dry_run)
+        done = "Would remove" if dry_run else "Removed"
+        said = f"{done} {file}." if changed else "There is no skill to remove."
+    else:
+        change = claude_skill.add_skill(dry_run=dry_run)
+        changed = change is not None
+        verb = change or "keep"
+        done = (
+            f"Would {verb}"
+            if dry_run
+            else {"add": "Added", "update": "Updated"}.get(verb, "Kept")
+        )
+        said = f"{done} {file}."
+        if not dry_run:
+            said += (
+                " Open Claude Code in a folder of photos and videos and ask: "
+                "color grade everything in this folder."
+            )
+    _print_json({"skill": file, "changed": changed}) if as_json else say(said)
 
 
 @app.command("shell")
