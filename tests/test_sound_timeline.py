@@ -274,7 +274,7 @@ def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(fold
 
 
 def test_kinds_are_summed_over_their_spans_longest_first():
-    found = sight._kept(
+    found = sight._totals(
         [
             timeline.Event(label="wind", start=0, end=1, peak=0.6),
             timeline.Event(label="train", start=1, end=3, peak=0.7),
@@ -350,7 +350,7 @@ def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
         heard_at("traffic", 4, 5).model_copy(update={"seen": False}),
         heard_at("birds", 6, 7),
     ]
-    assert [(k.label, k.seconds, k.seen) for k in sight._kept(found)] == [
+    assert [(k.label, k.seconds, k.seen) for k in sight._totals(found)] == [
         ("traffic", 2, True),
         ("birds", 1, None),
     ]

@@ -55,7 +55,7 @@ MAYBE_OUT_OF_VIEW: set[Label] = {
 }
 
 
-class Kept(State):
+class KindTotal(State):
     label: Label
     seconds: Seconds
     peak: float
@@ -65,7 +65,7 @@ class Kept(State):
 class ClipSounds(State):
     clip: str
     length: Seconds
-    sounds: list[Kept]
+    sounds: list[KindTotal]
     unseen: list[Label] = Field(
         description="Kinds heard where the video model saw nothing that makes them, "
         "such as a train heard from inside a car: left out of sounds."
@@ -116,13 +116,13 @@ def _with_sight(found: list[Event], looked: list[Sight]) -> list[Event]:
     return [each.model_copy(update={"seen": seen(each, looked)}) for each in found]
 
 
-def _kept(found: list[Event]) -> list[Kept]:
+def _totals(found: list[Event]) -> list[KindTotal]:
     spans: dict[Label, list[Event]] = {}
     for each in found:
         if each.seen is not False:
             spans.setdefault(each.label, []).append(each)
     kept = [
-        Kept(
+        KindTotal(
             label=label,
             seconds=round(sum(e.end - e.start for e in group), 3),
             peak=max(e.peak for e in group),
@@ -162,7 +162,7 @@ def every_clip(
             ClipSounds(
                 clip=clip,
                 length=round(length, 3),
-                sounds=_kept(heard_events),
+                sounds=_totals(heard_events),
                 unseen=_unseen(heard_events),
             )
         )

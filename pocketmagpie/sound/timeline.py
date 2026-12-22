@@ -141,8 +141,8 @@ class Event(State):
     peak: float
     seen: bool | None = Field(
         default=None,
-        description="Whether the video model saw a thing that makes this sound in the "
-        "same part of the clip. null: not watched yet, the video model's answer was unclear, not a thing to see, or people out of view could make it.",
+        description="Whether the video model saw a thing that makes this sound, or the camera in it, "
+        "in the same part of the clip. null: not watched yet, the video model's answer was unclear, not a thing to see, or people out of view could make it.",
     )
 
 

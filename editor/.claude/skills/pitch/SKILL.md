@@ -32,8 +32,8 @@ description: Two or three ideas for the video that really differ, honest about t
   `technique`.
 - Natural sound: which shots keep their own sound, in the shot's `sound` (craft). Take it
   from the brief, the notes, the moments tagged `sound` and
-  `pmag sound-timeline --all --json`, using only kinds that were seen or that you checked
-  on stills. Consider it in every pitch, and say why when a pitch
+  `pmag sound-timeline --all --json`, using only kinds that were seen, or unchecked ones you
+  checked on stills. Consider it in every pitch, and say why when a pitch
   keeps none.
 - Length and formats.
 - Anything it needs that no tool does yet.
