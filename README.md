@@ -1,64 +1,48 @@
 <h1 align="center">PocketMagpie</h1>
 
 <p align="center">
-  <strong>Drop in your clips and a song. Get back an edit that feels like you spent all weekend on it.</strong>
+  <strong>Turn a folder of clips and a song into an edited video, by chatting with Claude.</strong>
 </p>
 
 <p align="center">
-  A video editor for your Mac where Claude is the editor and you are the director.<br />
-  Everything runs on your own computer, and your original files are never touched.
+  You say what you want and give notes. Claude picks the shots, cuts them to the music and
+  makes the video on your Mac. Your original files are never changed.
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#your-first-reel">Your first reel</a> ·
-  <a href="#a-tour-of-the-app">Tour</a> ·
-  <a href="#make-it-yours">Make it yours</a> ·
-  <a href="#command-cheat-sheet">Commands</a> ·
-  <a href="#faq">FAQ</a>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/demo.webp" alt="A cinematic reel made with PocketMagpie: a title over a misty ridge, letterboxed hiking shots joined by wipes and mixes" width="720" />
+  <img src="docs/screenshots/demo.webp" alt="A reel made with PocketMagpie: a title over a misty ridge, then hiking shots joined by wipes and mixes" width="720" />
   <br />
-  <sub>Seven stock clips in, this reel out: cut to the beat, with mixes, wipes, a title and a film look.</sub>
+  <sub>Made from seven stock clips, with a title, a film look and cuts on the beat.</sub>
 </p>
 
-> [!NOTE]
-> PocketMagpie is young and changes quickly. It works from the command line, the app, and a
-> chat with Claude (`pmag chat`). See [Status](#status).
-
-## Why PocketMagpie?
-
-You came home with a folder of clips from a hike, a trip or a birthday. Turning them into
-something worth sharing takes hours: finding the good moments, cutting to the beat, fixing
-colours, making a vertical version for your phone and a square one for the feed.
-
-PocketMagpie does that work for you, and leaves the taste to you.
-
-- 🎵 **Cuts to the music.** It finds the beats, bars and energy of your song, and changes
-  shots faster when the song lifts.
-- 🔍 **Finds the best moments.** Every clip is scored for steadiness, sharpness, light and
-  movement, so the shaky, blurry or dark bits stay out.
-- 🎨 **Looks finished.** Colour looks, your own LUTs, camera log conversion (such as DJI
-  D-Log), fades, your logo and sound effects.
-- 📐 **Every shape at once.** Vertical for Reels and TikTok, portrait for the feed, square,
-  1080p and 4K, all from one edit. Nothing is ever stretched.
-- 🗂️ **One folder is one project.** Point it at a folder. That's it. Your clips stay where
-  they are.
-- 🔒 **Private by design.** Your video files are never uploaded, there is no cloud render, and
-  you need no account to make videos. If Claude edits, it sees small sheets of stills and text.
-  Your clips' location data never leaves your Mac.
+I had far too many videos and never the time to edit them, so I made this. It is young and
+changes often, so expect some rough edges.
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or later) and macOS 15 or later
+- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows,
+  Linux or Intel Macs.
+- A paid Claude plan (Pro, Max or Team, for example) or an Anthropic API account. Claude does
+  the editing through [Claude Code](https://code.claude.com/docs/en/setup), which the free
+  plan doesn't include.
 - [Homebrew](https://brew.sh)
-- About 2 GB of free disk for the tools, plus room for your videos
-- Optional: [Claude Code](https://claude.com/claude-code), for Claude to direct the edit.
-  Without it, PocketMagpie still makes a cut for you, and you can change it with commands.
+- About 10 GB of free disk, plus room for your videos. About 4 GB of that is
+  models that run on your Mac.
+
+You type a few commands in Terminal to set it up. After that you mostly just chat.
 
 ## Install
+
+**1. Get Claude Code and sign in.** Skip this if you already use it.
+
+```bash
+brew install --cask claude-code
+claude
+```
+
+Follow the sign-in steps, then type `/exit`.
+
+**2. Get PocketMagpie.**
 
 ```bash
 git clone https://github.com/xfated/pocketmagpie.git
@@ -66,130 +50,93 @@ cd pocketmagpie
 (command -v just || HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just) && just setup
 ```
 
-`just setup` installs only what is missing and never upgrades tools you already have. It is
-safe to run again if a step fails. When it ends, it checks your Mac and tells you how to fix
-anything that is wrong. Run that check yourself at any time with `just doctor`.
+The first time takes a while, because it downloads the tools and models. It ends with a check
+of your Mac and says how to fix anything that is wrong. If a step fails, run `just setup` again.
 
-<details>
-<summary>What gets installed, and why</summary>
-
-| What | Why |
-| --- | --- |
-| [just](https://just.systems) | Runs the project's commands, such as `just setup` |
-| ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
-| whisper.cpp | Turns speech and song lyrics into text, with the time of each word |
-| exiftool | Reads the camera and lens details of a clip |
-| tmux | Splits the terminal, so you can watch Claude work beside it |
-| uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
-| Google Chrome | Shows the app |
-| Git hooks | Check every commit for errors and forbidden files |
-| Beat model | Finds the beats in a song. Downloaded once, then works offline |
-| Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
-
-For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself and put it
-in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
-older Homebrew tools that rely on them.
-
-To draw maps from place names, run `pmag maps fetch` once. It downloads the public-domain
-[Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 28 MB
-copy in `~/.pocketmagpie/maps`.
-
-`just setup` runs `pmag fetch-fonts`, which downloads the font set. Fonts over 1.4 MB, mostly
-Chinese, Japanese and Korean ones, are left out; get them by name or language, such as
-`pmag fetch-fonts japanese`. A font of the set is always drawn from this download, also when
-your Mac has one with the same name. All are under the SIL Open Font License or Apache 2.0, so they are
-free to use in videos you post.
-
-The small video model that watches your clips runs only on a Mac with Apple
-silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
-download is pinned.
-
-To have it watch every clip, run `pmag watch --all --background`. It works through the
-clips one at a time, and `pmag watch --progress` shows how far it is. Claude then reads
-what it wrote instead of watching the clips itself.
-
-The video model, renders and proxies wait while your Mac reports that memory is short,
-and stop with an error if it stays short. The video model's run also ends when the Mac
-reports critical pressure; set `health.stop_at_critical=false` to turn that off.
-`pmag health` shows what the Mac reports. The limits are the `health` settings of the
-folder (`pmag set-folder`), which are placeholders until they are measured on a Mac.
-
-</details>
-
-Drawing text needs three more parts that `just setup` does not install: the
-[HyperFrames](https://github.com/heygen-com/hyperframes) plugin for Claude Code, Node 22.19
-or newer, and a Chrome headless shell. They are found where they usually are, or set as
-`graphics_launcher`, `graphics_node` and `graphics_browser` in `~/.pocketmagpie/config.json`.
-Without them, a shot with text says what is missing.
-
-Commands start with `uv run` from the `pocketmagpie` folder. To type just `pmag`, add an
-alias to your shell:
+**3. Make `pmag` work from any folder.** Run this once, still in the `pocketmagpie` folder:
 
 ```bash
-echo "alias pmag='uv run --project $PWD pmag'" >> ~/.zshrc && source ~/.zshrc
+echo "alias pmag='uv run --project \"$PWD\" pmag'" >> ~/.zshrc && source ~/.zshrc
 ```
 
-## Your first reel
+Want titles or other words on your video? That needs [one more step](#titles-and-text).
 
-**1. Put your clips in a folder.** Any videos from a phone, action camera or drone work:
-`.mp4`, `.mov`, `.mkv`, `.insv` and more. Photos (JPEG, PNG, WebP, TIFF and HEIC/HEIF) are clips too, and can be shots in a reel you build by hand. A Live Photo's HEIC is its still; its MOV is a video clip. Other files in the folder are left alone.
+## Make your first video
 
-**2. Open the folder and make a reel.**
+Put your clips and a song in one folder, then:
 
 ```bash
-pmag open ~/Movies/"The ridge"
-pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
+pmag chat ~/Movies/"My trip"
 ```
 
-`pmag open` says which folder it works on, how many videos the last scan found, and what
-to run next. `pmag active` shows that folder again with the settings in use. Most commands that work on
-the folder start with a `Folder:` line, so you can check each time that it works on the right
-one. Commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or `docs`, have
-no such line.
+The first time, Claude Code asks whether to trust a folder called `editor`. That is where
+PocketMagpie keeps Claude's instructions. Say yes, or Claude can't run anything.
+Then tell Claude what you want, in your own words:
 
-`make-reel` runs every step for you: it makes small playable copies of your clips, finds
-their best moments, studies the song, cuts the reel and renders a draft of each format.
+> Make a 30 second vertical video of this trip. Upbeat, and use song.mp3. Do it in one pass
+> and show me when you're happy with it.
 
-**3. Watch it in the app.**
+If you'd rather decide along the way, leave out the last sentence. Claude then asks a few
+questions and shows you some ideas to choose from before it edits.
 
-```bash
-pmag app
-```
+The app opens in your browser beside the chat, so you can watch the draft there. To change
+something, say it in the chat. Or open **Review** in the app, click on the picture to leave
+comments, and tell Claude you have. For example:
 
-The app opens in Chrome on your project: your brief, the song (press play), your clips with
-their notes, reference videos, pitches, drafts, and the sheets and pitch storyboards in your
-project. Go to **Review** to play the draft, step through it clip by clip,
-and see why each shot was chosen.
+> The start is too slow. Drop the car park shot, and hold the lake a bit longer.
 
-**4. Change what you don't like.** For example:
+When you like it, ask for the final. It goes in an `Exports` folder inside your clips folder.
 
-```bash
-pmag edit pace high "2 beats"   # cut less often in the loud parts
-pmag edit swap 3 c004_w02       # show another shot in place of clip 3
-pmag edit look warm_film --strength 0.6
-pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
-pmag scopes --clip 2                      # measure its light and colour, and its white balance
-pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
-                                # darken all but the light parts of clip 2
-pmag edit undo                  # changed your mind
-pmag render                     # a new draft of the latest cut
-```
+Two things to know:
 
-Every change is a new revision, so you can always go back with `pmag edit undo` or
-`pmag edit restore`.
+- **The first look at a folder is slow.** A small model on your Mac watches every clip, one at a
+  time. About 50 clips can take over an hour. It only happens once per clip.
+- **You can stop and come back.** Run `pmag chat` on the same folder and it carries on.
 
-To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
-of the open project, wherever it was started, and returns once it has ended. Finished videos
-stay.
+Other things you can ask for:
 
-**5. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
-`pmag render --final`. The finished videos go in an `Exports` folder inside your project
-folder, ready to post.
+- "Colour grade all the photos and videos in this folder." ([more](#grade-a-whole-folder))
+- "Make it feel like a video I love." Claude tells you how to add that video.
+- "Give me a square version too."
+- "Slow the jump down and put a whoosh on it."
+
+## What leaves your Mac
+
+Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent
+small sheets of stills from your clips and text about them. It isn't sent the location saved
+in your clips. PocketMagpie has no account and no usage tracking of its own.
+
+## More in this page
+
+[Grade a whole folder](#grade-a-whole-folder) · [The app](#a-tour-of-the-app) ·
+[Settings, colour, sounds and maps](#make-it-yours) · [Without Claude](#without-claude) ·
+[More about `pmag chat`](#more-about-pmag-chat) · [The shell](#the-shell) ·
+[More about the install](#more-about-the-install) · [Commands](#command-cheat-sheet) ·
+[Questions](#faq)
+
+## Grade a whole folder
+
+To get graded copies of your photos and videos, without making a video of them, start
+`pmag chat <folder>` and ask: "Colour grade all the photos and videos in this folder." You need no
+song and no settings. Claude looks at every file, fixes its colours, lights parts of it with masks
+where that helps, and makes files from the same place match. It shows you before and after, and
+asks once before it writes the copies.
+
+The copies go to `Exports/Graded` in your folder, with the same names, ending in
+.jpg or .mp4. Photos keep their full size, and videos their size, length and sound. Your
+originals never change, and the copies hold no location. HDR videos come out in normal colour. RAW photos (DNG) can't be graded yet.
+
+Not happy with some? Say so, such as "the beach ones are too warm", and only those are made again.
+
+To ask from Claude Code itself instead, run `pmag claude-skill` once. Then open Claude Code in any
+folder and ask: "color grade everything in this folder". `pmag claude-skill --remove` takes it away.
 
 ## A tour of the app
 
 The app is where you watch, decide and export. Claude and the commands do the editing; the
-app shows you what they did.
+app shows you what they did. `pmag chat` opens it, or run `pmag app`.
+
+The pictures below are from an earlier version, so some tabs are missing in them.
 
 ### Pitches: choose an idea
 
@@ -217,11 +164,6 @@ a chat with Claude runs, Project says so, with the last command Claude ran and w
 next step points to the chat. Below the steps are your brief, the song, your clips,
 reference videos, pitches, drafts and the sheets of stills Claude looked at. With no folder
 open, Project lists your recent folders; **Choose folder…** at the top opens another.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
-  <img src="docs/screenshots/home-light.png" alt="The Project screen: the steps of The ridge project" />
-</picture>
 
 ### Exports: your finished videos
 
@@ -331,16 +273,106 @@ or letters that arrive one by one. Every look is a setting and no style is appli
 choose it: `pmag effects text` lists every setting.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
-It needs the optional speech model.
+It uses the speech model that `just setup` downloads.
 
 **Alternatives.** Ask for up to three different cuts of the same footage with
 `pmag assemble --alternatives 3`, then switch between them with `pmag edit pick b`.
 
-## Working with Claude
+## Without Claude
 
-PocketMagpie is built so that Claude can be your editor. Claude studies your clips through
-sheets of stills, pitches ideas, builds the edit you choose and revises it from your notes,
-all through the same `pmag` commands you can run yourself.
+You can also make a video with commands only, with no Claude plan. PocketMagpie then picks and
+cuts the shots by its own rules.
+
+Clips can be `.mp4`, `.mov`, `.mkv`, `.insv` and more, from a phone, action camera or drone.
+Photos (JPEG, PNG, WebP, TIFF and HEIC/HEIF) are clips too, and can be shots in a reel you build by hand. A Live Photo's HEIC is its still;
+its MOV is a video clip. Other files in the folder are left alone.
+
+**1. Open the folder and make a reel.**
+
+```bash
+pmag open ~/Movies/"The ridge"
+pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
+```
+
+`pmag open` says which folder it works on, how many videos the last scan found, and what
+to run next. `pmag active` shows that folder again with the settings in use. Most commands that work on
+the folder start with a `Folder:` line, so you can check each time that it works on the right
+one. Commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or `docs`, have
+no such line.
+
+`make-reel` runs every step for you: it makes small playable copies of your clips, finds
+their best moments, studies the song, cuts the reel and renders a draft of each format.
+
+**2. Watch it in the app.**
+
+```bash
+pmag app
+```
+
+The app opens in Chrome on your project: your brief, the song (press play), your clips with
+their notes, reference videos, pitches, drafts, and the sheets and pitch storyboards in your
+project. Go to **Review** to play the draft, step through it clip by clip,
+and see why each shot was chosen.
+
+**3. Change what you don't like.** For example:
+
+```bash
+pmag edit pace high "2 beats"   # cut less often in the loud parts
+pmag edit swap 3 c004_w02       # show another shot in place of clip 3
+pmag edit look warm_film --strength 0.6
+pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
+pmag scopes --clip 2                      # measure its light and colour, and its white balance
+pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
+                                # darken all but the light parts of clip 2
+pmag edit undo                  # changed your mind
+pmag render                     # a new draft of the latest cut
+```
+
+Every change is a new revision, so you can always go back with `pmag edit undo` or
+`pmag edit restore`.
+
+To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
+of the open project, wherever it was started, and returns once it has ended. Finished videos
+stay.
+
+**4. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
+`pmag render --final`. The finished videos go in an `Exports` folder inside your project
+folder, ready to post.
+
+## More about `pmag chat`
+
+**Choosing a folder.** Without a folder, `pmag chat` asks which one: it lists your recent
+folders (type a number), or you type a folder path (Tab completes it). Ctrl+C or Ctrl+D at the
+question starts nothing. A folder that has never been scanned starts a new project, and a
+folder you used before carries on where it stopped. Where there is no terminal to ask in, `pmag
+chat` uses the open folder. If a chat is already running in tmux on another folder, `pmag chat
+<folder>` refuses with "A chat is already running on <folder>" and tells you to quit it first.
+
+**What it starts.** It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the
+app (`--port <number>` to change it), prints the link to it and starts Claude Code there.
+Claude greets you and starts. The app stops when you leave the chat. If another program already
+uses the port, `pmag chat` says so and starts Claude without the app. Claude Code asks once
+whether to trust that folder, and every `pmag` command is refused until you say yes.
+
+**One chat at a time.** Only one chat runs at a time. If the running chat is in tmux, `pmag
+chat` switches to it. If it runs outside tmux, `pmag chat` tells you to go back to that
+terminal.
+
+**If it stops at once.** A chat needs a folder and Claude Code: without Claude Code, or with no
+terminal to ask in and no open folder, `pmag chat` stops before anything starts and says what
+to do. The kit folder keeps only its own Claude files: a file of yours there that Claude Code
+would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
+
+**The app on its own.** `pmag app` opens Chrome, or your default browser when Chrome can't
+open. If no browser opens, it keeps running and prints the link to open yourself. That page can
+watch but not comment; start the app again once a browser can open for that. If the app already
+runs, `pmag app` opens its page again, with the key to comment, instead of failing on the port.
+If it crashed or hangs, `pmag app --restart` stops the one on the port and starts it again. It
+only stops a PocketMagpie app, and says so otherwise.
+
+**Who studies the clips.** The video model on your Mac watches them first, and Claude reads
+what it wrote and checks the moments it wants to use on stills. With many clips, Claude may
+offer a cheaper Claude model for the first pass.
 
 In its editing session, Claude works under firm rules:
 
@@ -349,49 +381,6 @@ In its editing session, Claude works under firm rules:
 - A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
-
-Start it with `pmag chat`, or `pmag chat <folder>` to work on a folder of videos. Without a
-folder, `pmag chat` asks which one: it lists your recent folders (type a number), or you type a
-folder path (Tab completes it). Ctrl+C or Ctrl+D at the question starts nothing. A folder that
-has never been scanned starts a new project, and a folder you used before carries on where it
-stopped. Where there is no terminal to ask in, `pmag chat` uses the open folder. If a chat is
-already running in tmux on another folder, `pmag chat <folder>` refuses with "A chat is already
-running on <folder>" and tells you to quit it first.
-It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
-(`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
-greets you and starts. The app stops when you leave the chat. If another program already
-uses the port, `pmag chat` says so and starts Claude without the app. Claude Code asks once
-whether to trust that folder, and every `pmag` command is refused until you say yes.
-Only one chat runs at a time. If the running chat is in tmux, `pmag chat` switches to it. If
-it runs outside tmux, `pmag chat` tells you to go back to that terminal. A chat needs a folder and
-Claude Code: without Claude Code, or with no terminal to ask in and no open folder, `pmag chat`
-stops before anything starts and says what to do. The kit folder keeps only its own Claude
-files: a file of yours there that Claude Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
-`pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
-it keeps running and prints the link to open yourself. That page can watch but not comment;
-start the app again once a browser can open for that. If the app already runs, `pmag app`
-opens its page again, with the key to comment, instead of failing on the port. If it crashed
-or hangs, `pmag app --restart` stops the one on the port and starts it again. It only stops a
-PocketMagpie app, and says so otherwise.
-At the start Claude asks which model should study your clips, and it may hand them to helpers
-on that model. They have the same limits.
-
-## Grade a whole folder
-
-To get graded copies of your photos and videos, without making a video of them, start
-`pmag chat <folder>` and ask: "Colour grade all the photos and videos in this folder." You need no
-song and no settings. Claude looks at every file, fixes its colours, lights parts of it with masks
-where that helps, and makes files from the same place match. It shows you before and after, and
-asks once before it writes the copies.
-
-The copies go to `Exports/Graded` in your folder, with the same names, ending in
-.jpg or .mp4. Photos keep their full size, and videos their size, length and sound. Your
-originals never change, and the copies hold no location. HDR videos come out in normal colour. RAW photos (DNG) can't be graded yet.
-
-Not happy with some? Say so, such as "the beach ones are too warm", and only those are made again.
-
-To ask from Claude Code itself instead, run `pmag claude-skill` once. Then open Claude Code in any
-folder and ask: "color grade everything in this folder". `pmag claude-skill --remove` takes it away.
 
 ## The shell
 
@@ -466,6 +455,80 @@ add `--everything`, which needs `--project`. Models and fonts never go in: `pmag
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
 but only to `~/Downloads`.
 
+## More about the install
+
+`just setup` installs only what is missing and never upgrades tools you already have. Models are
+downloaded once and then work offline. Run the check of your Mac again at any time with
+`just doctor`. `pmag models fetch` gets any model that is missing.
+
+<details>
+<summary>What gets installed, and why</summary>
+
+| What | Why |
+| --- | --- |
+| [just](https://just.systems) | Runs the project's commands, such as `just setup` |
+| ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
+| whisper.cpp | Turns speech and song lyrics into text, with the time of each word |
+| exiftool | Reads the camera and lens details of a clip |
+| tmux | Splits the terminal, so you can watch Claude work beside it |
+| uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
+| Google Chrome | Shows the app |
+| Git hooks | Check every commit for errors and forbidden files |
+| Beat model | Finds the beats in a song |
+| Speech model | Turns speech into text, for captions |
+| Video model | Watches your clips and writes down what happens (about 3 GB) |
+| Cut-out model | Cuts out and follows things in a shot |
+| Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
+
+ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
+older Homebrew tools that rely on them.
+
+To draw maps from place names, run `pmag maps fetch` once. It downloads the public-domain
+[Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 28 MB
+copy in `~/.pocketmagpie/maps`.
+
+`just setup` runs `pmag fetch-fonts`, which downloads the font set. Fonts over 1.4 MB, mostly
+Chinese, Japanese and Korean ones, are left out; get them by name or language, such as
+`pmag fetch-fonts japanese`. A font of the set is always drawn from this download, also when
+your Mac has one with the same name. All are under the SIL Open Font License or Apache 2.0, so they are
+free to use in videos you post.
+
+`pmag chat` has the video model watch your clips. To start that yourself, run `pmag watch --all
+--background`. It works through the clips one at a time, and `pmag watch --progress` shows how
+far it is. Claude then reads what it wrote instead of watching the clips itself.
+
+The video model, renders and proxies wait while your Mac reports that memory is short,
+and stop with an error if it stays short. The video model's run also ends when the Mac
+reports critical pressure; set `health.stop_at_critical=false` to turn that off.
+`pmag health` shows what the Mac reports. The limits are the `health` settings of the
+folder (`pmag set-folder`), which are placeholders until they are measured on a Mac.
+
+</details>
+
+### Titles and text
+
+Words on a video are drawn by [HyperFrames](https://github.com/heygen-com/hyperframes), which
+`just setup` doesn't install. PocketMagpie uses one exact version of it. In the `pocketmagpie`
+folder:
+
+```bash
+brew install node
+npm install --prefix ~/.pocketmagpie/hyperframes --ignore-scripts hyperframes@0.10.46
+export HYPERFRAMES_NO_TELEMETRY=1
+node ~/.pocketmagpie/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs browser ensure --force
+uv run python -c "
+from pathlib import Path
+from pocketmagpie.state import config, config_path
+new = config()
+new.graphics_launcher = Path.home() / '.pocketmagpie/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'
+new.save(config_path())"
+```
+
+The third line turns off its usage reports, and the fourth downloads the browser it draws with
+(about 300 MB). It needs Node 22.19 or newer. If yours are somewhere else, set
+`graphics_launcher`, `graphics_node` and `graphics_browser` in `~/.pocketmagpie/config.json`.
+Without this, a shot with text says what is missing.
+
 ## Command cheat sheet
 
 | Command | What it does |
@@ -513,18 +576,13 @@ No. Everything is rendered on your Mac. When Claude edits, it is sent small shee
 and text summaries, never the video files, and never their location data.
 
 **What does it cost?**
-PocketMagpie is free and open source. Using Claude needs your own Claude plan.
+PocketMagpie is free and open source. `pmag chat` uses your own Claude plan and counts towards
+its limits.
 
 **Something isn't working.**
 Run `just doctor` to check your Mac and tools, and `pmag status` to see where the project is
 stuck. `pmag why <step>` explains what changed. If you're still stuck,
 [open an issue](https://github.com/xfated/pocketmagpie/issues).
-
-## Status
-
-PocketMagpie is in active development. Today you can make, edit, review and export reels
-from the command line, the app and `pmag chat` with Claude, with text, colour grading,
-transitions, moves, insets and sound effects.
 
 ## Contributing
 
