@@ -249,7 +249,7 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, text, overlay, grid): on effects that "
+                    "something new (flat, shape, text, overlay, grid, rain): on effects that "
                     "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
                     "use normal: the others change little, or tint the shot grey.",
                 ),
