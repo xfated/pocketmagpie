@@ -1,8 +1,11 @@
-import cv2
+import itertools
+import re
+
 import numpy as np
 import pytest
 from looks import layer_frames, look_frames
 
+from pocketmagpie.effects import flicker
 from pocketmagpie.layers import film
 
 GREY = 128
@@ -19,11 +22,52 @@ def flickered(tmp_path):
     return frames
 
 
-def test_brightness_changes_on_every_frame_up_and_down(flickered):
-    means = flickered(strength=0.5).mean(axis=(1, 2, 3))
-    assert np.abs(means - GREY).min() > 3
-    assert (means > GREY).any()
-    assert (means < GREY).any()
+def gains(strength: float, fps: int, seeds: int = 6, seconds: int = 60) -> np.ndarray:
+    return np.array(
+        [
+            [
+                flicker._gain(seed, frame / fps, strength) - 1
+                for frame in range(seconds * fps)
+            ]
+            for seed in range(seeds)
+        ]
+    )
+
+
+@pytest.mark.parametrize("strength", [0.4, 0.5])
+def test_brightness_wobbles_a_few_percent_without_strobing(strength):
+    swing = gains(strength, FPS)
+    assert np.percentile(np.abs(swing), 90) < 0.03
+    assert np.abs(swing).max() < 0.07
+    assert np.abs(np.diff(swing, axis=1)).max() < 0.04
+    assert swing.min() < 0 < swing.max()
+
+
+def test_full_strength_stays_within_eighteen_percent():
+    assert np.abs(gains(1, FPS)).max() < 0.18
+
+
+def test_the_brightness_follows_seconds_not_frames():
+    def first_gain(fps: int) -> str:
+        on = flicker.Canvas(EDGE, EDGE, fps, 0, 3, None, 0, fps, "flicker")
+        made = flicker._gain_filter(on, 0.5, 1, range(fps, 2 * fps))
+        return re.search(r"rr=(\S+?):", made).group(1)
+
+    assert first_gain(30) == first_gain(60)
+
+
+def test_a_keyed_strength_builds_up_the_flicker(flickered):
+    keys = [{"at": 0, "value": 0}, {"at": 1, "value": 1}]
+    means = flickered(strength=keys).mean(axis=(1, 2, 3))
+    assert np.abs(means[:3] - GREY).max() < 1
+    assert np.abs(means[10:] - GREY).max() > 3
+
+
+def test_keyed_dust_starts_clean_and_builds_up(flickered):
+    keys = [{"at": 0, "value": 0}, {"at": 1, "value": 1}]
+    frames = flickered(strength=0, dust=keys)
+    assert (frames[0] == GREY).all()
+    assert (frames[10:] < GREY).any()
 
 
 def test_strength_zero_leaves_the_picture_alone(flickered):
@@ -49,12 +93,53 @@ def test_scratches_lighten(flickered):
     assert frames.min() == GREY
 
 
-def test_a_scratch_stays_where_it_was_on_the_next_frame():
-    size = (EDGE * 4, EDGE * 4)
-    lit = [film.scratch_alpha(0, 1, frame, size, FPS) > 60 for frame in (3, 4)]
-    near = cv2.dilate(lit[1].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    assert lit[0].sum() > 0
-    assert (lit[0] & near).sum() > 0.7 * lit[0].sum()
+def lit_columns(alpha: np.ndarray) -> np.ndarray:
+    return np.flatnonzero(alpha.max(axis=0))
+
+
+def test_scratches_run_from_the_top_row_to_the_bottom_row_and_stand_upright():
+    for frame in range(60):
+        alpha = film.scratch_alpha(2, 1, frame, (640, 360), FPS)
+        assert ((alpha[0] > 0) == (alpha[-1] > 0)).all()
+        assert ((alpha > 0).any(axis=0) == (alpha[0] > 0)).all()
+        assert (alpha[0] > 0).any()
+
+
+def test_a_scratch_keeps_its_place_for_seconds():
+    width = 640
+    left = [
+        lit_columns(film.scratch_alpha(1, 0.2, frame, (width, 360), FPS))
+        for frame in range(150)
+    ]
+    steps = [
+        abs(one[0] - two[0])
+        for one, two in itertools.pairwise(left)
+        if one.size and two.size
+    ]
+    assert len(steps) > 40
+    assert np.mean(np.array(steps) <= 0.004 * width) > 0.9
+
+
+def test_few_scratches_at_once_on_a_low_setting_and_a_worn_film_on_a_high_one():
+    def at_once(amount: float, frame: int) -> int:
+        slots = film.SCRATCH_SLOTS
+        return sum(
+            film.scratch_at(0, slot, frame / FPS, amount) is not None
+            for slot in range(slots)
+            if slot < slots * amount
+        )
+
+    few = [at_once(0.4, frame) for frame in range(0, 1200, 7)]
+    assert max(few) <= 3
+    assert np.mean(few) < 1.5
+    assert np.mean([at_once(1, frame) for frame in range(0, 1200, 7)]) >= 4
+
+
+def test_dust_comes_in_a_different_number_on_each_frame():
+    marked = [
+        (film.dust_alpha(0, 1, frame, (320, 180), FPS) > 0).sum() for frame in range(30)
+    ]
+    assert min(marked) < 0.2 * max(marked)
 
 
 def test_everything_on_flickers_the_same_in_two_stretches_of_a_shot(tmp_path):
@@ -67,8 +152,8 @@ def test_everything_on_flickers_the_same_in_two_stretches_of_a_shot(tmp_path):
 
 
 def test_brightness_still_moves_when_dust_and_scratches_are_on(flickered):
-    means = flickered(strength=0.5, dust=0.5, scratches=0.5).mean(axis=(1, 2, 3))
-    assert means.std() > 5
+    means = flickered(strength=1, dust=0.5, scratches=0.5).mean(axis=(1, 2, 3))
+    assert means.std() > 0.5
 
 
 def test_dust_and_scratches_differ_with_their_seed_in_one_cache(flickered):
@@ -94,23 +179,25 @@ def test_the_same_ink_per_area_falls_on_a_draft_and_on_4k(draw):
     assert draft == pytest.approx(big, rel=0.15)
 
 
-def test_scratches_are_the_same_at_the_same_second_at_any_frame_rate():
-    size = (640, 640)
-    for slot in range(film.SCRATCHES):
-        for frame in range(75):
-            fine = film._scratch_ends(0, slot, 2 * frame, size, 60)
-            coarse = film._scratch_ends(0, slot, frame, size, 30)
-            assert (fine is None) == (coarse is None)
-            if fine:
-                assert fine[0] == pytest.approx(coarse[0])
-                assert fine[1] == pytest.approx(coarse[1])
+def test_scratches_are_in_the_same_place_at_the_same_second_at_any_frame_rate():
+    size = (640, 360)
+    for second in range(1, 6):
+        fine, coarse = (
+            lit_columns(film.scratch_alpha(0, 1, second * fps, size, fps))
+            for fps in (60, 30)
+        )
+        near = 0.004 * size[0]
+        assert all(np.abs(coarse - column).min() <= near for column in fine)
+        assert all(np.abs(fine - column).min() <= near for column in coarse)
 
 
 @pytest.mark.parametrize("draw", [film.dust_alpha, film.scratch_alpha])
 def test_more_dust_or_scratches_only_adds_marks(draw):
-    for frame in range(5):
+    ink = np.zeros(2)
+    for frame in range(8):
         few, many = (
             draw(0, amount, frame, (EDGE, EDGE), FPS) > 0 for amount in (0.3, 0.8)
         )
         assert (few <= many).all()
-        assert few.sum() < many.sum()
+        ink += [few.sum(), many.sum()]
+    assert ink[0] < ink[1]

@@ -28,8 +28,16 @@ RESAMPLED_EDGE_SHARE = 0.06
 # tests/test_overlay.py checks the keyed turn with a long bar instead.
 # A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
 # checks it over many frames instead.
+# A key on the flicker strength or dust can land on a frame where the wobble is near zero
+# or the dust is nearly clean: tests/effects/test_flicker.py keys them over many frames.
 # A text number is refused unless the words name it: tests/effects/test_text.py keys it.
-SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate"), ("text", "number")}
+SKIPPED_SETTINGS = {
+    ("overlay", "rotation"),
+    ("glitch", "rate"),
+    ("text", "number"),
+    ("flicker", "strength"),
+    ("flicker", "dust"),
+}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
 # 64 test-seconds with ffmpeg's own threads and 49 with one thread each.
