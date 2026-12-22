@@ -49,7 +49,9 @@ The values here are made up. Only the keys are fixed.
   the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
   `speed` can't have `sound`: give it a steady speed.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
-  before its level. You cannot listen, so ask the user how a draft sounds.
+  before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
+  talking clips no strength made an audible difference, so use it only when the user hears
+  noise or `pmag sound-timeline` hears `wind_noise`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
   `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
@@ -58,11 +60,14 @@ The values here are made up. Only the keys are fixed.
   microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
-  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
-  the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
+  and lowers the song by itself while the clips' own sound is loud. It follows loudness only, so wind
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
-  under the speech instead. Send `"mix": {}` to clear it. No value is measured on real
-  speech yet, so choose with the user.
+  under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
+  the dip that long before the sound, and the song stays low until the sound ends. Attack
+  0.05 with release 0.5 and no lead sounded abrupt: start near `attack` 1.5, `release` 1.5
+  and `lead` 0.5, and ask how it sounds. A steady lower `song_volume` also works: use a dip
+  for a line that must be heard.
 - `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed

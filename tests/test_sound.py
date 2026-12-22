@@ -369,6 +369,34 @@ def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
     assert song_level(ducked, 0.8, 1.05) < 0.5 * song_level(ducked, 0.05, 0.4)
 
 
+def song_level_under_a_voice(tmp_path, at, lead):
+    song, voice = tmp_path / "song.wav", tmp_path / "voice.wav"
+    ffmpeg("-y", "-f", "lavfi", "-i", f"sine={SONG_HERTZ}:r={RATE}:d=5", song)
+    ffmpeg("-y", "-f", "lavfi", "-i", f"sine=3000:r={RATE}:d=1", voice)
+    over = mix.Voice(["-i", voice], [f"adelay={at * 1000}:all=1"], "voice")
+    duck = mix.Duck(threshold=-40, ratio=20, attack=0.2, release=0.5, lead=lead)
+    under = mix.Voice(["-i", song], ["anull"], "song")
+    voices = mix.Voices([under, over], duck, (over,))
+    reel = tmp_path / "reel.wav"
+    made = voices.filters(5, 0)
+    ffmpeg("-y", *voices.inputs, *made, "-map", voices.output(0), reel)
+    full = song_level(reel, 4.5, 4.9)
+    return lambda start, end: song_level(reel, start, end) / full
+
+
+def test_a_dip_with_a_lead_is_done_before_the_sound_and_holds_until_it_ends(tmp_path):
+    level = song_level_under_a_voice(tmp_path, at=2, lead=0.5)
+    assert level(1.2, 1.4) > 0.95
+    assert level(1.8, 1.95) < 0.35
+    assert level(2.85, 3) < 0.35
+    assert song_level_under_a_voice(tmp_path, at=2, lead=0)(1.8, 1.95) > 0.95
+
+
+def test_a_sound_shorter_into_the_reel_than_the_lead_still_dips_the_song(tmp_path):
+    level = song_level_under_a_voice(tmp_path, at=0, lead=1.5)
+    assert level(0.3, 0.9) < 0.35
+
+
 def test_the_song_keeps_playing_after_the_last_shot_with_sound(
     folder, home, monkeypatch
 ):
@@ -388,7 +416,7 @@ def test_the_song_and_its_key_reach_the_compressor_in_frames_of_one_size():
     voices = mix.Voices([song, clip], duck, keys=(clip,))
     graph = voices.filters(1.1, 1)[1]
     size = f"asetnsamples=n={mix.DUCK_FRAME_SAMPLES}:p=0"
-    assert f"{size},asplit=2[key][heard]" in graph
+    assert f"[key_sound]{size}[key]" in graph
     assert f"[v1]{size}[song];[song][key]sidechaincompress=" in graph
 
 

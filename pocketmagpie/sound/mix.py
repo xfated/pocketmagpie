@@ -239,12 +239,23 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
-    key = f"{_at_least(length, keys)},{_frames()}"
     return [
-        f"{key},asplit=2[key][heard]",
+        f"{_at_least(length + duck.lead, keys)},asplit=2[key_sound][heard]",
+        f"[key_sound]{_led(duck.lead)}{_frames()}[key]",
         f"{song}{_frames()}[song]",
         f"[song][key]sidechaincompress={squeeze}[ducked]",
     ]
+
+
+def _led(lead: Seconds) -> str:
+    if lead == 0:
+        return ""
+    # `atempo` and `adelay` leave gaps in the time stamps, which `atrim` would cut by.
+    return (
+        "asetpts=N/SR/TB,asplit=2[on_time][to_lead];"
+        f"[to_lead]atrim=start={lead:.6f},{RESTART}[early];"
+        "[early][on_time]amix=inputs=2:normalize=0,"
+    )
 
 
 def _frames() -> str:
