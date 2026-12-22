@@ -20,7 +20,7 @@ from pocketmagpie.cutouts import (
     rounded,
     saved_cutouts,
 )
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import CUT_OUT_EDGE, Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.pointed import PointedObject
@@ -195,7 +195,8 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 
 @matte(
-    version=2,
+    version=3,
+    soft=CUT_OUT_EDGE,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inputs=cutout_inputs,

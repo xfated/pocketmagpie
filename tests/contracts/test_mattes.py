@@ -5,9 +5,9 @@ import pytest
 from pydantic import ValidationError
 
 from contracts import checks
-from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
+from contracts.checks import EDGE, WINDOW_FRAMES, decode, rgb_frames, window_of
 from pocketmagpie import mattes
-from pocketmagpie.effects.base import Mask, finished_matte, matte_frames
+from pocketmagpie.effects.base import Cells, Mask, finished_matte, matte_frames
 from pocketmagpie.mattes.base import grey_frames, progress
 from pocketmagpie.transitions.base import Window
 
@@ -141,6 +141,31 @@ def test_cells_that_do_not_divide_the_frame_keep_to_their_edges(library):
     assert abs(lit_columns.max() + 1 - 2 * EDGE / columns) <= 1
     assert abs(lit_rows.min() - 2 * EDGE / rows) <= 1
     assert abs(lit_rows.max() + 1 - 3 * EDGE / rows) <= 1
+
+
+def levels_of(cache, name="subject", **mask):
+    size = (960, 960)
+    on = window_of(cache)._replace(width=size[0], height=size[1], frames=1)
+    finished = finished_matte(Mask.model_construct(matte=name, **mask), size, 30)
+    left_half = grey_frames(on, "255*lt(X,480)")
+    return len(
+        np.unique(rgb_frames(["-filter_complex", f"{left_half}{finished}"], *size))
+    )
+
+
+def test_only_a_cut_out_has_a_soft_edge_unless_told_otherwise(library):
+    assert levels_of(library) > 2
+    assert levels_of(library, soft=0) == 2
+    assert levels_of(library, name="wipe") == 2
+
+
+def test_a_cut_out_rounded_to_cells_keeps_its_cells_sharp(library):
+    assert levels_of(library, cells=Cells(columns=3, rows=3)) == 2
+
+
+def test_a_sharp_edge_asked_for_is_saved():
+    assert Mask(matte="wipe", soft=0).model_dump(mode="json")["soft"] == 0
+    assert "soft" not in Mask(matte="wipe").model_dump(mode="json")
 
 
 def test_soft_with_cells_is_refused():
