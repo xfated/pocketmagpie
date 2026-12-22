@@ -9,7 +9,7 @@ import numpy as np
 
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.layers import paper as drawing
-from pocketmagpie.layers.paper import Edge, Point, Rip
+from pocketmagpie.layers.paper import Edge, Point, Rip, Side
 
 VERSION = 1
 SHADOW_SIZE = 0.02
@@ -17,7 +17,6 @@ TORN_LINE, TRAILING_EDGE = 20, 21
 # A soft shadow shows no more at full size, and ffmpeg's rotate is slow on big frames.
 SHADOW_SHRINK = 4
 
-Side = Literal["left", "right", "top", "bottom"]
 Part = Literal["under", "over", "whole"]
 type Masks = tuple[np.ndarray, np.ndarray]
 
@@ -57,12 +56,12 @@ class Piece(NamedTuple):
     turn: float
 
     @property
-    def shadow_size(self) -> tuple[int, int]:
+    def shadow_pixels(self) -> tuple[int, int]:
         return _shrunk(self.width, self.height, self.margin)
 
 
 class _Shape(NamedTuple):
-    edge: Edge
+    edges: tuple[Edge, ...]
     part: Part
     box: tuple[int, int, int, int]
     outline: list[Point]
@@ -87,33 +86,38 @@ def _underlap(rip: Rip) -> float:
 
 
 def _masks(rip: Rip, shape: _Shape) -> Masks:
-    left, top, width, height = shape.box
-    u, v = np.meshgrid(
-        np.arange(width, dtype=np.float32) + left + 0.5,
-        np.arange(height, dtype=np.float32) + top + 0.5,
-    )
-    torn = drawing.torn_along(rip, shape.edge, u, v)
+    left, top = shape.box[:2]
+    u, v = drawing.pixel_grid(*shape.box)
     under = shape.part == "under"
-    if under:
-        reach = _underlap(rip)
-        outline = (reach + torn.rim - torn.inside) / torn.softness
-        face = reach - torn.inside - torn.face_jag
-    else:
-        outline = torn.outline()
-        face = torn.inside - torn.rim - torn.face_jag
-    ink = np.zeros(u.shape, np.uint8)
-    drawing.draw_fibres(
-        ink,
-        rip,
-        shape.edge,
-        (-left, -top),
-        outwards=not under,
-        under_the_core=_underlap(rip) if under else None,
-    )
-    alpha = np.maximum(drawing.coverage(outline), ink.astype(np.float32) / 255)
-    cored = rip.rim and shape.part != "over"
-    rim = 1 - drawing.coverage(face) if cored else np.zeros_like(alpha)
-    return alpha, rim
+    outline = np.full(u.shape, np.inf, np.float32)
+    face = np.full(u.shape, np.inf, np.float32)
+    fibres = []
+    outlines = []
+    for edge in shape.edges:
+        torn = drawing.torn_along(rip, edge, u, v)
+        if under:
+            torn = torn._replace(inside=_underlap(rip) + torn.rim - torn.inside)
+        outlines.append(torn.outline())
+        np.minimum(outline, outlines[-1], out=outline)
+        np.minimum(face, torn.face(), out=face)
+        ink = np.zeros(u.shape, np.uint8)
+        drawing.draw_fibres(
+            ink,
+            rip,
+            edge,
+            (-left, -top),
+            outwards=not under,
+            under_the_core=_underlap(rip) if under else None,
+        )
+        fibres.append(ink.astype(np.float32) / 255)
+    alpha = drawing.coverage(outline)
+    for number, hairs in enumerate(fibres):
+        for other, beside in enumerate(outlines):
+            if other != number:
+                hairs *= drawing.coverage(beside)
+        np.maximum(alpha, hairs, out=alpha)
+    cored = rip.rim > 0 and shape.part != "over"
+    return alpha, drawing.rim_over(face, cored)
 
 
 def _bytes(share: np.ndarray) -> np.ndarray:
@@ -207,48 +211,48 @@ def _halves(rip: Rip, screen: Screen, point: Point, angle: float) -> list[_Shape
     pivot = _end_of_the_line(screen, origin, along)
     box = (0, 0, screen.width, screen.height)
     away = (-into[0], -into[1])
+    halves: list[tuple[Part, Point, int]] = [("under", away, 1), ("over", into, -1)]
     return [
         _Shape(
-            edge,
-            "under",
+            (edge,),
+            part,
             box,
-            _kept_side(frame, origin, away, -reach),
-            away,
+            _kept_side(frame, origin, way, -reach),
+            way,
             pivot,
-            1,
-        ),
-        _Shape(
-            edge,
-            "over",
-            box,
-            _kept_side(frame, origin, into, -reach),
-            into,
-            pivot,
-            -1,
-        ),
+            turn_sign,
+        )
+        for part, way, turn_sign in halves
     ]
 
 
-def _trailing_side(way: Point) -> Side:
-    if abs(way[0]) >= abs(way[1]) - 1e-9:
-        return "left" if way[0] > 0 else "right"
-    return "top" if way[1] > 0 else "bottom"
+def _trailing_sides(way: Point) -> list[Side]:
+    facing: dict[Side, float] = {
+        "left": way[0],
+        "right": -way[0],
+        "top": way[1],
+        "bottom": -way[1],
+    }
+    return [side for side, share in facing.items() if share > 1e-6]
 
 
-def _whole(rip: Rip, screen: Screen, angle: float) -> tuple[_Shape, Borders]:
+def _whole(rip: Rip, screen: Screen, angle: float) -> _Shape:
     turn = math.radians(angle)
     way = (math.cos(turn), math.sin(turn))
     reach = _even(2 * drawing.reach_of_a_tear(rip) + 4)
-    side = _trailing_side(way)
-    extended = Borders(**{side: reach})
+    sides = _trailing_sides(way)
+    extended = Borders(**dict.fromkeys(sides, reach))
     width, height = screen.width, screen.height
-    middle, along, into = {
+    lines: dict[Side, tuple[Point, Point, Point]] = {
         "left": ((-reach / 2, height / 2), (0.0, 1.0), (1.0, 0.0)),
         "right": ((width + reach / 2, height / 2), (0.0, 1.0), (-1.0, 0.0)),
         "top": ((width / 2, -reach / 2), (1.0, 0.0), (0.0, 1.0)),
         "bottom": ((width / 2, height + reach / 2), (1.0, 0.0), (0.0, -1.0)),
-    }[side]
-    edge = Edge(middle, along, into, max(width, height), True, TRAILING_EDGE)
+    }
+    edges = tuple(
+        Edge(*lines[side], max(width, height), True, TRAILING_EDGE + number)
+        for number, side in enumerate(sides)
+    )
     box = (
         -extended.left,
         -extended.top,
@@ -256,7 +260,7 @@ def _whole(rip: Rip, screen: Screen, angle: float) -> tuple[_Shape, Borders]:
         height + extended.top + extended.bottom,
     )
     centre = (width / 2, height / 2)
-    return _Shape(edge, "whole", box, _rectangle(*box), way, centre, 1), extended
+    return _Shape(edges, "whole", box, _rectangle(*box), way, centre, 1)
 
 
 def _turned(point: Point, pivot: Point, angle: float) -> Point:
@@ -291,7 +295,6 @@ def _piece(
     look: Look,
     screen: Screen,
     shape: _Shape,
-    extended: Borders,
     degrees: float,
 ) -> Piece:
     size = SHADOW_SIZE * rip.height
@@ -299,12 +302,15 @@ def _piece(
     fall_x, fall_y = drawing.shadow_fall(size)
     left, top, width, height = shape.box
     turn = math.radians(degrees) * shape.turn_sign
+    extended = Borders(
+        -left, -top, left + width - screen.width, top + height - screen.height
+    )
 
     @cache
     def masks() -> Masks:
         return _masks(rip, shape)
 
-    made_from = [rip, shape.edge, shape.part, shape.box]
+    made_from = [rip, shape.edges, shape.part, shape.box]
     alpha = _still(
         screen,
         [made_from, "alpha"],
@@ -364,10 +370,9 @@ def pieces_lowest_first(
     angle: float,
     turn_degrees: float,
 ) -> list[Piece]:
-    if count == 1:
-        shape, extended = _whole(rip, screen, angle)
-        return [_piece(rip, look, screen, shape, extended, turn_degrees)]
-    return [
-        _piece(rip, look, screen, shape, Borders(), turn_degrees)
-        for shape in _halves(rip, screen, point, angle)
-    ]
+    shapes = (
+        [_whole(rip, screen, angle)]
+        if count == 1
+        else _halves(rip, screen, point, angle)
+    )
+    return [_piece(rip, look, screen, shape, turn_degrees) for shape in shapes]

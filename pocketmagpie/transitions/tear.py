@@ -27,7 +27,6 @@ from pocketmagpie.transitions.base import (
 )
 
 SHADOW_GROWS_FRAMES = 3
-# An ffmpeg expression register that no ease uses.
 MOVED = FIRST_FREE_REGISTER
 
 
@@ -122,6 +121,11 @@ def tear(
     return f"{';'.join(chains)},{in_whole_frames(on.fps)}"
 
 
+def _enlarged(size: tuple[int, int]) -> tuple[int, int]:
+    width, height = size
+    return width * torn.SHADOW_SHRINK, height * torn.SHADOW_SHRINK
+
+
 def _still(on: Window, path: Path, pixels: str) -> str:
     return (
         f"{colours.movie_filter(path)},format={pixels},{looped_still(on.fps)},"
@@ -158,10 +162,8 @@ def _sheet(
 
 def _shadow(on: Window, piece: torn.Piece, progress: str, number: int) -> str:
     assert piece.shadow
-    turned = _turned(piece, progress, piece.shadow_size)
-    width, height = (
-        side * torn.SHADOW_SHRINK for side in _turned_size(piece, piece.shadow_size)
-    )
+    turned = _turned(piece, progress, piece.shadow_pixels)
+    width, height = _enlarged(_turned_size(piece, piece.shadow_pixels))
     return (
         f"{_still(on, piece.shadow, 'gbrap')}{turned},scale={width}:{height}:flags=bilinear,format=gbrap,"
         f"fade=t=in:s=0:n={SHADOW_GROWS_FRAMES}:alpha=1[tear_shade{number}]"
@@ -199,15 +201,13 @@ def _position(piece: torn.Piece, progress: str, *, shadow: bool) -> str:
     width, height = _turned_size(piece, (piece.width, piece.height))
     centre = left + piece.width / 2, top + piece.height / 2
     if shadow:
-        small = piece.shadow_size
-        full = [side * torn.SHADOW_SHRINK for side in small]
+        small = piece.shadow_pixels
+        full = _enlarged(small)
         centre = (
             left - piece.margin + full[0] / 2 + piece.fall[0],
             top - piece.margin + full[1] / 2 + piece.fall[1],
         )
-        width, height = (
-            side * torn.SHADOW_SHRINK for side in _turned_size(piece, small)
-        )
+        width, height = _enlarged(_turned_size(piece, small))
     left_at, top_at = centre[0] - width / 2, centre[1] - height / 2
     moved = f"ld({MOVED})"
     x = f"st({MOVED},{progress});{left_at:.6f}+({piece.travel[0]:.6f})*{moved}"

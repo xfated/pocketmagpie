@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field
 
@@ -26,7 +26,6 @@ from pocketmagpie.layers import paper as drawing
 from pocketmagpie.order import Seed
 from pocketmagpie.state import State
 
-Side = Literal["left", "right", "top", "bottom"]
 PartOfSheet = Annotated[float, Field(gt=0, le=0.95)]
 BOUNDS = {
     "x": POSITION,
@@ -109,7 +108,7 @@ def paper(
     ] = 0,
     opacity: Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")] = 1,
     torn: Annotated[
-        list[Side],
+        list[drawing.Side],
         Field(
             description="Which sides are torn, out of left, right, top and bottom; "
             "the others are cut straight."

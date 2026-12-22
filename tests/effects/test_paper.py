@@ -12,6 +12,8 @@ RIM = (255, 0, 0)
 PLAIN = {"colour": "#2040c0", "grain": 0, "shadow": 0, "rim": 0}
 TORN = {"colour": "#2040c0", "grain": 0, "shadow": 0, "rim": 0.04}
 RED_RIM = TORN | {"rim_colour": "#ff0000"}
+# The core's shading stays with the sheet, so it may differ where the edge has moved to.
+CORE_SHADING_LEVELS = 30
 
 
 @pytest.fixture
@@ -100,6 +102,40 @@ def test_a_keyed_width_uncovers_more_of_the_same_edge(frames):
     middle_of_the_top = np.s_[20:52, 58:70]
     assert (drawn[0][middle_of_the_top] == drawn[-1][middle_of_the_top]).all()
     assert (drawn[0] != drawn[-1]).any()
+
+
+@pytest.mark.parametrize(
+    ("hole", "moved_each_frame", "around_the_edge"),
+    [
+        (None, 5, np.arange(-30, 30)),
+        ({"width": 0.6, "height": 0.6}, 3, np.arange(-10, 30)),
+    ],
+    ids=["outer edge", "hole"],
+)
+def test_a_torn_edge_keeps_its_shape_while_the_width_is_keyed(
+    frames, hole, moved_each_frame, around_the_edge
+):
+    edge, step = 512, 5
+    growing = [
+        {"at": 0, "value": 0.5},
+        {"at": 4 / 30, "value": 0.5 + 4 * 2 * step / edge},
+    ]
+    drawn = frames(
+        5,
+        edge=edge,
+        width=growing,
+        height=0.6,
+        rough=1,
+        detail=1,
+        hole=hole,
+        **RED_RIM | {"rim": 0.02},
+    )
+    left_side = 256 - 128 * (1 if hole is None else 0.6)
+    band = round(left_side) + around_the_edge
+    rows = slice(220, 290)
+    for number in range(1, 5):
+        moved = drawn[number][rows, band - number * moved_each_frame]
+        assert np.abs(moved - drawn[0][rows, band]).max() <= CORE_SHADING_LEVELS
 
 
 def test_a_draft_has_the_look_of_the_final(frames):

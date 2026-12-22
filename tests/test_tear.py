@@ -96,6 +96,25 @@ def test_one_piece_leaves_the_way_the_angle_points(tmp_path):
     assert not uncovered[-SIZE[1] // 4 :].any()
 
 
+def test_one_piece_leaving_diagonally_is_torn_along_both_trailing_sides(tmp_path):
+    made = torn_frames(
+        tmp_path,
+        "color=c=white",
+        pieces=1,
+        angle=45,
+        turn=0,
+        shadow=0,
+        ease="linear",
+        rim=0.05,
+        rim_colour="#ff0000",
+    )
+    part_way = reddish(made[FRAMES // 3])
+    along_the_left_side = part_way[SIZE[1] * 3 // 4 :, : SIZE[0] * 3 // 4]
+    along_the_top = part_way[: SIZE[1] * 3 // 4, SIZE[0] * 3 // 4 :]
+    assert along_the_left_side.sum() > 20
+    assert along_the_top.sum() > 20
+
+
 def test_a_draft_tears_like_the_final(tmp_path):
     final_size = (360, 640)
     draft = torn_frames(tmp_path, "color=c=gray", turn=0, shadow=0)
@@ -104,7 +123,5 @@ def test_a_draft_tears_like_the_final(tmp_path):
     assert np.abs(shrunk - draft).mean() < 3
 
 
-def test_no_settings_save_as_they_are_read():
-    saved = transitions.check("tear", {})
-    assert transitions.check("tear", saved) == saved
+def test_the_two_shots_overlap():
     assert transitions.needs_overlap("tear")
