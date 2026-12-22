@@ -5,10 +5,9 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
-    ColourKey,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
+    coloured_on_reel,
     covered_frames,
     effect,
     layer_over_shot,
@@ -53,13 +52,6 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
         )
         for frame in covered_frames(on)
     ]
-
-
-def _coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
-    red, green, blue = channel_expressions(colour, fps)
-    if isinstance(colour, list):
-        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
-    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
 @effect(
@@ -207,4 +199,4 @@ def shape(
     made = drawing.layer(
         form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
-    return layer_over_shot(on, made, "shape", _coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))

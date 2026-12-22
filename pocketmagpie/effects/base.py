@@ -118,6 +118,13 @@ def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list
     ]
 
 
+def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
+    red, green, blue = channel_expressions(colour, fps)
+    if isinstance(colour, list):
+        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
+    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
+
+
 class Canvas(NamedTuple):
     width: int
     height: int
@@ -449,12 +456,31 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
+LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
+
+
+def _layer_source(on: Canvas, made: Path, recolour: str) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
-    source = (
+    return (
         f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
-    mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
-    return over_the_shot(source, label, mix)
+
+
+def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
+    sources = [
+        f"{_layer_source(on, made, recolour)}[{label}]"
+        for made, label, recolour in layers
+    ]
+    overlays = []
+    under = "shot"
+    for number, (_, label, _) in enumerate(layers, 1):
+        out = "" if number == len(layers) else f"[{label}_over]"
+        overlays.append(f"[{under}][{label}]{LAYER_MIX}{out}")
+        under = f"{label}_over"
+    return ";".join(["null[shot]", *sources, *overlays])
+
+
+def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
+    return layers_over_shot(on, [(made, label, recolour)])

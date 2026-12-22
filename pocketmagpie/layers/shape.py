@@ -5,8 +5,7 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 
-from pocketmagpie.state import refuse_links, short_fingerprint
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.layers import cached_gray_layer
 
 VERSION = 1
 FLAT_SLOPE = 1e-9
@@ -130,11 +129,11 @@ def _frames(form: Form, poses: list[Pose], size: tuple[int, int]) -> Iterator[by
 def layer(
     form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
 ) -> Path:
-    made = short_fingerprint([form, poses, size, fps, VERSION], 24)
-    output = cache / f"shape-{made}.mkv"
-    if output.exists():
-        return output
-    refuse_links(output)
-    cache.mkdir(parents=True, exist_ok=True)
-    encode_gray_frames(_frames(form, poses, size), size, fps, output)
-    return output
+    return cached_gray_layer(
+        "shape",
+        [form, poses, size, fps, VERSION],
+        _frames(form, poses, size),
+        size,
+        fps,
+        cache,
+    )
