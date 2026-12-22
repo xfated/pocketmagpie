@@ -647,7 +647,7 @@ def _print_json(result: dict[str, Any]) -> None:
             break
         name = sizes[max(sizes)]
         items = result[name]
-        keep = len(items) // 2
+        keep = len(items) * 9 // 10
         left_out[name] = left_out.get(name, 0) + len(items) - keep
         kept = (
             dict(list(items.items())[:keep])

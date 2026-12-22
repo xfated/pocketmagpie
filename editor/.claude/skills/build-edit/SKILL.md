@@ -9,7 +9,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
-lyric words count from there. Then read the song's `changes` with `pmag song --json`.
+lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
+<number>` them first. Then read the song's `changes` with `pmag song --json`.
 
 Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
 when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
