@@ -36,18 +36,18 @@ def model_path() -> Path:
     return MODEL_FOLDER.expanduser().resolve()
 
 
-def check_ready() -> None:
+def check_ready(run: Callable[..., None] = run_program) -> None:
     if not localmodel.runs_here():
         raise UserError(
             "Cutting out things at a point needs a Mac with Apple silicon. "
             f"Fix: use Apple Vision instead: {USE_VISION}"
         )
-    localmodel.uv()
     if not (model_path() / "config.json").is_file():
         raise UserError(
             f"The cut-out model is missing: {tilde(model_path())}. Fix: run: "
             f"{FETCH_COMMAND}, or use Apple Vision instead: {USE_VISION}"
         )
+    localmodel.ensure_packages(ENGINE, MODEL_NAME, FETCH_COMMAND, run)
 
 
 def fetch_model(run: Callable[..., None] = run_program) -> None:
