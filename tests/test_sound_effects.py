@@ -16,7 +16,8 @@ from pocketmagpie.tools import run_tool
 
 STEP = 0.01
 LOW_HZ = 300
-SEAM_SAMPLES = 441
+SEAM_SAMPLES = 60
+SWELL_SAMPLES = MADE_RATE // 4
 
 
 @pytest.fixture
@@ -192,12 +193,21 @@ def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
     assert len(decode(long)) == MEASURED_SECONDS * RATE
 
 
-def test_a_rain_loop_has_no_seam():
-    samples = render("rain", Settings(length=3, seed=2))
-    around = np.concatenate([samples[-SEAM_SAMPLES:], samples[:SEAM_SAMPLES]])
-    step = lambda part: np.sqrt(np.mean(np.diff(part) ** 2))
-    assert step(around) == pytest.approx(step(samples), rel=0.5)
-    assert np.sqrt(np.mean(around**2)) > 0.5 * samples.std()
+def rms(samples):
+    return float(np.sqrt(np.mean(samples**2)))
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_rain_loop_has_no_seam_and_its_swell_joins_up(seed):
+    samples = render("rain", Settings(length=3, seed=seed))
+    edges = np.concatenate([samples[-SEAM_SAMPLES:], samples[:SEAM_SAMPLES]])
+    assert rms(edges) / rms(samples) > 0.4
+    before, after = samples[-SWELL_SAMPLES:], samples[:SWELL_SAMPLES]
+    assert rms(before) == pytest.approx(rms(after), rel=0.15)
+
+
+def test_thunder_can_be_fifteen_seconds_long():
+    assert len(render("thunder", Settings(length=15))) == 15 * MADE_RATE
 
 
 def test_rain_can_be_longer_than_five_seconds_while_a_whoosh_cannot(home):

@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_gray_layer, unit
+from pocketmagpie.layers import cached_gray_layer, line_width, unit
 
 VERSION = 1
 SPECKS_PER_SQUARE_HEIGHT = 100
@@ -14,16 +14,20 @@ SCRATCHES = 8
 SPECK_RADIUS = (0.001, 0.005)
 HAIR_LENGTH = (0.015, 0.05)
 HAIR_BEND = 0.6
-SCRATCH_LIFE_FRAMES = (4, 18)
+SCRATCH_LIFE_SECONDS = (0.15, 0.7)
 SCRATCH_LEAN = 0.04
-SCRATCH_DRIFT = 0.0004
+SCRATCH_DRIFT_PER_SECOND = 0.012
+LINE_WIDTH = 0.0018
 SCRATCH_SHARE_THAT_SHOW = 0.75
 MARK_STRENGTH = (0.45, 0.95)
 SUBPIXEL_BITS = 4
 SPECK_SALT, HAIR_SALT, LIFE_SALT, PLACE_SALT = 1, 2, 3, 4
 DRAWN_PARTS = 7
+CIRCLE_EDGE_PIXELS = (
+    0.3  # OpenCV anti-aliased circles reach about 0.3 px past their radius
+)
 
-type Alpha = Callable[[int, float, int, tuple[int, int]], np.ndarray]
+type Alpha = Callable[[int, float, int, tuple[int, int], float], np.ndarray]
 
 
 def _between(low_high: tuple[float, float], share: float) -> float:
@@ -43,19 +47,21 @@ def _fixed(points: np.ndarray) -> np.ndarray:
     return np.rint(points * (1 << SUBPIXEL_BITS)).astype(np.int32)
 
 
-def _grey(share: float) -> int:
-    return round(255 * _between(MARK_STRENGTH, share))
+def _grey(share: float, thinness: float = 1) -> int:
+    return round(255 * thinness * _between(MARK_STRENGTH, share))
 
 
 def _draw_speck(drawn: np.ndarray, mark: np.ndarray) -> None:
     height, width = drawn.shape
     x, y, radius, strength = mark[:4]
-    pixels = max(0.5, _between(SPECK_RADIUS, radius**2) * height)
+    wanted = _between(SPECK_RADIUS, radius**2) * height
+    pixels = max(0.0, wanted - CIRCLE_EDGE_PIXELS)
+    reach = pixels + 2 * CIRCLE_EDGE_PIXELS
     cv2.circle(
         drawn,
         tuple(_fixed(np.array([x * width, y * height]))),
         round(pixels * (1 << SUBPIXEL_BITS)),
-        _grey(strength),
+        _grey(strength, min(1, wanted / reach) ** 2),
         -1,
         cv2.LINE_AA,
         SUBPIXEL_BITS,
@@ -70,19 +76,20 @@ def _draw_hair(drawn: np.ndarray, mark: np.ndarray) -> None:
     start = np.array([x * width, y * height])
     side = (bend - 0.5) * HAIR_BEND * reach * way[::-1] * np.array([-1, 1])
     points = np.array([start, start + way * reach / 2 + side, start + way * reach])
+    pixels, thinness = line_width(LINE_WIDTH, height)
     cv2.polylines(
         drawn,
         [_fixed(points)],
         False,
-        _grey(strength),
-        1,
+        _grey(strength, thinness),
+        pixels,
         cv2.LINE_AA,
         SUBPIXEL_BITS,
     )
 
 
 def dust_alpha(
-    seed: int, amount: float, frame: int, size: tuple[int, int]
+    seed: int, amount: float, frame: int, size: tuple[int, int], fps: float
 ) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
@@ -103,10 +110,11 @@ def _slot_number(seed: int, slot: int, salt: int, frame: int = 0) -> float:
 
 
 def _scratch_ends(
-    seed: int, slot: int, frame: int, size: tuple[int, int]
+    seed: int, slot: int, frame: int, size: tuple[int, int], fps: float
 ) -> tuple[np.ndarray, float] | None:
     width, height = size
-    life = round(_between(SCRATCH_LIFE_FRAMES, _slot_number(seed, slot, LIFE_SALT)))
+    seconds = _between(SCRATCH_LIFE_SECONDS, _slot_number(seed, slot, LIFE_SALT))
+    life = max(1, round(seconds * fps))
     shift = int(_slot_number(seed, slot, LIFE_SALT + 1) * life)
     stretch, age = divmod(frame + shift, life)
     place = [
@@ -115,7 +123,10 @@ def _scratch_ends(
     ]
     if place[0] > SCRATCH_SHARE_THAT_SHOW:
         return None
-    x = place[1] * width + (place[2] - 0.5) * 2 * SCRATCH_DRIFT * height * age
+    x = (
+        place[1] * width
+        + (place[2] - 0.5) * 2 * SCRATCH_DRIFT_PER_SECOND * height * age / fps
+    )
     lean = (place[3] - 0.5) * 2 * SCRATCH_LEAN * height
     top = place[4] * height / 2
     bottom = top + (0.3 + 0.7 * place[5]) * (height - top)
@@ -123,20 +134,21 @@ def _scratch_ends(
 
 
 def scratch_alpha(
-    seed: int, amount: float, frame: int, size: tuple[int, int]
+    seed: int, amount: float, frame: int, size: tuple[int, int], fps: float
 ) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
     for slot in range(math.ceil(amount * SCRATCHES)):
-        found = _scratch_ends(seed, slot, frame, size)
+        found = _scratch_ends(seed, slot, frame, size, fps)
         if found:
             ends, strength = found
+            pixels, thinness = line_width(LINE_WIDTH, height)
             cv2.polylines(
                 drawn,
                 [_fixed(ends)],
                 False,
-                _grey(strength),
-                1,
+                _grey(strength, thinness),
+                pixels,
                 cv2.LINE_AA,
                 SUBPIXEL_BITS,
             )
@@ -149,16 +161,13 @@ def _frames(
     amounts: list[float],
     first_frame: int,
     size: tuple[int, int],
+    fps: float,
 ) -> Iterator[bytes]:
-    blank = np.zeros((size[1], size[0]), np.uint8).tobytes()
     for number, amount in enumerate(amounts):
-        if amount > 0:
-            yield draw(seed, amount, first_frame + number, size).tobytes()
-        else:
-            yield blank
+        yield draw(seed, amount, first_frame + number, size, fps).tobytes()
 
 
-def _layer(
+def layer(
     name: str,
     draw: Alpha,
     seed: int,
@@ -171,32 +180,8 @@ def _layer(
     return cached_gray_layer(
         name,
         [seed, amounts, first_frame, size, fps, VERSION],
-        _frames(draw, seed, amounts, first_frame, size),
+        _frames(draw, seed, amounts, first_frame, size, fps),
         size,
         fps,
         cache,
-    )
-
-
-def dust_layer(
-    seed: int,
-    amounts: list[float],
-    first_frame: int,
-    size: tuple[int, int],
-    fps: float,
-    cache: Path,
-) -> Path:
-    return _layer("dust", dust_alpha, seed, amounts, first_frame, size, fps, cache)
-
-
-def scratch_layer(
-    seed: int,
-    amounts: list[float],
-    first_frame: int,
-    size: tuple[int, int],
-    fps: float,
-    cache: Path,
-) -> Path:
-    return _layer(
-        "scratches", scratch_alpha, seed, amounts, first_frame, size, fps, cache
     )

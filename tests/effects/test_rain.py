@@ -1,12 +1,13 @@
 import numpy as np
 import pytest
-from looks import look_frames
+from looks import layer_frames, look_frames
 
 from pocketmagpie.layers import rain
 
 FPS = 30
 SIZES = [(480, 270), (270, 480)]
 GRID = 4
+INK_SIZES = [(540, 960), (2160, 3840)]
 
 
 def looking(**changes) -> rain.Look:
@@ -76,3 +77,57 @@ def test_two_stretches_of_a_shot_agree_on_the_same_reel_frame(tmp_path):
     whole = look_frames("rain", 64, frames=8, cache=tmp_path / "a")
     later = look_frames("rain", 64, frames=3, first=5, cache=tmp_path / "b")
     assert (whole[5:] == later).all()
+
+
+def ink(size, frames=6, **changes) -> float:
+    return float(np.mean([drawn(n, size, **changes).mean() for n in range(frames)]))
+
+
+def test_the_same_ink_per_area_falls_on_a_draft_and_on_4k():
+    draft, big = (ink(size, density=0.5) for size in INK_SIZES)
+    assert draft == pytest.approx(big, rel=0.15)
+
+
+def test_a_drop_is_in_the_same_place_at_the_same_second_at_any_frame_rate():
+    look = looking()
+    slow = rain.drops(look, 100, 30, (270, 480), 30)
+    fast = rain.drops(look, 100, 60, (270, 480), 60)
+    assert np.allclose(slow.head, fast.head)
+
+
+def test_a_higher_speed_moves_drops_further_and_a_longer_length_makes_longer_streaks():
+    def step(speed):
+        before = rain.drops(looking(speed=speed), 100, 10, (270, 480), FPS)
+        after = rain.drops(looking(speed=speed), 100, 11, (270, 480), FPS)
+        return np.median(after.head[:, 1] - before.head[:, 1])
+
+    def streak(length):
+        found = rain.drops(looking(length=length), 100, 10, (270, 480), FPS)
+        return np.median(np.hypot(*(found.head - found.tail).T))
+
+    assert step(4) == pytest.approx(2 * step(2), rel=0.1)
+    assert streak(0.1) == pytest.approx(2 * streak(0.05), rel=0.1)
+
+
+def test_a_larger_blur_spreads_the_streaks():
+    sharp, soft = (drawn(blur=blur) for blur in (0, 0.01))
+    assert (soft > 0).sum() > 1.5 * (sharp > 0).sum()
+
+
+def test_a_layer_is_drawn_for_the_reel_frames_it_is_made_for(tmp_path):
+    moments = [rain.Moment(0.5, 1)] * 3
+    made = rain.layer(looking(), moments, 7, (64, 96), FPS, tmp_path)
+    frames = layer_frames(made, (64, 96))
+    for number, frame in enumerate(frames):
+        assert (
+            frame == rain.alpha(looking(), moments[0], 7 + number, (64, 96), FPS)
+        ).all()
+
+
+def test_rain_through_the_effect_changes_with_its_seed_and_angle_in_one_cache(tmp_path):
+    def picture(**settings):
+        return look_frames("rain", 64, frames=2, cache=tmp_path, **settings)
+
+    base = picture(seed=1, angle=10)
+    assert (base != picture(seed=2, angle=10)).any()
+    assert (base != picture(seed=1, angle=-30)).any()

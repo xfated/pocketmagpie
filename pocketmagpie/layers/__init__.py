@@ -1,6 +1,8 @@
 from collections.abc import Iterable
+from functools import cache
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from pocketmagpie.state import refuse_links, short_fingerprint
@@ -38,3 +40,34 @@ def unit(seed: int, first: np.ndarray, second: np.ndarray, salt: int) -> np.ndar
             state = (state ^ (state >> np.uint64(shift))) * np.uint64(factor)
         state = state ^ (state >> np.uint64(31))
     return np.asarray(state >> np.uint64(11), float) / 2.0**53
+
+
+WIDEST_LINE = 48
+CALIBRATION_LENGTH = 100
+
+
+@cache
+def _ink_widths() -> list[float]:
+    widths = []
+    for thickness in range(1, WIDEST_LINE + 1):
+        drawn = np.zeros((CALIBRATION_LENGTH + 2, 4 * WIDEST_LINE), np.uint8)
+        top, bottom = (np.array([[2 * WIDEST_LINE, y]]) * 16 for y in (1, 101))
+        cv2.polylines(
+            drawn,
+            [np.concatenate([top, bottom]).astype(np.int32)],
+            False,
+            255,
+            thickness,
+            cv2.LINE_AA,
+            4,
+        )
+        widths.append(float(drawn.sum()) / 255 / CALIBRATION_LENGTH)
+    return widths
+
+
+def line_width(share: float, height: int) -> tuple[int, float]:
+    """The thickness to draw and the share of full grey to draw it in, so that the ink is share * height pixels wide. OpenCV's thick anti-aliased lines are wider than their thickness and jump, so the widths are measured."""
+    wanted = share * height
+    widths = _ink_widths()
+    thickness = next((n for n, w in enumerate(widths, 1) if w >= wanted), WIDEST_LINE)
+    return thickness, min(1.0, wanted / widths[thickness - 1])

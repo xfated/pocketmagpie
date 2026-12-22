@@ -40,7 +40,7 @@ def rain(
     ] = 0.5,
     opacity: Annotated[
         KeyedFraction, Field(description="0 is clear, 1 is solid.")
-    ] = 0.5,
+    ] = 0.6,
     colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "white",
     angle: Annotated[
         float,
@@ -70,7 +70,7 @@ def rain(
         float,
         Field(
             ge=0,
-            le=0.05,
+            le=0.01,
             description="Softness of the streaks, as a part of the frame's height.",
         ),
     ] = 0.0007,

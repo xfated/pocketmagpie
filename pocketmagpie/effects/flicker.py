@@ -1,5 +1,4 @@
 import random
-from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -53,9 +52,9 @@ def _gain_filter(
 def _mark_layer(
     on: Canvas,
     amount: float | list[Key],
-    make: Callable[..., Path],
+    name: str,
+    draw: film.Alpha,
     seed: int,
-    label: str,
     colour: str,
 ) -> list[tuple[Path, str, str]]:
     covered = covered_frames(on)
@@ -64,8 +63,8 @@ def _mark_layer(
     if not any(amounts):
         return []
     size = (on.width, on.height)
-    made = make(seed, amounts, covered.start, size, on.fps, on.cache)
-    return [(made, label, coloured_on_reel(colour, on.fps))]
+    made = film.layer(name, draw, seed, amounts, covered.start, size, on.fps, on.cache)
+    return [(made, name, coloured_on_reel(colour, on.fps))]
 
 
 @effect(
@@ -103,8 +102,8 @@ def flicker(
     if not shown:
         return "null"
     gain = _gain_filter(on, strength, seed, shown)
-    marks = _mark_layer(on, dust, film.dust_layer, seed, "dust", "black")
-    marks += _mark_layer(on, scratches, film.scratch_layer, seed, "scratches", "white")
+    marks = _mark_layer(on, dust, "dust", film.dust_alpha, seed, "black")
+    marks += _mark_layer(on, scratches, "scratches", film.scratch_alpha, seed, "white")
     if marks:
         return f"{gain + ',' if gain else ''}{layers_over_shot(on, marks)}"
     return gain or "null"

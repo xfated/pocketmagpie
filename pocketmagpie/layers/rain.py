@@ -6,13 +6,13 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_gray_layer, unit
+from pocketmagpie.layers import cached_gray_layer, line_width, unit
 
 VERSION = 1
 DEPTH_LEVELS = 5
 DROPS_PER_SQUARE_HEIGHT = 550
 NEARNESS_BIAS = 1.5
-THICKNESS_PER_HEIGHT = 0.0012
+THICKNESS_PER_HEIGHT = 0.0018
 LEAST_BRIGHTNESS = 0.3
 SUBPIXEL_BITS = 4
 SMALLEST_BLUR_PIXELS = 0.3
@@ -94,11 +94,12 @@ def alpha(
         if not picked.any():
             continue
         nearness = (each + 0.5) / DEPTH_LEVELS
-        thickness = max(
-            1, round(THICKNESS_PER_HEIGHT * height * (0.4 + 1.6 * nearness))
+        thickness, thinness = line_width(
+            THICKNESS_PER_HEIGHT * (0.4 + 1.6 * nearness), height
         )
         brightness = (
             255
+            * thinness
             * moment.opacity
             * (LEAST_BRIGHTNESS + (1 - LEAST_BRIGHTNESS) * nearness)
         )
