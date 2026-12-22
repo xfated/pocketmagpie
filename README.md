@@ -157,6 +157,8 @@ pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
 pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
+pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
+                                # darken all but the light parts of clip 2
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -426,7 +428,7 @@ but only to `~/Downloads`.
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
-| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
