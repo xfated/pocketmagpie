@@ -430,6 +430,17 @@ def enabled_on(frames: range, fps: float) -> str:
     return f"enable='gte(t,{first:.6f})*lt(t,{stop:.6f})'"
 
 
+def inside_on_reel(frames: range, fps: float) -> str:
+    first, stop = frames.start - 0.5, frames.stop - 0.5
+    return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
+
+
+# ffmpeg 6.1 evaluates `enable` of a two-input filter for the frame after the one it
+# is drawing, so such a filter only saves time and the pixels themselves set the edges
+def enabled_around(frames: range, fps: float) -> str:
+    return enabled_on(range(frames.start - 2, frames.stop + 2), fps)
+
+
 def shown_frames(on: Canvas) -> range:
     covered = covered_frames(on)
     first = max(covered.start, on.shot_first_frame)
@@ -449,11 +460,14 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
+def layer_over_shot(
+    on: Canvas, made: Path, label: str, recolour: str = "", repeats: int = 0
+) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
+    looped = f",loop=loop={repeats}:size=1" if repeats else ""
     source = (
-        f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
+        f"{colours.movie_filter(made)}{looped},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
     mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"

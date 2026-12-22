@@ -55,7 +55,7 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
     ]
 
 
-def _coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
+def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
     red, green, blue = channel_expressions(colour, fps)
     if isinstance(colour, list):
         return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
@@ -207,4 +207,4 @@ def shape(
     made = drawing.layer(
         form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
-    return layer_over_shot(on, made, "shape", _coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))
