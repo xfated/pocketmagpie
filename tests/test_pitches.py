@@ -217,6 +217,15 @@ def test_what_a_pitch_leaves_out_may_be_longer_than_its_other_texts(folder):
     assert "The left_out of a pitch" in refused.stderr
 
 
+def test_a_long_storyboard_is_shown_whole(folder):
+    shot = {"clip": "c001", "start": 0.5, "end": 1.5, "see": "boat " * 30, "why": "x"}
+    linked = shot | {"link": "the same boat " * 6}
+    added(pitch(storyboard=[shot, *[linked] * 39]))
+    shown = run("pitch", "show", 1, "--json").stdout
+    assert len(json.loads(shown)["storyboard"]) == 40
+    assert len(shown) < 30_000
+
+
 def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     for changes in ({}, {"title": "Two"}, {"title": "Mix", "mixes": [1, 2]}):
         added(pitch(**changes))
