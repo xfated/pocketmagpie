@@ -93,7 +93,7 @@ CITIES = [
     city("Jasper", "Alberta", "CAN", 3_900, -118.08, 52.88),
     city("Québec", "Québec", "CAN", 700_000, -71.2, 46.8, NAMEALT="Quebec City"),
     city("Tokyo", "Tokyo", "JPN", 35_000_000, 139.75, 35.69, NAME_DE="Tokio"),
-    city("Zürich", "", "USA", 100, -90, 40, NAMEALT="Turicum|Zuerich"),
+    city("Zürich", "", "USA", 100, -90, 40, NAMEALT="Turicum|Zuerich|Jasper"),
 ]
 LAKES = [{"geometry": polygons(box(-118, 55, -113, 58))}]
 FILES = {

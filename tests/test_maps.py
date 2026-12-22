@@ -31,6 +31,7 @@ from pocketmagpie.state import UserError, open_folder
 VANCOUVER = "Vancouver, British Columbia, Canada"
 BANFF = "Banff, Alberta, Canada"
 TOKYO = "Tokyo, Tokyo, Japan"
+JASPER = "Jasper, Alberta, Canada"
 
 
 @pytest.fixture
@@ -197,6 +198,27 @@ def test_a_place_given_by_hand_is_kept_as_given(world):
     assert effects.check("map", {"show": [hakone]})["show"] == [hakone]
     with pytest.raises(ValueError, match="latitude"):
         effects.check("map", {"show": [hakone | {"latitude": 135}]})
+
+
+def test_a_pin_or_route_takes_the_city_not_the_region_around_it(world):
+    region = "Tokyo, Japan"
+    assert effects.check("map", {"show": [region]})["show"] == [region]
+    for settings in (
+        {"pins": [{"place": region}]},
+        {"routes": [{"through": [BANFF, region]}]},
+    ):
+        with pytest.raises(ValueError, match=f"use the city, '{TOKYO}'"):
+            effects.check("map", {"show": ["Japan"], **settings})
+
+
+def test_a_places_own_name_wins_over_one_in_another_language(world):
+    assert found("Jasper") == [JASPER, "Zürich, United States of America"]
+    assert effects.check("map", {"show": ["Jasper"]})["show"] == [JASPER]
+
+
+def test_an_unknown_area_still_offers_the_places_with_that_name(world):
+    with pytest.raises(ValueError, match="Close: Banff, Alberta, Canada"):
+        effects.check("map", {"show": ["Banff, AB"]})
 
 
 def test_only_a_country_or_region_can_be_highlighted(world):

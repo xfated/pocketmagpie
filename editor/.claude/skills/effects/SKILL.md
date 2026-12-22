@@ -190,7 +190,8 @@ The `map` effect draws a map from place names. It needs its data once: `pmag map
 - Never take a place from a clip's data, and don't guess one from a picture without asking.
 - `pmag maps find <name> --json` gives the full name to use; `--in` narrows it. When a name
   could be several places, ask which; for a name that is two places, such as Georgia (the
-  country and the US state), confirm the country or state.
+  country and the US state), confirm the country or state. Read the saved full name back: it shows a wrong
+  place, such as a village with a country's name.
 - For a place the data lacks, such as a village or a sight, give it by hand as
   `{"name": "Hakone", "latitude": 35.2, "longitude": 139.0}`, with its position from what you
   know, and only for a name the user confirmed.

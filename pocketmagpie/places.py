@@ -96,13 +96,12 @@ def resolve(typed: str) -> maps.Place:
         return exact
     name, around = _parts(typed, None)
     entries = _entries(land)
-    whole = [entry.place for entry in entries if entry.full == folded(typed)]
-    named = whole or [
-        entry.place
-        for entry in entries
-        if (name == entry.name or name in entry.others)
-        and all(part in entry.inside for part in around)
-    ]
+    there = [entry for entry in entries if all(p in entry.inside for p in around)]
+    named = (
+        [entry.place for entry in entries if entry.full == folded(typed)]
+        or [entry.place for entry in there if name == entry.name]
+        or [entry.place for entry in there if name in entry.others]
+    )
     if len(named) == 1:
         return named[0]
     if named:
@@ -110,12 +109,39 @@ def resolve(typed: str) -> maps.Place:
             f"{typed!r} could be several places: {_listed(find(typed))}. Fix: use one "
             "full name"
         )
-    close = find(typed)
+    close = find(typed) or find(typed.split(",")[0])
     meant = f" Close: {_listed(close)}." if close else ""
     raise ValueError(
         f"there is no place {typed!r} in the map data.{meant} Fix: run pmag maps find. "
         f"{HAND_HINT}"
     )
+
+
+def refuse_a_region_named_like_its_city(
+    place: "str | GivenPlace",
+) -> "str | GivenPlace":
+    if isinstance(place, GivenPlace):
+        return place
+    region = resolve(place)
+    if region.kind != "region":
+        return place
+    name, inside = (
+        folded(region.name),
+        [folded(part) for part in region.full.split(",")],
+    )
+    cities = [
+        entry.place.full
+        for entry in _entries(maps.land())
+        if entry.place.kind == "city"
+        and entry.name == name
+        and all(part in entry.inside for part in inside)
+    ]
+    if cities:
+        raise ValueError(
+            f"{place!r} is the whole region, and a pin or a route needs one point. "
+            f"Fix: use the city, {' or '.join(map(repr, cities))}"
+        )
+    return place
 
 
 def _full_name(typed: str) -> str:

@@ -21,7 +21,14 @@ from pocketmagpie.keys import UNIT, Ease, check_key_order, on_frames
 from pocketmagpie.layers import map as drawn
 from pocketmagpie.layers.map_view import Stop, View, fitted, view_on_frame
 from pocketmagpie.layers.path import End
-from pocketmagpie.places import PLACE_HELP, GivenPlace, PlaceSetting, resolve, spot
+from pocketmagpie.places import (
+    PLACE_HELP,
+    GivenPlace,
+    PlaceSetting,
+    refuse_a_region_named_like_its_city,
+    resolve,
+    spot,
+)
 from pocketmagpie.song import Time
 from pocketmagpie.state import State, frame_at
 
@@ -30,6 +37,9 @@ Paint = Annotated[str, Field(pattern=PAINT_PATTERN)]
 MOST_PLACES = 50
 Margin = Annotated[float, Field(ge=0, le=0.4)]
 Closest = Annotated[float, Field(ge=1, le=20000)]
+PointSetting = Annotated[
+    PlaceSetting, AfterValidator(refuse_a_region_named_like_its_city)
+]
 Shown = Annotated[list[PlaceSetting], Field(max_length=MOST_PLACES)]
 
 
@@ -57,7 +67,7 @@ class Highlight(State):
 
 
 class Route(State):
-    through: list[PlaceSetting] = Field(min_length=2, max_length=MOST_PLACES)
+    through: list[PointSetting] = Field(min_length=2, max_length=MOST_PLACES)
     bend: float = Field(default=0, ge=0, le=1)
     colour: Colour = "#d9432f"
     line: float = Field(default=0.005, gt=0, le=0.05)
@@ -71,7 +81,7 @@ class Route(State):
 
 
 class Pin(State):
-    place: PlaceSetting
+    place: PointSetting
     size: float = Field(default=0.016, gt=0, le=0.2)
     colour: Colour = "#222222"
     shape: Literal["dot", "ring"] = "dot"
