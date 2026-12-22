@@ -1424,15 +1424,20 @@ def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
 
 
 def test_only_known_camera_places_and_sound_sources_are_kept(folder):
-    reply = notes_reply(camera_in="A car or bus.", sound_sources=["a  train", "Birds"])
+    reply = notes_reply(
+        camera_in="A car or bus.", sound_sources=["a  train", "Birds", "birds"]
+    )
     [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
     assert (found.notes.camera_in, found.notes.sound_sources) == (
         "a car or bus",
         ["a train", "birds"],
     )
-    unlisted = notes_reply(sound_sources=["a train", "a dragon"])
-    [found] = watch_clip(folder, "c001", 2, 3, Fake(lambda job: unlisted))
-    assert found.notes.sound_sources is None
+    for odd in (["a train", "a dragon"], [{"name": "a train"}]):
+        unlisted = notes_reply(sound_sources=odd)
+        [found] = watch_clip(
+            folder, "c001", 2, 3, Fake(lambda job, reply=unlisted: reply)
+        )
+        assert found.notes.sound_sources is None
     odd = notes_reply(camera_in=None, sound_sources="birds")
     [found] = watch_clip(folder, "c001", 1, 2, Fake(lambda job: odd))
     assert (found.notes.camera_in, found.notes.sound_sources) == ("", None)

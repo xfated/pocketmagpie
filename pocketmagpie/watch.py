@@ -439,7 +439,8 @@ def _sources(answer: Any) -> list[str] | None:
     if not isinstance(answer, list):
         return None
     found = _chosen(SOUND_SOURCES, answer)
-    return found if len(found) == len(set(answer)) else None
+    listed = all(isinstance(each, str) and _plain(each) in found for each in answer)
+    return found if listed else None
 
 
 def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
