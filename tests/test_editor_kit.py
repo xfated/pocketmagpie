@@ -11,6 +11,7 @@ from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
+from pocketmagpie.file_grades import FileGrade
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
 from pocketmagpie.making_of import MakingOf
@@ -374,3 +375,12 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
     )
     assert "`sound`" in kit_text(".claude/skills/pitch/SKILL.md")
     assert "`wind_noise`" in kit_text(".claude/skills/build-edit/SKILL.md")
+
+
+def test_the_folder_grading_example_is_one_that_grades_set_reads():
+    text = (SKILLS / "grade-folder/SKILL.md").read_text()
+    [example] = re.findall(r"pmag grades set '(\{.+?\})' --json", text)
+    entries = json.loads(example)
+    assert {} in entries.values()
+    for entry in entries.values():
+        FileGrade.model_validate(entry)

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from helpers import (
     build_two_shots,
+    fails,
     ffmpeg,
     look_at_every_clip,
     make_trip,
@@ -48,12 +49,6 @@ PAN_STEP = 2
 MARKER = 32
 MARKER_CORNER_ON_FIRST_FRAME = (190, 70)
 GREYED = {"saturation": -1}
-
-
-def fails(*args):
-    result = CliRunner().invoke(app, [*map(str, args), "--json"])
-    assert result.exit_code != 0, result.stdout
-    return " ".join(result.stderr.split())
 
 
 def corners(left, top, side=MARKER):

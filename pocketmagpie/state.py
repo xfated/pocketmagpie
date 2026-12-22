@@ -1337,7 +1337,7 @@ class Step:
 
     @property
     def lock(self) -> Path:
-        long = self.name in ("proxies", "analyse", "draft", "final")
+        long = self.name in ("proxies", "analyse", "draft", "final", "grades")
         return self.stamps / ("video.lock" if long else "edit.lock")
 
     def stamp(self) -> Stamp | None:
