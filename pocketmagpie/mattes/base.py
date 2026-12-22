@@ -24,6 +24,7 @@ UNSAVED_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "sequence": [],
     "together": 1,
+    "strips": 1,
     "layout": "grid",
     "count": SCATTER_COUNT,
     "ease": PACE.ease,

@@ -1,6 +1,6 @@
 import hashlib
 import random
-from itertools import batched
+from itertools import batched, pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -27,6 +27,8 @@ from pocketmagpie.transitions.base import Window
 
 PGM_DEEPEST = 65535
 NARROWEST_SPLIT, WIDEST_SPLIT = 0.25, 0.75
+MOST_STRIPS = 12
+SHARE_OF_AN_OPENING_PER_STRIP = 0.3
 
 
 class Block(NamedTuple):
@@ -53,6 +55,7 @@ def _settled(settings: dict[str, Any]) -> None:
         {"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5},
         {"columns": 4, "rows": 2, "order": "list", "sequence": [[4, 2]], "together": 2},
         {"layout": "scatter", "count": 10, "seed": 4},
+        {"columns": 16, "rows": 9, "strips": 4, "together": 12, "seed": 2},
     ],
 )
 def tiles(
@@ -97,14 +100,23 @@ def tiles(
             description="With layout scatter: how many blocks.",
         ),
     ] = SCATTER_COUNT,
+    strips: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=MOST_STRIPS,
+            description="Each tile or block opens as this many level strips, each at "
+            "its own time (see seed) inside the tile's opening. 1 opens it whole.",
+        ),
+    ] = 1,
 ) -> str:
     """Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame."""
     turns = Turns(order, seed, x, y, reverse, sequence, together)
     spread = min(stagger, 0.999)
     if layout == "scatter":
-        return _scattered(on, turns, count, spread)
-    if _beyond_expression(turns):
-        return _from_table(on, turns, columns, rows, spread)
+        return _scattered(on, turns, count, spread, strips)
+    if _beyond_expression(turns) or strips > 1:
+        return _from_table(on, turns, columns, rows, spread, strips)
     column = f"floor(X/{on.width / columns:.9f})"
     row = f"floor(Y/{on.height / rows:.9f})"
     start = start_expression(turns, column, row, columns, rows)
@@ -139,34 +151,65 @@ def _opened(on: Window, start: str, spread: float) -> str:
     return opened
 
 
+def _spread_of_strips(spread: float, strips: int) -> float:
+    if strips == 1:
+        return spread
+    return 1 - (1 - spread) * SHARE_OF_AN_OPENING_PER_STRIP
+
+
+def _strip_starts(
+    start: float, spread: float, strips: int, chance: random.Random
+) -> list[float]:
+    if strips == 1:
+        return [start]
+    room = (1 - spread) * (1 - SHARE_OF_AN_OPENING_PER_STRIP)
+    whole = _spread_of_strips(spread, strips)
+    return [(start * spread + chance.random() * room) / whole for _ in range(strips)]
+
+
+def _strip_chance(seed: int) -> random.Random:
+    return random.Random(f"strips {seed}")
+
+
 def _from_table(
-    on: Window, turns: Turns, columns: int, rows: int, spread: float
+    on: Window, turns: Turns, columns: int, rows: int, spread: float, strips: int
 ) -> str:
     groups = landing_groups(turns, columns, rows)
     last = max(len(groups) - 1, 1)
     starts = {
         spot: number / last for number, group in enumerate(groups) for spot in group
     }
-    levels = [
-        round(starts[Position(column, row)] * PGM_DEEPEST)
-        for row in range(rows)
-        for column in range(columns)
-    ]
-    return _from_levels(on, np.array(levels).reshape(rows, columns), spread)
+    chance = _strip_chance(turns.seed)
+    by_tile = np.array(
+        [
+            [
+                _strip_starts(starts[Position(column, row)], spread, strips, chance)
+                for column in range(columns)
+            ]
+            for row in range(rows)
+        ]
+    )
+    by_strip = by_tile.transpose(0, 2, 1).reshape(rows * strips, columns)
+    levels = np.round(by_strip * PGM_DEEPEST).astype(np.uint16)
+    return _from_levels(on, levels, _spread_of_strips(spread, strips))
 
 
-def _scattered(on: Window, turns: Turns, count: int, spread: float) -> str:
+def _scattered(on: Window, turns: Turns, count: int, spread: float, strips: int) -> str:
     blocks = _blocks(count, turns.seed, on.width / on.height)
     centres = [((b.left + b.right) / 2, (b.top + b.bottom) / 2) for b in blocks]
     groups = list(batched(ranked_points(turns, centres), turns.together))
     last = max(len(groups) - 1, 1)
     levels = np.zeros((on.height, on.width), np.uint16)
+    chance = _strip_chance(turns.seed)
     for number, group in enumerate(groups):
         for block in (blocks[each] for each in group):
-            rows = _pixels(block.top, block.bottom, on.height)
             columns = _pixels(block.left, block.right, on.width)
-            levels[rows, columns] = round(number / last * PGM_DEEPEST)
-    return _from_levels(on, levels, spread)
+            starts = _strip_starts(number / last, spread, strips, chance)
+            edges = np.linspace(block.top, block.bottom, strips + 1).tolist()
+            for (top, bottom), start in zip(pairwise(edges), starts, strict=True):
+                rows = _pixels(top, bottom, on.height)
+                levels[rows, columns] = round(start * PGM_DEEPEST)
+    return _from_levels(on, levels, _spread_of_strips(spread, strips))
 
 
 def _pixels(start: float, end: float, size: int) -> slice:

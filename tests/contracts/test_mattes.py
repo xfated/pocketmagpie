@@ -1,12 +1,14 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from contracts import checks
-from contracts.checks import WINDOW_FRAMES, decode, window_of
+from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
-from pocketmagpie.mattes.base import progress
+from pocketmagpie.effects.base import Mask, finished_matte
+from pocketmagpie.mattes.base import grey_frames, progress
 from pocketmagpie.transitions.base import Window
 
 NAMES = list(mattes.MATTES)
@@ -86,3 +88,57 @@ def test_default_timing_leaves_the_progress_expression_as_it_was():
 def test_a_matte_that_starts_after_it_stops_is_refused():
     with pytest.raises(ValidationError, match="less than"):
         mattes.MATTES["wipe"].settings.model_validate({"from": 0.6, "to": 0.4})
+
+
+def celled(box, cache, **mask):
+    on = window_of(cache)._replace(frames=1)
+    drawn_box = grey_frames(on, f"255*{box}")
+    finished = finished_matte(Mask(matte="wipe", **mask), (EDGE, EDGE))
+    return decode(["-filter_complex", f"{drawn_box}{finished}"])[0, ..., 0]
+
+
+QUARTER_OF_THE_TOP_LEFT_CELL = "lt(X,16)*lt(Y,16)"
+TWO_BY_TWO = {"columns": 2, "rows": 2}
+
+
+def test_a_touched_cell_is_whole_and_an_untouched_one_black(library):
+    frame = celled(QUARTER_OF_THE_TOP_LEFT_CELL, library, cells=TWO_BY_TWO)
+    half = EDGE // 2
+    assert frame[:half, :half].min() == 255
+    assert frame[half:].max() == 0 and frame[:, half:].max() == 0
+
+
+@pytest.mark.parametrize(("share", "lit"), [(0.25, 255), (0.3, 0)])
+def test_a_cell_is_white_from_its_share_of_white_on(share, lit, library):
+    cells = TWO_BY_TWO | {"share": share}
+    frame = celled(QUARTER_OF_THE_TOP_LEFT_CELL, library, cells=cells)
+    assert frame[0, 0] == lit
+
+
+def test_inverting_turns_the_touched_cells_black(library):
+    box = QUARTER_OF_THE_TOP_LEFT_CELL
+    plain = celled(box, library, cells=TWO_BY_TWO)
+    inverted = celled(box, library, cells=TWO_BY_TWO, invert=True)
+    assert np.array_equal(inverted, 255 - plain)
+
+
+def test_cells_that_do_not_divide_the_frame_keep_to_their_edges(library):
+    columns, rows = 3, 5
+    inside_the_middle_cell = "between(X,24,40)*between(Y,27,37)"
+    cells = {"columns": columns, "rows": rows}
+    lit_rows, lit_columns = np.nonzero(
+        celled(inside_the_middle_cell, library, cells=cells)
+    )
+    assert abs(lit_columns.min() - EDGE / columns) <= 1
+    assert abs(lit_columns.max() + 1 - 2 * EDGE / columns) <= 1
+    assert abs(lit_rows.min() - 2 * EDGE / rows) <= 1
+    assert abs(lit_rows.max() + 1 - 3 * EDGE / rows) <= 1
+
+
+def test_soft_with_cells_is_refused():
+    with pytest.raises(ValidationError, match="Fix: "):
+        Mask(matte="wipe", soft=0.1, cells=TWO_BY_TWO)
+
+
+def test_a_mask_without_cells_is_saved_as_before():
+    assert "cells" not in Mask(matte="wipe").model_dump(mode="json")
