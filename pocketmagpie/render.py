@@ -68,7 +68,6 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Folder,
-    Seconds,
     State,
     Step,
     UserError,
@@ -91,7 +90,6 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
-SKIPPING_SECONDS_PER_SECOND = 10
 
 
 class Rendered(State):
@@ -1193,9 +1191,10 @@ def _make_segment(
         "ffmpeg",
         output=output,
         folder=folder.state,
+        timeout=timeout,
         while_working=True,
     )
-    _play(make, sources, options, timeout)
+    _play(make, sources, options)
     return output
 
 
@@ -1210,10 +1209,14 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
-            partial(run_tool, "ffmpeg", while_working=True),
+            partial(
+                run_tool,
+                "ffmpeg",
+                timeout=stabilising.measuring_timeout,
+                while_working=True,
+            ),
             [(source, start, stabilising.speed)],
             options,
-            stabilising.measuring_timeout,
         )
 
 
@@ -1221,13 +1224,12 @@ def _play(
     make: Callable[..., object],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
-    timeout: Seconds,
 ) -> None:
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
-        make(*seeking, *options, timeout=timeout)
+        make(*seeking, *options)
     except Stalled:
         raise
     except ToolError:
@@ -1235,12 +1237,7 @@ def _play(
         # jump into that finds no frame, so play each file from its start.
         slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
-        skipped = max(float(start) for _, start, _ in sources)
-        make(
-            *playing,
-            *(_trimmed(option, slowed) for option in options),
-            timeout=timeout + SKIPPING_SECONDS_PER_SECOND * skipped,
-        )
+        make(*playing, *(_trimmed(option, slowed) for option in options))
 
 
 def _plain(speed: Speed) -> float:

@@ -309,17 +309,9 @@ def _run(
     while_working: bool = False,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
-    with (
-        tempfile.TemporaryFile() as progress,
-        subprocess.Popen(
-            _reporting(command, progress) if while_working else command,
-            stdin=pipe,
-            stdout=pipe,
-            stderr=pipe,
-            env=env or {},
-            pass_fds=[progress.fileno()] if while_working else [],
-        ) as process,
-    ):
+    with subprocess.Popen(
+        command, stdin=pipe, stdout=pipe, stderr=pipe, env=env or {}
+    ) as process:
 
         def watch(stopped: threading.Event) -> None:
             while process.poll() is None:
@@ -330,7 +322,7 @@ def _run(
             threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
             if while_working:
-                printed, errors = _while_working(process, stdin, timeout, progress)
+                printed, errors = _while_working(process, stdin, timeout)
             else:
                 printed, errors = process.communicate(stdin, timeout)
         except BaseException as error:
@@ -345,45 +337,35 @@ def _run(
     return printed
 
 
-def _reporting(command: Sequence[str | Path], progress: IO[bytes]) -> list[str | Path]:
-    tool, *options = command
-    return [tool, "-progress", f"pipe:{progress.fileno()}", *options]
+# A waiting ffmpeg wakes a few times a second, so its processor time isn't quite still.
+WORKING_CPU_SECONDS = 1
 
 
 def _while_working(
-    process: subprocess.Popen[bytes],
-    stdin: bytes,
-    stall_seconds: float,
-    progress: IO[bytes],
+    process: subprocess.Popen[bytes], stdin: bytes, stall_seconds: float
 ) -> tuple[bytes, bytes]:
     unsent: bytes | None = stdin
-    done_before: dict[bytes, bytes] = {}
+    used_before = 0.0
     while True:
         try:
             return process.communicate(unsent, stall_seconds)
         except subprocess.TimeoutExpired:
-            done = _done_so_far(progress)
-            if done == done_before:
+            used = _cpu_seconds(process.pid)
+            if used - used_before < WORKING_CPU_SECONDS:
                 raise Stalled(
-                    f"ffmpeg was stopped: it made no progress for {stall_seconds:.0f} s. "
+                    f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
                     "Fix: quit other heavy apps, then try again"
                 ) from None
             # `communicate` takes its input only on the first call.
-            unsent, done_before = None, done
+            unsent, used_before = None, used
 
 
-# `speed` and `fps` change even when nothing moves.
-COUNTS_OF_WORK = {b"frame", b"out_time_us", b"total_size"}
-LAST_REPORTS_BYTES = 4096
-
-
-def _done_so_far(progress: IO[bytes]) -> dict[bytes, bytes]:
-    # ffmpeg shares the file's position, so reading must not move it.
-    written = os.fstat(progress.fileno()).st_size
-    start = max(0, written - LAST_REPORTS_BYTES)
-    tail = os.pread(progress.fileno(), LAST_REPORTS_BYTES, start)
-    reported = (line.partition(b"=") for line in tail.splitlines())
-    return {key: value for key, _, value in reported if key in COUNTS_OF_WORK}
+def _cpu_seconds(pid: int) -> float:
+    shown = _run("ps", ["/bin/ps", "-o", "time=", "-p", str(pid)], LOOK_UP_SECONDS)
+    seconds = 0.0
+    for part in shown.decode().split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
 
 
 GH_SECONDS = 60

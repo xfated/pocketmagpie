@@ -1142,26 +1142,13 @@ def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatc
 def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
     calls = []
 
-    def stuck(*args, timeout):
+    def stuck(*args):
         calls.append(args)
         raise Stalled("stuck")
 
     with pytest.raises(Stalled):
-        render._play(stuck, [(tmp_path / "a.mp4", "1", 1)], [], 60)
+        render._play(stuck, [(tmp_path / "a.mp4", "1", 1)], [])
     assert len(calls) == 1
-
-
-def test_a_shot_played_from_the_start_of_its_file_gets_time_for_what_it_skips(tmp_path):
-    limits = []
-
-    def finds_no_frame_at_first(*args, timeout):
-        limits.append(timeout)
-        if len(limits) == 1:
-            raise ToolError("no frame")
-
-    sources = [(tmp_path / "a.mp4", "2", 1), (tmp_path / "b.mp4", "300", 1)]
-    render._play(finds_no_frame_at_first, sources, [], 60)
-    assert limits == [60, 60 + 10 * 300]
 
 
 def test_shots_and_joining_may_be_slow_and_a_stalled_join_keeps_the_shots(
