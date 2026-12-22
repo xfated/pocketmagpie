@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
-from helpers import build_two_shots, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import eyes, state, watch
@@ -1067,9 +1067,7 @@ def test_results_count_the_parts_of_a_failed_clip_as_failed(folder, monkeypatch)
     assert "not JSON" in first["reason"]
 
 
-def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
-    folder, monkeypatch
-):
+def test_the_results_summary_of_300_clips_lists_every_clip(folder, monkeypatch):
     long = ClipResult(
         clip="c001",
         start=0,
@@ -1077,7 +1075,7 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
         watched=True,
         notes=watch.ClipNotes(action_arc="word " * 100, camera="", mood=""),
     )
-    names = [f"c{number:03d}" for number in range(1, 151)]
+    names = [f"c{number:03d}" for number in range(1, 301)]
     stubs = [SimpleNamespace(clip=name, id=name) for name in names]
     monkeypatch.setattr(watch, "clips", lambda folder: stubs)
     monkeypatch.setattr(watch, "_known_shots", lambda folder: [])
@@ -1089,12 +1087,9 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
     monkeypatch.setattr(watch, "_saved_queue", lambda folder: queue)
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
-    out = CliRunner().invoke(app, ["watch", "--results", "--json"]).stdout
-    shown = json.loads(out)
-    assert len(out) <= 8000
-    assert "left_out" not in shown
-    assert [each["clip"] for each in shown["clips"]] == names
-    assert "pmag watch --results" in shown["hint"]
+    rows = [row for page in every_page("watch", "--results") for row in page["clips"]]
+    assert [row["clip"] for row in rows] == names
+    assert {len(note) for row in rows for note in row["notes"]} == {120}
 
 
 def test_results_still_come_back_after_the_proxies_were_cleaned(folder, monkeypatch):

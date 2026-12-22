@@ -2,10 +2,13 @@ import json
 import re
 
 import pytest
+from helpers import every_page
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.looks import Look, record_looks
+from pocketmagpie.moments import add_moment
+from pocketmagpie.notes import set_note
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -240,3 +243,23 @@ def test_a_moment_is_listed_as_checked_once_close_stills_cover_it(folder):
     assert "(not checked)" not in text
     add("c002", 1, 2, "toast", "Again")
     assert "c002  1-2 s (not checked)" in pmag("moments", "list").stdout
+
+
+def test_long_lists_of_moments_and_notes_come_whole_in_pages(folder):
+    for n in range(150):
+        add_moment(folder, "c001", 1, 2, "laughing", "", f"{n} " + "laughs " * 30)
+    for clip in ("c001", "c002"):
+        set_note(folder, clip, "boat " * 290)
+    pages = every_page("moments", "list")
+    assert len(pages) == pages[0]["pages"] > 1
+    ids = [row["id"] for page in pages for row in page["moments"]]
+    assert ids == [f"m{n}" for n in range(1, 151)]
+    assert "people" not in pages[0]["moments"][0]
+    [notes] = every_page("notes", "list")
+    assert [sorted(row) for row in notes["clips"]] == [
+        ["clip", "length", "note"],
+        ["clip", "length", "note"],
+        ["clip", "length"],
+    ]
+    refused = pmag("moments", "list", "--page", "9", "--json")
+    assert "Fix: --page 2" in refused.stderr

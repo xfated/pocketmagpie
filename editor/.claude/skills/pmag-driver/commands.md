@@ -330,7 +330,7 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 
 ### pmag motion
 
-Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle where it is first and last seen, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -392,6 +392,7 @@ Hear a clip: its loudness in each second, and when each kind of sound is in it, 
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag export
@@ -465,6 +466,7 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--progress` (bool): Show how far the clips being watched in the background are.
 - `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.
 - `--results` (bool): Show what was already watched, for one clip or as a short summary of every clip. The model is never started.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models
@@ -775,9 +777,10 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of the project with its length and note.
+Show each clip of the project with its length and note. With --json, a clip without a note has no note field.
 
 - `--missing` (bool): Only the clips without a note.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag notes set
@@ -794,11 +797,12 @@ Timed, tagged moments in clips, to find and use in an edit.
 
 ### pmag moments list
 
-Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them.
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is what moves over the moment, for match cuts, with only the parts that are known: subject (how the main subject moves on screen: left, right, up, down, closer, away or still), from and to (its middle where it is first and last seen, in one picture a second, x and y as parts of the frame from the top left; confirm a match on pmag frames) and camera (its first and last move, as pmag motion names them). A camera that follows a subject can make it still on screen. A moment has no movement when the clip has no saved measurements (pmag motion makes them). It has only camera when the subject's path can't be told, as pmag motion says, so always off a Mac. With --json, empty fields are left out.
 
 - `--tag` (list[str]): Only moments with this tag.
 - `--clip` (list[str]): Only moments of this clip.
 - `--person` (list[str]): Only moments with this person.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag moments add
@@ -899,6 +903,7 @@ Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch ad
 Show the whole pitch, its shots by number, and its storyboard sheet.
 
 - `<id>` (int, required): The pitch.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch choose

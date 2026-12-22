@@ -1,16 +1,19 @@
 from collections.abc import Sequence
 from itertools import groupby, pairwise
 from math import ceil, floor
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie.framing import Box, Subject
+from pocketmagpie.framing import Box, Kind, Subject, subject_kind
 from pocketmagpie.state import MotionSettings, Seconds, State
 
 STEP_SECONDS = 0.5
+SAME_BOX_OVERLAP = 0.2
+SAME_PERSON_HEIGHTS = 2
+PART_OF_BOX = 0.8
 
 Move = Literal[
     "static",
@@ -24,6 +27,7 @@ Move = Literal[
 ]
 SubjectMove = Literal["left", "right", "up", "down", "closer", "away", "still"]
 Rates = NDArray[np.float64]
+Middle = tuple[float, float]
 
 
 class MotionStep(State):
@@ -50,6 +54,13 @@ class Boundary(State):
     to: Move
 
 
+class Movement(State):
+    subject: SubjectMove | None = None
+    from_: Middle | None = Field(default=None, alias="from")
+    to: Middle | None = None
+    camera: tuple[Move, Move] | None = None
+
+
 class MotionReport(State):
     clip: str
     start: Seconds
@@ -57,6 +68,8 @@ class MotionReport(State):
     segments: list[Segment]
     boundaries: list[Boundary]
     subject: SubjectMove | None
+    from_: Middle | None = Field(alias="from")
+    to: Middle | None
     steps: list[StepMove] | None = None
 
 
@@ -130,20 +143,47 @@ def boundaries_of(segments: Sequence[Segment]) -> list[Boundary]:
     ]
 
 
-def subject_move(
+def subject_path(
     seconds: Sequence[Sequence[Subject]], settings: MotionSettings
-) -> SubjectMove | None:
-    boxes = [_main_box(second) for second in seconds]
-    present = [box for box in boxes if box]
-    if not present or len(present) * 2 < len(boxes):
+) -> Movement | None:
+    boxes = _followed_boxes(seconds)
+    if boxes is None:
         return None
-    (left, top, width, height), (left2, top2, width2, height2) = present[0], present[-1]
-    across = (left2 + width2 / 2) - (left + width / 2)
-    down = (top2 + height2 / 2) - (top + height / 2)
+    first, last = boxes[0], boxes[-1]
+    ends: dict[str, Any] = {"from": _middle(first), "to": _middle(last)}
+    return Movement(subject=_move_between(first, last, settings), **ends)
+
+
+def movement_of(
+    steps: Sequence[MotionStep],
+    subjects: Sequence[Sequence[Subject]],
+    settings: MotionSettings,
+    start: Seconds,
+    end: Seconds,
+) -> Movement | None:
+    path = subject_path(_pictures_inside(subjects, start, end), settings)
+    first, last = window_edges(steps, start, end, settings)
+    camera = (first, last) if first and last else None
+    if path:
+        return path.model_copy(update={"camera": camera})
+    return Movement(camera=camera) if camera else None
+
+
+def _pictures_inside(
+    pictures: Sequence[Sequence[Subject]], start: Seconds, end: Seconds
+) -> Sequence[Sequence[Subject]]:
+    # ffmpeg's fps=1:round=down gives the last frame of each second, not the first.
+    return pictures[max(ceil(start) - 1, 0) : floor(end)]
+
+
+def _move_between(first: Box, last: Box, settings: MotionSettings) -> SubjectMove:
+    (x, y), (x2, y2) = _exact_middle(first), _exact_middle(last)
+    across, down = x2 - x, y2 - y
     if max(abs(across), abs(down)) >= settings.subject_shift:
         if abs(across) >= abs(down):
             return "right" if across > 0 else "left"
         return "down" if down > 0 else "up"
+    height, height2 = first[3], last[3]
     if height > 0 and height2 / height >= settings.subject_grow:
         return "closer"
     if height2 > 0 and height / height2 >= settings.subject_grow:
@@ -151,12 +191,71 @@ def subject_move(
     return "still"
 
 
-def _main_box(subjects: Sequence[Subject]) -> Box | None:
-    for kind in ("person", "object"):
-        found = [s.box for s in subjects if s.kind == kind]
-        if found:
-            return max(found, key=lambda box: box[2] * box[3])
-    return None
+def _exact_middle(box: Box) -> Middle:
+    left, top, width, height = box
+    return left + width / 2, top + height / 2
+
+
+def _middle(box: Box) -> Middle:
+    x, y = _exact_middle(box)
+    return round(x, 1), round(y, 1)
+
+
+def _followed_boxes(seconds: Sequence[Sequence[Subject]]) -> list[Box] | None:
+    kind = subject_kind([list(second) for second in seconds])
+    if kind is None:
+        return None
+    followed: list[Box] = []
+    before: list[Box] = []
+    for second in seconds:
+        boxes = _boxes_of(second, kind)
+        if not boxes:
+            continue
+        if not followed:
+            followed.append(max(boxes, key=_area))
+        else:
+            last = followed[-1]
+            nearest = max(boxes, key=lambda box: _overlap(box, last))
+            if _overlap(nearest, last) < SAME_BOX_OVERLAP and not (
+                kind == "person" and _same_lone_person(before, boxes)
+            ):
+                return None
+            followed.append(nearest)
+        before = boxes
+    return followed if len(followed) > 1 else None
+
+
+def _boxes_of(subjects: Sequence[Subject], kind: Kind) -> list[Box]:
+    boxes = [s.box for s in subjects if s.kind == kind]
+    return [box for box in boxes if not any(_is_face_of(box, o) for o in boxes)]
+
+
+def _is_face_of(box: Box, body: Box) -> bool:
+    small = box[3] * SAME_PERSON_HEIGHTS < body[3]
+    return small and _shared(box, body) >= PART_OF_BOX * _area(box)
+
+
+def _same_lone_person(before: list[Box], now: list[Box]) -> bool:
+    if len(before) != 1 or len(now) != 1:
+        return False
+    shorter, taller = sorted((before[0][3], now[0][3]))
+    return taller <= shorter * SAME_PERSON_HEIGHTS
+
+
+def _area(box: Box) -> float:
+    return box[2] * box[3]
+
+
+def _shared(one: Box, other: Box) -> float:
+    across = min(one[0] + one[2], other[0] + other[2]) - max(one[0], other[0])
+    down = min(one[1] + one[3], other[1] + other[3]) - max(one[1], other[1])
+    return max(across, 0) * max(down, 0)
+
+
+def _overlap(one: Box, other: Box) -> float:
+    shared = _shared(one, other)
+    together = _area(one) + _area(other) - shared
+    return shared / together if together else 0
 
 
 def motion_report(
@@ -170,14 +269,16 @@ def motion_report(
 ) -> MotionReport:
     inside = steps_between(steps, start, end)
     found = segments_of(inside, settings, start, end)
-    seconds = subjects[floor(start) : ceil(end)]
+    path = subject_path(_pictures_inside(subjects, start, end), settings)
     return MotionReport(
         clip=clip,
         start=start,
         end=end,
         segments=found,
         boundaries=boundaries_of(found),
-        subject=subject_move(seconds, settings),
+        subject=path.subject if path else None,
+        **{"from": path.from_ if path else None},
+        to=path.to if path else None,
         steps=[
             StepMove(**step.model_dump(), move=step_move(step, settings))
             for step in inside

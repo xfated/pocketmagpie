@@ -45,7 +45,7 @@ from pocketmagpie import (
 from pocketmagpie import captions as speech
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
-from pocketmagpie.analyse import Shot, clip_motion, load_shots
+from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
@@ -668,6 +668,15 @@ DryRun = Annotated[
 ]
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
+PAGE_LIMIT = 28_000  # Claude Code shows about 30,000 characters of a command's output.
+Page = Annotated[
+    int,
+    typer.Option(
+        min=1,
+        help="With --json, a long answer comes in pages. When it has pages, ask for each "
+        "of the others, with the same filters.",
+    ),
+]
 
 
 def say(text: object = "", err: bool = False) -> None:
@@ -704,9 +713,39 @@ def _print_json(result: dict[str, Any]) -> None:
     say(text)
 
 
+def _compact(value: object) -> str:
+    line = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line)
+
+
 def _print_every_row(result: dict[str, Any]) -> None:
-    line = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-    say("".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line))
+    say(_compact(result))
+
+
+def _print_page(result: dict[str, Any], rows: str, page: int) -> None:
+    around = {"page": 999, "pages": 999} | result | {rows: []}
+    pages = _split_into_pages(result[rows], PAGE_LIMIT - len(_compact(around)))
+    if page > len(pages):
+        raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
+    numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
+    _print_every_row(numbered | result | {rows: pages[page - 1]})
+
+
+def _split_into_pages(rows: list[Any], room: int) -> list[list[Any]]:
+    pages: list[list[Any]] = [[]]
+    used = 0
+    for row in rows:
+        size = len(_compact(row)) + 1
+        if pages[-1] and used + size > room:
+            pages.append([])
+            used = 0
+        pages[-1].append(row)
+        used += size
+    return pages
+
+
+def _without_empty(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if v not in (None, "", [], {})}
 
 
 def _print_steps_to_run(
@@ -3359,10 +3398,13 @@ def motion_(
     Gives segments (start, end and move: static, pan_left, pan_right, tilt_up,
     tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and
     how the main subject moves across the range (left, right, up, down, closer, away or
-    still; null when it is in view for less than half of it, and always null off a
-    Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends
-    in a move to one that starts in the same direction. The picture moves the other way
-    from the camera: content going left is pan_right. The limits are the settings
+    still; null when it is in view for less than half of it or in only one picture (one
+    is taken a second), when it can't be told apart from another, and always off a
+    Mac), with from and to: its middle where it is first and last seen, x and y as parts
+    of the frame from the top left. Cut on a boundary, not in the middle of a segment,
+    and join a shot that ends in a move to one that starts in the same direction. The
+    picture moves the other way from the camera: content going left is pan_right. The
+    limits are the settings
     motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow
     (pmag set-folder). They are placeholders and are not measured yet: confirm a move
     on pmag frames before you rely on it. Changing a setting needs no new measuring.
@@ -3650,6 +3692,7 @@ def sound_timeline_(
             "sound_min_confidence.",
         ),
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Hear a clip: its loudness in each second, and when each kind of sound is in it,
@@ -3675,8 +3718,10 @@ def sound_timeline_(
             raise typer.BadParameter(
                 "--all hears whole clips: leave out the clip, --start and --end"
             )
-        _say_every_clip(every_clip(announced_folder(), sure), as_json)
+        _say_every_clip(every_clip(announced_folder(), sure), as_json, page)
         return
+    if page > 1:
+        raise typer.BadParameter("--page goes with --all")
     if clip is None:
         raise typer.BadParameter("give a clip, such as c014, or --all")
     found = seen_timeline(announced_folder(), clip, start, end, sure)
@@ -3694,9 +3739,10 @@ def sound_timeline_(
     say(f"{len(found.events)} events.")
 
 
-def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
+def _say_every_clip(found: list[ClipSounds], as_json: bool, page: int) -> None:
     if as_json:
-        _print_json({"clips": [each.model_dump(mode="json") for each in found]})
+        rows = [each.model_dump(mode="json") for each in found]
+        _print_page({"clips": rows}, "clips", page)
         return
     if not found:
         say("No clip has a sound track.")
@@ -4809,13 +4855,17 @@ def list_notes(
     missing: Annotated[
         bool, typer.Option("--missing", help="Only the clips without a note.")
     ] = False,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """Show each clip of the project with its length and note."""
+    """Show each clip of the project with its length and note.
+
+    With --json, a clip without a note has no note field.
+    """
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
-        say(json.dumps({"clips": rows}))
+        _print_page({"clips": [_without_empty(row) for row in rows]}, "clips", page)
     else:
         for row in rows:
             say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
@@ -4847,6 +4897,17 @@ def set_clip_note(
         say(f"Noted {clip}.")
 
 
+def _movement_words(movement: dict[str, Any] | None) -> str:
+    if not movement:
+        return ""
+    known = []
+    if "subject" in movement:
+        known.append(f"subject {movement['subject']}")
+    if "camera" in movement:
+        known.append(f"camera {' to '.join(dict.fromkeys(movement['camera']))}")
+    return f"  ({', '.join(known)})"
+
+
 @moments.command("list")
 def list_moments(
     tag: Annotated[
@@ -4858,24 +4919,42 @@ def list_moments(
     person: Annotated[
         list[str] | None, typer.Option(help="Only moments with this person.")
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the moments, oldest clip first.
 
     Each filter keeps a moment that matches any of its values. Give several filters,
-    and a moment must match all of them.
+    and a moment must match all of them. movement is what moves over the moment, for
+    match cuts, with only the parts that are known: subject (how the main subject moves
+    on screen: left, right, up, down, closer, away or still), from and to (its middle
+    where it is first and last seen, in one picture a second, x and y as parts of the
+    frame from the top left; confirm a match on pmag frames) and
+    camera (its first and last move, as pmag motion names them). A camera that follows
+    a subject can make it still on screen. A moment has no movement when the clip has
+    no saved measurements (pmag motion makes them). It has only camera when the
+    subject's path can't be told, as pmag motion says, so always off a Mac.
+
+    With --json, empty fields are left out.
     """
     folder = announced_folder()
     rows = moment_rows(folder, tag or [], clip or [], person or [])
+    spans = [(row["clip"], row["start"], row["end"]) for row in rows]
+    for row, movement in zip(rows, saved_movements(folder, spans), strict=True):
+        if movement:
+            row["movement"] = movement.model_dump(exclude_none=True)
     if as_json:
-        _print_json({"moments": rows})
+        _print_page({"moments": [_without_empty(row) for row in rows]}, "moments", page)
         return
     for row in rows:
         tags = ", ".join(row["tags"])
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
         span += "" if row["checked"] else " (not checked)"
-        say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
+        moving = _movement_words(row.get("movement"))
+        say(
+            f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}{moving}  {row['text']}"
+        )
     if rows:
         return
     if (tag or clip or person) and moment_rows(folder, [], [], []):
@@ -5189,12 +5268,14 @@ def revise_a_pitch(
 @pitches.command("show")
 def show_a_pitch(
     id_: Annotated[int, typer.Argument(help="The pitch.")],
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the whole pitch, its shots by number, and its storyboard sheet."""
     found, sheet = show_pitch(announced_folder(), id_)
     if as_json:
-        _print_json(found.model_dump(mode="json") | {"file": str(sheet)})
+        shown = found.model_dump(mode="json") | {"file": str(sheet)}
+        _print_page(shown, "storyboard", page)
         return
     say(sheet)
     for place, shot in enumerate(found.storyboard, 1):
@@ -5561,10 +5642,10 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
     say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
 
 
-def _show_summary(folder: Folder, as_json: bool) -> None:
+def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_json(summary.model_dump(mode="json"))
+        _print_page(summary.model_dump(mode="json"), "clips", page)
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
@@ -5573,8 +5654,6 @@ def _show_summary(folder: Folder, as_json: bool) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
-    if summary.hint:
-        say(summary.hint)
 
 
 def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
@@ -5674,6 +5753,7 @@ def watch_(
             "of every clip. The model is never started.",
         ),
     ] = False,
+    page: Page = 1,
     folder_path: Annotated[
         Path | None,
         typer.Option("--folder", hidden=True, help="Used by the background queue."),
@@ -5704,10 +5784,12 @@ def watch_(
         wait=wait,
         results=results,
     )
+    if page > 1 and not (results and clip is None):
+        raise typer.BadParameter("--page goes with --results and no clip")
     folder = _queue_folder(folder_path, all_alone)
     if results:
         if clip is None:
-            _show_summary(folder, as_json)
+            _show_summary(folder, as_json, page)
         else:
             _show_clip_results(folder, clip, as_json)
         return
