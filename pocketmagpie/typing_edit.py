@@ -326,6 +326,11 @@ def _entered(
     ]
 
 
+def _clips_used(folder: Folder, cut: Revision) -> set[str]:
+    used = {clip.file for clip in cut.clips} | {inset.file for inset in cut.insets}
+    return {file.clip for file in clips(folder) if file.clip and file.id in used}
+
+
 def without_earlier(
     placed: list[Placed],
     clip: str,
@@ -413,9 +418,7 @@ def zoom_on_typing(
         tapped = taps(pressed, wanted.taps, wanted.volume, fps) if wanted.taps else []
         if wanted.names:
             now = range(footage.first_frame, footage.first_frame + len(footage.due))
-            in_the_cut = {each.shot for each in old.clips} | {
-                each.shot for each in old.insets
-            }
+            in_the_cut = _clips_used(folder, old)
             kept = without_earlier(
                 old.sounds, footage.clip, now, target.elsewhere, in_the_cut, fps
             )

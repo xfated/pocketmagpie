@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from helpers import fails, ffmpeg, pmag, song_and_lengths
 
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import load_revision, revision_path
 from pocketmagpie.insets import Rest
 from pocketmagpie.sound import Placed
 from pocketmagpie.sound.library import add_sound
@@ -359,6 +359,18 @@ def test_only_taps_of_another_use_or_clip_in_the_cut_are_left():
     spans = [range(60), range(60, 120)]
     kept = without_earlier(placed, "c001", range(60), spans, {"c001", "c002"}, RATE)
     assert kept == [elsewhere, *others]
+
+
+def test_taps_of_an_assembled_shot_stay_when_another_clip_is_zoomed(
+    screen_clip, library_of_taps, monkeypatch
+):
+    other = {"sound": "tap_a", "at": 0.5, "typing_of": "c002"}
+    over_another_clip(screen_clip, monkeypatch, insets=[screen_inset()], sounds=[other])
+    cut = load_revision(screen_clip)
+    cut.clips[0].shot = "c002_w01"
+    cut.save(revision_path(screen_clip, cut))
+    pmag("edit", "typing", 1, "--inset", "--taps", "bell")
+    assert other in pmag("build")["sounds"]
 
 
 def test_no_taps_stay_in_an_entrance_that_shows_no_typing(
