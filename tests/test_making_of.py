@@ -78,6 +78,9 @@ def test_amounts_rise_from_each_landing_and_run_backwards_when_reversed():
     assert zone == [0, 0, 0, 0, 0, 0.5, 1, 1]
     backwards, _ = making_of.amounts(given, 1, 0, 1, 10, (0, 4), True)
     assert backwards == [1, 0.5, 0, 0]
+    from_the_first_frame = made(start=0, every=0.2, steps=True, fade=0.1)
+    grade, _ = making_of.amounts(from_the_first_frame, 1, 0, 1, 10, (0, 3), False)
+    assert grade == [1, 1, 1]
     assert making_of.amounts(made(outlines={}), 1, 0, 1, 10, (0, 4), False) is None
 
 
@@ -93,22 +96,22 @@ def test_labels_and_outlines_follow_the_schedule():
         a_zone(name="sky", key={"light": (0.6, 1)}),
         a_zone(shape=a_shape()),
     ]
-    labels = made(start=0.5, every=1, labels={})
+    labels = made(start=0.5, every=1, steps=True, labels={})
     assert timed(making_of.uses(labels, masks, 2, 4, 10)) == [
         ("text", 2, 2.5, "Original"),
         ("text", 2.5, 3.5, "Whole picture graded"),
         ("text", 3.5, 4.5, "Mask 1: sky"),
-        ("text", 4.5, 6, "Mask 2"),
+        ("text", 4.5, 5.5, "Mask 2"),
     ]
-    plain = made(start=0, every=1, labels={"numbered": False})
-    assert [each[3] for each in timed(making_of.uses(plain, masks, 0, 4, 10))] == [
-        "Whole picture graded",
-        "sky",
-        "Mask 2",
+    without_steps = made(start=0.5, every=1, labels={"numbered": False})
+    assert timed(making_of.uses(without_steps, masks, 2, 4, 10)) == [
+        ("text", 2, 3.5, "Whole picture graded"),
+        ("text", 3.5, 4.5, "sky"),
+        ("text", 4.5, 5.5, "Mask 2"),
     ]
     lines = making_of.uses(made(start=0.5, every=1, outlines={}), masks, 2, 4, 10)
     [(effect, from_, to, settings)] = timed(lines)
-    assert (effect, from_, to) == ("trace", 4.3, 6)
+    assert (effect, from_, to) == ("trace", 4.3, 5.3)
     assert settings["around"] == {"zone": 2}
     assert making_of.uses(made(steps=True), masks, 2, 4, 10) == []
 

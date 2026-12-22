@@ -1,5 +1,5 @@
 import math
-from itertools import accumulate
+from itertools import accumulate, pairwise
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import BeforeValidator, Field, ValidationError
@@ -52,7 +52,7 @@ class MakingOf(State):
     start: Annotated[float, Field(ge=0), BeforeValidator(read_length)] = Field(
         default=0.7,
         description="The second of the shot when the clip's grade lands, or beats "
-        "such as '2 beats'.",
+        "such as '2 beats'. 0: graded from the first frame.",
     )
     every: Annotated[float, Field(gt=0), BeforeValidator(read_length)] = Field(
         default=0.7,
@@ -156,7 +156,7 @@ def amounts(
         slots.reverse()
     fade = round(made.fade * fps)
     return [
-        [_amount(frame, landed, fade) for frame in slots]
+        [1 if landed == 0 else _amount(frame, landed, fade) for frame in slots]
         for landed in landing_frames(made, zones, starts, fps)
     ]
 
@@ -171,32 +171,35 @@ def _use(
 
 
 def _outlines(
-    outlines: Outlines, zones: list[Zone], landed: list[int], end: int, fps: float
+    outlines: Outlines, zones: list[Zone], landed: list[int], fps: float
 ) -> list[tuple[int, int, str, dict[str, Any]]]:
     lead = round(outlines.lead * fps)
-    shows = [max(0, frame - lead) for frame in landed[1:]]
+    shows = [max(0, frame - lead) for frame in landed]
     line = outlines.model_dump(exclude={"lead"})
     return [
         (from_, to, "trace", {"around": {"zone": number}, **line})
-        for number, (zone, from_, to) in enumerate(
-            zip(zones, shows, [*shows[1:], end], strict=False), 1
+        for number, (zone, (from_, to)) in enumerate(
+            zip(zones, pairwise(shows[1:]), strict=True), 1
         )
         if zone.windowed
     ]
 
 
 def _labels(
-    labels: Labels, zones: list[Zone], landed: list[int], end: int
+    labels: Labels, zones: list[Zone], landed: list[int], steps: bool
 ) -> list[tuple[int, int, str, dict[str, Any]]]:
     masks = []
     for number, zone in enumerate(zones, 1):
         name = zone.name.strip()
         numbered = f"Mask {number}: {name}" if labels.numbered else name
         masks.append(numbered if name else f"Mask {number}")
-    words = [labels.original, labels.graded, *masks]
+    if steps:
+        words, shows = [labels.original, labels.graded, *masks], [0, *landed]
+    else:
+        words, shows = [labels.graded, *masks], [0, *landed[1:]]
     return [
         (from_, to, "text", label_settings(labels, each))
-        for each, from_, to in zip(words, [0, *landed], [*landed, end], strict=True)
+        for each, (from_, to) in zip(words, pairwise(shows), strict=True)
     ]
 
 
@@ -209,12 +212,12 @@ def uses(
 ) -> list[Use]:
     first = frame_at(starts, fps)
     end = shot_frame_count(starts, length, fps)
-    landed = landing_frames(made, len(zones), starts, fps)
+    landed_and_last_gone = landing_frames(made, len(zones) + 1, starts, fps)
     found = []
     if made.outlines:
-        found += _outlines(made.outlines, zones, landed, end, fps)
+        found += _outlines(made.outlines, zones, landed_and_last_gone, fps)
     if made.labels:
-        found += _labels(made.labels, zones, landed, end)
+        found += _labels(made.labels, zones, landed_and_last_gone, made.steps)
     return [
         _use(effect, (first + from_, first + min(to, end)), fps, settings)
         for from_, to, effect, settings in found
