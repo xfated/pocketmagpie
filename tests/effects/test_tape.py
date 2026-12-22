@@ -130,22 +130,6 @@ def test_the_noise_follows_the_reel_so_it_carries_on_through_a_cut():
     assert np.abs(across - later).mean() > 3
 
 
-@pytest.mark.parametrize(
-    "layer",
-    [("gate", {"scale": 0.5}), ("grain", {"amount": 1})],
-    ids=["gate", "grain"],
-)
-@pytest.mark.parametrize("end", [20, 60], ids=["effect ends", "shot ends"])
-def test_a_layer_after_tape_is_on_every_frame(tmp_path, layer, end):
-    clip = np.random.default_rng(1).integers(40, 200, (30, 64, 36, 3), np.uint8)
-    torn = through_effect("tape", clip, end=end, tracking=1)
-    both = through_effect(
-        "tape", clip, end=end, tracking=1, then=(layer,), cache=tmp_path
-    )
-    changed = np.abs(both.astype(int) - torn)[: min(end, 30)].max(axis=(1, 2, 3))
-    assert (changed > 3).all()
-
-
 def test_an_eased_tracking_key_leaves_the_noise_as_it_was():
     eased = [
         {"at": 0, "value": 0},

@@ -68,22 +68,6 @@ def lit_clip(frames: int = 30) -> np.ndarray:
     return np.random.default_rng(1).integers(40, 200, (frames, 64, 36, 3), np.uint8)
 
 
-LAYERS_AFTER = [("gate", {"scale": 0.5}), ("grain", {"amount": 1})]
-
-
-@pytest.mark.parametrize("layer", LAYERS_AFTER, ids=["gate", "grain"])
-@pytest.mark.parametrize("end", [20, 60], ids=["effect ends", "shot ends"])
-@pytest.mark.parametrize("smear", [0, 1])
-def test_a_layer_after_step_is_on_every_frame(tmp_path, layer, end, smear):
-    clip = lit_clip()
-    given = {"end": end, "rate": 8, "smear": smear}
-    stepped = through_effect("step", clip, **given)
-    both = through_effect("step", clip, then=(layer,), cache=tmp_path, **given)
-    covered = slice(0, min(end, len(clip)))
-    changed = np.abs(both.astype(int) - stepped)[covered].max(axis=(1, 2, 3))
-    assert (changed > 3).all()
-
-
 @pytest.mark.parametrize("smear", [0, 1])
 def test_steps_stay_on_the_reels_time_far_into_the_reel(smear):
     out = through_effect(

@@ -87,7 +87,7 @@ def mirror(
         return "null"
     name = on.instance
     return (
-        f"split=2[{name}_keep][{name}_fold];"
+        f"split=2[{name}_whole][{name}_fold];"
         f"[{name}_fold]{_reflected(on, side, line)}[{name}_mirrored];"
-        f"[{name}_keep][{name}_mirrored]overlay=format=gbrp:{enabled_on(shown, on.fps)}"
+        f"[{name}_whole][{name}_mirrored]overlay=format=gbrp:{enabled_on(shown, on.fps)}"
     )

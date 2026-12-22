@@ -28,14 +28,9 @@ def look_frames(
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
     size = f"s={edge}x{tall}:r={FPS}:d={SECONDS}"
     picture = f"{source}={size}" if source else f"color={backdrop}:{size}"
-    command = ["-f", "lavfi", "-i", picture]
-    command += [
-        "-vf",
-        f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}",
-        "-frames:v",
-        str(frames),
-    ]
-    return rgb_frames(command, edge, tall).astype(float)
+    graph = f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}"
+    arguments = ["-f", "lavfi", "-i", picture, "-vf", graph]
+    return rgb_frames(arguments, edge, tall, frames).astype(float)
 
 
 def made_filter(name: str, width: int, height: int, **settings) -> str:
@@ -100,7 +95,7 @@ def through_effect(
     command = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{wide}x{tall}"]
     command += ["-r", str(FPS), "-i", "pipe:0"]
     command += ["-vf", f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{','.join(made)}"]
-    return rgb_frames(command, wide, tall, clip.tobytes())
+    return rgb_frames(command, wide, tall, fed=clip.tobytes())
 
 
 def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings):

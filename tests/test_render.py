@@ -2,6 +2,7 @@ import json
 import math
 import shutil
 import subprocess
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated
@@ -39,7 +40,7 @@ from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
-from pocketmagpie.tools import Stalled, find_tool, run_tool
+from pocketmagpie.tools import Stalled, ToolError, find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -50,8 +51,6 @@ DRAFT_LONG_EDGE = 640
 
 @pytest.fixture(scope="module")
 def trip(shared_template):
-    """With proxies, which several tests need and one test must do without."""
-
     def build(made):
         make_trip(made, 640)
         with pytest.MonkeyPatch.context() as patch:
@@ -196,13 +195,12 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     def final():
         return CliRunner().invoke(app, ["render", "--final"]).stderr
 
-    def change(*args):
-        """While the final is made, after the size was read."""
+    def shrink_during_the_final(*args):
         settings["presets"]["formats"]["square"]["long_edge"] = 80
         FolderSettings.model_validate(settings).save(folder.state / "folder.json")
         return "anull"
 
-    monkeypatch.setattr(mix, "loudness", change)
+    monkeypatch.setattr(mix, "loudness", shrink_during_the_final)
     assert "changed during the render" in final()
     # The same for what a person confirmed in the app.
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
@@ -545,8 +543,7 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert "c001, c002" in missing.stderr
 
 
-def brightness(kind="draft"):
-    """Of the middle of each frame."""
+def middle_brightness(kind="draft"):
     [video] = pmag("render", f"--{kind}")["files"]
     size = (DRAFT_LONG_EDGE, 360) if kind == "draft" else (540, 304)
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
@@ -556,9 +553,35 @@ def brightness(kind="draft"):
 
 def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    levels = brightness()
+    levels = middle_brightness()
     # One level a frame in the first clip, and two in the second, which has 60 fps.
     assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
+
+
+def test_a_window_too_long_for_one_argument_still_renders(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    curved_push = {"ease": [0.4, 0, 0.2, 1], "angle": 30}
+    pmag(
+        "build",
+        json.dumps(
+            {
+                "clips": [
+                    {
+                        "clip": "c001",
+                        "in": 1,
+                        "until": 0.5,
+                        "then": {
+                            "transition": "push",
+                            "length": 0.2,
+                            "settings": curved_push,
+                        },
+                    },
+                    {"clip": "c002", "in": 0.5, "until": 1.1},
+                ]
+            }
+        ),
+    )
+    assert len(middle_brightness()) == 33
 
 
 def segments(folder):
@@ -567,15 +590,15 @@ def segments(folder):
 
 def test_a_grade_remakes_only_the_shots_that_it_changes(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    plain, before = brightness(), segments(folder)
+    plain, before = middle_brightness(), segments(folder)
     pmag("edit", "grade", "--clip", 2, "--exposure", 0.8)
-    one = brightness()
+    one = middle_brightness()
     assert one[:15] == pytest.approx(plain[:15], abs=0.5)
     assert one[15:].mean() > plain[15:].mean() + 5
     assert len(segments(folder) - before) == 1
     assert len(one) == len(plain)
     pmag("edit", "grade", "--exposure", -0.8)
-    assert brightness()[:15].mean() < plain[:15].mean() - 5
+    assert middle_brightness()[:15].mean() < plain[:15].mean() - 5
     assert len(segments(folder) - before) == 3
 
 
@@ -607,6 +630,16 @@ def test_the_grade_sheet_shows_each_clip_before_and_after(folder):
     )
 
 
+def test_a_grade_sheet_with_long_filters_is_the_same(folder, monkeypatch):
+    inline = Path(pmag("contact-sheet", "--grade")["file"])
+    pixels = cv2.imread(str(inline))
+    inline.unlink()
+    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 10)
+    from_files = Path(pmag("contact-sheet", "--grade")["file"])
+    assert list((folder.state / "cache/filters").iterdir())
+    assert np.array_equal(cv2.imread(str(from_files)), pixels)
+
+
 def test_a_grade_sheet_is_made_once_for_a_revision(folder):
     cut = load_revision(folder)
     path = Path(pmag("contact-sheet", "--grade")["file"])
@@ -627,13 +660,13 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     filters = effects.filters
     monkeypatch.setattr(effects, "filters", spy)
     build_two_shots(folder, monkeypatch)
-    plain, without = brightness(), segments(folder)
+    plain, without = middle_brightness(), segments(folder)
 
     def add(start, end, way="out"):
         fade = {"effect": "fade", "from": start, "to": end, "settings": {"way": way}}
         result = pmag("build", json.dumps({"effects": [fade]}))
         assert (result["clips"], result["effects"]) == (2, 1)
-        return brightness()
+        return middle_brightness()
 
     faded = add(7 / 30, 0.8)  # From the odd frame 7, over the cut at 15, to frame 24.
     outside = [*range(7), *range(24, 33)]
@@ -642,7 +675,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     assert seen[0] == (360, DRAFT_LONG_EDGE, 30, 0.233333, 0.8, ("cache", "effects"))
     four = [8, 12, 18]
     assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
-    assert brightness("final") == pytest.approx(faded, abs=2)
+    assert middle_brightness("final") == pytest.approx(faded, abs=2)
 
     # Only the shot under the effect is made again.
     assert len(segments(folder) - without) == 4  # Two shots, as draft and as final.
@@ -1086,7 +1119,7 @@ def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel(
     ("reads_from_files", "option"),
     [(True, "-/filter:v"), (False, "-filter_script:v")],
 )
-def test_a_long_filter_chain_goes_in_a_script_in_the_cache(
+def test_a_long_filter_chain_of_a_shot_stays_text_until_ffmpeg_gets_it_in_a_file(
     folder, monkeypatch, reads_from_files, option
 ):
     monkeypatch.setattr(
@@ -1096,14 +1129,16 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(
     keys = [Key(at=0, value=1), Key(at=100, value=2)]
     args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
 
-    short = render._filters(*args, Playback(1), (0, 30))
-    assert short[-2] == "-vf"
     long = render._filters(*args, Playback(keys), (0, 2500))
-    script = Path(long[long.index(option) + 1])
+    assert long[-2] == "-vf"
+    assert len(long[-1]) > 100_000
+    given = render._with_long_filters_in_files(folder, long)
+    script = Path(given[-1])
+    assert given[:-2] == long[:-2]
+    assert given[-2] == option
     assert script.is_relative_to(folder.state / "cache")
-    assert "-vf" not in long
-    assert len(script.read_text()) > 100_000
-    assert render._filters(*args, Playback(keys), (0, 2500)) == long
+    assert script.read_text() == long[-1]
+    assert render._with_long_filters_in_files(folder, long) == given
 
 
 @pytest.mark.parametrize(
@@ -1117,7 +1152,9 @@ def test_a_long_whole_graph_goes_in_a_script(
         render, "ffmpeg_reads_options_from_files", lambda: reads_from_files
     )
     graph = long_chain("[0:v]", "[v]")
-    given, script = render._filter_option(open_folder(tmp_path), graph, whole=True)
+    given, script = render._with_long_filters_in_files(
+        open_folder(tmp_path), ["-filter_complex", graph]
+    )
     assert given == option
     assert Path(script).read_text() == graph
 
@@ -1126,9 +1163,8 @@ def test_a_short_filter_chain_does_not_ask_for_the_version_of_ffmpeg(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(render, "ffmpeg_reads_options_from_files", pytest.fail)
-    folder = open_folder(tmp_path)
-    assert render._filter_option(folder, "null") == ["-vf", "null"]
-    assert render._filter_option(folder, "null", whole=True)[0] == "-filter_complex"
+    options = ["-vf", "null", "-filter_complex", "null"]
+    assert render._with_long_filters_in_files(open_folder(tmp_path), options) == options
 
 
 def long_chain(start="", end=""):
@@ -1147,12 +1183,51 @@ def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
     assert len(chain) > render.LONGEST_INLINE_FILTERS
 
     def rendered(filters):
-        options = render._filter_option(open_folder(tmp_path), filters, whole=whole)
+        inline = ["-filter_complex" if whole else "-vf", filters]
+        options = render._with_long_filters_in_files(open_folder(tmp_path), inline)
         mapped = ["-map", "[v]"] if whole else []
         raw = ["-frames:v", "3", "-pix_fmt", "gray", "-f", "rawvideo"]
         return run_tool("ffmpeg", "-i", clip, *mapped, *options, *raw)
 
     assert rendered(chain) == rendered("negate".join(ends))
+
+
+def test_a_filter_script_that_fails_to_be_written_leaves_nothing(folder, monkeypatch):
+    def full(descriptor):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pocketmagpie.state.os.fsync", full)
+    with pytest.raises(OSError, match="disk full"):
+        render._filters_file(folder, "null")
+    assert not list((folder.state / "cache/filters").iterdir())
+
+
+def picture_that_stays(made):
+    levels = "color=s=64x64:r=30:d=1,format=gray,geq=lum='8*N'"
+    stays = "duration='if(eq(N,29),5/TB,DURATION)'"
+    ffmpeg("-f", "lavfi", "-i", levels, "-bf", "0", "-bsf:v", f"setts={stays}", made)
+    return made
+
+
+def test_a_long_chain_shows_the_same_last_picture_that_stays_as_a_short_one(tmp_path):
+    clip = picture_that_stays(tmp_path / "stays.mp4")
+    folder = open_folder(tmp_path)
+
+    def shown(filters):
+        output = folder.state / "shown.mkv"
+        output.unlink(missing_ok=True)
+        output.parent.mkdir(exist_ok=True)
+        render._play(
+            folder,
+            partial(run_tool, "ffmpeg", output=output, folder=folder.state),
+            [(clip, "3.000000", 1)],
+            ["-vf", f"fps=30:start_time=0,{filters}", "-frames:v", "3", "-c:v", "ffv1"],
+        )
+        return run_tool("ffmpeg", "-i", output, "-pix_fmt", "gray", "-f", "rawvideo")
+
+    short = shown("negate")
+    assert shown(long_chain()) == short
+    assert np.frombuffer(short, np.uint8).mean() < 50
 
 
 def frame_means(folder):
@@ -1205,7 +1280,22 @@ def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
         raise Stalled("stuck")
 
     with pytest.raises(Stalled):
-        render._play(stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+        render._play(open_folder(tmp_path), stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+    assert len(calls) == 1
+
+
+def test_a_keyed_speed_shot_keeps_ffmpegs_own_error(tmp_path):
+    calls = []
+
+    def broken(*args):
+        calls.append(args)
+        raise ToolError("ffmpeg's own reason")
+
+    keyed = [Key(at=0, value=1), Key(at=1, value=2)]
+    with pytest.raises(ToolError, match="ffmpeg's own reason"):
+        render._play(
+            open_folder(tmp_path), broken, [(tmp_path / "a.mp4", "1", keyed)], []
+        )
     assert len(calls) == 1
 
 
@@ -1242,7 +1332,7 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
         laid.update(cells=cells, columns=columns, box=box)
         return np.zeros((1, 1, 3), np.uint8)
 
-    monkeypatch.setattr(sheets, "_frame", fake_frame)
+    monkeypatch.setattr(sheets, "clip_frame", fake_frame)
     monkeypatch.setattr(sheets, "_cells", fake_cells)
     cut = load_revision(folder)
     sheets._graded_cells(folder, cut)

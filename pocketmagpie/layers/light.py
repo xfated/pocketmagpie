@@ -125,15 +125,13 @@ def highlights(
     )
 
 
-def screened_over_shot(
-    on: Canvas, light: str, commands: list[str], finish: str = ""
-) -> str:
+def screened_over_shot(on: Canvas, light: str, commands: list[str]) -> str:
     name = f"{on.instance}_shot"
     enabled = enabled_on(covered_frames(on), on.fps)
     return (
         f"split[{name}_keep][{name}_in];"
         f"[{name}_in]{sent(commands)}{light},format=gbrp"
-        f",scale={on.width}:{on.height}:flags=bilinear{finish}[{name}_light];"
+        f",scale={on.width}:{on.height}:flags=bilinear[{name}_light];"
         f"[{name}_keep][{name}_light]blend=all_mode=screen:{enabled}"
     )
 

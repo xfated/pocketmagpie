@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 from typing import Annotated
 
@@ -7,21 +6,18 @@ from pydantic import Field
 
 from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
-    FINE_TIME_BASE,
     LUMA_AS_GREY,
     Canvas,
     Colour,
     KeyedFraction,
+    blend_sends_and_filter,
     colour_channels,
     effect,
     enabled_on,
+    rest_of,
     shown_frames,
 )
-from pocketmagpie.effects.colour_map import (
-    blend_sends_and_filter,
-    rest_of,
-)
-from pocketmagpie.state import write_atomically
+from pocketmagpie.state import short_fingerprint, write_atomically
 
 PitchSize = Annotated[float, Field(ge=0.004, le=0.1)]
 # The press angles of cyan, magenta and yellow, from black's at 45, keep the screens from beating.
@@ -52,8 +48,8 @@ def _evenly_spread_thresholds(
 
 
 def _screen(on: Canvas, pitch: float, angles: list[float], margin: float) -> Path:
-    facts = f"{SCREEN_VERSION} {on.width}x{on.height} {pitch:.6f} {angles} {margin:.6f}"
-    path = on.cache / f"screen-{hashlib.sha256(facts.encode()).hexdigest()[:16]}.ppm"
+    made_from = [SCREEN_VERSION, on.width, on.height, pitch, angles, margin]
+    path = on.cache / f"screen-{short_fingerprint(made_from, 16)}.ppm"
     if not path.exists():
         planes = np.dstack(
             [
@@ -125,8 +121,8 @@ def halftone(
     sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
     return (
         f"split=2[{name}_shot][{name}_tone];"
-        f"{colours.movie_filter(screen)},format=gbrp,{FINE_TIME_BASE}"
-        f",setpts={on.shot_first_frame}/{on.fps}/TB[{name}_screen];"
+        f"{colours.movie_filter(screen)},format=gbrp,settb=1/{on.fps}"
+        f",setpts={on.shot_first_frame}[{name}_screen];"
         f"[{name}_tone]{tones}[{name}_grey];"
         f"[{name}_grey][{name}_screen]blend=all_mode=grainextract:{when},"
         f"lutrgb={_inked(gain, dots, colour_channels(paper))}:{when},"

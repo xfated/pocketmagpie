@@ -409,6 +409,24 @@ def test_the_missing_cut_out_command_has_the_point_and_kind_asked_for(folder):
     assert "render" not in shown
 
 
+def test_more_points_are_in_the_missing_cut_out_command(folder):
+    edit(shot())
+    more = ["--also", "0.4,0.6", "--without", "0.9,0.9"]
+    shown = refusal(1, "--at", "0.4,0.5", *more)
+    assert "--at 0.4,0.5 --also 0.4,0.6 --without 0.9,0.9" in " ".join(shown.split())
+
+
+@pytest.mark.parametrize(
+    ("good", "says"),
+    [(None, "nobody has checked"), (False, "was judged bad: all of it")],
+)
+def test_no_keys_from_a_cut_out_that_is_not_judged_good(folder, good, says):
+    edit(shot())
+    wanted = asked_range(refusal(1))
+    save_fake_cutouts(folder, *wanted, Of.things, None, SHAPE, moving_box, good=good)
+    assert says in " ".join(refusal(1).split())
+
+
 def test_the_printed_output_says_to_use_the_formats_own_keys(folder):
     pmag("set", "framing.default_mode=fit")
     edit(shot())

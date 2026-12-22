@@ -3,9 +3,15 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Canvas, effect, shown_at, shown_frames
+from pocketmagpie.effects.base import (
+    Canvas,
+    Fraction,
+    Moving,
+    effect,
+    shown_at,
+    shown_frames,
+)
 from pocketmagpie.keys import (
-    Key,
     Keyed,
     expression,
     first_value,
@@ -34,7 +40,7 @@ def _k1(bulge: float, corner: float) -> float:
     return (bulge if bulge > 0 else bulge * PINCH_K1) / corner**2
 
 
-def _while_shown(value: float | list[Key], on: Canvas, bounds: Keyed) -> str:
+def _while_shown(value: Moving, on: Canvas, bounds: Keyed) -> str:
     shown = shown_at(shown_frames(on), on.fps)
     return f"(({expression(value, on.fps, bounds)})*{shown})"
 
@@ -55,7 +61,7 @@ def _scaled_to(name: str, on: Canvas, width: str, height: str, x: str, y: str) -
     )
 
 
-def _bulged(on: Canvas, bulge: float | list[Key], x: float, y: float) -> str:
+def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
     shown = shown_frames(on)
     name = f"lenscorrection@{on.instance}"
     wide, tall = on.width + 2 * BORDER, on.height + 2 * BORDER
@@ -88,7 +94,7 @@ def _grown(length: int, fringe: str, share: float) -> str:
     return f"{length}+2*floor({length}*{share}*{fringe}+0.5)"
 
 
-def _fringed(on: Canvas, fringe: float | list[Key], x: float, y: float) -> str:
+def _fringed(on: Canvas, fringe: Moving, x: float, y: float) -> str:
     name = on.instance
     spread = _while_shown(fringe, on, FRINGE)
 
@@ -119,7 +125,7 @@ def _fringed(on: Canvas, fringe: float | list[Key], x: float, y: float) -> str:
 def lens(
     on: Canvas,
     bulge: Annotated[
-        float | list[Key],
+        Moving,
         BULGE,
         Field(
             description="Above 0 bulges like a fisheye, below 0 pinches the edges inwards "
@@ -128,19 +134,15 @@ def lens(
         ),
     ] = 0,
     fringe: Annotated[
-        float | list[Key],
+        Moving,
         FRINGE,
         Field(
             description="Colour fringes: how far red and blue part at the left and "
             "right edge, as a part of the frame's width. None at the centre."
         ),
     ] = 0,
-    x: Annotated[
-        float, Field(ge=0, le=1, description="Centre, from the left edge.")
-    ] = 0.5,
-    y: Annotated[
-        float, Field(ge=0, le=1, description="Centre, from the top edge.")
-    ] = 0.5,
+    x: Annotated[Fraction, Field(description="Centre, from the left edge.")] = 0.5,
+    y: Annotated[Fraction, Field(description="Centre, from the top edge.")] = 0.5,
 ) -> str:
     """Bend the picture like a lens, and part its colours towards the edges."""
     if not shown_frames(on):

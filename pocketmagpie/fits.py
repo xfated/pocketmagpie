@@ -22,6 +22,7 @@ from pocketmagpie.analyse import (
 from pocketmagpie.cutouts import (
     NoSubject,
     Of,
+    Target,
     clip_cutouts,
     frame_range,
     pictures_of,
@@ -59,6 +60,7 @@ from pocketmagpie.state import (
 
 FULL_RANGE = 255
 MOST_FRAMES_APART = 2
+MOST_OF_THE_PICTURE = 0.5
 CANNY_BAND = 0.33
 CANNY_FLOOR = 25
 NEEDS_A_MAC = (
@@ -88,6 +90,7 @@ CROSSING_SETTINGS = {
     "crossing_gap",
     "crossing_jump",
     "crossing_travel",
+    "crossing_calm",
 }
 
 
@@ -311,7 +314,7 @@ def still_cut_out(
     person = still.subject and still.subject.kind == "person"
     for of in (Of.people, Of.things) if person else (Of.things,):
         try:
-            report = clip_cutouts(folder, still.clip, start, end, of, None)
+            report = clip_cutouts(folder, still.clip, start, end, Target(of, None))
             break
         except NoSubject:
             continue
@@ -384,11 +387,17 @@ def _crossings_in(
     if len(frames) < 2:
         return []
     moving = _moving(frames, settings)
+    calm = moving.mean(axis=(1, 2)) <= settings.crossing_calm
     found = [
         crossing
         for along, sides in ((2, ACROSS), (1, DOWN))
         for crossing in _passes(
-            _heights(np.moveaxis(moving, along, 1)), sides, clip, start, settings
+            _heights(np.moveaxis(moving, along, 1)),
+            calm,
+            sides,
+            clip,
+            start,
+            settings,
         )
     ]
     return sorted(found, key=lambda each: each.start)
@@ -438,9 +447,11 @@ def _follow_offset(
 ) -> float:
     agree = np.abs(picture - previous) <= level
     if agree.mean() < least:
-        previous = _nearest_peak(picture, previous, level, least)
-        agree = np.abs(picture - previous) <= level
-    return float(np.median(picture[agree])) if agree.mean() >= least else previous
+        peak = _nearest_peak(picture, previous, level, least)
+        agree = np.abs(picture - peak) <= level
+        if agree.mean() < MOST_OF_THE_PICTURE:
+            return previous
+    return float(np.median(picture[agree]))
 
 
 def _nearest_peak(
@@ -469,6 +480,7 @@ def _heights(moving: NDArray[np.bool_]) -> NDArray[np.float32]:
 
 def _passes(
     heights: NDArray[np.float32],
+    calm: NDArray[np.bool_],
     sides: tuple[Side, Side],
     clip: str,
     start: Seconds,
@@ -484,15 +496,20 @@ def _passes(
     objects = _linked(
         np.asarray(labels, np.int32), count, round(positions * settings.crossing_jump)
     )
+    spans = {
+        label: _spans(objects == label, sides, settings.crossing_travel)
+        for label in range(1, int(objects.max()) + 1)
+    }
+    kept = _between_calm([span for each in spans.values() for span in each], calm)
     found = []
 
     def at(index: int) -> Seconds:
         return round(start + index / settings.crossing_fps, 3)
 
-    for label in range(1, int(objects.max()) + 1):
+    for label, its_spans in spans.items():
         inside = objects == label
         area = np.where(inside, heights, 0).sum(axis=1)
-        for span in _spans(inside, sides, settings.crossing_travel):
+        for span in (each for each in its_spans if each in kept):
             rows = slice(span.first, span.last + 1)
             found.append(
                 Crossing(
@@ -506,6 +523,28 @@ def _passes(
                 )
             )
     return found
+
+
+def _between_calm(spans: list[Span], calm: NDArray[np.bool_]) -> set[Span]:
+    kept: set[Span] = set()
+    for group in _overlapping_or_touching(spans):
+        before = max(group[0].first - 1, 0)
+        after = min(max(span.last for span in group) + 1, len(calm) - 1)
+        if calm[before] and calm[after]:
+            kept.update(group)
+    return kept
+
+
+def _overlapping_or_touching(spans: list[Span]) -> list[list[Span]]:
+    groups: list[list[Span]] = []
+    reached = -1
+    for span in sorted(spans, key=lambda span: span.first):
+        if groups and span.first <= reached + 1:
+            groups[-1].append(span)
+        else:
+            groups.append([span])
+        reached = max(reached, span.last)
+    return groups
 
 
 def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int32]:
@@ -600,7 +639,7 @@ def _crossings(
             still.start,
             still.end,
             *settings.model_dump(include=CROSSING_SETTINGS).values(),
-            "crossings2",
+            "crossings3",
         ],
         "json",
     )

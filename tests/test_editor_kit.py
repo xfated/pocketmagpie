@@ -5,7 +5,7 @@ from itertools import pairwise
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, effects, transitions
+from pocketmagpie import chat, effects, transitions, zones
 from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
@@ -141,6 +141,7 @@ def test_the_example_pitch_is_one_that_pitch_add_reads():
     text = (SKILLS / "pitch/SKILL.md").read_text()
     [block] = re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
     pitch = PitchDraft.model_validate_json(block)
+    assert all(shot.link for shot in pitch.storyboard[1:])
     for shot in pitch.storyboard:
         assert all(
             tool in effects.EFFECTS or tool in transitions.TRANSITIONS
@@ -200,6 +201,14 @@ def test_the_effects_recipes_are_ones_that_build_reads(library, beat_seconds):
         for use in recipe.get("collages", []):
             Gathered.model_validate(use, context=beats)
         Mix.model_validate(recipe.get("mix", {}))
+
+
+def test_the_grading_recipes_are_zones_that_an_edit_takes():
+    text = (SKILLS / "grade/SKILL.md").read_text()
+    recipes = re.findall(r"`(\[\{.+?\}\])`", text)
+    assert len(recipes) >= 6
+    for recipe in recipes:
+        zones.ZONES.validate_json(recipe)
 
 
 def test_the_effects_skill_names_every_sound_kind():

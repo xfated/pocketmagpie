@@ -122,6 +122,7 @@ def _result_in_words(result: object) -> object:
 
 
 Seconds = float
+Fraction = Annotated[float, Field(ge=0, le=1)]
 
 # Saved times keep six decimals, so their sums can drift just past a half frame. Real times
 # in 29.97 and 23.976 fps formats sit on thousandths of a frame, so the limit is off them.
@@ -967,6 +968,14 @@ class CutoutsSettings(State):
         description="The most empty frames in a row that are filled from the nearer "
         "frame that has a cut-out. Longer gaps stay empty.",
     )
+    steady: Seconds = Field(
+        default=0.1,
+        ge=0,
+        le=0.25,
+        description="How many seconds each way vote on a cut-out's every pixel, "
+        "following the picture's motion, so that edges stop flickering and a part "
+        "missed on a few frames comes back. 0 turns it off.",
+    )
 
 
 class FitsSettings(State):
@@ -1016,7 +1025,8 @@ class FitsSettings(State):
         le=1,
         description="The least share of a frame that must keep the previous frame's "
         "brightness (within fits.crossing_level) for that brightness to be followed. "
-        "Under it, the nearest brightness that this share of the frame has is taken.",
+        "Under it, the nearest brightness that this share of the frame has is looked "
+        "for, and taken only when at least half of the frame has it.",
     )
     crossing_cover: float = Field(
         default=0.3,
@@ -1052,6 +1062,16 @@ class FitsSettings(State):
         "the top or bottom), as a share, something seen in two or more frames must "
         "travel for it to count as crossing when it is not seen at the edges: its "
         "speed carries it in and out.",
+    )
+    crossing_calm: float = Field(
+        default=0.2,
+        ge=0,
+        le=1,
+        description="The most of a frame, as a share of its pixels, that may be moving "
+        "(see fits.crossing_level) just before something crossing is first seen and "
+        "just after it is last seen, or in the first or last frame of the still shot "
+        "when it is seen there. Things crossing sideways (or up and down), in either "
+        "direction, at overlapping or touching times are judged together.",
     )
     free_share: float = Field(
         default=0.2,
@@ -1226,6 +1246,21 @@ class HitsSettings(State):
     )
 
 
+class SongChangesSettings(State):
+    reach: int = Field(
+        default=16,
+        ge=4,
+        description="How many beats before and after each beat are compared to find "
+        "where the song changes. Tried on one real song only.",
+    )
+    least_db: float = Field(
+        default=4,
+        ge=0,
+        description="How different, in dB, the two sides of a beat must be for the "
+        "song to change there. Tried on one real song only.",
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
@@ -1236,6 +1271,7 @@ class FolderSettings(State):
     cutouts: CutoutsSettings = CutoutsSettings()
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
+    song_changes: SongChangesSettings = SongChangesSettings()
     watch: WatchSettings = WatchSettings()
     checks: CheckSettings = CheckSettings()
     health: HealthSettings = HealthSettings()

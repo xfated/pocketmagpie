@@ -9,13 +9,14 @@ from pocketmagpie.effects.base import (
     Fraction,
     KeyedColour,
     KeyedFraction,
+    Moving,
     coloured_on_reel,
     covered_frames,
     effect,
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import UNIT, Keyed, on_frames
 from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
 
 RATIO = Keyed(0.2, 5)
@@ -101,7 +102,7 @@ def _mask(window: Window, size: tuple[int, int]) -> np.ndarray:
 def gate(
     on: Canvas,
     ratio: Annotated[
-        float | list[Key],
+        Moving,
         RATIO,
         Field(
             description="Width over height of the window. The window is the largest "
@@ -109,7 +110,7 @@ def gate(
         ),
     ] = 1.85,
     scale: Annotated[
-        float | list[Key],
+        Moving,
         SCALE,
         Field(description="Size of the window, as a part of the largest that fits."),
     ] = 1,

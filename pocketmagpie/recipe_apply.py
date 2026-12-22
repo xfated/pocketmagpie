@@ -105,11 +105,14 @@ def _lay_effects(
     end = frame_at(new_length, fps)
     ends = f"the reel ends at {new_length:.1f} s"
     unseen = "it started after the end of the recipe's reel, where it was never seen"
+    old_object = "it used an object of the old clip; add it again with a new object"
     kept: list[Use] = []
     dropped: list[Dropped] = []
     for number, use in enumerate(uses, 1):
         what = f"effect {number} {use.effect}"
-        if frame_at(use.from_, fps) >= old_end:
+        if use.settings.get("object"):
+            dropped.append(_dropped(what, use.from_, use.to, old_object))
+        elif frame_at(use.from_, fps) >= old_end:
             dropped.append(_dropped(what, use.from_, use.to, unseen))
         elif frame_at(use.from_, fps) >= end:
             dropped.append(_dropped(what, use.from_, use.to, ends))

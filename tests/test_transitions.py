@@ -9,6 +9,7 @@ from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from pocketmagpie import render
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
@@ -253,6 +254,23 @@ def test_an_effect_is_drawn_after_the_transition(folder, monkeypatch):
     faded_mix = middles()
     factor = faded_cut[1:-1] / bare_cut[1:-1]
     assert faded_mix[1:-1] == pytest.approx(bare_mix[1:-1] * factor, abs=2.5)
+
+
+def test_a_long_window_graph_reaches_ffmpeg_in_a_file(folder, monkeypatch):
+    calls = []
+
+    def spy(*args, **options):
+        if "join" not in options:
+            calls.append(args)
+        return run_tool(*args, **options)
+
+    monkeypatch.setattr(render, "run_tool", spy)
+    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 100)
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    assert len(middles()) == 33
+    assert not [args for args in calls if "-filter_complex" in args]
+    from_files = {"-/filter_complex", "-filter_complex_script"}
+    assert [args for args in calls if from_files & set(args)]
 
 
 def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):

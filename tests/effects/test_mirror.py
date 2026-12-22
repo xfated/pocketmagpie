@@ -65,3 +65,13 @@ def test_two_mirrors_on_one_shot_have_their_own_labels():
         for name in ("one", "two")
     )
     assert "one" in first and "one" not in second
+
+
+def test_a_mask_and_a_blend_leave_the_rest_of_the_shot_alone(tmp_path):
+    settings = {"source": "rgbtestsrc", "painted": PATTERN, "frame_height": TALL}
+    shot = look_frames("lens", WIDE, **settings)
+    mask = {"matte": "wipe"}
+    joined = look_frames(
+        "mirror", WIDE, cache=tmp_path, mask=mask, blend="lighten", **settings
+    )
+    assert np.abs(joined - shot).max() <= 1

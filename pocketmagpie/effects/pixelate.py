@@ -2,8 +2,8 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
-from pocketmagpie.keys import Key, Keyed, first_value, on_frames, sendcmd_script
+from pocketmagpie.effects.base import Canvas, Moving, effect, enabled_on, shown_frames
+from pocketmagpie.keys import Keyed, first_value, on_frames, sendcmd_script
 
 SIZE = Keyed(0.002, 0.26)
 # ffmpeg's pixelize takes blocks of at most 1024 pixels: a 3840-row final has at most 0.26.
@@ -23,7 +23,7 @@ def _block(size: float, height: int) -> int:
 def pixelate(
     on: Canvas,
     size: Annotated[
-        float | list[Key],
+        Moving,
         SIZE,
         Field(description="One square block, as a part of the frame's height."),
     ] = 0.03,

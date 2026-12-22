@@ -1,9 +1,9 @@
 import json
 import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from contracts.checks import rgb_frames
 from helpers import pmag
 from test_insets import BLUE, GREEN, box, draft_frames, shots, trip
 
@@ -11,7 +11,6 @@ from pocketmagpie.assemble import load_revision
 from pocketmagpie.compose import layered
 from pocketmagpie.effects.base import BLEND_MODES
 from pocketmagpie.state import open_folder
-from pocketmagpie.tools import find_tool
 
 __all__ = ["trip"]
 
@@ -37,11 +36,8 @@ def layered_frames(mode, opacity=1.0, shown="1"):
         f"colorchannelmixer=aa={opacity}[inset0]"
     )
     graph = layered("base", 0, overlay, mode, f"enable='{shown}'", "out")
-    command = [find_tool("ffmpeg"), "-v", "error", "-filter_complex"]
-    command += [f"{sources};{graph}", "-map", "[out]", "-pix_fmt", "rgb24"]
-    command += ["-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, SIZE, SIZE, 3).astype(int)
+    command = ["-filter_complex", f"{sources};{graph}", "-map", "[out]"]
+    return rgb_frames(command, SIZE, SIZE).astype(int)
 
 
 def joined(mode):

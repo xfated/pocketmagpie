@@ -8,23 +8,21 @@ from pocketmagpie.colour import LUMA
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     LUMA_AS_GREY,
-    OPACITIES,
     Canvas,
     ColourKey,
     KeyedColour,
     KeyedFraction,
+    Moving,
+    blend_sends_and_filter,
     channels_on_frames,
     effect,
     enabled_on,
+    rest_of,
     shown_frames,
 )
 from pocketmagpie.keys import (
-    UNIT,
-    Key,
     Keyed,
-    first_value,
     on_frames,
-    sendcmd_prefix,
     sendcmd_script,
 )
 
@@ -77,7 +75,7 @@ def _lut(
     way: Way,
     shadows: str | list[ColourKey],
     highlights: str | list[ColourKey],
-    balance: float | list[Key],
+    balance: Moving,
 ) -> str:
     shown = shown_frames(on)
     low = channels_on_frames(shadows, on.fps, shown)
@@ -96,21 +94,6 @@ def _lut(
     if not any(isinstance(value, list) for value in (shadows, highlights, balance)):
         return made
     return f"sendcmd=c='{sendcmd_script(shown, on.fps, name, curves_on)}',{made}"
-
-
-def rest_of(share: float | list[Key]) -> float | list[Key]:
-    if isinstance(share, list):
-        return [key.model_copy(update={"value": 1 - key.value}) for key in share]
-    return 1 - share
-
-
-def blend_sends_and_filter(
-    on: Canvas, mode: str, strength: float | list[Key], options: str = ""
-) -> tuple[str, str]:
-    name = f"blend@{on.instance}"
-    sent = sendcmd_prefix(strength, on.fps, shown_frames(on), name, OPACITIES, UNIT)
-    mix = f"{name}=all_mode={mode}:all_opacity={first_value(strength):.6f}{options}"
-    return sent, mix
 
 
 @effect(
@@ -132,7 +115,7 @@ def colour_map(
         KeyedFraction, Field(description="0 is none, 1 is full.")
     ] = 0.5,
     balance: Annotated[
-        float | list[Key],
+        Moving,
         BALANCE,
         Field(
             description="Where the two colours cross over: above 0 gives more of the "
