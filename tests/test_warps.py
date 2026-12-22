@@ -15,6 +15,10 @@ SKY_OVER_LAND = "nullsrc=d=9,format=gbrp,geq=r=30:g='200*gte(Y,H/2)':b='200*lt(Y
 ROWS = "nullsrc=d=9,format=gbrp,geq=r='255*Y/H':g=60:b='255-255*Y/H'"
 
 
+def grey(level):
+    return f"nullsrc=d=9,format=gbrp,geq=r='{level}':g='{level}':b='{level}'"
+
+
 def shown(tmp_path, name, before=RED, after=BLUE, frames=FRAMES, **settings):
     return joined(tmp_path, name, before, after, frame=FRAME, frames=frames, **settings)
 
@@ -161,9 +165,57 @@ def test_no_glow_leaves_the_middle_dark(tmp_path):
     assert frame[60:100, 30:60].max() < 25
 
 
+def test_the_light_of_the_next_shot_arrives_before_its_picture(tmp_path):
+    grey_stripes = grey("80+80*mod(floor(X/9),2)")
+    lit = shown(tmp_path, "pass_light", grey_stripes, flat("0xe09020"), amount=1)
+    plain = shown(tmp_path, "pass_light", grey_stripes, flat("0xe09020"), amount=0)
+    before_the_melt = MIDDLE - 1
+    assert np.abs(plain[before_the_melt] - plain[0]).max() <= 3
+    reds, blues = lit[before_the_melt][..., 0], lit[before_the_melt][..., 2]
+    assert reds.mean() > plain[0][..., 0].mean() + 60
+    assert blues.mean() < plain[0][..., 2].mean() - 40
+    assert np.ptp(lit[before_the_melt][80, :, 1]) > 25
+
+
+def test_a_bright_shot_goes_dark_before_a_dark_one(tmp_path):
+    frame = shown(tmp_path, "pass_light", flat("0xf0f0f0"), flat("0x101010"), amount=1)
+    assert frame[MIDDLE - 1].mean() < 100
+
+
+def test_a_flat_shot_gains_the_contrast_of_the_next_one(tmp_path):
+    soft, hard = grey("120+16*lt(X,W/2)"), grey("70+116*lt(X,W/2)")
+    frames = shown(tmp_path, "pass_light", soft, hard, amount=1)
+    assert np.ptp(frames[MIDDLE - 1]) > np.ptp(frames[0]) + 3
+
+
+@pytest.mark.parametrize("frames", [2, 3])
+def test_a_very_short_melt_still_starts_on_the_plain_shot(tmp_path, frames):
+    first = shown(tmp_path, "pass_light", RED, BLUE, frames=frames)[0]
+    assert (first[..., 0] > 150).all()
+
+
+def test_each_height_takes_the_light_of_the_same_height(tmp_path):
+    frame = shown(tmp_path, "pass_light", flat("0x808080"), SKY_OVER_LAND)[MIDDLE - 1]
+    assert frame[10, 45, 2] > frame[10, 45, 1] + 40
+    assert frame[150, 45, 1] > frame[150, 45, 2] + 40
+
+
+def test_the_bright_parts_of_the_next_shot_melt_in_first(tmp_path):
+    halves = grey("20+220*gte(X,W/2)")
+    frame = shown(tmp_path, "pass_light", flat("0x808080"), halves, amount=0)[17]
+    dark_side, bright_side = frame[80, 15, 0], frame[80, 75, 0]
+    assert (128 - dark_side) / 108 < (bright_side - 128) / 112 - 0.2
+
+
 @pytest.mark.parametrize(
     ("name", "settings"),
-    [("planet", {"spin": 1}), ("silk", {}), ("tide", {"waves": 1}), ("outlines", {})],
+    [
+        ("planet", {"spin": 1}),
+        ("silk", {}),
+        ("tide", {"waves": 1}),
+        ("outlines", {}),
+        ("pass_light", {}),
+    ],
 )
 def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
     frames = shown(tmp_path, name, ROWS, STRIPES, frames=48, **settings)
@@ -172,7 +224,7 @@ def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
     assert steps[-12:].max() < 25
 
 
-@pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines"])
+@pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines", "pass_light"])
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
     large = joined(tmp_path, name, STRIPES, ROWS, frame=(270, 480), frames=FRAMES)[8]

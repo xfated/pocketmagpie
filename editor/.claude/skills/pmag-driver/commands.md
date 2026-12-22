@@ -2045,6 +2045,19 @@ Examples:
 - `{"x": 0, "y": 1, "colour": "#40e0ff"}`
 - `{"detail": 1, "glow": 0.5}`
 
+### pass_light
+
+The light and colour of the shot slowly turn into those of the next one, height by height, then the next shot melts in, its bright parts first.
+
+`length` left out: 2 s.
+
+- `amount`: {"default": 0.9, "description": "How far the light of the shot moves to that of the next one before they melt together. 0 is a plain melt.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"amount": 0.6}`
+
 ### planet
 
 The shot curls up into a tiny planet, which spins while the next shot comes round it, then unrolls flat. Best with a level horizon and open sky in both shots. Place it with align.
