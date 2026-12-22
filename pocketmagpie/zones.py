@@ -34,7 +34,7 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 from pocketmagpie.timing import Playback
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.tools import encode_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.assemble import Clip
@@ -508,7 +508,7 @@ def window_video(
     )
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    encode_gray_frames(_drawn(window, frames), filmed.size, fps, output)
+    encode_frames(_drawn(window, frames), filmed.size, fps, output)
     return output
 
 

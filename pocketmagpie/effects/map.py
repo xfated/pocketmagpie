@@ -10,6 +10,7 @@ from pocketmagpie.effects.base import (
     KeyedFraction,
     MotionFps,
     Moving,
+    colour_channels,
     effect,
     held_frames,
     layer_over_shot,
@@ -119,8 +120,15 @@ def view_stops(
     ]
 
 
+def bgr(colour: str) -> drawn.Bgr | None:
+    if colour == "none":
+        return None
+    red, green, blue = colour_channels(colour)
+    return blue, green, red
+
+
 def _route_of(route: Route, height: int) -> drawn.Route:
-    colour = drawn.bgr(route.colour)
+    colour = bgr(route.colour)
     assert colour
     return drawn.Route(
         drawn.arced([spot(place).point for place in route.through], route.bend),
@@ -135,7 +143,7 @@ def _route_of(route: Route, height: int) -> drawn.Route:
 
 
 def _pin_of(pin: Pin, height: int) -> drawn.Pin:
-    colour = drawn.bgr(pin.colour)
+    colour = bgr(pin.colour)
     assert colour
     return drawn.Pin(
         spot(pin.place).point, pin.size * height, colour, pin.shape == "ring"
@@ -144,7 +152,7 @@ def _pin_of(pin: Pin, height: int) -> drawn.Pin:
 
 def _highlight_of(highlight: Highlight) -> tuple[int, drawn.Bgr]:
     assert isinstance(highlight.region, str)
-    shape, colour = resolve(highlight.region).shape, drawn.bgr(highlight.colour)
+    shape, colour = resolve(highlight.region).shape, bgr(highlight.colour)
     assert shape is not None and colour
     return shape, colour
 
@@ -243,7 +251,7 @@ def map(
             description="The least height of the view, in kilometres, so that one "
             "town doesn't fill the frame."
         ),
-    ] = 300,
+    ] = 600,
     water: Annotated[
         Paint,
         Field(description="black, white, #rrggbb, or none: clear, the shot shows."),
@@ -298,9 +306,9 @@ def map(
         return "null"
     height = on.height
     ground = drawn.Ground(
-        drawn.bgr(water),
-        drawn.bgr(land),
-        drawn.bgr(border),
+        bgr(water),
+        bgr(land),
+        bgr(border),
         border_line,
         region_borders,
         tuple(_highlight_of(each) for each in highlight),

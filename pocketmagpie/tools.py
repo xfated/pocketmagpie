@@ -291,18 +291,12 @@ def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
         raise
 
 
-def encode_gray_frames(
-    frames: Iterable[bytes], size: tuple[int, int], fps: float, output: Path
-) -> None:
-    encode_frames(frames, size, fps, output, "gray")
-
-
 def encode_frames(
     frames: Iterable[bytes],
     size: tuple[int, int],
     fps: float,
     output: Path,
-    pixels: str,
+    pixels: str = "gray",
 ) -> None:
     width, height = size
     command: list[str | Path] = [_ffmpeg(), "-v", "error", "-n", "-f", "rawvideo"]

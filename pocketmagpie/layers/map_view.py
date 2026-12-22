@@ -41,30 +41,38 @@ def _area(ring: np.ndarray) -> float:
     return abs(float(x @ np.roll(y, -1) - y @ np.roll(x, -1))) / 2
 
 
-def _main_part(land: maps.Land, shape: int) -> list[Extent]:
+def _shape_extents(land: maps.Land, shape: int) -> list[Extent]:
     rings = land.rings_of(shape)
     level = land.level(0)
-    main = max(rings, key=lambda ring: _area(level.ring(ring)))
-    left, top, right, bottom = land.boxes[main]
-    reach = PART_OF_A_REGION_WITHIN * max(right - left, bottom - top)
-    middle = (left + right) / 2
-    found = []
-    for ring in rings:
-        west, north, east, south = land.boxes[ring]
-        shift = wrapped((west + east) / 2 - middle) - ((west + east) / 2 - middle)
-        west, east = west + shift, east + shift
-        across = max(0, west - right, left - east)
-        down = max(0, north - bottom, top - south)
-        if math.hypot(across, down) <= reach:
-            found.append(Extent(west, east, north, south))
-    return found
+    main = max(range(len(rings)), key=lambda n: _area(level.ring(rings[n])))
+    west, north, east, south = land.boxes[rings].T.copy()
+    middle = (west + east) / 2
+    shift = wrapped(middle - middle[main]) - (middle - middle[main])
+    west, east = west + shift, east + shift
+    longest = max(east[main] - west[main], south[main] - north[main])
+    reach = PART_OF_A_REGION_WITHIN * longest
+
+    def near(taken: np.ndarray) -> np.ndarray:
+        across = np.maximum(west[:, None] - east[taken], west[taken] - east[:, None])
+        down = np.maximum(north[:, None] - south[taken], north[taken] - south[:, None])
+        apart = np.hypot(across.clip(0), down.clip(0))
+        found: np.ndarray = (apart <= reach).any(axis=1)
+        return found
+
+    taken = near(np.array([main]))
+    newest = taken
+    while land.kinds[rings[main]] == maps.REGION and newest.any():
+        newest = near(newest) & ~taken
+        taken |= newest
+    return [Extent(west[n], east[n], north[n], south[n]) for n in np.flatnonzero(taken)]
 
 
 def extents(spot: Spot) -> list[Extent]:
+    x, y = spot.point
+    own = [Extent(x, x, y, y)]
     if spot.shape is None:
-        x, y = spot.point
-        return [Extent(x, x, y, y)]
-    return _main_part(maps.land(), spot.shape)
+        return own
+    return own + _shape_extents(maps.land(), spot.shape)
 
 
 def _narrowest_cover(found: Sequence[Extent]) -> tuple[float, float]:

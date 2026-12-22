@@ -178,12 +178,8 @@ def _drop_older(name: str, kept: Path) -> None:
             path.unlink()
 
 
+@maps.made_up_land()
 def sample(name: str) -> Path:
-    with maps.made_up_land():
-        return _sample(name)
-
-
-def _sample(name: str) -> Path:
     kind, tool = _found(name)
     if folder().resolve() != Path.home().resolve() / ".pocketmagpie/samples":
         raise UserError(

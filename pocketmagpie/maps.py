@@ -1,9 +1,11 @@
 import json
 import math
+import re
+import struct
 import tempfile
 import unicodedata
-import urllib.request
 import zipfile
+import zlib
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -17,9 +19,10 @@ from typing import IO, Any, Literal, NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.state import UserError, file_sha256, refuse_devices, refuse_links
+from pocketmagpie.download import download
+from pocketmagpie.made_up_land import features
+from pocketmagpie.state import UserError, file_sha256, refuse_devices, refuse_own_link
 
-# Natural Earth v5.1.2 is public domain: no permission or credit is needed.
 RELEASE = "v5.1.2"
 URL = (
     f"https://raw.githubusercontent.com/nvkelso/natural-earth-vector/{RELEASE}/geojson"
@@ -28,31 +31,34 @@ SOURCES = {
     "countries": (
         "ne_10m_admin_0_countries",
         "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255",
+        13_287_234,
     ),
     "regions": (
         "ne_10m_admin_1_states_provinces",
         "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        40_726_851,
     ),
     "cities": (
         "ne_10m_populated_places",
         "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
+        19_359_003,
     ),
     "lakes": (
         "ne_10m_lakes",
         "2d036f53dedec578001c5c30c2959ee7d4eebc1306900fa4367c49929ec8f2d9",
+        5_043_554,
     ),
 }
-FILE_FORMAT = 1
+FILE_FORMAT = 2
 VERSION = f"natural-earth-{RELEASE}-{FILE_FORMAT}"
 MADE_UP_VERSION = "made-up-1"
 FETCH_COMMAND = "pmag maps fetch"
-DOWNLOAD_TIMEOUT_SECONDS = 60
 MAX_LATITUDE = 85.0
 TOLERANCES = (0.0, 4e-5, 1.6e-4, 6.4e-4, 2.56e-3)
 VERTICES_A_DEGREE = 1_000_000
-ON_THE_SEAM = 1e-6
+NAME_IN_A_LANGUAGE = re.compile("name_[a-z]{2,3}")
 
-COUNTRY, REGION, LAKE, REGION_LINE = range(4)
+COUNTRY, REGION, LAKE, COUNTRY_LINE, REGION_LINE = range(5)
 Kind = Literal["country", "region", "city"]
 
 
@@ -60,21 +66,12 @@ class Place(NamedTuple):
     full: str
     kind: Kind
     name: str
-    other_names: list[str]
-    inside: list[str]
+    other_names_folded: list[str]
+    inside_folded: list[str]
     latitude: float
     longitude: float
     size: float
     shape: int | None
-
-
-def mercator(longitude: float, latitude: float) -> tuple[float, float]:
-    clipped = math.radians(max(-MAX_LATITUDE, min(MAX_LATITUDE, latitude)))
-    return (longitude + 180) / 360, 0.5 - math.asinh(math.tan(clipped)) / (2 * math.pi)
-
-
-def latitude_of(y: float) -> float:
-    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
 
 
 def _projected(ring: Sequence[Sequence[float]]) -> np.ndarray:
@@ -83,6 +80,15 @@ def _projected(ring: Sequence[Sequence[float]]) -> np.ndarray:
     x = (degrees[:, 0] + 180) / 360
     y = 0.5 - np.arcsinh(np.tan(latitude)) / (2 * np.pi)
     return np.column_stack([x, y])
+
+
+def mercator(longitude: float, latitude: float) -> tuple[float, float]:
+    x, y = _projected([(longitude, latitude)])[0]
+    return float(x), float(y)
+
+
+def latitude_of(y: float) -> float:
+    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
 
 
 class Level(NamedTuple):
@@ -224,21 +230,33 @@ def _simplified_ring(topology: Topology, number: int, tolerance: float) -> np.nd
     return kept if len(kept) >= 3 else ring[:0]
 
 
-def _borders_between(
+Arc = tuple[np.ndarray, np.ndarray]
+
+
+def _arcs_of_each_ring(
     topology: Topology, owners: list[str]
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    seen: dict[tuple[int, ...], str] = {}
-    found = []
+) -> Iterator[tuple[tuple[int, ...], str, Arc]]:
     for number, owner in enumerate(owners):
         ring, numbers = topology.rings[number], topology.numbers[number]
         if len(ring) < 3:
             continue
         for arc in topology.arcs(number):
             along = tuple(numbers[arc].tolist())
-            key = min(along, along[::-1])
-            if seen.get(key) == owner:
-                found.append((ring[arc], numbers[arc]))
-            seen[key] = owner
+            yield min(along, along[::-1]), owner, (ring[arc], numbers[arc])
+
+
+def _each_arc_once(topology: Topology, owners: list[str]) -> list[Arc]:
+    arcs = _arcs_of_each_ring(topology, owners)
+    return list({key: arc for key, _, arc in arcs}.values())
+
+
+def _borders_between(topology: Topology, owners: list[str]) -> list[Arc]:
+    seen: dict[tuple[int, ...], str] = {}
+    found = []
+    for key, owner, arc in _arcs_of_each_ring(topology, owners):
+        if seen.get(key) == owner:
+            found.append(arc)
+        seen[key] = owner
     return found
 
 
@@ -278,6 +296,18 @@ def _rings_of_layer(
     return made, topology, owners
 
 
+def _lines(kind: int, arcs: list[Arc]) -> list[Ring]:
+    return [
+        Ring(
+            kind,
+            -1,
+            -1,
+            [_simplified_arc(*arc, tolerance) for tolerance in TOLERANCES],
+        )
+        for arc in arcs
+    ]
+
+
 def _arrays(shapes: list[Shape]) -> dict[str, np.ndarray]:
     rings: list[Ring] = []
     for kind in (COUNTRY, REGION, LAKE):
@@ -285,16 +315,10 @@ def _arrays(shapes: list[Shape]) -> dict[str, np.ndarray]:
         first = 1 + max((ring.polygon for ring in rings), default=-1)
         made, topology, owners = _rings_of_layer(layer, first)
         rings += made
+        if kind == COUNTRY:
+            rings += _lines(COUNTRY_LINE, _each_arc_once(topology, owners))
         if kind == REGION:
-            rings += [
-                Ring(
-                    REGION_LINE,
-                    -1,
-                    -1,
-                    [_simplified_arc(*arc, tolerance) for tolerance in TOLERANCES],
-                )
-                for arc in _borders_between(topology, owners)
-            ]
+            rings += _lines(REGION_LINE, _borders_between(topology, owners))
     rings = [ring for ring in rings if len(ring.levels[0]) >= 2]
     arrays: dict[str, np.ndarray] = {
         "kinds": np.array([ring.kind for ring in rings], np.uint8),
@@ -328,6 +352,19 @@ def _split_names(*given: object) -> list[str]:
     return list(dict.fromkeys(name for name in found if name))
 
 
+def _names_in_languages(facts: dict[str, Any]) -> list[object]:
+    return [
+        value
+        for key, value in facts.items()
+        if NAME_IN_A_LANGUAGE.fullmatch(key.lower())
+    ]
+
+
+def _to_match(names: list[str], besides: str = "") -> list[str]:
+    found = dict.fromkeys(map(folded, names))
+    return [each for each in found if each and each != folded(besides)]
+
+
 def _made_places(
     countries: list[dict[str, Any]],
     regions: list[dict[str, Any]],
@@ -341,13 +378,14 @@ def _made_places(
         names = _split_names(
             *(facts.get(key) for key in ("NAME_EN", "NAME_LONG", "ADMIN", "BRK_NAME")),
             *(facts.get(key) for key in ("FORMAL_EN", "NAME_ALT", "ABBREV")),
+            *_names_in_languages(facts),
         )
         name = facts["NAME"]
         place = Place(
             name,
             "country",
             name,
-            [each for each in names if each != name],
+            _to_match(names, name),
             [],
             facts["LABEL_Y"],
             facts["LABEL_X"],
@@ -360,7 +398,12 @@ def _made_places(
 
     def within(code: str, given: str) -> list[str]:
         nation = nations.get(code)
-        return [nation.name, *nation.other_names] if nation else _split_names(given)
+        return (
+            [nation.name, *nation.other_names_folded] if nation else _split_names(given)
+        )
+
+    def holding(*names: list[str]) -> list[str]:
+        return _to_match([each for some in names for each in some])
 
     people: Counter[tuple[str, str]] = Counter()
     for feature in cities:
@@ -382,14 +425,15 @@ def _made_places(
         )
         for each in (name, *names):
             region_names.setdefault((code, folded(each)), [name, *names])
-        size = sum(people[code, folded(each)] for each in {name, *names})
+        size = sum(people[code, each] for each in set(map(folded, (name, *names))))
+        names = _split_names(*names, *_names_in_languages(facts))
         places.append(
             Place(
                 f"{name}, {owner[0]}",
                 "region",
                 name,
-                [each for each in names if each != name],
-                owner,
+                _to_match(names, name),
+                holding(owner),
                 facts["latitude"],
                 facts["longitude"],
                 size,
@@ -403,15 +447,16 @@ def _made_places(
         owner = within(code, facts.get("ADM0NAME") or "")
         around = region_names.get((code, folded(region or "")), _split_names(region))
         names = _split_names(
-            *(facts.get(key) for key in ("NAMEASCII", "NAME_EN", "NAMEALT")),
+            *(facts.get(key) for key in ("NAMEASCII", "NAMEALT")),
+            *_names_in_languages(facts),
         )
         places.append(
             Place(
                 ", ".join(filter(None, (name, region, owner[0] if owner else None))),
                 "city",
                 name,
-                [each for each in names if each != name],
-                [*around, *owner],
+                _to_match(names, name),
+                holding(around, owner),
                 facts["LATITUDE"],
                 facts["LONGITUDE"],
                 max(0, facts.get("POP_MAX") or 0),
@@ -470,16 +515,9 @@ def data_path() -> Path:
     return Path.home() / f".pocketmagpie/maps/{VERSION}.npz"
 
 
-def _download(name: str, sha256: str, folder: Path) -> Path:
+def _download(name: str, sha256: str, size: int, folder: Path) -> Path:
     target = folder / f"{name}.geojson"
-    with (
-        urllib.request.urlopen(
-            f"{URL}/{name}.geojson", timeout=DOWNLOAD_TIMEOUT_SECONDS
-        ) as reply,
-        target.open("wb") as out,
-    ):
-        while chunk := reply.read(1 << 20):
-            out.write(chunk)
+    download(f"{URL}/{name}.geojson", target, longest=size)
     if file_sha256(target) != sha256:
         raise UserError(
             f"The downloaded {name} is not the pinned file, so nothing was kept. "
@@ -489,15 +527,9 @@ def _download(name: str, sha256: str, folder: Path) -> Path:
     return target
 
 
-def _refuse_a_link(path: Path) -> None:
-    refuse_links(path)
-    if path.is_symlink():
-        raise UserError(f"{path} is a link. Fix: remove the link.")
-
-
 def fetch() -> bool:
     path = data_path()
-    _refuse_a_link(path)
+    refuse_own_link(path)
     if path.is_file():
         return False
     refuse_devices(path)
@@ -505,8 +537,8 @@ def fetch() -> bool:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
             read = {}
-            for layer, (name, sha256) in SOURCES.items():
-                source = _download(name, sha256, Path(made))
+            for layer, pinned in SOURCES.items():
+                source = _download(*pinned, Path(made))
                 read[layer] = json.loads(source.read_bytes())["features"]
                 source.unlink()
             part = Path(made) / path.name
@@ -521,13 +553,34 @@ def fetch() -> bool:
     return True
 
 
+def _read(path: Path) -> Land:
+    with path.open("rb") as file, np.load(file) as packed:
+        arrays = dict(packed)
+    places = [Place(*each) for each in json.loads(arrays["places"].tobytes())]
+    land = Land(VERSION, places, arrays)
+    for number in range(len(TOLERANCES)):
+        land.level(number)
+    return land
+
+
+DAMAGED = (
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    EOFError,
+    RuntimeError,
+    struct.error,
+    zipfile.BadZipFile,
+    zlib.error,
+)
+
+
 @cache
 def _loaded(path: Path, changed_at: int) -> Land:
     try:
-        arrays = np.load(path)
-        places = [Place(*each) for each in json.loads(arrays["places"].tobytes())]
-        return Land(VERSION, places, arrays)
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        return _read(path)
+    except DAMAGED as error:
         raise UserError(
             f"The map data can't be read ({error}). Fix: delete {path.name} in "
             f"~/.pocketmagpie/maps, then run: {FETCH_COMMAND}"
@@ -548,9 +601,6 @@ def made_up_land() -> Iterator[None]:
 
 @cache
 def _made_up_data() -> Land:
-    # Imported here so that the made-up land is built only for samples and tests.
-    from pocketmagpie.made_up_land import features
-
     places, arrays = built(**features())
     return Land(MADE_UP_VERSION, places, arrays)
 
@@ -559,7 +609,7 @@ def land() -> Land:
     if _made_up.get():
         return _made_up_data()
     path = data_path()
-    _refuse_a_link(path)
+    refuse_own_link(path)
     if not path.is_file():
         raise UserError(f"There is no map data yet. Fix: {FETCH_COMMAND}")
     return _loaded(path, path.stat().st_mtime_ns)

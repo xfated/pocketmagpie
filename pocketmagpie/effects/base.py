@@ -627,10 +627,13 @@ def covered_frames(on: Canvas) -> range:
 
 
 def held_frames(on: Canvas, motion_fps: int) -> list[int]:
-    covered = covered_frames(on)
-    if not 0 < motion_fps < on.fps or not covered:
+    return held(covered_frames(on), on.fps, motion_fps)
+
+
+def held(covered: range, fps: float, motion_fps: int) -> list[int]:
+    if not 0 < motion_fps < fps or not covered:
         return list(covered)
-    pictures_a_frame = motion_fps / on.fps
+    pictures_a_frame = motion_fps / fps
     held = [
         covered.start
         + math.ceil(

@@ -36,16 +36,17 @@ def _entries(land: maps.Land) -> list[Entry]:
             place,
             folded(place.full),
             folded(place.name),
-            frozenset(map(folded, place.other_names)),
-            frozenset(map(folded, place.inside)),
+            frozenset(place.other_names_folded),
+            frozenset(place.inside_folded),
         )
         for place in land.places
     ]
 
 
 def _parts(query: str, inside: str | None) -> tuple[str, list[str]]:
-    name, *around = (folded(part) for part in query.split(","))
-    return name, [part for part in [*around, folded(inside or "")] if part]
+    name, *around = query.split(",")
+    around += (inside or "").split(",")
+    return folded(name), [part for part in map(folded, around) if part]
 
 
 def _tier(entry: Entry, typed: str, name: str) -> int | None:

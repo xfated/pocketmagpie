@@ -56,7 +56,14 @@ COUNTRIES = [
         (-100, 40),
         ABBREV="U.S.A.",
     ),
-    country("Japan", "JPN", 126_000_000, [box(130, 31, 142, 45)], (138, 36)),
+    country(
+        "Japan",
+        "JPN",
+        126_000_000,
+        [box(130, 31, 142, 45)],
+        (138, 36),
+        NAME_TR="Japonya",
+    ),
     country(
         "Fiji",
         "FJI",
@@ -65,7 +72,14 @@ COUNTRIES = [
         (178, -17),
     ),
 ]
+HAWAII = [
+    box(-156, 19, -155, 20),
+    box(-156.85, 20.15, -156.15, 20.85),
+    box(-157.7, 21, -157, 21.7),
+    box(-162, 23, -161.5, 23.5),
+]
 REGIONS = [
+    region("Hawaii", "USA", HAWAII, (-157.35, 21.35)),
     region("Alberta", "CAN", [ALBERTA], (-115, 55)),
     region("British Columbia", "CAN", [BRITISH_COLUMBIA], (-125, 55)),
     region("Québec", "CAN", [box(-80, 49, -60, 60)], (-70, 53), name_alt="Quebec"),
@@ -78,7 +92,7 @@ CITIES = [
     city("Banff", "Alberta", "CAN", 7_500, -115.57, 51.18),
     city("Jasper", "Alberta", "CAN", 3_900, -118.08, 52.88),
     city("Québec", "Québec", "CAN", 700_000, -71.2, 46.8, NAMEALT="Quebec City"),
-    city("Tokyo", "Tokyo", "JPN", 35_000_000, 139.75, 35.69),
+    city("Tokyo", "Tokyo", "JPN", 35_000_000, 139.75, 35.69, NAME_DE="Tokio"),
     city("Zürich", "", "USA", 100, -90, 40, NAMEALT="Turicum|Zuerich"),
 ]
 LAKES = [{"geometry": polygons(box(-118, 55, -113, 58))}]
@@ -93,10 +107,10 @@ FILES = {
 def serve(monkeypatch):
     """Answer the four downloads with these, pinned; return the addresses asked."""
     bodies, pins = {}, {}
-    for layer, (name, _) in maps.SOURCES.items():
+    for layer, (name, *_) in maps.SOURCES.items():
         body = json.dumps({"features": FILES[layer]}).encode()
         bodies[f"{maps.URL}/{name}.geojson"] = body
-        pins[layer] = name, hashlib.sha256(body).hexdigest()
+        pins[layer] = name, hashlib.sha256(body).hexdigest(), len(body)
     asked = []
 
     def urlopen(url, timeout):

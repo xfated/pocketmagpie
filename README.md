@@ -90,7 +90,7 @@ in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libr
 older Homebrew tools that rely on them.
 
 To draw maps from place names, run `pmag maps fetch` once. It downloads the public-domain
-[Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 21 MB
+[Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 28 MB
 copy in `~/.pocketmagpie/maps`.
 
 The small video model that watches your clips runs only on a Mac with Apple

@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -6,7 +5,7 @@ from pydantic import Field
 
 from pocketmagpie import effects
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.effects.base import held_frames
+from pocketmagpie.effects.base import held
 from pocketmagpie.effects.map import view_stops
 from pocketmagpie.effects.shape import POSITION
 from pocketmagpie.layers.map_view import on_screen, view_on_frame
@@ -22,7 +21,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.render import PlannedSize, planned_sizes
 from pocketmagpie.state import Folder, Seconds, State, UserError
 
-TOLERANCE = 0.002
+TOLERANCE = 0.001
 NOTE = (
     "Formats crop differently, and one effects list serves every format: set the "
     "project to one format (pmag set formats=...), then paste its own numbers and render."
@@ -93,13 +92,12 @@ def _of_format(
         settings.closest,
         planned.width / planned.height,
     )
-    on = effects.Canvas(*size, fps, *span, Path(), 0, 0, "")
-    held = held_frames(on, settings.motion_fps)
-    if not held:
+    frames = effects.frames_between(*span, fps)
+    shown_on = held(frames, fps, settings.motion_fps)
+    if not shown_on:
         raise UserError("The map is shorter than one frame. Fix: give it more time")
-    frames = list(effects.frames_between(*span, fps))
-    views = [view_on_frame(stops, fps, frame) for frame in held]
-    stepped = held != frames
+    views = [view_on_frame(stops, fps, frame) for frame in shown_on]
+    stepped = shown_on != list(frames)
     found = []
     for each in _places_of(settings):
         shown = np.array([on_screen(view, each.point, size) for view in views])
@@ -110,8 +108,8 @@ def _of_format(
         if (placed == placed[0]).all():
             x, y = float(placed[0, 0]), float(placed[0, 1])
         else:
-            x, y = _keys(placed, frames, fps, span, stepped)
-        outside = outside_spans(shown, range(frames[0], frames[-1] + 1), fps, span)
+            x, y = _keys(placed, list(frames), fps, span, stepped)
+        outside = outside_spans(shown, frames, fps, span)
         found.append(PlacedPlace(place=each.label, x=x, y=y, outside=outside))
     return found
 

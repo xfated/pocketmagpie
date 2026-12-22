@@ -1,6 +1,8 @@
 import ast
+import io
 import json
 import math
+import zipfile
 from itertools import pairwise
 from pathlib import Path
 
@@ -10,11 +12,18 @@ import pytest
 from helpers import build_two_shots, make_trip
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, maps, places
+from pocketmagpie import effects, map_positions, maps, places
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.effects.map import bgr
 from pocketmagpie.layers import map as drawn
-from pocketmagpie.layers.map_view import View, between, fitted, on_screen
+from pocketmagpie.layers.map_view import (
+    View,
+    between,
+    extents,
+    fitted,
+    on_screen,
+)
 from pocketmagpie.places import Spot
 from pocketmagpie.render import render_inputs
 from pocketmagpie.state import UserError, open_folder
@@ -51,8 +60,8 @@ def test_fetch_keeps_one_compact_file_and_asks_once(monkeypatch):
 
 def test_fetch_keeps_nothing_of_a_file_that_is_not_the_pinned_one(monkeypatch):
     map_data.serve(monkeypatch)
-    name, _ = maps.SOURCES["lakes"]
-    monkeypatch.setitem(maps.SOURCES, "lakes", (name, "0" * 64))
+    name, _, size = maps.SOURCES["lakes"]
+    monkeypatch.setitem(maps.SOURCES, "lakes", (name, "0" * 64, size))
     with pytest.raises(UserError, match="not the pinned file"):
         maps.fetch()
     assert kept_files() == []
@@ -80,6 +89,51 @@ def test_a_failed_download_says_how_to_go_on(monkeypatch):
     assert kept_files() == []
 
 
+def test_a_download_stops_when_it_is_longer_than_the_pinned_file(monkeypatch):
+    map_data.serve(monkeypatch)
+    name, sha256, size = maps.SOURCES["countries"]
+    monkeypatch.setitem(maps.SOURCES, "countries", (name, sha256, size - 1))
+    with pytest.raises(UserError, match="longer than the pinned file"):
+        maps.fetch()
+    assert kept_files() == []
+
+
+def without_a_member(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as whole:
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as part:
+            for name in whole.namelist():
+                if name != "points_2.npy":
+                    part.writestr(name, whole.read(name))
+    return out.getvalue()
+
+
+def with_a_flipped_stretch(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as packed:
+        later = packed.getinfo("points_3.npy")
+    start = later.header_offset + 30 + len(later.filename) + 64
+    return data[:start] + bytes(8) + data[start + 8 :]
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        lambda data: b"",
+        lambda data: b"hello",
+        lambda data: data[: len(data) // 2],
+        with_a_flipped_stretch,
+        without_a_member,
+    ],
+    ids=["empty", "garbage", "cut short", "a later member", "a member missing"],
+)
+def test_a_damaged_data_file_says_how_to_get_it_again(monkeypatch, damaged):
+    map_data.install(monkeypatch)
+    path = maps.data_path()
+    path.write_bytes(damaged(path.read_bytes()))
+    with pytest.raises(UserError, match="can't be read.*pmag maps fetch"):
+        maps.land()
+
+
 def test_without_the_data_a_name_is_refused_with_the_command_to_run():
     with pytest.raises(UserError, match="Fix: pmag maps fetch"):
         effects.check("map", {"show": ["Canada"]})
@@ -102,6 +156,16 @@ def test_find_ranks_the_exact_name_before_accents_and_other_names(world):
     assert found("Zurich") == ["Zürich, United States of America"]
     assert found("Turicum") == found("Zuerich") == found("Zurich")
     assert found("USA") == ["United States of America"]
+
+
+def test_find_narrows_by_a_region_and_country_given_together(world):
+    assert found("Banff", "--in", "Alberta, Canada") == [BANFF]
+    assert found("Banff", "--in", "Alberta, Japan") == []
+
+
+def test_find_knows_the_names_the_data_has_in_other_languages(world):
+    assert found("Tokio") == [TOKYO]
+    assert found("Japonya") == ["Japan"]
 
 
 def test_find_offers_close_spellings_when_nothing_matches(world):
@@ -189,6 +253,20 @@ def test_one_town_does_not_fill_the_frame():
     assert view.height * 40075 == pytest.approx(300)
 
 
+def test_a_region_is_shown_with_the_islands_a_chain_leads_to(world):
+    hawaii = places.spot("Hawaii, United States of America")
+    shown = extents(hawaii)
+    west = maps.mercator(-157.7, 21)[0]
+    assert min(each.left for each in shown) == pytest.approx(west)
+
+
+def test_a_regions_own_point_is_always_shown(world):
+    far = places.spot("Alberta, Canada")._replace(longitude=-90, latitude=40)
+    view = fitted([far], 0.15, 1, 1)
+    x, y = on_screen(view, far.point, (100, 100))
+    assert 0 < x < 100 and 0 < y < 100
+
+
 def test_zoom_is_even_on_a_log_scale_and_the_middle_follows():
     start, end = View(0.2, 0.3, 0.4), View(0.3, 0.35, 0.004)
     views = [between(start, end, n / 4) for n in range(5)]
@@ -211,9 +289,9 @@ def picture(land, settings, size=(270, 480)):
     valid = effects.find("map").settings.model_validate(settings)
     height = size[1]
     ground = drawn.Ground(
-        drawn.bgr(valid.water),
-        drawn.bgr(valid.land),
-        drawn.bgr(valid.border),
+        bgr(valid.water),
+        bgr(valid.land),
+        bgr(valid.border),
         valid.border_line,
         valid.region_borders,
         (),
@@ -257,6 +335,60 @@ def test_no_border_is_drawn_where_the_data_cuts_a_country(world):
     assert image[int(y), int(x) - 1 : int(x) + 2, :3].min() == 255
 
 
+def test_a_border_two_countries_share_is_drawn_once():
+    with maps.made_up_land():
+        world = maps.land()
+    lines = np.flatnonzero(world.kinds == maps.COUNTRY_LINE)
+    steps = [
+        tuple(sorted(map(tuple, pair)))
+        for ring in lines
+        for pair in pairwise(world.level(0).ring(ring).tolist())
+    ]
+    shared = sorted(
+        (float(np.float32(x)), float(np.float32(y)))
+        for x, y in (maps.mercator(1, 53), maps.mercator(1, 50))
+    )
+    assert np.isclose(steps, shared, atol=1e-6).all(axis=(1, 2)).sum() == 1
+    assert len(steps) == len(set(steps))
+
+
+def lake_pictures(land, border, water, ground_colour):
+    size = 270, 480
+    lake = max(
+        np.flatnonzero(land.kinds == maps.LAKE),
+        key=lambda ring: np.ptp(land.boxes[ring][[0, 2]]),
+    )
+    west, north, east, south = land.boxes[lake]
+    longest = max(east - west, south - north)
+    middle = (west + east) / 2, (north + south) / 2
+    ground = drawn.Ground(water, ground_colour, border, 0.002, False, ())
+    for heights in np.geomspace(0.002, 0.012, 60):
+        view = View(*middle, longest / heights)
+        yield drawn.ground_picture(land, ground, view, (), size)
+
+
+def test_a_lakes_water_comes_in_evenly_over_a_zoom(world):
+    black, white = (0, 0, 0), (255, 255, 255)
+    water = [
+        1 - image[240, 135, 0] / 255
+        for image in lake_pictures(world, None, black, white)
+    ]
+    steps = np.diff(water)
+    assert water[0] == 0 and water[-1] == 1
+    assert steps.min() >= 0 and steps.max() < 0.1
+
+
+def test_a_lakes_shore_comes_in_evenly_over_a_zoom(world):
+    world.kinds[world.kinds == maps.COUNTRY_LINE] = maps.REGION_LINE
+    black, white = (0, 0, 0), (255, 255, 255)
+    ink = [
+        float((255 - image[200:280, 95:175, 0].astype(int)).sum())
+        for image in lake_pictures(world, black, white, white)
+    ]
+    assert ink[0] == 0 < ink[-1]
+    assert np.diff(ink).max() < 0.15 * ink[-1]
+
+
 def test_region_borders_are_only_between_regions(world):
     lines = np.flatnonzero(world.kinds == maps.REGION_LINE)
     points = np.concatenate([world.level(0).ring(n) for n in lines])
@@ -276,6 +408,37 @@ def test_the_data_version_goes_into_what_a_render_reads(monkeypatch, tmp_path):
     assert (
         render_inputs(folder, load_revision(folder))["effects/map/inputs"] == "missing"
     )
+
+
+def test_a_pins_time_must_be_inside_the_effects_time(world):
+    settings = {"show": ["Canada"], "pins": [{"place": BANFF, "from": 99}]}
+    with pytest.raises(ValueError, match="pins 1: from 99 is outside"):
+        effects.check("map", settings, within=(0, 1, 30))
+
+
+class Watched:
+    def __init__(self, cut):
+        self.cut, self.read = cut, set()
+
+    def __getattr__(self, name):
+        self.read.add(name)
+        return getattr(self.cut, name)
+
+
+def test_positions_read_only_the_effects_of_the_edit(monkeypatch, tmp_path):
+    make_trip(tmp_path, 192)
+    folder = open_folder(tmp_path)
+    map_data.install(monkeypatch)
+    effect = {"effect": "map", "from": 0, "to": 1, "settings": {"show": ["Canada"]}}
+    build_two_shots(folder, monkeypatch, effects=[effect])
+    watched = Watched(load_revision(folder))
+    monkeypatch.setattr(map_positions, "load_revision", lambda given: watched)
+    map_positions.map_positions(folder, 1)
+    assert watched.read == {"effects"}
+    imported = imported_by(Path(map_positions.__file__))
+    assert [each for each in imported if READS_CLIPS & set(each.split("."))] == [
+        "pocketmagpie.assemble.load_revision"
+    ]
 
 
 def imported_by(path):

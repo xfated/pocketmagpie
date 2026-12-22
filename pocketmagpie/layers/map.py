@@ -16,16 +16,16 @@ from pocketmagpie.layers import (
     reached,
 )
 from pocketmagpie.layers import path as drawing
-from pocketmagpie.layers.map_view import View, wrapped
+from pocketmagpie.layers.map_view import View, on_screen, wrapped
 
-VERSION = 1
+VERSION = 2
 SUPERSAMPLING = 2
-SMALLEST_LAKE_HEIGHTS = 0.006
+FADING_LAKE_HEIGHTS = (0.003, 0.008)
+ON_THE_SEAM = 1e-6
 SMALLEST_RING_PIXELS = 1.0
 REGION_LINE_SHARE = 0.5
 RING_PIN_HOLE = 0.6
 LEG_PIECES = 64
-CLEAR = "none"
 
 Point = tuple[float, float]
 Bgr = tuple[int, int, int]
@@ -70,14 +70,6 @@ class State(NamedTuple):
     highlights: tuple[float, ...]
     routes: tuple[tuple[float, float], ...]
     pins: tuple[bool, ...]
-
-
-def bgr(colour: str) -> Bgr | None:
-    if colour == CLEAR:
-        return None
-    hexed = {"black": "#000000", "white": "#ffffff"}.get(colour, colour)[1:]
-    red, green, blue = (int(hexed[n : n + 2], 16) for n in (0, 2, 4))
-    return blue, green, red
 
 
 def arced(points: Sequence[Point], bend: float) -> tuple[Point, ...]:
@@ -190,8 +182,29 @@ class Frame:
     def shrunk(self, mask: np.ndarray) -> np.ndarray:
         return cv2.resize(mask, self.size, interpolation=cv2.INTER_AREA)
 
+    def fading_lakes(self) -> list[tuple[int, list[tuple[int, int]]]]:
+        kinds, polygons = self.land.kinds, self.land.polygons
+        lake = kinds == maps.LAKE
+        whole = np.zeros(polygons.max(initial=0) + 1)
+        np.maximum.at(whole, polygons[lake], self.longest_pixels[lake])
+        first, last = (edge * self.size[1] for edge in FADING_LAKE_HEIGHTS)
+        share = ((whole[polygons] - first) / (last - first)).clip(0, 1)
+        inks = np.where(lake, np.rint(255 * share), 0).astype(int)
+        rings = sorted(
+            self.visible(inks > 0),
+            key=lambda each: (inks[each[0]], polygons[each[0]], each[1]),
+        )
+        return [
+            (int(ink), list(same))
+            for ink, same in groupby(rings, lambda each: inks[each[0]])
+        ]
+
     def stroke(
-        self, mask: np.ndarray, rings: list[tuple[int, int]], line: float
+        self,
+        mask: np.ndarray,
+        rings: list[tuple[int, int]],
+        line: float,
+        share: float = 1,
     ) -> None:
         thickness, ink = line_width(line, self.size[1])
         lines = []
@@ -199,12 +212,18 @@ class Frame:
             points = self.level.ring(ring)
             if len(points) < 2:
                 continue
-            closed = self.land.kinds[ring] != maps.REGION_LINE
+            closed = self.land.kinds[ring] == maps.LAKE
             if closed:
                 points = np.vstack([points, points[:1]])
             lines += [self.placed(piece, shift, 1) for piece in _off_the_edges(points)]
         cv2.polylines(
-            mask, lines, False, round(255 * ink), thickness, cv2.LINE_AA, SUBPIXEL_BITS
+            mask,
+            lines,
+            False,
+            round(255 * ink * share),
+            thickness,
+            cv2.LINE_AA,
+            SUBPIXEL_BITS,
         )
 
 
@@ -213,8 +232,7 @@ NORTH_EDGE = maps.mercator(0, maps.MAX_LATITUDE)[1]
 
 
 def _off_the_edges(points: np.ndarray) -> list[np.ndarray]:
-    """The data cuts countries at 180 degrees and at the pole; no border is there."""
-    near = maps.ON_THE_SEAM
+    near = ON_THE_SEAM
     x, y = points[:, 0], points[:, 1]
     on_an_edge = [x <= near, x >= 1 - near, y >= SOUTH_EDGE - near]
     on_an_edge.append(y <= NORTH_EDGE + near)
@@ -236,10 +254,11 @@ def ground_picture(
     kinds = land.kinds
     mask = frame.blank()
     frame.fill(mask, frame.visible(kinds == maps.COUNTRY), 255)
-    lakes = frame.visible(
-        (kinds == maps.LAKE) & (frame.longest_pixels >= SMALLEST_LAKE_HEIGHTS * size[1])
-    )
-    frame.fill(mask, lakes, 0)
+    lakes = frame.fading_lakes()
+    water = frame.blank()
+    for ink, rings in lakes:
+        frame.fill(water, rings, ink)
+    mask = cv2.subtract(mask, water)
     share = frame.shrunk(mask)
     image = cv2.LUT(cv2.merge([share] * 4), _table(ground))
     for (shape, colour), opacity in zip(ground.highlights, highlights, strict=True):
@@ -257,9 +276,9 @@ def ground_picture(
         )
         paint(image, lines, ground.border, 1)
     lines = np.zeros(share.shape, np.uint8)
-    frame.stroke(
-        lines, frame.visible(kinds == maps.COUNTRY) + lakes, ground.border_line
-    )
+    for ink, rings in lakes:
+        frame.stroke(lines, rings, ground.border_line, ink / 255)
+    frame.stroke(lines, frame.visible(kinds == maps.COUNTRY_LINE), ground.border_line)
     paint(image, lines, ground.border, 1)
     return image
 
@@ -300,13 +319,7 @@ def _draw_route(
 
 def _draw_pin(image: np.ndarray, pin: Pin, view: View) -> None:
     height, width = image.shape[:2]
-    scale = height / view.height
-    centre = np.array(
-        [
-            wrapped(pin.point[0] - view.x) * scale + width / 2,
-            (pin.point[1] - view.y) * scale + height / 2,
-        ]
-    )
+    centre = np.array(on_screen(view, pin.point, (width, height)))
     rows, columns = reached(
         (centre - pin.size).tolist(), (centre + pin.size).tolist(), (width, height)
     )

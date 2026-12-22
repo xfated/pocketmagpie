@@ -133,6 +133,20 @@ def check_within(
                     f"{name}: key {number} (at {key['at']:g}) is outside the "
                     f"{what}, {start:g} to {end:g}"
                 )
+    for name, at in _times_of_items(settings):
+        if not first <= frame_at(at, fps) <= last:
+            raise ValueError(
+                f"{name} {at:g} is outside the {what}, {start:g} to {end:g}"
+            )
+
+
+def _times_of_items(settings: dict[str, Any]) -> Iterator[tuple[str, Seconds]]:
+    for name, value in settings.items():
+        if not _are_keys(value):
+            continue
+        for number, each in enumerate(value, 1):
+            if isinstance(each.get("from"), int | float):
+                yield f"{name} {number}: from", each["from"]
 
 
 def _keys_in(
