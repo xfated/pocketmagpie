@@ -64,6 +64,26 @@ class Flash(State):
     seconds: float = Field(default=0.04, gt=0, le=1)
 
 
+class Shadow(State):
+    size: float = Field(
+        default=0.03, ge=0, le=0.2, description="The blur, part of the frame's height."
+    )
+    opacity: Fraction = 0.5
+    colour: Colour = "black"
+    x: float = Field(
+        default=0,
+        ge=-0.5,
+        le=0.5,
+        description="How far right it falls, part of the frame's height.",
+    )
+    y: float = Field(
+        default=0.012,
+        ge=-0.5,
+        le=0.5,
+        description="How far down it falls, part of the frame's height.",
+    )
+
+
 class Paint(State):
     kind: Literal[
         "oil", "watercolour", "marker", "pencil", "ink", "charcoal", "outline"
@@ -157,6 +177,9 @@ class Inset(State):
     blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
+    shadow: Shadow | None = Field(
+        default=None, exclude_if=lambda shadow: shadow is None
+    )
     paint: Paint | None = Field(default=None, exclude_if=lambda paint: paint is None)
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral

@@ -280,6 +280,14 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    shadow: insets.Shadow | None = Field(
+        default=None,
+        description="{size, opacity, colour, x, y}: a soft shadow under the inset, in "
+        "the shape its matte or paint leaves, that moves, scales and fades with it. "
+        "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
+        "scale 1, opacity 0.5, colour black; {} takes the defaults. Not with window "
+        "or a blend other than normal.",
+    )
     paint: insets.Paint | None = Field(
         default=None,
         description="{kind, tier, subject, canvas, line, sketch, brush, loose, relief, "
@@ -561,6 +569,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "shadow": inset.shadow,
         "paint": inset.paint,
         "grade": inset.grade,
         "crops": inset.crops,
@@ -1026,6 +1035,22 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
     return None
 
 
+def _shadow_problem(each: Laid) -> str | None:
+    if not each.shadow:
+        return None
+    if each.window:
+        return (
+            "shadow is not allowed with window, because a window is a part of the "
+            "frame and doesn't lie over it. Fix: leave out shadow or window"
+        )
+    if each.blend != "normal":
+        return (
+            f"shadow is not allowed with blend {each.blend}. Fix: leave out shadow, "
+            "or blend normal"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -1079,6 +1104,8 @@ def _inset(
             "is a photo. Fix: use a video clip, or another matte"
         )
     if problem := _unseen_flash(each):
+        return refuse(problem)
+    if problem := _shadow_problem(each):
         return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
@@ -1144,6 +1171,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "shadow": each.shadow,
             "paint": each.paint,
             "grade": each.grade,
             "crops": each.crops,

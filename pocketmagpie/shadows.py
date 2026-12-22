@@ -1,0 +1,87 @@
+import math
+from typing import NamedTuple
+
+from pocketmagpie.effects.base import flat_colour, looped_still
+from pocketmagpie.insets import Shadow
+
+REDUCED_SIGMA = 3
+BLUR_REACH_IN_SIGMAS = 3
+
+
+class Cast(NamedTuple):
+    sigma: float
+    right: int
+    down: int
+    margin: int
+
+
+def cast(shadow: Shadow, frame_height: int, largest_scale: float) -> Cast:
+    grown = frame_height * largest_scale
+    sigma = shadow.size * grown / 2
+    right, down = round(shadow.x * grown), round(shadow.y * grown)
+    reach = sigma * BLUR_REACH_IN_SIGMAS + max(abs(right), abs(down))
+    return Cast(sigma, right, down, math.ceil(reach / 2 + 1) * 2)
+
+
+def canvas(size: tuple[int, int], shape: Cast) -> tuple[int, int]:
+    return size[0] + 2 * shape.margin, size[1] + 2 * shape.margin
+
+
+def _blurred(size: tuple[int, int], sigma: float) -> str:
+    if not sigma:
+        return ""
+    reduction = max(1, int(sigma // REDUCED_SIGMA))
+    small = [max(2, round(edge / reduction / 2) * 2) for edge in size]
+    return (
+        f",scale={small[0]}:{small[1]}:flags=area,"
+        f"gblur=sigma={sigma * small[0] / size[0]:.3f}:steps=2,"
+        f"scale={size[0]}:{size[1]}:flags=bilinear"
+    )
+
+
+# A shadow and its inset that are scaled frame by frame round their sizes apart, so the
+# hole is made a pixel smaller and no gap shows between the two.
+def alpha(
+    outline: str,
+    shadow: Shadow,
+    shape: Cast,
+    size: tuple[int, int],
+    label: str,
+    loose: bool,
+) -> str:
+    wide, high = canvas(size, shape)
+    margin = shape.margin
+
+    def padded(left: int, top: int) -> str:
+        return f"pad={wide}:{high}:{left}:{top}:black,format=gray"
+
+    return (
+        f"{outline},format=gbrp,split[{label}_cast][{label}_under];"
+        f"[{label}_cast]{padded(margin + shape.right, margin + shape.down)}"
+        f"{_blurred((wide, high), shape.sigma)}[{label}_soft];"
+        f"[{label}_under]{padded(margin, margin)},{'erosion,' if loose else ''}negate[{label}_hole];"
+        f"[{label}_soft][{label}_hole]blend=all_mode=multiply,"
+        f"lut=c0=val*{shadow.opacity:.6f}"
+    )
+
+
+# geq works out its expression for every pixel, so it does so on four.
+def faded(share: str, size: tuple[int, int], label: str) -> str:
+    return (
+        f"split[{label}_full][{label}_dot];"
+        f"[{label}_dot]scale=2:2,geq=lum='255*{share}',"
+        f"scale={size[0]}:{size[1]}:flags=neighbor,format=gray[{label}_share];"
+        f"[{label}_full][{label}_share]blend=all_mode=multiply"
+    )
+
+
+def inked(shadow: Shadow, label: str) -> str:
+    return (
+        f"split[{label}_alpha][{label}_ink];"
+        f"[{label}_ink]format=gbrp,{flat_colour(shadow.colour)}[{label}_flat];"
+        f"[{label}_flat][{label}_alpha]alphamerge"
+    )
+
+
+def held(fps: float, frames: int) -> str:
+    return f"{looped_still(fps)},trim=end_frame={frames}"
