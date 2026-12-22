@@ -1021,12 +1021,6 @@ def test_the_sound_of_a_shot_fades_at_the_ends_of_what_is_heard(tmp_path):
             id="reel start",
         ),
         pytest.param(
-            [sound_shot(**{"in": 1.8}, until=0.6, sound_after=0.3), silent_shot(1.1)],
-            "Shot 1: sound_after can be at most 0.10 s, because the clip has no more "
-            "footage there",
-            id="footage after",
-        ),
-        pytest.param(
             [silent_shot(0.5), sound_shot(sound_after=0.1)],
             "Shot 2: sound_after can be at most 0.00 s, because the reel ends there",
             id="reel end",
@@ -1037,12 +1031,6 @@ def test_the_sound_of_a_shot_fades_at_the_ends_of_what_is_heard(tmp_path):
             "Shot 1: sound_after can be at most 0.10 s, because the clip has no more "
             "footage there",
             id="reversed, footage after",
-        ),
-        pytest.param(
-            [silent_shot(0.5)]
-            + [sound_shot(**{"in": 1.8}, reverse=True, sound_before=0.3)],
-            "Shot 2: sound_before can be at most 0.10 s",
-            id="reversed, footage before",
         ),
         pytest.param(
             [silent_shot(0.5), sound_shot(**{"in": 0.1}, speed=0.5, sound_before=0.3)],
@@ -1057,6 +1045,22 @@ def test_build_refuses_a_sound_it_cannot_play(
     build_two_shots(folder, monkeypatch)
     result = CliRunner().invoke(app, ["build", json.dumps({"clips": clips})])
     assert refused in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("way", "name"),
+    [({}, "sound_after"), ({"reverse": True}, "sound_before")],
+)
+def test_build_refuses_a_sound_past_the_end_of_its_clip(
+    folder, home, monkeypatch, way, name
+):
+    build_two_shots(folder, monkeypatch)
+    clip = next(file.id for file in scanned(folder).files if file.clip == "c002")
+    start = round(load_shots(folder).lengths[clip] - 0.7, 6)
+    shot = sound_shot(**{"in": start, name: 0.3}, **way)
+    clips = [silent_shot(0.5), shot, silent_shot(1.6)]
+    result = CliRunner().invoke(app, ["build", json.dumps({"clips": clips})])
+    assert f"Shot 2: {name} can be at most 0.10 s, because the clip" in result.stderr
 
 
 def test_build_takes_a_sound_that_just_fits(folder, home, monkeypatch):
