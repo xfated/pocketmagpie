@@ -562,6 +562,32 @@ def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
     assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
 
 
+def test_a_window_too_long_for_one_argument_still_renders(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    curved_push = {"ease": [0.4, 0, 0.2, 1], "angle": 30}
+    pmag(
+        "build",
+        json.dumps(
+            {
+                "clips": [
+                    {
+                        "clip": "c001",
+                        "in": 1,
+                        "until": 0.5,
+                        "then": {
+                            "transition": "push",
+                            "length": 0.2,
+                            "settings": curved_push,
+                        },
+                    },
+                    {"clip": "c002", "in": 0.5, "until": 1.1},
+                ]
+            }
+        ),
+    )
+    assert len(brightness()) == 33
+
+
 def segments(folder):
     return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
 
@@ -1168,6 +1194,16 @@ def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
         return run_tool("ffmpeg", "-i", clip, *mapped, *options, *raw)
 
     assert rendered(chain) == rendered("negate".join(ends))
+
+
+def test_a_filter_script_that_fails_to_be_written_leaves_nothing(folder, monkeypatch):
+    def full(descriptor):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pocketmagpie.state.os.fsync", full)
+    with pytest.raises(OSError, match="disk full"):
+        render._filters_file(folder, "null")
+    assert not list((folder.state / "cache/filters").iterdir())
 
 
 def picture_that_stays(made):

@@ -820,7 +820,8 @@ def _filters(
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
-# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+# One argument can be 128 KiB at most on Linux. A chain of keyed speed grows with the shot,
+# and a push on a curve ease is longer than that whatever the shot.
 LONGEST_INLINE_FILTERS = 60_000
 OPTIONS_TO_READ_FILTERS_FROM_A_FILE = {
     "-vf": ("-/filter:v", "-filter_script:v"),
