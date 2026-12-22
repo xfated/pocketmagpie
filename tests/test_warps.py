@@ -189,9 +189,10 @@ def test_a_flat_shot_gains_the_contrast_of_the_next_one(tmp_path):
 
 
 @pytest.mark.parametrize("frames", [2, 3])
-def test_a_very_short_melt_still_starts_on_the_plain_shot(tmp_path, frames):
-    first = shown(tmp_path, "pass_light", RED, BLUE, frames=frames)[0]
-    assert (first[..., 0] > 150).all()
+def test_a_very_short_melt_still_starts_and_ends_on_the_plain_shots(tmp_path, frames):
+    shots = shown(tmp_path, "pass_light", RED, BLUE, frames=frames)
+    assert (shots[0][..., 0] > 150).all()
+    assert (shots[-1][..., 2] > 150).all()
 
 
 def test_each_height_takes_the_light_of_the_same_height(tmp_path):
@@ -216,10 +217,11 @@ def test_the_next_shot_hangs_upside_down_from_the_waterline_first(tmp_path):
     assert 60 < (rows * land).sum() / land.sum() < (rows * sky).sum() / sky.sum()
 
 
-def test_the_dive_lands_with_the_next_shot_upright(tmp_path):
-    last = shown(tmp_path, "dive", RED, SKY_OVER_LAND)[-1]
-    assert (last[:70, :, 2] > 150).all()
-    assert (last[90:, :, 1] > 150).all()
+def test_the_dive_lands_on_the_plain_next_shot(tmp_path):
+    corners = "nullsrc=d=9,format=gbrp,geq=r='220*X/W':g='220*Y/H':b=60"
+    landed = shown(tmp_path, "dive", RED, corners, ripples=1)[-1]
+    plain = shown(tmp_path, "mix", corners, corners)[-1]
+    assert np.abs(landed - plain).max() <= 4
 
 
 def test_the_shore_in_front_shows_no_reflection_at_first(tmp_path):

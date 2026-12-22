@@ -81,7 +81,7 @@ def dive(
         upwards = 0.0039 * np.sin(32 * x / height + 15 * seconds + 43 * y / height)
         in_water = np.clip(deep * height / 3, 0, 1)
         past_the_shore = smooth(shore - SHORE_DEPTH, shore, y / height)
-        shore_left = 0 if shore == 1 else 1 - float(smooth(0.05, 0.45, at))
+        shore_held = 0 if shore == 1 else 1 - float(smooth(0.05, 0.45, at))
         return Picture(
             under=Look("before", x, y),
             over=Look(
@@ -91,7 +91,7 @@ def dive(
             ),
             over_share=np.maximum(
                 in_water
-                * (1 - past_the_shore * shore_left)
+                * (1 - past_the_shore * shore_held)
                 * float(smooth(0, APPEARS_BY, at)),
                 float(smooth(0.62, 0.85, at)),
             ),

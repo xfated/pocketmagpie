@@ -16,7 +16,8 @@ MELTS_FROM = 0.5
 MELT_SPREAD = 0.7
 
 
-def _smooth(first: float, last: float, on: Window) -> str:
+# `blend` counts its frames from 1.
+def _eased_over(first: float, last: float, on: Window) -> str:
     along = f"clip(((N-1)/{max(on.frames - 1, 1)}-{first})/{last - first:.6f},0,1)"
     return f"({along}*{along}*(3-2*{along}))"
 
@@ -27,13 +28,13 @@ def _drawn_large(on: Window) -> str:
 
 
 def _measured(shot: str) -> list[str]:
-    height = f"scale=1:{BANDS}:flags=area"
+    by_band = f"scale=1:{BANDS}:flags=area"
     return [
         f"[{shot}_small]format=gbrpf32le,split[{shot}_colour][{shot}_grey]",
-        f"[{shot}_colour]{height}[{shot}_light]",
+        f"[{shot}_colour]{by_band}[{shot}_light]",
         (f"[{shot}_grey]{GREY},split=3[{shot}_one][{shot}_two][{shot}_flat]"),
-        f"[{shot}_one][{shot}_two]blend=all_mode=multiply,{height}[{shot}_squared]",
-        f"[{shot}_flat]{height}[{shot}_mean]",
+        f"[{shot}_one][{shot}_two]blend=all_mode=multiply,{by_band}[{shot}_squared]",
+        f"[{shot}_flat]{by_band}[{shot}_mean]",
         (
             f"[{shot}_squared][{shot}_mean]blend=all_expr='sqrt(max(A-B*B,0))+0.004'"
             f"[{shot}_contrast]"
@@ -53,9 +54,9 @@ def pass_light(
     ] = 0.9,
 ) -> str:
     """The light and colour of the shot slowly turn into those of the next one, height by height, then the next shot melts in, its bright parts first."""
-    lit = f"{amount}*{_smooth(0, LIT_BY, on)}"
+    lit = f"{amount}*{_eased_over(0, LIT_BY, on)}"
     ratio = f"clip(B/A,{LEAST_CONTRAST},{MOST_CONTRAST})"
-    melted = _smooth(MELTS_FROM, 1, on)
+    melted = _eased_over(MELTS_FROM, 1, on)
     share = f"clip({melted}*{1 + MELT_SPREAD}-(1-A)*{MELT_SPREAD},0,1)"
     small = f"scale={MEASURED_WIDTH}:-2:flags=area"
     return ";".join(
@@ -70,7 +71,7 @@ def pass_light(
                 "split[stretch][stretch_small]"
             ),
             f"[a_from][b_light]blend=all_expr='A+(B-A)*{lit}'[centre]",
-            "[a_centre][stretch_small]blend=all_expr='A*B'[stretched_centre]",
+            "[a_centre][stretch_small]blend=all_mode=multiply[stretched_centre]",
             "[centre][stretched_centre]blend=all_expr='A-B'[shift]",
             f"[stretch]{_drawn_large(on)}[stretch_large]",
             f"[shift]{_drawn_large(on)}[shift_large]",
