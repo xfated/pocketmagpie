@@ -200,7 +200,8 @@ A search that finds many answers with names by kind and the moods to narrow it b
   Yellowtail for cursive. Check in `pmag frames` that every word is readable at the size of a phone.
 - Captions: a `sans` or `rounded` font, or Barlow Condensed.
 - Other languages: pick a font whose `languages` lists it, or missing letters fall back to
-  another font.
+  another font. French, German, Spanish and the like are listed as `Western European`; Polish,
+  Czech, Turkish and the like as `Central European`.
 - `thick` fonts suit glass, text mattes with footage inside, and hollow letters.
 - If the user names a paid font, find it by name and say in one line which free one you use
   instead. An installed copy can be used if the user's licence allows it.

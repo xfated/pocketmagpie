@@ -12,6 +12,7 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie import effects
 from pocketmagpie import fonts as font_set
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import (
@@ -277,6 +278,12 @@ def packages() -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+def _uses_installed_fonts(use: effects.Use) -> bool:
+    fonts = (use.settings["font"], *use.settings.get("fonts", ()))
+    may_lack_letters = not use.settings["words"].isascii()
+    return may_lack_letters or any(font_set.name_in_set(each) is None for each in fonts)
+
+
 def not_exact(cut: Revision, where: Environment) -> list[str]:
     found = []
     if where.encoder == "h264_videotoolbox":
@@ -284,15 +291,11 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
             "closely, not the bytes."
         )
-    if any(
-        font_set.name_in_set(font) is None
-        for use in cut.effects
-        if use.effect == "text"
-        for font in (use.settings["font"], *use.settings.get("fonts", ()))
-    ):
+    if any(use.effect == "text" and _uses_installed_fonts(use) for use in cut.effects):
         found.append(
-            "Text is drawn with fonts installed on this computer; another computer "
-            "can draw it differently."
+            "Text outside the font set, or with letters its font lacks, is drawn "
+            "with fonts installed on this computer; another computer can draw it "
+            "differently."
         )
     return found
 

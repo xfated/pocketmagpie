@@ -131,8 +131,12 @@ def matching(find: str) -> dict[str, Family]:
 def _asked_for_by_name_or_language(find: str, family: str, facts: Family) -> bool:
     wanted = find.lower()
     named = wanted in (each.lower() for each in _names(family, facts))
-    own_languages = (each for each in facts.languages if each in LARGE_LANGUAGES)
-    return named or bool(find) and any(wanted in each.lower() for each in own_languages)
+    by_language = any(
+        f" {each.lower()}".endswith(f" {wanted}")
+        for each in facts.languages
+        if each in LARGE_LANGUAGES
+    )
+    return named or (bool(wanted) and by_language)
 
 
 def _fetch_one(style: Style) -> None:

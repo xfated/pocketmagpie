@@ -79,7 +79,7 @@ def test_fetch_leaves_large_fonts_out_and_skips_what_is_there(asked):
     assert kept_files() == files_of("Loop", "Loop Black")
     assert fonts.fetch() == ([], ["Han"])
     assert len(asked) == 2
-    for general in ("neutral", "sans", "ha"):
+    for general in ("neutral", "sans", "ha", "japan"):
         assert fonts.fetch(general) == ([], ["Han"])
     assert fonts.fetch("japanese") == (["Han"], [])
     assert fonts.fetch() == ([], [])
@@ -203,9 +203,9 @@ def test_the_catalogue_is_sound():
             assert len(one.sha256) == 64 and one.bytes > 0
 
 
-def test_only_fonts_outside_the_set_make_a_recipe_not_exact():
-    def cut(font, *more):
-        settings = {"font": font, "fonts": list(more)}
+def test_installed_fonts_and_letters_a_font_may_lack_make_a_recipe_not_exact():
+    def cut(font, *more, words="Hi"):
+        settings = {"font": font, "fonts": list(more), "words": words}
         use = SimpleNamespace(effect="text", settings=settings)
         return SimpleNamespace(effects=[use])
 
@@ -213,3 +213,4 @@ def test_only_fonts_outside_the_set_make_a_recipe_not_exact():
     assert recipes.not_exact(cut("Inter Black", "Allura"), where) == []
     assert recipes.not_exact(cut("Helvetica"), where)
     assert recipes.not_exact(cut("Inter", "Didot"), where)
+    assert recipes.not_exact(cut("Inter", words="Hi 🎉"), where)
