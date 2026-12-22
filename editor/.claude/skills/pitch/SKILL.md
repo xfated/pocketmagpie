@@ -17,22 +17,8 @@ description: Two or three ideas for the video that really differ, honest about t
   `pmag songs --json`.
 - For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver); it also matches song lyrics.
 
-## The usual edit, named first
-
-Before the first pitch, write down in two lines the edit that most editors would make from this
-brief, this kind of footage and this song: its opening, its order, its peak, its ending and
-its effects. That edit is the one viewers have already seen many times.
-
-Then take those five parts one by one. Keep a part when a fact from the notes, the song or the
-user asks for it. Move the others, each time from something that only these clips have: an odd
-detail, a gesture that comes back, two things that move alike, a sound. Say the reason for each
-move in one sentence with that fact in it. When no such fact turns up, keep the part: a move
-without a reason is as empty as the usual edit, and its plain opposite, such as slow for fast,
-is only the second most usual one.
-
-The brief, the taste notes and the standard (craft) still win. When the user asks for something
-plain or simple, the usual edit made well is the answer. In each pitch, `idea` says what this
-video has that another one of its kind could not.
+When the user asked you to get creative, or the brief's `mood` says "get creative", read the
+get-creative skill before you pitch.
 
 ## Each pitch
 

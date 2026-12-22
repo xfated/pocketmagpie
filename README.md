@@ -95,6 +95,8 @@ Other things you can ask for:
 
 - "Colour grade all the photos and videos in this folder." ([more](#grade-a-whole-folder))
 - "Make it feel like a video I love." Claude tells you how to add that video.
+- "Get creative." Claude names the edit most people would make, then looks for something only
+  your clips have. It lasts for that video.
 - "Give me a square version too."
 - "Slow the jump down and put a whoosh on it."
 
