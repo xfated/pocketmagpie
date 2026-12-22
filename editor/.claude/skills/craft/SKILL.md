@@ -18,8 +18,22 @@ footage and the user's comments, and the pitch says why.
   carry more than places and things.
 - **Setup and payoff.** Show a thing early and pay it off later: the cake, then the candles
   blown out.
-- **Leave out.** Use only clips that serve the idea. A clip can give several moments, in any
-  order.
+- **Find room, then leave out.** The user filmed these scenes to see them. First look for an
+  idea that holds most of the good moments: like ones fit together as a fast run or a
+  collage. Then leave out what weakens it, and say what and why. A clip can give several
+  moments, in any order.
+
+## Linking shots
+
+Each shot hands something to the next, so the reel reads as one thought and not a list:
+
+- the same action in other hands, or the same shape, colour or direction of movement;
+- a detail, then the whole it belongs to; a look, then what is seen;
+- a place entered, then what is inside.
+
+Group like shots before you order them, and change the shot size inside a group. A group can
+build and then open up: a collage of footsteps, then one shot that pans from feet to the full
+body. Break the chain only on purpose, best where the song changes.
 
 ## Shots
 
@@ -41,7 +55,6 @@ footage and the user's comments, and the pitch says why.
 - **Let interactions play out.** A shot built on an interaction (a glance answered, a
   hand on a shoulder, a laugh) runs until the action ends, so the viewer sees how it
   lands. Shorten one only when the user asks for pace, and then cut between actions.
-- **Match cuts.** Join two shots by shape, colour or movement.
 - **J and L cuts.** Let a clip's sound start before its picture, or run on after it.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
   makes the next one land harder.
@@ -50,8 +63,19 @@ footage and the user's comments, and the pitch says why.
 ## Pacing
 
 - Contrast makes pace. Fast parts feel fast only next to slow ones.
-- Follow the energy of the song (`pmag song --json` gives `bands` per bar). Speed up into
-  a peak, and give the drop or the quiet part room.
+- People hear a song change when something enters, drops out or turns, not when a bar gets
+  a little louder. `changes` in `pmag song --json` lists those times and what changed: `high`
+  up is often drums or cymbals coming in, `low` down the bass dropping out, `notes` a new
+  chord pattern. A large `strength` is a clear change. `bands` only ranks each bar's loudness.
+- Let the picture turn where the song turns: a new place, group, shot size, speed or look,
+  or a held shot let go. The stronger the change, the bigger the turn. A cut that joins two
+  like shots there is not enough.
+- When people sing along, they hear the words. A turn can land on the word that carries the
+  line: on the start of that word (`lyrics` in `pmag song --json`), not on the word before it.
+- Give each part between changes its own rhythm, one that suits what came in or left. Cuts of
+  one length all the way through feel mechanical, even when each is on the beat, unless an
+  even pace is the idea. Try cuts that get shorter into a change, one shot that runs on while
+  the song builds, a stop just before the change, or cuts against the beat.
 - Speed, freeze and reverse are for a reason, not for decoration.
 
 ## Look
@@ -65,8 +89,10 @@ footage and the user's comments, and the pitch says why.
 
 - Text says what the pictures can't: a name, a date, a line someone said. Keep it short and
   on screen long enough to read.
-- Real sound, such as laughter, a cheer or a line of speech, often beats any effect. Lower
-  the song under it.
+- Real sound makes a video feel like being there: laughter or a line of speech, and just as
+  much a train going past or chatter at a table. It often beats any effect. Make room for
+  it in the song: lower the song under it, or let it play in a gap or after the song
+  stops.
 - A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
   peak so that the peak lands on the cut.
 - Energy comes from contrast: a burst of very short shots, then a hold. Every big picture

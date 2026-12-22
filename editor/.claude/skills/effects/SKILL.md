@@ -40,7 +40,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   the opposite one (two crossers that overlap in the frame may be missed); its `widest`
   moment may suit an object wipe into the next shot, with a whoosh whose `pan` goes from
   its `entry` side to its `exit` side (left to right is `[-0.5, 0.5]`).
-- Big moments sit on downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
+- The biggest moments sit on the song's `changes` (`pmag song --json`), big ones on
+  downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
   beat, and `busy` in `pmag fits --json` where they come fast.
 - A change under singing lands on the start of the word it belongs to (`words` in
@@ -133,7 +134,9 @@ sounds, and a short example clip the user can watch on the Taste page.
   ends at `--at` and set each shot's `in` (it is 0 in the fragment). Add its `effects`,
   `insets`, `collages` and `sounds` to yours, and `pmag build` the whole edit. The last
   shot's `then` leads into the shot after it.
-- **Remove** a technique with `pmag technique remove <name>` only when the user asks.
+- **Rename** with `pmag technique rename <name> <new-name>` and **remove** with
+  `pmag technique remove <name>` only when the user asks. A pitch motif that names it keeps
+  the old name.
 
 ## Recipes
 

@@ -26,7 +26,16 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import chat, colour, health, pipeline, proxies, techniques, tools
+from pocketmagpie import (
+    chat,
+    colour,
+    health,
+    pipeline,
+    proxies,
+    samples,
+    techniques,
+    tools,
+)
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -213,6 +222,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/taste/add", NewTaste, _add_taste),
             _post("/api/taste/edit", EditedTaste, _edit_taste),
             _post("/api/taste/remove", RemovedTaste, _remove_taste),
+            _post("/api/technique/rename", RenamedTechnique, _rename_technique),
+            _post("/api/technique/remove", RemovedTechnique, _remove_technique),
             _post("/api/comment/keep", Keep, _keep),
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
@@ -224,6 +235,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/song", _song),
             Route("/reference/{name}", _reference),
             Route("/technique/{name}", _technique_example),
+            Route("/sample/{name}", _sample),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -814,6 +826,7 @@ def _taste(request: Request) -> Response:
             "topics": TOPICS,
             "kept": kept,
             "techniques": _technique_rows(),
+            "samples": samples.listed(),
         }
     )
 
@@ -872,6 +885,27 @@ class RemovedTaste(State):
 def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
     with recorded(logged(["taste", "remove", asked.id])):
         remove_tastes([asked.id])
+    return {}
+
+
+class RenamedTechnique(State):
+    name: str
+    to: str
+
+
+def _rename_technique(asked: RenamedTechnique) -> dict[str, Any]:
+    with recorded(logged(["technique", "rename", asked.name, asked.to])):
+        techniques.rename(asked.name, asked.to)
+    return {}
+
+
+class RemovedTechnique(State):
+    name: str
+
+
+def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
+    with recorded(logged(["technique", "remove", asked.name])):
+        techniques.remove(asked.name)
     return {}
 
 
@@ -1133,6 +1167,13 @@ def _technique_example(request: Request) -> Response:
     if path is None:
         raise HTTPException(404)
     return FileResponse(path, media_type="video/mp4")
+
+
+def _sample(request: Request) -> Response:
+    name = request.path_params["name"]
+    if name not in samples.names():
+        raise HTTPException(404)
+    return FileResponse(samples.sample(name), media_type="video/mp4")
 
 
 def _sheet(request: Request) -> Response:

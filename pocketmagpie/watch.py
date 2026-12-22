@@ -40,7 +40,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 STORY_PROMPT_VERSION = 1
 MAX_PARTS = 100
 MAX_AWKWARD = 5
@@ -79,13 +79,50 @@ NEVER_PLACES = (
     "landmark, street, shop or sign, never read out any written text that says where "
     "this is, and never give coordinates."
 )
+SOUND_SOURCES = (
+    "people talking",
+    "people laughing",
+    "people singing",
+    "people cheering or clapping",
+    "a crowd",
+    "people walking",
+    "glasses or dishes",
+    "a train",
+    "cars or road traffic",
+    "a plane or helicopter",
+    "a boat",
+    "an emergency vehicle",
+    "wind moving trees or grass",
+    "running water or waves",
+    "rain",
+    "birds",
+    "insects",
+    "other animals",
+    "fire",
+    "fireworks",
+    "bells",
+    "music being played",
+)
+CAMERA_PLACES = (
+    "a car or bus",
+    "a train",
+    "a plane",
+    "a boat",
+    "on foot",
+    "standing still",
+    "other",
+)
+
+
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
 "action_arc": one or two sentences on what happens from the start to the end,
 "camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
-"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
+"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
+"camera_in": where the camera is, exactly one of: {places},
+"sound_sources": the things in view that make a sound, as a list of names chosen only from: {sources}. Leave out what you cannot see.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
@@ -105,7 +142,11 @@ All times are the seconds shown in the video, between 0 and {length:.1f}. """
 
 def clip_prompt(length: Seconds) -> str:
     return CLIP_PROMPT.format(
-        length=length, max_events=MAX_EVENTS, max_awkward=MAX_AWKWARD
+        length=length,
+        max_events=MAX_EVENTS,
+        max_awkward=MAX_AWKWARD,
+        places="; ".join(CAMERA_PLACES),
+        sources="; ".join(SOUND_SOURCES),
     )
 
 
@@ -135,6 +176,8 @@ class ClipNotes(Reading):
     mood: str
     events: list[Event] = Field(default_factory=list)
     awkward: list[Awkward] = Field(default_factory=list)
+    camera_in: Any = ""
+    sound_sources: Any = None
 
 
 class StoryNotes(Reading):
@@ -383,6 +426,23 @@ def _clean_events(events: list[Event], part: Part, cleaner: Cleaner) -> list[Eve
     return cleaned[:MAX_EVENTS]
 
 
+def _plain(text: str) -> str:
+    return " ".join(text.lower().strip(" .").split())
+
+
+def _chosen(names: tuple[str, ...], answers: list[Any]) -> list[str]:
+    given = {_plain(each) for each in answers if isinstance(each, str)}
+    return [name for name in names if name in given]
+
+
+def _sources(answer: Any) -> list[str] | None:
+    if not isinstance(answer, list):
+        return None
+    found = _chosen(SOUND_SOURCES, answer)
+    listed = all(isinstance(each, str) and _plain(each) in found for each in answer)
+    return found if listed else None
+
+
 def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
     notes = ClipNotes.model_validate(notes)
     awkward = []
@@ -397,6 +457,8 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
+        camera_in=next(iter(_chosen(CAMERA_PLACES, [notes.camera_in])), ""),
+        sound_sources=_sources(notes.sound_sources),
     )
 
 

@@ -5,16 +5,17 @@ from pathlib import Path
 
 import cv2
 import pytest
-from helpers import look_at_every_clip, make_trip
+from helpers import blue_strip_photo, look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
 from pocketmagpie import sheets, techniques
 from pocketmagpie.cli import app
 from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
-from pocketmagpie.looks import Look, record_looks
-from pocketmagpie.moments import checked_since
+from pocketmagpie.looks import Look, Looks, record_looks
+from pocketmagpie.moments import checked_since, footage
+from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_fps
-from pocketmagpie.scan import File, Library, Video, library
+from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.state import Moments, activities, open_folder
 from pocketmagpie.taste import add_taste, changed_since, remove_tastes, taste_rows
 
@@ -77,9 +78,17 @@ def pitch(**changes):
             "end": 1,
             "see": "B",
             "why": "y",
+            "link": "the same water",
             "tools": ["fade"],
         },
-        {"clip": "c001", "start": 2, "end": 3, "see": "C", "why": "z"},
+        {
+            "clip": "c001",
+            "start": 2,
+            "end": 3,
+            "see": "C",
+            "why": "z",
+            "link": "the same way",
+        },
     ]
     draft = {
         "title": "Tide",
@@ -140,6 +149,74 @@ def test_a_pitch_is_kept_with_one_still_per_shot_in_order(folder):
     assert kept["file"] == made["file"]
 
 
+def test_a_storyboard_says_what_ties_each_shot_to_the_one_before(folder):
+    shots = pitch()["storyboard"]
+    del shots[1]["link"]
+    shots[2]["link"] = "  "
+    result = add(pitch(storyboard=shots))
+    assert "shots 2, 3 have no link" in result.stderr
+    assert "Fix: " in result.stderr
+    assert json.loads(run("pitch", "--json").stdout)["pitches"] == []
+
+
+def test_a_pitch_saved_without_links_still_loads(folder):
+    added(pitch())
+    path = folder.state / "project/pitches/pitches.json"
+    kept = json.loads(path.read_text())
+    for shot in kept["pitches"][0]["storyboard"]:
+        del shot["link"]
+    path.write_text(json.dumps(kept))
+    shown = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["link"] for shot in shown["storyboard"]] == ["", "", ""]
+
+
+def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
+    for clip, start, end in (("c001", 0, 0.6), ("c001", 1.5, 2), ("c002", 0.5, 1.5)):
+        when = ["--start", start, "--end", end, "--tags", "sea"]
+        assert run("moments", "add", clip, *when, "Wave").exit_code == 0
+    made = added(pitch())
+    assert (made["clips_used"], made["usable_clips"]) == (2, 2)
+    assert made["unused_moments"] == [
+        {"id": "m2", "clip": "c001", "start": 1.5, "end": 2, "text": "Wave"}
+    ]
+    one_clip = pitch(storyboard=pitch()["storyboard"][:1])
+    revised = run("pitch", "revise", 1, json.dumps(one_clip), "--changes", "Less")
+    assert "Uses 1 of 2 clips. Unused checked moments: m2, m3" in revised.stdout
+
+
+def test_a_freeze_uses_footage_but_left_out_clips_and_unchecked_moments_are_not_listed(
+    listed_folder,
+):
+    for clip, start in (("c001", 0.5), ("c001", 5), ("c002", 0.5)):
+        when = ["--start", start, "--end", start + 1, "--tags", "sea"]
+        assert run("moments", "add", clip, *when, "Wave").exit_code == 0
+    seen_to_three = Look(file="a", first=0, last=3, spacing=0.1)
+    Looks(looks=[seen_to_three]).save(listed_folder.state / "looks.json")
+
+    found = footage(listed_folder, [("a", 1, 1)])
+    assert (found.clips_used, found.usable_clips, found.unused_moments) == (1, 2, [])
+
+    when = ["--start", 2, "--end", 2.5, "--tags", "sea"]
+    assert run("moments", "add", "c001", *when, "Wave").exit_code == 0
+    assert [each.id for each in footage(listed_folder, []).unused_moments] == [
+        "m1",
+        "m4",
+    ]
+
+    change_settings(listed_folder, {"exclude_clips": ["c001"]})
+    found = footage(listed_folder, [("a", 1, 1)])
+    assert (found.clips_used, found.usable_clips, found.unused_moments) == (0, 1, [])
+    assert footage(listed_folder, []).unused_moments == []
+
+
+def test_what_a_pitch_leaves_out_may_be_longer_than_its_other_texts(folder):
+    long = ("left " * 180).strip()
+    added(pitch(left_out=long))
+    assert json.loads(run("pitch", "show", 1, "--json").stdout)["left_out"] == long
+    refused = add(pitch(left_out="two\nlines"))
+    assert "The left_out of a pitch" in refused.stderr
+
+
 def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     for changes in ({}, {"title": "Two"}, {"title": "Mix", "mixes": [1, 2]}):
         added(pitch(**changes))
@@ -165,7 +242,9 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     assert add(pitch(mixes=[9])).exit_code == 1
     for result in (add(pitch(mixes=[9])), run("pitch", "choose", 9)):
         assert "Fix: pmag pitch" in result.stderr
-    assert "1  c001 0.5-1.5 s" in run("pitch", "show", 1).stdout
+    shown = run("pitch", "show", 1).stdout
+    assert "1  c001 0.5-1.5 s" in shown
+    assert "(link: the same water)" in shown
     assert "2 (chosen) Two, 30 s, 3 shots" in run("pitch").stdout
 
 
@@ -405,6 +484,28 @@ def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):
     result = run("moments", "check", "m1")
     assert result.exit_code == 1
     assert "The clip of m1 is gone" in result.stderr
+
+
+def test_a_shot_keeps_what_its_own_sound_is_and_show_says_it(folder):
+    shots = pitch()["storyboard"]
+    shots[1]["sound"] = "The train going past, the song lowered under it"
+    added(pitch(storyboard=shots))
+    kept = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["sound"] for shot in kept["storyboard"]] == [
+        None,
+        "The train going past, the song lowered under it",
+        None,
+    ]
+    assert "Its own sound: The train going past" in run("pitch", "show", 1).stdout
+
+
+def test_a_photo_shot_cannot_keep_a_sound(folder):
+    blue_strip_photo(folder.root / "photo.jpg")
+    scan(folder)
+    shots = pitch()["storyboard"]
+    shots[1] |= {"clip": "c003", "sound": "Waves"}
+    result = add(pitch(storyboard=shots))
+    assert "shot 2: c003 is a photo, so it has no sound" in result.stderr
 
 
 def revised(number, changes="Slower pacing", **draft):

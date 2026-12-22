@@ -464,6 +464,7 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
     tune = load_song(folder)
     (folder.state / "project/audio").mkdir()
     song_path(folder).touch()
+    monkeypatch.setattr("pocketmagpie.assemble.song_changes", lambda folder: [])
     beats = folder.state / "project/beats.json"
     song_step(folder).run(lambda: (None, [beats]))
     pmag("assemble")

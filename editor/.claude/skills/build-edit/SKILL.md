@@ -7,7 +7,16 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
-Read the chosen pitch first with `pmag pitch show <id> --json`.
+Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
+length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
+lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
+<number>` them first. Then read the song's `changes` with `pmag song --json`.
+
+Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
+when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
+change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
+lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
+number of seconds.
 
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
@@ -44,11 +53,18 @@ The values here are made up. Only the keys are fixed.
   so the action plays out. Give `until` only to end on a beat after the moment ends, or
   when the user asks for a shorter shot. A keyed `speed` needs `until`.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
-- `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
+- `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
+  part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
+  the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
+  `speed` can't have `sound`: give it a steady speed.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
-  For wind and traffic rumble, start at 120, and ask the user how it sounds.
+  For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
+  `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
+  `low_cut` and `clean`, and if the user still hears a roar, leave that shot's sound out.
+  `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
+  microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
@@ -72,6 +88,8 @@ The values here are made up. Only the keys are fixed.
   `keyed` can move over time with keys.
 - After its last key a setting stays still. Something that travels has its last key at the
   effect's `to`, unless it is meant to stop: a stop long before the end looks like a mistake.
+- `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.
+  Look at it once at most.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 
