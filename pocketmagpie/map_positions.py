@@ -5,9 +5,8 @@ from pydantic import Field
 
 from pocketmagpie import effects
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.effects.base import held
+from pocketmagpie.effects.base import POSITION, held
 from pocketmagpie.effects.map import view_stops
-from pocketmagpie.effects.shape import POSITION
 from pocketmagpie.layers.map_view import on_screen, view_on_frame
 from pocketmagpie.object_keys import (
     POSITION_DIGITS,

@@ -94,6 +94,27 @@ def off_the_frame(angle: float) -> tuple[float, float]:
     return across / longest, down / longest
 
 
+# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
+CURVE_STEPS = 10000
+
+
+def frame_by_time(fps: float) -> str:
+    # overlay counts n from 1 on the window's first frame and crop from 0, so both
+    # use the time.
+    return f"round(t*{fps:.6f})"
+
+
+def eased_to_the_end(ease: Ease, progress: str) -> str:
+    shaped = eased(ease, progress)
+    if isinstance(ease, list):
+        return f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    return shaped
+
+
+def in_whole_frames(fps: float) -> str:
+    return f"settb=1/{fps:.6f},setpts=N"
+
+
 def cut_frame(frames: int) -> int:
     return frames // 2
 
