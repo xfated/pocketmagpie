@@ -433,6 +433,7 @@ def render_cut(
         readings,
     )
     segments = []
+    finished: list[transitions.Finished] = []
     for number, clip in enumerate(cut.clips):
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
@@ -440,14 +441,24 @@ def render_cut(
         in_pieces = clip.reverse or _reversed_inset_over(
             layers, borders[number] + skip, shown
         )
+        pieces = []
         for done, frames in _pieces_of_shot(shown, in_pieces):
             first = borders[number] + skip + done
-            segments.append(shoot.shot(number, first, frames, skip + done))
+            video = shoot.shot(number, first, frames, skip + done)
+            segments.append(video)
+            pieces.append(transitions.Finished(video, frames))
         if number in windows:
             first = borders[number] + counts[number] - tail
             segments.append(
-                shoot.window(number, windows[number], first, counts[number])
+                shoot.window(
+                    number,
+                    windows[number],
+                    first,
+                    counts[number],
+                    (*finished, *pieces[-1:]),
+                )
             )
+        finished += pieces[len(pieces) // 2 :][:1]
 
     card_frames = 0
     if found.signoff.end_card:
@@ -1489,7 +1500,14 @@ class Shoot:
             stabilising,
         )
 
-    def window(self, number: int, joined: Joined, first: int, shot_frames: int) -> Path:
+    def window(
+        self,
+        number: int,
+        joined: Joined,
+        first: int,
+        shot_frames: int,
+        shots_up_to_here: tuple[transitions.Finished, ...],
+    ) -> Path:
         clip, after = self.cut.clips[number], self.cut.clips[number + 1]
         name, frames = clip.then.transition, joined.frames
         overlap = transitions.needs_overlap(name)
@@ -1573,7 +1591,9 @@ class Shoot:
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
             )
         under, versions = self._under(first, frames)
-        on = transitions.Window(width, height, fps, frames, self.cache)
+        on = transitions.Window(
+            width, height, fps, frames, self.cache, shots_up_to_here=shots_up_to_here
+        )
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over)

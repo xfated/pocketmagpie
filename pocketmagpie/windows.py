@@ -6,7 +6,7 @@ from typing import NamedTuple
 from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip
 from pocketmagpie.state import Seconds, frame_at
-from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap
+from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap, shots_needed
 
 SPARE_TOLERANCE_SECONDS = 1e-4
 LAST_SHOT_TRANSITIONS = (CUT, "dip")
@@ -107,12 +107,29 @@ def plan(
                 f"{label} doesn't fit between the cuts of shots {clip.slot} and "
                 f"{after.slot}. Fix: use a shorter length or another align"
             )
-        elif problem := _missing_footage(clip, after, joined, fps, lengths):
+        elif (problem := _missing_footage(clip, after, joined, fps, lengths)) or (
+            problem := _missing_shots(
+                then.transition, counts[: border + 1], {**windows, border: joined}
+            )
+        ):
             problems.append(f"{label} needs {problem}")
         else:
             windows[border] = joined
             taken = joined.after
     return windows, problems
+
+
+def _missing_shots(
+    transition: str, counts: Sequence[int], windows: Mapping[int, Joined]
+) -> str | None:
+    needed = shots_needed(transition)
+    seen_alone = [len(span) > 0 for span in spans_without_windows(counts, windows)]
+    if needed == 1 or (seen_alone[-1] and sum(seen_alone) >= needed):
+        return None
+    return (
+        f"its own shot and {needed - 1} earlier ones to be seen for a moment outside "
+        "their transitions. Fix: use it later in the reel, or a shorter length"
+    )
 
 
 def _footage_missing(
