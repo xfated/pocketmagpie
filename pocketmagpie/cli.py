@@ -229,6 +229,8 @@ _KNOWN = {
     "--formats",
     "--song",
     "--avoid",
+    "--one-pass",
+    "--no-one-pass",
     "comment",
     "comments",
     "--at",
@@ -626,6 +628,7 @@ DryRun = Annotated[
 ]
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
+CUT_LAST = ("to_fix",)
 
 
 def say(text: object = "", err: bool = False) -> None:
@@ -642,7 +645,12 @@ def _print_json(result: dict[str, Any]) -> None:
         sizes = {
             len(json.dumps(value)): name
             for name, value in result.items()
-            if isinstance(value, list | dict) and len(value) and name != "left_out"
+            if isinstance(value, list | dict)
+            and len(value)
+            and name not in ("left_out", *CUT_LAST)
+        }
+        sizes = sizes or {
+            len(json.dumps(result[name])): name for name in CUT_LAST if result.get(name)
         }
         if not sizes:
             break
@@ -2473,11 +2481,13 @@ def contact_sheet(
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
-    song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest and longest (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
+    song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest, longest and average (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
+
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. what is one of: warning (a render warning); song_change (a part of the song starts with no cut within a frame and nothing else on screen); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above); repeated (two shots show the same footage; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -2488,8 +2498,8 @@ def review_pack_(as_json: Json = False) -> None:
     say(pack.shots_sheet)
     say(pack.moments_sheet.file)
     say(pack.video)
-    for warning in pack.warnings:
-        say(warning)
+    for entry in pack.to_fix:
+        say(entry.line())
     say(f"Open comments: {len(pack.open_comments)}")
 
 
@@ -4009,7 +4019,10 @@ def _print_brief(found: Brief, as_json: bool) -> None:
         say("No brief yet. Agree one with the owner, then save it with pmag brief set.")
     else:
         for field, value in found.model_dump(exclude={"actor", "at"}).items():
-            shown = ", ".join(value) if isinstance(value, list) else value
+            if isinstance(value, bool):
+                shown = "yes" if value else "no"
+            else:
+                shown = ", ".join(value) if isinstance(value, list) else value
             say(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
 
 
@@ -4057,6 +4070,14 @@ def set_brief_(
             "pacing and look, but not its text."
         ),
     ] = None,
+    one_pass: Annotated[
+        bool | None,
+        typer.Option(
+            "--one-pass/--no-one-pass",
+            help="The owner asked for a finished edit: Claude picks its own pitch and "
+            "improves the draft by itself before it shows it.",
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Change the fields given, and keep the rest. `''` empties a field.
@@ -4075,6 +4096,7 @@ def set_brief_(
         "avoid": avoid,
         "reference": reference,
         "from_reference": from_reference,
+        "one_pass": one_pass,
     }
     changes = {name: value for name, value in given.items() if value is not None}
     folder = announced_folder()

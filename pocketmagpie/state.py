@@ -528,6 +528,7 @@ class Brief(State):
     avoid: str = ""
     reference: str = ""
     from_reference: str = ""
+    one_pass: bool = False
     actor: str | None = None
     at: AwareDatetime | None = None
 
@@ -1127,6 +1128,20 @@ class CheckSettings(State):
         description="How many seconds of the reel a moment or timed event may still need "
         "when its shot ends, before the draft check names it. Not measured on real clips "
         "yet.",
+    )
+    even_pace: float = Field(
+        default=0.15,
+        ge=0,
+        le=1,
+        description="The draft check names an even pace when the average shot lengths "
+        "of the song's parts differ by less than this part of the longest average. "
+        "Not measured.",
+    )
+    transition_kinds: int = Field(
+        default=3,
+        ge=0,
+        description="The most kinds of transition, not counting cuts, before the draft "
+        "check names them. Editors commonly advise two or three styles at most.",
     )
 
 

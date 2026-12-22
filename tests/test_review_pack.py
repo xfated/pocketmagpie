@@ -13,14 +13,16 @@ from pocketmagpie.assemble import Clip, Revision, assemble_step
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.insets import Inset
-from pocketmagpie.moments import Action
+from pocketmagpie.moments import Action, UnusedMoment
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    CutShort,
     MomentsSheet,
     ReviewPack,
+    SongPart,
     cut_short,
     cuts_on_beats,
     moment_frames,
@@ -30,6 +32,8 @@ from pocketmagpie.sheets import (
 )
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
+from pocketmagpie.state import CheckSettings
+from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
 CUT = {"transition": "cut"}
@@ -60,6 +64,8 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["revision"] == "4a"
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
+    assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
+    assert pack["to_fix"] == []
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -192,6 +198,7 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         length=40,
         video="v",
         warnings=[],
+        to_fix=[ToFix(what="warning", at=None, shots=[], detail="y" * 160)] * 20,
         shots_sheet="s",
         moments_sheet=MomentsSheet(file="m", times=[0]),
         song_start=0,
@@ -215,6 +222,17 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
     assert "Hello there" in json.dumps(shown["effects"])
     assert 0 < len(shown["shots"]) < 40
     assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
+    assert len(shown["to_fix"]) == 20
+
+
+def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("comment", "too slow", "--at", 0.7)
+    [entry] = pmag("review-pack")["to_fix"]
+    assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
+    assert entry["detail"] == "Comment 1: too slow"
+    lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
+    assert "comment at 0.7 s, shots 2: Comment 1: too slow" in lines
 
 
 def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
@@ -268,6 +286,7 @@ def test_the_reel_is_split_at_its_changes_with_the_pace_of_each_part():
     assert (second.start, second.end, second.change.at) == (1.95, 4.5, 1.95)
     assert second.cut == pytest.approx(0.05)
     assert (second.shots, second.shortest, second.longest) == (2, 0.5, 2.0)
+    assert (first.average, second.average) == (1.0, 1.25)
     assert second.on_screen == ["mix", "flash"]
 
 
@@ -422,6 +441,206 @@ def played(*shots):
 
 def action(start, end):
     return Action("f", start, end, "Pours.", "m1", True)
+
+
+def shots(*each):
+    cut = played(*((start, start + length, more) for start, length, more in each))
+    cut.clips = [
+        clip.model_copy(update={"file": clip.file if more else "f"})
+        for clip, (_, _, more) in zip(cut.clips, each, strict=True)
+    ]
+    return cut
+
+
+def apart(*thens):
+    cut = reel([1.0] * len(thens), list(thens))
+    cut.clips = [
+        clip.model_copy(update={"file": f"f{number}"})
+        for number, clip in enumerate(cut.clips)
+    ]
+    return cut
+
+
+def then(name, length=0.2, **settings):
+    return {"transition": name, "length": length, "settings": settings}
+
+
+def part(start, average, shots=2, cut=None, on_screen=(), changes=True):
+    return SongPart(
+        start=start,
+        end=start + 1,
+        change=change(start) if changes else None,
+        cut=cut,
+        on_screen=list(on_screen),
+        shots=shots,
+        shortest=average,
+        longest=average,
+        average=average,
+    )
+
+
+def short(shot):
+    return CutShort(
+        shot=shot,
+        clip="c001",
+        ends=2,
+        what="Pours.",
+        source="m1",
+        sure=True,
+        start=1,
+        end=3,
+        missing=0.8,
+    )
+
+
+WIPE = {"matte": "wipe"}
+TURNED_WIPE = {"matte": "wipe", "settings": {"angle": 90}}
+BOX = {"matte": "shape", "settings": {"shape": "box"}}
+TWO_APART = apart(CUT, CUT)
+
+
+@pytest.mark.parametrize(
+    ("cut", "facts", "found"),
+    [
+        (
+            apart(then("push"), then("push", 0.26, angle=360), CUT),
+            {"song_parts": [part(0, 1.0, changes=False), part(1, 0.5, cut=0.03)]},
+            [],
+        ),
+        (TWO_APART, {"warnings": ["Soft."]}, [("warning", None, [])]),
+        (
+            TWO_APART,
+            {"song_parts": [part(1.5, 1, 1, cut=-0.5), part(0.5, 1, 1)]},
+            [("song_change", 1.5, [2]), ("song_change", 0.5, [1])],
+        ),
+        (
+            TWO_APART,
+            {"song_parts": [part(1.5, 1, 1, cut=-0.5, on_screen=["flash"])]},
+            [],
+        ),
+        (
+            TWO_APART,
+            {
+                "song_parts": [
+                    part(0, 1.0, cut=0),
+                    part(1, 0.9, cut=0),
+                    part(2, 0.2, shots=1, cut=0),
+                ]
+            },
+            [("even_pace", None, [])],
+        ),
+        (
+            TWO_APART,
+            {"song_parts": [part(0, 1.0, cut=0), part(1, 0.85, cut=0)]},
+            [],
+        ),
+        (TWO_APART, {"cut_short": [short(1)]}, [("cut_short", 1.0, [1])]),
+        (
+            shots((1, 1, {}), (1.5, 1, {}), (3, 1, {})),
+            {},
+            [("repeated", 1.0, [1, 2])],
+        ),
+        (shots((1, 1, {}), (2, 1, {})), {}, []),
+        (shots((1, 1, {}), (1, 1, {"freeze": True, "file": "f"})), {}, []),
+        (shots((1, 1, {}), (1, 1, {"reverse": True, "file": "f"})), {}, []),
+        (
+            TWO_APART,
+            {
+                "unused_moments": [
+                    UnusedMoment(id=id, clip="c001", start=0, end=1, text="x")
+                    for id in ("m1", "m2")
+                ]
+            },
+            [("unused_moments", None, [])],
+        ),
+        (
+            apart(
+                then("mix"),
+                then("zoom"),
+                then("reveal", matte=WIPE),
+                then("reveal", matte=BOX),
+                CUT,
+            ),
+            {},
+            [("transitions", None, [1, 2, 3, 4])],
+        ),
+        (
+            apart(then("mix"), then("zoom"), then("push"), CUT, CUT),
+            {},
+            [],
+        ),
+        (
+            apart(then("mix"), then("mix", 0.3), CUT),
+            {},
+            [("uneven_transition", None, [1, 2])],
+        ),
+        (
+            apart(then("slide"), then("slide", angle=90), CUT),
+            {},
+            [("uneven_transition", None, [1, 2])],
+        ),
+        (
+            apart(then("reveal", matte=WIPE), then("reveal", matte=TURNED_WIPE), CUT),
+            {},
+            [("uneven_transition", None, [1, 2])],
+        ),
+        (
+            TWO_APART,
+            {
+                "open_comments": [
+                    {"id": 4, "text": "Slow.", "start": 1.2, "clips": [{"slot": 2}]}
+                ]
+            },
+            [("comment", 1.2, [2])],
+        ),
+    ],
+    ids=[
+        "clean",
+        "warning",
+        "song_change",
+        "song_change-with-an-effect",
+        "even_pace",
+        "uneven-pace",
+        "cut_short",
+        "repeated",
+        "carried-on",
+        "freeze",
+        "reversed",
+        "unused_moments",
+        "transitions",
+        "three-kinds",
+        "uneven-length",
+        "uneven-angle",
+        "uneven-wipe",
+        "comment",
+    ],
+)
+def test_what_still_fails_is_listed(cut, facts, found):
+    facts = {"warnings": [], "song_parts": [], "cut_short": []} | facts
+    facts = {"unused_moments": [], "open_comments": []} | facts
+    lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
+    listed = to_fix(cut, FPS, lengths, CheckSettings(), **facts)
+    assert [(each.what, each.at, each.shots) for each in listed] == found
+
+
+def test_a_long_list_of_what_fails_ends_with_the_count_of_the_rest():
+    listed = to_fix(
+        TWO_APART,
+        FPS,
+        {},
+        CheckSettings(),
+        warnings=["w" * 500] * 25,
+        song_parts=[],
+        cut_short=[],
+        unused_moments=[],
+        open_comments=[],
+    )
+    assert len(listed) == 20
+    assert len(listed[0].detail) == 160
+    assert (listed[-1].what, listed[-1].detail) == (
+        "more",
+        "6 more entries are not listed.",
+    )
 
 
 def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
