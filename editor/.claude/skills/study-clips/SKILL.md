@@ -21,7 +21,8 @@ Start with `pmag brief --json` and the brief's list of what to look for (brief).
 those moments, not for everything.
 
 1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
-   that exist. Don't look at those clips again unless you are choosing a moment in one.
+   that exist, and read every page first when an answer has `pages` (pmag-driver). Don't look
+   at those clips again unless you are choosing a moment in one.
 2. The first look at clips without notes is the video model on this Mac, which watches every
    clip in the background, so you don't:
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
@@ -120,6 +121,10 @@ turns to Sam as he raises a glass"`. Tags are your own words, from the brief's l
 look for. Name people only as the brief's `people` names them. The note stays one paragraph on
 the clip as a whole. A helper that studies some clips saves its own moments, and needs no other
 command.
+
+When the check sheet shows it, the words also say which way people and things move and look
+on screen: "she turns from left to right", "the car leaves on the left". Match cuts are found
+from these words.
 
 ## What stills can't show
 

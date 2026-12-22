@@ -65,7 +65,8 @@ body. Break the chain only on purpose, best where the song changes.
 - Handheld shake that distracts can be smoothed with `steady` (build-edit). Smoothing costs
   some of the picture at the edges, so use it on the shots that need it, not on all.
 - Motion inside the frame leads the eye. Cut from movement to movement in the same direction,
-  or stop it on purpose.
+  or stop it on purpose. `movement` in `pmag moments list --json` says which way each
+  moment's subject and camera go.
 
 ## Cutting
 
