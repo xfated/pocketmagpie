@@ -308,20 +308,17 @@ def details(identifier: str) -> dict[str, Any]:
     return row
 
 
-def _receive(row: dict[str, Any], target: Path) -> None:
+def _receive(address: str, place: str, target: Path) -> None:
     try:
-        download(row["preview"], target)
+        download(address, target)
     except NETWORK_FAILURES as error:
-        raise _no_answer(row["source"].capitalize(), error) from None
+        raise _no_answer(place, error) from None
 
 
 def _decode_recording(identifier: str, scratch: Path, decoded: Path) -> None:
     recording = recordings.by_identifier(identifier)
     received, sound = scratch / "received", scratch / "sound"
-    try:
-        download(recording.download.address, received)
-    except NETWORK_FAILURES as error:
-        raise _no_answer(recording.download.place, error) from None
+    _receive(recording.download.address, recording.download.place, received)
     recordings.take_out(received, recording, sound)
     to_wav(
         sound,
@@ -339,7 +336,7 @@ def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any
             _decode_recording(row["id"], scratch, decoded)
         else:
             received = scratch / "download"
-            _receive(row, received)
+            _receive(row["preview"], row["source"].capitalize(), received)
             to_wav(received, decoded)
         read_sound(decoded)
         record = SoundRecord(

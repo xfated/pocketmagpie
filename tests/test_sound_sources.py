@@ -232,12 +232,10 @@ def packed(sound, member, folder):
 
 @pytest.fixture
 def recorded(tmp_path, monkeypatch, served):
-    """Serves the recording with its real place, start and gain, but a made tone."""
-
     def serve(key, sha256=None, **changes):
         real = recordings.by_identifier(f"recorded:{key}")
         sound = tmp_path / "tone.ogg"
-        ffmpeg("-y", "-f", "lavfi", "-i", RISING, sound)
+        ffmpeg("-f", "lavfi", "-i", RISING, sound)
         member = real.download.member
         body = packed(sound, member, tmp_path) if member else sound.read_bytes()
         digest = sha256 or hashlib.sha256(body).hexdigest()
@@ -294,7 +292,13 @@ def test_get_keeps_only_the_good_part_of_a_long_recording(folder, recorded):
     assert np.abs(heard).max() == pytest.approx(0.06, rel=0.05)
 
 
-def test_the_rain_alone_loses_the_low_thunder(folder, recorded):
+def test_get_keeps_a_raised_recording_from_clipping(folder, recorded):
+    recorded("wind", gain_decibels=30)
+    pmag("sounds", "get", "recorded:wind", "--name", "wind")
+    assert np.abs(decode(sounds.check("wind"))).max() < 0.9
+
+
+def test_get_cuts_what_is_below_a_recordings_lowest_hertz(folder, recorded):
     recorded("rain", gain_decibels=0, lowest_hertz=1500)
     pmag("sounds", "get", "recorded:rain", "--name", "rain")
     assert np.abs(decode(sounds.check("rain"))).max() < 0.02
@@ -317,7 +321,7 @@ def test_kinds_lists_the_recordings():
     assert by_id["recorded:fireplace"] == {
         "id": "recorded:fireplace",
         "title": "Fireplace",
-        "length": 25.54,
+        "length": 25.55,
         "licence": "pdm",
     }
 

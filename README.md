@@ -296,7 +296,7 @@ work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
 and places come first, such as birds, rain, thunder, waves and a coffee shop. `pmag sounds get`
 fetches them from Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s
 sounds or from the [US National Park Service](https://www.nps.gov/subjects/sound/gallery.htm)
-(up to 43 MB each time). Then it looks on Openverse and, with a free key in
+(up to 43 MB each time). After the recordings, `find` looks on Openverse and, with a free key in
 `~/.pocketmagpie/config.json` as `freesound_key`, Freesound. It shows only sounds that need no credit.
 `--licence any` adds CC BY ones, whose credit must go in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.

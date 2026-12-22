@@ -60,10 +60,14 @@ def _park_service(file: str, sha256: str) -> Download:
 FREESOUND_PEOPLE = "https://freesound.org/people/"
 SOUNDBIBLE = "https://soundbible.com/"
 PARKS = "https://www.nps.gov/"
+HEAVY_RAIN = _park_service(
+    "audiovideo/925637e9-288a-4a15-a48d-d0080ecf500c",
+    "45898a2699dd74f8e43e34f97d26288d73b598d478e7be4dbfb6f708a443fcd0",
+)
 # Licences are from Blanket's SOUNDS_LICENSING.md and Debian's copyright file. Blanket's
 # other sounds are CC BY or CC BY-SA, which would ask for a credit in every video. The park
 # service says its sounds are in the public domain and would like a credit, but needs none.
-# Each gain brings its recording to -22 LUFS, measured with ffmpeg's ebur128.
+# Each gain brings its recording to about -22 LUFS, measured with ffmpeg's ebur128.
 RECORDINGS = (
     Recording(
         key="birds",
@@ -72,7 +76,7 @@ RECORDINGS = (
         search_words="bird birdsong chirping tweet forest morning nature",
         licence="cc0",
         page=FREESOUND_PEOPLE + "kvgarlic/sounds/156826/",
-        length=129.80,
+        length=129.81,
         gain_decibels=6,
     ),
     Recording(
@@ -82,7 +86,7 @@ RECORDINGS = (
         search_words="water river brook creek flowing nature",
         licence="cc0",
         page=FREESOUND_PEOPLE + "gluckose/sounds/333987/",
-        length=145.53,
+        length=145.54,
         gain_decibels=17.6,
     ),
     Recording(
@@ -92,7 +96,7 @@ RECORDINGS = (
         search_words="fire campfire wood crackling",
         licence="pdm",
         page=SOUNDBIBLE + "1543-Fireplace.html",
-        length=25.54,
+        length=25.55,
         gain_decibels=16.8,
     ),
     Recording(
@@ -102,7 +106,7 @@ RECORDINGS = (
         search_words="cricket insects summer evening nature",
         licence="pdm",
         page=SOUNDBIBLE + "2083-Crickets-Chirping-At-Night.html",
-        length=49.32,
+        length=49.33,
         gain_decibels=4.7,
     ),
     Recording(
@@ -122,7 +126,7 @@ RECORDINGS = (
         search_words="water lapping creaking sailing sea",
         licence="cc0",
         page=FREESOUND_PEOPLE + "Falcet/sounds/439365/",
-        length=41.56,
+        length=41.57,
         gain_decibels=8.6,
     ),
     Recording(
@@ -132,15 +136,12 @@ RECORDINGS = (
         search_words="cafe restaurant chatter people crowd ambience",
         licence="pdm",
         page=SOUNDBIBLE + "1664-Restaurant-Ambiance.html",
-        length=16.66,
+        length=16.67,
         gain_decibels=0.7,
     ),
     Recording(
         key="rain",
-        download=_park_service(
-            "audiovideo/925637e9-288a-4a15-a48d-d0080ecf500c",
-            "45898a2699dd74f8e43e34f97d26288d73b598d478e7be4dbfb6f708a443fcd0",
-        ),
+        download=HEAVY_RAIN,
         title="Heavy rain on leaves",
         search_words="raindrops downpour forest weather nature",
         licence="pdm",
@@ -151,10 +152,7 @@ RECORDINGS = (
     ),
     Recording(
         key="rain_and_thunder",
-        download=_park_service(
-            "audiovideo/925637e9-288a-4a15-a48d-d0080ecf500c",
-            "45898a2699dd74f8e43e34f97d26288d73b598d478e7be4dbfb6f708a443fcd0",
-        ),
+        download=HEAVY_RAIN,
         title="Heavy rain on leaves with thunder",
         search_words="storm thunderstorm downpour forest weather nature",
         licence="pdm",
@@ -195,7 +193,7 @@ RECORDINGS = (
             "legacy/mp3/imr/avElement/romo-ThunderstormAmbientROMO6716SunriseSiteFinalwav",
             "8dcf1e1c072e2cd0b8ccae6bccb85eebeeada6b7089512e316ef7315df7bc9d2",
         ),
-        title="Thunder and drops, heard from a tent",
+        title="Thunder and drops heard from a tent",
         search_words="storm thunderstorm rain camping weather nature",
         licence="pdm",
         page=PARKS + "romo/learn/photosmultimedia/sounds-ambient-soundscapes.htm",
@@ -213,7 +211,7 @@ RECORDINGS = (
         search_words="sea surf beach water shore nature",
         licence="pdm",
         page=PARKS + "subjects/sound/sounds-ocean.htm",
-        length=6.62,
+        length=6.61,
         gain_decibels=-4.8,
     ),
 )
