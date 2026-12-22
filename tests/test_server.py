@@ -1124,6 +1124,51 @@ def test_the_taste_screen_keeps_what_is_being_typed_while_it_refreshes_in_chrome
     assert errors == []
 
 
+def test_a_technique_is_renamed_and_deleted_after_a_question_in_chrome(
+    address, trip, chrome
+):
+    def keep(name):
+        techniques.folder().mkdir(parents=True, exist_ok=True)
+        techniques.Technique(
+            name=name,
+            by="claude",
+            at=datetime.now().astimezone(),
+            length=1.5,
+            shots=2,
+            holes=[],
+            fragment={"clips": []},
+        ).save(techniques.folder() / f"{name}.json")
+
+    keep("grid")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    row = page.locator("#taste li").first
+    expect(row).to_contain_text("grid")
+    row.get_by_role("button", name="Rename").click()
+    row.get_by_label("New name").fill("cells")
+    keep("other")
+    page.wait_for_timeout(2500)
+    expect(row.get_by_label("New name")).to_have_value("cells")
+    row.get_by_role("button", name="Rename").click()
+    expect(row).to_contain_text("cells")
+    assert techniques.names() == ["cells", "other"]
+    row.get_by_role("button", name="Delete").click()
+    question = row.get_by_text("Delete cells? It can't be brought back.")
+    expect(question).to_be_visible()
+    keep("zeta")
+    page.wait_for_timeout(2500)
+    expect(question).to_be_visible()
+    row.get_by_role("button", name="Keep it").click()
+    expect(row.get_by_role("button", name="Delete")).to_be_visible()
+    assert techniques.names() == ["cells", "other", "zeta"]
+    row.get_by_role("button", name="Delete").click()
+    row.get_by_role("button", name="Delete").click()
+    expect(page.locator("#taste")).not_to_contain_text("cells")
+    assert techniques.names() == ["other", "zeta"]
+    assert errors == []
+
+
 def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
@@ -1503,6 +1548,29 @@ def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
     kept.rename(moved)
     kept.symlink_to(moved)
     assert ask(address, "/technique/grid")[0] == 404
+
+
+def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
+    address, trip
+):
+    kept = techniques.folder()
+    kept.mkdir(parents=True)
+    facts = {"length": 1.5, "shots": 2, "holes": [], "fragment": {"clips": []}}
+    for name in ("grid", "taken"):
+        techniques.Technique(
+            name=name,
+            by="claude",
+            at=datetime.now().astimezone(),
+            **facts,
+        ).save(kept / f"{name}.json")
+    assert post(address, "technique/rename", name="grid", to="cells")[1] == {}
+    assert techniques.names() == ["cells", "taken"]
+    assert post(address, "technique/rename", name="cells", to="taken")[0] == 400
+    assert post(address, "technique/remove", name="cells")[1] == {}
+    assert techniques.names() == ["taken"]
+    assert post(address, "technique/remove", name="cells")[0] == 400
+    commands = [line.command for line in activities(trip)]
+    assert commands == ["<text>", "<text>", "<text> remove", "<text> remove"]
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

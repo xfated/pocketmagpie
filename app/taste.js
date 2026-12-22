@@ -156,10 +156,43 @@ function techniquesCard(techniques) {
 }
 
 function techniqueRow({ name, about, shots, length, by, at }) {
+  const top = el("div", { className: "work" });
+  const form = (send, ...children) => {
+    const onsubmit = (event) => {
+      event.preventDefault();
+      send();
+    };
+    top.replaceChildren(el("form", { className: "work", onsubmit }, ...children));
+  };
+  const show = () =>
+    top.replaceChildren(
+      el("span", { className: "kind" }, name),
+      el("span", {}, about),
+      el("button", { onclick: rename }, "Rename"),
+      el("button", { onclick: askToDelete }, "Delete"),
+    );
+  const rename = () => {
+    const to = el("input", { ariaLabel: "New name", value: name, autocomplete: "off", required: true });
+    form(
+      () => change("/api/technique/rename", { name, to: to.value }),
+      to,
+      el("button", { className: "main" }, "Rename"),
+      el("button", { type: "button", onclick: show }, "Cancel"),
+    );
+    to.select();
+  };
+  const askToDelete = () =>
+    form(
+      () => change("/api/technique/remove", { name }),
+      el("span", {}, `Delete ${name}? It can't be brought back.`),
+      el("button", { className: "main" }, "Delete"),
+      el("button", { type: "button", onclick: show }, "Keep it"),
+    );
+  show();
   return el(
     "li",
     {},
-    el("div", { className: "work" }, el("span", { className: "kind" }, name), el("span", {}, about)),
+    top,
     el("video", {
       src: `/technique/${encodeURIComponent(name)}`,
       controls: true,

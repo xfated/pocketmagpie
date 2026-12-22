@@ -199,6 +199,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/taste/add", NewTaste, _add_taste),
             _post("/api/taste/edit", EditedTaste, _edit_taste),
             _post("/api/taste/remove", RemovedTaste, _remove_taste),
+            _post("/api/technique/rename", RenamedTechnique, _rename_technique),
+            _post("/api/technique/remove", RemovedTechnique, _remove_technique),
             _post("/api/comment/keep", Keep, _keep),
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
@@ -858,6 +860,27 @@ class RemovedTaste(State):
 def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
     with recorded(logged(["taste", "remove", asked.id])):
         remove_tastes([asked.id])
+    return {}
+
+
+class RenamedTechnique(State):
+    name: str
+    to: str
+
+
+def _rename_technique(asked: RenamedTechnique) -> dict[str, Any]:
+    with recorded(logged(["technique", "rename", asked.name, asked.to])):
+        techniques.rename(asked.name, asked.to)
+    return {}
+
+
+class RemovedTechnique(State):
+    name: str
+
+
+def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
+    with recorded(logged(["technique", "remove", asked.name])):
+        techniques.remove(asked.name)
     return {}
 
 
