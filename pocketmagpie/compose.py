@@ -7,6 +7,8 @@ from pocketmagpie import colour, mattes, moves, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
+    Colour,
+    colour_channels,
     drawn_matte,
     enabled_on,
     finished_matte,
@@ -161,6 +163,11 @@ def _pad(size: tuple[int, int], behind: str, at: str) -> str:
     return padded if behind == "black" else f"{padded}:color=0x{behind[1:]}"
 
 
+def _flat_colour(colour: Colour) -> str:
+    red, green, blue = colour_channels(colour)
+    return f"lutrgb=r={red}:g={green}:b={blue}"
+
+
 # Before the colours are changed to 8-bit RGB, pictures are 32-bit float RGB, which
 # overlay can't take.
 def fitted(
@@ -187,10 +194,8 @@ def converted_and_fitted(size: tuple[int, int], behind: str, blur: float) -> str
     if behind == "blur":
         backdrop = f"{RGB},{_blurred_copy(size, blur)},{OUT}"
     else:
-        red, green, blue = (int(behind[at : at + 2], 16) for at in (1, 3, 5))
         backdrop = (
-            f"scale={width}:{height},format=gbrp,"
-            f"lutrgb=r={red}:g={green}:b={blue},{RGB},{OUT}"
+            f"scale={width}:{height},format=gbrp,{_flat_colour(behind)},{RGB},{OUT}"
         )
     return f"{_over(OUT, backdrop, '', 'yuv420')},{HOLD_LAST}"
 
@@ -502,6 +507,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         placing = fitted(size, framing.behind, blur, framing.at, label)
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    if inset.fill:
+        picture += f",{_flat_colour(inset.fill)}"
     if inset.matte:
         picture += (
             f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"

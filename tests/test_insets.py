@@ -606,9 +606,31 @@ def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
     [saved] = load_revision(folder).fingerprinted()["insets"]
     assert "matte" not in saved
     assert "window" not in saved
+    assert "fill" not in saved
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
     assert "matte" not in printed
     assert "window" not in printed
+    assert "fill" not in printed
+
+
+def test_a_filled_inset_flickers_as_its_opacity_keys_say(folder):
+    on_off_on = [
+        {"at": 0.2, "value": 1},
+        {"at": 0.3, "value": 0, "ease": "hold"},
+        {"at": 0.4, "value": 1, "ease": "hold"},
+    ]
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.5,
+        "box": box(0.5, 0.5, 0.5, 0.5, opacity=on_off_on),
+        "fill": "#0000ff",
+    }
+    pmag("build", json.dumps(shots(inset)))
+    frames = draft_frames()
+    shown = [seen(frames, n, 0.5, 0.5) for n in (7, 10, 13)]
+    assert shown == ["blue", "red", "blue"]
 
 
 def test_a_matted_inset_puts_its_matte_version_in_the_render_stamp(folder):
@@ -822,6 +844,17 @@ def test_a_frozen_window_shows_each_piece_of_the_next_shot_from_the_beat_it_land
     assert shown_at(frames, BEFORE_ANY_PIECE, *points) == ["red"] * 3
     assert shown_at(frames, AFTER_THE_FIRST, *points) == ["green", "red", "red"]
     assert shown_at(frames, AFTER_BOTH, *points) == ["green", "green", "blue"]
+
+
+def test_a_filled_subject_inset_shows_the_colour_only_where_the_piece_is(folder):
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA))
+    plan = snapping(piece(FIRST_PIECE, LANDS_FIRST))
+    plan["insets"][0]["fill"] = "#0000ff"
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    inside, outside = in_fitted_clip(0.25, 0.35), in_fitted_clip(0.5, 0.2)
+    assert shown_at(frames, AFTER_THE_FIRST, inside, outside) == ["blue", "red"]
 
 
 def test_a_piece_lands_where_the_framed_part_of_the_clip_is(folder):
