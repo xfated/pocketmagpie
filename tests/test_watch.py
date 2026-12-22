@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
-from helpers import build_two_shots, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import eyes, state, watch
@@ -1087,12 +1087,9 @@ def test_the_results_summary_of_300_clips_lists_every_clip(folder, monkeypatch):
     monkeypatch.setattr(watch, "_saved_queue", lambda folder: queue)
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
-    out = CliRunner().invoke(app, ["watch", "--results", "--json"]).stdout
-    shown = json.loads(out)
-    assert len(out) < 30_000
-    assert "left_out" not in shown
-    assert [each["clip"] for each in shown["clips"]] == names
-    assert "pmag watch --results" in shown["hint"]
+    rows = [row for page in every_page("watch", "--results") for row in page["clips"]]
+    assert [row["clip"] for row in rows] == names
+    assert {len(note) for row in rows for note in row["notes"]} == {120}
 
 
 def test_results_still_come_back_after_the_proxies_were_cleaned(folder, monkeypatch):

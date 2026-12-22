@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
+from helpers import blue_strip_photo, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, watch
@@ -365,10 +365,9 @@ def test_all_clips_of_a_big_folder_are_heard_without_a_cut(folder, monkeypatch):
     ]
     monkeypatch.setattr(cli, "every_clip", lambda *_: found)
     Config(active_folder=folder.root).save(config_path())
-    first = pmag("sound-timeline", "--all")
-    rows = [*first["clips"]]
-    for page in range(2, first["pages"] + 1):
-        rows += pmag("sound-timeline", "--all", "--page", str(page))["clips"]
+    pages = every_page("sound-timeline", "--all")
+    assert len(pages) > 1
+    rows = [row for page in pages for row in page["clips"]]
     assert [row["clip"] for row in rows] == [each.clip for each in found]
     assert rows[0]["sounds"][0]["seen"] is None
 

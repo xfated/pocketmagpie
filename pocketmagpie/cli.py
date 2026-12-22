@@ -664,7 +664,12 @@ DryRun = Annotated[
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
 PAGE_LIMIT = 28_000  # Claude Code shows about 30,000 characters of a command's output.
 Page = Annotated[
-    int, typer.Option("--page", min=1, help="Which page, when the answer has pages.")
+    int,
+    typer.Option(
+        min=1,
+        help="With --json, a long answer comes in pages. When it has pages, ask for each "
+        "of the others, with the same filters.",
+    ),
 ]
 
 
@@ -733,7 +738,7 @@ def _split_into_pages(rows: list[Any], room: int) -> list[list[Any]]:
     return pages
 
 
-def _filled(row: dict[str, Any]) -> dict[str, Any]:
+def _without_empty(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if v not in (None, "", [], {})}
 
 
@@ -3178,8 +3183,8 @@ def motion_(
     how the main subject moves across the range (left, right, up, down, closer, away or
     still; null when it is in view for less than half of it or in only one picture (one
     is taken a second), when it can't be told apart from another, and always off a
-    Mac), with from and to: its middle at the start and the end, x and y as parts of
-    the frame from the top left. Cut on a boundary, not in the middle of a segment,
+    Mac), with from and to: its middle where it is first and last seen, x and y as parts
+    of the frame from the top left. Cut on a boundary, not in the middle of a segment,
     and join a shot that ends in a move to one that starts in the same direction. The
     picture moves the other way from the camera: content going left is pan_right. The
     limits are the settings
@@ -3487,8 +3492,7 @@ def sound_timeline_(
 
     With --all, hear every clip with a sound track and say which kinds each one has,
     for how many seconds. Spans with `seen` false are not counted, and a kind with no
-    other span is left out of `sounds` and named in `unseen`. With --json, a long list
-    of clips comes in pages: when it has pages, ask for each of the others with --page.
+    other span is left out of `sounds` and named in `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
@@ -4639,13 +4643,12 @@ def list_notes(
 ) -> None:
     """Show each clip of the project with its length and note.
 
-    With --json, a clip without a note has no note field, and a long answer comes in
-    pages: when it has pages, ask for each of the others with --page.
+    With --json, a clip without a note has no note field.
     """
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
-        _print_page({"clips": [_filled(row) for row in rows]}, "clips", page)
+        _print_page({"clips": [_without_empty(row) for row in rows]}, "clips", page)
     else:
         for row in rows:
             say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
@@ -4708,14 +4711,14 @@ def list_moments(
     and a moment must match all of them. movement is what moves over the moment, for
     match cuts, with only the parts that are known: subject (how the main subject moves
     on screen: left, right, up, down, closer, away or still), from and to (its middle
-    at the start and the end, x and y as parts of the frame from the top left) and
+    where it is first and last seen, in one picture a second, x and y as parts of the
+    frame from the top left; confirm a match on pmag frames) and
     camera (its first and last move, as pmag motion names them). A camera that follows
     a subject can make it still on screen. A moment has no movement when the clip has
     no saved measurements (pmag motion makes them). It has only camera when the
     subject's path can't be told, as pmag motion says, so always off a Mac.
 
-    With --json, empty fields are left out, and a long answer comes in pages: when it
-    has pages, ask for each of the others with --page, with the same filters.
+    With --json, empty fields are left out.
     """
     folder = announced_folder()
     rows = moment_rows(folder, tag or [], clip or [], person or [])
@@ -4724,7 +4727,7 @@ def list_moments(
         if movement:
             row["movement"] = movement.model_dump(exclude_none=True)
     if as_json:
-        _print_page({"moments": [_filled(row) for row in rows]}, "moments", page)
+        _print_page({"moments": [_without_empty(row) for row in rows]}, "moments", page)
         return
     for row in rows:
         tags = ", ".join(row["tags"])
@@ -5051,11 +5054,7 @@ def show_a_pitch(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """Show the whole pitch, its shots by number, and its storyboard sheet.
-
-    With --json, a long storyboard comes in pages: when the answer has pages, ask for
-    each of the others with --page.
-    """
+    """Show the whole pitch, its shots by number, and its storyboard sheet."""
     found, sheet = show_pitch(announced_folder(), id_)
     if as_json:
         shown = found.model_dump(mode="json") | {"file": str(sheet)}
@@ -5438,8 +5437,6 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
-    if summary.hint:
-        say(summary.hint)
 
 
 def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
@@ -5556,9 +5553,6 @@ def watch_(
     in seconds of the reel. With --story the model instead watches the newest draft cold,
     in parts, without the pitch or the brief, and tells only what happens, who is in it
     and the mood, in seconds of the reel. Compare that with what the pitch promised.
-
-    With --results --json and no clip, a long summary comes in pages: when it has
-    pages, ask for each of the others with --page.
     """
     ranged = bool(start) or end is not None
     all_alone = _check_watch_options(

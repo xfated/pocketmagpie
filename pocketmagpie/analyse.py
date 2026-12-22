@@ -281,13 +281,20 @@ def saved_movements(
     files = {str(file.clip): file for file in clips(folder)}
     settings = folder_settings(folder).motion
     paths = {clip: _features_path(folder, files[clip]) for clip, _, _ in spans}
-    saved = {clip: Features.load(path) for clip, path in paths.items() if path.exists()}
+    saved = {clip: _readable_features(path) for clip, path in paths.items()}
     return [
-        movement_of(saved[clip].steps, saved[clip].subjects, settings, start, end)
-        if clip in saved
+        movement_of(found.steps, found.subjects, settings, start, end)
+        if (found := saved[clip])
         else None
         for clip, start, end in spans
     ]
+
+
+def _readable_features(path: Path) -> Features | None:
+    try:
+        return Features.load(path) if path.exists() else None
+    except UserError:
+        return None
 
 
 def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]:

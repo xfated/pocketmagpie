@@ -63,8 +63,6 @@ START_SECONDS = 10
 START_POLL_SECONDS = 0.05
 # Claude Code's Bash tool stops a command after 120 seconds unless told otherwise.
 MAX_WAIT_SECONDS = 100
-# Keeps the results summary under LIMIT in cli.py, which cuts longer lists.
-SUMMARY_BUDGET_CHARACTERS = 7000
 FULL_TEXT_CHARACTERS = 120
 
 HeldKind = Literal["black", "frozen"]
@@ -684,7 +682,6 @@ class ClipSummary(State):
 
 class Summary(State):
     clips: list[ClipSummary]
-    hint: str | None = OMIT_NONE
 
 
 class KeptResults(NamedTuple):
@@ -1039,42 +1036,26 @@ def event_actions(folder: Folder) -> list[Action]:
     return list(dict.fromkeys(found))
 
 
-def _part_note(result: ClipResult, characters: int) -> str:
+def _part_note(result: ClipResult) -> str:
     arc = result.notes.action_arc if isinstance(result.notes, ClipNotes) else ""
-    return f"{result.start:g}-{result.end:g} {arc}"[:characters]
+    return _cut(f"{result.start:g}-{result.end:g} {arc}")
 
 
-SUMMARY_HINT = (
-    "Notes were shortened or left out to fit. For full notes: pmag watch --results "
-    "<clip>. For the reasons: pmag watch --progress"
-)
+def _cut(text: str) -> str:
+    if len(text) <= FULL_TEXT_CHARACTERS:
+        return text
+    return f"{text[: FULL_TEXT_CHARACTERS - 1]}…"
 
 
-def _cut(text: str | None, characters: int) -> str | None:
-    if text is None or characters == 0:
-        return None
-    return text if len(text) <= characters else f"{text[: characters - 1]}…"
-
-
-def _clip_summary(
-    clip: str, kept: KeptResults, reason: str | None, characters: int, with_notes: bool
-) -> ClipSummary:
-    notes = [_part_note(each, characters) for each in kept.parts]
+def _clip_summary(clip: str, kept: KeptResults, reason: str | None) -> ClipSummary:
     return ClipSummary(
         clip=clip,
         parts=len(kept.parts) + kept.missing,
-        notes=notes if with_notes else [],
-        reason=_cut(reason, characters),
+        notes=[_part_note(each) for each in kept.parts],
+        reason=None if reason is None else _cut(reason),
         failed=kept.missing if reason is not None else 0,
         unwatched=0 if reason is not None else kept.missing,
     )
-
-
-def _shortenings() -> list[tuple[int, bool]]:
-    lengths = [FULL_TEXT_CHARACTERS >> step for step in range(8)]
-    return [(each, True) for each in lengths if each] + [
-        (each, False) for each in lengths
-    ]
 
 
 def saved_summary(folder: Folder) -> Summary:
@@ -1088,17 +1069,8 @@ def saved_summary(folder: Folder) -> Summary:
         except UserError as error:
             found[file.clip] = KeptResults([], 0)
             reasons[file.clip] = str(error)
-    for attempt, (characters, with_notes) in enumerate(_shortenings()):
-        summary = Summary(
-            clips=[
-                _clip_summary(clip, kept, reasons.get(clip), characters, with_notes)
-                for clip, kept in found.items()
-            ],
-            hint=SUMMARY_HINT if attempt else None,
-        )
-        if (
-            len(json.dumps(summary.model_dump(mode="json")))
-            <= SUMMARY_BUDGET_CHARACTERS
-        ):
-            break
-    return summary
+    return Summary(
+        clips=[
+            _clip_summary(clip, kept, reasons.get(clip)) for clip, kept in found.items()
+        ]
+    )

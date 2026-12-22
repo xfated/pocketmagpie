@@ -140,6 +140,15 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
+def every_page(*args):
+    shown = [CliRunner().invoke(app, [*args, "--json"]).stdout]
+    for number in range(2, json.loads(shown[0]).get("pages", 1) + 1):
+        result = CliRunner().invoke(app, [*args, "--page", str(number), "--json"])
+        shown.append(result.stdout)
+    assert max(map(len, shown)) < 30_000
+    return [json.loads(page) for page in shown]
+
+
 def song_and_lengths(folder):
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}

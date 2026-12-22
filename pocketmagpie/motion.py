@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from itertools import groupby, pairwise
 from math import ceil, floor
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -54,15 +54,9 @@ class Boundary(State):
     to: Move
 
 
-class SubjectPath(State):
-    subject: SubjectMove
-    from_: Middle = Field(alias="from")
-    to: Middle
-
-
 class Movement(State):
     subject: SubjectMove | None = None
-    from_: Middle | None = Field(None, alias="from")
+    from_: Middle | None = Field(default=None, alias="from")
     to: Middle | None = None
     camera: tuple[Move, Move] | None = None
 
@@ -151,16 +145,13 @@ def boundaries_of(segments: Sequence[Segment]) -> list[Boundary]:
 
 def subject_path(
     seconds: Sequence[Sequence[Subject]], settings: MotionSettings
-) -> SubjectPath | None:
+) -> Movement | None:
     boxes = _followed_boxes(seconds)
     if boxes is None:
         return None
     first, last = boxes[0], boxes[-1]
-    return SubjectPath(
-        subject=_move_between(first, last, settings),
-        **{"from": _middle(first)},
-        to=_middle(last),
-    )
+    ends: dict[str, Any] = {"from": _middle(first), "to": _middle(last)}
+    return Movement(subject=_move_between(first, last, settings), **ends)
 
 
 def movement_of(
@@ -170,19 +161,19 @@ def movement_of(
     start: Seconds,
     end: Seconds,
 ) -> Movement | None:
-    path = subject_path(_seconds_between(subjects, start, end), settings)
+    path = subject_path(_pictures_inside(subjects, start, end), settings)
     first, last = window_edges(steps, start, end, settings)
     camera = (first, last) if first and last else None
-    if path is None and camera is None:
-        return None
-    known = path.model_dump() if path else {}
-    return Movement(**known, camera=camera)
+    if path:
+        return path.model_copy(update={"camera": camera})
+    return Movement(camera=camera) if camera else None
 
 
-def _seconds_between(
-    seconds: Sequence[Sequence[Subject]], start: Seconds, end: Seconds
+def _pictures_inside(
+    pictures: Sequence[Sequence[Subject]], start: Seconds, end: Seconds
 ) -> Sequence[Sequence[Subject]]:
-    return seconds[floor(start) : ceil(end)]
+    # ffmpeg's fps=1:round=down gives the last frame of each second, not the first.
+    return pictures[max(ceil(start) - 1, 0) : floor(end)]
 
 
 def _move_between(first: Box, last: Box, settings: MotionSettings) -> SubjectMove:
@@ -226,7 +217,7 @@ def _followed_boxes(seconds: Sequence[Sequence[Subject]]) -> list[Box] | None:
             last = followed[-1]
             nearest = max(boxes, key=lambda box: _overlap(box, last))
             if _overlap(nearest, last) < SAME_BOX_OVERLAP and not (
-                kind == "person" and _only_one_each(before, boxes)
+                kind == "person" and _same_lone_person(before, boxes)
             ):
                 return None
             followed.append(nearest)
@@ -244,7 +235,7 @@ def _is_face_of(box: Box, body: Box) -> bool:
     return small and _shared(box, body) >= PART_OF_BOX * _area(box)
 
 
-def _only_one_each(before: list[Box], now: list[Box]) -> bool:
+def _same_lone_person(before: list[Box], now: list[Box]) -> bool:
     if len(before) != 1 or len(now) != 1:
         return False
     shorter, taller = sorted((before[0][3], now[0][3]))
@@ -278,7 +269,7 @@ def motion_report(
 ) -> MotionReport:
     inside = steps_between(steps, start, end)
     found = segments_of(inside, settings, start, end)
-    path = subject_path(_seconds_between(subjects, start, end), settings)
+    path = subject_path(_pictures_inside(subjects, start, end), settings)
     return MotionReport(
         clip=clip,
         start=start,

@@ -21,8 +21,7 @@ Start with `pmag brief --json` and the brief's list of what to look for (brief).
 those moments, not for everything.
 
 1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
-   that exist, and read every page first when an answer has `pages` (pmag-driver). Don't look
-   at those clips again unless you are choosing a moment in one.
+   that exist. Don't look at those clips again unless you are choosing a moment in one.
 2. The first look at clips without notes is the video model on this Mac, which watches every
    clip in the background, so you don't:
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
@@ -38,8 +37,7 @@ those moments, not for everything.
       `pmag watch --all --background --json` again. It goes on where it stopped.
       `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
-      many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
-      are many clips it shortens the lines and adds a `hint`. Then
+      many failed and one short line per part. It leaves out a failed or unwatched count of zero. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
       `camera`, `mood`, `events` (each with `start`, `end`, `what` and `sure`, in order) and
       `awkward`, in seconds of the clip. `--results` never starts the model.

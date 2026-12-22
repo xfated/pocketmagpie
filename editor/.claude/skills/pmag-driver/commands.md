@@ -330,7 +330,7 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 
 ### pmag motion
 
-Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle at the start and the end, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle where it is first and last seen, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -385,14 +385,14 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 
 ### pmag sound-timeline
 
-Hear a clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. Each sound is checked against what the video model saw in the same part of the clip (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it (a car for traffic, on foot for footsteps), false when it saw none in the watched parts the sound overlaps, and null when no part of it is watched yet, the model's answer was unclear, the sound isn't a thing to see (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting). With --all, hear every clip with a sound track and say which kinds each one has, for how many seconds. Spans with `seen` false are not counted, and a kind with no other span is left out of `sounds` and named in `unseen`. With --json, a long list of clips comes in pages: when it has pages, ask for each of the others with --page. Each clip is heard once. For the words that were said, use `pmag captions`.
+Hear a clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. Each sound is checked against what the video model saw in the same part of the clip (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it (a car for traffic, on foot for footsteps), false when it saw none in the watched parts the sound overlaps, and null when no part of it is watched yet, the model's answer was unclear, the sound isn't a thing to see (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting). With --all, hear every clip with a sound track and say which kinds each one has, for how many seconds. Spans with `seen` false are not counted, and a kind with no other span is left out of `sounds` and named in `unseen`. Each clip is heard once. For the words that were said, use `pmag captions`.
 
 - `<clip>` (str): Such as c014. Left out: give --all.
 - `--all` (bool): Every clip that is not left out.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
-- `--page` (int range, default 1): Which page, when the answer has pages.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag export
@@ -453,7 +453,7 @@ List the comments on the drafts, the open ones first. Each has the clips that it
 
 ### pmag watch
 
-Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel. With --story the model instead watches the newest draft cold, in parts, without the pitch or the brief, and tells only what happens, who is in it and the mood, in seconds of the reel. Compare that with what the pitch promised. With --results --json and no clip, a long summary comes in pages: when it has pages, ask for each of the others with --page.
+Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel. With --story the model instead watches the newest draft cold, in parts, without the pitch or the brief, and tells only what happens, who is in it and the mood, in seconds of the reel. Compare that with what the pitch promised.
 
 - `<clip>` (str): Such as c014. Left out with --top or --draft.
 - `--top` (int range): Watch the best windows of the shots. Left out: the setting watch.top.
@@ -466,7 +466,7 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--progress` (bool): Show how far the clips being watched in the background are.
 - `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.
 - `--results` (bool): Show what was already watched, for one clip or as a short summary of every clip. The model is never started.
-- `--page` (int range, default 1): Which page, when the answer has pages.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models
@@ -777,10 +777,10 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of the project with its length and note. With --json, a clip without a note has no note field, and a long answer comes in pages: when it has pages, ask for each of the others with --page.
+Show each clip of the project with its length and note. With --json, a clip without a note has no note field.
 
 - `--missing` (bool): Only the clips without a note.
-- `--page` (int range, default 1): Which page, when the answer has pages.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag notes set
@@ -797,12 +797,12 @@ Timed, tagged moments in clips, to find and use in an edit.
 
 ### pmag moments list
 
-Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is what moves over the moment, for match cuts, with only the parts that are known: subject (how the main subject moves on screen: left, right, up, down, closer, away or still), from and to (its middle at the start and the end, x and y as parts of the frame from the top left) and camera (its first and last move, as pmag motion names them). A camera that follows a subject can make it still on screen. A moment has no movement when the clip has no saved measurements (pmag motion makes them). It has only camera when the subject's path can't be told, as pmag motion says, so always off a Mac. With --json, empty fields are left out, and a long answer comes in pages: when it has pages, ask for each of the others with --page, with the same filters.
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is what moves over the moment, for match cuts, with only the parts that are known: subject (how the main subject moves on screen: left, right, up, down, closer, away or still), from and to (its middle where it is first and last seen, in one picture a second, x and y as parts of the frame from the top left; confirm a match on pmag frames) and camera (its first and last move, as pmag motion names them). A camera that follows a subject can make it still on screen. A moment has no movement when the clip has no saved measurements (pmag motion makes them). It has only camera when the subject's path can't be told, as pmag motion says, so always off a Mac. With --json, empty fields are left out.
 
 - `--tag` (list[str]): Only moments with this tag.
 - `--clip` (list[str]): Only moments of this clip.
 - `--person` (list[str]): Only moments with this person.
-- `--page` (int range, default 1): Which page, when the answer has pages.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag moments add
@@ -900,10 +900,10 @@ Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch ad
 
 ### pmag pitch show
 
-Show the whole pitch, its shots by number, and its storyboard sheet. With --json, a long storyboard comes in pages: when the answer has pages, ask for each of the others with --page.
+Show the whole pitch, its shots by number, and its storyboard sheet.
 
 - `<id>` (int, required): The pitch.
-- `--page` (int range, default 1): Which page, when the answer has pages.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch choose

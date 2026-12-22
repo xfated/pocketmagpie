@@ -2,6 +2,7 @@ import json
 import re
 
 import pytest
+from helpers import every_page
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -242,14 +243,6 @@ def test_a_moment_is_listed_as_checked_once_close_stills_cover_it(folder):
     assert "(not checked)" not in text
     add("c002", 1, 2, "toast", "Again")
     assert "c002  1-2 s (not checked)" in pmag("moments", "list").stdout
-
-
-def every_page(*args):
-    pages = [pmag(*args, "--json").stdout]
-    for number in range(2, json.loads(pages[0]).get("pages", 1) + 1):
-        pages.append(pmag(*args, "--page", str(number), "--json").stdout)
-    assert max(map(len, pages)) < 30_000
-    return [json.loads(page) for page in pages]
 
 
 def test_long_lists_of_moments_and_notes_come_whole_in_pages(folder):

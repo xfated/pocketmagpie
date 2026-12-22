@@ -16,6 +16,7 @@ from pocketmagpie.motion import (
     MotionStep,
     Segment,
     boundaries_of,
+    movement_of,
     second_steps,
     segments_of,
     step_move,
@@ -205,7 +206,7 @@ def test_the_path_follows_one_box_and_is_unknown_when_it_jumps_to_another():
     ann, bob = person(0.1, 0.3), person(0.7, 0.3, 0.2, 0.45)
     face = person(0.15, 0.3, 0.08, 0.1)
     walked = [[bob, ann], [person(0.65, 0.3), person(0.1, 0.3, 0.25, 0.5)]]
-    assert subject_path(walked, SETTINGS).model_dump() == {
+    assert subject_path(walked, SETTINGS).model_dump(exclude_none=True) == {
         "subject": "still",
         "from": (0.8, 0.5),
         "to": (0.8, 0.5),
@@ -243,9 +244,6 @@ def test_the_motion_of_a_clip_is_measured_once_and_the_settings_decide_its_moves
     assert found["segments"][0]["start"] == 0
     assert found["segments"][-1]["end"] == pytest.approx(6, abs=0.1)
     assert found["subject"] is None or found["subject"] == "still"
-    assert (
-        (found["from"] is None) == (found["subject"] is None) == (found["to"] is None)
-    )
     monkeypatch.setattr(analyse, "track", lambda *_: pytest.fail("measured again"))
     assert pmag("set-folder", "motion.pan=100", "motion.zoom=100").exit_code == 0
     assert pmag("set-folder", "motion.jolt=100").exit_code == 0
@@ -258,6 +256,17 @@ def test_the_motion_of_a_clip_is_measured_once_and_the_settings_decide_its_moves
     assert text[-1].startswith("Subject: ")
     assert "isn't a clip" in pmag("motion", "c099").stderr
     assert "no motion" in pmag("motion", "c001", "--start", "9").stderr
+
+
+def test_only_pictures_taken_inside_the_span_tell_the_subjects_path():
+    walks_then_turns = [[person(left, 0.3)] for left in (0.0, 0.2, 0.5, 0.2, 0.0)]
+
+    def movement(start, end):
+        return movement_of([], walks_then_turns, SETTINGS, start, end)
+
+    assert movement(1.2, 3.2).subject == "right"
+    assert movement(3, 5).subject == "left"
+    assert movement(2.1, 3.1) is None
 
 
 def listed():
@@ -299,3 +308,5 @@ def test_moments_show_the_saved_movement_and_never_measure(folder, monkeypatch):
         0.3,
         0.5,
     ]
+    analyse._features_path(folder, file).write_text("{")
+    assert "movement" not in listed()[0]
