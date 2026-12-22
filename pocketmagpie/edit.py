@@ -70,6 +70,7 @@ from pocketmagpie.proxies import kept_clips as videos
 from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
+    LONGEST_TIME_SECONDS,
     Beats,
     Song,
     Time,
@@ -116,7 +117,6 @@ LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
-LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
 
 
 Length = Annotated[
@@ -1325,14 +1325,10 @@ def _clips(
             problems.append(f"{label}: {late}")
         elif then is None or moved is None:
             pass
-        elif part.making_of and (
-            refused := making_of.refusal(
-                part.making_of, part.zones, part.grade, last, length, fps
-            )
-        ):
-            problems.append(f"{label}: making_of: {refused}")
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif refused := making_of.refusal(part, last, length, fps):
+            problems.append(f"{label}: making_of: {refused}")
         elif problem := _photo_problem(part, label, file) or _part_problem(
             (part := _held(part, file)), label, last, cut, before
         ):
@@ -1487,7 +1483,18 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        return add_revision(folder, old, command, change([*old.clips]))
+        clips = change([*old.clips])
+        _refuse_unshowable_making_of(clips, presets(folder).defaults.fps)
+        return add_revision(folder, old, command, clips)
+
+
+def _refuse_unshowable_making_of(clips: list[Clip], fps: float) -> None:
+    for number, (clip, starts) in enumerate(reel_starts(clips), 1):
+        if refused := making_of.refusal(clip, starts, clip.length, fps):
+            raise UserError(
+                f"Clip {number}: making-of: {refused}, or take it off with "
+                f"pmag edit making-of {number} null"
+            )
 
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
@@ -1804,12 +1811,6 @@ def set_making_of(folder: Folder, number: int, text: str) -> Revision:
         old = clip_numbered(clips, number)
         beats = Beats.of(song, load_revision(folder).settings.song, fps)
         made = _parsed_making_of(text, beats)
-        if made:
-            starts = reel_starts(clips)[number - 1][1]
-            if refused := making_of.refusal(
-                made, old.zones, old.grade, starts, old.length, fps
-            ):
-                raise UserError(f"Clip {number}: {refused}")
         clips[number - 1] = old.model_copy(update={"making_of": made, "pinned": True})
         return clips
 

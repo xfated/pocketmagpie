@@ -2044,15 +2044,15 @@ def edit_making_of(
     one at a time, each over fade seconds (0.15; 0 is at once); without it the grade
     is finished from the first frame. The reel's grade and the look are on
     throughout. outlines draws a line round each zone that has a shape or an object,
-    {line, colour, opacity, lead}: it shows lead seconds before its zone lands and
-    goes when the next one comes. labels names each step, {original, graded,
+    {line, colour, opacity, lead}: it shows lead seconds (every at most) before its
+    zone lands and goes when the next one comes. A shot with moves or steady can't
+    have outlines. labels names each step, {original, graded,
     numbered, style}: "Original", "Whole picture graded", then "Mask 1: <zone name>",
     style being settings of the text effect. A clip with no clip grade keeps that
     step all the same, so that the first label holds until start. A clip with
     making-of is pinned."""
-    given = settings.strip()
     did = f"Set the making-of of clip {clip}."
-    _edited(as_json, edit.set_making_of, clip, given, did=did)
+    _edited(as_json, edit.set_making_of, clip, settings, did=did)
 
 
 @edits.command("pin")

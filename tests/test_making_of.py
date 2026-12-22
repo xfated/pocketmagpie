@@ -21,7 +21,6 @@ from test_zones import (
 
 from pocketmagpie import making_of, render, zones
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.colour import Grade
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.proxies import make_proxies
@@ -241,13 +240,36 @@ def test_a_making_of_that_can_show_nothing_is_refused_with_a_fix(two_shots):
     assert "no grade and no zone" in refused({"steps": True})
     pmag("edit", "grade", "--clip", 1, "--warmth", 0.2)
     assert "set steps, outlines or labels" in refused({"start": 0.1})
-    assert "set start to at most 0.46" in refused({"steps": True, "start": 2})
+    assert "set start to at most 0.33" in refused({"steps": True, "start": 2})
     assert "can't have words" in refused({"labels": {"style": {"words": "x"}}})
     assert "labels.style" in refused({"labels": {"style": {"size": 7}}})
     zone = {"grade": GREYED, "key": {"light": [0.6, 1]}}
     pmag("edit", "zones", 1, json.dumps([zone]))
-    assert "set every to at most 0.36" in refused({"steps": True, "start": 0.1})
+    assert "set every to at most 0.23" in refused({"steps": True, "start": 0.1})
     part = {"clip": "c001", "until": 0.5, "in": 0, "making_of": {"steps": True}}
     assert "Shot 1: making_of" in fails("build", json.dumps({"clips": [part]}))
     assert load_revision(two_shots).clips[0].making_of is None
-    assert Grade() != load_revision(two_shots).clips[0].grade
+
+
+def test_an_edit_that_leaves_no_room_for_the_last_step_is_refused(two_shots):
+    pmag("edit", "grade", "--clip", 1, "--warmth", 0.2)
+    zone = {"grade": GREYED, "shape": a_shape()}
+    pmag("edit", "zones", 1, json.dumps([zone]))
+    sample = {"start": 0.1, "every": 0.2, "steps": True}
+    pmag("edit", "making-of", 1, json.dumps(sample))
+    said = fails("edit", "zones", 1, json.dumps([zone, zone]))
+    assert "pmag edit making-of 1 null" in said
+    assert "set every to at most 0.11," in said
+    pmag("edit", "zones", 1, "[]")
+    assert "no grade and no zone" in fails("edit", "grade", "--clip", 1, "--reset")
+
+
+def test_a_long_lead_shows_every_outline_from_the_step_before():
+    mask = a_zone(shape=a_shape())
+    given = made(start=0.2, every=0.5, outlines={"lead": 9})
+    assert [
+        each[:3] for each in timed(making_of.uses(given, [mask, mask], 0, 2, 10))
+    ] == [
+        ("trace", 0.2, 0.7),
+        ("trace", 0.7, 1.2),
+    ]

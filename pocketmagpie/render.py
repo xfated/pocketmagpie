@@ -956,7 +956,7 @@ def _partly_graded(
     amounts: list[list[float]],
 ) -> Graded:
     cache = folder.state / "cache/grades"
-    staged: list[zones.Stage | None] = [None] * len(clip.zones)
+    staged: list[zones.Stage | None] = []
     if clip.zones:
         filmed = zones.Filmed.of(folder, file, clip)
         staged = [*zones.stages(filmed, clip.zones, frames(filmed), fps)]

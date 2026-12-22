@@ -180,11 +180,12 @@ all off until you ask for them, that work alone or together:
 
 Give what the user named and no more: "build up the grade" is `{"steps": true}`, "show the
 masks" is `{"steps": true, "outlines": {}}`, and a tutorial is `{"steps": true, "outlines": {}, "labels": {}}`.
-For their own look: `{"steps": true, "outlines": {"line": 0.004, "colour": "#ffd60a"}, "start": "2 beats", "every": "1 beat"}`.
+A custom one, with thicker yellow lines, on beats: `{"steps": true, "outlines": {"line": 0.004, "colour": "#ffd60a"}, "start": "2 beats", "every": "1 beat"}`.
 
 - A key alone has no outline. Give such a zone a loose shape when its outline should show.
-- It takes `start` + zones × `every` seconds, 0.7 each by default, and about `every` more to
-  show the last step. With a song, use whole beats, on a shot that starts on a beat.
+  A shot with `moves` or `steady` can't have outlines.
+- The last step lands at `start` + zones × `every` seconds, both 0.7 by default. Leave about
+  `every` more of the shot after it, so that it is seen. With a song, use whole beats, on a shot that starts on a beat.
 - **Hold, then play** is the clearest: put the clip in the reel twice, with the same `in`,
   `grade` and `zones`. The first has `"freeze": true` and the making-of, the second plays the
   finished shot. For a moving build-up, use one long, calm shot.

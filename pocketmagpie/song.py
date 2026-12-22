@@ -146,6 +146,9 @@ def beat_name(step: Fraction) -> str:
     return f"{float(step):g}b"
 
 
+LONGEST_TIME_SECONDS = 86400
+
+
 def read_length(value: Any, info: ValidationInfo) -> Any:
     if isinstance(value, bool):
         raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
@@ -178,7 +181,7 @@ def _write_time(value: float, info: SerializationInfo) -> float | str:
 
 Time = Annotated[
     float,
-    Field(ge=0, le=86400),
+    Field(ge=0, le=LONGEST_TIME_SECONDS),
     BeforeValidator(_read_time),
     PlainSerializer(_write_time),
 ]
