@@ -84,6 +84,7 @@ def test_rejects_an_unsupported_computer(mac, monkeypatch, name, value):
 
 def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     mac("exiftool", None)
+    mac("whisper-cli")
     mac("ffmpeg", "'; exit 1; '")
     assert doctor.main() == 1
     out, err = capsys.readouterr()
@@ -93,12 +94,12 @@ def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     assert "brew reinstall ffmpeg-full" in ffmpeg
 
 
-def test_whisper_is_optional_and_reported_when_ffmpeg_lacks_it(mac, capsys):
+def test_whisper_cli_is_optional_and_reported_when_missing(mac, capsys):
     assert doctor.main() == 0
-    assert "no whisper filter" in capsys.readouterr().out
-    mac("ffmpeg", f"ffmpeg version 8.1 {FEATURES} whisper A->A")
+    assert "no whisper-cli" in capsys.readouterr().out
+    mac("whisper-cli")
     assert doctor.main() == 0
-    assert "no whisper filter" not in capsys.readouterr().out
+    assert "no whisper-cli" not in capsys.readouterr().out
 
 
 def test_reports_where_ffmpeg_and_ffprobe_come_from(mac, capsys, tmp_path):

@@ -28,6 +28,7 @@ are covered by the automatic checks below.
 | actions/checkout, astral-sh/setup-uv | CI setup | GitHub, Astral | MIT | Standard tools |
 | **Homebrew** | | | | |
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
+| whisper.cpp | Speech to text with the time of each word | ggml-org (github.com/ggml-org/whisper.cpp) | MIT; run as a separate program | Captions and lyrics |
 | exiftool | Camera details | Phil Harvey | Artistic or GPL; run as a separate program | Media formats |
 | tmux | Splits the terminal for the shell's AI mode | Nicholas Marriott and contributors | ISC; run as a separate program | Terminal handling |
 | Google Chrome | Shows the app | Google | Proprietary; installed only if missing | Browser |
