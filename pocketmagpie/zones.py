@@ -46,6 +46,7 @@ GREY_CHROMA = 0.02
 COLOURED_CHROMA = 0.1
 SIGMAS_PER_EDGE = 3
 ANTIALIASING = 4
+SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
 GRAY_TO_RGB16 = (
@@ -331,17 +332,40 @@ def clip_frames(
 
 
 def _polygon(points: Values, size: tuple[int, int], sigma: float) -> Values:
+    reduction = max(1, int(sigma // SMALLEST_REDUCED_SIGMA))
+    if reduction == 1:
+        return _drawn_polygon(points, size, sigma, ANTIALIASING)
+    # OpenCV fills the pixels that an edge touches, so a polygon drawn small would grow
+    # by part of a small pixel: draw it as finely as at full size.
+    finer = max(ANTIALIASING, 4 * reduction)
+    width, height = size
+    wide, high = ceil(width / reduction), ceil(height / reduction)
+    one_more_each_side = _drawn_polygon(
+        points / reduction + 1, (wide + 2, high + 2), sigma / reduction, finer
+    )
+    grown = cv2.resize(
+        one_more_each_side,
+        ((wide + 2) * reduction, (high + 2) * reduction),
+        interpolation=cv2.INTER_LINEAR,
+    )
+    cut = grown[reduction : reduction + height, reduction : reduction + width]
+    return np.asarray(cut, np.float32)
+
+
+def _drawn_polygon(
+    points: Values, size: tuple[int, int], sigma: float, finer: int
+) -> Values:
     width, height = size
     pad = ceil(SIGMAS_PER_EDGE * sigma) + 1
     wide, high = width + 2 * pad, height + 2 * pad
-    drawn = np.zeros((high * ANTIALIASING, wide * ANTIALIASING), np.uint8)
-    corners = (points + pad) * ANTIALIASING - 0.5
+    drawn = np.zeros((high * finer, wide * finer), np.uint8)
+    corners = (points + pad) * finer - 0.5
     exact = np.round(corners * 2**SUBPIXEL_BITS).astype(np.int32)
     cv2.fillPoly(drawn, [exact], 255, cv2.LINE_8, SUBPIXEL_BITS)
     small = cv2.resize(drawn, (wide, high), interpolation=cv2.INTER_AREA)
-    soft = small.astype(np.float64) / 255
+    soft = small.astype(np.float32) / 255
     if sigma > 0:
-        soft = np.asarray(cv2.GaussianBlur(soft, (0, 0), sigma), np.float64)
+        soft = np.asarray(cv2.GaussianBlur(soft, (0, 0), sigma), np.float32)
     return soft[pad : pad + height, pad : pad + width]
 
 
@@ -361,7 +385,7 @@ class Window(NamedTuple):
 
     def at(self, proxy_frame: int) -> Gray:
         width, height = self.size
-        found = np.ones((height, width))
+        found = np.ones((height, width), np.float32)
         if shape := self.zone.shape:
             points = np.array(shape.points) * self.size
             if self.track:

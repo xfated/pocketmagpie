@@ -335,6 +335,30 @@ def test_following_what_is_inside_does_not_lag_behind_it(tmp_path, step):
     assert found == pytest.approx((89 * step, 0), abs=0.5)
 
 
+def test_a_wide_edge_is_drawn_small_and_looks_as_drawn_at_full_size(monkeypatch):
+    size = (320, 180)
+    points = np.array([(-30.0, 20), (200, 40), (330, 190), (90, 150)])
+    sigma = 45.0
+    pad = 150
+    canvas = np.zeros((4 * (180 + 2 * pad), 4 * (320 + 2 * pad)), np.uint8)
+    corners = np.round(((points + pad) * 4 - 0.5) * 16).astype(np.int32)
+    cv2.fillPoly(canvas, [corners], 255, cv2.LINE_8, 4)
+    small = cv2.resize(canvas, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+    full = cv2.GaussianBlur(small.astype(np.float64), (0, 0), sigma)
+    blurred = []
+    blur = cv2.GaussianBlur
+
+    def watched(picture, kernel, sigma, **more):
+        blurred.append((picture.size, sigma))
+        return blur(picture, kernel, sigma, **more)
+
+    monkeypatch.setattr(cv2, "GaussianBlur", watched)
+    found = zones._polygon(points, size, sigma) * 255
+    assert found == pytest.approx(full[pad:-pad, pad:-pad], abs=1.5)
+    [(pixels, used)] = blurred
+    assert pixels < size[0] * size[1] / 4 and used < 2 * zones.SMALLEST_REDUCED_SIGMA
+
+
 def test_following_counts_the_frames_where_it_lost_its_place(tmp_path):
     write_video(tmp_path / "flat.mp4", [np.full((HIGH, WIDE, 3), 90, np.uint8)] * 10)
     footage = shape_follow.Footage(tmp_path / "flat.mp4", (WIDE, HIGH), RATE, 0, 9)
