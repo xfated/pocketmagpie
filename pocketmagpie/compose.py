@@ -27,7 +27,7 @@ from pocketmagpie.zones import Zoned
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
 # 8 bits makes the picture a level darker.
-RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
+RGB = f"{colour.SAME_LEVELS_IN_RGB},format=gbrp"
 # In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
 EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
 EVEN_MIDDLE_OVER = "'trunc((W-w)/4)*2':'trunc((H-h)/4)*2'"

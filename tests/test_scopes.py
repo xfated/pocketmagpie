@@ -132,7 +132,7 @@ def test_a_zone_shows_in_the_graded_numbers_only(project):
     [
         (["--at", GREY_POINT], "add --clip"),
         (["--clip", 1, "--time", 0.1], "add --at"),
-        (["--clip", 2], "choose from 1 to 1"),
+        (["--clip", 2], "Choose from: 1 to 1"),
         (["--clip", 1, "--at", "2,0.5"], "not a point"),
         (["--clip", 1, "--at", GREY_POINT, "--time", 9], "from 0 to"),
         (["--clip", 1, "--at", WHITE_POINT], "clipped"),

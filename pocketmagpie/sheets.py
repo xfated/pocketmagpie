@@ -22,7 +22,7 @@ from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size
-from pocketmagpie.edit import show
+from pocketmagpie.edit import clip_numbered, show
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import view
 from pocketmagpie.insets import Inset
@@ -796,11 +796,7 @@ class ClipGradeSheet(State):
 def clip_of_reel(
     cut: Revision, files: dict[str, File], number: int
 ) -> tuple[Clip, File]:
-    if not 1 <= number <= len(cut.clips):
-        raise UserError(
-            f"There is no clip {number}. Fix: choose from 1 to {len(cut.clips)}"
-        )
-    clip = cut.clips[number - 1]
+    clip = clip_numbered(cut.clips, number)
     if clip.file not in files:
         raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
     return clip, files[clip.file]
@@ -815,10 +811,7 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
     width = SHEET_PIXELS // count - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
     times = times_across(clip, begin(clip.in_, file.video), count)
-    plain = without_look(cut)
-    before = plain.model_copy(
-        update={"settings": plain.settings.model_copy(update={"grade": Grade()})}
-    )
+    plain = ungraded_reel(cut)
 
     def row(label: str, shown: Revision, of: Clip) -> list[tuple[str, Picture]]:
         return [
@@ -829,7 +822,7 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
             for time in times
         ]
 
-    cells = row("before", before, ungraded(clip))
+    cells = row("before", plain, ungraded(clip))
     seen = []
     filmed = Filmed.of(folder, file, clip)
     for place, zone in enumerate(clip.zones, 1):
@@ -860,7 +853,6 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
 
 
 def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
-    """The clip's time at the middle of each part of the shot, as it plays."""
     reel = [(number + 0.5) * clip.length / count for number in range(count)]
     if clip.freeze:
         found = [start for _ in reel]
@@ -872,9 +864,9 @@ def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
     return [round(max(0.0, time), 3) for time in found]
 
 
-def without_look(cut: Revision) -> Revision:
+def ungraded_reel(cut: Revision) -> Revision:
     look = cut.settings.look.model_copy(update={"preset": None})
-    settings = cut.settings.model_copy(update={"look": look})
+    settings = cut.settings.model_copy(update={"look": look, "grade": Grade()})
     return cut.model_copy(update={"settings": settings})
 
 

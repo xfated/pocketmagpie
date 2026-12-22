@@ -46,7 +46,7 @@ from pocketmagpie.zones import Tones, Zone, Zoned
 WIDE, HIGH, RATE = 320, 180, 30
 PAN_STEP = 2
 MARKER = 32
-MARKER_AT_FIRST = (190, 70)  # Its top left corner on frame 0 of `pan`.
+MARKER_CORNER_ON_FIRST_FRAME = (190, 70)
 GREYED = {"saturation": -1}
 
 
@@ -67,7 +67,9 @@ def corners(left, top, side=MARKER):
 
 
 def marker_on(frame):
-    return MARKER_AT_FIRST[0] - PAN_STEP * frame, MARKER_AT_FIRST[1]
+    return MARKER_CORNER_ON_FIRST_FRAME[
+        0
+    ] - PAN_STEP * frame, MARKER_CORNER_ON_FIRST_FRAME[1]
 
 
 def a_zone(**more):
@@ -103,7 +105,7 @@ def write_video(path, frames):
 
 def pan_frames(frames=60):
     world = blocks(HIGH, WIDE + PAN_STEP * frames, 1)
-    left, top = MARKER_AT_FIRST
+    left, top = MARKER_CORNER_ON_FIRST_FRAME
     world[top : top + MARKER, left : left + MARKER] = marker_picture()
     for number in range(frames):
         yield world[:, number * PAN_STEP : number * PAN_STEP + WIDE]
@@ -120,7 +122,7 @@ def patch_frames(frames=60):
         yield picture
 
 
-REEL_FPS = 15  # Half the clips' rate, so that they can play at half speed.
+REEL_FPS = RATE // 2
 FRAMES_PER_SLOT = RATE // REEL_FPS
 SMALL = {
     "draft": {"long_edge": 320},
@@ -667,7 +669,7 @@ def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_cove
     mask = sheet[high + 20 : 2 * high, : cell - 4]
     assert mask[:, :180].mean() > 240 and mask[:, 220:].mean() < 15
     assert "Fix: add --grade" in fails("contact-sheet", "--clip", 1)
-    assert "choose from 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
+    assert "Choose from: 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
 
 
 def test_a_missing_cut_out_holds_back_only_its_own_clip(project, monkeypatch):

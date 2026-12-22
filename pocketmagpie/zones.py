@@ -1,7 +1,7 @@
 from collections.abc import Iterator, Sequence
 from math import ceil
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, Self
+from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self
 
 import cv2
 import numpy as np
@@ -16,6 +16,7 @@ from pocketmagpie.cutouts import (
     cut_out_hash,
     cut_out_size,
     first_frame_from,
+    frame_shown,
     load_saved,
     picture_frame,
     resized,
@@ -39,7 +40,7 @@ from pocketmagpie.tools import encode_gray_frames
 if TYPE_CHECKING:
     from pocketmagpie.assemble import Clip
 
-ZONES_VERSION = 1  # Raise it when a mask or its cubes change.
+ZONES_VERSION = 1
 MOST_ZONES = 8
 FOLLOW_MARGIN: Seconds = 1
 HUE_FALLOFF_DEGREES = 180
@@ -50,9 +51,7 @@ ANTIALIASING = 4
 SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
-GRAY_TO_RGB16 = (
-    "format=gbrp,zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp16le"
-)
+GRAY_TO_RGB16 = f"format=gbrp,{colour.SAME_LEVELS_IN_RGB},format=gbrp16le"
 
 Level = Annotated[float, Field(ge=0, le=1)]
 Degrees = Annotated[float, Field(ge=0, le=360)]
@@ -325,10 +324,8 @@ def clip_frames(
             speed, first / fps
         )
 
-    earliest = first_frame_from(read_from, rate)
     return [
-        max(earliest, first_frame_from(read_from + into_clip(slot), rate) - 1)
-        for slot in range(max(1, frames))
+        frame_shown(read_from, into_clip(slot), rate) for slot in range(max(1, frames))
     ]
 
 
@@ -544,7 +541,3 @@ def stages(
 def lost_share(filmed: Filmed, zone: Zone) -> float | None:
     track = following(filmed, zone.shape) if zone.shape else None
     return track.lost_share if track else None
-
-
-def printed(zones: Sequence[Zone]) -> list[dict[str, Any]]:
-    return [each.model_dump(mode="json", exclude_defaults=True) for each in zones]

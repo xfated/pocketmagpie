@@ -610,17 +610,16 @@ def frame_options(
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
     fps = presets(folder).formats[planned.format].fps
-    cache = folder.state / "cache/grades"
-    zoned = None
-    reel = cut.settings.grade
-    if clip.zones:
-        filmed = zones.Filmed.of(folder, file, clip)
-        seen = sum(footage_span(clip)) / 2 if at is None else at
-        frame = min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)
-        stages = zones.stages(filmed, clip.zones, [frame], fps, show_mask)
-        after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
-        zoned = zones.Zoned(stages, after)
-        reel = colour.Grade()
+    seen = sum(footage_span(clip)) / 2 if at is None else at
+    graded = _clip_grading(
+        folder,
+        clip,
+        file,
+        cut,
+        fps,
+        partial(_frame_of_still, seen, fps),
+        show_mask=show_mask,
+    )
     return _filters(
         folder,
         file,
@@ -632,8 +631,8 @@ def frame_options(
         Playback(1),
         (0, 0),
         clip.gamma,
-        grading=colour.grade_filter(cache, clip.grade, reel),
-        zoned=zoned,
+        grading=graded.grading,
+        zoned=graded.zoned,
         behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
         blur=cut.settings.framing.behind_blur,
     )
@@ -701,31 +700,47 @@ class Graded(NamedTuple):
     zoned: zones.Zoned | None
 
 
+def _frame_of_still(seen: Seconds, fps: float, filmed: zones.Filmed) -> list[int]:
+    return [min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)]
+
+
+def _frames_of_shot(
+    clip: Clip,
+    file: File,
+    fps: float,
+    playback: Playback,
+    span: tuple[int, int],
+    stabilising: Stabilising | None,
+    filmed: zones.Filmed,
+) -> list[int]:
+    assert file.video
+    footage = clip.out - clip.in_
+    chain_span = stabilising.span if stabilising else span
+    offset = compose.seek(playback, span, fps, footage, stabilising)
+    seek = max(0.0, begin(clip.in_, file.video) + offset)
+    return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+
+
 def _clip_grading(
     folder: Folder,
     clip: Clip,
     file: File,
     cut: Revision,
     fps: float,
-    playback: Playback,
-    span: tuple[int, int],
-    stabilising: Stabilising | None = None,
+    frames: Callable[[zones.Filmed], list[int]],
     label: str = "",
+    show_mask: bool = False,
 ) -> Graded:
     cache = folder.state / "cache/grades"
     if not clip.zones:
         return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
-    assert file.video
-    footage = clip.out - clip.in_
-    chain_span = stabilising.span if stabilising else span
-    offset = compose.seek(playback, span, fps, footage, stabilising)
     filmed = zones.Filmed.of(folder, file, clip)
-    seek = max(0.0, begin(clip.in_, file.video) + offset)
-    frames = zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
-    reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
+    stages = zones.stages(filmed, clip.zones, frames(filmed), fps, show_mask)
+    reel = cut.settings.grade
+    after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
     return Graded(
         colour.grade_filter(cache, clip.grade, colour.Grade()),
-        zones.Zoned(zones.stages(filmed, clip.zones, frames, fps), reel, label),
+        zones.Zoned(stages, after, label),
     )
 
 
@@ -1020,9 +1035,15 @@ class Shoot:
             file,
             self.cut,
             self.style.fps,
-            playback,
-            (skip, frames),
-            stabilising,
+            partial(
+                _frames_of_shot,
+                clip,
+                file,
+                self.style.fps,
+                playback,
+                (skip, frames),
+                stabilising,
+            ),
         )
         options = [
             *_filters(
@@ -1119,9 +1140,7 @@ class Shoot:
                 file,
                 self.cut,
                 fps,
-                playback,
-                span,
-                stabilising,
+                partial(_frames_of_shot, each, file, fps, playback, span, stabilising),
                 label,
             )
             head, _ = compose.prepare(

@@ -11,7 +11,6 @@ from pocketmagpie.colour import (
     DISPLAY_GAMMA,
     LUMA,
     Balance,
-    Grade,
     Tone,
     measure_tone,
     middle,
@@ -89,21 +88,20 @@ class Camera(NamedTuple):
     def pictures(self, times: list[Seconds]) -> list[Values]:
         assert self.file.video
         size = fit(self.file.video.width, self.file.video.height, LONG_EDGE)
-        wide, high = inner_size(self.file, WHOLE, size)
-        left, top = (size[0] - wide) // 2, (size[1] - high) // 2
-        found = []
-        for time in times:
-            framed = sheets.clip_frame(
+        inner = inner_size(self.file, WHOLE, size)
+        return [
+            sheets.clip_frame(
                 self.folder,
                 self.cut,
                 self.planned,
                 self.clip,
                 self.file,
-                size,
+                inner,
                 time,
-            )
-            found.append(framed[top : top + high, left : left + wide, ::-1] / 255)
-        return found
+            )[..., ::-1]
+            / 255
+            for time in times
+        ]
 
 
 def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
@@ -130,11 +128,9 @@ def _clip_scopes(
     clip, file = sheets.clip_of_reel(cut, files, number)
     assert file.video and file.clip
     uncropped = clip.model_copy(update={"crops": {}, "subject": None})
-    plain = sheets.without_look(cut)
-    neutral = plain.settings.model_copy(update={"grade": Grade()})
     before = Camera(
         folder=folder,
-        cut=plain.model_copy(update={"settings": neutral}),
+        cut=sheets.ungraded_reel(cut),
         planned=planned,
         file=file,
         clip=sheets.ungraded(uncropped),

@@ -37,6 +37,9 @@ type Kind = Literal["look", "conversion"]
 AS_709 = "pin=709:tin=709:min=709"
 AS_HLG = "pin=2020:tin=arib-std-b67:min=2020_ncl:rin=limited"
 RGB = "p=709:t=709:m=gbr:r=full"
+SAME_LEVELS_IN_RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none"
+WARMTH_STOPS = 0.4
+TINT_STOPS = 0.3
 FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 
 MOST_LIGHT = 0.08
@@ -97,17 +100,17 @@ class Balance(State):
 
 
 def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
-    balance = 2 ** np.array((0.4 * by.warmth, -0.3 * by.tint, -0.4 * by.warmth))
+    warmth = WARMTH_STOPS * by.warmth
+    balance = 2 ** np.array((warmth, -TINT_STOPS * by.tint, -warmth))
     balance /= LUMA @ balance
     keep_white = np.clip((x.min(axis=-1, keepdims=True) - 0.9) / 0.1, 0, 1)
     return np.minimum(1, x**DISPLAY_GAMMA * (balance + (1 - balance) * keep_white))
 
 
 def neutralising_balance(grey: NDArray[Any]) -> Balance:
-    """The inverse of the gains in _balanced_light: the two change together."""
     red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
-    warmth = float(np.log2(blue / red)) / 0.8
-    tint = -float(np.log2(np.sqrt(red * blue) / green)) / 0.3
+    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
+    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
     return Balance(
         warmth=round(max(-1.0, min(1.0, warmth)), 3),
         tint=round(max(-1.0, min(1.0, tint)), 3),

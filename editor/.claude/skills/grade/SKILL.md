@@ -6,7 +6,7 @@ description: Grade like a colourist - fix white balance, match the clips, light 
 # Grading
 
 You are the colourist. Look, say what is off and what the eye should go to, then grade it.
-Work in this order: each step changes what the next one sees.
+Work in this order.
 
 ## 1. Look and measure
 
@@ -66,14 +66,14 @@ else instead.
   many points as it needs, never a box, and go past the edge of the picture where the thing does.
 - `object`: a thing cut out with `pmag cutouts`. `at` is the point on it. Run
   `pmag cutouts <clip> --start <in> --end <out> --of things --at x,y` first, with the shot's
-  own in and out. A render without it prints the command. Best for a person, a car, a tree.
+  own in and out. Without the cut-out, the render stops and prints the command. Best for a person, a car, a tree.
 
 They run in the order of the list, after the clip's grade and before the reel's, and each
 sees what the one before left. Up to 8 a shot; one or two is usual.
 
 The numbers and points here are examples. Take yours from the shot.
 
-- **A ray or pool of light**, everything else darker, then the light itself warmer. The key keeps dark things that stand in the light dark: `[{"name": "off the ray", "shape": {"points": [[0.45, -0.1], [0.6, -0.1], [0.9, 1.1], [0.3, 1.1]], "at": 2.0, "soft": 0.2}, "invert": true, "grade": {"exposure": -1.2, "saturation": -0.15}}, {"name": "the ray", "shape": {"points": [[0.45, -0.1], [0.6, -0.1], [0.9, 1.1], [0.3, 1.1]], "at": 2.0, "soft": 0.2}, "key": {"light": [0.45, 1], "soft": 0.2}, "grade": {"warmth": 0.3, "exposure": 0.4}}]`
+- **A ray or pool of light**: darken everything outside the shape, then warm and lift only the bright parts inside it, so dark things standing in the light stay dark: `[{"name": "off the ray", "shape": {"points": [[0.45, -0.1], [0.6, -0.1], [0.9, 1.1], [0.3, 1.1]], "at": 2.0, "soft": 0.2}, "invert": true, "grade": {"exposure": -1.2, "saturation": -0.15}}, {"name": "the ray", "shape": {"points": [[0.45, -0.1], [0.6, -0.1], [0.9, 1.1], [0.3, 1.1]], "at": 2.0, "soft": 0.2}, "key": {"light": [0.45, 1], "soft": 0.2}, "grade": {"warmth": 0.3, "exposure": 0.4}}]`
 - **A deeper sky**, with the land and clouds left alone: `[{"name": "sky", "shape": {"points": [[-0.3, -0.3], [1.3, -0.3], [1.3, 0.45], [-0.3, 0.45]], "at": 1.0, "soft": 0.1}, "key": {"hue": [185, 235], "saturation": [0.25, 1], "soft": 0.15}, "grade": {"exposure": -0.8, "saturation": 0.1}}]`
 - **Warm light, cool shade**: `[{"name": "sun", "key": {"light": [0.6, 1], "soft": 0.2}, "grade": {"warmth": 0.25}}, {"name": "shade", "key": {"light": [0, 0.3], "soft": 0.2}, "grade": {"warmth": -0.15}}]`
 - **The subject stands out**, the rest a little darker and duller: `[{"name": "off the subject", "object": {"at": [0.5, 0.55], "of": "people", "soft": 0.03}, "invert": true, "grade": {"exposure": -0.5, "saturation": -0.2}}]`
@@ -90,7 +90,6 @@ range. A zone that you can see as a zone is too strong or too hard.
 - `pmag luts list --json` lists the looks: built in, and the user's own.
 - `pmag edit look <name> --strength <0 to 1>` sets the look of the whole reel.
   `pmag edit look null` takes it off.
-- The order is always: clip grade, zones, reel grade, look.
 
 ## 6. Judge
 

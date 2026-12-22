@@ -347,9 +347,13 @@ def frame_at_or_before(seconds: Seconds, rate: float) -> int:
 # After `-ss seek`, ffmpeg starts at the first proxy frame at or after the seek, and its
 # `fps` filter shows in each reel slot the latest frame whose time rounds to that slot or
 # before.
-def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
-    latest = first_frame_from(seek + (slot + 0.5) / fps, rate) - 1
+def frame_shown(seek: Seconds, slot_middle: Seconds, rate: float) -> int:
+    latest = first_frame_from(seek + slot_middle, rate) - 1
     return max(first_frame_from(seek, rate), latest)
+
+
+def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
+    return frame_shown(seek, (slot + 0.5) / fps, rate)
 
 
 def cut_out_size(video: Video) -> tuple[int, int]:
