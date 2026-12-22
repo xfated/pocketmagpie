@@ -14,6 +14,7 @@ from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
+    Target,
     frame_range,
     rounded,
     save_no_subject,
@@ -23,7 +24,6 @@ from pocketmagpie.effects.base import Mask, drawn_matte
 from pocketmagpie.mattes.subject import _clip_range
 from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, make_proxies, proxy_fps
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import (
     FolderSettings,
@@ -753,6 +753,7 @@ def cached_cutout(
     of=Of.things,
     clip=GREEN,
     shape=CUT_OUT_SHAPE,
+    good=True,
 ):
     file = next(each for each in clips(folder) if each.clip == clip)
     rate = proxy_fps(folder, file)
@@ -762,7 +763,9 @@ def cached_cutout(
     def matte_on(frame):
         return area(frame - first) if callable(area) else area
 
-    return save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on)
+    return save_fake_cutouts(
+        folder, clip, start, end, of, at, shape, matte_on, good=good
+    )
 
 
 def snapping(*pieces, frozen=True, **more):
@@ -979,6 +982,33 @@ def test_every_piece_with_nothing_saved_is_named_with_the_command_to_run(folder)
     assert "--of things --at 0.25,0.35 --guess largest" in shown
 
 
+def test_more_points_of_a_piece_are_in_the_command_it_prints(folder):
+    more = {"also": [[0.3, 0.4]], "without": [[0.1, 0.1]]}
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3, **more))))
+    assert "--at 0.25,0.35 --also 0.3,0.4 --without 0.1,0.1" in render_refusal()
+
+
+@pytest.mark.parametrize(
+    ("good", "says"),
+    [(None, "nobody has checked"), (False, "was judged bad: all of it")],
+)
+def test_a_piece_whose_cut_out_is_not_judged_good_is_not_drawn(folder, good, says):
+    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA), good=good)
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3))))
+    refusal = render_refusal()
+    assert "Piece 1: " in refusal
+    assert says in refusal
+
+
+def test_a_cut_out_judged_again_changes_the_cut_out_inputs_in_the_render_stamp(folder):
+    path = cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA))
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3))))
+    before = render.render_step(folder, final=False).inputs()
+    pmag("check-cutout", path.stem, "bad", "--subject", "the box", "--seen", "half")
+    after = render.render_step(folder, final=False).inputs()
+    assert after["mattes/subject/inputs"] != before["mattes/subject/inputs"]
+
+
 def test_the_printed_command_has_the_numbers_that_make_the_key_the_matte_reads(folder):
     plan = snapping(piece(FIRST_PIECE, LANDS_FIRST), **{"in": 0.2})
     pmag("build", json.dumps(plan))
@@ -1122,7 +1152,7 @@ def test_a_subject_matte_on_a_photo_inset_is_refused_at_build(folder):
 
 def test_a_range_with_no_proxy_frame_is_refused_with_a_fix_and_not_a_command(folder):
     with pytest.raises(UserError, match="shorter than one frame") as refusal:
-        saved_cutouts(folder, GREEN, 2.99, 3.0, Of.things, None, Guess.best)
+        saved_cutouts(folder, GREEN, 2.99, 3.0, Target(Of.things, None))
     assert "Fix: land the piece earlier, move `in` earlier" in str(refusal.value)
     assert "pmag cutouts" not in str(refusal.value)
 

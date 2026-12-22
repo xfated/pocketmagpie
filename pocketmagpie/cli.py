@@ -54,7 +54,8 @@ from pocketmagpie.comments import (
     reopen_comment,
     sort_comment,
 )
-from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
+from pocketmagpie.cutout_checks import check_command, check_of, set_check
+from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
@@ -118,6 +119,7 @@ from pocketmagpie.sheets import (
     MAX_STILLS,
     check_sheet,
     comment_view,
+    cutout_sheet,
     draft_sheet,
     frame_sheet,
     moments_to_check,
@@ -610,6 +612,22 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+Also = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--also",
+        help="With SAM, one more point of the first frame that belongs to the thing: "
+        "x,y. Repeat for more.",
+    ),
+]
+Without = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--without",
+        help="With SAM, a point of the first frame that does not belong to the thing: "
+        "x,y. Repeat for more.",
+    ),
+]
 Port = Annotated[int, typer.Option(min=1024, max=65535)]
 DEFAULT_PORT = 4747
 DryRun = Annotated[
@@ -2648,6 +2666,8 @@ def object_keys_(
         Of, typer.Option(help="things, such as a tree or a car, or people.")
     ] = Of.things,
     guess: Annotated[Guess, typer.Option(help="As in pmag cutouts.")] = Guess.best,
+    also: Also = None,
+    without: Without = None,
     from_: Annotated[
         float | None,
         typer.Option("--from", min=0, help="Reel seconds. Left out: the shot's start."),
@@ -2696,9 +2716,7 @@ def object_keys_(
     and effects that move the whole picture are not followed.
     """
     tracking = Tracking(
-        of=of,
-        at=parse_point(at) if at else None,
-        guess=guess,
+        target=_target(of, at, guess, also, without),
         anchor=anchor,
         offset=parse_offset(offset),
         smooth=smooth,
@@ -2788,6 +2806,8 @@ def cutouts_(
             "or largest (the one that covers most of the picture)."
         ),
     ] = Guess.best,
+    also: Also = None,
+    without: Without = None,
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
@@ -2801,7 +2821,11 @@ def cutouts_(
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
     Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or
     swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers),
-    and check it on pmag frames.
+    and look at sheet, a picture of up to 8 frames (the first, the last, both sides of
+    the two biggest changes, the rest spread evenly), each cropped around the cut-outs:
+    the picture with the matte's outline, and the cut-out on magenta. No effect or
+    command that draws from a cut-out takes it until it is judged with pmag
+    check-cutout under its id; check is that verdict, or null.
 
     People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
     out and followed by the SAM 2.1 model, which needs Apple silicon and
@@ -2815,14 +2839,28 @@ def cutouts_(
     first frame that has one. With it jump is never under cutouts.follow, and a subject
     lost for more than cutouts.fill frames is picked again.
 
+    With SAM, --also x,y adds a point of the first frame that belongs to the thing
+    too, and --without x,y one that does not; both repeat. They repair a cut-out that
+    misses a part or takes in something else.
+
+    Then every pixel is voted on by the frames within cutouts.steady seconds each way,
+    following the picture's motion, so that an edge stops flickering and a part missed
+    on a few frames comes back.
+
     Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
-    yet). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
+    yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
     """
-    point = parse_point(at) if at else None
-    made = clip_cutouts(announced_folder(), clip, start, end, of, point, guess)
+    target = _target(of, at, guess, also, without)
+    folder = announced_folder()
+    made = clip_cutouts(folder, clip, start, end, target)
+    cutout = Path(made.path).stem
+    sheet = cutout_sheet(folder, made)
+    check = check_of(folder, cutout)
     if as_json:
-        _print_json(made.model_dump())
+        judged = check.model_dump(mode="json") if check else None
+        found = {"id": cutout, "sheet": str(sheet), "check": judged}
+        _print_json(made.model_dump(mode="json") | found)
         return
     say(
         f"Cut-outs of {made.of.value} in {made.clip}  {made.start:g}-{made.end:g} s: "
@@ -2833,6 +2871,64 @@ def cutouts_(
             f"Overlap from frame to frame: median {made.jump.median:g}, p10 {made.jump.p10:g}"
         )
     say(f"Cover {made.cover:g}  saved in {made.path}")
+    say(str(sheet))
+    if check:
+        say(f"Judged {_verdict(check.good)}: {check.seen}")
+    else:
+        say(f"Not checked yet. Look at the sheet, then: {check_command(cutout)}")
+
+
+def _verdict(good: bool) -> str:
+    return "good" if good else "bad"
+
+
+def _target(
+    of: Of,
+    at: str | None,
+    guess: Guess,
+    also: list[str] | None,
+    without: list[str] | None,
+) -> Target:
+    return Target(
+        of,
+        parse_point(at) if at else None,
+        guess,
+        tuple(parse_point(each, "--also") for each in also or []),
+        tuple(parse_point(each, "--without") for each in without or []),
+    )
+
+
+class Verdict(StrEnum):
+    good = "good"
+    bad = "bad"
+
+
+@app.command("check-cutout")
+def check_cutout_(
+    cutout: Annotated[
+        str, typer.Argument(metavar="ID", help="The id that pmag cutouts printed.")
+    ],
+    verdict: Annotated[
+        Verdict, typer.Argument(help="Whether it cuts out what it should.")
+    ],
+    subject: Annotated[str, typer.Option(help="What it should cut out.")],
+    seen: Annotated[str, typer.Option(help="What its sheet shows.")],
+    as_json: Json = False,
+) -> None:
+    """Save the judgement of a cut-out, after looking at the sheet of pmag cutouts.
+
+    Judge it good only when the whole subject is in every cell (head, hands, feet,
+    things held), with nothing extra and no flicker between cells. A cut-out that is
+    not judged good is refused by the subject matte and pmag object-keys. The verdict
+    belongs to this cut-out: another point, range or setting makes a new one, which
+    needs its own look. Judging it again replaces the verdict.
+    """
+    good = verdict is Verdict.good
+    made = set_check(announced_folder(), cutout, good, subject, seen)
+    if as_json:
+        _print_json({"id": cutout} | made.model_dump(mode="json"))
+        return
+    say(f"Cut-out {cutout} judged {verdict.value}.")
 
 
 @app.command()

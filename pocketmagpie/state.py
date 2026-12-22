@@ -958,6 +958,14 @@ class CutoutsSettings(State):
         description="The most empty frames in a row that are filled from the nearer "
         "frame that has a cut-out. Longer gaps stay empty.",
     )
+    steady: Seconds = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        description="How many seconds each way vote on a cut-out's every pixel, "
+        "following the picture's motion, so that edges stop flickering and a part "
+        "missed on a few frames comes back. 0 turns it off.",
+    )
 
 
 class FitsSettings(State):

@@ -1,6 +1,7 @@
 from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
@@ -64,7 +65,9 @@ class _Window:
         return np.asarray(self._dis.calc(from_, to, None), np.float32)  # type: ignore[call-overload]
 
 
-def _sampled(image: NDArray, at: Flow, border: int = cv2.BORDER_CONSTANT) -> NDArray:
+def _sampled(
+    image: NDArray[Any], at: Flow, border: int = cv2.BORDER_CONSTANT
+) -> NDArray[Any]:
     return cv2.remap(image, at, None, cv2.INTER_LINEAR, borderMode=border)
 
 
@@ -78,7 +81,9 @@ def _voted(
     own = kept[number]
     assert own is not None
     height, width = shape
-    grid = np.dstack(np.meshgrid(np.arange(width), np.arange(height))).astype(np.float32)
+    grid = np.dstack(np.meshgrid(np.arange(width), np.arange(height))).astype(
+        np.float32
+    )
     mine = unpack(own, shape)
     yes = mine.astype(np.float32)
     total = np.ones(shape, np.float32)

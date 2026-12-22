@@ -9,10 +9,12 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
+from pocketmagpie.cutout_checks import verdicts
 from pocketmagpie.cutouts import (
     FORMAT_VERSION,
     Of,
     SavedCutouts,
+    Target,
     clip_video,
     frame_at_or_before,
     load_saved,
@@ -61,6 +63,20 @@ class Piece(State):
         exclude_if=lambda guess: guess == Guess.best,
         description="Only for things with cutouts.engine sam: which of the model's guesses of what is at `at` to keep. best: its top score. largest: the one that covers most of the picture, for a point that gives only a part. The same --guess as `pmag cutouts`.",
     )
+    also: tuple[tuple[Fraction, Fraction], ...] = Field(
+        default=(),
+        exclude_if=lambda points: not points,
+        description="Only for things with cutouts.engine sam: more points of the first frame that belong to the object too, for a cut-out that missed a part. The same --also as `pmag cutouts`.",
+    )
+    without: tuple[tuple[Fraction, Fraction], ...] = Field(
+        default=(),
+        exclude_if=lambda points: not points,
+        description="Only for things with cutouts.engine sam: points of the first frame that do not belong to the object. The same --without as `pmag cutouts`.",
+    )
+
+    @property
+    def target(self) -> Target:
+        return Target(self.of, self.at, self.guess, self.also, self.without)
 
 
 def _fixed_pieces(settings: dict[str, Any]) -> None:
@@ -128,9 +144,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
         start, end = _clip_range(on, source, each.lands, rate)
         try:
             found.append(
-                saved_cutouts(
-                    source.folder, source.clip, start, end, each.of, each.at, each.guess
-                )
+                saved_cutouts(source.folder, source.clip, start, end, each.target)
             )
         except UserError as refusal:
             refusals.append(f"Piece {number}: {refusal}")
@@ -220,7 +234,8 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 
 def _cutout_inputs(folder: Folder) -> str:
-    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
+    settings = folder_settings(folder).cutouts.model_dump()
+    return fingerprint([FORMAT_VERSION, settings, verdicts(folder)])
 
 
 @matte(

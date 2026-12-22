@@ -92,7 +92,9 @@ def test_a_neighbour_whose_picture_differs_there_does_not_vote():
 
 def test_an_empty_frame_stays_empty_and_casts_no_vote():
     made = run(STILL, [BODY, None, None, None, BODY, None, None, None, None])
-    assert [each is None for each in made] == [False] + [True] * 3 + [False] + [True] * 4
+    assert [each is None for each in made] == [False] + [True] * 3 + [False] + [
+        True
+    ] * 4
     assert iou(made[0], BODY) > 0.99
     assert iou(made[4], BODY) > 0.99
 

@@ -11,6 +11,7 @@ from pocketmagpie import sam
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
+    Target,
     cache_path,
     cutouts_command,
     fill_gaps,
@@ -146,14 +147,21 @@ def cache_in(tmp_path):
     proxy = tmp_path / "p.mp4"
     proxy.write_bytes(b"x")
 
-    def where(start=0, end=2, of=Of.things, at=None, by=None, guess=Guess.best):
+    def where(start=0, end=2, of=Of.things, at=None, by=None, **target):
         settings = by or CutoutsSettings()
-        return cache_path(folder, proxy, start, end, of, at, settings, guess)
+        wanted = Target(of, at, **target)
+        return cache_path(folder, proxy, start, end, wanted, settings)
 
     return where, proxy
 
 
 VISION_CHANGES = [{"quality": "fast"}, {"follow": 0.5}, {"fill": 2}]
+
+
+def test_the_steadying_reach_makes_another_cache_file_for_both_engines(tmp_path):
+    where, _ = cache_in(tmp_path)
+    for at in (None, (0.5, 0.5)):
+        assert where(at=at) != where(at=at, by=CutoutsSettings(steady=0))
 
 
 @pytest.mark.parametrize("change", VISION_CHANGES)
@@ -184,15 +192,26 @@ def test_the_model_detail_and_guess_make_another_cache_file_only_where_they_are_
     point = (0.5, 0.5)
     assert where(at=point) != where(at=point, by=CutoutsSettings(detail="careful"))
     assert where(at=point) != where(at=point, guess=Guess.largest)
+    assert where(at=point) != where(at=point, also=((0.1, 0.1),))
+    assert where(at=point) != where(at=point, without=((0.1, 0.1),))
+    assert where(at=point, also=((0.1, 0.1),)) != where(at=point, without=((0.1, 0.1),))
     assert where(at=point) != where(at=point, by=CutoutsSettings(engine="vision"))
     assert where() == where(by=CutoutsSettings(detail="careful"), guess=Guess.largest)
 
 
+def command_for(**target):
+    return cutouts_command("c001", 1, 2, Target(Of.things, (0.3, 0.5), **target))
+
+
 def test_a_guess_is_in_the_command_that_makes_the_cut_out_only_when_it_is_not_best():
-    best = cutouts_command("c001", 1, 2, Of.things, (0.3, 0.5), Guess.best)
+    best = command_for()
     assert best == "pmag cutouts c001 --start 1 --end 2 --of things --at 0.3,0.5"
-    largest = cutouts_command("c001", 1, 2, Of.things, (0.3, 0.5), Guess.largest)
-    assert largest == f"{best} --guess largest"
+    assert command_for(guess=Guess.largest) == f"{best} --guess largest"
+
+
+def test_more_points_are_in_the_command_that_makes_the_cut_out():
+    made = command_for(also=((0.1, 0.2), (0.3, 0.4)), without=((0.9, 0.8),))
+    assert made == (f"{command_for()} --also 0.1,0.2 --also 0.3,0.4 --without 0.9,0.8")
 
 
 def test_cutouts_off_a_mac_say_so(pmag_in_folder, monkeypatch):
@@ -313,12 +332,14 @@ def test_a_range_with_no_clear_subject_is_refused_again_without_asking_vision(
     assert asked == [Of.things]
 
 
-def sam_cuts(monkeypatch, empty=()):
+def sam_cuts(monkeypatch, empty=(), labelled=None):
     asked = []
+    asked_labels = [] if labelled is None else labelled
 
-    def cut_out(frames, count, at, guess, detail, scratch, limits):
+    def cut_out(frames, count, points, labels, guess, detail, scratch, limits):
         pictures = np.load(frames, mmap_mode="r")
-        asked.append((pictures.shape, count, at, guess, detail, frames.parent))
+        asked.append((pictures.shape, count, points, guess, detail, frames.parent))
+        asked_labels.append(labels)
         return [
             None if n in empty else np.packbits(pictures[n][..., 0] > 200)
             for n in range(count)
@@ -342,8 +363,8 @@ def test_a_thing_at_a_point_is_cut_out_by_the_model_and_empty_frames_stay_empty(
     where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 1]
     found = json.loads(pmag(*where, "--guess", "largest", "--json").stdout)
     assert (found["frames"], found["empty_share"], found["filled"]) == (10, 0.1, 0)
-    [(shape, count, at, guess, detail, scratch)] = asked
-    assert (shape[0], count, at) == (10, 10, (0.4, 0.5))
+    [(shape, count, points, guess, detail, scratch)] = asked
+    assert (shape[0], count, points) == (10, 10, ((0.4, 0.5),))
     assert (guess, detail) == (Guess.largest, "careful")
     assert not scratch.exists()
     mattes = unpacked(load_saved(pmag_in_folder / found["path"]))
@@ -367,6 +388,70 @@ def test_a_range_the_model_finds_nothing_in_is_refused_like_one_vision_finds_not
     )
     assert pmag(*where).stderr == first.stderr
     assert len(asked) == 1
+
+
+def test_more_points_reach_the_model_as_what_belongs_and_what_does_not(
+    pmag_in_folder, monkeypatch
+):
+    labels = []
+    asked = sam_cuts(monkeypatch, labelled=labels)
+    disc_clip(pmag_in_folder)
+    where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5]
+    more = ["--without", "0.9,0.1", "--also", "0.4,0.6", "--also", "0.4,0.4"]
+    result = pmag(*where, *more, "--json")
+    assert result.exit_code == 0, result.stderr
+    assert asked[0][2] == ((0.4, 0.5), (0.4, 0.6), (0.4, 0.4), (0.9, 0.1))
+    assert labels == [(1, 1, 1, 0)]
+    pmag(*where)
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("flag", ["--also", "--without"])
+@pytest.mark.parametrize(
+    "arguments",
+    [["--of", "people", "--at", "0.4,0.5"], ["--of", "things"]],
+)
+def test_more_points_the_model_would_not_read_are_refused(
+    pmag_in_folder, monkeypatch, arguments, flag
+):
+    sam_cuts(monkeypatch)
+    disc_clip(pmag_in_folder)
+    refused = pmag("cutouts", "c001", *arguments, flag, "0.2,0.2")
+    assert refused.exit_code != 0
+    assert flag in refused.stderr
+    assert "cutouts.engine sam" in refused.stderr
+
+
+def test_a_point_that_is_not_one_is_refused_under_its_own_name(pmag_in_folder):
+    refused = pmag("cutouts", "c001", "--also", "2,0")
+    assert "--also 2,0 is not a point" in refused.stderr
+
+
+def holed(pictures, of, quality):
+    for number, picture in enumerate(pictures):
+        matte = picture[..., 0] > 200
+        if number < 2:
+            matte[:, : matte.shape[1] // 2] = False
+        yield [matte]
+
+
+@pytest.mark.parametrize(("steady", "restored"), [(0.3, True), (0, False)])
+def test_what_is_missing_on_the_first_frames_comes_back_by_steadying(
+    pmag_in_folder, monkeypatch, steady, restored
+):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", holed)
+    ball = "if(lt(hypot(X-320\\,Y-180)\\,90)\\,255\\,60)"
+    source = f"color=s=640x360:r=10:d=1,format=gray,geq=lum='{ball}'"
+    pixels = ["-pix_fmt", "yuv420p", pmag_in_folder / "d.mp4"]
+    ffmpeg("-f", "lavfi", "-i", source, *pixels)
+    scan(open_folder(pmag_in_folder))
+    pmag("proxies")
+    pmag("set-folder", f"cutouts.steady={steady}")
+    found = json.loads(pmag("cutouts", "c001", "--of", "things", "--json").stdout)
+    mattes = unpacked(load_saved(pmag_in_folder / found["path"]))
+    middle = mattes.shape[2] // 2
+    assert bool(mattes[0][:, : middle - 5].any()) is restored
 
 
 @pytest.mark.parametrize(

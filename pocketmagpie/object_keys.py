@@ -9,9 +9,9 @@ from pocketmagpie import timing
 from pocketmagpie.assemble import Clip, Revision, begin, load_revision, reel_starts
 from pocketmagpie.compose import shot_spans
 from pocketmagpie.cutouts import (
-    Of,
     Point,
     SavedCutouts,
+    Target,
     exact_box,
     first_frame_from,
     frame_at_or_before,
@@ -29,7 +29,6 @@ from pocketmagpie.framing import Box, view
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
 from pocketmagpie.render import PlannedSize, followed, planned_sizes
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import Folder, Seconds, State, UserError
 
@@ -62,9 +61,7 @@ ANCHORS: dict[Anchor, tuple[float, float]] = {
 
 
 class Tracking(NamedTuple):
-    of: Of
-    at: Point | None
-    guess: Guess
+    target: Target
     anchor: Anchor
     offset: Point
     smooth: Seconds
@@ -355,9 +352,7 @@ def object_keys(
         shot.file.clip,
         start,
         end,
-        tracking.of,
-        tracking.at,
-        tracking.guess,
+        tracking.target,
         afterwards="run this again",
     )
     cuts = load_saved(saved)

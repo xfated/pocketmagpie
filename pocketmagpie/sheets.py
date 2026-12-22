@@ -1,5 +1,5 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -15,8 +15,10 @@ from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
+from pocketmagpie.cutouts import HALF, CutoutsReport, load_saved, overlap
 from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
+from pocketmagpie.framing import Box
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import Action, moment_actions, moment_rows, require_moments
@@ -43,6 +45,7 @@ from pocketmagpie.state import (
     folder_settings,
     replace_file,
 )
+from pocketmagpie.steadying import Matte
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import plan
 
@@ -687,6 +690,133 @@ def reference_sheet(
     path = project_folder(folder) / "sheets" / f"reference-{name}.jpg"
     replace_file(path, _jpg(_sheet(moments, columns, box)))
     return str(share_sheet(folder, path)), len(shown)
+
+
+CUTOUT_FRAMES = 8
+CUTOUT_CHANGES = 2
+CUTOUT_COLUMNS = 4
+CUTOUT_LONGEST_SIDE = 2
+MAGENTA = (255, 0, 255)
+OUTLINE_YELLOW = (0, 255, 255)
+
+Crop = tuple[int, int, int, int]
+
+
+def frames_to_show(mattes: Iterable[Matte]) -> list[int]:
+    changes: list[tuple[float, int]] = []
+    before: Matte | None = None
+    count = 0
+    for count, matte in enumerate(mattes, 1):
+        if before is not None and (before.any() or matte.any()):
+            changes.append((overlap(before, matte), count - 2))
+        before = matte
+    wanted = {0, count - 1}
+    for alike, first in sorted(changes)[:CUTOUT_CHANGES]:
+        if alike < 1:
+            wanted |= {first, first + 1}
+    return _spread(sorted(wanted), min(CUTOUT_FRAMES, count))
+
+
+def _spread(wanted: list[int], total: int) -> list[int]:
+    gaps = list(pairwise(wanted))
+    parts = [1] * len(gaps)
+    for _ in range(total - len(wanted)):
+        widest = max(
+            range(len(gaps)), key=lambda n: (gaps[n][1] - gaps[n][0]) / parts[n]
+        )
+        parts[widest] += 1
+    between = {
+        round(float(frame))
+        for (first, last), count in zip(gaps, parts, strict=True)
+        for frame in np.linspace(first, last, count + 1)
+    }
+    return sorted(between | set(wanted))
+
+
+def crop_around(box: Box, width: int, height: int) -> Crop:
+    left, top, wide, high = box
+    start_x, stop_x = _doubled(left, wide, width)
+    start_y, stop_y = _doubled(top, high, height)
+    across, down = stop_x - start_x, stop_y - start_y
+    start_x, stop_x = _widened(start_x, stop_x, down // CUTOUT_LONGEST_SIDE, width)
+    start_y, stop_y = _widened(start_y, stop_y, across // CUTOUT_LONGEST_SIDE, height)
+    return start_x, start_y, stop_x, stop_y
+
+
+def _doubled(start: float, length: float, pixels: int) -> tuple[int, int]:
+    first = max(0.0, (start - length / 2) * pixels)
+    last = min(float(pixels), (start + length * 1.5) * pixels)
+    return math.floor(first + 1e-6), math.ceil(last - 1e-6)
+
+
+def _widened(start: int, stop: int, least: int, limit: int) -> tuple[int, int]:
+    least = min(least, limit)
+    if stop - start >= least:
+        return start, stop
+    start = min(max(0, (start + stop - least) // 2), limit - least)
+    return start, start + least
+
+
+def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
+    saved = load_saved(folder.root / report.path)
+    proxy = ready_proxy(folder, _clip_file(folder, report.clip))
+    height, width = saved.shape
+    shown = frames_to_show(saved.matte(n) > 0 for n in range(len(saved.present)))
+    crop = crop_around(report.box, width, height)
+    columns, pane = _pane_grid(len(shown), crop)
+    cells = []
+    for place, number in enumerate(shown, 1):
+        frame = round(saved.start * saved.fps) + number
+        picture = first_frame(
+            proxy,
+            _moment(frame, saved.fps),
+            ["-vf", f"scale={width}:{height}:flags=area"],
+            (width, height),
+        )
+        empty = "" if saved.present[number] else "  empty"
+        caption = f"{place}  {saved.start + number / saved.fps:.2f}s{empty}"
+        cells.append((caption, _pair(picture, saved.matte(number), crop, pane)))
+    path = project_folder(folder) / "sheets" / f"cutouts-{Path(report.path).stem}.jpg"
+    box = (2 * pane[0] + GAP_PIXELS, pane[1])
+    replace_file(path, _jpg(_cells(cells, columns, box)))
+    return share_sheet(folder, path)
+
+
+def _pane_grid(count: int, crop: Crop) -> tuple[int, tuple[int, int]]:
+    shape = (crop[3] - crop[1]) / (crop[2] - crop[0])
+
+    def pane_width(columns: int) -> int:
+        return (SHEET_PIXELS // columns - 2 * GAP_PIXELS) // 2
+
+    def seen_width(columns: int) -> float:
+        rows = math.ceil(count / columns)
+        height = rows * (CAPTION_PIXELS + pane_width(columns) * shape)
+        return pane_width(columns) * min(1, SHEET_PIXELS / height)
+
+    columns = max(range(1, CUTOUT_COLUMNS + 1), key=seen_width)
+    wide = pane_width(columns)
+    return columns, (wide, max(1, round(wide * shape)))
+
+
+def _pair(
+    picture: Picture,
+    matte: NDArray[np.uint8],
+    crop: Crop,
+    pane: tuple[int, int],
+) -> Picture:
+    left, top, right, bottom = crop
+    shown = cv2.resize(
+        picture[top:bottom, left:right], pane, interpolation=cv2.INTER_CUBIC
+    )
+    inside = cv2.resize(matte[top:bottom, left:right], pane) > HALF
+    outlines, _ = cv2.findContours(
+        inside.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE
+    )
+    outlined = shown.copy()
+    cv2.drawContours(outlined, outlines, -1, OUTLINE_YELLOW, 2)
+    cut = np.where(inside[..., None], shown, np.array(MAGENTA, np.uint8))
+    gap = np.zeros((pane[1], GAP_PIXELS, 3), np.uint8)
+    return np.hstack([outlined, gap, cut]).astype(np.uint8)
 
 
 def _clip_file(folder: Folder, clip: str) -> File:
