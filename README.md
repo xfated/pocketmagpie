@@ -5,8 +5,9 @@
 </p>
 
 <p align="center">
-  You say what you want and give notes. Claude picks the shots, cuts them to the music and
-  makes the video on your Mac. Your original files are never changed.
+  PocketMagpie (or Pocket Magpie) is a free, open-source AI video editor for Mac. You say what
+  you want and give notes. Claude picks the shots, cuts them to the music and makes the video
+  on your Mac. Your original files are never changed.
 </p>
 
 <p align="center">
