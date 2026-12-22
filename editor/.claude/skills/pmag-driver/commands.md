@@ -2115,6 +2115,27 @@ Examples:
 - `{}`
 - `{"waterline": 0.6, "shore": 0.9, "ripples": 1}`
 
+### drops
+
+Rain lands on the picture as on a glass floor seen from below: a few puddles spread from where they land and open the next shot, more drops land in the first one and nudge its edge, and they join into one pool that fills the frame, while small drops only ripple. Place it with align.
+
+`length` left out: 1.5 s.
+
+- `x`: {"default": 0.42, "description": "Where the first and largest puddle opens, from the left.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.4, "description": "Where the first puddle opens, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `count`: {"default": 3, "description": "How many puddles open the next shot. They land far apart and soon join. 1 opens a single one.", "maximum": 8, "minimum": 1, "title": "Count", "type": "integer"}
+- `size`: {"default": 0.12, "description": "The radius of the first puddle just after it lands, of the height. The others are smaller.", "maximum": 0.3, "minimum": 0.03, "title": "Size", "type": "number"}
+- `drizzle`: {"default": 18, "description": "How many small drops land too. They only make a clear ripple that fades, and never open the next shot.", "maximum": 100, "minimum": 0, "title": "Drizzle", "type": "integer"}
+- `bend`: {"default": 0.5, "description": "How strongly the rims and ripples bend the picture.", "maximum": 1, "minimum": 0, "title": "Bend", "type": "number"}
+- `shine`: {"default": 0.4, "description": "How bright the light on the rims and ripples is.", "maximum": 1, "minimum": 0, "title": "Shine", "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"x": 0.7, "y": 0.7, "count": 1, "size": 0.2, "drizzle": 0}`
+- `{"count": 6, "drizzle": 60, "bend": 1, "shine": 0, "seed": 4}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.

@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 from contracts.checks import FPS, rgb_frames
@@ -25,6 +26,60 @@ def shown(tmp_path, name, before=RED, after=BLUE, frames=FRAMES, **settings):
 
 def is_next(frame):
     return frame[..., 2] > frame[..., 0]
+
+
+def puddles_seen(frame):
+    return cv2.connectedComponents(is_next(frame).astype("u1"))[0] - 1
+
+
+def test_the_first_puddle_spreads_round_from_the_point_where_it_lands(tmp_path):
+    settings = {"x": 0.3, "y": 0.7, "count": 1, "size": 0.2, "drizzle": 0}
+    frames = shown(tmp_path, "drops", frames=48, **settings)
+    spreading = [is_next(frame) for frame in frames if is_next(frame).any()][:5]
+    areas = [puddle.sum() for puddle in spreading]
+    assert areas == sorted(set(areas))
+    assert areas[0] < 0.25 * areas[-1]
+    rows, columns = np.nonzero(spreading[-1])
+    assert columns.mean() / FRAME[0] == pytest.approx(0.3, abs=0.04)
+    assert rows.mean() / FRAME[1] == pytest.approx(0.7, abs=0.03)
+    assert np.ptp(rows) == pytest.approx(np.ptp(columns), abs=3)
+
+
+def test_later_drops_nudge_the_edge_of_the_first_puddle(tmp_path, monkeypatch):
+    def opened(cache):
+        frames = shown(cache, "drops", count=1, drizzle=0, frames=48)
+        return [is_next(frame).mean() for frame in frames]
+
+    fed = opened(tmp_path / "fed")
+    monkeypatch.setattr("pocketmagpie.transitions.drops.FEEDS", 0)
+    alone = opened(tmp_path / "alone")
+    assert fed[6] == alone[6]
+    assert np.subtract(fed, alone).max() > 0.004
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_drops_never_make_a_cluster_of_holes(tmp_path, seed):
+    settings = {"count": 3, "drizzle": 100, "shine": 0, "seed": seed}
+    frames = shown(tmp_path, "drops", frames=48, **settings)
+    assert max(puddles_seen(frame) for frame in frames) in (2, 3)
+
+
+@pytest.mark.parametrize("settings", [{}, {"count": 8, "size": 0.3}])
+def test_puddles_fill_the_frame_and_hardly_draw_back(tmp_path, settings):
+    opened = [is_next(each).mean() for each in shown(tmp_path, "drops", **settings)]
+    assert opened[0] == 0
+    assert opened[-1] == 1
+    assert np.diff(opened).min() > -0.01
+
+
+def test_drizzle_ripples_without_opening_the_next_shot(tmp_path):
+    calm, wet = (
+        shown(tmp_path, "drops", STRIPES, STRIPES, drizzle=many, bend=1)[4]
+        for many in (0, 100)
+    )
+    assert np.abs(wet - calm).max() > 8
+    alone = shown(tmp_path, "drops", count=1, drizzle=100, shine=0, frames=48)[12]
+    assert puddles_seen(alone) <= 1
 
 
 @pytest.mark.parametrize("bent_shots", [("before", "next"), ("before",), ("next",)])
@@ -244,6 +299,7 @@ def test_ripples_move_the_reflection_and_not_the_land(tmp_path):
 @pytest.mark.parametrize(
     ("name", "settings"),
     [
+        ("drops", {}),
         ("planet", {"spin": 1}),
         ("silk", {}),
         ("tide", {"waves": 1}),
@@ -260,7 +316,7 @@ def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
 
 
 @pytest.mark.parametrize(
-    "name", ["planet", "silk", "tide", "outlines", "pass_light", "dive"]
+    "name", ["drops", "planet", "silk", "tide", "outlines", "pass_light", "dive"]
 )
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
