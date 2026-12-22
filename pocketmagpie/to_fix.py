@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import json
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+
+from pocketmagpie import mattes, transitions
+from pocketmagpie.assemble import Clip, Revision, footage_span
+from pocketmagpie.state import (
+    ROUNDED_TIME_SECONDS,
+    CheckSettings,
+    Seconds,
+    State,
+    and_joined,
+    frame_at,
+)
+from pocketmagpie.windows import Joined, plan, shot_frames
+
+if TYPE_CHECKING:
+    from pocketmagpie.moments import UnusedMoment
+    from pocketmagpie.sheets import CutShort, SongPart
+
+MOST_ENTRIES = 20
+DETAIL_JSON_CHARACTERS = 160
+UNEVEN_FRAMES = 2
+ANGLED = ("push", "slide", "wipe")
+
+type What = Literal[
+    "warning",
+    "song_change",
+    "even_pace",
+    "cut_short",
+    "repeated",
+    "unused_moments",
+    "transitions",
+    "uneven_transition",
+    "comment",
+    "more",
+]
+
+
+class ToFix(State):
+    what: What
+    at: Seconds | None
+    shots: list[int]
+    detail: str
+
+    def line(self) -> str:
+        where = "" if self.at is None else f" at {self.at:g} s"
+        if self.shots:
+            where += f", shots {', '.join(map(str, self.shots))}"
+        return f"{self.what}{where}: {self.detail}"
+
+
+class TransitionUse(NamedTuple):
+    number: int
+    at: Seconds
+    frames: int
+    angle: float | None
+
+
+def _entry(
+    what: What, detail: str, at: Seconds | None = None, shots: Sequence[int] = ()
+) -> ToFix:
+    detail = _cut_to_fit(" ".join(detail.split()))
+    at = None if at is None else round(at, 3)
+    return ToFix(what=what, at=at, shots=list(shots), detail=detail)
+
+
+def _json_characters(text: str) -> int:
+    return len(json.dumps(text)) - len('""')
+
+
+def _cut_to_fit(detail: str) -> str:
+    if _json_characters(detail) <= DETAIL_JSON_CHARACTERS:
+        return detail
+    kept = detail[:DETAIL_JSON_CHARACTERS]
+    while _json_characters(f"{kept}…") > DETAIL_JSON_CHARACTERS:
+        kept = kept[:-1]
+    return f"{kept}…"
+
+
+def to_fix(
+    cut: Revision,
+    fps: float,
+    footage_lengths: dict[str, Seconds],
+    checks: CheckSettings,
+    *,
+    beat: Seconds,
+    warnings: Sequence[str],
+    song_parts: Sequence[SongPart],
+    cut_short: Sequence[CutShort],
+    unused_moments: Sequence[UnusedMoment],
+    open_comments: Sequence[dict[str, Any]],
+) -> list[ToFix]:
+    counts, borders = shot_frames(cut.clips, fps)
+    starts = [border / fps for border in borders[:-1]]
+    joined, _ = plan(cut.clips, counts, fps, footage_lengths)
+    used = _transitions_used(cut.clips, joined, borders, fps)
+    found = [
+        *(_comment(cut, each) for each in open_comments),
+        *(_entry("warning", warning) for warning in dict.fromkeys(warnings)),
+        *_missed_changes(song_parts, borders, joined, beat, fps),
+        *_even_pace(song_parts, checks.even_pace),
+        *(
+            _entry(
+                "cut_short",
+                f"Shot {each.shot} ends {each.missing:g} s of the reel before this is "
+                f"done: {each.what}",
+                borders[each.shot] / fps,
+                [each.shot],
+            )
+            for each in cut_short
+            if each.people is not False
+        ),
+        *_repeated(cut.clips, starts, fps),
+        *_unused(unused_moments),
+        *_too_many_kinds(used, checks.transition_kinds),
+        *_uneven(used),
+    ]
+    if len(found) <= MOST_ENTRIES:
+        return found
+    rest = len(found) - MOST_ENTRIES + 1
+    return [
+        *found[: MOST_ENTRIES - 1],
+        _entry("more", f"{rest} more entries are not listed."),
+    ]
+
+
+def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
+    head = (comment["revision"], comment["alternative"])
+    if head != (cut.revision, cut.alternative):
+        made_on = f"{comment['revision']}{comment['alternative']}"
+        return _entry(
+            "comment",
+            f"Comment {comment['id']} on revision {made_on}: {comment['text']}",
+        )
+    return _entry(
+        "comment",
+        f"Comment {comment['id']}: {comment['text']}",
+        comment["start"],
+        [clip["slot"] for clip in comment["clips"]],
+    )
+
+
+def _over_a_frame(fps: float) -> Seconds:
+    return 1 / fps + ROUNDED_TIME_SECONDS
+
+
+def _missed_changes(
+    parts: Sequence[SongPart],
+    borders: list[int],
+    joined: dict[int, Joined],
+    beat: Seconds,
+    fps: float,
+) -> Iterator[ToFix]:
+    a_frame = _over_a_frame(fps)
+    last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
+    in_transition = [
+        range(first, first + window.frames)
+        for border, window in joined.items()
+        for first in [borders[border + 1] - window.before]
+    ]
+    for part in parts:
+        if not part.change or part.on_screen:
+            continue
+        if part.start <= a_frame or part.start >= last_beat_starts:
+            continue
+        frame = frame_at(part.start, fps)
+        if any(frame in window for window in in_transition):
+            continue
+        if part.cut is None or abs(part.cut) > a_frame:
+            yield _entry(
+                "song_change",
+                "The song changes here, with no cut within a frame and nothing else "
+                "starting within a beat.",
+                part.start,
+                [bisect_right(borders[:-1], frame)],
+            )
+
+
+def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[ToFix]:
+    averages = [part.average for part in parts if part.average and part.shots >= 2]
+    if len(averages) < 2:
+        return
+    shortest, longest = min(averages), max(averages)
+    if longest - shortest < least_difference * longest:
+        yield _entry(
+            "even_pace",
+            f"The {len(averages)} parts of the song with two shots or more average "
+            f"{shortest:g} to {longest:g} s a shot; they must be "
+            f"{least_difference * longest:.2g} s apart.",
+        )
+
+
+def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
+    most_ignored = _over_a_frame(fps)
+    earlier: list[tuple[int, Clip]] = []
+    for number, clip in enumerate(clips, 1):
+        if clip.freeze or clip.reverse:
+            continue
+        start, end = footage_span(clip)
+        shared = {}
+        for other_number, other in earlier:
+            other_start, other_end = footage_span(other)
+            both = (max(start, other_start), min(end, other_end))
+            if other.file == clip.file and both[1] - both[0] > most_ignored:
+                shared[other_number] = both
+        earlier.append((number, clip))
+        if shared:
+            shots = [*shared, number]
+            yield _entry(
+                "repeated",
+                f"Shots {and_joined(shots)} show {_covered(shared.values()):.2g} s of the same "
+                "footage.",
+                starts[number - 1],
+                shots,
+            )
+
+
+def _covered(spans: Iterable[tuple[Seconds, Seconds]]) -> Seconds:
+    total, reached = 0.0, float("-inf")
+    for start, end in sorted(spans):
+        total += max(0.0, end - max(start, reached))
+        reached = max(reached, end)
+    return total
+
+
+def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
+    if moments:
+        ids = ", ".join(moment.id for moment in moments)
+        yield _entry(
+            "unused_moments",
+            f"Checked moments that no shot shows: {len(moments)}: {ids}.",
+        )
+
+
+def _transitions_used(
+    clips: list[Clip], joined: dict[int, Joined], borders: list[int], fps: float
+) -> dict[str, list[TransitionUse]]:
+    used: dict[str, list[TransitionUse]] = {}
+    for border, window in joined.items():
+        then = clips[border].then
+        kind, settings = then.transition, then.settings
+        check = transitions.check
+        if kind == "reveal":
+            matte = settings["matte"]
+            kind, settings = matte["matte"], matte.get("settings", {})
+            check = mattes.check
+        angle = check(kind, settings)["angle"] if kind in ANGLED else None
+        used.setdefault(kind, []).append(
+            TransitionUse(
+                number=border + 1,
+                at=borders[border + 1] / fps,
+                frames=window.frames,
+                angle=None if angle is None else angle % 360,
+            )
+        )
+    return used
+
+
+def _too_many_kinds(used: dict[str, list[TransitionUse]], most: int) -> Iterator[ToFix]:
+    if len(used) > most:
+        yield _entry(
+            "transitions",
+            f"{len(used)} kinds of transition, more than {most}: {', '.join(used)}.",
+            shots=sorted(each.number for uses in used.values() for each in uses),
+        )
+
+
+def _uneven(used: dict[str, list[TransitionUse]]) -> Iterator[ToFix]:
+    for kind, uses in used.items():
+        frames = [each.frames for each in uses]
+        differs = []
+        if max(frames) - min(frames) > UNEVEN_FRAMES:
+            differs.append(f"lengths of {min(frames)} to {max(frames)} frames")
+        if any(each.angle != uses[0].angle for each in uses):
+            differs.append("different angles")
+        if differs:
+            yield _entry(
+                "uneven_transition",
+                f"The {kind} transitions have {' and '.join(differs)}.",
+                shots=[each.number for each in uses],
+            )

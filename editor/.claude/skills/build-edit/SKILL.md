@@ -10,7 +10,7 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
-<number>` them first. Then read the song's `changes` with `pmag song --json`.
+--all` first. Then read the song's `changes` with `pmag song --json`.
 
 Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
 when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
@@ -160,7 +160,8 @@ as text are over the insets. No layout is built in: these are all just boxes.
   sound backwards too.
 - For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
   filled around its subject, landing one by one or in groups (`order`, `together`,
-  `spacing`, or a cell's own `lands`). A collage is silent and holds at most 48 cells.
+  `spacing`, or a cell's own `lands`). Behind the cells it is black: `"background": null` shows
+  the shot there until they land. A collage is silent and holds at most 48 cells.
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.

@@ -199,9 +199,10 @@ def song_step(folder: Folder) -> Step:
     return Step("song", project_folder(folder) / "stamps", inputs)
 
 
-def refuse_claude_outside(folder: Folder, source: Path) -> None:
+def song_source(folder: Folder, source: Path) -> Path:
     source = source.expanduser()
     if actor() == "claude":
+        source = folder.root / source
         # Checked before anything touches the disk, and the message names no path, so Claude
         # can't learn whether a file outside the folder exists or where a link leads.
         inside = Path(os.path.abspath(source)).is_relative_to(folder.root)
@@ -210,6 +211,7 @@ def refuse_claude_outside(folder: Folder, source: Path) -> None:
                 "Claude takes a song only from a file inside the open folder. "
                 f"Fix: {ask_user_to('song <file>')}."
             )
+    return source
 
 
 def to_flac(source: Path, output: Path) -> None:

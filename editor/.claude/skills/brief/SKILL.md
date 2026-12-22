@@ -5,6 +5,9 @@ description: Ask until the need is clear, from an inspiration video if there is 
 
 # The brief
 
+When the user asks for a finished video in one go, use the one-pass skill: it says how the brief
+is made without a stop.
+
 Look at no footage until the user has confirmed the brief. A wrong brief wastes every sheet
 after it.
 
@@ -61,7 +64,8 @@ Keep asking while an answer would change the pitch. Stop when it wouldn't.
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
 
-Once the user says yes, save it with one command:
+Once the user says yes, save it with one command (add `--no-one-pass` if the saved brief has
+`one_pass` true):
 
 ```
 pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \

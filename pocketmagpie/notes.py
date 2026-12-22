@@ -115,14 +115,16 @@ def _names(people: list[str]) -> list[str]:
     return list(dict.fromkeys(name for name in names if name))
 
 
-def set_brief(folder: Folder, changes: dict[str, str | list[str]]) -> Brief:
+def set_brief(folder: Folder, changes: dict[str, str | list[str] | bool]) -> Brief:
     if not changes:
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
     checked: dict[str, Any] = {}
     for field, value in changes.items():
-        if isinstance(value, list):
+        if isinstance(value, bool):
+            checked[field] = value
+        elif isinstance(value, list):
             if len(value) > BRIEF_PEOPLE:
                 raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
             checked[field] = _names(value)

@@ -105,6 +105,38 @@ def test_claude_learns_nothing_about_paths_outside_the_open_folder(
     assert "inside the open folder" in messages.pop()
 
 
+def test_a_relative_song_is_read_from_the_root_of_the_open_folder_for_claude(
+    folder, outside, tmp_path, monkeypatch
+):
+    desk = folder.root / "desk"
+    desk.mkdir()
+    (folder.root / "trail.wav").write_bytes((outside / "memo.wav").read_bytes())
+    monkeypatch.chdir(desk)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([0.5], [0.5]))
+    result = pmag("song", "trail.wav")
+    assert result.exit_code == 0, result.stderr
+    assert song_path(folder).exists()
+
+
+def test_a_relative_path_tells_claude_nothing_about_what_is_outside(
+    folder, outside, monkeypatch
+):
+    (folder.root / "link.wav").symlink_to(outside / "memo.wav")
+    (folder.root / "dead.wav").symlink_to(outside / "missing.wav")
+    (folder.root / "away").symlink_to(outside)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    paths = [
+        *("../private/memo.wav", "../private/missing.wav"),
+        *("link.wav", "dead.wav", "away/memo.wav", "away/missing.wav"),
+        *(outside / "memo.wav", outside / "missing.wav"),
+    ]
+    messages = {pmag("song", path).stderr for path in paths}
+    assert len(messages) == 1
+    assert "inside the open folder" in messages.pop()
+    assert not song_path(folder).exists()
+
+
 def test_a_link_inside_the_folder_to_a_file_outside_is_refused(
     folder, outside, monkeypatch
 ):
