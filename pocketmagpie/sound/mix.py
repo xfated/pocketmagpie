@@ -15,11 +15,11 @@ from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
+from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
-PEAK_LIMIT_DECIBELS = -1.5
 TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
 LEVEL_STEP_SAMPLES = 512
@@ -256,20 +256,13 @@ def _fade_tail(length: Seconds) -> str:
     return f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
 
 
-def limiter() -> str:
-    # Without `latency` the limiter delays the sound by its attack, 5 ms.
-    return f"alimiter=limit={PEAK_LIMIT_DECIBELS}dB:level=disabled:latency=1"
-
-
 def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
-    meter = "ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-"
     gain, louder = 0.0, "volume=0dB"
     for _ in range(4):  # The limiter takes some of the gain back, so measure again.
-        measured = voices.filters(length, 0, f"{louder},{meter}")
-        printed = run_tool(
-            "ffmpeg", *voices.inputs, "-map", voices.output(0), *measured, "-f", "null"
+        measured = voices.filters(length, 0, f"{louder},{LOUDNESS_METER}")
+        missing = wanted - measured_loudness(
+            *voices.inputs, "-map", voices.output(0), *measured
         )
-        missing = wanted - float(printed.decode().rsplit("=", 1)[-1])
         if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
             break
         gain += missing

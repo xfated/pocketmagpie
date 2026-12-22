@@ -24,6 +24,7 @@ from pocketmagpie.project import project_settings
 from pocketmagpie.song import (
     Beats,
     BeatTimes,
+    beat_of,
     decode_song,
     load_song,
     load_source,
@@ -40,7 +41,20 @@ from pocketmagpie.song_cuts import (
     merged,
     propose_cuts,
 )
+from pocketmagpie.song_join import (
+    JOIN_RATE,
+    JoinedPart,
+    SourceSong,
+    join_filter,
+    joined_rights,
+    percent_change,
+    plan_join,
+    read_part,
+    stretch_to,
+)
+from pocketmagpie.song_match import best_places, hear, key_between
 from pocketmagpie.sound.labels import listened
+from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
@@ -63,6 +77,8 @@ MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
 MIN_CUT_SONG_SECONDS: Seconds = 1
 ASKED = "asked"
+# ebur128 reports silence as this.
+SILENT_LUFS = -70
 INHERITED = {
     "source",
     "licence",
@@ -108,6 +124,7 @@ class KeptSong(Described):
     cut_from_hash: str | None = None
     cuts: list[Cut] = Field(default_factory=list)
     lyrics: Lyrics | None = None
+    joined: list[JoinedPart] = Field(default_factory=list)
 
 
 class Kept(NamedTuple):
@@ -395,6 +412,119 @@ def cut(
     ):
         _tag_reference(made.name, record.from_reference)
     return made
+
+
+def _loudness(path: Path, length: Seconds) -> float | None:
+    found = measured_loudness(
+        *("-i", path, "-map", "0:a:0", "-af", LOUDNESS_METER), timeout=60 + length
+    )
+    return found if found > SILENT_LUFS else None
+
+
+def join_songs(
+    texts: list[str], *, fade_beats: float, match_level: bool, new_name: str | None
+) -> Kept:
+    songs.refuse_linked()
+    if new_name is not None:
+        songs.check_name(new_name)
+    asked = [read_part(text) for text in texts]
+    if len(asked) < 2:
+        raise UserError("A join takes at least two parts. Fix: give one more")
+    names = list(dict.fromkeys(part.name for part in asked))
+    paths = {name: songs.check(name) for name in names}
+    records = {name: read_kept(path) for name, path in paths.items()}
+    measured = match_level and len(names) > 1
+    sources = {
+        name: SourceSong(
+            path=paths[name],
+            sound_hash=record.sound_hash,
+            length=record.length,
+            beats=record.beats,
+            loudness=_loudness(paths[name], record.length) if measured else None,
+        )
+        for name, record in records.items()
+    }
+    plan = plan_join(asked, sources, fade_beats)
+    fields = joined_rights([records[part.name] for part in asked])
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        flac = Path(work).resolve() / "song.flac"
+        inputs = [arg for piece in plan.pieces for arg in ("-i", piece.source.path)]
+        run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", join_filter(plan)),
+            *("-map", "[out]", "-ar", str(JOIN_RATE), "-c:a", "flac"),
+            output=flac,
+            folder=flac.parent,
+            timeout=60 + sum(source.length for source in sources.values()),
+        )
+        made = keep_flac(
+            flac,
+            new_name,
+            default=Path(f"{names[0]}_join"),
+            fields=fields | {"joined": plan.parts},
+            propose=False,
+        )
+    if made.name in names:
+        raise UserError("Nothing changed: the join gives a song that is already kept.")
+    reference = fields["from_reference"]
+    if reference and not made.new and not read_kept(made.path).from_reference:
+        _tag_reference(made.name, reference)
+    return made
+
+
+def match_songs(
+    name: str,
+    other: str | None,
+    *,
+    beats: int,
+    semitones: int,
+    leave: Span | None,
+    enter: Span | None,
+    most: int,
+) -> dict[str, Any]:
+    songs.refuse_linked()
+    other = other or name
+    same = other == name
+    paths = {each: songs.check(each) for each in (name, other)}
+    records = {each: read_kept(path) for each, path in paths.items()}
+    for each, record in records.items():
+        if len(record.beats) < 2:
+            raise UserError(f"{each} has no beats. Fix: choose another song")
+    heard = {
+        each: hear(decode_song(paths[each]), record.beats, record.downbeats)
+        for each, record in records.items()
+    }
+    gain = 0.0
+    if not same:
+        wanted, found = (_loudness(paths[n], records[n].length) for n in (name, other))
+        gain = 0.0 if wanted is None or found is None else wanted - found
+    places = best_places(
+        heard[name],
+        heard[other],
+        reach=beats,
+        semitones=semitones,
+        same_song=same,
+        other_gain_db=gain,
+        leave=leave,
+        enter=enter,
+        most=most,
+    )
+    stretch = (
+        1
+        if same
+        else stretch_to(beat_of(records[name].beats), beat_of(records[other].beats))
+    )
+    shift, alike = (0, 1.0) if same else key_between(heard[name], heard[other])
+    return {
+        "song": name,
+        "other": other,
+        "tempo": records[name].tempo,
+        "other_tempo": records[other].tempo,
+        "tempo_change": percent_change(stretch),
+        "key": {"semitones": shift, "alike": alike},
+        "places": [place._asdict() for place in places],
+    }
 
 
 def take_cut(
