@@ -155,7 +155,7 @@ def _streaked(
 def _less_its_source(on: Canvas, spread: str) -> str:
     name = f"{on.instance}_outside"
     return (
-        f",split[{name}_source][{name}_in];[{name}_in]null{spread}[{name}_spread];"
+        f",split[{name}_source]{spread}[{name}_spread];"
         f"[{name}_spread][{name}_source]blend=all_mode=subtract"
     )
 
