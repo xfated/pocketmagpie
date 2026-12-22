@@ -1,5 +1,6 @@
 import math
-from collections.abc import Sequence
+import sys
+from collections.abc import Mapping, Sequence
 from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -10,19 +11,15 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import effects, timing
-from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import (
-    Clip,
-    Revision,
-    footage_span,
-    load_revision,
-)
+from pocketmagpie.analyse import clip_features, load_shots, seconds_during
+from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show, starts_before_the_end
 from pocketmagpie.effects import Use
+from pocketmagpie.framing import Subject
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import (
@@ -70,6 +67,7 @@ GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
 
 Picture = NDArray[np.uint8]
+SavedSubjects = Mapping[str, Sequence[Sequence[Subject]]]
 
 
 class FrameSheet(State):
@@ -454,6 +452,7 @@ class CutShort(State):
     start: Seconds
     end: Seconds
     missing: Seconds
+    people: bool | None
 
 
 class SongPart(State):
@@ -577,8 +576,21 @@ def _unseen(shot: Clip, action: Action) -> Seconds:
     return round((action.end - shot.out) / speed, 3)
 
 
+def _people_in(action: Action, subjects: SavedSubjects) -> bool | None:
+    if action.names_people:
+        return True
+    seconds = subjects.get(action.file)
+    if sys.platform != "darwin" or not seconds:
+        return None
+    during = seconds_during(seconds, action.start, action.end)
+    return any(subject.kind == "person" for second in during for subject in second)
+
+
 def cut_short(
-    cut: Revision, actions: Sequence[Action], margin: Seconds
+    cut: Revision,
+    actions: Sequence[Action],
+    margin: Seconds,
+    subjects: SavedSubjects,
 ) -> list[CutShort]:
     in_order = sorted(actions, key=lambda each: each.start)
     return [
@@ -592,6 +604,7 @@ def cut_short(
             start=action.start,
             end=action.end,
             missing=_unseen(last, action),
+            people=_people_in(action, subjects),
         )
         for number, last in _run_ends(cut.clips)
         if not last.reverse
@@ -606,6 +619,13 @@ def _hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
     return [each.at for each in reel_onsets(folder, song)]
+
+
+def _saved_subjects(folder: Folder) -> SavedSubjects:
+    try:
+        return load_shots(folder).subjects
+    except UserError:
+        return {}
 
 
 def _on_the_reel[Placing: (Use, Inset, Collage)](
@@ -744,6 +764,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             cut,
             [*moment_actions(folder), *events],
             folder_settings(folder).checks.cut_short,
+            _saved_subjects(folder),
         ),
         song_parts=_song_parts(folder, cut, fps, footage_lengths),
         clips_used=used.clips_used,
