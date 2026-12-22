@@ -503,7 +503,7 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
     return ReelParts(
         length=reel_length(cut),
         effects=cut.effects,
-        sounds=cut.sounds,
+        sounds=[use.model_copy(update={"typing_of": None}) for use in cut.sounds],
         mix=cut.mix,
         thens={
             until: clip.then

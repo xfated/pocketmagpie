@@ -73,6 +73,19 @@ def test_a_transition_shows_a_soft_shot_soft(folder):
     assert detail(soft[20]) < detail(plain[20]) / 3
 
 
+def test_keyed_softness_is_not_sharp_on_the_first_frame_of_a_part(folder):
+    mix = {"transition": "mix", "length": 0.4}
+    soft_early = [{"at": 0, "value": 0}, {"at": 0.2, "value": 0.05}]
+    soft_late = [{"at": 0.5, "value": 0}, {"at": 0.6, "value": 0.05}]
+    plain = rendered(then=mix)
+    plan = two_shots(then=mix, soft=soft_late)
+    plan["clips"][0]["soft"] = soft_early
+    pmag("build", json.dumps(plan))
+    soft = draft_frames().astype(int)
+    for first_of_a_part in (9, 21):
+        assert detail(soft[first_of_a_part]) < detail(plain[first_of_a_part]) / 2
+
+
 def test_a_shot_without_softness_is_as_it_was(folder):
     pmag("build", json.dumps(two_shots()))
     before = load_revision(folder).fingerprinted()
@@ -86,5 +99,5 @@ def test_a_shot_without_softness_is_as_it_was(folder):
 
 def test_a_softness_key_outside_its_shot_is_refused(folder):
     plan = two_shots(soft=[{"at": 0.2, "value": 0.05}])
-    assert "soft key 1 (at 0.2) is outside the shot" in fails("build", json.dumps(plan))
-    assert "Fix:" in fails("build", json.dumps(plan))
+    refused = fails("build", json.dumps(plan))
+    assert "soft key 1 (at 0.2) is outside the shot" in refused and "Fix:" in refused

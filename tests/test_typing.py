@@ -8,19 +8,21 @@ import pytest
 from helpers import fails, ffmpeg, pmag, song_and_lengths
 
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.insets import Rest
+from pocketmagpie.sound import Placed
 from pocketmagpie.sound.library import add_sound
 from pocketmagpie.state import open_folder
 from pocketmagpie.tools import find_tool
 from pocketmagpie.typing_camera import (
-    Rest,
-    Typed,
+    TypedBurst,
     camera,
     grown,
     keyed_columns,
     taps,
     zoomed,
 )
-from pocketmagpie.typing_seen import find_bursts
+from pocketmagpie.typing_edit import without_earlier
+from pocketmagpie.typing_seen import KeyPress, find_bursts
 
 RATE = 30
 WIDE, HIGH = 640, 360
@@ -88,6 +90,7 @@ def film(path, pictures):
 def filmed(shared_template):
     def build(made):
         film(made / "screen.mp4", recording(keys=10))
+        ffmpeg("-f", "lavfi", "-i", "color=s=640x360:d=5:r=30", made / "zz_other.mp4")
         open_folder(made)
         pmag("scan")
         pmag("proxies")
@@ -169,8 +172,10 @@ def test_the_command_prints_the_keys_in_seconds_of_the_clip(screen_clip):
 
 
 def typed(first, *places, sent=None, every=6):
-    keys = [(first + number * every, x, y) for number, (x, y) in enumerate(places)]
-    return Typed(keys, sent)
+    keys = [
+        KeyPress(first + number * every, x, y) for number, (x, y) in enumerate(places)
+    ]
+    return TypedBurst(keys, sent)
 
 
 def along(y=0.5, first=30, start=0.2, **more):
@@ -261,11 +266,15 @@ def library_of_taps(tmp_path):
         add_sound(source, name, licence=None, credit=None, cleared=True)
 
 
+LEFT_OF_THE_PICTURE = {"reels_vertical": {"x": 0, "y": 0.5}}
+TYPED_ALONE = [round(at / RATE, 6) for at in key_frames(10)]
+
+
 def test_a_clip_is_zoomed_on_its_typing_with_a_tap_for_each_key(
     screen_clip, library_of_taps, monkeypatch
 ):
-    build(screen_clip, monkeypatch)
-    arguments = ["edit", "typing", 1, "--taps", "tap_a,tap_b", "--volume", -6]
+    build(screen_clip, monkeypatch, shot={"crops": LEFT_OF_THE_PICTURE})
+    arguments = ["edit", "typing", 1, "--taps", "tap_a,,tap_b,", "--volume", -6]
     pmag(*arguments)
     done = pmag(*arguments)
     assert done["taps"] == 10
@@ -279,16 +288,97 @@ def test_a_clip_is_zoomed_on_its_typing_with_a_tap_for_each_key(
     ]
 
 
-def test_an_inset_grows_on_its_typing(screen_clip, monkeypatch):
-    box = {"width": 0.9, "height": 0.3, "y": 0.4}
-    inset = {"clip": "c001", "in": 0, "from": 0, "to": 4, "box": box}
-    build(screen_clip, monkeypatch, insets=[inset])
-    pmag("edit", "typing", 1, "--inset")
-    pmag("edit", "typing", 1, "--inset")
+BOX = {"width": 0.9, "height": 0.3, "y": 0.4}
+
+
+def screen_inset(start=0, **more):
+    times = {"clip": "c001", "in": 0, "from": start, "to": 4}
+    return times | {"box": BOX} | more
+
+
+def over_another_clip(folder, monkeypatch, **more):
+    build(folder, monkeypatch, shot={"clip": "c002"}, **more)
+
+
+@pytest.mark.parametrize("first", [{}, {"in": 1, "from": 1}], ids=["before", "on_key"])
+def test_an_inset_grows_on_its_typing_the_same_every_time(
+    screen_clip, monkeypatch, first
+):
+    over_another_clip(screen_clip, monkeypatch, insets=[screen_inset() | first])
+    boxes = []
+    for _ in range(3):
+        pmag("edit", "typing", 1, "--inset")
+        boxes.append(load_revision(screen_clip).insets[0].box)
+    assert boxes[0] == boxes[1] == boxes[2]
+    scale = [key.value for key in boxes[0].scale]
+    assert (max(scale), scale[-1]) == (2, 1)
+    assert boxes[0].rest == Rest(x=0.5, y=0.4, scale=1)
+    printed = pmag("build")
+    assert printed["insets"][0]["box"]["rest"] == {"x": 0.5, "y": 0.4, "scale": 1}
+    pmag("build", json.dumps(printed))
+    assert load_revision(screen_clip).insets[0].box == boxes[0]
     cut = load_revision(screen_clip)
-    scale = [key.value for key in cut.insets[0].box.scale]
-    assert (scale[0], max(scale), scale[-1]) == (1, 2, 1)
     assert cut.clips[0].moves == [] and cut.sounds == []
+
+
+def test_an_inset_that_already_moves_is_refused(screen_clip, monkeypatch):
+    keys = [{"at": 0, "value": 0.5}, {"at": 0.5, "value": 1}]
+    moving = screen_inset(box=BOX | {"scale": keys})
+    over_another_clip(screen_clip, monkeypatch, insets=[moving])
+    refused = fails("edit", "typing", 1, "--inset")
+    assert "Fix: give the entrance an inset of its own" in refused
+
+
+def test_taps_of_an_earlier_run_go_and_a_hand_placed_sound_stays(
+    screen_clip, library_of_taps, monkeypatch
+):
+    by_hand = {"sound": "tap_a", "at": 1.5}
+    over_another_clip(
+        screen_clip, monkeypatch, insets=[screen_inset()], sounds=[by_hand]
+    )
+    pmag("edit", "typing", 1, "--inset", "--taps", "tap_a,tap_b")
+    pmag("edit", "typing", 1, "--inset", "--taps", "bell")
+    heard = pmag("build")["sounds"]
+    assert [use for use in heard if "typing_of" not in use] == [by_hand]
+    assert {use["sound"] for use in heard if use.get("typing_of") == "c001"} == {"bell"}
+    assert len(heard) == 11
+    pmag("build", json.dumps({"insets": [screen_inset(1.5)]}))
+    pmag("edit", "typing", 1, "--inset", "--taps", "bell")
+    sounds = load_revision(screen_clip).sounds
+    assert len(sounds) == 11
+    assert all(use.at >= 2.5 for use in sounds if use.typing_of)
+
+
+def test_only_taps_in_another_use_of_the_clip_are_left():
+    def tap(at, of="c001"):
+        return Placed(sound="bell", at=at, typing_of=of)
+
+    here, elsewhere, nowhere = tap(1), tap(3), tap(5)
+    others = [tap(5, "c002"), tap(5, None)]
+    placed = [here, elsewhere, nowhere, *others]
+    spans = [range(60), range(60, 120)]
+    kept = without_earlier(placed, "c001", range(60), spans, RATE)
+    assert kept == [elsewhere, *others]
+
+
+@pytest.mark.parametrize("volume", [25, "nan"])
+def test_a_volume_out_of_range_is_refused(screen_clip, monkeypatch, volume):
+    build(screen_clip, monkeypatch)
+    refused = fails("edit", "typing", 1, "--volume", volume)
+    assert f"--volume {volume} can't be used. Fix:" in refused
+
+
+def test_only_the_typing_in_the_shown_part_is_followed(
+    screen_clip, library_of_taps, monkeypatch
+):
+    build(screen_clip, monkeypatch, shot={"crops": {"reels_vertical": {"x": 0.35}}})
+    assert pmag("edit", "typing", 1, "--taps", "bell")["taps"] == 5
+
+
+def test_typing_outside_the_shown_part_is_refused(screen_clip, monkeypatch):
+    build(screen_clip, monkeypatch)
+    refused = fails("edit", "typing", 1)
+    assert "No typing" in refused and "crop" in refused and "--inset" in refused
 
 
 def test_what_typing_cannot_follow_is_refused_with_a_fix(screen_clip, monkeypatch):

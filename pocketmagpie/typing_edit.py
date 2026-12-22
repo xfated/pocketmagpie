@@ -8,36 +8,41 @@ from pydantic import Field
 
 from pocketmagpie import moves, timing
 from pocketmagpie.assemble import Revision, begin
-from pocketmagpie.edit import clip_numbered, revise
+from pocketmagpie.edit import clip_numbered, reel_spans, revise
 from pocketmagpie.framing import Box, view
-from pocketmagpie.insets import SCALE, Inset, InsetBox, KeyedNumber
-from pocketmagpie.keys import Key, value_at
+from pocketmagpie.insets import SCALE, Inset, InsetBox, Rest
 from pocketmagpie.object_keys import part_of
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
 from pocketmagpie.render import followed, planned_sizes
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.shot_object import held, refuse_unfollowed, shot_numbered
-from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound import (
+    LOUDEST_DECIBELS,
+    QUIETEST_DECIBELS,
+    Decibels,
+    Placed,
+)
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.typing_camera import (
-    Rest,
     Track,
-    Typed,
+    TypedBurst,
     camera,
     grown,
     keyed_columns,
     taps,
     zoomed,
 )
-from pocketmagpie.typing_seen import Burst, typed_in
+from pocketmagpie.typing_seen import Burst, KeyPress, typed_in
 
 LEAST_ZOOM = 1.1
 MOST_ZOOM = 4
 AROUND_SHOWN_SECONDS = 3
 TIME_NOISE = 1e-6
 SAME_PART = 1e-3
+# The caret is at a glyph's right edge, so one at the edge of the shown part is seen.
+SHOWN_MARGIN_PART = 0.03
 UNFOLLOWED = "the typing zoom doesn't follow"
 
 
@@ -72,6 +77,7 @@ class Target(NamedTuple):
     footage: Footage
     part: Box
     zoomed_parts: Callable[[Track], dict[str, Any]]
+    elsewhere: list[range]
 
 
 class BurstShown(State):
@@ -125,6 +131,24 @@ def _as_keys(values: Track, first: int, fps: float, names: list[str]) -> dict[st
     }
 
 
+def _other_uses(
+    cut: Revision, file: str, fps: float, *, shot: int = 0, inset: int = 0
+) -> list[range]:
+    shots = [
+        range(frame_at(began, fps), frame_at(until, fps))
+        for number, (clip, (began, until)) in enumerate(
+            zip(cut.clips, reel_spans(cut, fps), strict=True), 1
+        )
+        if clip.file == file and number != shot
+    ]
+    insets = [
+        range(frame_at(each.from_, fps), frame_at(each.to, fps))
+        for number, each in enumerate(cut.insets, 1)
+        if each.file == file and number != inset
+    ]
+    return [*shots, *insets]
+
+
 def _shot_target(
     folder: Folder, cut: Revision, number: int, wanted: Zoom, fps: float
 ) -> Target:
@@ -155,7 +179,8 @@ def _shot_target(
         changed[number - 1] = clip.model_copy(update={"moves": [use], "pinned": True})
         return {"clips": changed}
 
-    return Target(name, footage, part, zoomed_clips)
+    elsewhere = _other_uses(cut, clip.file, fps, shot=number)
+    return Target(name, footage, part, zoomed_clips, elsewhere)
 
 
 def _inset_part(
@@ -172,19 +197,17 @@ def _inset_part(
     return _one_part(found)
 
 
-def _value_at(amount: KeyedNumber, at: Seconds) -> float:
-    return value_at(amount, at) if isinstance(amount, list) else amount
-
-
-def _rest(box: InsetBox) -> Rest:
-    scale = box.scale
-    smallest = (
-        min(scale, key=lambda key: key.value)
-        if isinstance(scale, list)
-        else Key(at=0, value=scale)
-    )
-    at = smallest.at
-    return Rest(_value_at(box.x, at), _value_at(box.y, at), smallest.value)
+def _rest(box: InsetBox, name: str) -> Rest:
+    x, y, scale = box.x, box.y, box.scale
+    if not (isinstance(x, list) or isinstance(y, list) or isinstance(scale, list)):
+        return Rest(x=x, y=y, scale=scale)
+    if box.rest is None:
+        raise UserError(
+            f"{name} has keys of x, y or scale, so where it rests isn't known. Fix: "
+            "give the entrance an inset of its own, and follow the typing in another "
+            "with plain x, y and scale (pmag build)"
+        )
+    return box.rest
 
 
 def _inset_target(
@@ -203,7 +226,7 @@ def _inset_target(
             f"{name} has moves, steady or window, which {UNFOLLOWED}. Fix: build the "
             "inset without them (pmag build)"
         )
-    rest = _rest(inset.box)
+    rest = _rest(inset.box, name)
     if rest.scale * wanted.zoom > SCALE.high:
         raise UserError(
             f"{name} at {rest.scale:g} times --zoom {wanted.zoom:g} is more than the "
@@ -227,37 +250,44 @@ def _inset_target(
     def grown_insets(track: Track) -> dict[str, Any]:
         values = grown(track, rest, size, wanted.zoom)
         keyed = _as_keys(values, first, fps, ["x", "y", "scale"])
-        box = InsetBox.model_validate(inset.box.model_dump() | keyed)
+        kept = inset.box.model_dump() | keyed | {"rest": rest.model_dump()}
+        box = InsetBox.model_validate(kept)
         changed = [*cut.insets]
         changed[number - 1] = inset.model_copy(update={"box": box})
         return {"insets": changed}
 
     part = _inset_part(folder, cut, inset, file, name)
-    return Target(name, footage, part, grown_insets)
+    elsewhere = _other_uses(cut, inset.file, fps, inset=number)
+    return Target(name, footage, part, grown_insets, elsewhere)
 
 
-def _framed(burst: Burst, footage: Footage, part: Box) -> Typed | None:
+def _is_shown(share: float) -> bool:
+    return -SHOWN_MARGIN_PART <= share <= 1 + SHOWN_MARGIN_PART
+
+
+def _framed(burst: Burst, footage: Footage, part: Box) -> TypedBurst | None:
     left, top, wide, high = part
 
     def inside(value: float) -> float:
         return min(1.0, max(0.0, value))
 
-    keys = [
-        (
-            footage.slot(key.at),
-            inside((key.x - left) / wide),
-            inside((key.y - top) / high),
-        )
+    places = [
+        (footage.slot(key.at), (key.x - left) / wide, (key.y - top) / high)
         for key in burst.keys
         if footage.shows(key.at)
+    ]
+    keys = [
+        KeyPress(slot, inside(x), inside(y))
+        for slot, x, y in places
+        if _is_shown(x) and _is_shown(y)
     ]
     if not keys:
         return None
     sent = None if burst.sent is None else footage.slot(burst.sent)
-    return Typed(keys, sent)
+    return TypedBurst(keys, sent)
 
 
-def _typed_in_target(folder: Folder, target: Target) -> list[Typed]:
+def _typed_in_target(folder: Folder, target: Target) -> list[TypedBurst]:
     footage = target.footage
     start = max(0.0, footage.first_picture - AROUND_SHOWN_SECONDS)
     end = footage.due[-1] + AROUND_SHOWN_SECONDS
@@ -270,13 +300,15 @@ def _typed_in_target(folder: Folder, target: Target) -> list[Typed]:
     if not shown:
         raise UserError(
             f"No typing in the part of {target.name.lower()} that is shown. Fix: check "
-            f"pmag typing {footage.clip}, or move by hand with a frame move (pmag moves)"
+            f"pmag typing {footage.clip}, then give it a crop that shows the typing "
+            "(pmag build), show it whole in an inset and use --inset, or move by hand "
+            "(pmag moves)"
         )
     return shown
 
 
 def _entered(
-    typed: list[Typed], footage: Footage, wanted: Zoom, fps: float
+    typed: list[TypedBurst], footage: Footage, wanted: Zoom, fps: float
 ) -> list[Placed]:
     if wanted.enter is None:
         return []
@@ -292,18 +324,21 @@ def _entered(
     ]
 
 
-def _without(
-    placed: list[Placed], names: set[str], footage: Footage, fps: float
+def without_earlier(
+    placed: list[Placed], clip: str, now: range, elsewhere: list[range], fps: float
 ) -> list[Placed]:
-    first, last = footage.first_frame, footage.first_frame + len(footage.due)
-    return [
-        each
-        for each in placed
-        if each.sound not in names or not first <= frame_at(each.at, fps) < last
-    ]
+    def stays(use: Placed) -> bool:
+        if use.typing_of != clip:
+            return True
+        frame = frame_at(use.at, fps)
+        return frame not in now and any(frame in span for span in elsewhere)
+
+    return [use for use in placed if stays(use)]
 
 
-def _shown_bursts(typed: list[Typed], footage: Footage, fps: float) -> list[BurstShown]:
+def _shown_bursts(
+    typed: list[TypedBurst], footage: Footage, fps: float
+) -> list[BurstShown]:
     def at(slot: int) -> Seconds:
         return round((footage.first_frame + slot) / fps, 6)
 
@@ -311,7 +346,7 @@ def _shown_bursts(typed: list[Typed], footage: Footage, fps: float) -> list[Burs
         BurstShown.model_validate(
             {
                 "from": at(burst.first),
-                "to": at(burst.keys[-1][0]),
+                "to": at(burst.keys[-1].frame),
                 "sent": None
                 if burst.sent is None or burst.sent >= len(footage.due)
                 else at(burst.sent),
@@ -340,10 +375,19 @@ def _refuse_zoom(zoom: float) -> None:
         )
 
 
+def _refuse_volume(volume: Decibels) -> None:
+    if not QUIETEST_DECIBELS <= volume <= LOUDEST_DECIBELS:
+        raise UserError(
+            f"--volume {volume:g} can't be used. Fix: give {QUIETEST_DECIBELS:g} to "
+            f"{LOUDEST_DECIBELS:g}"
+        )
+
+
 def zoom_on_typing(
     folder: Folder, number: int, inset: bool, wanted: Zoom
 ) -> TypingZoom:
     _refuse_zoom(wanted.zoom)
+    _refuse_volume(wanted.volume)
     for name in sorted(wanted.names):
         sounds.check(name)
     fps = presets(folder).defaults.fps
@@ -357,12 +401,17 @@ def zoom_on_typing(
         track = camera(typed, len(footage.due), fps, wanted.ease)
         changed = target.zoomed_parts(track)
         pressed = [
-            footage.first_frame + key[0] for burst in typed for key in burst.keys
+            footage.first_frame + key.frame for burst in typed for key in burst.keys
         ]
         tapped = taps(pressed, wanted.taps, wanted.volume, fps) if wanted.taps else []
         if wanted.names:
-            kept = _without(old.sounds, wanted.names, footage, fps)
-            changed["sounds"] = [*kept, *tapped, *_entered(typed, footage, wanted, fps)]
+            now = range(footage.first_frame, footage.first_frame + len(footage.due))
+            kept = without_earlier(old.sounds, footage.clip, now, target.elsewhere, fps)
+            made = [*tapped, *_entered(typed, footage, wanted, fps)]
+            marked = [
+                use.model_copy(update={"typing_of": footage.clip}) for use in made
+            ]
+            changed["sounds"] = [*kept, *marked]
         found.update(bursts=_shown_bursts(typed, footage, fps), taps=len(tapped))
         return changed
 

@@ -28,6 +28,12 @@ KeyedNumber = float | list[Key]
 ROUNDING_NOISE = 1e-6
 
 
+class Rest(State):
+    x: float = Field(ge=POSITION.low, le=POSITION.high)
+    y: float = Field(ge=POSITION.low, le=POSITION.high)
+    scale: float = Field(ge=SCALE.low, le=SCALE.high)
+
+
 class InsetBox(State):
     x: Annotated[KeyedNumber, POSITION] = Field(
         default=0.5, description="Centre, from the left edge."
@@ -40,6 +46,12 @@ class InsetBox(State):
     scale: Annotated[KeyedNumber, SCALE] = Field(default=1, description="Of the box.")
     opacity: Annotated[KeyedNumber, OPACITY] = Field(
         default=1, description="0 is clear, 1 is solid."
+    )
+    rest: Rest | None = Field(
+        default=None,
+        exclude_if=lambda rest: rest is None,
+        description="{x, y, scale}: where the box is before it grows. pmag edit "
+        "typing --inset writes it with its keys, and starts from it when run again.",
     )
 
     def keyed(self) -> dict[str, Any]:

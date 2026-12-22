@@ -6,11 +6,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import keys
-from pocketmagpie.insets import POSITION
+from pocketmagpie.insets import POSITION, Rest
 from pocketmagpie.keys import Key
 from pocketmagpie.object_keys import smoothed, thinned
 from pocketmagpie.sound import QUIETEST_DECIBELS, Decibels, Placed
 from pocketmagpie.state import Seconds
+from pocketmagpie.typing_seen import KeyPress
 
 HOLD_SECONDS = 0.4
 NEAR_SECONDS = 1
@@ -22,28 +23,24 @@ DIGITS = 4
 Track = NDArray[np.float64]
 
 
-class Typed(NamedTuple):
-    keys: list[tuple[int, float, float]]
+class TypedBurst(NamedTuple):
+    keys: list[KeyPress]
     sent: int | None
 
     @property
     def first(self) -> int:
-        return self.keys[0][0]
+        return self.keys[0].frame
 
     def release(self, fps: float) -> int:
         if self.sent is None:
-            return self.keys[-1][0] + round(HOLD_SECONDS * fps)
+            return self.keys[-1].frame + round(HOLD_SECONDS * fps)
         return self.sent
 
 
-class Rest(NamedTuple):
-    x: float
-    y: float
-    scale: float
-
-
-def _stays(bursts: list[Typed], fps: float, ease: Seconds) -> list[list[Typed]]:
-    stays: list[list[Typed]] = []
+def _stays(
+    bursts: list[TypedBurst], fps: float, ease: Seconds
+) -> list[list[TypedBurst]]:
+    stays: list[list[TypedBurst]] = []
     for burst in bursts:
         near = (2 * ease + NEAR_SECONDS) * fps
         if stays and burst.first - stays[-1][-1].release(fps) < near:
@@ -65,7 +62,9 @@ def _rise(times: Track, start: float, length: float) -> Track:
     return _eased(np.clip((times - start) / length, 0, 1))
 
 
-def _share(stays: list[list[Typed]], frames: int, fps: float, ease: Seconds) -> Track:
+def _share(
+    stays: list[list[TypedBurst]], frames: int, fps: float, ease: Seconds
+) -> Track:
     times = np.arange(frames, dtype=np.float64)
     share = np.zeros(frames)
     for stay in stays:
@@ -77,13 +76,13 @@ def _share(stays: list[list[Typed]], frames: int, fps: float, ease: Seconds) -> 
     return share
 
 
-def _caret(bursts: list[Typed], frames: int) -> Track:
+def _caret(bursts: list[TypedBurst], frames: int) -> Track:
     pressed = [key for burst in bursts for key in burst.keys]
-    latest = np.searchsorted([key[0] for key in pressed], np.arange(frames), "right")
+    latest = np.searchsorted([key.frame for key in pressed], np.arange(frames), "right")
     return np.asarray([pressed[max(0, at - 1)][1:] for at in latest], np.float64)
 
 
-def _glided(stay: list[Typed], frames: int, lead: float) -> Track:
+def _glided(stay: list[TypedBurst], frames: int, lead: float) -> Track:
     caret = _caret(stay, frames)
     times = np.arange(frames, dtype=np.float64)
     for before, after in pairwise(stay):
@@ -95,7 +94,7 @@ def _glided(stay: list[Typed], frames: int, lead: float) -> Track:
     return caret
 
 
-def camera(bursts: list[Typed], frames: int, fps: float, ease: Seconds) -> Track:
+def camera(bursts: list[TypedBurst], frames: int, fps: float, ease: Seconds) -> Track:
     stays = _stays(bursts, fps, ease)
     lead = ease * fps
     jumps = [0, *(max(0, round(stay[0].first - lead)) for stay in stays[1:]), frames]

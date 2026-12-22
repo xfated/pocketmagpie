@@ -3,11 +3,9 @@ import shutil
 
 import numpy as np
 import pytest
-from helpers import pmag
+from helpers import fails, pmag
 from test_insets import GREEN, box, draft_frames, shots, trip
-from typer.testing import CliRunner
 
-from pocketmagpie.cli import app
 from pocketmagpie.state import open_folder
 
 __all__ = ["trip"]
@@ -47,9 +45,7 @@ def test_the_printed_edit_has_a_shadow_only_when_one_is_given(folder):
 )
 def test_a_shadow_is_refused_where_it_cannot_follow_the_picture(folder, changes):
     plan = shots(inset(shadow={}, **changes))
-    result = CliRunner().invoke(app, ["build", json.dumps(plan)])
-    assert result.exit_code != 0
-    assert "shadow is not allowed with" in result.output + result.stderr
+    assert "shadow is not allowed with" in fails("build", json.dumps(plan))
 
 
 def test_the_shadow_falls_below_on_both_sides_of_a_cut_and_leaves_the_inset(folder):

@@ -475,15 +475,15 @@ def inner_size(file: File, part: Box, size: tuple[float, float]) -> list[int]:
     return [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
 
 
-def _even_up(edge: float) -> int:
+def even_up(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
-        _even_up(width * inset.box.width * scale),
-        _even_up(height * inset.box.height * scale),
+        even_up(width * inset.box.width * scale),
+        even_up(height * inset.box.height * scale),
     )
 
 
@@ -553,6 +553,8 @@ def _shadow_base(
     return wide, high
 
 
+# setpts truncates to the stream time base (1/fps), which moves every inset frame one
+# frame early, so the shift is made in the fine time base.
 def _on_shot_time(on: Placed, scene: Scene, shot_first: int) -> str:
     return f"{FINE_TIME_BASE},setpts=PTS+{(on.first - shot_first) / scene.fps}/TB"
 
@@ -807,8 +809,6 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
     )
 
 
-# setpts truncates to the stream time base (1/fps), which moves every inset frame one
-# frame early, so the shift is made in the fine time base.
 def _chain(
     on: Placed, scene: Scene, number: int, shot_first: int
 ) -> tuple[str, str | None]:

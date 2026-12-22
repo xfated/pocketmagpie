@@ -1351,10 +1351,7 @@ class Shoot:
         from_original = self._cell_reads_original(file, part, box)
         fps = self.style.fps
         frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
-        made, _ = self._cell_segment(
-            cell, part, size, (0, frames), from_original, padded=True
-        )
-        return made
+        return self._cell_segment(cell, part, size, size, (0, frames), from_original)
 
     def opened(
         self, shown: collage.Collage, cell: collage.Cell
@@ -1391,9 +1388,10 @@ class Shoot:
         )
         frames = collage.opening_frames(shown, fps)
         span = (frames.start - frame_at(cell.lands, fps), len(frames))
-        made, made_size = self._cell_segment(
-            cell, around, wanted, span, reads_original(file, self.final), padded=False
-        )
+        inner = compose.inner_size(file, around, wanted)
+        made_size = inner[0], inner[1]
+        original = reads_original(file, self.final)
+        made = self._cell_segment(cell, around, wanted, made_size, span, original)
         return made, collage.Grown(box, box_seen, frame_seen, around, made_size)
 
     def _framing_after(
@@ -1429,12 +1427,11 @@ class Shoot:
         self,
         cell: collage.Cell,
         part: Box,
-        size: tuple[int, int],
+        room: tuple[int, int],
+        made_size: tuple[int, int],
         span: tuple[int, int],
         from_original: bool,
-        *,
-        padded: bool,
-    ) -> tuple[Path, tuple[int, int]]:
+    ) -> Path:
         file = self.files[cell.file]
         fps = self.style.fps
         playback = Playback(cell.speed, freeze=cell.freeze)
@@ -1443,11 +1440,11 @@ class Shoot:
         )
         framing = self.cut.settings.framing
         surround = compose.box_surround(cell.crops.get(self.name), "fill", framing)
-        filters, inner = compose.prepare(
+        filters, _ = compose.prepare(
             self.folder,
             file,
             part,
-            size,
+            room,
             fps,
             self.cut.settings.look,
             from_original,
@@ -1457,7 +1454,6 @@ class Shoot:
             grading=grading,
         )
         frames = span[1]
-        made_size = size if padded else (inner[0], inner[1])
         area = made_size[0] * made_size[1] / (self.size[0] * self.size[1])
         options = [
             *("-map", "0:V:0", "-an"),
@@ -1469,10 +1465,9 @@ class Shoot:
         fed = [compose.Fed(cell.in_, file, later, cell.speed)]
         timeout = 60 + 60 * frames / fps
         versions = {"collage": collage.VERSION}
-        made = _make_fed_segment(
+        return _make_fed_segment(
             self.folder, fed, options, versions, from_original, timeout
         )
-        return made, made_size
 
     def _proxy(self, file: File) -> collage.Proxy:
         assert file.video

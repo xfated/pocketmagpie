@@ -71,14 +71,14 @@ class Box(NamedTuple):
         )
 
 
-class Key(NamedTuple):
+class KeyPress(NamedTuple):
     frame: int
     x: float
     y: float
 
 
 class Found(NamedTuple):
-    keys: list[Key]
+    keys: list[KeyPress]
     sent: int | None
     box: Box
 
@@ -199,7 +199,7 @@ class Line:
         if median(self.steps) > self.height * TYPICAL_STEP_HEIGHTS:
             return None
         return Found(
-            [Key(frame, box.right, box.middle) for frame, box in keys],
+            [KeyPress(frame, box.right, box.middle) for frame, box in keys],
             self.sent,
             self.whole,
         )

@@ -86,7 +86,7 @@ function chat() {
     if (line.who !== null) { add(box, "div", "name", line.who).style.color = S.accent; }
     const bubble = add(box, "div", "bubble", line.words);
     bubble.style.background = line.who === null ? S.bubble : S.bar;
-    if (line.who === null) { bubble.style.color = "#ffffff"; }
+    if (line.who === null) { bubble.style.color = S.bubble_text; }
     return { box, at: appears(line) };
   });
   const dock = add(root, "div");

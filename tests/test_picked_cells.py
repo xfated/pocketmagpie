@@ -4,11 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import ffmpeg, pmag, prepare_two_shots
-from typer.testing import CliRunner
+from helpers import fails, ffmpeg, pmag, prepare_two_shots
 
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder
@@ -135,7 +133,7 @@ def test_the_printed_edit_keeps_picked_highlight_and_opens(folder):
         "build",
         edit(highlight={"at": 0.3}, opens={"cell": 2, "from": 0.5}),
     )
-    printed = CliRunner().invoke(app, ["build"]).stdout
+    printed = json.dumps(pmag("build"))
     assert all(word in printed for word in ("picked", "highlight", "opens"))
     assert pmag("build", printed)["revision"] == first["revision"]
 
@@ -161,16 +159,13 @@ def test_what_cant_be_shown_is_refused_with_why(folder, more, says):
         "two": [picked, picked, plain],
         "late": [plain, cell(FLAT, lands=0.5)],
     }.get(more.pop("cells", None))
-    result = CliRunner().invoke(app, ["build", edit(cells, **more), "--json"])
-    assert result.exit_code != 0
-    assert says in result.stderr
+    assert says in fails("build", edit(cells, **more))
 
 
 def test_a_cell_cannot_open_in_a_format_that_fits(folder):
     pmag("set", "framing.default_mode=fit")
     text = edit(opens={"cell": 2, "from": 0.5})
-    result = CliRunner().invoke(app, ["build", text, "--json"])
-    assert "only open into one that fills" in result.stderr
+    assert "only open into one that fills" in fails("build", text)
 
 
 def test_an_opened_cell_counts_as_shown_at_the_frames_size(folder):

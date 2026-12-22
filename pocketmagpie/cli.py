@@ -1610,7 +1610,8 @@ def build(
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
-    middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how
+    middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks
+    a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. `length` can be left out, and is then the transition's default, which
     `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's
@@ -1636,11 +1637,12 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, shadow, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
-    and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
+    and opacity can be keys in reel times. The box's `rest` {x, y, scale} is written by
+    pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
     effects. `fill`
@@ -1662,7 +1664,11 @@ def build(
     widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
     paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
     0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
-    `grade` is a clip's grade for the inset alone.
+    `grade` is a clip's grade for the inset alone. `shadow` {size, opacity, colour, x, y}
+    is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
+    blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
+    to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
+    defaults. It is refused with window or a blend other than normal.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
@@ -2363,12 +2369,16 @@ def edit_typing(
     key, follows the caret, holds 0.4 s after the last key or until the line is sent,
     and eases back. Bursts closer than two eases plus 1 s are glided across. --taps
     places one sound a key, never the same twice in a row when more than one is given,
-    each 0 to 4 dB under --volume. Running it again replaces the sounds of the same
-    names in the clip's time. Freeze, reverse, other moves, steady, a crop that follows
-    its subject and formats that crop differently are refused. A progress bar can look
-    like typing: check on pmag frames.
+    each 0 to 4 dB under --volume. Its sounds are marked typing_of with the clip. A run
+    with --taps or --enter removes that clip's marked sounds, except those in the time
+    of another shot or inset of the clip; a sound placed by hand stays. --inset writes
+    the box's rest, {x, y, scale}, and a run again starts from it: a box with keyed x, y
+    or scale and no rest is refused, so give an entrance an inset of its own. Typing
+    outside the shown part is not followed. Freeze, reverse, other moves, steady, a crop
+    that follows its subject and formats that crop differently are refused. A progress
+    bar can look like typing: check on pmag frames.
     """
-    names = [name.strip() for name in taps.split(",")] if taps else []
+    names = [name for each in (taps or "").split(",") if (name := each.strip())]
     wanted = Zoom(zoom, ease, names, enter, volume)
     done = zoom_on_typing(announced_folder(), number, inset, wanted)
     if as_json:
@@ -3699,7 +3709,7 @@ def draw_screen(
 
     chat: lines of {from, text, at}. from null is you: the text is typed into the box from
     at over typing seconds, then sent at send and shown as a bubble (bubble is its
-    colour). Others appear at at under their name. seed changes the rhythm of the keys.
+    colour, bubble_text that of its words, #ffffff). Others appear at at under their name. seed changes the rhythm of the keys.
     The answer's lines say when each is typed and sent, in seconds of the clip.
 
     folder: clips (ids, at most 60) as a grid of small pictures from the proxies that pop

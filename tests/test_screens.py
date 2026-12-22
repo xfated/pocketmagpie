@@ -123,6 +123,12 @@ def test_a_folder_shows_small_pictures_and_names_only_when_asked(filmed, pages):
     assert "IMG_private0.mp4" in pages[1]
 
 
+def test_a_piece_that_starts_past_the_end_of_its_clip_is_refused(filmed):
+    piece = {"clip": "c001", "in": 1.5, "length": 1}
+    message = refused({"kind": "timeline", "clips": [piece]}, name="strip")
+    assert "c001 is 1.00 s long" in message and "Fix:" in message
+
+
 def test_a_timeline_lasts_until_its_last_move(filmed):
     strip = {
         "kind": "timeline",
@@ -143,6 +149,15 @@ def test_a_timeline_lasts_until_its_last_move(filmed):
         (CHAT | {"seconds": 2}, "after the screen ends"),
         (CHAT | {"lines": [ASK, ASK | {"at": 2}]}, "while line 1 is being typed"),
         (CHAT | {"lines": [ASK | {"send": 2}]}, "before it is typed"),
+        (CHAT | {"lines": [ASK | {"at": 119}]}, "lasts at most 120 s. Fix: start"),
+        (
+            {
+                "kind": "timeline",
+                "clips": [{"clip": "c001", "length": 1}],
+                "stretch": {"clip": 2, "length": 2, "from": 1, "to": 3},
+            },
+            "the strip has 1 clips",
+        ),
         ({"kind": "folder", "clips": ["c009"]}, "c009 isn't a clip"),
         ({"kind": "folder", "clips": ["c001"] * 61}, "clips"),
     ],

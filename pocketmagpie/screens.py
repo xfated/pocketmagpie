@@ -7,7 +7,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from pocketmagpie import fonts as font_set
 from pocketmagpie import health
@@ -52,10 +52,8 @@ Words = Annotated[str, Field(min_length=1, max_length=400)]
 
 class Screen(State):
     width: Side = 1080
-    height: Side | None = None
     fps: float = Field(default=30, ge=10, le=60)
     seconds: float | None = Field(default=None, ge=0.5, le=MOST_SECONDS)
-    title: str | None = Field(default=None, max_length=80)
     controls: bool = True
     font: str = "Inter"
     background: Colour = "#141517"
@@ -74,9 +72,12 @@ class Line(State):
 
 class Chat(Screen):
     kind: Literal["chat"]
+    height: Side = 1200
+    title: str = Field(default="Chat", max_length=80)
     lines: list[Line] = Field(min_length=1, max_length=40)
     bubble: Colour = "#3f74e8"
     seed: int = 1
+    bubble_text: Colour = "#ffffff"
 
 
 class Span(State):
@@ -90,6 +91,8 @@ class Scroll(Span):
 
 class Grid(Screen):
     kind: Literal["folder"]
+    height: Side = 1200
+    title: str = Field(default="Clips", max_length=80)
     clips: list[str] = Field(min_length=1, max_length=60)
     columns: int = Field(default=5, ge=2, le=8)
     pop: float = Field(default=0.04, ge=0, le=2)
@@ -110,6 +113,8 @@ class Stretch(Span):
 
 class Timeline(Screen):
     kind: Literal["timeline"]
+    height: Side = 640
+    title: str = Field(default="Timeline", max_length=80)
     clips: list[Piece] = Field(min_length=1, max_length=30)
     playhead: Span | None = None
     stretch: Stretch | None = None
@@ -117,11 +122,17 @@ class Timeline(Screen):
         default_factory=list, max_length=400
     )
 
+    @model_validator(mode="after")
+    def _stretches_a_clip_of_the_strip(self) -> "Timeline":
+        if self.stretch and self.stretch.clip > len(self.clips):
+            raise ValueError(
+                f"stretch.clip is {self.stretch.clip}, but the strip has "
+                f"{len(self.clips)} clips"
+            )
+        return self
+
 
 Spec = Annotated[Chat | Grid | Timeline, Field(discriminator="kind")]
-
-DEFAULT_HEIGHTS = {"chat": 1200, "folder": 1200, "timeline": 640}
-DEFAULT_TITLES = {"chat": "Chat", "folder": "Clips", "timeline": "Timeline"}
 
 
 class Typed(State):
@@ -191,7 +202,7 @@ def key_times(words: str, at: Seconds, typing: Seconds, seed: int) -> list[Secon
     return [at, *(at + share * done for done in accumulate(gaps))]
 
 
-def _shown_from(time: Seconds, fps: float) -> Seconds:
+def _up_to_a_frame(time: Seconds, fps: float) -> Seconds:
     return round(math.ceil(time * fps - 1e-6) / fps, 6)
 
 
@@ -244,39 +255,38 @@ def _said(chat: Chat) -> list[_Said]:
     return found
 
 
+def _spans(spec: Chat | Grid | Timeline) -> list[Span]:
+    if isinstance(spec, Chat):
+        return []
+    moves = [spec.scroll] if isinstance(spec, Grid) else [spec.playhead, spec.stretch]
+    return [move for move in moves if move]
+
+
 def _last_move(spec: Chat | Grid | Timeline, said: list[_Said]) -> Seconds:
     if isinstance(spec, Chat):
         return max(line.sent for line in said)
-    if isinstance(spec, Grid):
-        popped = spec.pop * len(spec.clips)
-        return max(popped, spec.scroll.to if spec.scroll else 0)
-    moves = [spec.playhead, spec.stretch]
-    return max((move.to for move in moves if move), default=0)
+    popped = spec.pop * len(spec.clips) if isinstance(spec, Grid) else 0
+    return max([popped, *(move.to for move in _spans(spec))])
 
 
 def _length(spec: Chat | Grid | Timeline, said: list[_Said]) -> Seconds:
     last = _last_move(spec, said)
+    if last > MOST_SECONDS:
+        raise UserError(
+            f"Something happens at {last:g} s, and a screen lasts at most "
+            f"{MOST_SECONDS} s. Fix: start lines earlier"
+        )
     seconds = spec.seconds or min(MOST_SECONDS, last + END_HOLD_SECONDS)
     if last > seconds:
         raise UserError(
             f"Something happens at {last:g} s, after the screen ends at {seconds:g} s. "
             "Fix: make seconds longer, or leave it out"
         )
-    return round(math.ceil(seconds * spec.fps - 1e-6) / spec.fps, 6)
+    return _up_to_a_frame(seconds, spec.fps)
 
 
 def _check_moves(spec: Chat | Grid | Timeline) -> None:
-    moves: list[Span | None] = []
-    if isinstance(spec, Grid):
-        moves = [spec.scroll]
-    if isinstance(spec, Timeline):
-        moves = [spec.playhead, spec.stretch]
-        if spec.stretch and spec.stretch.clip > len(spec.clips):
-            raise UserError(
-                f"stretch.clip is {spec.stretch.clip}, but the strip has "
-                f"{len(spec.clips)} clips. Fix: give a number from 1"
-            )
-    if any(move and move.to < move.from_ for move in moves):
+    if any(move.to < move.from_ for move in _spans(spec)):
         raise UserError("A move ends before it starts. Fix: give from before to")
 
 
@@ -286,7 +296,20 @@ def _small_picture(folder: Folder, clip: str, at: float | None) -> Path:
     return still(folder, file, file.video.duration / 2 if at is None else at)
 
 
-def _content(folder: Folder, spec: Chat | Grid | Timeline, said: list[_Said]) -> Any:
+def _piece_picture(folder: Folder, piece: Piece) -> Path:
+    file = clip_file(folder, piece.clip)
+    assert file.video
+    if file.kind != "photo" and piece.in_ >= file.video.duration:
+        raise UserError(
+            f"Clip {piece.clip} is {file.video.duration:.2f} s long, so in "
+            f"{piece.in_:g} is past its end. Fix: give an earlier in"
+        )
+    return _small_picture(folder, piece.clip, piece.in_ + piece.length / 2)
+
+
+def _content(
+    folder: Folder, spec: Chat | Grid | Timeline, said: list[_Said]
+) -> tuple[dict[str, Any], list[Path]]:
     given = spec.model_dump(mode="json", by_alias=True)
     pictures: list[Path] = []
     if isinstance(spec, Chat):
@@ -302,10 +325,7 @@ def _content(folder: Folder, spec: Chat | Grid | Timeline, said: list[_Said]) ->
             for picture, path in zip(pictures, files, strict=True)
         ]
     else:
-        pictures = [
-            _small_picture(folder, piece.clip, piece.in_ + piece.length / 2)
-            for piece in spec.clips
-        ]
+        pictures = [_piece_picture(folder, piece) for piece in spec.clips]
         given["clips"] = [
             {"picture": picture.name, "length": piece.length}
             for picture, piece in zip(pictures, spec.clips, strict=True)
@@ -343,8 +363,7 @@ def _layer(
     folder: Folder, spec: Chat | Grid | Timeline, said: list[_Said], seconds: Seconds
 ) -> Path:
     given, pictures = _content(folder, spec, said)
-    given["title"] = DEFAULT_TITLES[spec.kind] if spec.title is None else spec.title
-    size = spec.width, spec.height or DEFAULT_HEIGHTS[spec.kind]
+    size = spec.width, spec.height
     n = round(seconds * spec.fps)
     fonts = [spec.font, _bold(spec.font)]
     html = _page(given, fonts, size, spec.fps, n)
@@ -426,7 +445,7 @@ def _sent_lines(said: list[_Said], fps: float) -> list[Sent]:
     for number, line in enumerate(said, 1):
         typing = None
         if line.keys:
-            first, last = (_shown_from(line.keys[at], fps) for at in (0, -1))
+            first, last = (_up_to_a_frame(line.keys[at], fps) for at in (0, -1))
             typing = Typed.model_validate({"from": first, "to": last})
         found.append(
             Sent.model_validate(
@@ -434,7 +453,7 @@ def _sent_lines(said: list[_Said], fps: float) -> list[Sent]:
                     "line": number,
                     "from": line.who,
                     "typing": typing,
-                    "sent": _shown_from(line.sent, fps),
+                    "sent": _up_to_a_frame(line.sent, fps),
                 }
             )
         )
@@ -462,11 +481,10 @@ def draw(folder: Folder, name: str, given: str) -> Drawn:
         made_from = short_fingerprint([layer.name, MBPS], 24)
         if not (record and record.made_from == made_from and _is_as_made(path, record)):
             _save(folder, layer, spec.fps, path)
-        height = spec.height or DEFAULT_HEIGHTS[spec.kind]
         records.screens[name] = Record(
             kind=spec.kind,
             width=spec.width,
-            height=height,
+            height=spec.height,
             seconds=seconds,
             made_from=made_from,
             size=path.stat().st_size,
@@ -485,7 +503,7 @@ def draw(folder: Folder, name: str, given: str) -> Drawn:
         clip=clip,
         file=str(path.relative_to(folder.root)),
         width=spec.width,
-        height=height,
+        height=spec.height,
         fps=spec.fps,
         seconds=seconds,
         replaced=before if before != clip else None,

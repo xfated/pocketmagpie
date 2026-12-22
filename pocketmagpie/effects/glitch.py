@@ -136,7 +136,8 @@ def glitch(
             commands = _end(on, strips)
         else:
             continue
-        lines.append(f"{(frame - 0.5) / on.fps:.6f} {', '.join(commands)}")
+        at = keys.command_time(frame, on.fps)
+        lines.append(f"{at:.6f} {', '.join(commands)}")
     rect = DIRECTIONS[way].rect(on)
     swaps = ",".join(
         f"{_swap_name(on, strip)}={rect}:x1=0:y1=0:x2=0:y2=0:enable=0"

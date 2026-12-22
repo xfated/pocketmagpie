@@ -2,19 +2,14 @@ import math
 from collections.abc import Callable, Sequence
 from itertools import product
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
-from pydantic import (
-    Field,
-    SerializerFunctionWrapHandler,
-    model_serializer,
-    model_validator,
-)
+from pydantic import Field, model_validator
 
 from pocketmagpie import colour
 from pocketmagpie.analyse import footage_length
 from pocketmagpie.colour import Gamma
-from pocketmagpie.compose import RGB
+from pocketmagpie.compose import RGB, even_up
 from pocketmagpie.effects.base import (
     Canvas,
     CellCount,
@@ -88,19 +83,10 @@ class Cell(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     subject: Subject | None = None
     gamma: Gamma | None = None
-    picked: bool = False
-
-    @model_serializer(mode="wrap")
-    def _saved_as_before_when_not_picked(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        shown: dict[str, Any] = handler(self)
-        if not self.picked:
-            shown.pop("picked", None)
-        return shown
+    picked: bool = Field(default=False, exclude_if=lambda picked: not picked)
 
 
-class Emphasis(State):
+class Highlight(State):
     spacing: Seconds = Field(
         default=0,
         ge=0,
@@ -125,13 +111,6 @@ class Emphasis(State):
         "height. 0: none.",
     )
     colour: Colour = "white"
-
-
-class Highlight(Emphasis):
-    at: Seconds
-
-
-class Highlighted(Emphasis):
     at: Time = Field(description="When the picked cells stand out.")
 
 
@@ -157,18 +136,10 @@ class Collage(State):
     gap: float = 0.01
     background: Colour | None = "black"
     cells: list[Cell]
-    highlight: Highlight | None = None
-    opens: Opens | None = None
-
-    @model_serializer(mode="wrap")
-    def _saved_as_before_without_them(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        shown: dict[str, Any] = handler(self)
-        for name in ("highlight", "opens"):
-            if getattr(self, name) is None:
-                shown.pop(name, None)
-        return shown
+    highlight: Highlight | None = Field(
+        default=None, exclude_if=lambda highlight: highlight is None
+    )
+    opens: Opens | None = Field(default=None, exclude_if=lambda opens: opens is None)
 
 
 class Pixels(NamedTuple):
@@ -348,10 +319,6 @@ def _even_down(pixels: float) -> int:
     return math.floor(pixels / 2 + ROUNDING_NOISE) * 2
 
 
-def _even_up(pixels: float) -> int:
-    return math.ceil(pixels / 2 - ROUNDING_NOISE) * 2
-
-
 def taken_by_crop(part: Subject, source: tuple[int, int]) -> Subject:
     # ffmpeg's `crop` rounds the parts of 4:2:0 video down to even pixels.
     left, top, width, height = (
@@ -386,7 +353,7 @@ def around_both(one: Subject, other: Subject, source: tuple[int, int]) -> Subjec
         first = min(one[axis], other[axis])
         stop = max(one[axis] + one[axis + 2], other[axis] + other[axis + 2])
         start = max(0, _even_down(first * size))
-        end = min(_even_down(size), _even_up(stop * size))
+        end = min(_even_down(size), even_up(stop * size))
         edges.append((start / size, (end - start) / size))
     (left, width), (top, height) = edges
     return left, top, width, height
@@ -524,7 +491,7 @@ class Gathered(State):
         default=0.5, gt=0, description="Seconds between one landing and the next."
     )
     cells: list[Celled] = Field(min_length=1, max_length=MOST_CELLS)
-    highlight: Highlighted | None = Field(
+    highlight: Highlight | None = Field(
         default=None,
         description="The picked cells get an outline and the others dim.",
     )
