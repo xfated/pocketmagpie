@@ -243,7 +243,9 @@ def test_more_dust_or_scratches_only_adds_marks(draw):
 def drawn_specks(count: int, size_share: float = 0.9) -> list[np.ndarray]:
     height = 1080
     specks = []
-    for mark in film._marks(5, count, 3, film.SPECK_SALT, film.LUMP_PARTS):
+    for mark in film._marks(
+        5, count, 3, film.SPECK_SALT, film.LUMP_PLACE_PARTS + film.LUMP_SHAPE_PARTS
+    ):
         mark[:3] = [0.5, 0.5, size_share]
         canvas = np.zeros((height, height), np.uint8)
         film._draw_speck(canvas, mark)
@@ -254,19 +256,22 @@ def drawn_specks(count: int, size_share: float = 0.9) -> list[np.ndarray]:
     return specks
 
 
-def test_specks_are_uneven_lumps_with_soft_edges_and_no_two_alike():
+def test_specks_are_soft_uneven_lumps_not_plain_ellipses():
     specks = drawn_specks(12)
-    elongation = []
+    elongation, lopsided = [], []
     for speck in specks:
         rows, columns = np.nonzero(speck)
         spread = np.linalg.eigvalsh(
             np.cov(np.stack([rows, columns]), aweights=speck[rows, columns])
         )
         elongation.append(np.sqrt(spread[1] / spread[0]))
+        lopsided.append(
+            np.abs(speck.astype(float) - speck[::-1, ::-1]).sum() / speck.sum()
+        )
         assert len(np.unique(speck)) > 8
         assert np.median(speck[speck > 0]) < 0.8 * speck.max()
     assert np.median(elongation) > 1.3
-    assert len({round(value, 1) for value in elongation}) > 6
+    assert np.median(lopsided) > 0.05
 
 
 def test_a_tiny_speck_is_a_faint_soft_dot_not_a_plus_sign():
@@ -285,3 +290,13 @@ def test_a_hair_bends_smoothly_is_uneven_and_thin_at_the_ends():
         assert widths[[0, -1]].max() < 0.6 * widths.max()
         bends.append(np.ptp(heading))
     assert np.median(bends) > 0.4
+
+
+def test_dust_draws_hairs(monkeypatch):
+    def frames():
+        return [film.dust_alpha(0, 1, number, (640, 360), FPS) for number in range(20)]
+
+    with_hairs = frames()
+    monkeypatch.setattr(film, "HAIRS_PER_SQUARE_HEIGHT", 0)
+    without = frames()
+    assert sum((a > b).any() for a, b in zip(with_hairs, without)) > 10

@@ -8,7 +8,7 @@ import numpy as np
 
 from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, unit
 
-VERSION = 4
+VERSION = 5
 SPECKS_PER_SQUARE_HEIGHT = 60
 HAIRS_PER_SQUARE_HEIGHT = 6
 SPECK_RADIUS = (0.0013, 0.0065)
@@ -17,7 +17,8 @@ BUSY_SKEW = 2
 BLOTCH_CHANCE = 0.05
 BLOTCH_RADIUS = (0.008, 0.018)
 BLOTCH_LIGHTNESS = 0.7
-LUMP_PARTS = 12
+LUMP_PLACE_PARTS = 4
+LUMP_SHAPE_PARTS = 8
 LUMP_LONGER = (1.2, 2.5)
 LUMP_BUMPS = 3
 LUMP_FADE = 1.3
@@ -28,7 +29,8 @@ HAIR_LENGTH = (0.015, 0.05)
 HAIR_BEND = 1.0
 HAIR_CURL = 4.0
 HAIR_WOBBLE = 0.8
-HAIR_WIDTH = 0.0008
+HAIR_WIDTH = 0.0018
+HAIR_BLUR = 0.25
 HAIR_END_SHARE = 0.3
 HAIR_UNEVEN = 0.3
 HAIR_STEP_PIXELS = 2.0
@@ -69,9 +71,7 @@ def _marks(
 ) -> np.ndarray:
     mark = np.arange(count, dtype=np.uint64)
     now = np.full(count, frame, np.uint64)
-    return unit(
-        seed, mark[None, :], now[None, :], np.arange(parts)[:, None] + salt * 16
-    ).T
+    return np.stack([unit(seed, mark, now, salt * 16 + n) for n in range(parts)], 1)
 
 
 def _fixed(points: np.ndarray) -> np.ndarray:
@@ -130,17 +130,21 @@ def _draw_speck(drawn: np.ndarray, mark: np.ndarray) -> None:
     height, width = drawn.shape
     radius = _between(SPECK_RADIUS, mark[2] ** SPECK_SIZE_SKEW) * height
     _draw_lump(
-        drawn, (mark[0] * width, mark[1] * height), radius, mark[4:12], _grey(mark[3])
+        drawn,
+        (mark[0] * width, mark[1] * height),
+        radius,
+        mark[LUMP_PLACE_PARTS:],
+        _grey(mark[3]),
     )
 
 
 def _draw_blotch(drawn: np.ndarray, seed: int, frame: int) -> None:
     height, width = drawn.shape
     x, y, size, strength = _marks(seed, 1, frame, BLOTCH_SALT)[0, :4]
-    shape = _marks(seed, 1, frame, BLOTCH_SHAPE_SALT, LUMP_PARTS)[0]
+    shape = _marks(seed, 1, frame, BLOTCH_SHAPE_SALT, LUMP_SHAPE_PARTS)[0]
     radius = _between(BLOTCH_RADIUS, size) * height
     grey = BLOTCH_LIGHTNESS * _grey(strength)
-    _draw_lump(drawn, (x * width, y * height), radius, shape[:8], grey)
+    _draw_lump(drawn, (x * width, y * height), radius, shape, grey)
 
 
 def _hair_outline(mark: np.ndarray, height: int) -> tuple[np.ndarray, np.ndarray]:
@@ -177,21 +181,18 @@ def _draw_hair(drawn: np.ndarray, mark: np.ndarray) -> None:
     )
     spots = _fixed((points - [left, top]) * HAIR_SAMPLING)
     for before, after, wide in zip(spots[:-1], spots[1:], widths[:-1] * HAIR_SAMPLING):
-        thick = max(1, round(wide))
+        covered = 2 * math.ceil((wide - 1) / 2) + 1
+        shade = round(255 * min(1.0, wide / covered))
+        thick = max(1, covered - 1)
         cv2.line(
-            big, tuple(before), tuple(after), 255, thick, cv2.LINE_8, SUBPIXEL_BITS
+            big, tuple(before), tuple(after), shade, thick, cv2.LINE_8, SUBPIXEL_BITS
         )
-        cv2.circle(
-            big,
-            tuple(before),
-            round(wide / 2 * (1 << SUBPIXEL_BITS)),
-            255,
-            -1,
-            cv2.LINE_8,
-            SUBPIXEL_BITS,
-        )
-    small = cv2.resize(big, (right - left, bottom - top), interpolation=cv2.INTER_AREA)
-    soft = cv2.GaussianBlur(small, (0, 0), edge / 2)
+    small = cv2.resize(
+        big.astype(np.float32),
+        (right - left, bottom - top),
+        interpolation=cv2.INTER_AREA,
+    )
+    soft = cv2.GaussianBlur(small, (0, 0), edge * HAIR_BLUR)
     _lay_on(drawn, np.rint(soft * (_grey(mark[5]) / 255)).astype(np.uint8), left, top)
 
 
@@ -212,7 +213,9 @@ def dust_alpha(
     hairs = _whole(
         amount * HAIRS_PER_SQUARE_HEIGHT * area * busy, seed, frame, HAIR_ROUND_SALT
     )
-    for mark in _marks(seed, specks, frame, SPECK_SALT, LUMP_PARTS):
+    for mark in _marks(
+        seed, specks, frame, SPECK_SALT, LUMP_PLACE_PARTS + LUMP_SHAPE_PARTS
+    ):
         _draw_speck(drawn, mark)
     for mark in _marks(seed, hairs, frame, HAIR_SALT, HAIR_PARTS):
         _draw_hair(drawn, mark)

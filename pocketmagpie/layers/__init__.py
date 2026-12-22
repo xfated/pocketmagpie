@@ -31,14 +31,10 @@ HASH_SEEDS = [0x9E3779B97F4A7C15, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9]
 HASH_STEPS = [(30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)]
 
 
-def unit(
-    seed: int, first: np.ndarray, second: np.ndarray, salt: int | np.ndarray
-) -> np.ndarray:
+def unit(seed: int, first: np.ndarray, second: np.ndarray, salt: int) -> np.ndarray:
     parts = [np.uint64(seed % 2**64), first, second]
     with np.errstate(over="ignore"):
-        state = np.asarray(salt, np.uint64) * np.uint64(HASH_SEEDS[0]) + np.zeros(
-            np.broadcast(first, salt).shape, np.uint64
-        )
+        state = np.full(first.shape, np.uint64(salt) * np.uint64(HASH_SEEDS[0]))
         for part, step in zip(parts, HASH_SEEDS, strict=True):
             state = state + np.asarray(part, np.uint64) * np.uint64(step)
         for shift, factor in HASH_STEPS:
