@@ -1128,7 +1128,7 @@ def test_a_cut_out_saved_again_with_other_contents_makes_a_new_matte_file(folder
     assert written() != before
 
 
-STRIPE_WIDTH, STRIPE_START, STRIPES_LEFT_OF_THE_BOX = 4, 96, 92.5
+STRIPE_WIDTH, STRIPE_START, STRIPES_LEFT_OF_THE_BOX = 6, 96, 92.5
 FILLED_BOX_PIXELS_PER_CLIP_PIXEL = 0.75
 
 

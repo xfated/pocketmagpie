@@ -20,6 +20,7 @@ from pocketmagpie.cutouts import (
     parse_point,
     pick,
     report_of,
+    smooth_edged,
     unpack,
 )
 from pocketmagpie.sam import Guess
@@ -476,3 +477,22 @@ def test_a_guess_the_model_would_not_use_is_refused(
 )
 def test_apple_vision_cuts_out_a_disc(pmag_in_folder, monkeypatch):
     cut_out_the_disc(pmag_in_folder, monkeypatch)
+
+
+def slanted_cut_out(width, height):
+    down, across = np.mgrid[:height, :width]
+    left_of_the_edge = across - width / 2 < 0.3 * (down - height / 2)
+    return np.where(left_of_the_edge, 255, 0).astype(np.uint8)
+
+
+def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps():
+    times = 6
+    small = smooth_edged(slanted_cut_out(90, 160))
+    large = cv2.resize(small, None, fx=times, fy=times) / 255
+    away_from_the_border = slice(16 * times, -16 * times)
+    edge = large.sum(axis=1)[away_from_the_border]
+    rows = np.arange(len(edge))
+    straight = np.polyval(np.polyfit(rows, edge, 1), rows)
+    assert np.ptp(edge - straight) < 0.3 * times
+    blended = (large > 0.1) & (large < 0.9)
+    assert blended.sum(axis=1).max() <= 2 * times

@@ -19,6 +19,7 @@ from pocketmagpie.cutouts import (
     resized,
     rounded,
     saved_cutouts,
+    smooth_edged,
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
@@ -147,7 +148,8 @@ def _frames(
             if _drawn_on(first + slot, landing, source.flash):
                 number = _cut_out_number(on, source, cut, slot)
                 union = np.maximum(union, resized(cut.matte(number), size))
-        yield (union if grown is None else cv2.dilate(union, grown)).tobytes()
+        whole = union if grown is None else cv2.dilate(union, grown)
+        yield smooth_edged(np.asarray(whole, np.uint8)).tobytes()
 
 
 def _drawn_on(frame: int, landing: int, flash: int | None) -> bool:
@@ -195,7 +197,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 
 @matte(
-    version=2,
+    version=3,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inputs=cutout_inputs,

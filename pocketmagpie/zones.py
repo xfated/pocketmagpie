@@ -20,6 +20,7 @@ from pocketmagpie.cutouts import (
     picture_frame,
     resized,
     saved_cutouts,
+    smooth_edged,
 )
 from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
@@ -39,7 +40,7 @@ from pocketmagpie.tools import encode_frames
 if TYPE_CHECKING:
     from pocketmagpie.assemble import Clip
 
-ZONES_VERSION = 1
+ZONES_VERSION = 2
 MOST_ZONES = 8
 FOLLOW_MARGIN: Seconds = 1
 HUE_FALLOFF_DEGREES = 180
@@ -383,7 +384,7 @@ class Window(NamedTuple):
         if (thing := self.object) and self.cut_out:
             matte = self.cut_out.matte(self.cut_out.number_of(proxy_frame))
             sigma = thing.soft * height / SIGMAS_PER_EDGE
-            found *= _softened(resized(matte, self.size), sigma)
+            found *= _softened(smooth_edged(resized(matte, self.size)), sigma)
         return np.asarray(np.round(found * 255), np.uint8)
 
 
