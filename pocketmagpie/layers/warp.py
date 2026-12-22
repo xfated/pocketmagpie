@@ -54,25 +54,30 @@ def _pointing(look: Look, on: Window) -> tuple[Plane, Plane]:
     return across * levels, pixel(look.y, on.height) * levels
 
 
-def _untouched(picture: Picture, shot: str, grid: Grid) -> Plane:
-    kept = np.zeros_like(grid.x)
-    for look, share in (
-        (picture.under, 1 - picture.over_share),
-        (picture.over, picture.over_share),
-    ):
-        if look.shot == shot:
-            moved = np.hypot(look.x - grid.x, look.y - grid.y)
-            kept += np.clip(1 - moved / SHARP_WITHIN_PIXELS, 0, 1) * np.clip(
-                share, 0, 1
-            )
-    return kept
+def _unbent(look: Look, grid: Grid) -> Plane:
+    moved = np.hypot(look.x - grid.x, look.y - grid.y)
+    unbent: Plane = np.clip(1 - moved / SHARP_WITHIN_PIXELS, 0, 1)
+    return unbent
+
+
+def _untouched(picture: Picture, grid: Grid) -> tuple[Plane, Plane]:
+    over = np.clip(picture.over_share, 0, 1)
+    shares = ((picture.under, 1 - over), (picture.over, over))
+    sharp = np.ones_like(grid.x)
+    for look, share in shares:
+        sharp = np.where(share > 0, np.minimum(sharp, _unbent(look, grid)), sharp)
+    before, after = (
+        sharp * sum(share for look, share in shares if look.shot == shot)
+        for shot in ("before", "next")
+    )
+    return before, after
 
 
 def _levels(picture: Picture, grid: Grid, on: Window) -> Sequence[Plane]:
     empty = np.zeros_like(grid.x)
     shade = empty if picture.shade is None else picture.shade
     shine = empty if picture.shine is None else picture.shine
-    before, after = (_untouched(picture, shot, grid) for shot in ("before", "next"))
+    before, after = _untouched(picture, grid)
     left_by_after = np.maximum(1 - after, 1 / DEEPEST)
     return [
         *_pointing(picture.under, on),

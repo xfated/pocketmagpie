@@ -366,7 +366,8 @@ shots and never from the list:
 4. Use one or two kinds in a video, each once, far apart. Give it its full length on the
    song: these last 1 to 2 seconds, so each shot needs about half that
    much spare footage past the cut, and the song needs a phrase that carries it, not a run of
-   fast hits.
+   fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.
+   `"align": "before"` ends it on the cut, and `"after"` starts it there.
 5. Look at 8 to 12 frames of it in the draft (`pmag frames --draft`) against **Look for**. If
    it fails and one change of settings doesn't fix it, use a cut or a `mix`.
 
@@ -375,13 +376,13 @@ picture, at any moment of it: many people find that sight unpleasant. Use fewer,
 softer shapes.
 
 - **Silk threads**, one line of the shot is drawn out into long swaying threads that shrink back into the next shot: `{"then": {"transition": "silk", "length": 1.1, "settings": {"row": 0.36, "next_row": 0.18}}}`
-  **Suits:** colourful, dreamy or fashion moments; gardens, markets, sunsets. **Needs:** in each shot a level line that crosses several clearly different colours; put `row` and `next_row` on them. **Not:** grey or one-colour shots (the threads turn into a flat wash), documentary or tense parts, a cut on a face.
+  **Suits:** colourful, dreamy or fashion moments; gardens, markets, sunsets. **Needs:** in each shot one level line, from the left edge to the right, that crosses at least four clearly different colours (rows of one colour each are not that); put `row` and `next_row` on them. **Not:** grey or one-colour shots (the threads turn into a flat wash), documentary or tense parts, a cut on a face.
   **Look for:** at least four or five clear colours in the threads at the middle. Fewer: move `row` or `next_row`.
 - **Tiny planet**, the shot curls up into a small round world that spins, and unrolls into the next place: `{"then": {"transition": "planet", "length": 1.6, "settings": {"horizon": 0.5, "next_horizon": 0.62, "size": 0.32, "spin": 2}}}`
   **Suits:** playful travel, "all over the world", a jump between two wide views. **Needs:** wide shots with a level horizon and open sky in both; put `horizon` and `next_horizon` on the ground lines. **Not:** people or faces near the camera, rooms, tight streets, tender or sad parts.
-  **Look for:** land inside the ball and sky around it, no cut-off person round the edge, and the horizon level again when it opens. More than two turns of `spin` only on a fast song.
+  **Look for:** land inside the ball and sky around it, no cut-off person round the edge, and the horizon level again when it opens. `spin` 1 for a slow song, 2 for a lively one, more only on a fast one. When the next place is water and the song is soft, choose the tide instead.
 - **Tide**, water rises from the bottom with the next shot under its surface, then turns calm and clear: `{"then": {"transition": "tide", "length": 1.4, "settings": {"water": "#0a5a78", "murk": 0.25, "waves": 0.5}}}`
-  **Suits:** the sea, lakes, rivers, pools, boats; arriving at water. **Needs:** water in the next shot, or a story reason for it. Take the colour of `water` from that shot, and keep it dark: a pale one hardly shows. **Not:** two dry places with no link to water, or a next shot whose main thing is a face low in the frame, which the waves bend.
+  **Suits:** the sea, lakes, rivers, pools, boats; arriving at water. **Needs:** water in the next shot, or a story reason for it; the first shot may be dry. Take the colour of `water` from that shot, and keep it dark: a pale one hardly shows. **Not:** two dry places with no link to water, or a next shot whose main thing is a face low in the frame, which the waves bend.
   **Look for:** a surface line that you can see against both shots, and no tint left when the next shot is clear.
 - **Glowing outlines**, a wave turns the shot dark except for its glowing outlines, which become those of the next shot: `{"then": {"transition": "outlines", "length": 1.3, "settings": {"x": 0.6, "y": 0.5, "detail": 0.5}}}`
   **Suits:** cities, bridges, machines, night, electronic music, a drop. **Needs:** strong clean shapes in both shots (steel, buildings, a vehicle, a skyline); put `x` and `y` on the main one of the next shot. **Not:** leaves, water, crowds or gravel over most of the frame, which turn into specks; soft, tender parts.
@@ -445,7 +446,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person**), and the `trace` effect draws round them (see **Trace**). No transition reads them yet, so do not promise one that does.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak recipe does it with two insets.
 
 ## Not built yet
 

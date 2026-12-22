@@ -16,8 +16,7 @@ from pocketmagpie.layers.planes import (
 )
 from pocketmagpie.transitions.base import Window, in_whole_frames, transition
 
-# Picked by eye on 720x1280 travel footage, until the outlines read as light on black. Blurs
-# are parts of the height.
+# Picked by eye on 720x1280 travel footage, until the outlines read as light on black.
 LINE_SOFTNESS = 0.0012
 AROUND_A_LINE = 0.0375
 COLOUR_SOFTNESS = 0.0024

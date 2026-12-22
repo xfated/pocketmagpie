@@ -13,7 +13,7 @@ CURLED_AT, UNCURLS_AT = 0.34, 0.66
 SPIN_EASE = 2.2
 SOFT_DAWN = 0.22
 NEARLY_FLAT = 1e-3
-JOIN = 0.5
+SEAM_BLEND_RADIANS = 0.5
 
 
 def _spun(at: float) -> float:
@@ -147,7 +147,7 @@ def planet(
             return Picture(look("before", bent.angle), look("next", bent.angle), share)
         shot: Side = "before" if at <= 0.5 else "next"
         round_the_back = bent.angle - np.sign(bent.angle) * 2 * math.pi
-        joined = 0.5 * (1 - smooth(0, JOIN, math.pi - np.abs(bent.angle)))
+        joined = 0.5 * (1 - smooth(0, SEAM_BLEND_RADIANS, math.pi - np.abs(bent.angle)))
         return Picture(look(shot, bent.angle), look(shot, round_the_back), joined)
 
     return warped(on, "planet", [horizon, next_horizon, size, spin], draw)

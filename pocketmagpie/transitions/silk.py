@@ -9,8 +9,7 @@ from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
 from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.transitions.base import Window, transition
 
-# Picked by eye on 720x1280 travel footage, until it read as hanging cloth. Lengths are parts
-# of the height.
+# Picked by eye on 720x1280 travel footage, until it read as hanging cloth.
 THINNEST = 0.0005
 BLUR_BELOW_SLACK = (0.08, 0.03, 0.01)
 PULL = 2.2

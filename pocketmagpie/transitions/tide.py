@@ -9,8 +9,7 @@ from pocketmagpie.layers.planes import Grid, progress, smooth
 from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.transitions.base import Window, transition
 
-# Picked by eye on 720x1280 travel footage, until it read as water. Lengths are parts of the
-# height, times are seconds.
+# Picked by eye on 720x1280 travel footage, until it read as water.
 SWELL, RIPPLE, SLOSH = 0.03, 0.016, 0.045
 HIGHEST = SWELL + RIPPLE + SLOSH
 ABOVE_THE_TOP = 0.14

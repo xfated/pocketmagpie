@@ -23,20 +23,23 @@ def is_next(frame):
     return frame[..., 2] > frame[..., 0]
 
 
-def test_a_half_faded_shot_is_even_where_only_part_of_it_is_bent(tmp_path):
+@pytest.mark.parametrize("bent_shots", [("before", "next"), ("before",), ("next",)])
+def test_a_half_faded_shot_is_even_where_only_part_of_it_is_bent(tmp_path, bent_shots):
     on = Window(*FRAME, FPS, 2, tmp_path)
 
     def draw(grid, frame):
-        bent = grid.x + 9 * (grid.y > FRAME[1] / 2)
-        half = np.full_like(grid.x, 0.5)
-        return Picture(Look("before", bent, grid.y), Look("next", bent, grid.y), half)
+        def look(shot):
+            bend = 9 * (grid.y > FRAME[1] / 2) if shot in bent_shots else 0
+            return Look(shot, grid.x + bend, grid.y)
 
-    graph = warped(on, "planet", [], draw)
+        return Picture(look("before"), look("next"), np.full_like(grid.x, 0.5))
+
+    graph = warped(on, "planet", [bent_shots], draw)
     shots = ["-f", "lavfi", "-i", f"{RED}:s=90x160:r={FPS}"]
     shots += ["-f", "lavfi", "-i", f"{BLUE}:s=90x160:r={FPS}"]
     first = "[0:v]format=gbrp,trim=end_frame=2[a];[1:v]format=gbrp,trim=end_frame=2[b]"
-    shown = rgb_frames([*shots, "-filter_complex", f"{first};{graph}"], *FRAME)
-    assert np.ptp(shown.astype(int), axis=(1, 2)).max() <= 3
+    frames = rgb_frames([*shots, "-filter_complex", f"{first};{graph}"], *FRAME)
+    assert np.ptp(frames.astype(int), axis=(1, 2)).max() <= 3
 
 
 def test_a_planet_has_the_land_inside_and_the_sky_around_it(tmp_path):

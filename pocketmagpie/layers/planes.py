@@ -77,7 +77,7 @@ def _saved(
 
 def in_step(on: Window) -> str:
     # The filters pair frames by time, and the file's own clock counts whole milliseconds.
-    return f"{FINE_TIME_BASE},setpts=N/({on.fps}*TB)"
+    return f"{FINE_TIME_BASE},setpts=N/({on.fps:.6f}*TB)"
 
 
 def _enlarged(number: int, cells: _Cells, on: Window, times: int) -> str:
