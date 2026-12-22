@@ -326,13 +326,14 @@ def drawn_matte(
     frames: int,
     cache: Path,
     source: "Source | None" = None,
+    label: str = "matte",
 ) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
     drawn: str = found.make(
-        Window(*size, fps, frames, cache, source=source),
+        Window(*size, fps, frames, cache, source=source, label=label),
         **dict(found.settings.model_validate(mask.settings)),
     )
     return drawn
@@ -345,11 +346,15 @@ def finished_matte(mask: Mask, height: int) -> str:
 
 
 def matte_frames(
-    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+    mask: Mask,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+    label: str = "matte",
 ) -> str:
-    return (
-        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
-    )
+    drawn = drawn_matte(mask, size, fps, frames, cache, label=label)
+    return f"{drawn}{finished_matte(mask, size[1])}"
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
@@ -390,7 +395,7 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
         f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (
-        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache, name)},"
         f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"

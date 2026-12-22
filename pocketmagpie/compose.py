@@ -406,7 +406,12 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
 
 
 def _matted(
-    on: Placed, scene: Scene, size: tuple[int, int], framing: Through, file: File
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    file: File,
+    label: str,
 ) -> str:
     inset = on.layer.inset
     assert inset.matte
@@ -415,7 +420,7 @@ def _matted(
     if mattes.cut_from_the_inset(inset.matte.matte):
         return _cut_out_matte(on, scene, size, framing, file, own_frames)
     cache = scene.folder.state / "cache/effects"
-    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
+    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache, label)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
@@ -504,7 +509,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
-            f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"
+            f"[inset{number}_picture];"
+            f"{_matted(on, scene, size, framing, file, f'inset{number}_matte')}"
             f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
         )
     return (
