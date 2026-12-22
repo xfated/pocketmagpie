@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import analyse, pipeline
 from pocketmagpie.analyse import Features, Scores, best_windows
 from pocketmagpie.cli import app
+from pocketmagpie.framing import Subject
 from pocketmagpie.scan import File, Video, scan
 from pocketmagpie.state import MotionSettings, open_folder
 from pocketmagpie.tools import find_tool
@@ -165,3 +166,43 @@ def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
     assert len(scores) == 2
     assert min(score.steadiness for score in scores) > 0.8
     assert max(s.motion for s in scores) - min(s.motion for s in scores) < 0.15
+
+
+PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
+
+
+def computer(monkeypatch, *, finds_subjects):
+    found = [PERSON] if finds_subjects else []
+    monkeypatch.setattr(analyse, "can_find_subjects", lambda: finds_subjects)
+    monkeypatch.setattr(analyse, "find_subjects", lambda picture: found)
+
+
+def people_seen(folder):
+    seen = analyse.load_shots(folder).subjects.values()
+    return [second for clip_seconds in seen for second in clip_seconds]
+
+
+def test_what_was_measured_without_subjects_is_measured_again_on_a_mac(
+    folder, monkeypatch
+):
+    pmag("proxies")
+    computer(monkeypatch, finds_subjects=False)
+    analyse.analyse(folder)
+    assert people_seen(folder) == [[]] * 5
+
+    computer(monkeypatch, finds_subjects=True)
+    assert pipeline.status(folder).project["analyse"].status == "stale"
+    analyse.analyse(folder)
+    assert people_seen(folder) == [[PERSON]] * 5
+
+
+def test_the_subjects_a_mac_found_are_kept_off_a_mac(folder, monkeypatch):
+    pmag("proxies")
+    computer(monkeypatch, finds_subjects=True)
+    analyse.analyse(folder)
+
+    computer(monkeypatch, finds_subjects=False)
+    monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
+    assert pipeline.status(folder).project["analyse"].status == "ready"
+    analyse.analyse(folder)
+    assert people_seen(folder) == [[PERSON]] * 5

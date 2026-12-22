@@ -40,7 +40,7 @@ from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
-from pocketmagpie.tools import Stalled, find_tool, run_tool
+from pocketmagpie.tools import Stalled, ToolError, find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -1249,6 +1249,21 @@ def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
 
     with pytest.raises(Stalled):
         render._play(open_folder(tmp_path), stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+    assert len(calls) == 1
+
+
+def test_a_keyed_speed_shot_keeps_ffmpegs_own_error(tmp_path):
+    calls = []
+
+    def broken(*args):
+        calls.append(args)
+        raise ToolError("ffmpeg's own reason")
+
+    keyed = [Key(at=0, value=1), Key(at=1, value=2)]
+    with pytest.raises(ToolError, match="ffmpeg's own reason"):
+        render._play(
+            open_folder(tmp_path), broken, [(tmp_path / "a.mp4", "1", keyed)], []
+        )
     assert len(calls) == 1
 
 
