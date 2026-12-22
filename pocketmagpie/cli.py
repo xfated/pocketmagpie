@@ -2895,6 +2895,7 @@ def fits_(
     clip: Annotated[
         str | None, typer.Option(help="Only what this clip, such as c014, allows.")
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """List what the clips allow, as facts and never as a style choice.
@@ -2930,11 +2931,12 @@ def fits_(
     fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
     on pmag frames before relying on them. For the hits one by one, see pmag hits.
     --clip limits the stills to that clip, and the pairs and places to those with a
-    shot of it.
+    shot of it. The pages of a long answer split the stills, and each gives the rest
+    whole.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
-        _print_json(made.model_dump())
+        _print_page(made.model_dump(), "stills", page)
         return
     for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
