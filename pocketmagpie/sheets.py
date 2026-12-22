@@ -723,12 +723,12 @@ class GradeSheet(State):
 
 def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     cut = cut or load_revision(folder)
-    drawable, warnings = _without_missing_cut_outs(folder, cut)
     name = f"grade-{cut.alternative}-{cut.revision}.jpg"
     path = project_folder(folder) / "sheets" / name
-    cut_outs_can_change = any(clip.zones for clip in cut.clips)
-    if cut_outs_can_change or not path.exists():
-        replace_file(path, _jpg(_graded_cells(folder, drawable)))
+    if path.exists() and not any(clip.zones for clip in cut.clips):
+        return GradeSheet(file=str(share_sheet(folder, path)), warnings=[])
+    drawable, warnings = _without_missing_cut_outs(folder, cut)
+    replace_file(path, _jpg(_graded_cells(folder, drawable)))
     return GradeSheet(file=str(share_sheet(folder, path)), warnings=warnings)
 
 
@@ -737,8 +737,9 @@ def _without_missing_cut_outs(
 ) -> tuple[Revision, list[str]]:
     files = {file.id: file for file in clips(folder)}
     drawable, warnings = [], []
-    for number, clip in enumerate(cut.clips, 1):
-        filmed = Filmed.of(folder, files[clip.file], clip)
+    for number in range(1, len(cut.clips) + 1):
+        clip, file = clip_and_file(cut.clips, files, number)
+        filmed = Filmed.of(folder, file, clip)
         if refusals := missing_cut_outs(filmed, clip.zones):
             warnings += [f"Clip {number}: {refusal}" for refusal in refusals]
             kept = [zone for zone in clip.zones if not zone.object]

@@ -34,7 +34,8 @@ from pocketmagpie.proxies import make_proxies, ready_proxy
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import library, scan
-from pocketmagpie.state import CutoutsSettings, FolderSettings, open_folder
+from pocketmagpie.sheets import grade_sheet
+from pocketmagpie.state import CutoutsSettings, FolderSettings, UserError, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
@@ -707,6 +708,19 @@ def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_cove
     assert mask[:, :180].mean() > 240 and mask[:, 220:].mean() < 15
     assert "Fix: add --grade" in fails("contact-sheet", "--clip", 1)
     assert "Choose from: 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
+
+
+def test_a_grade_sheet_outlives_its_files_and_zones_say_how_to_go_on_without_them(
+    project, monkeypatch
+):
+    build_mix(project, monkeypatch)
+    drawn = pmag("contact-sheet", "--grade")
+    without_files = load_revision(project).model_copy(deep=True)
+    monkeypatch.setattr("pocketmagpie.sheets.clips", lambda folder: [])
+    assert pmag("contact-sheet", "--grade") == drawn
+    without_files.clips[0].zones = [a_zone(key={"light": [0, 1]})]
+    with pytest.raises(UserError, match="Fix: pmag assemble"):
+        grade_sheet(project, without_files)
 
 
 def test_a_missing_cut_out_holds_back_only_its_own_clip(project, monkeypatch):
