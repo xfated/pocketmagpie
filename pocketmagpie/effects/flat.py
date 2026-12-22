@@ -28,7 +28,8 @@ COVER = "st(1,{opacity}*between(X+0.5,({x}-{width}/2)*{frame_width},({x}+{width}
             "opacity": 0.8,
         },
         {"colour": "white"},
-    ]
+    ],
+    draws=True,
 )
 def flat(
     on: Canvas,

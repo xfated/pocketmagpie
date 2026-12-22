@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 import torch
 from pydantic import TypeAdapter, ValidationError
+from test_song_join import write_wav
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline, song, songs, state
+from pocketmagpie import pipeline, reference, song, songs, state
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.scan import scan
@@ -444,3 +445,114 @@ def test_placing_the_same_song_again_under_the_same_name_places_the_kept_one(
     assert pmag(CLICKS, "--name", "tune")["kept"]["name"] == "tune"
     assert pmag(CLICKS, "--name", "tune")["kept"]["name"] == "tune"
     assert list(kept_songs()) == ["tune"]
+
+
+def kicks(path, times, seconds):
+    rate = 22050
+    wave = np.zeros(round(seconds * rate), np.float32)
+    since = np.arange(round(0.08 * rate)) / rate
+    kick = np.sin(2 * np.pi * 110 * since) * np.exp(-since / 0.02)
+    for time in times:
+        start = round(time * rate)
+        wave[start : start + len(kick)] += 0.8 * kick
+    write_wav(path, wave)
+    return path
+
+
+def test_beats_that_sit_late_against_the_hits_are_moved_onto_them(folder, monkeypatch):
+    hits = [0.02 + 0.5 * number for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
+
+    found = pmag(kicks(folder.root / "kicks.wav", hits, 8.5))
+
+    assert found["beats_moved"] == pytest.approx(-0.042, abs=0.01)
+    made = song.load_song(folder)
+    assert made.beats == pytest.approx(hits, abs=0.01)
+    assert made.downbeats == pytest.approx(hits[::4], abs=0.01)
+    assert [bar.start for bar in made.bars[1:]] == made.downbeats[1:]
+
+
+@pytest.mark.parametrize(
+    "lags",
+    [
+        [0.04] * 7 + [0.2] * 9,
+        [0.04] * 8 + [0.2] * 25,
+        [0.01] * 16,
+        [-0.07, -0.02, 0.03, 0.07] * 4,
+    ],
+    ids=["few beats", "under a quarter", "lag too small", "spread too wide"],
+)
+def test_beats_stay_where_the_hits_do_not_agree_on_a_lag(lags):
+    hits = [float(number) for number in range(len(lags))]
+    beats = [hit + lag for hit, lag in zip(hits, lags, strict=True)]
+    assert song.lag_of_beats(beats, hits) == 0
+
+
+def test_a_beat_moved_earlier_never_goes_below_zero():
+    assert song.later_by(-0.05, [0.02, 1.0]) == [0, 0.95]
+
+
+def test_the_beats_of_a_reference_are_moved_onto_its_hits(folder, monkeypatch):
+    hits = [0.02 + 0.5 * number for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(reference, "find_beats", lambda samples: (late, late[::4]))
+    track = kicks(folder.root / "kicks.wav", hits, 8.5)
+
+    found = reference.Parts(folder, track).beats()
+
+    assert found == pytest.approx(hits, abs=0.01)
+
+
+def analysed_before_beats_moved(folder, monkeypatch):
+    hits = [0.5 + number / 2 for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
+    file = kicks(folder.root / "kicks.wav", hits, 8.5)
+    pmag(file)
+    path = folder.state / "project/beats.json"
+    saved = json.loads(path.read_text())
+    del saved["audio"]
+    path.write_text(json.dumps(saved | {"beats": late, "beats_moved": 0}))
+    monkeypatch.setattr("pocketmagpie.cli.last_revision", lambda folder: True)
+    return file, hits, late
+
+
+def fail_to_analyse(monkeypatch, error, *args, at="measure"):
+    def fail(*_):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(song, at, fail)
+        result = CliRunner().invoke(app, ["song", *map(str, args)])
+    assert result.exit_code != 0
+
+
+@pytest.mark.parametrize(
+    "error", [RuntimeError, KeyboardInterrupt], ids=["failed", "stopped"]
+)
+def test_a_reanalysis_that_does_not_finish_keeps_where_the_beats_are(
+    folder, monkeypatch, error
+):
+    file, _, late = analysed_before_beats_moved(folder, monkeypatch)
+
+    fail_to_analyse(monkeypatch, error, "--downbeat-offset", "1")
+    fail_to_analyse(monkeypatch, error, "--downbeat-offset", "1")
+    plain = pmag()
+
+    assert plain["beats_moved"] == 0
+    assert song.load_song(folder).beats == late
+    fail_to_analyse(monkeypatch, error)
+    [warning] = pmag(file)["warnings"]
+    assert "The beats moved by -42 ms" in warning
+
+
+def test_a_failed_analysis_of_another_song_does_not_pass_on_the_old_beats(
+    folder, monkeypatch
+):
+    _, hits, _ = analysed_before_beats_moved(folder, monkeypatch)
+    other = kicks(folder.root / "other.wav", hits, 9)
+
+    fail_to_analyse(monkeypatch, RuntimeError, other, at="decode_song")
+
+    assert pmag()["beats_moved"] == pytest.approx(-0.042, abs=0.01)

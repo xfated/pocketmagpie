@@ -91,7 +91,8 @@ def _poses(on: Canvas, moving: dict[str, Moving], frames: list[int]) -> list[Pos
             "softness": 0.05,
             "colour": "#ffd400",
         },
-    ]
+    ],
+    draws=True,
 )
 def shape(
     on: Canvas,

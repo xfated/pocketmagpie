@@ -465,7 +465,8 @@ def still_layer(
             "from_y": 0.03,
             "to_y": -0.03,
         },
-    ]
+    ],
+    draws=True,
 )
 def text(
     on: Canvas,

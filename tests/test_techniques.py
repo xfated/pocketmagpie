@@ -145,6 +145,28 @@ def test_placing_moves_it_to_a_beat_stretches_it_to_the_song_and_fills_clips(
     assert [c["until"] for c in kept["fragment"]["clips"]] == [3.0, 3.6]
 
 
+def test_placing_stretches_how_far_a_sound_reaches_and_fades(folder, monkeypatch):
+    laid = load_revision(folder)
+    edges = {
+        "sound_before": 0.2,
+        "sound_after": 0.4,
+        "sound_fade_in": 0.1,
+        "sound_fade_out": 0.3,
+    }
+    laid.clips[1] = laid.clips[1].model_copy(update={"sound": 0, **edges})
+    laid.save(revision_path(folder, laid))
+    pmag("technique", "save", "j_cut", "--shots", "2")
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: DOUBLE_SPEED)
+    pmag("song", CLICKS)
+    [shot] = pmag("technique", "place", "j_cut", "--at", "2")["fragment"]["clips"]
+    assert {name: shot[name] for name in edges} == {
+        "sound_before": 0.1,
+        "sound_after": 0.2,
+        "sound_fade_in": 0.05,
+        "sound_fade_out": 0.15,
+    }
+
+
 def test_a_placed_technique_builds(folder):
     pmag("technique", "save", "slow_mix", "--shots", "2-3")
     placed = pmag(

@@ -8,6 +8,8 @@ from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions.base import Then, Window
 
 SECONDS = 1
+# ffmpeg 8.0.1 on Intel leaves the last columns black when it changes yuv420p to gbrp at a width that is not a multiple of 16.
+TO_RGB = "format=yuv444p,format=gbrp"
 
 
 def look_frames(
@@ -28,7 +30,7 @@ def look_frames(
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
     size = f"s={edge}x{tall}:r={FPS}:d={SECONDS}"
     picture = f"{source}={size}" if source else f"color={backdrop}:{size}"
-    graph = f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}"
+    graph = f"{TO_RGB},{painted},setpts=PTS+{first}/{FPS}/TB,{made}"
     arguments = ["-f", "lavfi", "-i", picture, "-vf", graph]
     return rgb_frames(arguments, edge, tall, frames).astype(float)
 
@@ -108,7 +110,7 @@ def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings
         sized = f"{first}:s={width}x{height}:r={FPS}{comma}{rest}"
         command += ["-f", "lavfi", "-i", sized]
     inputs = ";".join(
-        f"[{number}:v]format=gbrp,trim=end_frame={frames}[{label}]"
+        f"[{number}:v]{TO_RGB},trim=end_frame={frames}[{label}]"
         for number, label in enumerate("ab")
     )
     command += ["-filter_complex", f"{inputs};{graph}[out]", "-map", "[out]"]

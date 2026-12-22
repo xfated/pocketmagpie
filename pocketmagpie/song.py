@@ -24,6 +24,7 @@ from pocketmagpie.project import SongSettings, project_folder, project_settings
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
+    HitsSettings,
     Seconds,
     State,
     Step,
@@ -47,6 +48,12 @@ BeatTimes = tuple[list[Seconds], list[Seconds]]
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
 LONGEST_SECONDS = 60 * 60
+# Chosen on one real song whose beats were 42 ms late against its hits.
+FARTHEST_HIT_OF_A_BEAT: Seconds = 0.08
+FEWEST_BEATS_WITH_A_HIT = 8
+LEAST_SHARE_WITH_A_HIT = 0.25
+MOST_SPREAD_OF_A_LAG: Seconds = 0.015
+LEAST_LAG_WORTH_MOVING: Seconds = 0.015
 
 
 class Bar(State):
@@ -61,6 +68,8 @@ class Song(State):
     beats: list[float]
     downbeats: list[float]
     bars: list[Bar] = Field(min_length=1)
+    beats_moved: Seconds = 0
+    audio: str | None = None
 
 
 class SongSource(State):
@@ -289,24 +298,90 @@ def song_facts(samples: Samples) -> SongFacts:
     return SongFacts(beats, downbeats, found.duration, tempo, bands)
 
 
+def _analysis_path(folder: Folder) -> Path:
+    return project_folder(folder) / "beats.json"
+
+
+def _saved_analysis(folder: Folder) -> Song | None:
+    path = _analysis_path(folder)
+    if not path.exists():
+        return None
+    try:
+        saved = Song.load(path)
+    except UserError:
+        return None
+    stamp = song_step(folder).stamp()
+    if not saved.audio and stamp and stamp.result == "ok":
+        saved.audio = stamp.inputs.get("audio/song.flac")
+    return saved
+
+
+def _write_audio_while_the_stamp_proves_it(folder: Folder) -> None:
+    if saved := _saved_analysis(folder):
+        saved.save(_analysis_path(folder))
+
+
+def analysis_of_placed_song(folder: Folder) -> Song | None:
+    saved, path = _saved_analysis(folder), song_path(folder)
+    if not saved or not path.exists() or saved.audio != file_hash(path):
+        return None
+    return saved
+
+
 def analyse_song(
-    folder: Folder, known: Callable[[], BeatTimes | None] | None = None
+    folder: Folder,
+    known: Callable[[], BeatTimes | None] | None = None,
+    *,
+    afresh: bool = False,
 ) -> Song:
     path = song_path(folder)
     if not path.exists():
         raise UserError("No song yet. Fix: pmag song <file>")
 
     def work() -> tuple[Song, list[Path]]:
+        _write_audio_while_the_stamp_proves_it(folder)
         samples = decode_song(path)
         beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
+        before = None if afresh else analysis_of_placed_song(folder)
+        moved = before.beats_moved if before else lag_on_hits(beats, samples)
+        beats, downbeats = later_by(moved, beats), later_by(moved, downbeats)
         song = measure(samples, beats, shift(beats, downbeats, offset))
-        made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]
+        song.beats_moved = moved
+        song.audio = file_hash(path)
+        made = [_analysis_path(folder), project_folder(folder) / "waveform.json"]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made
 
     return song_step(folder).run(work)
+
+
+def lag_on_hits(beats: Sequence[Seconds], samples: Samples) -> Seconds:
+    from pocketmagpie.sound.onsets import loud_hits
+
+    hits = loud_hits(samples, HitsSettings().least_db)
+    return lag_of_beats(beats, [each.at for each in hits])
+
+
+def lag_of_beats(beats: Sequence[Seconds], hits: Sequence[Seconds]) -> Seconds:
+    if not hits:
+        return 0
+    times = np.asarray(hits)
+    nearest = [float(times[np.argmin(np.abs(times - beat))] - beat) for beat in beats]
+    near = [lag for lag in nearest if abs(lag) <= FARTHEST_HIT_OF_A_BEAT]
+    least = max(FEWEST_BEATS_WITH_A_HIT, LEAST_SHARE_WITH_A_HIT * len(beats))
+    if len(near) < least:
+        return 0
+    lag = median(near)
+    spread = median(abs(each - lag) for each in near)
+    if spread > MOST_SPREAD_OF_A_LAG or abs(lag) < LEAST_LAG_WORTH_MOVING:
+        return 0
+    return round(lag, 3)
+
+
+def later_by(seconds: Seconds, times: list[Seconds]) -> list[Seconds]:
+    return [max(0.0, round(time + seconds, 3)) for time in times]
 
 
 def find_beats(samples: Samples) -> BeatTimes:

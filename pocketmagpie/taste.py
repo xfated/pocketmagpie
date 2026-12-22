@@ -30,6 +30,7 @@ class Taste(State):
     at: AwareDatetime
     topic: Topic = "other"
     source: str | None = None
+    said_at: AwareDatetime | None = None
     changed_at: AwareDatetime | None = None
     changed_by: str | None = None
 
@@ -216,11 +217,16 @@ def edit_taste(
                 f"{same.id} already says that. Fix: pmag taste remove {id}, "
                 f"or pmag taste add --replaces {id} --replaces {same.id}"
             )
+        now = datetime.now().astimezone()
+        if changes_text or (checked_kind and checked_kind != note.kind):
+            note.said_at = now
+        elif not note.said_at:
+            note.said_at = _last_said(note)
         note.text = new_text
         note.kind = checked_kind or note.kind
         note.topic = checked_topic or note.topic
         note.source = note.source if checked_source is None else checked_source
-        note.changed_at = datetime.now().astimezone()
+        note.changed_at = now
         note.changed_by = actor()
         saved.save(_path())
     return note
@@ -262,19 +268,50 @@ def taste_row(each: Taste) -> dict[str, Any]:
     return row
 
 
-def taste_rows(
+def _last_said(each: Taste) -> datetime:
+    return each.said_at or each.changed_at or each.at
+
+
+def _by_topic(notes: list[Taste]) -> list[Taste]:
+    return sorted(notes, key=lambda each: TOPICS.index(each.topic))
+
+
+def _matching_tastes(
     kinds: Sequence[str], topics: Sequence[str] | None = None
-) -> list[dict[str, Any]]:
+) -> list[Taste]:
     _checked_kinds(kinds)
     topics = topics or []
     _checked_topics(topics)
-    notes = [
+    return [
         each
         for each in _saved().tastes
         if (not kinds or each.kind in kinds) and (not topics or each.topic in topics)
     ]
-    notes.sort(key=lambda each: TOPICS.index(each.topic))
-    return [taste_row(each) for each in notes]
+
+
+def newest_tastes(
+    kinds: Sequence[str], topics: Sequence[str] | None = None
+) -> list[Taste]:
+    return sorted(_matching_tastes(kinds, topics), key=_last_said, reverse=True)
+
+
+def short_taste_row(each: Taste) -> dict[str, str]:
+    return {
+        "id": each.id,
+        "kind": each.kind,
+        "topic": each.topic,
+        "by": each.actor,
+        "day": _last_said(each).date().isoformat(),
+        "text": each.text,
+    }
+
+
+def topic_rows(notes: list[Taste]) -> list[dict[str, Any]]:
+    return [taste_row(each) for each in _by_topic(notes)]
+
+
+def taste_rows(kinds: Sequence[str]) -> list[dict[str, Any]]:
+    return topic_rows(_matching_tastes(kinds))
 
 
 def remove_tastes(ids: list[str]) -> list[str]:

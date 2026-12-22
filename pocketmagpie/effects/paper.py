@@ -71,7 +71,8 @@ def _poses(
             "rotation": 3,
             "hole": {"width": 0.76, "height": 0.76},
         },
-    ]
+    ],
+    draws=True,
 )
 def paper(
     on: Canvas,

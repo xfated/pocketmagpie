@@ -121,7 +121,8 @@ def _flat(
         {"picture": "logo", "x": 0.2, "opacity": 0.5},
         {"picture": "logo", "width": 0.5, "rotation": 45},
         {"picture": "logo", "width": 0.5, "tilt_x": 8, "tilt_y": 15},
-    ]
+    ],
+    draws=True,
 )
 def overlay(
     on: Canvas,

@@ -78,7 +78,13 @@ class Look(State):
 
 
 BEHIND_BLUR = 0.05
-LEFT_OUT_AT_THEIR_DEFAULT = ("behind", "behind_blur")
+LEFT_OUT_AT_THEIR_DEFAULT = (
+    "behind",
+    "behind_blur",
+    "fit_scale",
+    "fit_round",
+    "fit_soft",
+)
 
 
 class Framing(State):
@@ -97,6 +103,33 @@ class Framing(State):
         description=(
             "How strongly the blur behind a fitted shot is blurred, as a share of the "
             "short edge of the frame. Judge it on the draft."
+        ),
+    )
+    fit_scale: float = Field(
+        default=1.0,
+        ge=0.05,
+        le=1,
+        description=(
+            "The size of a fitted shot, as a part of the largest that fits the "
+            "frame. Under 1, what is behind shows all round it."
+        ),
+    )
+    fit_round: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description=(
+            "The corner radius of a fitted shot, as a part of half the shorter side "
+            "of its picture."
+        ),
+    )
+    fit_soft: float = Field(
+        default=0.0,
+        ge=0,
+        le=0.05,
+        description=(
+            "The width of a soft edge of a fitted shot, part of the height of the "
+            "frame. It fades inwards."
         ),
     )
     follow: bool = Field(
@@ -131,7 +164,7 @@ class Framing(State):
     )
 
     @model_serializer(mode="wrap")
-    def _leave_out_a_behind_that_is_not_chosen(
+    def _leave_out_a_surround_that_is_not_chosen(
         self, handler: SerializerFunctionWrapHandler
     ) -> dict[str, Any]:
         shown: dict[str, Any] = handler(self)

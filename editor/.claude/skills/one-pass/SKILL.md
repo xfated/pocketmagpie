@@ -46,7 +46,8 @@ Build and render a draft (build-edit). Then each round:
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening
-   makes someone stay.
+   makes someone stay. Think of the notes a demanding viewer would give, and find the cause
+   behind each as fix-comments says.
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
    note. "It is only small" is no reason. Something no edit can change, such as a soft
    clip, is a reason once you have looked for another shot.
@@ -58,7 +59,8 @@ Stop when one of these is true:
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
-  and render it if it has no draft. A fix that you could offer the user is a round you still
+  render it if it has no draft, and give any place still bad in `pmag vet` a plain cut or leave
+  that effect out. A fix that you could offer the user is a round you still
   owe. When one fix brings back an older failure, look for a third way that settles both, such
   as another start in the clip, a shorter neighbour or another order.
 - **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,

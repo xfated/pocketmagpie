@@ -49,8 +49,26 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    (measured on clips) and waits while the model watches clips, so give it a timeout of 10
    minutes. Read `pmag health --json` first and skip this step if `room` is false. Parts of
    an unchanged draft are not watched again. Read the parts in order as one story.
-4. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
-   look.
+4. `pmag vet --json` gives every place that has no verdict yet, on sheets: the frames around
+   each cut and through each transition, the cells of a collage as they land, each inset, and
+   for a drawn or masked part the same crop without it beside with it. With formats of
+   different shapes, each has its own places (`c3@square`). Read every sheet. Look for:
+   - a cut: two frames so alike that it looks like a jump, a flash of a wrong shot, a subject
+     cut off. A late landing does not show in stills: judge it by `off_hit`, and by `off_by`
+     only where the song has no hit nearby, because a late cut can still sit on a small step;
+   - a transition: black edges or gaps, a repeated or stretched edge, a frozen or missing
+     frame, a panel or piece that hides the footage for no reason;
+   - a masked or drawn part: letters over what they should stand behind or behind what they
+     should stand over, a subject with a part missing, boxy or stepped edges, an edge that
+     jumps from frame to frame, words that can't be read against the picture;
+   - what the recipe in effects says to look for.
+
+   Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"`, or
+   `bad`. Say what you saw and not what was meant. A place changes its look with the edit, and
+   then it comes back. Fix a bad one, or replace it with something plainer, and vet it again.
+   The user never sees a draft with a place that is bad or not vetted.
+5. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
+   look, such as a mask over its whole time.
 
 ## Check
 
@@ -83,8 +101,15 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   can't tell is no fault of the draft.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
+- Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
+  while the sound is heard without its picture, no line in `pmag captions` starts or
+  ends exactly where that sound does (it is probably cut off), and no other shot's speech is
+  under it.
+- It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
+  template, dated or unfinished, and fix it.
+- Each transition, zoom and effect does something for its shot that you can name. A trick
+  used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.
-- Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
   flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, **Cut-outs**).

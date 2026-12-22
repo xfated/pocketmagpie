@@ -607,10 +607,12 @@ def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
     assert "matte" not in saved
     assert "window" not in saved
     assert "fill" not in saved
+    assert "grade" not in saved
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
     assert "matte" not in printed
     assert "window" not in printed
     assert "fill" not in printed
+    assert "grade" not in printed
 
 
 def test_the_printed_edit_keeps_the_fill(folder):
@@ -626,6 +628,62 @@ def test_the_printed_edit_keeps_the_fill(folder):
     printed = CliRunner().invoke(app, ["build"]).stdout
     [shown] = json.loads(printed)["insets"]
     assert shown["fill"] == "#0000ff"
+    assert pmag("build", printed)["revision"] == built["revision"]
+
+
+def test_a_graded_inset_changes_only_its_own_picture(folder):
+    grey = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.25, 0.5, 0.5, 1),
+        "grade": {"saturation": -1},
+    }
+    coloured = {**grey, "box": box(0.75, 0.75, 0.5, 0.5), "grade": {}}
+    pmag("build", json.dumps(shots(grey, coloured)))
+    frames = draft_frames()
+    height, width = frames.shape[1:3]
+    left = frames[12, height // 2, width // 4].astype(int)
+    assert np.ptp(left) <= 4
+    assert left.min() > 40
+    assert seen(frames, 12, 0.75, 0.75) == "green"
+    assert seen(frames, 12, 0.75, 0.25) == "red"
+
+
+def test_the_reel_grade_comes_on_top_of_the_grade_of_an_inset(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "grade": {"exposure": -1},
+    }
+
+    def middle():
+        frame = draft_frames()[12]
+        return int(frame[frame.shape[0] // 2, frame.shape[1] // 2].max())
+
+    pmag("build", json.dumps(shots(inset)))
+    once = middle()
+    pmag("edit", "grade", "--exposure", "-1")
+    assert middle() < once - 20
+
+
+def test_the_printed_edit_keeps_the_grade_of_an_inset(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "grade": {"saturation": -0.5},
+    }
+    built = pmag("build", json.dumps(shots(inset)))
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    [shown] = json.loads(printed)["insets"]
+    assert shown["grade"] == {"saturation": -0.5}
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
@@ -749,6 +807,53 @@ def test_a_window_shows_the_blur_the_shot_has_there(folder, placed, region):
     pmag("build", json.dumps(window_shot(GRADIENT, placed)))
     assert np.abs(box_pixels(draft_frames(), region) - alone).max() <= 6
     assert alone.mean() > 20
+
+
+@pytest.mark.parametrize(
+    "framed",
+    [
+        ("behind=black", "fit_scale=0.8"),
+        ("behind=black", "fit_round=0.6"),
+        ("behind=#0000ff", "fit_scale=0.8", "fit_round=0.6", "fit_soft=0.01"),
+        ("behind=blur", "fit_scale=0.8", "fit_round=0.6"),
+    ],
+    ids=["smaller", "round", "smaller and soft over a colour", "over a blur"],
+)
+def test_a_window_shows_a_framed_shot_as_the_shot_is_shown(folder, framed):
+    settings = [f"framing.{each}" for each in ("default_mode=fit", *framed)]
+    pmag("set", *settings)
+    corner = box(0.1, 0.05, 0.1, 0.05)
+    pmag("build", json.dumps(window_shot(GRADIENT, corner)))
+    shot = draft_frames()[12].astype(int)
+    pmag("build", json.dumps(window_shot(GRADIENT, box(0.2, 0.35, 0.4, 0.2))))
+    assert np.abs(draft_frames()[12].astype(int) - shot).max() <= 6
+
+
+def in_small_clip(x, y):
+    return 0.5 + (x - 0.5) / 2, 0.5 + (y - 0.5) * 135 / 320 / 2
+
+
+def test_a_cut_out_of_a_window_lands_on_the_smaller_picture(folder):
+    pmag("set", "framing.default_mode=fit", "framing.fit_scale=0.5")
+    cached_cutout(folder, FIRST_PIECE, area_of(0, 0, 0.2, 1))
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, LANDS_FIRST))))
+    points = (in_small_clip(0.1, 0.5), in_small_clip(0.4, 0.5))
+    assert shown_at(draft_frames(), AFTER_THE_FIRST, *points) == ["green", "red"]
+
+
+def test_an_effect_on_an_object_lands_on_the_smaller_picture(folder):
+    pmag("set", "framing.default_mode=fit", "framing.fit_scale=0.5")
+    cached_cutout(folder, FIRST_PIECE, area_of(0, 0, 0.5, 1), end=1)
+    painted = {
+        "effect": "flat",
+        "from": 0,
+        "to": 1,
+        "settings": {"colour": "#0000ff", "object": {"at": list(FIRST_PIECE)}},
+    }
+    green = {"clip": GREEN, "in": 0, "until": 1}
+    pmag("build", json.dumps({"clips": [green], "effects": [painted]}))
+    points = (in_small_clip(0.25, 0.5), in_small_clip(0.75, 0.5), (0.1, 0.5))
+    assert shown_at(draft_frames(), 12, *points) == ["blue", "green", "other"]
 
 
 def test_an_inset_that_fits_shows_the_colour_behind_it(folder):
