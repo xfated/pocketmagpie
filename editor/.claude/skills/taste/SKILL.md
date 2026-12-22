@@ -51,7 +51,10 @@ There is no fixed style. What the user likes is kept in two places:
   added twice or against another.
 - If a note already says it, `pmag taste edit <id>` it to say it better.
 - If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
-- If it is unclear which of two notes holds, ask the user in one line.
+- Two notes that seem to disagree often speak of different things, such as captions of speech
+  and lyrics: each holds for its own. When they really contradict, what the user asks for now
+  comes first, then the newer note (`day`). Go on with it, and when you show the video, say which older
+  note it goes against and offer to replace it.
 - Edit or remove a note only on the user's words. They can review them on the Taste page.
 
 ## Two variants, when a choice is uncertain
