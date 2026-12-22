@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import sheets
+from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import Clip, Revision, begin, footage_span, load_revision
 from pocketmagpie.colour import (
     DISPLAY_GAMMA,
@@ -21,7 +22,8 @@ from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
 from pocketmagpie.edit import clip_and_file
 from pocketmagpie.presets import fit
-from pocketmagpie.proxies import clips
+from pocketmagpie.project import project_folder
+from pocketmagpie.proxies import clips, kept_clips
 from pocketmagpie.render import PlannedSize, planned_sizes
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, State, UserError
@@ -70,8 +72,14 @@ class ClipScopes(State):
     point: PointBalance | None = None
 
 
+class ProjectTones(State):
+    typical: Tone
+    clips: dict[str, Tone]
+
+
 class Scopes(State):
     clips: list[ClipScopes]
+    project: ProjectTones | None
 
 
 class Spot(NamedTuple):
@@ -114,8 +122,32 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     [planned, *_] = planned_sizes(folder, final=False)
     whole = planned.model_copy(update={"mode": "fit"})
     return Scopes(
-        clips=[_clip_scopes(folder, cut, whole, files, each, spot) for each in numbers]
+        clips=[_clip_scopes(folder, cut, whole, files, each, spot) for each in numbers],
+        project=_project_tones(folder),
     )
+
+
+def _project_tones(folder: Folder) -> ProjectTones | None:
+    if not (project_folder(folder) / "shots.json").exists():
+        return None
+    measured = load_shots(folder).tones
+    found = {
+        str(file.clip): tone
+        for file in kept_clips(folder)
+        if (tone := middle(measured.get(file.id, [])))
+    }
+    typical = middle(found.values())
+    if not typical:
+        return None
+    return ProjectTones(
+        typical=_rounded(typical),
+        clips={name: _rounded(tone) for name, tone in found.items()},
+    )
+
+
+def _rounded(tone: Tone) -> Tone:
+    values = tone.model_dump(exclude_none=True)
+    return Tone(**{name: round(value, 3) for name, value in values.items()})
 
 
 def _clip_scopes(

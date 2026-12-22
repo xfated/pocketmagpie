@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, grade, neutralising_balance
-from pocketmagpie.proxies import make_proxies
+from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.scopes import _balances
 from pocketmagpie.state import open_folder
@@ -112,6 +112,29 @@ def test_a_point_is_read_at_the_given_second_of_the_clip(project):
     early = only_clip("--clip", 1, "--at", GREY_POINT, "--time", 0.1)["point"]
     late = only_clip("--clip", 1, "--at", GREY_POINT, "--time", 1.5)["point"]
     assert early["warmth"] > 0 > late["warmth"]
+
+
+def test_the_project_gives_the_tones_of_every_clip_even_outside_the_reel(project):
+    assert pmag("scopes")["project"] is None
+    picture = "color=c=gray:s=320x180:r=30:d=1"
+    ffmpeg("-f", "lavfi", "-i", picture, project.root / "other.mp4")
+    scan(project)
+    path = project.state / "project/shots.json"
+    shots = json.loads(path.read_text())
+    dim, bright = ({"light": x, "black": 0.1, "white": 0.9} for x in (0.2, 0.6))
+    reel_clip, other = (
+        next(file.id for file in clips(project) if file.clip == name)
+        for name in ("c001", "c002")
+    )
+    shots["tones"] = {reel_clip: [bright, bright, dim], other: [dim]}
+    path.write_text(json.dumps(shots))
+    found = pmag("scopes")
+    assert [each["footage"] for each in found["clips"]] == ["c001"]
+    lights = {name: tone["light"] for name, tone in found["project"]["clips"].items()}
+    assert lights == {"c001": 0.6, "c002": 0.2}
+    assert found["project"]["typical"]["light"] == pytest.approx(0.4)
+    said = CliRunner().invoke(app, ["scopes"]).stdout
+    assert "Typical of the project: light 0.4" in said
 
 
 def test_a_zone_shows_in_the_graded_numbers_only(project):

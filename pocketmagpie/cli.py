@@ -2767,7 +2767,10 @@ def scopes_(
     that would make a grey neutral, from the near-grey pixels (greys, null if too
     few) and from an average of all (average); reaches is false when the controls
     can't go that far. Neither knows what should be grey: with --at, point gives rgb,
-    warmth and tint for one spot of the shot.
+    warmth and tint for one spot of the shot. project gives the light, black, white,
+    grey, red and blue of every clip of the project, in the reel or not, before any
+    match or grade, and their median (typical), so that a shot can be brought to the
+    look of the others; it is null before pmag analyse.
     """
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
@@ -2791,6 +2794,8 @@ def scopes_(
         ):
             if found:
                 say(f"  {name}: {_listed(found.model_dump())}")
+    if made.project:
+        say(f"Typical of the project: {_listed(made.project.typical.model_dump())}")
 
 
 def _listed(values: dict[str, Any]) -> str:
