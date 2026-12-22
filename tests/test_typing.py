@@ -152,6 +152,12 @@ def test_a_scrolling_page_is_not_typing():
     assert bursts(map(page, range(60))) == []
 
 
+def test_typing_in_a_wide_low_window_is_found():
+    low = (picture[LINE - 40 : LINE + 60] for picture in recording(keys=10))
+    [burst] = bursts(low)
+    assert [key.frame for key in burst.keys] == key_frames(10)
+
+
 def test_a_spinner_and_a_counter_next_to_the_typing_add_no_keys():
     def spinner(picture, frame):
         picture[100:116, 40:56] = 60 + 30 * (frame // 3 % 5)

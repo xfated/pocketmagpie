@@ -95,9 +95,9 @@ def changed_boxes(before: Grey, after: Grey) -> list[Box]:
     ]
 
 
-def _character_sized(box: Box, picture_height: int) -> bool:
+def _character_sized(box: Box, long_edge: int) -> bool:
     return (
-        SMALLEST_GLYPH_PIXELS <= box.height <= picture_height * TALLEST_GLYPH_PART
+        SMALLEST_GLYPH_PIXELS <= box.height <= long_edge * TALLEST_GLYPH_PART
         and box.width <= box.height * WIDEST_GLYPH_HEIGHTS
     )
 
@@ -250,7 +250,7 @@ def _follow(
         if len(line.keys) > keys:
             line.remember(picture)
     lines += [
-        Line(frame, box) for box in boxes if _character_sized(box, picture.shape[0])
+        Line(frame, box) for box in boxes if _character_sized(box, max(picture.shape))
     ]
 
 
