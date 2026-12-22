@@ -43,10 +43,11 @@ SINGLE_THREAD = [
 ]
 
 
-def decode(args: list[str]) -> np.ndarray:
+def decode(args: list[str], script: str | None = None) -> np.ndarray:
     command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *args]
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    piped = None if script is None else script.encode()
+    raw = subprocess.run(command, input=piped, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
 
 
@@ -376,7 +377,8 @@ def transitioned(
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
     inputs = [*source("a", frames), *source("b", frames)]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
-    return decode([*inputs, "-filter_complex", prefix + graph]).astype(float)
+    from_stdin = ["-filter_complex_script", "/dev/stdin"]
+    return decode([*inputs, *from_stdin], prefix + graph).astype(float)
 
 
 def shot_frames(name: str) -> np.ndarray:

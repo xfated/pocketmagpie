@@ -739,7 +739,8 @@ def _filters(
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
 
 
-# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+# One argument can be 128 KiB at most on Linux. A chain of keyed speed grows with the shot,
+# and a push on a curve ease is longer than that whatever the shot.
 LONGEST_INLINE_FILTERS = 60_000
 
 
@@ -1094,7 +1095,9 @@ class Shoot:
         else:
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
         options = [
-            *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
+            *_filter_option(
+                self.folder, ";".join([*chains, *inset_chains, *last]), whole=True
+            ),
             *("-map", "[v]", "-an"),
             *self._encode(),
             *("-frames:v", str(frames)),

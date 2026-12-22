@@ -1,6 +1,8 @@
 from typing import Literal
 
 SAMPLES = 5
+# 7 copies showed as repeated edges while playing; 64 steps a black to white edge by 4 of 255.
+STRAIGHT_MOVE_SAMPLES = 64
 
 
 def smeared(label: str, samples: list[str], prefix: str = "") -> str:

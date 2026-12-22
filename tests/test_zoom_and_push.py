@@ -9,9 +9,15 @@ from pydantic import ValidationError
 
 from pocketmagpie import transitions
 from pocketmagpie.tools import find_tool
-from pocketmagpie.transitions.base import TRANSITIONS, Window, cut_frame
+from pocketmagpie.transitions.base import (
+    TRANSITIONS,
+    Window,
+    cut_frame,
+    off_the_frame,
+)
 
 PUSHING = 3
+UNSEEN_STEP = 10
 
 
 def sharpness(frame):
@@ -52,14 +58,11 @@ def pushed_picture(width, height, frames, paint="", **settings):
     held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
     command = [find_tool("ffmpeg"), "-v", "error"]
     command += ["-f", "lavfi", "-i", f"color=red:{solid}"]
-    command += ["-f", "lavfi", "-i", f"color=blue:{solid}", "-filter_complex"]
-    command += [
-        f"[0:v]{held}[a];[1:v]{paint}{held}[b];{graph}",
-        "-frames:v",
-        str(frames),
-    ]
+    command += ["-f", "lavfi", "-i", f"color=blue:{solid}"]
+    command += ["-filter_complex_script", "/dev/stdin", "-frames:v", str(frames)]
     command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    script = f"[0:v]{held}[a];[1:v]{paint}{held}[b];{graph}".encode()
+    raw = subprocess.run(command, input=script, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
 
 
@@ -103,6 +106,38 @@ def test_a_push_at_ninety_degrees_brings_the_next_shot_in_from_the_top():
     next_shot, _ = pushed(64, 36, 12, angle=90, blur=0)
     halfway = next_shot[6]
     assert halfway[0].all() and not halfway[-1].any()
+
+
+def biggest_jump(frame):
+    return max(np.abs(np.diff(frame, axis=axis)).max() for axis in (0, 1))
+
+
+@pytest.mark.parametrize("angle", [0, 45, 90, 225])
+def test_a_blurred_push_shows_no_repeated_edges(angle):
+    side = 640 if angle % 90 == 0 else 320
+    picture = pushed_picture(side, side, 11, angle=angle, blur=1, ease="linear")
+    assert biggest_jump(picture[5]) <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("angle", [0, 90])
+def test_a_blurred_push_over_a_colour_shows_no_repeated_edges(angle):
+    picture = pushed_picture(
+        640, 640, 11, angle=angle, blur=1, ease="linear", fill="white"
+    )
+    assert biggest_jump(picture[4]) <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("angle", [0, 30])
+def test_the_push_smear_is_as_wide_as_blur_says_and_travels_along_the_angle(angle):
+    side = 320
+    picture = pushed_picture(side, side, 11, angle=angle, blur=0.2, ease="linear")
+    centres = (np.arange(side) + 0.5) / side
+    moved = centres[None, :].repeat(side, axis=0)
+    down = off_the_frame(angle)[1]
+    if down:
+        moved = np.minimum(moved, centres[:, None] / down)
+    still_there = np.clip((moved - 0.4) / 0.2, 0, 1)
+    assert np.abs(picture[5][..., 2] - 255 * (1 - still_there)).max() <= UNSEEN_STEP
 
 
 def rows_run_on(shade, next_shot, rows):

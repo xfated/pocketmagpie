@@ -5,7 +5,7 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
 from pocketmagpie.keys import EASES_LISTED, Ease, eased
-from pocketmagpie.layers.radial import smeared
+from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES, smeared
 from pocketmagpie.transitions.base import (
     CutEase,
     Window,
@@ -15,7 +15,6 @@ from pocketmagpie.transitions.base import (
 )
 from pocketmagpie.transitions.cut import first_then_next
 
-PUSH_SAMPLES = 7
 PAN_EASE: Ease = "cubic-in-out"
 
 
@@ -26,7 +25,7 @@ PAN_EASE: Ease = "cubic-in-out"
         {"angle": 180, "ease": "linear"},
         {"angle": 45, "blur": 0},
     ],
-    version=2,
+    version=3,
 )
 def push(
     on: Window,
@@ -96,7 +95,8 @@ def _moving(
     sign = -1 if arriving else 1
     pad = f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={fill.replace('#', '0x')}"
     crops = [
-        _cropped(on, reach, moved, sign, blur, number) for number in range(PUSH_SAMPLES)
+        _cropped(on, reach, moved, sign, blur, number)
+        for number in range(STRAIGHT_MOVE_SAMPLES)
     ]
     return smeared(label, crops, prefix=f",{pad}")
 
@@ -109,7 +109,7 @@ def _cropped(
     blur: float,
     number: int,
 ) -> str:
-    around = number / (PUSH_SAMPLES - 1) - 0.5
+    around = number / (STRAIGHT_MOVE_SAMPLES - 1) - 0.5
     factor = f"{sign * (1 + blur * around):.6f}"
     return _crop_at(on, reach, f"{moved}*{factor}")
 
@@ -123,7 +123,9 @@ def _crop_at(on: Window, reach: tuple[float, float], along: str) -> str:
 def _panned(on: Window, ease: CutEase, behind: tuple[float, float], blur: float) -> str:
     progress = eased(ease or PAN_EASE, f"min(n/{max(on.frames - 1, 1)},1)")
     moved = f"min(1,max(0,{progress}))"
-    samples = [_pan_crop(on, behind, moved, blur, n) for n in range(PUSH_SAMPLES)]
+    samples = [
+        _pan_crop(on, behind, moved, blur, n) for n in range(STRAIGHT_MOVE_SAMPLES)
+    ]
     return _strip(on, behind) + smeared("pan", samples)
 
 
@@ -153,6 +155,6 @@ def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, fl
 def _pan_crop(
     on: Window, behind: tuple[float, float], moved: str, blur: float, number: int
 ) -> str:
-    around = number / (PUSH_SAMPLES - 1) - 0.5
+    around = number / (STRAIGHT_MOVE_SAMPLES - 1) - 0.5
     smear = f"{blur * around:.6f}*(1-abs(2*{moved}-1))"
     return _crop_at(on, behind, f"({moved}+{smear})")
