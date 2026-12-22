@@ -2,9 +2,9 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
-from pocketmagpie.keys import check_within, frame_at
+from pocketmagpie.keys import check_within
 from pocketmagpie.song import Beats
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.toolkit import Registry
 
 EDGE_TOLERANCE = 1e-3

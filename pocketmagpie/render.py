@@ -40,7 +40,6 @@ from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import frame_at
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.presets import (
@@ -74,6 +73,7 @@ from pocketmagpie.state import (
     file_hash,
     fingerprint,
     folder_settings,
+    frame_at,
     locked,
     refuse_links,
 )
@@ -285,7 +285,9 @@ def render_cut(
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
-    counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
+    counts = [
+        frame_at(b, style.fps) - frame_at(a, style.fps) for a, b in pairwise(ends)
+    ]
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):

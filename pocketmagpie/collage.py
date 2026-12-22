@@ -22,7 +22,6 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.insets import ROUNDING_NOISE
-from pocketmagpie.keys import frame_at
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -36,7 +35,7 @@ from pocketmagpie.order import (
 )
 from pocketmagpie.scan import File
 from pocketmagpie.song import Time
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, frame_at
 
 MOST_CELLS = 48
 VERSION = 2
