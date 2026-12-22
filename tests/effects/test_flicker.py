@@ -74,14 +74,21 @@ def test_a_keyed_strength_builds_up_the_flicker(flickered):
     assert np.abs(means[10:] - GREY).max() > 3
 
 
-@pytest.mark.parametrize(
-    ("mark", "changed"), [("dust", np.less), ("scratches", np.greater)]
-)
-def test_keyed_dust_and_scratches_start_clean_and_build_up(flickered, mark, changed):
-    keys = [{"at": 0, "value": 0}, {"at": 1, "value": 1}]
-    frames = flickered(strength=0, **{mark: keys})
-    assert (frames[0] == GREY).all()
-    assert changed(frames[10:], GREY).any()
+@pytest.mark.parametrize("mark", ["dust", "scratches"])
+def test_dust_and_scratches_keys_count_in_reel_time(mark, monkeypatch, tmp_path):
+    made = []
+
+    def layer(name, draw, seed, amounts, *rest):
+        made.append(amounts)
+        return tmp_path / "layer.mkv"
+
+    monkeypatch.setattr(film, "layer", layer)
+    on = flicker.Canvas(EDGE, EDGE, FPS, 1, 2, tmp_path, 0, 2 * FPS, "flicker")
+    keys = [flicker.Key(at=1, value=0), flicker.Key(at=2, value=1)]
+    flicker.flicker(on, strength=0, **{mark: keys})
+    amounts = made[0]
+    assert amounts[0] == 0
+    assert amounts[15] == pytest.approx(0.5)
 
 
 def test_strength_zero_leaves_the_picture_alone(flickered):
