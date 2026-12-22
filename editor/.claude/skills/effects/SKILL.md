@@ -229,11 +229,13 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   "what the sheet shows"`. The `subject` matte and `object-keys` refuse one that is not
   judged good. `check` in the answer is the verdict already given: don't look again.
 - Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
-  held), nothing extra (another person, its shadow, ground, sky, a wall, something else in
+  held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
   front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
   that comes and goes). Only part of a building or mountain, or a flat or ragged lower edge,
   is bad too. Look at the picture side too, for a part the outline leaves out. When in doubt
   it is bad: a person half cut off is worse than no effect.
+- Read every point off `pmag frames <clip> --start <the command's --start> --count 1`, never
+  off the sheet, whose cells are cropped. The same goes for a piece's `at`.
 - Repair a bad one, then look at the new sheet. Try `--also x,y` on a missing part,
   `--without x,y` on something extra (both repeat, all points on the first frame, `--of
   things --at` only), `--guess largest`, another `--at`, or the other `--of`. Or take another

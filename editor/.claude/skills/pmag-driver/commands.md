@@ -343,7 +343,7 @@ Cut a subject out of a clip, frame by frame, for effects that need a matte. Give
 
 ### pmag check-cutout
 
-Save the judgement of a cut-out, after looking at the sheet of pmag cutouts. Judge it good only when the whole subject is in every cell (head, hands, feet, things held), with nothing extra and no flicker between cells. A cut-out that is not judged good is refused by the subject matte and pmag object-keys. The verdict belongs to this cut-out: another point, range or setting makes a new one, which needs its own look. Judging it again replaces the verdict.
+Save the judgement of a cut-out, after looking at the sheet of pmag cutouts. Judge it good only when the whole subject is in every cell (head, hands, feet, things held unless another cut-out has them), with nothing extra and no flicker between cells. A cut-out that is not judged good is refused by the subject matte and pmag object-keys. The verdict belongs to this cut-out: another point, range or setting makes a new one, which needs its own look. Judging it again replaces the verdict.
 
 - `<cutout>` (str, required): The id that pmag cutouts printed.
 - `<verdict>` (good|bad, required): Whether it cuts out what it should.

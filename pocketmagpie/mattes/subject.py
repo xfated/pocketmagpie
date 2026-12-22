@@ -233,8 +233,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 
 def _cutout_inputs(folder: Folder) -> str:
-    settings = folder_settings(folder).cutouts.model_dump()
-    return fingerprint([FORMAT_VERSION, settings])
+    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
 
 
 @matte(

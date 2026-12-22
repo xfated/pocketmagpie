@@ -2952,7 +2952,7 @@ def check_cutout_(
     """Save the judgement of a cut-out, after looking at the sheet of pmag cutouts.
 
     Judge it good only when the whole subject is in every cell (head, hands, feet,
-    things held), with nothing extra and no flicker between cells. A cut-out that is
+    things held unless another cut-out has them), with nothing extra and no flicker between cells. A cut-out that is
     not judged good is refused by the subject matte and pmag object-keys. The verdict
     belongs to this cut-out: another point, range or setting makes a new one, which
     needs its own look. Judging it again replaces the verdict.

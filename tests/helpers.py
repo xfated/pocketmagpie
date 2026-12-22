@@ -167,10 +167,7 @@ def prepare_two_shots(made, before=None):
         build_two_shots(folder, patch)
 
 
-def save_fake_cutouts(
-    folder, clip, start, end, of, at, shape, matte_on, *, target=None, good=True
-):
-    target = target or Target(of, at)
+def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on, *, good=True):
     file = next(each for each in clips(folder) if each.clip == clip)
     proxy, rate = ready_proxy(folder, file), proxy_fps(folder, file)
     first, total = frame_range(start, end, rate)
@@ -189,7 +186,7 @@ def save_fake_cutouts(
         path="x",
     )
     path = cache_path(
-        folder, proxy, start, end, target, folder_settings(folder).cutouts
+        folder, proxy, start, end, Target(of, at), folder_settings(folder).cutouts
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     mattes = [matte_on(first + number) for number in range(total)]
