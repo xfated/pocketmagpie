@@ -119,6 +119,8 @@ from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import analyse_song
 from pocketmagpie.song_cuts import TALKING_CHECK
+from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
+from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -1071,7 +1073,7 @@ def song(
         _say_lyrics(kept_as)
 
 
-def _read_span(text: str) -> song_library.Span:
+def _read_span(text: str) -> Span:
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
     if not found:
         raise typer.BadParameter(
@@ -3057,6 +3059,120 @@ def remove_a_song(
             "Fix: delete it from ~/.pocketmagpie/songs yourself."
         )
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
+@songs_group.command("match")
+def match_songs(
+    song: Annotated[str, typer.Argument(help="A song from pmag songs, to leave.")],
+    other: Annotated[
+        str | None,
+        typer.Argument(help="The song to go to. Left out: the same song."),
+    ] = None,
+    beats: Annotated[
+        int,
+        typer.Option(min=1, max=64, help="Beats compared before and after each place."),
+    ] = 8,
+    semitones: Annotated[
+        int,
+        typer.Option(
+            min=-MOST_SEMITONES,
+            max=MOST_SEMITONES,
+            help="Compare as if the other song were moved by this much.",
+        ),
+    ] = 0,
+    leave: Annotated[
+        str | None, typer.Option(help="START-END in seconds: leave only in there.")
+    ] = None,
+    enter: Annotated[
+        str | None, typer.Option(help="START-END in seconds: enter only in there.")
+    ] = None,
+    most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 8,
+    as_json: Json = False,
+) -> None:
+    """Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is about the percent that join would stretch the other song by, as the tempo is fitted near the join, and key.semitones is the move at which the two songs' notes are most alike."""
+    found = song_library.match_songs(
+        song,
+        other,
+        beats=beats,
+        semitones=semitones,
+        leave=_read_span(leave) if leave else None,
+        enter=_read_span(enter) if enter else None,
+        most=most,
+    )
+    if as_json:
+        _print_json(found)
+        return
+    _print_places(found, semitones)
+
+
+def _print_places(found: dict[str, Any], semitones: int) -> None:
+    say(
+        f"Tempo change {found['tempo_change']:+g} %, closest key move "
+        f"{found['key']['semitones']:+d} semitones ({found['key']['alike']:g})"
+    )
+    if not found["places"]:
+        say(
+            "No places found. Fix: fewer --beats, or a wider or no --leave and --enter."
+        )
+        return
+    for place in found["places"]:
+        say(
+            f"leave {place['leave']:g} s  enter {place['enter']:g} s  "
+            f"alike {place['alike']:g}  level {place['level_db']:+g} dB"
+        )
+    best = found["places"][0]
+    moved = f":{semitones:+d}" if semitones else ""
+    say(
+        f"To join: pmag songs join {found['song']}:-{best['leave']:g} "
+        f"{found['other']}:{best['enter']:g}-{moved}"
+    )
+
+
+@songs_group.command("join")
+def join_songs(
+    parts: Annotated[
+        list[str],
+        typer.Argument(metavar="PART...", help=f"Two or more, in order: {PART_HELP}."),
+    ],
+    fade_beats: Annotated[
+        float,
+        typer.Option(min=0, max=16, help="Length of each crossfade, in beats."),
+    ] = 1,
+    match_level: Annotated[
+        bool,
+        typer.Option(
+            "--match-level/--no-match-level",
+            help="Bring other songs to the loudness of the first.",
+        ),
+    ] = True,
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. <first>_join, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Join parts of kept songs on the beat into a new kept song. The songs used stay as they are. Each join moves to the nearest beat, and another song is stretched to the tempo of the first part with its pitch kept. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`. joined[].at of --json says where each part starts in it."""
+    made = song_library.join_songs(
+        parts, fade_beats=fade_beats, match_level=match_level, new_name=name
+    )
+    record = song_library.read_kept(made.path)
+    facts = record.model_dump(
+        mode="json", include={"length", "tempo", "from_reference", "joined"}
+    )
+    if as_json:
+        _print_json(
+            {"name": made.name, "file": tilde(made.path), "new": made.new}
+            | facts
+            | song_library.said_facts(record)
+        )
+        return
+    say(
+        f"{'Kept' if made.new else 'Already kept as'} {made.name}, {record.length:g} s, "
+        f"{_cleared_text(record.cleared)}."
+    )
+    for part in record.joined:
+        say(f"At {part.at:g} s: {part.song} {part.start:g}-{part.end:g} s")
+    say(f"To use it: pmag song --kept {made.name}")
 
 
 @app.command("export")

@@ -34,10 +34,11 @@ jobs:
         run: uv sync --locked
       - name: Check every locked package for known vulnerabilities
         run: uv audit --locked --preview-features audit-command
+      # GHSA-rr9w-vmjp-9cg9 is a crash in Pillow's ImageMath, which pmag never calls. It had no fix on 2026-12-22.
       - name: Check the packages of the video model program for known vulnerabilities
-        run: uv audit --script pocketmagpie/engines/watch_mlx.py --locked --preview-features audit-command
+        run: uv audit --script pocketmagpie/engines/watch_mlx.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
       - name: Check the packages of the cut-out model program for known vulnerabilities
-        run: uv audit --script pocketmagpie/engines/sam_torch.py --locked --preview-features audit-command
+        run: uv audit --script pocketmagpie/engines/sam_torch.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
       - name: Install ffmpeg and exiftool for the media tests
