@@ -339,12 +339,12 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     added = [
         printed_effect(use, min(use.to, round(total, 6)), beats)
         for use in cut.effects
-        if _starts_before_the_end(use.from_, total, fps)
+        if starts_before_the_end(use.from_, total, fps)
     ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
         for inset in cut.insets
-        if _starts_before_the_end(inset.from_, total, fps)
+        if starts_before_the_end(inset.from_, total, fps)
     ]
     heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
@@ -361,7 +361,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     return plan.model_dump(exclude_none=True)
 
 
-def _starts_before_the_end(start: float, total: float, fps: float) -> bool:
+def starts_before_the_end(start: float, total: float, fps: float) -> bool:
     return frame_at(start, fps) < frame_at(total, fps)
 
 
