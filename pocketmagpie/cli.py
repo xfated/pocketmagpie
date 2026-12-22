@@ -3893,7 +3893,7 @@ def get_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads an 18 MB archive from Ubuntu and keeps the one recording, raised to an even loudness. Freesound gives a preview quality file."""
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. Freesound gives a preview quality file."""
     library.check_free_name(name)
     library.check_role(role)
     row = online.details(identifier)
