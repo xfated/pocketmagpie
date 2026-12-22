@@ -1425,12 +1425,12 @@ def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
 
 def test_only_known_camera_places_and_sound_sources_are_kept(folder):
     reply = notes_reply(
-        camera_in="a car, bus or truck",
-        sound_sources=["a train", "a dragon", "birds"],
+        camera_in="A car or bus.",
+        sound_sources=["a  train", "a dragon", "Birds"],
     )
     [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
     assert (found.notes.camera_in, found.notes.sound_sources) == (
-        "a car, bus or truck",
+        "a car or bus",
         ["a train", "birds"],
     )
     odd = notes_reply(camera_in="a spaceship")
@@ -1447,6 +1447,15 @@ def test_sights_are_read_from_the_saved_watch_of_a_clip(folder, monkeypatch):
     watch.watch_all(folder, Fake(lambda job: reply))
     assert sight.sights(folder, "c001") == [sight.Sight(0, 3, {"on foot", "birds"})]
     assert sight.sights(folder, "c009") == []
+
+
+def test_a_part_without_a_usable_answer_gives_no_sight(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.margin=0")
+    monkeypatch.setattr(watch, "MAX_PARTS", 1)
+    watch.watch_all(folder, Fake(lambda job: notes_reply(camera_in="a spaceship")))
+    assert sight.sights(folder, "c001") == []
 
 
 def test_the_prompt_offers_every_camera_place_and_sound_source():

@@ -61,9 +61,10 @@ those moments, not for everything.
    car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
    use only kinds with `seen` true. A kind with `seen` null was not checked: check it on
    stills before you use it. Kinds in `unseen` were heard where nothing that makes them
-   was seen: never use them. Music or singing that isn't seen is background, not a
-   moment. For a clip with a kind worth keeping,
-   `pmag sound-timeline <clip> --json` gives the times. Look at stills around them
+   was seen: never use them. If every kind is unchecked, the clips were watched before
+   this check: run the queue of step 2 again. For a clip with a kind worth keeping,
+   `pmag sound-timeline <clip> --json` gives the times: use only the spans with `seen`
+   true, or null once checked on stills. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
    among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an
    error: go on with frames.

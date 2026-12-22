@@ -28,13 +28,13 @@ SEEN_AS: dict[Label, tuple[str, ...]] = {
     "clinks": ("glasses or dishes",),
     "footsteps": ("people walking", "on foot"),
     "train": ("a train",),
-    "traffic": ("cars or road traffic", "a car, bus or truck"),
+    "traffic": ("cars or road traffic", "a car or bus"),
     "aircraft": ("a plane or helicopter", "a plane"),
     "boat": ("a boat",),
     "siren": ("an emergency vehicle",),
     "wind": ("wind moving trees or grass",),
     "wind_noise": (),
-    "water": ("a stream, river, waves or fountain",),
+    "water": ("running water or waves",),
     "rain": ("rain",),
     "birds": ("birds",),
     "insects": ("insects",),
@@ -42,6 +42,16 @@ SEEN_AS: dict[Label, tuple[str, ...]] = {
     "fire": ("fire",),
     "fireworks": ("fireworks",),
     "bells": ("bells",),
+}
+
+
+MAYBE_OUT_OF_VIEW: set[Label] = {
+    "laughter",
+    "cheering",
+    "applause",
+    "speech",
+    "chatter",
+    "shouting",
 }
 
 
@@ -68,15 +78,19 @@ class Sight(NamedTuple):
     things: set[str]
 
 
+def _things(notes: watch.ClipNotes) -> set[str]:
+    return {notes.camera_in, *notes.sound_sources} - {""}
+
+
 def sights(folder: Folder, clip: str) -> list[Sight]:
     try:
         watched = watch.saved_results(folder, clip).parts
     except UserError:
         return []
     return [
-        Sight(each.start, each.end, {each.notes.camera_in, *each.notes.sound_sources})
+        Sight(each.start, each.end, things)
         for each in watched
-        if isinstance(each.notes, watch.ClipNotes)
+        if isinstance(each.notes, watch.ClipNotes) and (things := _things(each.notes))
     ]
 
 
@@ -89,7 +103,9 @@ def seen(event: Event, found: list[Sight]) -> bool | None:
     ]
     if not names or not around:
         return None
-    return any(things & names for things in around)
+    if any(things & names for things in around):
+        return True
+    return None if event.label in MAYBE_OUT_OF_VIEW else False
 
 
 def _with_sight(found: list[Event], looked: list[Sight]) -> list[Event]:

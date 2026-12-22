@@ -8,6 +8,7 @@ import pytest
 from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import watch
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import sight, timeline
@@ -314,8 +315,8 @@ def heard_at(label, start, end):
 
 def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera_in_it():
     looked = [
-        sight.Sight(0, 6, {"a car, bus or truck"}),
-        sight.Sight(6, 12, {"on foot", "a stream, river, waves or fountain"}),
+        sight.Sight(0, 6, {"a car or bus"}),
+        sight.Sight(6, 12, {"on foot", "running water or waves"}),
     ]
     assert [
         sight.seen(heard_at(label, start, end), looked)
@@ -329,8 +330,15 @@ def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera
             ("birds", 13, 14),
             ("traffic", 6, 8),
             ("footsteps", 5, 6),
+            ("laughter", 1, 2),
         ]
-    ] == [False, True, True, True, False, None, None, False, False]
+    ] == [False, True, True, True, False, None, None, False, False, None]
+
+
+def test_every_kind_is_seen_as_choices_that_the_video_model_is_offered():
+    offered = set(watch.SOUND_SOURCES + watch.CAMERA_PLACES)
+    assert set(sight.SEEN_AS) == set(timeline.GROUPS)
+    assert {name for names in sight.SEEN_AS.values() for name in names} <= offered
 
 
 def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():

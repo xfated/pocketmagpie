@@ -2821,10 +2821,12 @@ def sound_timeline_(
     Each sound is checked against what the video model saw in the same part of the clip
     (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it
     (a car for traffic, on foot for footsteps), false when it saw none, and null when that
-    part isn't watched yet or the sound isn't a thing to see (wind_noise).
+    part isn't watched yet, the sound isn't a thing to see (wind_noise), or people out of
+    view could make it (laughter, cheering, applause, speech, chatter, shouting).
 
     With --all, hear every clip with a sound track and say which kinds each one has,
-    for how many seconds. Kinds never seen are left out of `sounds` and named in `unseen`.
+    for how many seconds. A kind that is not seen each time it is heard is left out of `sounds` and named in
+    `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
@@ -2845,7 +2847,8 @@ def sound_timeline_(
         say("No sound track.")
         return
     for each in found.events:
-        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+        sight = {True: "seen", False: "not seen", None: "unchecked"}[each.seen]
+        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}  {sight}")
     levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
     say(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
     say(f"{len(found.events)} events.")

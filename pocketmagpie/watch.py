@@ -93,7 +93,7 @@ SOUND_SOURCES = (
     "a boat",
     "an emergency vehicle",
     "wind moving trees or grass",
-    "a stream, river, waves or fountain",
+    "running water or waves",
     "rain",
     "birds",
     "insects",
@@ -104,7 +104,7 @@ SOUND_SOURCES = (
     "music being played",
 )
 CAMERA_PLACES = (
-    "a car, bus or truck",
+    "a car or bus",
     "a train",
     "a plane",
     "a boat",
@@ -112,10 +112,6 @@ CAMERA_PLACES = (
     "standing still",
     "other",
 )
-
-
-def _choices(names: tuple[str, ...]) -> str:
-    return "; ".join(names)
 
 
 CLIP_PROMPT = (
@@ -149,8 +145,8 @@ def clip_prompt(length: Seconds) -> str:
         length=length,
         max_events=MAX_EVENTS,
         max_awkward=MAX_AWKWARD,
-        places=_choices(CAMERA_PLACES),
-        sources=_choices(SOUND_SOURCES),
+        places="; ".join(CAMERA_PLACES),
+        sources="; ".join(SOUND_SOURCES),
     )
 
 
@@ -430,6 +426,15 @@ def _clean_events(events: list[Event], part: Part, cleaner: Cleaner) -> list[Eve
     return cleaned[:MAX_EVENTS]
 
 
+def _plain(text: str) -> str:
+    return " ".join(text.lower().strip(" .").split())
+
+
+def _chosen(names: tuple[str, ...], answers: list[str]) -> str:
+    given = {_plain(each) for each in answers}
+    return next((name for name in names if name in given), "")
+
+
 def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
     notes = ClipNotes.model_validate(notes)
     awkward = []
@@ -444,8 +449,10 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
-        camera_in=notes.camera_in if notes.camera_in in CAMERA_PLACES else "",
-        sound_sources=[name for name in SOUND_SOURCES if name in notes.sound_sources],
+        camera_in=_chosen(CAMERA_PLACES, [notes.camera_in]),
+        sound_sources=[
+            name for name in SOUND_SOURCES if _chosen((name,), notes.sound_sources)
+        ],
     )
 
 
