@@ -1,8 +1,6 @@
-import subprocess
-
 import numpy as np
 import pytest
-from contracts.checks import FPS
+from contracts.checks import FPS, rgb_frames
 from looks import (
     SECONDS,
     box,
@@ -12,7 +10,6 @@ from looks import (
 )
 
 from pocketmagpie import effects
-from pocketmagpie.tools import find_tool
 
 EDGE = 128
 MIDDLE = EDGE // 2
@@ -126,8 +123,6 @@ def test_the_same_effect_twice_and_behind_a_mask_still_runs(name, tmp_path):
         )
         for canvas, given in uses
     )
-    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i"]
-    command += [f"testsrc2=s=66x38:r={FPS}:d={SECONDS}", "-vf", f"format=gbrp,{chain}"]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    assert len(raw) == FPS * 66 * 38 * 3
+    command = ["-f", "lavfi", "-i", f"testsrc2=s=66x38:r={FPS}:d={SECONDS}"]
+    command += ["-vf", f"format=gbrp,{chain}"]
+    assert len(rgb_frames(command, 66, 38)) == FPS

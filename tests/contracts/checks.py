@@ -44,11 +44,17 @@ SINGLE_THREAD = [
 ]
 
 
-def decode(args: list[str]) -> np.ndarray:
-    command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *args]
+def rgb_frames(
+    args: list[str], width: int, height: int, fed: bytes | None = None
+) -> np.ndarray:
+    command = [find_tool("ffmpeg"), "-v", "error", *args]
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
+    raw = subprocess.run(command, check=True, capture_output=True, input=fed).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
+
+
+def decode(args: list[str]) -> np.ndarray:
+    return rgb_frames([*SINGLE_THREAD, *args], EDGE, EDGE).astype(int)
 
 
 def drawn(

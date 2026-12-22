@@ -1,5 +1,5 @@
 import numpy as np
-from graphs import flat, joined
+from looks import flat, joined
 
 from pocketmagpie import transitions
 

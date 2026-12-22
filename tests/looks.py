@@ -1,11 +1,11 @@
-import subprocess
 from pathlib import Path
 
 import numpy as np
-from contracts.checks import FPS, ROUNDING
+from contracts.checks import FPS, ROUNDING, rgb_frames
 
-from pocketmagpie import effects
-from pocketmagpie.tools import find_tool, run_tool
+from pocketmagpie import effects, transitions
+from pocketmagpie.tools import run_tool
+from pocketmagpie.transitions.base import Then, Window
 
 SECONDS = 1
 
@@ -28,16 +28,14 @@ def look_frames(
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
     size = f"s={edge}x{tall}:r={FPS}:d={SECONDS}"
     picture = f"{source}={size}" if source else f"color={backdrop}:{size}"
-    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
+    command = ["-f", "lavfi", "-i", picture]
     command += [
         "-vf",
         f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}",
         "-frames:v",
         str(frames),
     ]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(frames, tall, edge, 3).astype(float)
+    return rgb_frames(command, edge, tall).astype(float)
 
 
 def made_filter(name: str, width: int, height: int, **settings) -> str:
@@ -78,32 +76,49 @@ def through_effect(
     start: int = 0,
     first: int = 0,
     end: int | None = None,
+    cache: Path | None = None,
+    then: tuple[tuple[str, dict], ...] = (),
     **settings,
 ) -> np.ndarray:
     frames, tall, wide, _ = clip.shape
-    tool = effects.EFFECTS[name]
-    on = effects.Canvas(
-        wide,
-        tall,
-        FPS,
-        start / FPS,
-        (end or first + frames) / FPS,
-        None,
-        first,
-        frames,
-        name,
+    stop = first + frames if end is None else end
+    made = []
+    for number, (effect, given) in enumerate([(name, settings), *then]):
+        tool = effects.EFFECTS[effect]
+        on = effects.Canvas(
+            wide,
+            tall,
+            FPS,
+            start / FPS,
+            stop / FPS,
+            cache,
+            first,
+            frames,
+            f"{effect}{number}",
+        )
+        made.append(tool.make(on, **dict(tool.settings.model_validate(given))))
+    command = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{wide}x{tall}"]
+    command += ["-r", str(FPS), "-i", "pipe:0"]
+    command += ["-vf", f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{','.join(made)}"]
+    return rgb_frames(command, wide, tall, clip.tobytes())
+
+
+def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings):
+    width, height = frame
+    on = Window(width, height, FPS, frames, cache)
+    graph = transitions.graph(Then(transition=name, settings=settings), on)
+    command = []
+    for source in (before, after):
+        first, comma, rest = source.partition(",")
+        sized = f"{first}:s={width}x{height}:r={FPS}{comma}{rest}"
+        command += ["-f", "lavfi", "-i", sized]
+    inputs = ";".join(
+        f"[{number}:v]format=gbrp,trim=end_frame={frames}[{label}]"
+        for number, label in enumerate("ab")
     )
-    made = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    command = [find_tool("ffmpeg"), "-v", "error", "-f", "rawvideo"]
-    command += ["-pix_fmt", "rgb24", "-s", f"{wide}x{tall}", "-r", str(FPS)]
-    command += [
-        "-i",
-        "pipe:0",
-        "-vf",
-        f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
-    ]
-    command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(
-        command, check=True, capture_output=True, input=clip.tobytes()
-    ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, tall, wide, 3)
+    command += ["-filter_complex", f"{inputs};{graph}[out]", "-map", "[out]"]
+    return rgb_frames(command, width, height).astype(float)
+
+
+def flat(colour):
+    return f"color=c={colour}"

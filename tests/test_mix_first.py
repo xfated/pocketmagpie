@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from graphs import FPS, flat, joined
+from looks import FPS, flat, joined
 
 from pocketmagpie import transitions
 from pocketmagpie.transitions.base import Then, Window
