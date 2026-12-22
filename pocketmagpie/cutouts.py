@@ -3,6 +3,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
+from functools import cache
 from math import ceil, floor
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -26,6 +27,8 @@ from pocketmagpie.state import (
     UserError,
     clamp_range,
     clip_fix,
+    file_hash,
+    fingerprint,
     folder_settings,
     refuse_links,
     replace_file,
@@ -450,6 +453,10 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
+    def number_of(self, proxy_frame: int) -> int:
+        number = proxy_frame - round(self.start * self.fps)
+        return min(max(0, number), len(self.present) - 1)
+
     def matte(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
@@ -466,6 +473,28 @@ def load_saved(path: Path) -> SavedCutouts:
             float(saved["fps"]),
             float(saved["start"]),
         )
+
+
+def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
+    if matte.shape == (size[1], size[0]):
+        return matte
+    return np.asarray(
+        cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
+    )
+
+
+@cache
+def _hashed(path: Path, modified: int, size: int) -> str:
+    return file_hash(path)
+
+
+def cut_out_hash(path: Path) -> str:
+    found = path.stat()
+    return _hashed(path, found.st_mtime_ns, found.st_size)
+
+
+def cutout_inputs(folder: Folder) -> str:
+    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
 
 
 def cutouts_command(
@@ -566,17 +595,9 @@ def saved_cutouts(
     of: Of,
     at: Point | None,
     guess: Guess,
+    shorter_fix: str,
 ) -> Path:
-    found = _located(
-        folder,
-        clip,
-        start,
-        end,
-        of,
-        at,
-        guess,
-        "land the piece earlier, move `in` earlier, or end the inset earlier",
-    )
+    found = _located(folder, clip, start, end, of, at, guess, shorter_fix)
     if not found.path.exists():
         raise UserError(
             f"{clip} {found.start:g}-{found.end:g} s has no saved cut-out. Fix: on a "

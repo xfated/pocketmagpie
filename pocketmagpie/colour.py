@@ -2,7 +2,7 @@ import hashlib
 import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from math import log
 from pathlib import Path
 from statistics import median
@@ -137,17 +137,22 @@ def grade_filter(cache: Path, clip: Grade, reel: Grade) -> str:
     wanted = f"{GRADE_MATHS_VERSION} {GRADE_LUT_POINTS} {clip.model_dump_json()}"
     wanted += reel.model_dump_json()
     name = hashlib.blake2b(wanted.encode(), digest_size=12).hexdigest()
-    path = cache / f"{name}.cube"
+    path = cube_file(
+        cache / f"{name}.cube", lambda grid: grade(grade(grid, clip), reel)
+    )
+    return f"format=gbrp16le,{lut_filter(path)},"
+
+
+def cube_file(path: Path, coloured: Callable[[NDArray[Any]], NDArray[Any]]) -> Path:
     if not path.exists():
         axis = np.linspace(0, 1, GRADE_LUT_POINTS)
         blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
         grid = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
-        rows = grade(grade(grid, clip), reel)
         text = f"LUT_3D_SIZE {GRADE_LUT_POINTS}\n"
-        text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows)
+        text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in coloured(grid))
         refuse_links(path)
         replace_file(path, text.encode())
-    return f"format=gbrp16le,{lut_filter(path)},"
+    return path
 
 
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
