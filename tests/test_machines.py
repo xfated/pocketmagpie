@@ -1,6 +1,9 @@
 import fcntl
 import json
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -12,13 +15,13 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import health, machines, pipeline, render, tools
+from pocketmagpie import health, machines, pipeline, render, state, tools
 from pocketmagpie.assemble import Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record, cancellable
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import activities, is_locked, locked, open_folder
+from pocketmagpie.state import Busy, activities, is_locked, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -302,6 +305,64 @@ def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypa
             with pytest.raises(machines.UserError, match="was cancelled"):
                 each.result(0.5)
     assert jobs(folder) == ["cancelled", "cancelled"]
+
+
+def test_a_refused_retry_leaves_the_running_render_listed_and_cancellable(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    words = r"render that started at \d\d:\d\d is still running. Fix: wait for it"
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    for final in (False, True):
+        step = "final" if final else "draft"
+        with ThreadPoolExecutor() as pool:
+            running = pool.submit(render.render, folder, final=final)
+            assert started.wait(5)
+            with pytest.raises(Busy, match=f"The {step} {words}"):
+                render.render(folder, final=False)
+            found = json.loads(pmag("status", "--json").stdout)["jobs"]
+            listed = {job["step"]: job["state"] for job in found}
+            assert listed[step] == "running"
+            if final:
+                lock = folder.state / "project/stamps/edit.lock"
+                with pytest.raises(Busy, match=words), locked(lock):
+                    pass
+            assert cancel().exit_code == 0
+            with pytest.raises(machines.UserError, match="was cancelled"):
+                running.result(5)
+        started.clear()
+
+
+SLOW_PMAG = """
+import sys
+from pocketmagpie import render, tools
+from pocketmagpie.cli import app
+
+def render_cut(*args, **kwargs):
+    script = 'echo $$ > "$0"; exec /bin/sleep 60'
+    tools._run("sh", ["/bin/sh", "-c", script, sys.argv[1]], 120)
+
+render.render_cut = render_cut
+app(["render"])
+"""
+
+
+def test_a_terminated_render_is_cancelled_and_leaves_no_tool(folder, tmp_path):
+    pid_file = tmp_path / "tool.pid"
+    command = [sys.executable, "-c", SLOW_PMAG, str(pid_file)]
+    with subprocess.Popen(command, stdout=subprocess.DEVNULL) as running:
+        try:
+            end = time.monotonic() + 20
+            while not (pid_file.exists() and pid_file.read_text().endswith("\n")):
+                assert time.monotonic() < end and running.poll() is None
+                time.sleep(0.02)
+            running.terminate()
+            assert running.wait(10) == 128 + signal.SIGTERM
+        finally:
+            running.kill()
+    assert jobs(folder) == ["cancelled"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
 
 
 def test_cancel_ends_a_render_that_waits_for_memory(folder, monkeypatch):

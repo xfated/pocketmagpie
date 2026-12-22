@@ -1,5 +1,6 @@
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -392,3 +393,13 @@ def test_a_program_and_what_it_started_are_stopped_on_the_event(tmp_path):
         while time.monotonic() < end:
             os.kill(child, 0)
             time.sleep(0.05)
+
+
+def test_an_ignored_hangup_stays_ignored():
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with tools.exiting_on_hangup():
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+            assert callable(signal.getsignal(signal.SIGTERM))
+    finally:
+        signal.signal(signal.SIGHUP, before)

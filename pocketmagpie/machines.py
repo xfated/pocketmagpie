@@ -3,7 +3,7 @@ import secrets
 import threading
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -185,6 +185,13 @@ def _files(step: Step) -> tuple[Path, Path]:
     return step.stamps.parent / "jobs.jsonl", step.stamps / "render.lock"
 
 
+def render_holder(step_name: str) -> str:
+    return (
+        f"The {step_name} render that started at {_now():%H:%M} is still running. "
+        "Fix: wait for it, or stop it with pmag render --cancel"
+    )
+
+
 @contextmanager
 def job(step: Step) -> Iterator[None]:
     path, running = _files(step)
@@ -195,11 +202,11 @@ def job(step: Step) -> Iterator[None]:
 
     save(now)
     try:
-        with locked(step.lock), locked(running):
+        with locked(step.lock, holder=render_holder(step.name)), locked(running):
             now = save(now.move(JOB, "running"))
             yield
         save(now.move(JOB, "done"))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         save(now.move(JOB, "cancelled"))
         raise
     except BaseException as error:
@@ -210,17 +217,26 @@ def job(step: Step) -> Iterator[None]:
 def last_job(step: Step) -> Job | None:
     path, running = _files(step)
     lines = Job.load_lines(path)
+    holder = _lock_holder(lines) if is_locked(running) else None
+    if holder and holder.step == step.name:
+        return holder
     found = [line for line in lines if line.step == step.name]
     if not found:
         return None
     last = found[-1]
-    if last.state == "running":
-        newest = [line for line in lines if line.state == "running"][-1]
-        alive = last.id == newest.id and is_locked(running)
-    else:
-        waited = (_now() - last.at).total_seconds()
-        alive = last.state != "queued" or waited < PATIENCE * 2
-    return last if alive else last.move(JOB, "failed", "interrupted")
+    waited = (_now() - last.at).total_seconds()
+    ended = last.state == "running" or (
+        last.state == "queued" and waited >= PATIENCE * 2
+    )
+    return last.move(JOB, "failed", "interrupted") if ended else last
+
+
+def _lock_holder(lines: list[Job]) -> Job | None:
+    started = [line.id for line in lines if line.state == "running"]
+    if not started:
+        return None
+    latest = [line for line in lines if line.id == started[-1]][-1]
+    return latest if latest.state == "running" else None
 
 
 def _render_files(stamps: Path) -> tuple[Path, Path]:
@@ -232,12 +248,19 @@ def _token(path: Path) -> bytes:
     return path.read_bytes() if path.exists() else b""
 
 
+def _ending_on_hangup() -> AbstractContextManager[None]:
+    # Python sets signal handlers on the main thread only. The app renders in workers.
+    if threading.current_thread() is threading.main_thread():
+        return tools.exiting_on_hangup()
+    return nullcontext()
+
+
 @contextmanager
 def cancellable(stamps: Path) -> Iterator[None]:
     active, request = _render_files(stamps)
     # Read before the lock is taken: a cancel that sees the lock then changes it.
     before = _token(request)
-    with locked(active, kind=fcntl.LOCK_SH):
+    with _ending_on_hangup(), locked(active, kind=fcntl.LOCK_SH):
         stop = tools.stop.get() or threading.Event()
         reset = tools.stop.set(stop)
         cancelled, ended = threading.Event(), threading.Event()

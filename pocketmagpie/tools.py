@@ -415,7 +415,9 @@ def exiting_on_hangup(
     if ignoring_interrupt:
         handlers[signal.SIGINT] = signal.SIG_IGN
     before = {
-        number: signal.signal(number, handler) for number, handler in handlers.items()
+        number: signal.signal(number, handler)
+        for number, handler in handlers.items()
+        if signal.getsignal(number) != signal.SIG_IGN
     }
     try:
         yield

@@ -672,6 +672,7 @@ def locked(
     patience: float | None = None,
     busy: str = BUSY,
     kind: int = fcntl.LOCK_EX,
+    holder: str = "",
 ) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
@@ -680,14 +681,35 @@ def locked(
     end = time.monotonic() + (PATIENCE if patience is None else patience)
     while not (lock := _flock(path, kind)):
         if time.monotonic() > end:
-            raise Busy(busy)
+            raise Busy(_holder_words(path) or busy if busy == BUSY else busy)
         time.sleep(0.05)
-    held.add(path)
     try:
+        if kind == fcntl.LOCK_EX:
+            _name_holder(lock, path, holder)
+        held.add(path)
         yield
     finally:
-        held.remove(path)
+        held.discard(path)
         os.close(lock)
+
+
+HOLDER_BYTES = 300
+
+
+def _holder_words(path: Path) -> str:
+    with path.open("rb") as file:
+        return file.read(HOLDER_BYTES).decode(errors="replace")
+
+
+def _name_holder(lock: int, path: Path, holder: str) -> None:
+    facts = os.fstat(lock)
+    if not holder and not facts.st_size:
+        return
+    # A hard link from a folder that came from someone else could be an original.
+    if facts.st_nlink > 1:
+        raise UserError(f"{path} has a second name. Fix: remove it.")
+    os.ftruncate(lock, 0)
+    os.write(lock, holder.encode())
 
 
 def _flock(path: Path, kind: int) -> int | None:
