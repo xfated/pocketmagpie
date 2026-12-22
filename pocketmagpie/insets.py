@@ -81,6 +81,7 @@ class Inset(State):
     matte: Mask | None = None
     window: bool = False
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
+    above_effects: bool = Field(default=False, exclude_if=lambda above: not above)
 
     @property
     def playback(self) -> Playback:

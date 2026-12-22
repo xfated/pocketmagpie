@@ -533,17 +533,21 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     )
 
 
-def stack(
-    base: str, scene: Scene, first_input: int, shot_first: int
+def chains(scene: Scene, first_input: int, shot_first: int) -> list[str]:
+    return [
+        f"{_chain(on, scene, first_input + number, shot_first)}[inset{number}]"
+        for number, on in enumerate(scene.over)
+    ]
+
+
+def overlaid(
+    base: str, scene: Scene, shot_first: int, *, above_effects: bool
 ) -> tuple[list[str], str]:
-    over = scene.over
     parts: list[str] = []
     label = base
-    for number, on in enumerate(over):
-        parts.append(
-            f"{_chain(on, scene, first_input + number, shot_first)}[inset{number}]"
-        )
-    for number, on in enumerate(over):
+    for number, on in enumerate(scene.over):
+        if on.layer.inset.above_effects != above_effects:
+            continue
         after = f"stacked{number}"
         parts.append(
             f"[{label}][inset{number}]{_overlay(on, scene, shot_first)}[{after}]"

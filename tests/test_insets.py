@@ -607,10 +607,29 @@ def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
     assert "matte" not in saved
     assert "window" not in saved
     assert "fill" not in saved
+    assert "above_effects" not in saved
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
     assert "matte" not in printed
     assert "window" not in printed
     assert "fill" not in printed
+    assert "above_effects" not in printed
+
+
+def test_the_printed_edit_keeps_the_fill_and_the_place_above_the_effects(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+        "fill": "#0000ff",
+        "above_effects": True,
+    }
+    built = pmag("build", json.dumps(shots(inset)))
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    [shown] = json.loads(printed)["insets"]
+    assert (shown["fill"], shown["above_effects"]) == ("#0000ff", True)
+    assert pmag("build", printed)["revision"] == built["revision"]
 
 
 def test_a_filled_inset_flickers_as_its_opacity_keys_say(folder):
@@ -631,6 +650,21 @@ def test_a_filled_inset_flickers_as_its_opacity_keys_say(folder):
     frames = draft_frames()
     shown = [seen(frames, n, 0.5, 0.5) for n in (7, 10, 13)]
     assert shown == ["blue", "red", "blue"]
+
+
+@pytest.mark.parametrize("then", [None, {"transition": "mix", "length": 0.4}])
+def test_only_an_inset_above_the_effects_is_not_covered_by_them(folder, then):
+    def half(x, **more):
+        span = {"from": 0.2, "to": 0.9, "box": box(x, 0.5, 0.5, 1)}
+        return {"clip": GREEN, "in": 0} | span | more
+
+    cover = {"effect": "flat", "from": 0, "to": 1.1, "settings": {}}
+    plan = shots(half(0.25, above_effects=True), half(0.75), then=then)
+    pmag("build", json.dumps(plan | {"effects": [cover]}))
+    frames = draft_frames()
+    for number in (10, 14, 16, 20):
+        assert seen(frames, number, 0.25, 0.5) == "green"
+        assert seen(frames, number, 0.75, 0.5) == "other"
 
 
 def test_a_matted_inset_puts_its_matte_version_in_the_render_stamp(folder):

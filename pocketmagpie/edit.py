@@ -221,6 +221,12 @@ class Laid(State):
         "of its picture, with the same box, matte and opacity, so a matte gives a "
         "silhouette and opacity keys make it flicker. Left out: the picture is shown.",
     )
+    above_effects: bool = Field(
+        default=False,
+        strict=True,
+        description="true: the inset is drawn over the effects and collages, so they "
+        "don't cover or change it. Left out: it is drawn under them.",
+    )
     out: float | None = Field(
         default=None,
         ge=0,
@@ -474,6 +480,7 @@ def _printed_inset(
         "matte": inset.matte,
         "window": inset.window,
         "fill": inset.fill,
+        "above_effects": inset.above_effects,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -946,6 +953,7 @@ def _inset(
             "matte": each.matte,
             "window": each.window,
             "fill": each.fill,
+            "above_effects": each.above_effects,
             "crops": each.crops,
         }
     )

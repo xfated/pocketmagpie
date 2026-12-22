@@ -687,6 +687,15 @@ def _timed(before: int, under: list[str]) -> str:
     return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
 
 
+def _finished(
+    scene: compose.Scene, label: str, effects_chain: str, shot_first: int
+) -> list[str]:
+    above, top = compose.overlaid("effected", scene, shot_first, above_effects=True)
+    if not above:
+        return [f"[{label}]{effects_chain},{OUT}[v]"]
+    return [f"[{label}]{effects_chain}[effected]", *above, f"[{top}]{OUT}[v]"]
+
+
 def _filters(
     folder: Folder,
     file: File,
@@ -723,11 +732,13 @@ def _filters(
         stabilising=stabilising,
     )
     if scene and scene.over:
-        stages, label = compose.stack("base", scene, 1, before)
+        chains = compose.chains(scene, 1, before)
+        below, label = compose.overlaid("base", scene, before, above_effects=False)
         tail = _timed(before, under) if under else "null"
         around = compose.fitted(size, behind, blur, label="base_")
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
-        graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
+        finished = _finished(scene, label, tail, before)
+        graph = ";".join([base, *chains, *below, *finished])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
         around = compose.fitted(size, behind, blur)
@@ -1078,16 +1089,15 @@ class Shoot:
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over)
         scene = self._scene(over)
-        stages, label = compose.stack("window", scene, 2, first)
+        inset_chains = compose.chains(scene, 2, first)
+        below, label = compose.overlaid("window", scene, first, above_effects=False)
         sources += [compose.fed(each, fps) for each in over]
-        inset_chains = stages[: len(over)]
-        overlays = stages[len(over) :]
         tail = f",{_timed(first, under)}" if under else ""
         if over:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",
-                *overlays,
-                f"[{label}]null{tail},{OUT}[v]",
+                *below,
+                *_finished(scene, label, f"null{tail}", first),
             ]
         else:
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
