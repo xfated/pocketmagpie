@@ -2821,12 +2821,12 @@ def sound_timeline_(
     Each sound is checked against what the video model saw in the same part of the clip
     (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it
     (a car for traffic, on foot for footsteps), false when it saw none, and null when that
-    part isn't watched yet, the sound isn't a thing to see (wind_noise), or people out of
-    view could make it (laughter, cheering, applause, speech, chatter, shouting).
+    part isn't watched yet, the model's answer was unclear, the sound isn't a thing to see
+    (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting).
 
     With --all, hear every clip with a sound track and say which kinds each one has,
-    for how many seconds. A kind that is not seen each time it is heard is left out of `sounds` and named in
-    `unseen`.
+    for how many seconds. Spans with `seen` false are not counted, and a kind with no
+    other span is left out of `sounds` and named in `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence

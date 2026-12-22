@@ -176,8 +176,8 @@ class ClipNotes(Reading):
     mood: str
     events: list[Event] = Field(default_factory=list)
     awkward: list[Awkward] = Field(default_factory=list)
-    camera_in: str = ""
-    sound_sources: list[str] = Field(default_factory=list)
+    camera_in: Any = ""
+    sound_sources: Any = None
 
 
 class StoryNotes(Reading):
@@ -430,9 +430,16 @@ def _plain(text: str) -> str:
     return " ".join(text.lower().strip(" .").split())
 
 
-def _chosen(names: tuple[str, ...], answers: list[str]) -> str:
-    given = {_plain(each) for each in answers}
-    return next((name for name in names if name in given), "")
+def _chosen(names: tuple[str, ...], answers: list[Any]) -> list[str]:
+    given = {_plain(each) for each in answers if isinstance(each, str)}
+    return [name for name in names if name in given]
+
+
+def _sources(answer: Any) -> list[str] | None:
+    if not isinstance(answer, list):
+        return None
+    found = _chosen(SOUND_SOURCES, answer)
+    return found if len(found) == len(set(answer)) else None
 
 
 def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
@@ -449,10 +456,8 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
-        camera_in=_chosen(CAMERA_PLACES, [notes.camera_in]),
-        sound_sources=[
-            name for name in SOUND_SOURCES if _chosen((name,), notes.sound_sources)
-        ],
+        camera_in=next(iter(_chosen(CAMERA_PLACES, [notes.camera_in])), ""),
+        sound_sources=_sources(notes.sound_sources),
     )
 
 

@@ -59,12 +59,11 @@ those moments, not for everything.
    take a while on many clips. Run it after the video model has watched the clips (step
    2): each kind is checked against what it saw. The classifier often mistakes the
    car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
-   use only kinds with `seen` true. A kind with `seen` null was not checked: check it on
-   stills before you use it. Kinds in `unseen` were heard where nothing that makes them
-   was seen: never use them. If every kind is unchecked, the clips were watched before
-   this check: run the queue of step 2 again. For a clip with a kind worth keeping,
-   `pmag sound-timeline <clip> --json` gives the times: use only the spans with `seen`
-   true, or null once checked on stills. Look at stills around them
+   use a sound when `seen` is true, or null once you have checked it on stills. Kinds in
+   `unseen` were heard where nothing that makes them was seen: never use them. If nothing
+   is seen, check that step 2's queue has finished: it also watches again clips watched
+   before this check. For a clip with a kind worth keeping,
+   `pmag sound-timeline <clip> --json` gives the spans with their `seen`. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
    among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an
    error: go on with frames.

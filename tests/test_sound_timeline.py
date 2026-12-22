@@ -315,8 +315,8 @@ def heard_at(label, start, end):
 
 def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera_in_it():
     looked = [
-        sight.Sight(0, 6, {"a car or bus"}),
-        sight.Sight(6, 12, {"on foot", "running water or waves"}),
+        sight.Sight(0, 6, {"a car or bus"}, True),
+        sight.Sight(6, 12, {"on foot", "running water or waves"}, True),
     ]
     assert [
         sight.seen(heard_at(label, start, end), looked)
@@ -333,6 +333,8 @@ def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera
             ("laughter", 1, 2),
         ]
     ] == [False, True, True, True, False, None, None, False, False, None]
+    unclear = [sight.Sight(0, 6, {"on foot"}, False)]
+    assert sight.seen(heard_at("water", 1, 2), unclear) is None
 
 
 def test_every_kind_is_seen_as_choices_that_the_video_model_is_offered():
@@ -356,7 +358,7 @@ def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
 
 
 def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
-    looked = [sight.Sight(0, 3, {"people laughing"})]
+    looked = [sight.Sight(0, 3, {"people laughing"}, True)]
     monkeypatch.setattr(sight, "sights", lambda folder, clip: looked)
     [clip] = sight.every_clip(folder, 0.5, Fake())
     assert [(k.label, k.seen) for k in clip.sounds] == [("laughter", True)]

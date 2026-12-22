@@ -76,10 +76,14 @@ class Sight(NamedTuple):
     start: Seconds
     end: Seconds
     things: set[str]
+    complete: bool
 
 
-def _things(notes: watch.ClipNotes) -> set[str]:
-    return {notes.camera_in, *notes.sound_sources} - {""}
+def _sight(each: watch.ClipResult, notes: watch.ClipNotes) -> Sight:
+    sources = notes.sound_sources
+    things = {notes.camera_in, *(sources or [])} - {""}
+    complete = bool(notes.camera_in) and sources is not None
+    return Sight(each.start, each.end, things, complete)
 
 
 def sights(folder: Folder, clip: str) -> list[Sight]:
@@ -88,24 +92,24 @@ def sights(folder: Folder, clip: str) -> list[Sight]:
     except UserError:
         return []
     return [
-        Sight(each.start, each.end, things)
+        _sight(each, each.notes)
         for each in watched
-        if isinstance(each.notes, watch.ClipNotes) and (things := _things(each.notes))
+        if isinstance(each.notes, watch.ClipNotes)
     ]
 
 
 def seen(event: Event, found: list[Sight]) -> bool | None:
     names = set(SEEN_AS[event.label])
     around = [
-        each.things
-        for each in found
-        if each.start < event.end and event.start < each.end
+        each for each in found if each.start < event.end and event.start < each.end
     ]
     if not names or not around:
         return None
-    if any(things & names for things in around):
+    if any(each.things & names for each in around):
         return True
-    return None if event.label in MAYBE_OUT_OF_VIEW else False
+    if event.label in MAYBE_OUT_OF_VIEW or not all(each.complete for each in around):
+        return None
+    return False
 
 
 def _with_sight(found: list[Event], looked: list[Sight]) -> list[Event]:
