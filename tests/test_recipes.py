@@ -575,7 +575,7 @@ def test_a_video_that_is_not_bit_exact_or_draws_text_says_so(folder):
     found = recipes.not_exact(cut, where)
     assert len(found) == 2
     assert found[0].startswith("h264_videotoolbox is not bit-exact")
-    assert found[1].startswith("Text is drawn")
+    assert found[1].startswith("Text outside the font set")
     plain = where.model_copy(update={"encoder": "libx264"})
     assert recipes.not_exact(SimpleNamespace(effects=[]), plain) == []
 
