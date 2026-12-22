@@ -485,3 +485,18 @@ def test_an_ignored_hangup_stays_ignored():
             assert callable(signal.getsignal(signal.SIGTERM))
     finally:
         signal.signal(signal.SIGHUP, before)
+
+
+def test_a_tool_is_killed_when_the_command_ends_just_after_it_started(monkeypatch):
+    def start(thread):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    token = stop.set(threading.Event())
+    began = time.monotonic()
+    try:
+        with pytest.raises(SystemExit):
+            tools._run("sleep", ["/bin/sleep", "5"], 10)
+    finally:
+        stop.reset(token)
+    assert time.monotonic() - began < 4

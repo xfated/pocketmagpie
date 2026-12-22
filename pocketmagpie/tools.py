@@ -318,9 +318,9 @@ def _run(
                 if stopped.wait(0.2):
                     process.kill()
 
-        if stopped:
-            threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
+            if stopped:
+                threading.Thread(target=watch, args=[stopped], daemon=True).start()
             if while_working:
                 printed, errors = _while_working(process, stdin, timeout)
             else:

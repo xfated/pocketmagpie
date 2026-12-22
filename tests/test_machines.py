@@ -343,8 +343,8 @@ from pocketmagpie import render, tools
 from pocketmagpie.cli import app
 
 def render_cut(*args, **kwargs):
-    script = 'echo $$ > "$0"; exec /bin/sleep 60'
-    tools._run("sh", ["/bin/sh", "-c", script, sys.argv[1]], 120)
+    script = 'sleep 0.5; echo $$ > "$0"; exec /bin/sleep 60'
+    tools._run("sh", ["/bin/sh", "-c", script, sys.argv[1]], 120, env={"PATH": "/bin:/usr/bin"})
 
 render.render_cut = render_cut
 app(["render"])

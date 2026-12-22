@@ -715,7 +715,7 @@ def _name_holder(lock: int, path: Path, holder: str) -> None:
     os.write(lock, holder.encode())
 
 
-def _flock(path: Path, kind: int) -> int | None:
+def _flock(path: Path, kind: int = fcntl.LOCK_EX) -> int | None:
     refuse_links(path)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
