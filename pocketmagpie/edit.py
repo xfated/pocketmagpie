@@ -44,7 +44,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import Grade, look_path
-from pocketmagpie.effects.base import UNION_TAGS, Colour, Mask
+from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moments import moment_sources
@@ -237,6 +237,12 @@ class Laid(State):
         "Over the bars of a fit format it is black. The box can't move or "
         "scale by keys and must lie inside the frame. Left out: the whole clip fits in "
         "the box.",
+    )
+    blend: Blend = Field(
+        default="normal",
+        description="How the inset's picture joins what is under it, within its box, "
+        "matte and opacity, by the names of an effect's blend. screen keeps the light "
+        "of a clip filmed on black, multiply the dark of one on white.",
     )
     fill: Colour | None = Field(
         default=None,
@@ -505,6 +511,7 @@ def _printed_inset(
         "steady": inset.steady,
         "matte": inset.matte,
         "window": inset.window,
+        "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
         "crops": inset.crops,
@@ -1011,6 +1018,7 @@ def _inset(
             "steady": each.steady,
             "matte": each.matte,
             "window": each.window,
+            "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
             "crops": each.crops,
