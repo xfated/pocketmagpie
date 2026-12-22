@@ -241,3 +241,51 @@ def test_other_levels_or_another_shape_make_another_file_beside_it(tmp_path):
     reshaped = _table_file(tmp_path, LEVELS.reshape(3, 2))
     assert len({path, other, reshaped}) == 3
     assert len(list(path.parent.iterdir())) == 3
+
+
+TABLE_SETTINGS = [
+    (
+        {"columns": 4, "rows": 2, "order": "list", "sequence": [[4, 2]], "together": 2},
+        "011c428b819893bc",
+    ),
+    ({"layout": "scatter", "count": 10, "seed": 4}, "7197dcaa8fb2faa3"),
+]
+
+
+@pytest.mark.parametrize(("settings", "digest"), TABLE_SETTINGS)
+def test_one_strip_draws_a_table_of_tiles_as_it_did(settings, digest, tmp_path):
+    tool = mattes.MATTES["tiles"]
+    valid = tool.settings.model_validate(settings | {"strips": 1})
+    graph = tool.make(window_of(tmp_path), **dict(valid))
+    drawn = graph.replace(str(tmp_path), "CACHE")
+    assert hashlib.sha256(drawn.encode()).hexdigest()[:16] == digest
+
+
+def test_strips_of_one_tile_open_at_their_own_times(library):
+    frames = opened(library, columns=1, rows=1, strips=4, seed=1, stagger=0)
+    strips = np.split(first_white_frames(frames), 4)
+    assert all(len(np.unique(strip)) == 1 for strip in strips)
+    assert len({int(strip[0, 0]) for strip in strips}) > 1
+    assert frames[0].max() == 0 and frames[-1].min() == 255
+
+
+def test_another_seed_opens_the_strips_at_other_times(library):
+    one, other = (
+        opened(library, columns=1, rows=1, strips=6, seed=seed, stagger=0)
+        for seed in (0, 1)
+    )
+    assert not np.array_equal(one, other)
+
+
+def test_scattered_blocks_open_in_strips(library):
+    plain, stripped = (
+        opened(library, layout="scatter", count=3, stagger=0, strips=strips)
+        for strips in (1, 4)
+    )
+    assert len(block_areas(stripped)) > len(block_areas(plain))
+    assert stripped[0].max() <= 3 and stripped[-1].min() >= 252
+
+
+def test_one_strip_is_not_saved():
+    assert "strips" not in mattes.check("tiles", {"strips": 1})
+    assert mattes.check("tiles", {"strips": 3})["strips"] == 3
