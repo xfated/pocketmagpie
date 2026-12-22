@@ -2,11 +2,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import (
     Field,
-    SerializerFunctionWrapHandler,
     ValidationError,
     ValidatorFunctionWrapHandler,
     WrapValidator,
-    model_serializer,
 )
 
 from pocketmagpie.library import name_rule
@@ -53,6 +51,7 @@ class Placed(State):
     )
     pan: Pan = Field(
         default=0.0,
+        exclude_if=lambda pan: pan == 0,
         description="-1 is left, 0 the middle, 1 right. [from, to]: it moves evenly "
         "from one to the other over the sound's whole length, also when the reel cuts it.",
     )
@@ -62,12 +61,3 @@ class Placed(State):
         if isinstance(self.pan, list):
             return self.pan[0], self.pan[1]
         return self.pan, self.pan
-
-    @model_serializer(mode="wrap")
-    def _leave_out_the_middle(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        shown: dict[str, Any] = handler(self)
-        if self.pan == 0:
-            shown.pop("pan", None)
-        return shown

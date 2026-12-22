@@ -21,7 +21,7 @@ from pocketmagpie.sound.make import (
     wav_bytes,
 )
 from pocketmagpie.sound.make import RATE as MADE_RATE
-from pocketmagpie.sound.synth import LONGEST_SECONDS
+from pocketmagpie.sound.synth import LONGEST_SECONDS, band, reverbed_round
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -384,9 +384,9 @@ def placed(path, at, heard):
     return mix.Voice(["-i", path], chain, "bed")
 
 
-def mixed(voices, length):
+def mixed(voices, length, channels=1):
     joined = mix.Voices(voices)
-    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", "1"]
+    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", str(channels)]
     raw = run_tool(
         "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
     )
@@ -482,12 +482,7 @@ def library_sound(home, name, seconds, channels=1):
 
 
 def stereo_levels(voices, length):
-    joined = mix.Voices(voices)
-    out = ["-map", joined.output(0), *joined.filters(length, 0)]
-    raw = run_tool(
-        "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
-    )
-    samples = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    samples = mixed(voices, length, channels=2).reshape(-1, 2)
 
     def at(seconds):
         start = round(seconds * MIXED_RATE)
@@ -603,6 +598,21 @@ def crest(samples):
 def test_a_stream_is_made_of_short_events_and_a_waterfall_is_not():
     stream, fall = (render(kind, Settings()) for kind in ("stream", "waterfall"))
     assert crest(stream) > 2 * crest(fall)
+
+
+@pytest.mark.parametrize(
+    ("kind", "low_hz", "high_hz", "least"),
+    [("campfire", 1500, 12000, 5), ("underwater", 400, 1800, 2.7)],
+)
+def test_the_crackles_and_the_bubbles_stand_out(kind, low_hz, high_hz, least):
+    assert crest(band(render(kind, Settings()), low_hz, high_hz)) > least
+
+
+def test_the_echo_of_a_loops_end_is_heard_at_its_start():
+    click = np.zeros(MADE_RATE)
+    click[-1] = 1
+    echoed = reverbed_round(click, 0.5, np.random.default_rng(0), 1)
+    assert rms(echoed[: MADE_RATE // 10]) > 0.001
 
 
 def test_cicadas_pulse_between_ninety_and_a_hundred_and_eighty_a_second():

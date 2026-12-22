@@ -1,4 +1,4 @@
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, get_args
 
 import numpy as np
 
@@ -150,9 +150,9 @@ def _applause(
 
 
 Shape = Literal["down", "up", "arch", "trill"]
-SHAPES: tuple[Shape, ...] = ("down", "up", "arch", "trill")
+SHAPES: tuple[Shape, ...] = get_args(Shape)
 Manner = Literal["runs", "turns", "mixed"]
-MANNERS: tuple[Manner, ...] = ("runs", "turns", "mixed")
+MANNERS: tuple[Manner, ...] = get_args(Manner)
 BIRD_LOWEST_HZ, BIRD_HIGHEST_HZ = 2200.0, 7000.0
 BIRD_AIR_LEVEL = 0.006
 BIRD_REVERB_SECONDS = 1.1
@@ -228,8 +228,8 @@ def _sung(syllable: Syllable, pitch: float) -> np.ndarray:
     loudness = _soft_shape(along)
     if syllable.shape == "trill":
         note = (time * syllable.notes_per_second) % 1
-        loudness = loudness * _soft_shape(np.clip(note / 0.75, 0, 1))
         along = np.clip(note / 0.75, 0, 1)
+        loudness = loudness * _soft_shape(along)
     hz = np.clip(_pitch_path(syllable, along) * pitch, BIRD_LOWEST_HZ, BIRD_HIGHEST_HZ)
     whistle = tone(hz, time) + syllable.harmonic * tone(2 * hz, time)
     return np.asarray(whistle * loudness, dtype=float)
@@ -259,14 +259,14 @@ def _singing(
 ) -> np.ndarray:
     track = np.zeros(count)
     length = count / RATE
-    sung: Seconds = 0.0
+    elapsed: Seconds = 0.0
     while True:
         phrase = _phrase(bird, rng)
         takes = len(phrase) / RATE + rng.uniform(1.0, 4.0)
-        if sung and sung + takes > length:
+        if elapsed and elapsed + takes > length:
             return track
-        place_round(track, phrase, first_at + sung)
-        sung += takes
+        place_round(track, phrase, first_at + elapsed)
+        elapsed += takes
 
 
 def _birds(
@@ -293,6 +293,7 @@ def _birds(
 
 BUBBLE_SMALLEST_M, BUBBLE_LARGEST_M = 0.0004, 0.006
 BUBBLE_BANK = 60
+MINNAERT_HZ_METRES = 3
 STREAM_WATER_LEVEL = 0.016
 CLUSTER_BUBBLES = 5
 CLUSTER_SPREAD_SECONDS = 0.015
@@ -302,7 +303,7 @@ CROWDING_HZ = 0.8
 def _bubble(radius_m: float, rise: float) -> np.ndarray:
     """The pitch is Minnaert's resonance and the decay is van den Doel's fit, with the rise
     of Moss et al. 2009, "Sounding Liquids"."""
-    hz = 3 / radius_m
+    hz = MINNAERT_HZ_METRES / radius_m
     decay = 0.13 / radius_m + 0.0072 * radius_m**-1.5
     time = times(5 / decay)
     ringing = tone(hz * (1 + rise * decay * time), time)
@@ -465,7 +466,7 @@ def _bubble_group(brightness: float, rng: np.random.Generator) -> np.ndarray:
     base_hz = rng.uniform(350, 600) * (0.8 + 0.5 * brightness)
     for _ in range(int(rng.integers(5, 13))):
         hz = np.clip(base_hz * rng.uniform(0.75, 1.5), 300, 900)
-        place(made, _bubble(3 / hz, 0.25), at, rng.uniform(0.25, 1.0))
+        place(made, _bubble(MINNAERT_HZ_METRES / hz, 0.25), at, rng.uniform(0.25, 1.0))
         at += rng.exponential(0.07) + 0.02
     return made
 
