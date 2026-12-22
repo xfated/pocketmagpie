@@ -19,6 +19,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
+    from pocketmagpie.reference_check import ReferenceCheck
     from pocketmagpie.sheets import CutShort, SongPart
     from pocketmagpie.vet import Vetted
 
@@ -30,6 +31,7 @@ ANGLED = ("push", "slide", "wipe")
 type What = Literal[
     "warning",
     "song_change",
+    "reference_words",
     "even_pace",
     "cut_short",
     "repeated",
@@ -98,6 +100,7 @@ def to_fix(
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
+    reference: ReferenceCheck | None = None,
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
@@ -113,6 +116,7 @@ def to_fix(
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
         *_missed_changes(song_parts, borders, joined, beat, fps),
+        *filter(None, [reference_words_entry(reference)]),
         *_even_pace(song_parts, checks.even_pace),
         *(
             _entry(
@@ -182,6 +186,22 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
                 place.at,
                 place.shots,
             )
+
+
+def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:
+    if not check or not check.words or check.words.matched < 2 or not check.words.off:
+        return None
+    off = sorted(check.words.off, key=lambda each: -abs(each.off))
+    head = (
+        f"{len(off)} of {check.words.matched} words shown off the times of {check.name}"
+    )
+    named = [f"{each.word} {each.off:+g} s" for each in off]
+    kept = len(named)
+    while kept > 1 and _json_characters(f"{head}: {', '.join(named[:kept])}") > (
+        DETAIL_JSON_CHARACTERS
+    ):
+        kept -= 1
+    return _entry("reference_words", f"{head}: {', '.join(named[:kept])}", off[0].draft)
 
 
 def _over_a_frame(fps: float) -> Seconds:
@@ -276,17 +296,22 @@ def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
         )
 
 
+def kind_of(then: transitions.Then) -> str:
+    if then.transition == "reveal":
+        return str(then.settings["matte"]["matte"])
+    return then.transition
+
+
 def _transitions_used(
     clips: list[Clip], joined: dict[int, Joined], borders: list[int], fps: float
 ) -> dict[str, list[TransitionUse]]:
     used: dict[str, list[TransitionUse]] = {}
     for border, window in joined.items():
         then = clips[border].then
-        kind, settings = then.transition, then.settings
+        kind, settings = kind_of(then), then.settings
         check = transitions.check
-        if kind == "reveal":
-            matte = settings["matte"]
-            kind, settings = matte["matte"], matte.get("settings", {})
+        if then.transition == "reveal":
+            settings = settings["matte"].get("settings", {})
             check = mattes.check
         angle = check(kind, settings)["angle"] if kind in ANGLED else None
         used.setdefault(kind, []).append(

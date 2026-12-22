@@ -50,6 +50,7 @@ from pocketmagpie.moments import (
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
+from pocketmagpie.reference_check import ReferenceCheck, check_reference
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
@@ -517,6 +518,7 @@ class ReviewPack(State):
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
     kept_comments: list[dict[str, Any]]
+    reference: ReferenceCheck | None = None
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -736,6 +738,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         _saved_subjects(folder),
     )
     parts, beat = _song_parts(folder, cut, fps, footage_lengths)
+    reference = check_reference(folder, cut, fps, _reel_length(cut, fps))
     open_comments = [
         comment_view(folder, each) for each in comments(folder) if each.done is None
     ]
@@ -763,6 +766,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             open_comments=open_comments,
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
+            reference=reference,
         ),
         shots_sheet=str(
             contact_sheet(
@@ -789,6 +793,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             for each in comments(folder)
             if each.done and each.sort and each.sort.keep
         ],
+        reference=reference,
     )
 
 

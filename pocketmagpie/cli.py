@@ -3054,7 +3054,9 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It has name, same_song (the reference's sound is the project's song), words, pace and transitions. words is null when it isn't the same song or the text can't be read (on a Mac only). Else matched counts the words that both show, paired in order; off lists those shown more than `checks.reference_words` from the reference's time, each with word, reference and draft (reel seconds) and off (draft minus reference); left_out lists words the reference shows inside the reel and the draft doesn't, and added the other way round. A word of the reference is read when its line first shows it; a word of the draft comes from a text effect or a text cut-out inset. pace gives for each part of reference.pace_seconds of the reel the cuts and average_shot of both; with the same song the reference's shots are at their reel times, else both count from 0. transitions counts each kind in both, cuts too.
+
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -4248,10 +4250,20 @@ def show_references(
     with a picture change, each with a role (tick, click, hit or whoosh), the shot it
     leads into, the kind of change and from_beat (its seconds from the nearest beat,
     null without beats; when the beats are known, only sounds off the beat are
-    listed); the text on screen with when it shows (on a Mac); the speech as text; the
-    loudness in each second; and storyboard, a sheet with one still per shot (at most
+    listed); the text on screen (on a Mac); the speech as text; the loudness in each
+    second; and storyboard, a sheet with one still per shot (at most
     48). missing says which parts could not be read, and why. The limits are the
-    reference settings (pmag set-folder). Look at the storyboard before you trust a
+    reference settings (pmag set-folder).
+
+    Each text has start and end, found to the frame, and x, y (its middle, 0 to 1
+    from the top left, as in the text effect) and height (part of the frame's height).
+    A text shown for less than reference.text_every can be missed. song says whether
+    the reference's sound is the project's song, at the same speed: at (the song
+    seconds where the reference starts, negative when it starts before the song),
+    start and end (the reference's seconds that are the song) and reel (at on the
+    reel, from the project's song start; can be negative). Then each text that starts
+    between start and end also has reel, its time on the reel, unless that is before
+    the reel starts. Look at the storyboard before you trust a
     transition. Use what you learn to shape the brief: never copy a reference's
     footage or text. Use its song only when the owner asks for it (pmag song
     --reference).

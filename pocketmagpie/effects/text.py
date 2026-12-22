@@ -1,5 +1,6 @@
 import math
 import re
+from collections.abc import Iterator
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
@@ -347,6 +348,71 @@ def _starts(settings: dict[str, Any], pieces: int) -> list[float]:
     if settings["times"] is not None:
         return list(settings["times"])
     return [n * settings["gap"] for n in range(pieces)]
+
+
+# The next two must give the same order as seededRandom and arrivalOrder in layers/text.html.
+def _seeded_random(seed: int) -> Iterator[float]:
+    low_bits, state = 0xFFFFFFFF, seed & 0xFFFFFFFF
+    while True:
+        state = (state + 0x6D2B79F5) & low_bits
+        mixed = ((state ^ (state >> 15)) * (1 | state)) & low_bits
+        product = (mixed ^ (mixed >> 7)) * (61 | mixed)
+        mixed = ((mixed + product) & low_bits) ^ mixed
+        yield (mixed ^ (mixed >> 14)) / 2**32
+
+
+def _arrival_order(count: int, order: Order, seed: int) -> list[int]:
+    numbers = list(range(count))
+    middle = (count - 1) / 2
+    if order == "backward":
+        return numbers[::-1]
+    if order in ("middle", "edges"):
+        return sorted(numbers, key=lambda n: abs(n - middle), reverse=order == "edges")
+    if order == "random":
+        randoms = _seeded_random(seed)
+        for n in range(count - 1, 0, -1):
+            other = math.floor(next(randoms) * (n + 1))
+            numbers[n], numbers[other] = numbers[other], numbers[n]
+    return numbers
+
+
+def words_and_arrivals(settings: dict[str, Any]) -> list[tuple[str, Seconds]]:
+    words = settings["words"]
+    if settings["number"] is not None:
+        first = settings["number"]
+        value = first[0].value if isinstance(first, list) else first
+        words = words.replace(NUMBER_MARK, _written(value, settings))
+    piece = settings["piece"]
+    pieces = pieces_of(settings["words"], piece)
+    order = _arrival_order(pieces, settings["order"], settings["seed"])
+    starts = _starts(settings, pieces)
+    arrival = {number: starts[rank] for rank, number in enumerate(order)}
+    return [
+        (word, settings["delay"] + min(arrival[number] for number in numbers))
+        for word, numbers in zip(
+            _split_as_the_page_does(words),
+            _pieces_of_each_word(settings["words"], piece),
+            strict=True,
+        )
+        if numbers
+    ]
+
+
+def _pieces_of_each_word(words: str, piece: Piece) -> list[range]:
+    found: list[range] = []
+    letters = 0
+    for line_number, line in enumerate(words.split("\n")):
+        for word in _split_as_the_page_does(line):
+            first_letter, letters = letters, letters + _letters_in(word)
+            found.append(
+                {
+                    "all": range(1),
+                    "line": range(line_number, line_number + 1),
+                    "word": range(len(found), len(found) + 1),
+                    "letter": range(first_letter, letters),
+                }[piece]
+            )
+    return found
 
 
 def _rounded(value: float, decimals: int) -> Decimal:

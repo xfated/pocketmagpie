@@ -844,7 +844,15 @@ def look(pictures: Pictures, first: int, last: int) -> Look:
     return Look(**{name: round(float(value), 3) for name, value in values.items()})
 
 
-def pace(shots: list[ReferenceShot], length: Seconds, part: Seconds) -> list[PacePart]:
+class ShotSpan(NamedTuple):
+    start: Seconds
+    end: Seconds
+    length: Seconds
+
+
+def pace(
+    shots: Sequence[ReferenceShot | ShotSpan], length: Seconds, part: Seconds
+) -> list[PacePart]:
     parts = []
     for number in range(math.ceil(length / part - 1e-6)):
         start, end = number * part, min((number + 1) * part, length)
