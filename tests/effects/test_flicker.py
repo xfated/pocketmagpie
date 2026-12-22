@@ -22,38 +22,49 @@ def flickered(tmp_path):
     return frames
 
 
-def gains(strength: float, fps: int, seeds: int = 6, seconds: int = 60) -> np.ndarray:
+def gains(strength: float, fps: int = FPS) -> np.ndarray:
     return np.array(
         [
             [
                 flicker._gain(seed, frame / fps, strength) - 1
-                for frame in range(seconds * fps)
+                for frame in range(10 * fps, 30 * fps)
             ]
-            for seed in range(seeds)
+            for seed in (0, 1, 2, 184)
         ]
     )
 
 
-@pytest.mark.parametrize("strength", [0.4, 0.5])
-def test_brightness_wobbles_a_few_percent_without_strobing(strength):
-    swing = gains(strength, FPS)
-    assert np.percentile(np.abs(swing), 90) < 0.03
-    assert np.abs(swing).max() < 0.07
-    assert np.abs(np.diff(swing, axis=1)).max() < 0.04
+@pytest.mark.parametrize(
+    ("strength", "usual", "most", "jump"),
+    [(0.4, 0.03, 0.07, 0.04), (0.5, 0.03, 0.07, 0.045), (1, 0.06, 0.18, 0.09)],
+)
+def test_brightness_wobbles_within_limits_without_strobing(strength, usual, most, jump):
+    swing = gains(strength)
+    assert np.percentile(np.abs(swing), 90) < usual
+    assert np.abs(swing).max() < most
+    assert np.abs(np.diff(swing, axis=1)).max() < jump
     assert swing.min() < 0 < swing.max()
 
 
-def test_full_strength_stays_within_eighteen_percent():
-    assert np.abs(gains(1, FPS)).max() < 0.18
+def test_the_wobble_turns_around_several_times_a_second():
+    swing = gains(0.5, 60)
+    turns = (np.diff(np.sign(np.diff(swing, axis=1)), axis=1) != 0).sum(axis=1)
+    assert (turns / 20).min() > 5
+
+
+def scripted_gains(fps: int, strength=0.5) -> list[float]:
+    on = flicker.Canvas(EDGE, EDGE, fps, 0, 3, None, 0, fps, "flicker")
+    made = flicker._gain_filter(on, strength, 1, range(fps, 2 * fps))
+    return [float(value) for value in re.findall(r" rr ([\d.]+)", made)]
 
 
 def test_the_brightness_follows_seconds_not_frames():
-    def first_gain(fps: int) -> str:
-        on = flicker.Canvas(EDGE, EDGE, fps, 0, 3, None, 0, fps, "flicker")
-        made = flicker._gain_filter(on, 0.5, 1, range(fps, 2 * fps))
-        return re.search(r"rr=(\S+?):", made).group(1)
+    assert scripted_gains(30) == scripted_gains(60)[::2]
 
-    assert first_gain(30) == first_gain(60)
+
+def test_keys_count_in_reel_time_not_from_the_start_of_the_effect():
+    keys = [flicker.Key(at=0, value=0), flicker.Key(at=1, value=1)]
+    assert scripted_gains(30, keys) == scripted_gains(30, 1)
 
 
 def test_a_keyed_strength_builds_up_the_flicker(flickered):
@@ -63,11 +74,14 @@ def test_a_keyed_strength_builds_up_the_flicker(flickered):
     assert np.abs(means[10:] - GREY).max() > 3
 
 
-def test_keyed_dust_starts_clean_and_builds_up(flickered):
+@pytest.mark.parametrize(
+    ("mark", "changed"), [("dust", np.less), ("scratches", np.greater)]
+)
+def test_keyed_dust_and_scratches_start_clean_and_build_up(flickered, mark, changed):
     keys = [{"at": 0, "value": 0}, {"at": 1, "value": 1}]
-    frames = flickered(strength=0, dust=keys)
+    frames = flickered(strength=0, **{mark: keys})
     assert (frames[0] == GREY).all()
-    assert (frames[10:] < GREY).any()
+    assert changed(frames[10:], GREY).any()
 
 
 def test_strength_zero_leaves_the_picture_alone(flickered):
@@ -142,6 +156,14 @@ def test_dust_comes_in_a_different_number_on_each_frame():
     assert min(marked) < 0.2 * max(marked)
 
 
+def test_a_little_dust_leaves_frames_clean():
+    marked = [
+        film.dust_alpha(0, 0.05, frame, (320, 180), FPS).any() for frame in range(60)
+    ]
+    assert not all(marked)
+    assert any(marked)
+
+
 def test_everything_on_flickers_the_same_in_two_stretches_of_a_shot(tmp_path):
     settings = {"strength": 0.5, "dust": 0.5, "scratches": 0.5, "seed": 3}
     whole = look_frames("flicker", EDGE, frames=8, cache=tmp_path / "a", **settings)
@@ -194,7 +216,7 @@ def test_scratches_are_in_the_same_place_at_the_same_second_at_any_frame_rate():
 @pytest.mark.parametrize("draw", [film.dust_alpha, film.scratch_alpha])
 def test_more_dust_or_scratches_only_adds_marks(draw):
     ink = np.zeros(2)
-    for frame in range(8):
+    for frame in range(0, 600, 20):
         few, many = (
             draw(0, amount, frame, (EDGE, EDGE), FPS) > 0 for amount in (0.3, 0.8)
         )

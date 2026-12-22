@@ -28,15 +28,19 @@ RESAMPLED_EDGE_SHARE = 0.06
 # tests/test_overlay.py checks the keyed turn with a long bar instead.
 # A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
 # checks it over many frames instead.
-# A key on the flicker strength or dust can land on a frame where the wobble is near zero
-# or the dust is nearly clean: tests/effects/test_flicker.py keys them over many frames.
+# A key on the flicker strength, dust or scratches can land on a frame where the wobble is
+# near zero, the dust is clean or the scratches are thinner than a pixel, so only the check that a key changes the picture skips them:
+# tests/effects/test_flicker.py keys them over many frames.
 # A text number is refused unless the words name it: tests/effects/test_text.py keys it.
 SKIPPED_SETTINGS = {
     ("overlay", "rotation"),
     ("glitch", "rate"),
     ("text", "number"),
+}
+SKIPPED_KEY_CHANGES = SKIPPED_SETTINGS | {
     ("flicker", "strength"),
     ("flicker", "dust"),
+    ("flicker", "scratches"),
 }
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
@@ -190,8 +194,10 @@ def check_key_changes_the_picture_at_its_time(
     names = [
         name
         for name in keyed_numbers(tool)
-        if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
+        if (tool.settings.__name__, name) not in SKIPPED_KEY_CHANGES
     ]
+    if not names:
+        return
     changes = []
     for name in names:
         low, high = keyed_numbers(tool)[name]

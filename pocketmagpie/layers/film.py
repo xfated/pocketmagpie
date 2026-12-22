@@ -22,7 +22,9 @@ HAIR_BEND = 0.6
 LINE_WIDTH = 0.0018
 MARK_STRENGTH = (0.45, 0.95)
 DRAWN_PARTS = 7
-SPECK_SALT, HAIR_SALT, BUSY_SALT, BLOTCH_SALT, BLOTCH_SHAPE_SALT = 1, 2, 3, 4, 5
+SPECK_SALT, HAIR_SALT, BLOTCH_SALT, BLOTCH_SHAPE_SALT = 1, 2, 3, 4
+BUSY_SALT, SPECK_ROUND_SALT, HAIR_ROUND_SALT, BLOTCH_ROLL_SALT = 80, 81, 82, 83
+LIFE_SALT, SHIFT_SALT, JITTER_SALT, PATCH_SALT, PLACE_SALT = 110, 101, 102, 103, 110
 SCRATCH_SLOTS = 5
 SCRATCH_LIFE_SECONDS = (0.5, 4.0)
 SCRATCH_WIDTH = (0.0008, 0.002)
@@ -32,12 +34,12 @@ SCRATCH_JITTER = 0.001
 SCRATCH_STRENGTH = (0.3, 1.0)
 SCRATCH_STRENGTH_SKEW = 3
 SCRATCH_PATCH = 0.12
+PATCH_KNOTS = math.ceil(1 / SCRATCH_PATCH) + 1
 SCRATCH_PATCH_SECONDS = 0.15
 SCRATCH_LEAST_SHARE = 0.05
 SCRATCH_ODDS = (0.25, 0.95)
 TRAMLINE_CHANCE = 0.25
 TRAMLINE_GAP = (0.004, 0.01)
-SCRATCH_SALTS = range(100, 120)
 SECONDS_NOISE = 1e-9
 CIRCLE_EDGE_PIXELS = (
     0.3  # OpenCV anti-aliased circles reach about 0.3 px past their radius
@@ -118,6 +120,10 @@ def _draw_hair(drawn: np.ndarray, mark: np.ndarray) -> None:
     )
 
 
+def _whole(count: float, seed: int, frame: int, salt: int) -> int:
+    return math.floor(count + _frame_number(seed, frame, salt))
+
+
 def dust_alpha(
     seed: int, amount: float, frame: int, size: tuple[int, int], fps: float
 ) -> np.ndarray:
@@ -125,13 +131,17 @@ def dust_alpha(
     drawn = np.zeros((height, width), np.uint8)
     area = width / height
     busy = BUSY_SKEW * _frame_number(seed, frame, BUSY_SALT) ** 2
-    specks = math.ceil(amount * SPECKS_PER_SQUARE_HEIGHT * area * busy)
-    hairs = math.ceil(amount * HAIRS_PER_SQUARE_HEIGHT * area * busy)
+    specks = _whole(
+        amount * SPECKS_PER_SQUARE_HEIGHT * area * busy, seed, frame, SPECK_ROUND_SALT
+    )
+    hairs = _whole(
+        amount * HAIRS_PER_SQUARE_HEIGHT * area * busy, seed, frame, HAIR_ROUND_SALT
+    )
     for mark in _marks(seed, specks, frame, SPECK_SALT):
         _draw_speck(drawn, mark)
     for mark in _marks(seed, hairs, frame, HAIR_SALT):
         _draw_hair(drawn, mark)
-    if _frame_number(seed, frame, BLOTCH_SALT + 8) < BLOTCH_CHANCE * amount:
+    if _frame_number(seed, frame, BLOTCH_ROLL_SALT) < BLOTCH_CHANCE * amount:
         _draw_blotch(drawn, seed, frame)
     return drawn
 
@@ -154,27 +164,24 @@ class Scratch(NamedTuple):
     tramline: float | None
 
 
+def _knot_row(seed: int, slot: int, stamp: int) -> np.ndarray:
+    knots = np.arange(PATCH_KNOTS, dtype=np.uint64) + np.uint64(slot * 1000)
+    return unit(seed, knots, np.full(PATCH_KNOTS, stamp, np.uint64), PATCH_SALT)
+
+
 def _patches(seed: int, slot: int, stretch: int, seconds: float) -> np.ndarray:
-    knots = math.ceil(1 / SCRATCH_PATCH) + 2
     step, along = divmod(seconds / SCRATCH_PATCH_SECONDS, 1)
-    pair = [
-        unit(
-            seed,
-            np.arange(knots, dtype=np.uint64) + np.uint64(slot * 1000),
-            np.full(knots, stretch * 100000 + int(step) + moment, np.uint64),
-            SCRATCH_SALTS[0] - 1,
-        )
-        for moment in (0, 1)
-    ]
-    return np.asarray(pair[0] + (pair[1] - pair[0]) * along, dtype=float)
+    stamp = stretch * 100000 + int(step)
+    before, after = (_knot_row(seed, slot, stamp + moment) for moment in (0, 1))
+    return np.asarray(before + (after - before) * along, dtype=float)
 
 
 def scratch_at(seed: int, slot: int, seconds: float, amount: float) -> Scratch | None:
-    life = _between(SCRATCH_LIFE_SECONDS, _slot_number(seed, slot, SCRATCH_SALTS[0]))
-    shift = _slot_number(seed, slot, SCRATCH_SALTS[1]) * life
+    life = _between(SCRATCH_LIFE_SECONDS, _slot_number(seed, slot, LIFE_SALT))
+    shift = _slot_number(seed, slot, SHIFT_SALT) * life
     stretch, age = divmod(seconds + shift + SECONDS_NOISE, life)
     place = [
-        _slot_number(seed, slot, SCRATCH_SALTS[2] + n, int(stretch))
+        _slot_number(seed, slot, PLACE_SALT + n, int(stretch))
         for n in range(DRAWN_PARTS)
     ]
     if place[0] > _between(SCRATCH_ODDS, amount):
@@ -198,7 +205,7 @@ def _draw_line(
 ) -> None:
     height, width = drawn.shape
     rows = np.interp(
-        np.linspace(0, len(patches) - 3, height), np.arange(len(patches)), patches
+        np.linspace(0, PATCH_KNOTS - 1, height), np.arange(PATCH_KNOTS), patches
     )
     along = SCRATCH_LEAST_SHARE + (1 - SCRATCH_LEAST_SHARE) * rows**2
     first = max(0, math.floor(x - wide / 2))
@@ -219,7 +226,7 @@ def scratch_alpha(
     for slot in range(math.ceil(round(amount * SCRATCH_SLOTS, 3))):
         found = scratch_at(seed, slot, frame / fps, amount)
         if found:
-            jitter = (_frame_number(seed, frame, SCRATCH_SALTS[3] + slot) - 0.5) * 2
+            jitter = (_slot_number(seed, slot, JITTER_SALT, frame) - 0.5) * 2
             x = (found.x + jitter * SCRATCH_JITTER) * width
             wide = found.width * height
             _draw_line(drawn, x, wide, found.strength, found.patches)

@@ -20,6 +20,7 @@ from pocketmagpie.keys import UNIT, Key, on_frames, sendcmd_script
 from pocketmagpie.layers import film
 
 PEAK_GAIN_AT_FULL_STRENGTH = 0.18
+SWING_LIMIT = 0.75
 WOBBLE_HZ = (4.0, 10.0)
 WOBBLE_PARTS = 5
 WOBBLE_SHARE = 0.5
@@ -60,7 +61,7 @@ def _gain(seed: int, seconds: float, strength: float) -> float:
         weight * math.sin(2 * math.pi * hz * seconds + phase)
         for hz, phase, weight in _waves(seed)
     )
-    swing = max(-1.0, min(1.0, swing + _dips(seed, seconds)))
+    swing = max(-SWING_LIMIT, min(SWING_LIMIT, swing + _dips(seed, seconds)))
     return 1 + swing * strength * PEAK_GAIN_AT_FULL_STRENGTH
 
 
@@ -126,7 +127,7 @@ def flicker(
     scratches: Annotated[
         KeyedFraction,
         Field(
-            description="Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for a second or more. 0 is none."
+            description="Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none."
         ),
     ] = 0,
     seed: Annotated[
