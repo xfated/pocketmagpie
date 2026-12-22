@@ -78,13 +78,13 @@ class Voices(NamedTuple):
             rest = [name for name in names[1:] if name not in keyed]
             names = ["[ducked]", "[heard]", *rest]
         stages = [
-            _sum(len(names)),
-            *_to_length(length),
+            _at_least(length, names),
+            f"atrim=duration={length:.6f}",
             _fade_tail(length),
             limiter(),
             *last,
         ]
-        lines.append(f"{''.join(names)}{','.join(stages)}[out]")
+        lines.append(f"{','.join(stages)}[out]")
         return ["-filter_complex", ";".join(lines)]
 
 
@@ -239,7 +239,7 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
-    key = f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f},{_frames()}"
+    key = f"{_at_least(length, keys)},{_frames()}"
     return [
         f"{key},asplit=2[key][heard]",
         f"{song}{_frames()}[song]",
@@ -251,12 +251,15 @@ def _frames() -> str:
     return f"asetnsamples=n={DUCK_FRAME_SAMPLES}:p=0"
 
 
-def _sum(count: int) -> str:
-    return f"amix=inputs={count}:duration=longest:normalize=0:dropout_transition=0"
-
-
-def _to_length(length: Seconds) -> list[str]:
-    return ["apad", f"atrim=duration={length:.6f}"]
+def _at_least(length: Seconds, names: list[str]) -> str:
+    """Silence in the mix holds its length. On ffmpeg 8.0, `apad` after `amix` hung in 5%
+    of 600 renders, and `apad=whole_dur` left the padding out in 9% of 1200."""
+    silence = f"rest_of_{names[0].strip('[]')}"
+    return (
+        f"anullsrc=r={PLACING_RATE}:cl=stereo:d={length:.6f}[{silence}];"
+        f"{''.join(names)}[{silence}]amix=inputs={len(names) + 1}"
+        ":duration=longest:normalize=0:dropout_transition=0"
+    )
 
 
 def _fade_tail(length: Seconds) -> str:

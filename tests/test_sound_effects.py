@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
 from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
+from pocketmagpie.sound.levels import Duck
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.sound.make import (
     KINDS,
@@ -405,6 +406,15 @@ def test_two_beds_placed_back_to_back_have_no_gap_and_no_doubling(at, tmp_path):
     seam = round((at + bed_seconds) * MIXED_RATE)
     around = samples[seam - MIXED_RATE : seam + MIXED_RATE]
     assert np.ptp(around) < 0.05
+
+
+@pytest.mark.parametrize("ducked", [False, True])
+def test_a_mix_never_pads_after_amix_which_can_hang_ffmpeg(ducked, tmp_path):
+    song, bed = silent_song(tmp_path, MIXED_RATE), placed(tmp_path / "bed.wav", 1, 1)
+    duck = Duck(threshold=-30, ratio=4, attack=0.02, release=0.3) if ducked else None
+    graph = mix.Voices([song, bed], duck, (bed,)).filters(5, 0)[1]
+    after_amix = [line.partition("amix")[2] for line in graph.split(";")]
+    assert not any("apad" in rest for rest in after_amix)
 
 
 @pytest.mark.parametrize("song_rate", [44100, 48000])
