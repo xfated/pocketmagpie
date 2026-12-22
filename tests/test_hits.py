@@ -2,14 +2,15 @@ import json
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.project import SongSettings, change_settings, project_folder
-from pocketmagpie.song import Bar, Beats, Song
+from pocketmagpie.song import RATE, Bar, Beats, Song
 from pocketmagpie.sound import onsets
-from pocketmagpie.sound.onsets import Onset, song_hits
+from pocketmagpie.sound.onsets import Onset, loud_hits, song_hits
 from pocketmagpie.state import FolderSettings, HitsSettings, UserError, open_folder
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -75,6 +76,42 @@ def test_hits_are_the_kicks_as_loud_as_the_median_and_are_kept_for_next_time(
 
     monkeypatch.setattr(onsets, "decode_song", refuse)
     assert song_hits(folder) == heard
+
+
+def made_sound(pitch, seconds, fade_in, fade_out):
+    time = np.arange(round(seconds * RATE)) / RATE
+    level = np.minimum(time / fade_in, 1) * np.exp(
+        -np.maximum(time - fade_in, 0) / fade_out
+    )
+    return (
+        np.minimum((seconds - time) / 0.05, 1)
+        * level
+        * np.sin(2 * np.pi * pitch * time)
+    )
+
+
+def test_swelling_notes_are_no_hits_but_soft_drums_and_a_slow_bass_drum_are():
+    samples = np.random.default_rng(1).normal(size=12 * RATE) * 1e-4
+    bed = np.arange(8 * RATE) / RATE
+    samples[: 8 * RATE] += 0.05 * np.sin(2 * np.pi * 330 * bed)
+
+    def put(sound, at):
+        first = round(at * RATE)
+        samples[first : first + len(sound)] += sound
+
+    drums, notes, slow_drum = [1, 2, 3], [4.5, 5.5, 6.5], 10
+    for at in drums:
+        put(0.2 * made_sound(60, 0.3, 0.002, 0.08), at)
+    for at in notes:
+        put(0.2 * made_sound(200, 0.6, 0.09, 10), at)
+    put(0.6 * made_sound(35, 0.6, 0.03, 0.2), slow_drum)
+
+    heard = loud_hits(samples.astype(np.float32), -100)
+
+    assert [each.at for each in heard if each.at > 0.5 and each.at < 7.9] == (
+        pytest.approx(drums, abs=0.03)
+    )
+    assert any(abs(each.at - slow_drum) < 0.05 for each in heard)
 
 
 def test_hits_need_a_song(tmp_path):
