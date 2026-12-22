@@ -338,7 +338,10 @@ stops before anything starts and says what to do. The kit folder keeps only its 
 files: a file of yours there that Claude Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment;
-start the app again once a browser can open for that.
+start the app again once a browser can open for that. If the app already runs, `pmag app`
+opens its page again, with the key to comment, instead of failing on the port. If it crashed
+or hangs, `pmag app --restart` stops the one on the port and starts it again. It only stops a
+PocketMagpie app, and says so otherwise.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -355,9 +358,13 @@ drive that isn't connected or can't be read, the top says so and how to fix it.
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
-next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
+next steps and fixes name commands as you type them there, such as `/scan`.
+`/app` starts the app, and it stops when you quit. When the app already runs, `/app` opens its
+page again; if it hangs, `/app restart` stops it and starts it again.
 Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
-program uses the port, the shell says what to do.
+program uses the port, the shell says what to do. If the shell itself crashes, it writes the
+error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 seconds of
+opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
@@ -386,7 +393,8 @@ until you press Enter. Without tmux, Claude runs in the terminal as before, and 
 in a second terminal gives a read-only view of what Claude runs; if Claude stops with an error
 there, the note waits for Enter before the shell comes back. If tmux can't split the window
 (too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
-while Claude runs, `pmag chat` takes you back to it.
+while Claude runs, `pmag chat` takes you back to it. In the tmux session pmag made, if the
+shell pane beside Claude has closed, `pmag chat` opens it again before it takes you back.
 
 ## Move to another Mac
 

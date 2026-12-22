@@ -1974,6 +1974,7 @@ def shell_(
         bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
     ] = False,
     port: Port = DEFAULT_PORT,
+    follow: Annotated[str | None, typer.Option("--follow", hidden=True)] = None,
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
@@ -1986,6 +1987,8 @@ def shell_(
     if as_json:
         _print_json(shell.describe(port, ai, watch, folder))
         return
+    if follow:
+        raise typer.Exit(shell.open_shell(port, "beside", follow))
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
     raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
@@ -1994,14 +1997,34 @@ def shell_(
 @app.command("app")
 def app_(
     port: Port = DEFAULT_PORT,
+    restart: Annotated[
+        bool,
+        typer.Option(
+            "--restart", help="Stop the app that runs on the port, then start it."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again."""
     # Imported here because it would slow down every other command.
     from pocketmagpie import server
 
+    server.refuse_claude_start()
+    url = f"http://127.0.0.1:{port}"
+    if restart:
+        if chat.stop_app(port) and not as_json:
+            say(f"Stopped the app at {url}.")
+    elif chat.is_pocketmagpie(port):
+        found = chat.reopen(port, "pmag app --restart")
+        say(
+            json.dumps({"url": found.url, "opened": found.opened})
+            if as_json
+            else found.note
+        )
+        return
+    elif chat.port_in_use(port) and chat.hung_app(port):
+        raise UserError(chat.not_answering(port, "pmag app --restart"))
     listener = server.listen(port)
-    url = f"http://{server.address(listener)}"
     if not as_json:
         say(f"PocketMagpie is at {url}")
     # Never printed: only the page that opens now may change anything.

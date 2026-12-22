@@ -10,6 +10,7 @@ import select
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -414,14 +415,46 @@ def show_in_finder(path: Path) -> None:
 BROWSER_OPEN_SECONDS = 10
 
 
+def _browsers() -> list[Any]:
+    if sys.platform != "darwin":
+        return []
+    import AppKit
+
+    chrome = (
+        AppKit.NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(
+            "com.google.Chrome"
+        )
+    )
+    return [*([chrome] if chrome else []), None]
+
+
+def _opened_by(url: str, browser: Any) -> bool:
+    import AppKit
+    import Foundation
+
+    workspace = AppKit.NSWorkspace.sharedWorkspace()
+    target = Foundation.NSURL.URLWithString_(url)
+    options = AppKit.NSWorkspaceOpenConfiguration.configuration()
+    finished = threading.Event()
+    failures: list[object] = []
+
+    def done(application: object, error: object) -> None:
+        if error:
+            failures.append(error)
+        finished.set()
+
+    if browser:
+        workspace.openURLs_withApplicationAtURL_configuration_completionHandler_(
+            [target], browser, options, done
+        )
+    else:
+        workspace.openURL_configuration_completionHandler_(target, options, done)
+    return finished.wait(BROWSER_OPEN_SECONDS) and not failures
+
+
 def open_page(url: str) -> bool:
-    for command in (["open", "-a", "Google Chrome", url], ["open", url]):
-        try:
-            _run("open", command, timeout=BROWSER_OPEN_SECONDS)
-        except (ToolError, OSError):
-            continue
-        return True
-    return False
+    """The address holds the key, so it goes to the browser as no program's argument."""
+    return any(_opened_by(url, browser) for browser in _browsers())
 
 
 def _replaced(path: Path) -> IO[bytes]:
@@ -445,7 +478,9 @@ class Detached:
         return self._process.poll() is None
 
     def stop(self) -> None:
-        self._process.terminate()
+        if self._process.poll() is not None:
+            return
+        stop_pid(self._process.pid)
         self._process.wait()
 
 
@@ -632,6 +667,7 @@ def stream_lines(process: Streaming, on_lines: Callable[[list[str]], None]) -> i
 
 
 STOP_SECONDS = 5
+STOP_POLL_SECONDS = 0.1
 GROUP_CHECK_SECONDS = 0.05
 READ_CHECK_SECONDS = 0.1
 LEFTOVER_SECONDS = 0.5
@@ -723,6 +759,52 @@ def run_tmux(*args: str) -> str:
         reason = done.stderr.strip() or "no reason"
         raise UserError(f"tmux failed: {reason}")
     return done.stdout.strip()
+
+
+def _lookup(command: list[str]) -> str:
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=STOP_SECONDS, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UserError(
+            f"{command[0]} failed: {error}. Fix: stop it yourself."
+        ) from None
+    return done.stdout.strip()
+
+
+def listening_pids(port: int) -> list[int]:
+    found = _lookup(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"])
+    return [int(word) for word in found.split()]
+
+
+def command_of(pid: int) -> str:
+    return _lookup(["ps", "-o", "command=", "-p", str(pid)])
+
+
+def is_running(pid: int) -> bool:
+    # A process that exited and is not reaped yet still answers signal 0.
+    state = _lookup(["ps", "-o", "stat=", "-p", str(pid)])
+    return bool(state) and not state.startswith("Z")
+
+
+def stop_pid(pid: int) -> None:
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            raise UserError(
+                f"Can't stop process {pid}: permission denied. Fix: stop it yourself."
+            ) from None
+        deadline = time.monotonic() + STOP_SECONDS
+        while is_running(pid):
+            if time.monotonic() > deadline:
+                break
+            time.sleep(STOP_POLL_SECONDS)
+        else:
+            return
 
 
 @contextlib.contextmanager
