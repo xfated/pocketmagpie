@@ -79,7 +79,12 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, required_tools, run_tool
+from pocketmagpie.tools import (
+    ToolError,
+    ffmpeg_reads_options_from_files,
+    required_tools,
+    run_tool,
+)
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -744,6 +749,8 @@ def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list
         refuse_links(script)
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(filters)
+    if ffmpeg_reads_options_from_files():
+        return ["-/filter_complex" if whole else "-/filter:v", str(script)]
     return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
 
 
