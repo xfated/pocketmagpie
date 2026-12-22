@@ -2,9 +2,9 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
-from itertools import accumulate, pairwise
+from itertools import accumulate, combinations, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
@@ -280,6 +280,14 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    paint: insets.Paint | None = Field(
+        default=None,
+        description="{kind, tier, subject, canvas, line, sketch, brush, loose, relief, "
+        "hold, seed}: the inset's picture is drawn by hand over the inset's time, the "
+        "subject first and the background last, over the shot or on a plain canvas; {} "
+        "takes the defaults. Needs freeze, or a photo. Not with matte, fill, flash or "
+        "moves.",
+    )
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
@@ -543,6 +551,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "paint": inset.paint,
         "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
@@ -940,6 +949,41 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
+def _on_one_line(points: Sequence[tuple[float, float]]) -> bool:
+    (x, y), *others = points
+    return all(
+        abs((a - x) * (d - y) - (b - y) * (c - x)) < 1e-6
+        for (a, b), (c, d) in combinations(others, 2)
+    )
+
+
+def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
+    if not each.freeze:
+        return (
+            "paint needs a picture that holds still. "
+            'Fix: set "freeze": true to paint the frame at in'
+        )
+    for name in ("matte", "fill", "flash", "moves"):
+        if getattr(each, name):
+            return f"{name} is not allowed with paint. Fix: leave out {name}, or paint"
+    if paint.sketch and paint.kind != "oil":
+        return (
+            f"sketch is only for oil, and {paint.kind} has its own lines. "
+            "Fix: leave out sketch"
+        )
+    if paint.subject and _on_one_line(paint.subject):
+        return (
+            "the subject's points are all on one line. "
+            "Fix: put points on every side of the subject, or leave out subject"
+        )
+    if paint.hold >= each.to - each.from_:
+        return (
+            "the finished picture would be held for the inset's whole time. "
+            "Fix: a shorter hold, or a longer inset"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -999,6 +1043,8 @@ def _inset(
         return refuse(problem)
     if not 0 <= first < last:
         return refuse("to must be after from")
+    if each.paint and (problem := _paint_problem(each, each.paint)):
+        return refuse(problem)
     if last > frame_at(where.reel_seconds, fps):
         return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
     start_time, end_time = round(first / fps, 6), round(last / fps, 6)
@@ -1056,6 +1102,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "paint": each.paint,
             "grade": each.grade,
             "crops": each.crops,
         }

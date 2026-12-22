@@ -1541,7 +1541,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1552,7 +1552,21 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands.
+    matte each piece flashes from when it lands. `paint` {kind, tier,
+    subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
+    inset's picture by hand over its time, the subject first and the background last,
+    over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
+    with matte, fill, flash or moves. kind: oil (default), marker, pencil,
+    charcoal, or outline for the subject's clean lines alone. tier: quick draws
+    only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to
+    2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a
+    rough outline of 3 or more points round the main subject, in parts of the box; left
+    out, what stands out near the middle. line: the colour of the lines, for oil of the
+    sketch. For oil:
+    sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the
+    widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
+    paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
+    0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
     `grade` is a clip's grade for the inset alone.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`

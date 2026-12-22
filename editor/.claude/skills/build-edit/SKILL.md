@@ -151,7 +151,9 @@ subject and is never stretched. Insets are over the shots and transitions, and e
 as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. `fill` paints an
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
-(`colour` and `seconds` change it). No layout is built in: these are all just boxes.
+(`colour` and `seconds` change it). `paint` `{}`
+draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effects skill,
+**Sketch, then pop**). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
