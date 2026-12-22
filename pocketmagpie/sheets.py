@@ -1279,8 +1279,8 @@ class GradeSheet(State):
     warnings: list[str]
 
 
-def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
-    cut = cut or load_revision(folder)
+def grade_sheet(folder: Folder) -> GradeSheet:
+    cut = load_revision(folder)
     name = f"grade-{cut.alternative}-{cut.revision}.jpg"
     path = project_folder(folder) / "sheets" / name
     if path.exists() and not any(clip.zones for clip in cut.clips):

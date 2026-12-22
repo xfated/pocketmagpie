@@ -685,13 +685,6 @@ td:last-child,
   width: 1rem;
 }
 
-#grade img {
-  border-radius: var(--radius-m);
-  display: block;
-  margin: var(--space-3) auto 0;
-  max-width: 100%;
-}
-
 #draft-work {
   min-height: 3.5rem;
 }
