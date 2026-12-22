@@ -72,7 +72,7 @@ class Scene:
     fps: float
     look: Look
     final: bool
-    grading: str
+    grade: colour.Grade
     mode: Mode
     framing: Framing
     over: Sequence[Placed] = ()
@@ -714,7 +714,9 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         (skipped, frames),
         inset.gamma,
         inset.moves,
-        grading=scene.grading,
+        grading=colour.grade_filter(
+            scene.folder.state / "cache/grades", inset.grade, scene.grade
+        ),
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps

@@ -905,9 +905,6 @@ class Shoot:
         )
 
     def _scene(self, over: Sequence[compose.Placed]) -> compose.Scene:
-        grading = colour.grade_filter(
-            self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
-        )
         return compose.Scene(
             self.folder,
             self.name,
@@ -915,7 +912,7 @@ class Shoot:
             self.style.fps,
             self.cut.settings.look,
             self.final,
-            grading,
+            self.cut.settings.grade,
             self.mode,
             self.cut.settings.framing,
             over,

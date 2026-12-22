@@ -257,6 +257,11 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    grade: Grade = Field(
+        default_factory=Grade,
+        description="As on a clip, for the inset's own picture; the reel's grade comes "
+        "after it. An inset does not take the grade or zones of a shot of the same clip.",
+    )
     out: float | None = Field(
         default=None,
         ge=0,
@@ -513,6 +518,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -1013,6 +1019,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "grade": each.grade,
             "crops": each.crops,
         }
     )
