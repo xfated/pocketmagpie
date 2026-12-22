@@ -104,8 +104,8 @@ The values here are made up. Only the keys are fixed.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both.
 - `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
-  out is the transition's default. `mix` and `reveal` need spare footage on both sides of the
-  cut (`burn` needs none), and `build` says how much is missing. The last shot can only cut
+  out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
+  cut, and `build` says how much is missing. The last shot can only cut
   or dip.
   `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising peak recipe suit only some pairs of shots: read
   "Transitions that need the right two shots" in the effects skill before you use one.
