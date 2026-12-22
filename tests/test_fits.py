@@ -878,6 +878,67 @@ def test_an_object_leaving_by_an_edge_as_another_enters_there_are_two_crossings(
     ]
 
 
+def tiles_that_change_bottom_to_top_and_stay():
+    rng = np.random.default_rng(1)
+    grey = np.kron(rng.integers(60, 120, (3, 3)), np.ones((12, 22), int))[:36, :64]
+    colour = grey + np.kron(rng.choice([-50, 50], (3, 3)), np.ones((12, 22)))[:36, :64]
+    frames = np.repeat(grey[None], 30, 0)
+    for row, at in ((2, 6), (1, 12), (0, 18)):
+        frames[at:, row * 12 : (row + 1) * 12] = colour[row * 12 : (row + 1) * 12]
+    return frames.astype(np.uint8)
+
+
+def test_tiles_that_change_one_after_another_and_stay_are_not_a_crossing():
+    frames = tiles_that_change_bottom_to_top_and_stay()
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
+def test_a_full_height_passer_wider_than_the_frame_is_a_crossing():
+    frames = boxes_in_frames([[-90 + 20 * n for n in range(10)]], size=90, tall=32)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+
+
+def small_tiles_that_change_left_to_right_and_stay():
+    rng = np.random.default_rng(32)
+    frames = np.zeros((28, 36, 64))
+    for row in range(6):
+        for column in range(8):
+            before = rng.integers(40, 200)
+            after = before + rng.choice([-1, 1]) * rng.integers(20, 80)
+            tile = frames[:, row * 6 : (row + 1) * 6, column * 8 : (column + 1) * 8]
+            tile[:] = before
+            tile[6 + 2 * column :] = after
+    return np.clip(frames, 0, 255).astype(np.uint8)
+
+
+def test_small_tiles_that_change_one_after_another_are_not_a_crossing():
+    frames = small_tiles_that_change_left_to_right_and_stay()
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
+def passer_wider_than_the_frame_on_texture():
+    rng = np.random.default_rng(1)
+    back = np.kron(rng.integers(60, 120, (3, 3)), np.ones((12, 22), int))[:36, :64]
+    frames = np.repeat(back[None], 30, 0)
+    for number, frame in enumerate(frames):
+        left = -90 + 20 * number
+        frame[:, max(left, 0) : max(min(left + 90, 64), 0)] = 230
+    return frames.astype(np.uint8)
+
+
+def test_a_passer_wider_than_the_frame_on_a_textured_background_is_a_crossing():
+    frames = passer_wider_than_the_frame_on_texture()
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+
+
+def test_an_object_that_vanishes_far_from_its_exit_edge_is_not_a_crossing():
+    positions = [-48, -40, -28, -16, -4, 8, 20] + [-100] * 14
+    frames = boxes_in_frames([positions], size=48)
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
 def test_a_crossing_is_found_once_and_read_from_the_cache_after(folder, monkeypatch):
     (file,) = clips(folder)
     asked = []

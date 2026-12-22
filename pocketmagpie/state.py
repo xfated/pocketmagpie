@@ -1033,7 +1033,8 @@ class FitsSettings(State):
         description="The farthest, as a share of the frame's width (or height for "
         "a crossing from the top or bottom), that something crossing may move "
         "between frames, up to two frames apart, and still be followed as one "
-        "object.",
+        "object. It is also how far in from its entry edge that thing may reach "
+        "when first seen, and from its exit edge when last seen.",
     )
     crossing_travel: float = Field(
         default=0.5,
