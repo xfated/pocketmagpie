@@ -154,6 +154,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, cut.effects),
     }

@@ -260,11 +260,11 @@ class Laid(State):
     )
     paint: insets.Paint | None = Field(
         default=None,
-        description="{canvas, sketch, pencil, brush, detail, loose, focus, relief, "
-        "hold, seed}: the inset's picture is painted stroke by stroke over the inset's "
-        "time, from wide brushes to fine ones that follow its shapes, over the shot or "
-        "on a plain canvas; {} takes the defaults. Needs freeze, or a photo. Not with "
-        "matte, fill, flash or moves.",
+        description="{kind, tier, subject, canvas, line, sketch, brush, loose, relief, "
+        "hold, seed}: the inset's picture is drawn by hand over the inset's time, the "
+        "subject first and the background last, over the shot or on a plain canvas; {} "
+        "takes the defaults. Needs freeze, or a photo. Not with matte, fill, flash or "
+        "moves.",
     )
     grade: Grade = Field(
         default_factory=Grade,
@@ -923,7 +923,7 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
-def _paint_problem(each: Laid) -> str | None:
+def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
     if not each.freeze:
         return (
             "paint needs a picture that holds still. "
@@ -932,9 +932,14 @@ def _paint_problem(each: Laid) -> str | None:
     for name in ("matte", "fill", "flash", "moves"):
         if getattr(each, name):
             return f"{name} is not allowed with paint. Fix: leave out {name}, or paint"
-    if each.paint and each.paint.hold >= each.to - each.from_:
+    if paint.sketch and paint.kind != "oil":
         return (
-            "the painting would be held for the inset's whole time. "
+            f"sketch is only for oil, and {paint.kind} has its own lines. "
+            "Fix: leave out sketch"
+        )
+    if paint.hold >= each.to - each.from_:
+        return (
+            "the finished picture would be held for the inset's whole time. "
             "Fix: a shorter hold, or a longer inset"
         )
     return None
@@ -995,12 +1000,12 @@ def _inset(
     if problem := _unseen_flash(each):
         return refuse(problem)
     each = _held(each, file)
-    if each.paint and (problem := _paint_problem(each)):
-        return refuse(problem)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
         return refuse("to must be after from")
+    if each.paint and (problem := _paint_problem(each, each.paint)):
+        return refuse(problem)
     if last > frame_at(where.reel_seconds, fps):
         return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
     start_time, end_time = round(first / fps, 6), round(last / fps, 6)

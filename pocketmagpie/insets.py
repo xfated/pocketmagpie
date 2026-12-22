@@ -1,6 +1,6 @@
 from collections.abc import Iterable
 from itertools import pairwise
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -65,54 +65,67 @@ class Flash(State):
 
 
 class Paint(State):
+    kind: Literal[
+        "oil", "watercolour", "marker", "pencil", "ink", "charcoal", "outline"
+    ] = Field(
+        default="oil",
+        description="What it is drawn with. oil: thick brush strokes. watercolour: "
+        "washes that spread, under a thin line. marker: flat bright colour under a "
+        "pen line. pencil: lines and hatching. ink: lines and solid blacks. charcoal: "
+        "broad soft lines and grainy tone. outline: only the subject's clean lines.",
+    )
+    tier: Literal["quick", "medium", "full"] = Field(
+        default="full",
+        description="How far the picture gets. quick: the subject alone, rough, for a "
+        "transition of 0.5 to 1 s. medium: the subject and what is round it, 1 to "
+        "2.5 s. full: the whole picture, 2.5 s or more.",
+    )
+    subject: Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)] | None = (
+        Field(
+            default=None,
+            description="[[x, y], ...]: points round the main subject, parts of the "
+            "box, which is drawn first and with the most care. A rough outline will do: "
+            "it is fitted to the subject's edges. Left out: what stands out near the "
+            "middle.",
+        )
+    )
     canvas: Colour | None = Field(
         default=None,
         description="black, white or #rrggbb: a plain screen that the picture is "
-        "painted on. Left out: it is painted over what is under the inset, which plays "
-        "on until the paint covers it.",
+        "drawn on. Left out: it is drawn over what is under the inset, which plays on.",
+    )
+    line: Colour | None = Field(
+        default=None,
+        description="The colour of the lines. Left out: dark, or light on a dark "
+        "canvas and over a shot.",
     )
     sketch: float = Field(
         default=0,
         ge=0,
         le=0.8,
-        description="The part of the time in which a pencil draws the edges and the "
-        "shading. The brush starts before the pencil is done. 0 is no pencil.",
-    )
-    pencil: Colour = Field(
-        default="#2b2b2b",
-        description="The pencil's colour. A light one, for a dark canvas, shades the "
-        "light parts in place of the dark ones.",
+        description="For oil: the part of the time in which a pencil draws first. "
+        "0 is no pencil.",
     )
     brush: float = Field(
         default=0.055,
-        ge=0.01,
+        ge=0.02,
         le=0.2,
-        description="The width of the widest brush, a part of the box's height. The "
-        "finer brushes after it follow its size.",
-    )
-    detail: Fraction = Field(
-        default=1,
-        description="How far the finer brushes go: 0 stops after the widest one, 1 "
-        "ends with the small shapes.",
+        description="For oil: the width of the widest brush, a part of the box's "
+        "height. The finer brushes follow its size.",
     )
     loose: Fraction = Field(
         default=0.6,
-        description="How much a hand is seen: lines that miss and are drawn again, "
-        "first colours that are off and put right later, and rough parts away from "
-        "the subject. 0 is careful all over.",
-    )
-    focus: tuple[Fraction, Fraction] | None = Field(
-        default=None,
-        description="[x, y] of the subject in the box, which is finished last and "
-        "with the most care. Left out: where the picture stands out the most.",
+        description="How much a hand is seen: lines tried twice, uneven edges, first "
+        "colours that are off and put right later. 0 is careful all over.",
     )
     relief: Fraction = Field(
-        default=1, description="How much light and shadow the thick paint has."
+        default=1,
+        description="For oil: how much light and shadow the thick paint has.",
     )
     hold: Seconds = Field(
         default=0.1,
         ge=0,
-        description="Seconds the finished painting stays before the inset ends.",
+        description="Seconds the finished picture stays before the inset ends.",
     )
     seed: Seed = 0
 

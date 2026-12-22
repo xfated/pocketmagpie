@@ -1,5 +1,6 @@
 import json
 import shutil
+from typing import get_args
 
 import cv2
 import numpy as np
@@ -21,7 +22,6 @@ from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Paint
 from pocketmagpie.layers.paint import painted_frames
-from pocketmagpie.layers.strokes import Style, areas_of, planned_picture, strokes_for
 from pocketmagpie.state import open_folder
 
 __all__ = ["trip"]
@@ -55,6 +55,17 @@ def painted(tmp_path, scene):
     return paint
 
 
+DISC = [(0.1, 0.59), (0.33, 0.45), (0.56, 0.59), (0.33, 0.73)]
+ON_WHITE = {"canvas": "#ffffff", "subject": DISC}
+KINDS = get_args(Paint.model_fields["kind"].annotation)
+ROWS, COLUMNS = np.mgrid[0:HEIGHT, 0:WIDTH]
+AWAY = np.hypot(COLUMNS - 30, ROWS - 95)
+
+
+def drawn_on(frame):
+    return np.abs(frame[..., :3].astype(int) - 255).max(axis=2) > 40
+
+
 def test_the_shot_under_it_shows_until_the_paint_has_covered_it_all(painted):
     cover = painted()[..., 3].astype(float).mean(axis=(1, 2)) / 255
     assert 0 < cover[0] < 0.7
@@ -67,46 +78,56 @@ def test_the_finished_painting_has_the_colours_of_the_picture(painted, scene):
     assert np.abs(last - scene).mean() < 12
 
 
-def test_a_plain_canvas_shows_where_nothing_is_painted_yet(painted):
-    first = painted(canvas="#ffffff")[0]
-    assert (first[..., 3] == 255).all()
-    assert (first[..., :3] == 255).all(axis=2).mean() > 0.2
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_subject_is_drawn_before_the_background(painted, kind):
+    frames = painted(kind=kind, tier="full", loose=0, **ON_WHITE)
+    early, late = drawn_on(frames[2]), drawn_on(frames[-1])
+    assert early[AWAY < 24].mean() > 1.4 * early[AWAY > 45].mean()
+    assert late.sum() > early.sum() or kind == "outline"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_quick_one_draws_the_subject_and_leaves_the_rest(painted, kind):
+    last = drawn_on(painted(kind=kind, tier="quick", **ON_WHITE)[-1])
+    assert last[AWAY < 24].mean() > 0.04
+    assert last[AWAY > 60].mean() < 0.02
+
+
+def test_each_tier_covers_more_than_the_one_before(painted):
+    covered = [
+        drawn_on(painted(tier=tier, **ON_WHITE)[-1]).mean()
+        for tier in ("quick", "medium", "full")
+    ]
+    assert covered[0] < covered[1] < covered[2]
+
+
+def test_lines_are_light_over_a_shot_and_dark_on_white(painted):
+    light = painted(kind="outline", subject=DISC)[-1]
+    dark = painted(kind="outline", **ON_WHITE)[-1]
+    drawn = light[..., 3] > 200
+    assert light[drawn][:, :3].mean() > 220
+    assert dark[drawn][:, :3].mean() < 60
 
 
 def test_the_pencil_draws_before_the_brush(painted):
-    colours = painted(canvas="#ffffff", sketch=0.8)[:4, ..., :3].astype(int)
-    assert colours.min() < 230
-    assert np.ptp(colours, axis=3).max() < 6
+    colours = painted(sketch=0.8, **ON_WHITE)[:4, ..., :3].astype(int)
+    assert colours.min() < 200
+    assert np.ptp(colours, axis=3).max() < 12
 
 
-def test_the_same_seed_paints_the_same_and_another_seed_does_not(painted):
+def test_the_same_seed_draws_the_same_and_another_seed_does_not(painted):
     assert np.array_equal(painted(seed=4), painted(seed=4))
     assert not np.array_equal(painted(seed=4), painted(seed=5))
 
 
-def planned(scene, **changed):
-    style = Style(
-        **{"brush": 0.055, "detail": 1, "loose": 0.6, "focus": None} | changed
-    )
+@pytest.mark.parametrize("size", [(2, 2), (4, 300), (300, 4), (640, 36)])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_box_of_any_shape_can_be_drawn(tmp_path, size, kind):
+    still = tmp_path / "still.png"
     chance = np.random.default_rng(1)
-    plan = planned_picture(scene)
-    return strokes_for(plan, areas_of(plan, style.focus, chance), style, chance)
-
-
-def test_wide_brushes_go_all_over_the_picture_before_the_fine_ones(scene):
-    strokes = planned(scene)
-    widest = max(each.width for each in strokes)
-    blocking_in = [each for each in strokes if each.width > 0.6 * widest]
-    tops = np.array([each.points[0, 1] for each in blocking_in])
-    starts = np.array([each.starts for each in blocking_in])
-    assert abs(np.corrcoef(tops, starts)[0, 1]) < 0.8
-    fine = [each.starts for each in strokes if each.width < 0.15 * widest]
-    assert min(fine) > np.median(starts)
-
-
-def test_less_detail_leaves_out_the_fine_brushes(scene):
-    narrowest = [min(each.width for each in planned(scene, detail=d)) for d in (0, 1)]
-    assert narrowest[0] > 5 * narrowest[1]
+    cv2.imwrite(str(still), chance.integers(0, 255, (size[1], size[0], 3), np.uint8))
+    [frame] = painted_frames(still, 1, 1, Paint(kind=kind, tier="quick"))
+    assert len(frame) == size[0] * size[1] * 4
 
 
 def painted_inset(**more):
@@ -136,9 +157,9 @@ def test_an_inset_is_painted_over_the_shot_and_is_whole_at_the_cut(folder):
 def test_paint_is_saved_only_when_given_and_prints_what_was_set(folder):
     pmag("build", json.dumps(shots(painted_inset(paint=None))))
     assert "paint" not in load_revision(folder).fingerprinted()["insets"][0]
-    built = pmag("build", json.dumps(shots(painted_inset(paint={"sketch": 0.4}))))
+    built = pmag("build", json.dumps(shots(painted_inset(paint={"kind": "ink"}))))
     printed = CliRunner().invoke(app, ["build"]).stdout
-    assert json.loads(printed)["insets"][0]["paint"] == {"sketch": 0.4}
+    assert json.loads(printed)["insets"][0]["paint"] == {"kind": "ink"}
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
@@ -148,6 +169,7 @@ def test_paint_is_saved_only_when_given_and_prints_what_was_set(folder):
         ({"freeze": False}, "holds still"),
         ({"fill": "white"}, "fill is not allowed with paint"),
         ({"flash": {}}, "flash is not allowed with paint"),
+        ({"paint": {"kind": "ink", "sketch": 0.2}}, "sketch is only for oil"),
         ({"paint": {"hold": 0.6}}, "held for the inset's whole time"),
     ],
 )

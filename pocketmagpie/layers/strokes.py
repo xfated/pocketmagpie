@@ -1,19 +1,15 @@
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-Picture = NDArray[np.uint8]
-Plane = NDArray[np.float32]
-Share = float
+from pocketmagpie.layers.drawing import Patchwork, noise
+from pocketmagpie.layers.planned import PLAN_LINES, Picture, Plane, Share
+from pocketmagpie.layers.subject import Subject
 
-# Strokes are planned on a picture of this height whatever the frame's size, so that
-# drafts and finals are painted with the same strokes.
-PLAN_LINES = 960
 FLOW_REDUCTION = 2
 AREA_REDUCTION = 12
 AREAS = 11
@@ -34,27 +30,39 @@ class Pass(NamedTuple):
     ends: Share
     lasts: Share
     colour_error: float
-    visits: int
     thickness: float
 
 
 # Picked by eye on 1080x1920 travel footage, until each stage looked painted by hand.
 PASSES = [
-    Pass(1.0, 5.0, 0.62, 0, 0, 40, 0.0, 0.36, 0.05, 15, 1, 0.62),
-    Pass(0.5, 5.8, 0.60, 12, 0.5, 28, 0.26, 0.64, 0.035, 6, 2, 0.8),
-    Pass(0.24, 6.8, 0.62, 13, 1.6, 26, 0.50, 0.82, 0.025, 2, 2, 0.9),
-    Pass(0.115, 7.5, 0.62, 14, 2.2, 26, 0.66, 0.91, 0.018, 0, 2, 0.75),
-    Pass(0.067, 6.6, 0.62, 17, 2.2, 26, 0.76, 0.94, 0.014, 0, 1, 0.6),
+    Pass(1.0, 5.0, 0.62, 0, 0, 40, 0.0, 0.36, 0.05, 15, 0.62),
+    Pass(0.5, 5.8, 0.60, 12, 0.5, 28, 0.26, 0.64, 0.035, 6, 0.8),
+    Pass(0.24, 6.8, 0.62, 13, 1.6, 26, 0.50, 0.82, 0.025, 2, 0.9),
+    Pass(0.115, 7.5, 0.62, 14, 2.2, 26, 0.66, 0.91, 0.018, 0, 0.75),
+    Pass(0.067, 6.6, 0.62, 17, 2.2, 26, 0.76, 0.94, 0.014, 0, 0.6),
 ]
 ACCENTS, ACCENTS_START, ACCENT_CONTRAST = 34, 0.92, 12
 
 
-@dataclass(frozen=True)
-class Style:
+class Tier(NamedTuple):
+    passes: Sequence[int]
+    reach: Share
+    accents: int
+
+
+TIERS = {
+    "quick": Tier((1, 2, 3), 0.0, 0),
+    "medium": Tier((0, 1, 2, 3), 0.3, ACCENTS // 2),
+    "full": Tier((0, 1, 2, 3, 4), 1.0, ACCENTS),
+}
+LAST_AREA_STARTS = 0.5
+SUBJECT_AGAIN = 0.74, 0.93
+
+
+class Style(NamedTuple):
     brush: Share
-    detail: Share
     loose: Share
-    focus: tuple[Share, Share] | None
+    tier: Tier
 
 
 class Stroke(NamedTuple):
@@ -65,11 +73,7 @@ class Stroke(NamedTuple):
     lasts: Share
     mark: int
     thickness: float
-
-
-class Areas(NamedTuple):
-    names: NDArray[np.int32]
-    care: Plane
+    fineness: int
 
 
 class Visit(NamedTuple):
@@ -78,14 +82,11 @@ class Visit(NamedTuple):
     towards: tuple[float, float]
 
 
-def planned_picture(picture: Picture) -> Picture:
-    height, width = picture.shape[:2]
-    size = max(2, round(PLAN_LINES * width / height)), PLAN_LINES
-    way = cv2.INTER_AREA if height > PLAN_LINES else cv2.INTER_LINEAR
-    return np.asarray(cv2.resize(picture, size, interpolation=way), np.uint8)
+def _care_for(subject: Subject) -> Plane:
+    return np.maximum(np.exp(-((subject.away / 0.3) ** 2)), subject.mask)
 
 
-def _along_the_shapes(picture: Picture) -> Plane:
+def along_the_shapes(picture: Picture) -> Plane:
     height, width = picture.shape[:2]
     small = cv2.resize(
         cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY),
@@ -96,35 +97,18 @@ def _along_the_shapes(picture: Picture) -> Plane:
     x, y = cv2.Sobel(grey, cv2.CV_32F, 1, 0), cv2.Sobel(grey, cv2.CV_32F, 0, 1)
     twice_cos, twice_sin, strength = x * x - y * y, 2 * x * y, x * x + y * y
     cos, sin = np.zeros_like(grey), np.zeros_like(grey)
-    # Flat areas borrow their direction from edges further and further away.
     for reach, weight in ((3, 1.0), (9, 0.25), (30, 0.06), (80, 0.02)):
         near = cv2.GaussianBlur(strength, (0, 0), reach) + 1
         cos += weight * cv2.GaussianBlur(twice_cos, (0, 0), reach) / near
         sin += weight * cv2.GaussianBlur(twice_sin, (0, 0), reach) / near
-    return np.asarray(0.5 * np.arctan2(sin, cos) + math.pi / 2, np.float32)
+    angles = 0.5 * np.arctan2(sin, cos) + math.pi / 2
+    whole = cv2.resize(angles, (width, height), interpolation=cv2.INTER_NEAREST)
+    return np.asarray(whole, np.float32)
 
 
-def _care_for(picture: Picture, focus: tuple[Share, Share] | None) -> Plane:
+def areas_of(picture: Picture, chance: np.random.Generator) -> NDArray[np.int32]:
     height, width = picture.shape[:2]
-    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
-    at_x, at_y = focus or (0.5, 0.55)
-    away = np.hypot((x / width - at_x) * width / height, y / height - at_y)
-    near = np.exp(-((away / (0.2 if focus else 0.5)) ** 2))
-    if focus:
-        return np.asarray(near, np.float32)
-    lab = cv2.cvtColor(picture, cv2.COLOR_RGB2LAB).astype(np.float32)
-    odd = np.linalg.norm(lab - lab.mean(axis=(0, 1)), axis=2)
-    busy = cv2.absdiff(picture, cv2.GaussianBlur(picture, (0, 0), 4)).max(axis=2)
-    drawn_to = cv2.GaussianBlur(odd / 60 + busy.astype(np.float32) / 40, (0, 0), 24)
-    care = drawn_to / max(float(np.percentile(drawn_to, 98)), 1e-6) * near
-    return np.asarray(np.clip(care, 0, 1), np.float32)
-
-
-def areas_of(
-    picture: Picture, focus: tuple[Share, Share] | None, chance: np.random.Generator
-) -> Areas:
-    height, width = picture.shape[:2]
-    small = width // AREA_REDUCTION, height // AREA_REDUCTION
+    small = max(4, width // AREA_REDUCTION), max(4, height // AREA_REDUCTION)
     calm = cv2.GaussianBlur(picture, (0, 0), AREA_REDUCTION / 2)
     lab = cv2.cvtColor(cv2.resize(calm, small), cv2.COLOR_RGB2LAB).astype(np.float32)
     y, x = np.mgrid[0 : small[1], 0 : small[0]].astype(np.float32) / small[1]
@@ -139,7 +123,7 @@ def areas_of(
     )
     tidy = cv2.medianBlur(names.reshape(small[1], small[0]).astype(np.uint8), 5)
     whole = cv2.resize(tidy, (width, height), interpolation=cv2.INTER_NEAREST)
-    return Areas(whole.astype(np.int32), _care_for(picture, focus))
+    return np.asarray(whole, np.int32)
 
 
 class _Guide(NamedTuple):
@@ -156,8 +140,7 @@ class _Guide(NamedTuple):
     def direction_at(self, x: float, y: float) -> tuple[float, float]:
         height, width = self.angles.shape
         angle = self.angles[
-            min(max(int(y) // FLOW_REDUCTION, 0), height - 1),
-            min(max(int(x) // FLOW_REDUCTION, 0), width - 1),
+            min(max(int(y), 0), height - 1), min(max(int(x), 0), width - 1)
         ]
         return math.cos(angle), math.sin(angle)
 
@@ -192,6 +175,14 @@ def _course(
     return np.array(points, np.float32)
 
 
+def _kept_within(course: NDArray[np.float32], reached: Plane) -> NDArray[np.float32]:
+    height, width = reached.shape
+    x = np.clip(course[:, 0], 0, width - 1).astype(int)
+    y = np.clip(course[:, 1], 0, height - 1).astype(int)
+    outside = np.flatnonzero(reached[y, x] == 0)
+    return course[: max(3, outside[0] + 1)] if len(outside) else course
+
+
 def _softened(picture: Picture, width: float) -> Picture:
     return np.asarray(cv2.GaussianBlur(picture, (0, 0), max(width / 9, 0.8)), np.uint8)
 
@@ -213,34 +204,27 @@ def visits_in_turn(
 
 
 def _planned_visits(
-    names: NDArray[np.int32],
-    care: Plane,
-    used: Pass,
-    chance: np.random.Generator,
+    areas: Patchwork, reached: Plane, used: Pass, chance: np.random.Generator
 ) -> dict[tuple[int, int], Visit]:
-    found, counts = np.unique(names, return_counts=True)
-    size = dict(zip(found.tolist(), counts.tolist(), strict=True))
-    wanted = {name: float(care[names == name].mean()) for name in size}
-    largest = max(size.values(), default=1)
-    turns = [(name, again) for name in size for again in range(used.visits)]
-    blocking_in, last_touches = used is PASSES[0], used.width < PASSES[2].width
-
-    def when(turn: tuple[int, int]) -> float:
-        name, again = turn
-        if blocking_in:
-            return -size[name] / largest + float(chance.uniform(0, 0.7))
-        if last_touches:
-            return wanted[name] + 0.4 * again + float(chance.uniform(0, 0.25))
-        return again + float(chance.uniform(0, 1.3))
-
-    in_order = sorted(turns, key=when)
-    work = [size[name] / used.visits for name, _ in in_order]
-    slots = visits_in_turn(work, used.starts, used.ends, chance)
+    work = [float(reached[areas.names == name].sum()) ** 0.5 for name in areas.order]
+    begins = (
+        np.concatenate([[0], np.cumsum(work)[:-1]])
+        / max(sum(work), 1)
+        * LAST_AREA_STARTS
+    )
+    window = 1 - LAST_AREA_STARTS - 0.12
     visits = {}
-    for turn, (starts, lasts) in zip(in_order, slots, strict=True):
-        towards = chance.uniform(0, 2 * math.pi)
-        way = math.cos(towards), math.sin(towards)
-        visits[turn] = Visit(starts, lasts, way)
+    for name, begin in zip(areas.order, begins.tolist(), strict=True):
+        for turn in range(2):
+            late = float(chance.uniform(0, 0.05))
+            starts = begin + window * used.starts + late
+            lasts = window * (used.ends - used.starts)
+            if turn and used.width < PASSES[2].width and name % 2:
+                first, last = SUBJECT_AGAIN
+                starts, lasts = first + late, last - first - late
+            towards = chance.uniform(0, 2 * math.pi)
+            way = math.cos(towards), math.sin(towards)
+            visits[name, turn] = Visit(starts, lasts, way)
     return visits
 
 
@@ -262,18 +246,19 @@ def _starting_points(
         return points
     at = y.astype(int), x.astype(int)
     enough = missing[at] >= least[at] * chance.uniform(0.7, 1.3, len(points))
-    return points[enough]
+    return np.asarray(points[enough], np.float64)
 
 
 def _turns_within(
     points: NDArray[np.float64],
     names: NDArray[np.int32],
-    care: Plane,
+    areas: Patchwork,
+    reached: Plane,
     used: Pass,
     chance: np.random.Generator,
 ) -> NDArray[np.float64]:
-    visits = _planned_visits(names, care, used, chance)
-    again = chance.integers(0, used.visits, len(points))
+    visits = _planned_visits(areas, reached, used, chance)
+    again = chance.integers(0, 2, len(points))
     starts = np.zeros(len(points))
     for (name, turn), visit in visits.items():
         mine = np.flatnonzero((names == name) & (again == turn))
@@ -286,9 +271,7 @@ def _turns_within(
     return starts
 
 
-class _Seen(NamedTuple):
-    """What the passes so far look like, roughly: flat dabs in place of real strokes."""
-
+class _RoughlySoFar(NamedTuple):
     colour: Picture
     bare: Picture
 
@@ -300,9 +283,8 @@ class _Seen(NamedTuple):
 
     def add(self, strokes: list[Stroke]) -> None:
         for each in strokes:
-            # A stroke runs dry before its end.
-            wet = each.points[: max(2, round(len(each.points) * 0.8))]
-            course = [np.round(wet).astype(np.int32)]
+            before_running_dry = each.points[: max(2, round(len(each.points) * 0.8))]
+            course = [np.round(before_running_dry).astype(np.int32)]
             thickness = max(1, round(each.width * 0.6))
             cv2.polylines(self.colour, course, False, each.colour.tolist(), thickness)
             cv2.polylines(self.bare, course, False, 0, thickness)
@@ -312,29 +294,33 @@ def _paint_pass(
     used: Pass,
     style: Style,
     soft: Picture,
-    seen: _Seen | None,
+    seen: _RoughlySoFar | None,
     angles: Plane,
-    areas: Areas,
+    areas: Patchwork,
+    care: Plane,
+    reached: Plane,
     chance: np.random.Generator,
 ) -> list[Stroke]:
     height, across = areas.names.shape
     width = max(used.width * style.brush * PLAN_LINES, SMALLEST_BRUSH)
     missing = seen.missing(soft, width) if seen else None
-    # What matters less stays looser.
-    least = used.least_missing * (1 + style.loose * used.left_rough * (1 - areas.care))
+    least = used.least_missing * (1 + style.loose * used.left_rough * (1 - care))
     points = _starting_points(
         (across, height), width * used.apart, missing, least, chance
     )
     if missing is None:
         points = points[chance.random(len(points)) >= 0.12 * style.loose]
-    at = points[:, 1].astype(int), points[:, 0].astype(int)
-    names, care = areas.names[at], areas.care[at]
-    starts = _turns_within(points, names, care, used, chance)
-    wrong = chance.normal(0, used.colour_error * style.loose, (AREAS, 3))
+    points = points[reached[points[:, 1].astype(int), points[:, 0].astype(int)] > 0]
+    names = areas.names[points[:, 1].astype(int), points[:, 0].astype(int)]
+    starts = _turns_within(points, names, areas, reached, used, chance)
+    wrong = {
+        name: chance.normal(0, used.colour_error * style.loose, 3)
+        for name in areas.order
+    }
     guide = _Guide(soft.astype(np.int16), angles)
     strokes = []
     for (x, y), start, name in zip(
-        points.tolist(), starts.tolist(), names, strict=True
+        points.tolist(), starts.tolist(), names.tolist(), strict=True
     ):
         long = chance.uniform(0.35, 1) if chance.random() < 0.75 else 1.5
         course = _course(
@@ -346,6 +332,7 @@ def _paint_pass(
             used.colour_reach,
             1 if chance.random() < 0.5 else -1,
         )
+        course = _kept_within(course, reached)
         uneven = chance.normal(0, 4.5) + chance.normal(0, 2, 3) + wrong[name]
         strokes.append(
             Stroke(
@@ -356,6 +343,7 @@ def _paint_pass(
                 used.lasts * (0.5 + 0.5 * long),
                 int(chance.integers(BRUSH_MARKS)),
                 used.thickness,
+                PASSES.index(used),
             )
         )
     return sorted(strokes, key=lambda each: each.starts)
@@ -363,7 +351,7 @@ def _paint_pass(
 
 def _accents(
     picture: Picture,
-    areas: Areas,
+    care: Plane,
     angles: Plane,
     style: Style,
     chance: np.random.Generator,
@@ -375,8 +363,9 @@ def _accents(
     width = max(0.1 * style.brush * PLAN_LINES, SMALLEST_BRUSH)
     guide = _Guide(picture.astype(np.int16), angles)
     found = []
-    for sign, count in ((1, ACCENTS * 2 // 3), (-1, ACCENTS // 3)):
-        left = sign * stands_out * (0.15 + areas.care)
+    accents = style.tier.accents
+    for sign, count in ((1, accents * 2 // 3), (-1, accents // 3)):
+        left = sign * stands_out * care**2
         for _ in range(count):
             _, most, _, (x, y) = cv2.minMaxLoc(left)
             if most <= 1:
@@ -393,6 +382,7 @@ def _accents(
                     0.012,
                     int(chance.integers(BRUSH_MARKS)),
                     1.0,
+                    len(PASSES),
                 )
             )
     slots = visits_in_turn([1] * len(found), ACCENTS_START, 0.985, chance)
@@ -404,22 +394,38 @@ def _accents(
 
 
 def strokes_for(
-    picture: Picture, areas: Areas, style: Style, chance: np.random.Generator
+    picture: Picture,
+    areas: Patchwork,
+    subject: Subject,
+    angles: Plane,
+    style: Style,
+    chance: np.random.Generator,
 ) -> list[Stroke]:
-    angles = _along_the_shapes(picture)
+    care = _care_for(subject)
+    uneven = 0.05 * noise((picture.shape[1], picture.shape[0]), 80, chance)
+    away = np.where(subject.mask > 0.5, 0, subject.away + uneven)
     found: list[Stroke] = []
-    seen: _Seen | None = None
-    for each in PASSES[: 1 + round(style.detail * (len(PASSES) - 1))]:
-        soft = _softened(picture, each.width * style.brush * PLAN_LINES)
-        strokes = _paint_pass(each, style, soft, seen, angles, areas, chance)
-        seen = seen or _Seen(soft.copy(), np.full(picture.shape[:2], 255, np.uint8))
+    seen: _RoughlySoFar | None = None
+    for number in style.tier.passes:
+        used = PASSES[number]
+        roughly = style.tier.reach * (1 if style.tier.reach >= 1 else 0.75**number)
+        reached = np.asarray(away <= (roughly if roughly < 1 else np.inf), np.float32)
+        soft = _softened(picture, used.width * style.brush * PLAN_LINES)
+        strokes = _paint_pass(
+            used, style, soft, seen, angles, areas, care, reached, chance
+        )
+        seen = seen or _RoughlySoFar(
+            soft.copy(), np.full(picture.shape[:2], 255, np.uint8)
+        )
         seen.add(strokes)
         found += strokes
-    if style.detail > 0.5:
-        found += _accents(picture, areas, angles, style, chance)
-    last = max(each.starts + each.lasts for each in found)
+    found += _accents(picture, care, angles, style, chance)
+    if not found:
+        return []
+    first = min(each.starts for each in found)
+    whole = max(each.starts + each.lasts for each in found) - first
     in_time = [
-        each._replace(starts=each.starts / last, lasts=each.lasts / last)
+        each._replace(starts=(each.starts - first) / whole, lasts=each.lasts / whole)
         for each in found
     ]
     return sorted(in_time, key=lambda each: each.starts)
