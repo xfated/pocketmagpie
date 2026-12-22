@@ -10,11 +10,14 @@ from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
 from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
 from pocketmagpie.sound.library import read_sound, sounds
-from pocketmagpie.sound.make import KINDS, wav_bytes
+from pocketmagpie.sound.make import KINDS, Settings, render, wav_bytes
 from pocketmagpie.sound.make import RATE as MADE_RATE
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
+LOW_HZ = 300
+SEAM_SAMPLES = 60
+SWELL_SAMPLES = MADE_RATE // 4
 
 
 @pytest.fixture
@@ -188,3 +191,43 @@ def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
     long = tmp_path / "long.wav"
     long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * MADE_RATE, 0.5)))
     assert len(decode(long)) == MEASURED_SECONDS * RATE
+
+
+def rms(samples):
+    return float(np.sqrt(np.mean(samples**2)))
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_rain_loop_has_no_seam_and_its_swell_joins_up(seed):
+    samples = render("rain", Settings(length=3, seed=seed))
+    edges = np.concatenate([samples[-SEAM_SAMPLES:], samples[:SEAM_SAMPLES]])
+    assert rms(edges) / rms(samples) > 0.4
+    before, after = samples[-SWELL_SAMPLES:], samples[:SWELL_SAMPLES]
+    assert rms(before) == pytest.approx(rms(after), rel=0.15)
+
+
+def test_thunder_can_be_fifteen_seconds_long():
+    assert len(render("thunder", Settings(length=15))) == 15 * MADE_RATE
+
+
+def test_rain_can_be_longer_than_five_seconds_while_a_whoosh_cannot(home):
+    make("rain", "r", "--length", "8")
+    assert read_sound(sounds.check("r")) == pytest.approx(8, abs=0.01)
+    refused = CliRunner().invoke(
+        app, ["sounds", "make", "whoosh", "--name", "w", "--length", "8"]
+    )
+    assert refused.exit_code != 0
+    assert "at most 5 s" in refused.stderr
+    assert "Fix:" in refused.stderr
+
+
+def test_thunder_has_most_of_its_energy_low_and_is_sharper_when_near():
+    near, far = (
+        render("thunder", Settings(brightness=brightness)) for brightness in (1, 0)
+    )
+    for samples in (near, far):
+        power = np.abs(np.fft.rfft(samples)) ** 2
+        low = np.fft.rfftfreq(len(samples), 1 / MADE_RATE) < LOW_HZ
+        assert power[low].sum() > 0.7 * power.sum()
+    attack = slice(0, MADE_RATE // 10)
+    assert np.abs(np.diff(near[attack])).max() > np.abs(np.diff(far[attack])).max()

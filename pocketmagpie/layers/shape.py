@@ -1,12 +1,10 @@
 import math
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 import numpy as np
 
-from pocketmagpie.state import refuse_links, short_fingerprint
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held, reached
 
 VERSION = 1
 FLAT_SLOPE = 1e-9
@@ -75,23 +73,14 @@ def _visible(form: Form, pose: Pose) -> bool:
     return min(sizes) > 0 and (form.fill or pose.line > 0)
 
 
-def _reach(
-    centre: tuple[float, float], far: float, size: tuple[int, int]
-) -> tuple[slice, slice]:
-    (centre_x, centre_y), (width, height) = centre, size
-    left = max(0, math.floor(centre_x - far))
-    right = min(width, math.ceil(centre_x + far))
-    top = max(0, math.floor(centre_y - far))
-    bottom = min(height, math.ceil(centre_y + far))
-    return slice(top, max(top, bottom)), slice(left, max(left, right))
-
-
 def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
     centre_x, centre_y = _centre(form, pose)
     far = math.hypot(pose.half_width, pose.half_height) + form.soft_edge
-    rows, columns = _reach((centre_x, centre_y), far, size)
+    rows, columns = reached(
+        (centre_x - far, centre_y - far), (centre_x + far, centre_y + far), size
+    )
     if (
         not _visible(form, pose)
         or rows.start == rows.stop
@@ -119,22 +108,14 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
     return drawn
 
 
-def _frames(form: Form, poses: list[Pose], size: tuple[int, int]) -> Iterator[bytes]:
-    before: tuple[Pose, bytes] | None = None
-    for pose in poses:
-        if before is None or before[0] != pose:
-            before = (pose, alpha(form, pose, size).tobytes())
-        yield before[1]
-
-
 def layer(
     form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
 ) -> Path:
-    made = short_fingerprint([form, poses, size, fps, VERSION], 24)
-    output = cache / f"shape-{made}.mkv"
-    if output.exists():
-        return output
-    refuse_links(output)
-    cache.mkdir(parents=True, exist_ok=True)
-    encode_gray_frames(_frames(form, poses, size), size, fps, output)
-    return output
+    return cached_gray_layer(
+        "shape",
+        [form, poses, size, fps, VERSION],
+        drawn_once_while_held(poses, lambda pose: alpha(form, pose, size)),
+        size,
+        fps,
+        cache,
+    )

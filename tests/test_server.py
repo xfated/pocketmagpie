@@ -658,7 +658,7 @@ def test_chrome_can_only_look_until_it_has_the_key(address, trip, chrome, monkey
     add_cut(trip, 2)
     dialog = page.locator("#decide")
     reel = page.locator("#made section")
-    expect(reel).to_have_count(1)
+    expect(reel).to_contain_text("revision 2")
     reel.get_by_role("button", name="Render final…").click()
     expect(dialog).to_contain_text("revision 2")
     dialog.get_by_role("button", name="Not now").click()

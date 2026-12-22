@@ -77,6 +77,7 @@ anything that is wrong. Run that check yourself at any time with `just doctor`.
 | --- | --- |
 | [just](https://just.systems) | Runs the project's commands, such as `just setup` |
 | ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
+| whisper.cpp | Turns speech and song lyrics into text, with the time of each word |
 | exiftool | Reads the camera and lens details of a clip |
 | tmux | Splits the terminal, so you can watch Claude work beside it |
 | uv | Installs Python 3.12 and the exact package versions in `uv.lock` |

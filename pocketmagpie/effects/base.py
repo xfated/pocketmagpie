@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import (
+    FLOAT_NOISE,
     UNIT,
     Ease,
     Key,
@@ -45,6 +47,8 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 MOST_CELLS_ON_A_SIDE = 24
 CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
+Moving = float | list[Key]
+LINE = Keyed(0, 0.5)
 
 
 def colour_channels(colour: str) -> list[int]:
@@ -116,6 +120,25 @@ def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list
     return [
         "#" + "".join(f"{round(at(frame)):02x}" for at in channels) for frame in frames
     ]
+
+
+def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
+    red, green, blue = channel_expressions(colour, fps)
+    if isinstance(colour, list):
+        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
+    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
+
+
+MotionFps = Annotated[
+    int,
+    Field(
+        ge=0,
+        le=60,
+        description="Pictures a second that the motion shows, counted from the "
+        "effect's start, each held until the next, for stepped motion; the last frame "
+        "always shows its own. 0 moves on every frame. Colour keys are not held.",
+    ),
+]
 
 
 class Canvas(NamedTuple):
@@ -242,8 +265,8 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, text, overlay, grid): on effects that "
-                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
+                    "something new (flat, shape, path, text, overlay, grid, rain): on effects that "
+                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) "
                     "use normal: the others change little, or tint the shot grey.",
                 ),
             ),
@@ -282,7 +305,6 @@ def check(
     beats: Beats | None = None,
     within: tuple[Seconds, Seconds, float] | None = None,
 ) -> dict[str, Any]:
-    """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
     found = {k: v for k, v in found.items() if k not in DEFAULTS or DEFAULTS[k] != v}
@@ -421,6 +443,22 @@ def covered_frames(on: Canvas) -> range:
     return frames_between(on.start, on.end, on.fps)
 
 
+def held_frames(on: Canvas, motion_fps: int) -> list[int]:
+    covered = covered_frames(on)
+    if not 0 < motion_fps < on.fps or not covered:
+        return list(covered)
+    pictures_a_frame = motion_fps / on.fps
+    held = [
+        covered.start
+        + math.ceil(
+            math.floor(number * pictures_a_frame + FLOAT_NOISE) / pictures_a_frame
+            - FLOAT_NOISE
+        )
+        for number in range(len(covered))
+    ]
+    return [*held[:-1], covered[-1]]
+
+
 def touches(on: Canvas) -> bool:
     return bool(shown_frames(on))
 
@@ -449,12 +487,31 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
+LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
+
+
+def _layer_source(on: Canvas, made: Path, recolour: str) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
-    source = (
+    return (
         f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
-    mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
-    return over_the_shot(source, label, mix)
+
+
+def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
+    sources = [
+        f"{_layer_source(on, made, recolour)}[{label}]"
+        for made, label, recolour in layers
+    ]
+    overlays = []
+    under = "shot"
+    for number, (_, label, _) in enumerate(layers, 1):
+        out = "" if number == len(layers) else f"[{label}_over]"
+        overlays.append(f"[{under}][{label}]{LAYER_MIX}{out}")
+        under = f"{label}_over"
+    return ";".join(["null[shot]", *sources, *overlays])
+
+
+def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
+    return layers_over_shot(on, [(made, label, recolour)])
