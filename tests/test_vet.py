@@ -1,6 +1,7 @@
 import json
 
 import cv2
+import map_data
 import numpy as np
 import pytest
 import test_transitions
@@ -279,7 +280,8 @@ def test_what_can_look_different_after_its_times_change_is_judged_again(
 def test_what_draws_on_the_picture_is_a_place_and_a_look_is_not(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     looks = ["glow", "lens", "tape", "halftone", "rays", "mirror", "vignette"]
-    drawn = ["flare", "gate"]
+    drawn = ["flare", "gate", "map"]
+    map_data.install(monkeypatch)
     add_effects(
         white_box(0.6, 1.0, mask=None),
         *(
@@ -287,7 +289,9 @@ def test_what_draws_on_the_picture_is_a_place_and_a_look_is_not(folder, monkeypa
                 "effect": name,
                 "from": 0,
                 "to": 1,
-                "settings": effects.find(name).examples[0],
+                "settings": {"show": ["Japan"]}
+                if name == "map"
+                else effects.find(name).examples[0],
             }
             for name in [*drawn, *looks]
         ),
@@ -295,7 +299,9 @@ def test_what_draws_on_the_picture_is_a_place_and_a_look_is_not(folder, monkeypa
 
     whats = [each.place.what for each in vetted(folder) if each.place.kind == "drawn"]
 
-    assert sorted(whats) == ["effect flare", "effect flat", "effect gate"]
+    assert sorted(whats) == [
+        f"effect {name}" for name in ["flare", "flat", "gate", "map"]
+    ]
 
 
 def add_to_the_edit(**more):
