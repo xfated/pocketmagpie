@@ -21,7 +21,7 @@ PAGE = Path(__file__).with_name("text.html")
 # Chrome itself calls Google while it runs, so only the headless shell is used.
 BROWSERS = ".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell"
 FONT_NAME = re.compile(r"^[\w .\-]{1,80}$")
-MOST_SECONDS = 180
+MOST_SECONDS_WITHOUT_WORK = 180
 OFF = {
     "HYPERFRAMES_NO_TELEMETRY": "1",
     "DO_NOT_TRACK": "1",
@@ -173,10 +173,11 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
         command,
         env=env,
         cwd=work,
-        timeout=MOST_SECONDS,
+        timeout=MOST_SECONDS_WITHOUT_WORK,
         what="text layer",
         failure="could not be drawn",
         exempt_launcher="npm exec ",
+        while_working=True,
     )
 
 
