@@ -57,6 +57,8 @@ footage and the user's comments, and the pitch says why.
 ## Look
 
 - One grade for the reel first, so clips feel like one place and one day (grade).
+- Light leads the eye. Where a shot has a ray of light or a clear subject, darken the rest
+  a little with a zone (grade) so that it stands out.
 - A change of look marks a change of part, such as night after day, or the past.
 - Ask what each effect does for the idea. One that does nothing makes the reel look
   cheaper.

@@ -199,6 +199,14 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         Mix.model_validate(recipe.get("mix", {}))
 
 
+def test_the_grading_recipes_are_zones_that_an_edit_takes():
+    text = (SKILLS / "grade/SKILL.md").read_text()
+    recipes = re.findall(r"`(\[\{.+?\}\])`\n", text)
+    assert len(recipes) >= 5
+    for recipe in recipes:
+        zones.ZONES.validate_json(recipe)
+
+
 def test_the_recipes_with_shots_have_the_footage_their_transitions_need():
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]

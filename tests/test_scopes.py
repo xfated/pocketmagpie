@@ -10,6 +10,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, grade, neutralising_balance
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
+from pocketmagpie.scopes import _balances
 from pocketmagpie.state import open_folder
 
 BLUE_GREY = (112, 120, 134)
@@ -142,3 +143,10 @@ def test_scopes_refuse_with_a_fix(project, given, said):
     result = CliRunner().invoke(app, ["scopes", *map(str, given), "--json"])
     error = " ".join(result.stderr.split())
     assert result.exit_code == 1 and said in error and "Fix:" in error
+
+
+def test_the_greys_estimate_is_the_cast_most_greys_share_not_that_of_their_middle_light():
+    dark_warm, bright_warm = (0.24, 0.2, 0.17), (0.62, 0.6, 0.57)
+    greenish_between = (0.3, 0.36, 0.36)
+    pixels = [dark_warm] * 45 + [bright_warm] * 30 + [greenish_between] * 25
+    assert _balances([np.array([pixels])]).greys.warmth < -0.2

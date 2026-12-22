@@ -184,11 +184,15 @@ def _balances(pictures: list[Values]) -> Balances:
     greys = near_greys(pixels)
     unclipped = pixels[pixels.max(axis=-1) <= CLIPPED_LEVEL]
     return Balances(
-        greys=None if greys is None else neutralising_balance(np.median(greys, 0)),
+        greys=None if greys is None else neutralising_balance(_typical_tint(greys)),
         average=neutralising_balance(_shades_of_grey(unclipped))
         if len(unclipped)
         else None,
     )
+
+
+def _typical_tint(greys: Values) -> Values:
+    return np.asarray(np.median(greys / greys[:, 1:2], axis=0))
 
 
 def _shades_of_grey(rgb: Values) -> Values:
