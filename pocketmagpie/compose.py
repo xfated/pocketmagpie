@@ -450,7 +450,7 @@ def _cut_out_matte(
         source,
     )
     framed = _framed_like_the_picture(file, framing, scene.frame, size)
-    finished = finished_matte(inset.matte, size[1])
+    finished = finished_matte(inset.matte, size)
     return f"{drawn},{framed}{finished},setpts=N/({scene.fps}*TB)"
 
 
