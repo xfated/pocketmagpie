@@ -500,7 +500,7 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--story` (bool): With --draft: let the video model watch the newest draft cold, instead of finding black and frozen pictures, and tell what happens.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
-- `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.
+- `--all` (bool): Watch every clip, using the parts of its shots: the best part of each clip first, then the rest. Parts that were watched are not watched again.
 - `--background` (bool): With --all: start it in the background and return at once.
 - `--progress` (bool): Show how far the clips being watched in the background are.
 - `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.

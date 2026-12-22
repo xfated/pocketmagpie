@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from itertools import pairwise
@@ -40,12 +41,21 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 5
-STORY_PROMPT_VERSION = 1
+PROMPT_VERSION = 6
+STORY_PROMPT_VERSION = 2
 MAX_PARTS = 100
 MAX_AWKWARD = 5
-MAX_EVENTS = 8
+MAX_EVENTS = 5
 MAX_SHAPES = 3
+MAX_SOUND_SOURCES = 6
+PARTS_PER_RUN = 12
+# The video model joins two frames into one time mark.
+FRAMES_PER_TIME_MARK = 2
+ARC_SCHEMA_CHARACTERS = 300
+EVENT_SCHEMA_CHARACTERS = 160
+NAMES_SCHEMA_CHARACTERS = 80
+MOOD_SCHEMA_CHARACTERS = 40
+SHAPE_SCHEMA_CHARACTERS = 60
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
 CLIP_MAX_TOKENS = 1050
@@ -118,6 +128,14 @@ FRAME_PLACES = tuple(
 )
 
 
+SHORT_REPLY = (
+    "Keep every text under 15 words. One event lasts as long as the same thing goes "
+    "on: add no new event when nothing new happens, and do not list camera moves as "
+    "events. Most parts have 1 to 3 events. Every time is a whole step of the video "
+    "or its end. "
+)
+
+
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
 "action_arc": one or two sentences on what happens from the start to the end,
@@ -130,6 +148,7 @@ CLIP_PROMPT = (
 "shapes": a list of at most {max_shapes} objects {{"what": text, "where": place}} for the strongest still shapes and lines in the picture, such as a round clock, a tall tower, a road leading away, the skyline, the horizon or a clear reflection in water. "where" is exactly one of: {frame_places}. Leave out anything faint or small,
 "light": its colour, how bright it is and the side it comes from, in a few words.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
+    + SHORT_REPLY
     + NEVER_PLACES
 )
 
@@ -142,6 +161,7 @@ STORY_PROMPT = (
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess.
 Cuts and changes of shot are on purpose: do not describe the editing, only what happens.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
+    + SHORT_REPLY
     + NEVER_PLACES
 )
 
@@ -160,6 +180,76 @@ def clip_prompt(length: Seconds) -> str:
 
 def story_prompt(length: Seconds) -> str:
     return STORY_PROMPT.format(length=length, max_events=MAX_EVENTS)
+
+
+Schema = dict[str, Any]
+
+
+def time_marks(length: Seconds, fps: float) -> list[Seconds]:
+    step = FRAMES_PER_TIME_MARK / fps
+    between = (round(n * step, 2) for n in range(1, math.ceil(length / step)))
+    inner = [mark for mark in between if length - mark >= step / 2]
+    return [0, *inner, round(length, 2)]
+
+
+def _text_of_at_most(characters: int) -> Schema:
+    return {"type": "string", "maxLength": characters}
+
+
+def _one_name_of(names: tuple[str, ...]) -> Schema:
+    return {"enum": list(names)}
+
+
+def _object_of(**properties: Schema) -> Schema:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def _list_of(item: Schema, most: int) -> Schema:
+    return {"type": "array", "items": item, "maxItems": most}
+
+
+def _events_schema(time: Schema) -> Schema:
+    event = _object_of(
+        start=time,
+        end=time,
+        what=_text_of_at_most(EVENT_SCHEMA_CHARACTERS),
+        sure={"type": "boolean"},
+    )
+    return _list_of(event, MAX_EVENTS)
+
+
+def clip_schema(length: Seconds, fps: float) -> Schema:
+    time = {"enum": time_marks(length, fps)}
+    awkward = _object_of(at=time, why=_text_of_at_most(NAMES_SCHEMA_CHARACTERS))
+    shape = _object_of(
+        what=_text_of_at_most(SHAPE_SCHEMA_CHARACTERS),
+        where=_one_name_of(FRAME_PLACES),
+    )
+    return _object_of(
+        action_arc=_text_of_at_most(ARC_SCHEMA_CHARACTERS),
+        camera=_text_of_at_most(NAMES_SCHEMA_CHARACTERS),
+        mood=_text_of_at_most(MOOD_SCHEMA_CHARACTERS),
+        events=_events_schema(time),
+        awkward=_list_of(awkward, MAX_AWKWARD),
+        camera_in=_one_name_of(CAMERA_PLACES),
+        sound_sources=_list_of(_one_name_of(SOUND_SOURCES), MAX_SOUND_SOURCES),
+        shapes=_list_of(shape, MAX_SHAPES),
+        light=_text_of_at_most(NAMES_SCHEMA_CHARACTERS),
+    )
+
+
+def story_schema(length: Seconds, fps: float) -> Schema:
+    return _object_of(
+        what_happens=_text_of_at_most(ARC_SCHEMA_CHARACTERS),
+        who=_text_of_at_most(NAMES_SCHEMA_CHARACTERS),
+        mood=_text_of_at_most(MOOD_SCHEMA_CHARACTERS),
+        events=_events_schema({"enum": time_marks(length, fps)}),
+    )
 
 
 class Reading(State):
@@ -452,7 +542,20 @@ def _clean_events(events: list[Event], part: Part, cleaner: Cleaner) -> list[Eve
         what = cleaner.text(event.what) if event.what else None
         if start is not None and end is not None and start < end and what:
             cleaned.append(Event(start=start, end=end, what=what, sure=event.sure))
-    return cleaned[:MAX_EVENTS]
+    return _joined_repeats(cleaned)[:MAX_EVENTS]
+
+
+def _joined_repeats(events: list[Event]) -> list[Event]:
+    joined: list[Event] = []
+    for event in events:
+        last = joined[-1] if joined else None
+        if last and _plain(last.what or "") == _plain(event.what or ""):
+            ends = max(last.end or 0, event.end or 0)
+            sure = last.sure and event.sure
+            joined[-1] = last.model_copy(update={"end": ends, "sure": sure})
+        else:
+            joined.append(event)
+    return joined
 
 
 def _plain(text: str) -> str:
@@ -521,10 +624,13 @@ class Viewing(NamedTuple):
     prompt: Callable[[Seconds], str]
     version: int
     clean: Callable[[Any, Part, Cleaner], ClipNotes | StoryNotes]
+    schema: Callable[[Seconds, float], Schema]
 
 
-CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes)
-STORY_VIEWING = Viewing(story_prompt, STORY_PROMPT_VERSION, _clean_story_notes)
+CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
+STORY_VIEWING = Viewing(
+    story_prompt, STORY_PROMPT_VERSION, _clean_story_notes, story_schema
+)
 
 
 def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
@@ -607,6 +713,7 @@ def _watch_new(
                 settings.fps,
                 viewing.prompt(part.length),
                 CLIP_MAX_TOKENS,
+                schema=viewing.schema(part.length, settings.fps),
             )
             for number, (path, part) in enumerate(todo.items())
         }
@@ -686,6 +793,7 @@ class Queue(State):
     finished: AwareDatetime | None = None
     total: int = 0
     done: int = 0
+    seen: int = OMIT_ZERO
     current: str | None = None
     failed: dict[str, str] = Field(default_factory=dict)
     waiting: str | None = OMIT_NONE
@@ -845,59 +953,150 @@ def _wait_for_room(folder: Folder, queue: Queue, clip: str) -> None:
 
 
 def _watch_when_there_is_room(
-    folder: Folder, queue: Queue, clip: str, watch_clip: Callable[[], list[ClipResult]]
+    folder: Folder, queue: Queue, clip: str, watch_run: Callable[[], list[ClipResult]]
 ) -> list[ClipResult]:
     _wait_for_room(folder, queue, clip)
     try:
-        return watch_clip()
+        return watch_run()
     except health.ShortOfMemory:
         _wait_for_room(folder, queue, clip)
-        return watch_clip()
+        return watch_run()
 
 
-def _watch_clip(
+def _best_part(parts: list[Part], shots: list[Shot]) -> Part:
+    if shots:
+        middle = (shots[0].in_ + shots[0].out) / 2
+        for part in parts:
+            if part.start <= middle <= part.end:
+                return part
+    return parts[len(parts) // 2]
+
+
+@dataclass(eq=False)
+class QueuedClip:
+    clip: str
+    parts: list[Part] = field(default_factory=list)
+    best: Part | None = None
+    results: dict[Part, ClipResult] = field(default_factory=dict)
+    broken: bool = False
+
+    @property
+    def left(self) -> list[Part]:
+        if self.broken:
+            return []
+        return [part for part in self.parts if part not in self.results]
+
+    @property
+    def done(self) -> bool:
+        return not self.left
+
+    @property
+    def seen(self) -> bool:
+        return self.done or self.best in self.results
+
+
+Turn = tuple[QueuedClip, Part]
+
+
+def _queued_clip(
     folder: Folder,
+    queue: Queue,
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    watcher: Watcher,
-) -> list[ClipResult]:
+    source: str,
+) -> QueuedClip:
+    assert file.clip
     own = [shot for shot in shots if shot.file == file.id]
-    source = _source(watcher, settings, CLIP_VIEWING)
-    parts = _clip_all_parts(folder, file, own, settings, ready_proxy, source)
-    return watch_parts(folder, parts, watcher)
+    queued = QueuedClip(file.clip)
+    try:
+        queued.parts = _clip_all_parts(folder, file, own, settings, ready_proxy, source)
+        queued.best = _best_part(queued.parts, own)
+        for part in queued.parts:
+            path = _cache_path(folder, part, source)
+            if path.exists():
+                _take(queue, queued, part, _kept(part, path))
+    except UserError as error:
+        queue.failed[file.clip] = str(error)
+        queued.broken = True
+    return queued
 
 
-def _watch_each(
-    folder: Folder, watcher: Watcher, queue: Queue, files: list[File]
-) -> list[ClipResult]:
+def _take(queue: Queue, queued: QueuedClip, part: Part, result: ClipResult) -> None:
+    queued.results[part] = result
+    if result.failed:
+        queue.failed.setdefault(queued.clip, result.failed)
+
+
+def _count(folder: Folder, queue: Queue, clips_queued: list[QueuedClip]) -> None:
+    queue.done = sum(each.done for each in clips_queued)
+    queue.seen = sum(each.seen for each in clips_queued)
+    queue.save(_queue_path(folder))
+
+
+def _watch_together(
+    folder: Folder, queue: Queue, watcher: Watcher, turns: list[Turn]
+) -> None:
+    clip = turns[0][0].clip
+    queue.current = clip
+    queue.save(_queue_path(folder))
+    parts = [part for _, part in turns]
+    try:
+        found = _watch_when_there_is_room(
+            folder, queue, clip, partial(watch_parts, folder, parts, watcher)
+        )
+    except health.ShortOfMemory:
+        queue.waiting = clip
+        raise
+    for (queued, part), result in zip(turns, found, strict=True):
+        _take(queue, queued, part, result)
+
+
+def _watch_run(
+    folder: Folder, queue: Queue, watcher: Watcher, turns: list[Turn]
+) -> None:
+    try:
+        _watch_together(folder, queue, watcher, turns)
+    except (Busy, health.ShortOfMemory):
+        raise
+    except UserError as error:
+        together = list(dict.fromkeys(queued for queued, _ in turns))
+        if len(together) == 1:
+            queue.failed[together[0].clip] = str(error)
+            together[0].broken = True
+            return
+        for alone in together:
+            own = [turn for turn in turns if turn[0] is alone]
+            _watch_run(folder, queue, watcher, own)
+
+
+def _best_parts_first(added: list[QueuedClip]) -> list[Turn]:
+    best = [(each, each.best) for each in added if each.best]
+    rest = [(each, part) for each in added for part in each.parts if part != each.best]
+    return best + rest
+
+
+def _watch_added(
+    folder: Folder,
+    watcher: Watcher,
+    queue: Queue,
+    files: list[File],
+    clips_queued: list[QueuedClip],
+) -> None:
     settings = folder_settings(folder).watch
     shots = _known_shots(folder)
-    results: list[ClipResult] = []
-    for file in files:
-        assert file.clip
-        queue.current = file.clip
-        queue.save(_queue_path(folder))
+    source = _source(watcher, settings, CLIP_VIEWING)
+    added = [
+        _queued_clip(folder, queue, file, shots, settings, source) for file in files
+    ]
+    clips_queued += added
+    _count(folder, queue, clips_queued)
+    turns = _best_parts_first(added)
+    while turns := [(queued, part) for queued, part in turns if part in queued.left]:
         try:
-            found = _watch_when_there_is_room(
-                folder,
-                queue,
-                file.clip,
-                partial(_watch_clip, folder, file, shots, settings, watcher),
-            )
-        except health.ShortOfMemory:
-            queue.waiting = file.clip
-            raise
-        except Busy:
-            raise
-        except UserError as error:
-            queue.failed[file.clip] = str(error)
-        else:
-            results += found
-            if reason := next((each.failed for each in found if each.failed), None):
-                queue.failed[file.clip] = reason
-        queue.done += 1
-    return results
+            _watch_run(folder, queue, watcher, turns[:PARTS_PER_RUN])
+        finally:
+            _count(folder, queue, clips_queued)
 
 
 def _with_proxy(folder: Folder) -> list[File]:
@@ -917,11 +1116,12 @@ def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
         try:
             watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
             watcher.check_ready()
-            results = _watch_each(folder, watcher, queue, files)
+            clips_queued: list[QueuedClip] = []
+            _watch_added(folder, watcher, queue, files, clips_queued)
             while added := _added_clips(folder, files):
                 files += added
                 queue.total += len(added)
-                results += _watch_each(folder, watcher, queue, added)
+                _watch_added(folder, watcher, queue, added, clips_queued)
         except UserError as error:
             queue.error, queue.current = str(error), None
             queue.save(_queue_path(folder))
@@ -929,6 +1129,12 @@ def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
         queue.current = None
         queue.finished = _now()
         queue.save(_queue_path(folder))
+    results = [
+        each.results[part]
+        for each in clips_queued
+        for part in each.parts
+        if part in each.results
+    ]
     return Everything(results, queue.failed)
 
 
@@ -970,10 +1176,17 @@ def progress(folder: Folder, wait: float = 0) -> Progress:
         sleep(min(QUEUE_POLL_SECONDS, left))
 
 
+def _how_far(queue: Queue, counted: str = "") -> str:
+    line = f"{queue.done} of {queue.total}{counted}"
+    if best_only := max(0, queue.seen - queue.done):
+        line += f", and the best part of {best_only} more"
+    return line + _current(queue.current)
+
+
 def status_line(folder: Folder) -> str | None:
     queue = _saved_queue(folder) or NO_QUEUE
     if _queue_running(folder):
-        line = f"Watching clips: {queue.done} of {queue.total}{_current(queue.current)}"
+        line = f"Watching clips: {_how_far(queue)}"
         return line + (" is waiting for memory" if queue.waiting else "")
     if queue.error:
         return f"Watching clips stopped: {queue.error}"
@@ -984,7 +1197,7 @@ def progress_line(found: Progress) -> str:
     if found.stopped and not found.started:
         return NO_QUEUE_LINE
     if found.running:
-        line = f"Watched {found.done} of {found.total} clips{_current(found.current)}."
+        line = f"Watched {_how_far(found, ' clips')}."
     elif found.finished:
         line = f"Watched all {found.total} clips."
     elif found.error:

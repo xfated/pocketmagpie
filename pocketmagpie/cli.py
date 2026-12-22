@@ -6016,13 +6016,13 @@ def _start_queue(folder: Folder, as_json: bool) -> None:
         _print_json(started.model_dump(mode="json"))
     elif started.started:
         say(
-            f"Watching {started.total} clips in the background, one at a time. "
+            f"Watching {started.total} clips in the background, the best part of each first. "
             "pmag watch --progress shows how far."
         )
     else:
         say(
             f"Clips are already being watched in the background ({started.total} "
-            "clips, one at a time). pmag watch --progress shows how far."
+            "clips). pmag watch --progress shows how far."
         )
 
 
@@ -6136,8 +6136,8 @@ def watch_(
         bool,
         typer.Option(
             "--all",
-            help="Watch every clip, one at a time, using the parts of its shots. "
-            "Parts that were watched are not watched again.",
+            help="Watch every clip, using the parts of its shots: the best part of "
+            "each clip first, then the rest. Parts that were watched are not watched again.",
         ),
     ] = False,
     background: Annotated[
