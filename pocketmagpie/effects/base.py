@@ -473,6 +473,17 @@ def enabled_on(frames: range, fps: float) -> str:
     return f"enable='gte(t,{first:.6f})*lt(t,{stop:.6f})'"
 
 
+def inside_on_reel(frames: range, fps: float) -> str:
+    first, stop = frames.start - 0.5, frames.stop - 0.5
+    return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
+
+
+# ffmpeg 6.1 evaluates `enable` of a two-input filter for the frame after the one it
+# is drawing, so such a filter only saves time and the pixels themselves set the edges
+def enabled_around(frames: range, fps: float) -> str:
+    return enabled_on(range(frames.start - 2, frames.stop + 2), fps)
+
+
 def shown_frames(on: Canvas) -> range:
     covered = covered_frames(on)
     first = max(covered.start, on.shot_first_frame)
@@ -495,18 +506,21 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
 
 
-def _layer_source(on: Canvas, made: Path, recolour: str) -> str:
+def _layer_source(on: Canvas, made: Path, recolour: str, repeats: int) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
+    looped = f",loop=loop={repeats}:size=1" if repeats else ""
     return (
-        f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
+        f"{colours.movie_filter(made)}{looped},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
 
 
-def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
+def layers_over_shot(
+    on: Canvas, layers: list[tuple[Path, str, str]], repeats: int = 0
+) -> str:
     sources = [
-        f"{_layer_source(on, made, recolour)}[{label}]"
+        f"{_layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
     overlays = []
@@ -518,5 +532,7 @@ def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
     return ";".join(["null[shot]", *sources, *overlays])
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
-    return layers_over_shot(on, [(made, label, recolour)])
+def layer_over_shot(
+    on: Canvas, made: Path, label: str, recolour: str = "", repeats: int = 0
+) -> str:
+    return layers_over_shot(on, [(made, label, recolour)], repeats)
