@@ -1,5 +1,5 @@
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -310,15 +310,16 @@ def sendcmd_script(
     frames: range,
     fps: float,
     target: str,
-    values_on: Callable[[int], dict[str, float]],
+    values_on: Callable[[int], Mapping[str, float | str]],
 ) -> str:
     lines: list[str] = []
     sent: dict[str, str] = {}
     for frame in frames:
         changed = {
-            option: f"{value:.6f}"
+            option: text
             for option, value in values_on(frame).items()
-            if f"{value:.6f}" != sent.get(option)
+            if (text := value if isinstance(value, str) else f"{value:.6f}")
+            != sent.get(option)
         }
         if not changed:
             continue

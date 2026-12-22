@@ -158,6 +158,9 @@ BLEND_MODES = {
     "difference": BlendMode("difference", "black"),
 }
 DEFAULTS = {"mask": None, "blend": "normal"}
+# blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
+# after it.
+OPACITIES = ["all_opacity", "c0_opacity", "c1_opacity", "c2_opacity"]
 type Blend = Literal[
     "normal",
     "add",
@@ -243,8 +246,9 @@ def effect[F: Callable[..., str]](
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
                     "something new (flat, shape, text, overlay, grid): on effects that "
-                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
-                    "use normal: the others change little, or tint the shot grey.",
+                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, "
+                    "colour_map, mirror, pixelate, halftone) use normal: the others change "
+                    "little, or tint the shot grey.",
                 ),
             ),
         )
