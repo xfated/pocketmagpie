@@ -3,7 +3,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -56,7 +56,13 @@ from pocketmagpie.presets import (
     h264,
     presets,
 )
-from pocketmagpie.project import Look, project_folder, project_name
+from pocketmagpie.project import (
+    Framing,
+    Look,
+    ProjectSettings,
+    project_folder,
+    project_name,
+)
 from pocketmagpie.proxies import (
     clips,
     keeps_every_frame,
@@ -82,6 +88,7 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    and_joined,
     file_hash,
     fingerprint,
     folder_settings,
@@ -255,6 +262,12 @@ def _rendered_now(
             paths.append(path)
             warnings += warning
             warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        warnings += [
+            each.text
+            for each in soft_zooms(
+                folder, cut.clips, cut.insets, cut.collages, cut.settings
+            )
+        ]
         sound_warnings, credits = sound_notes(use.sound for use in cut.sounds)
         return (
             Rendered(
@@ -613,27 +626,188 @@ def _plan(
         return PlannedSize(
             format=name, width=width, height=height, mode=mode, upscale=None
         )
-    across, down = style.shape()
-    shown = [
-        (
-            file,
-            view(file.video, across / down, c.subject, c.crops.get(name), mode),
-            compose.surround_for(c.crops.get(name), mode, cut.settings.framing),
-        )
-        for c in cut.clips
-        if (file := files[c.file]).video
-    ]
-    width, height, upscale = frame_size(
-        style, [(file, part) for file, part, _ in shown]
+    shown = _shown_parts(style, name, cut.clips, files, mode)
+    width, height, upscale = frame_size(style, shown)
+    placed = _enlargements(
+        (width, height),
+        name,
+        style.fps,
+        mode,
+        files,
+        cut.clips,
+        [],
+        [],
+        cut.settings.framing,
     )
-    as_placed = (
-        _upscale(*surround.room((width, height)), [(file, part)])
-        for file, part, surround in shown
-    )
-    upscale = min(upscale, max(as_placed, default=0.0))
+    upscale = min(upscale, max((each.before_moves for each in placed), default=0.0))
     return PlannedSize(
         format=name, width=width, height=height, mode=mode, upscale=upscale
     )
+
+
+def _shown_parts(
+    style: Format, name: str, shots: list[Clip], files: dict[str, File], mode: Mode
+) -> list[tuple[File, Box]]:
+    across, down = style.shape()
+    return [
+        (file, view(file.video, across / down, c.subject, c.crops.get(name), mode))
+        for c in shots
+        if (file := files[c.file]).video
+    ]
+
+
+# Sizes are rounded to even numbers, which alone can put a shot just over the limit.
+ROUNDING_OVER_THE_LIMIT = 1.005
+
+
+class SoftZooms(NamedTuple):
+    text: str
+    shots: list[int]
+
+
+class _Enlarged(NamedTuple):
+    kind: str
+    number: int
+    before_moves: float
+    zoom: float
+
+    @property
+    def times(self) -> float:
+        return self.before_moves * self.zoom
+
+
+def soft_zooms(
+    folder: Folder,
+    shots: list[Clip],
+    over: list[Inset],
+    collages: list[collage.Collage],
+    settings: ProjectSettings,
+) -> list[SoftZooms]:
+    found = presets(folder)
+    files = {file.id: file for file in clips(folder)}
+    here = [clip for clip in shots if clip.file in files]
+    worst: dict[tuple[str, int], tuple[float, _Soft]] = {}
+    names = settings.formats or found.defaults.formats
+    for name in names:
+        if name not in found.formats or not here:
+            continue
+        style = found.formats[name]
+        mode = style.mode or settings.framing.default_mode
+        width, height, _ = frame_size(
+            style, _shown_parts(style, name, here, files, mode)
+        )
+        for each in _enlargements(
+            (width, height),
+            name,
+            style.fps,
+            mode,
+            files,
+            shots,
+            over,
+            collages,
+            settings.framing,
+        ):
+            excess = each.times / style.max_upscale
+            place = each.kind, each.number
+            least = worst[place][0] if place in worst else ROUNDING_OVER_THE_LIMIT
+            if excess <= least:
+                continue
+            named = name if len(names) > 1 else None
+            worst[place] = excess, _soft(each, named, style.max_upscale)
+    soft = [each for _, each in worst.values()]
+    return [
+        *_one_warning(
+            "Zoomed in too far: these look soft even in the final. "
+            "Zoom less or use a closer shot.",
+            [each for each in soft if each.sharp_zoom is not None],
+        ),
+        *_one_warning(
+            "These look soft even in the final with no zoom move. "
+            "Use a closer shot, crop less or pick another format.",
+            [each for each in soft if each.sharp_zoom is None],
+        ),
+    ]
+
+
+def _enlargements(
+    frame: tuple[int, int],
+    name: str,
+    fps: float,
+    mode: Mode,
+    files: dict[str, File],
+    shots: list[Clip],
+    over: list[Inset],
+    collages: list[collage.Collage],
+    framing: Framing,
+) -> Iterator[_Enlarged]:
+    def fit_scale(shown: Clip | Inset) -> float:
+        return compose.surround_for(shown.crops.get(name), mode, framing).scale
+
+    def enlarged(
+        kind: str,
+        number: int,
+        shown: Clip | Inset | collage.Cell,
+        size: tuple[int, int],
+        framed: Mode,
+        uses: Sequence[moves.Use] = (),
+        scale: float = 1,
+    ) -> Iterator[_Enlarged]:
+        file = files.get(shown.file)
+        if not file or not file.video:
+            return
+        crop = shown.crops.get(name)
+        part = view(file.video, size[0] / size[1], shown.subject, crop, framed)
+        zoom = moves.largest_zoom(uses, compose.pixels(file, part), fps)
+        yield _Enlarged(kind, number, scale * _upscale(*size, [(file, part)]), zoom)
+
+    for number, clip in enumerate(shots, 1):
+        yield from enlarged(
+            "Shot", number, clip, frame, mode, clip.moves, fit_scale(clip)
+        )
+    for number, inset in enumerate(over, 1):
+        box = box_pixels(inset, frame, inset.box.largest_scale())
+        size, framed = (frame, mode) if inset.window else (box, "fill")
+        scale = fit_scale(inset) if inset.window else 1
+        yield from enlarged("Inset", number, inset, size, framed, inset.moves, scale)
+    for number, shown in enumerate(collages, 1):
+        for place, cell in enumerate(shown.cells, 1):
+            size = collage.even_size(collage.cell_pixels(shown, cell, frame))
+            yield from enlarged(f"Collage {number} cell", place, cell, size, "fill")
+
+
+class _Soft(NamedTuple):
+    kind: str
+    number: int
+    times: float
+    sharp_zoom: float | None
+    format: str | None
+
+
+def _soft(each: _Enlarged, format: str | None, most: float) -> _Soft:
+    if each.before_moves > most * ROUNDING_OVER_THE_LIMIT:
+        times, sharp_zoom = each.before_moves, None
+    else:
+        tenths_that_fit = math.floor(most / each.before_moves * 10 + 1e-6)
+        times, sharp_zoom = each.times, max(1.0, tenths_that_fit / 10)
+    return _Soft(each.kind, each.number, round(times, 2), sharp_zoom, format)
+
+
+def _one_warning(says: str, soft: list[_Soft]) -> list[SoftZooms]:
+    if not soft:
+        return []
+    alike: dict[tuple[str, float, float | None, str | None], list[int]] = {}
+    for kind, number, times, sharp_zoom, format in soft:
+        alike.setdefault((kind, times, sharp_zoom, format), []).append(number)
+    listed = []
+    for (kind, times, sharp_zoom, format), numbers in alike.items():
+        plural = "s" if len(numbers) > 1 else ""
+        where = f" in {format}" if format else ""
+        sharp = "" if sharp_zoom is None else f", sharp up to zoom {sharp_zoom:.1f}"
+        listed.append(
+            f"{kind}{plural} {and_joined(numbers)}: enlarged {times:g}x{where}{sharp}."
+        )
+    shots = sorted(each.number for each in soft if each.kind == "Shot")
+    return [SoftZooms(" ".join([says, *listed]), shots)]
 
 
 def frame_options(

@@ -8,8 +8,9 @@ from helpers import pmag
 from test_song_changes import tones, write_wav
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, sheets, song
+from pocketmagpie import beat_cuts, cli, sheets, song
 from pocketmagpie.assemble import Clip, Revision, assemble_step
+from pocketmagpie.beat_cuts import cuts_on_beats
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.framing import Subject
@@ -25,7 +26,6 @@ from pocketmagpie.sheets import (
     ReviewPack,
     SongPart,
     cut_short,
-    cuts_on_beats,
     moment_frames,
     song_parts,
     spread_frames,
@@ -66,7 +66,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
     assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
-    assert pack["to_fix"] == []
+    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted"]
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -235,7 +235,8 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.7)
-    [entry] = pmag("review-pack")["to_fix"]
+    [entry, unseen] = pmag("review-pack")["to_fix"]
+    assert unseen["what"] == "not_vetted"
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
@@ -251,7 +252,7 @@ def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     pack = pmag("review-pack")
     [warning] = pack["warnings"]
     assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
-    [entry] = pack["to_fix"]
+    [entry, _] = pack["to_fix"]
     assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
 
 
@@ -418,15 +419,15 @@ def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
         sheets, "_draft_format", lambda folder: (drafted(folder)[0], 24)
     )
     asked = []
-    measured = sheets.cuts_on_beats
+    measured = beat_cuts.cuts_on_beats
 
     def recorded(cut, beats, fps, hits):
         asked.append((beats.fps, fps))
         return measured(cut, beats, fps, hits)
 
-    monkeypatch.setattr(sheets, "cuts_on_beats", recorded)
+    monkeypatch.setattr(beat_cuts, "cuts_on_beats", recorded)
     pmag("review-pack")
-    assert asked == [(presets(folder).defaults.fps, 24)]
+    assert (presets(folder).defaults.fps, 24) in asked
 
 
 def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():

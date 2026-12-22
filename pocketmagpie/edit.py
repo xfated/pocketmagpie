@@ -58,6 +58,7 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
+from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     Beats,
@@ -619,6 +620,16 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             warnings=[
                 *warnings,
                 *moves_past_the_picture(folder, clips, cuts),
+                *(
+                    each.text
+                    for each in soft_zooms(
+                        folder,
+                        clips,
+                        laid if laid is not None else old.insets if old else [],
+                        kept,
+                        settings,
+                    )
+                ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
             ],
             collages=len(kept),

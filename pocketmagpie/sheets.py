@@ -1,6 +1,7 @@
 import math
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from itertools import accumulate, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -10,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects, timing
+from pocketmagpie import effects, health, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
@@ -19,6 +20,7 @@ from pocketmagpie.assemble import (
     footage_span,
     load_revision,
 )
+from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, nearest_off
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
@@ -35,6 +37,7 @@ from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
+from pocketmagpie.machines import cancellable
 from pocketmagpie.moments import (
     Action,
     UnusedMoment,
@@ -45,33 +48,39 @@ from pocketmagpie.moments import (
     require_moments,
 )
 from pocketmagpie.presets import presets
-from pocketmagpie.project import SongSettings, project_folder
+from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
     planned_sizes,
     render,
+    render_cut,
+    render_step,
     rendered,
+    soft_zooms,
 )
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
-from pocketmagpie.song import Beats, load_song, song_path
+from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
-from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     Folder,
     Seconds,
     State,
     UserError,
     clip_fix,
+    empty_place,
     folder_settings,
     frame_at,
+    locked,
     replace_file,
+    short_fingerprint,
 )
 from pocketmagpie.steadying import Matte
 from pocketmagpie.to_fix import ToFix, to_fix
 from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
 from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
@@ -83,6 +92,7 @@ GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
 
 Picture = NDArray[np.uint8]
+Crop = tuple[int, int, int, int]
 SavedSubjects = Mapping[str, Sequence[Sequence[Subject]]]
 
 
@@ -326,11 +336,19 @@ class DraftVideo(NamedTuple):
     length: Seconds
 
 
+def _newest_drafts(folder: Folder) -> dict[str, DraftVideo]:
+    videos = render(folder, final=False).files
+    cut = load_revision(folder)
+    found = {}
+    for video, size in zip(videos, planned_sizes(folder, final=False), strict=True):
+        fps = presets(folder).formats[size.format].fps
+        length = _reel_length(cut, fps)
+        found[size.format] = DraftVideo(Path(video), size, fps, length)
+    return found
+
+
 def newest_draft(folder: Folder) -> DraftVideo:
-    [video, *_] = render(folder, final=False).files
-    size, fps = _draft_format(folder)
-    total = _reel_length(load_revision(folder), fps)
-    return DraftVideo(Path(video), size, fps, total)
+    return next(iter(_newest_drafts(folder).values()))
 
 
 def draft_sheet(
@@ -451,13 +469,6 @@ class MomentsSheet(State):
     times: list[float]
 
 
-class CutOnBeat(State):
-    at: Seconds
-    beat: str | None
-    off_by: Seconds
-    off_hit: Seconds | None
-
-
 class CutShort(State):
     shot: int
     clip: str
@@ -534,38 +545,6 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     return spread_frames(wanted)
 
 
-def _on_frame(time: float, fps: float) -> float:
-    return frame_at(time, fps) / fps
-
-
-def _nearest_off(marks: Sequence[Seconds], time: Seconds) -> Seconds | None:
-    if not marks:
-        return None
-    return round(min(marks, key=lambda mark: abs(mark - time)) - time, 3)
-
-
-def cuts_on_beats(
-    cut: Revision, beats: Beats, fps: float, hits: Sequence[Seconds]
-) -> list[CutOnBeat]:
-    if not beats.times:
-        return []
-    ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
-    found = []
-    for end in ends:
-        frame = frame_at(end, beats.fps)
-        on_grid = frame / beats.fps
-        nearest = min(beats.step_frames, key=lambda each: abs(each - frame))
-        found.append(
-            CutOnBeat(
-                at=round(_on_frame(end, fps), 3),
-                beat=beats.name(end),
-                off_by=round(nearest / beats.fps - on_grid, 3),
-                off_hit=_nearest_off(hits, on_grid),
-            )
-        )
-    return found
-
-
 def _continues(before: Clip, after: Clip) -> bool:
     return (
         before.file == after.file
@@ -628,12 +607,6 @@ def cut_short(
         and action.start < last.out
         and _unseen(last, action) > margin
     ]
-
-
-def _hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
-    if not song_path(folder).exists():
-        return []
-    return [each.at for each in reel_onsets(folder, song)]
 
 
 def _saved_subjects(folder: Folder) -> SavedSubjects:
@@ -708,7 +681,7 @@ def song_parts(
                 start=start,
                 end=end,
                 change=change,
-                cut=_nearest_off(cuts, start) if change else None,
+                cut=nearest_off(cuts, start) if change else None,
                 on_screen=list(dict.fromkeys(near)),
                 shots=len(shown),
                 shortest=min(shown, default=None),
@@ -755,7 +728,6 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     )
     edit = show(folder)
     used = footage(folder, used_spans(cut, fps))
-    beat_fps = presets(folder).defaults.fps
     checks = folder_settings(folder).checks
     short = cut_short(
         cut,
@@ -772,6 +744,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         *rendered.warnings,
         *moves_past_the_picture(folder, cut.clips, reel_ends),
     ]
+    soft = soft_zooms(folder, cut.clips, cut.insets, cut.collages, cut.settings)
     return ReviewPack(
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
@@ -788,6 +761,8 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             cut_short=short,
             unused_moments=used.unused_moments,
             open_comments=open_comments,
+            vetted=vetted(folder),
+            warning_shots={each.text: each.shots for each in soft},
         ),
         shots_sheet=str(
             contact_sheet(
@@ -798,12 +773,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         song_start=edit.get("song_start"),
         song_delay=edit.get("song_delay"),
         shots=edit["clips"],
-        cuts=cuts_on_beats(
-            cut,
-            Beats.of(load_song(folder), cut.settings.song, beat_fps),
-            fps,
-            _hits_in_reel(folder, cut.settings.song),
-        ),
+        cuts=cuts_of(folder, cut, fps),
         cut_short=short,
         song_parts=parts,
         clips_used=used.clips_used,
@@ -820,6 +790,253 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             if each.done and each.sort and each.sort.keep
         ],
     )
+
+
+STILLS_ON_A_VET_SHEET = 12
+VET_COLUMNS = 4
+CHANGED_LEVELS = 24
+SPECK_PIXELS = 24
+CROP_MARGIN = 0.15
+NEARLY_THE_WHOLE_PICTURE = 0.8
+MOST_ENLARGED = 2
+VET_GREY = 128
+SHOWS_NOTHING = "shows nothing: the draft is the same without it"
+
+
+class VetPlace(State):
+    id: str
+    kind: str
+    at: Seconds
+    shots: list[int]
+    what: str
+    sheet: str
+    format: str | None = None
+    off_by: Seconds | None = None
+    off_hit: Seconds | None = None
+
+
+class VetSheets(State):
+    places: list[VetPlace]
+    sheets: list[str]
+
+
+def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
+    drafts = _newest_drafts(folder)
+    cut = load_revision(folder)
+    every = vetted(folder)
+    wanted = [each for each in every if show_all or each.verdict is None]
+    sheet_of, shows_nothing = _draw_sheets(folder, cut, drafts, wanted)
+    several = len({each.place.format for each in every}) > 1
+    places = []
+    for each in wanted:
+        place = each.place
+        beats: dict[str, Any] = {"format": place.format} if several else {}
+        if place.off_by is not None:
+            beats |= {"off_by": place.off_by, "off_hit": place.off_hit}
+        nothing = f"; {SHOWS_NOTHING}" if place.id in shows_nothing else ""
+        places.append(
+            VetPlace(
+                id=place.id,
+                kind=place.kind,
+                at=round(place.at, 3),
+                shots=place.shots,
+                what=place.what + nothing,
+                sheet=sheet_of[place.id],
+                **beats,
+            )
+        )
+    note_shown(folder, [each.fingerprint for each in wanted])
+    return VetSheets(places=places, sheets=list(dict.fromkeys(sheet_of.values())))
+
+
+def _draw_sheets(
+    folder: Folder,
+    cut: Revision,
+    drafts: Mapping[str, DraftVideo],
+    wanted: list[Vetted],
+) -> tuple[dict[str, str], set[str]]:
+    sheet_of: dict[str, str] = {}
+    shows_nothing: set[str] = set()
+    for name, draft in drafts.items():
+        stills = [
+            each
+            for each in wanted
+            if each.place.format == name and not each.place.removable
+        ]
+        for group in _sheets_of_places(stills):
+            path = _still_sheet(folder, draft, group)
+            sheet_of |= {each.place.id: path for each in group}
+    paired = [each for each in wanted if each.place.removable]
+    if paired:
+        with _cache_for_partial_drafts(folder) as cache:
+            for each in paired:
+                draft = drafts[each.place.format]
+                without = _draft_without(folder, cut, each.place, cache)
+                path, shows = _pair_sheet(folder, without, draft, each)
+                sheet_of[each.place.id] = path
+                if not shows:
+                    shows_nothing.add(each.place.id)
+    return sheet_of, shows_nothing
+
+
+def _sheets_of_places(places: list[Vetted]) -> list[list[Vetted]]:
+    groups: list[list[Vetted]] = []
+    room = 0
+    for each in places:
+        if len(each.place.frames) > room:
+            groups.append([])
+            room = STILLS_ON_A_VET_SHEET
+        groups[-1].append(each)
+        room -= len(each.place.frames)
+    return groups
+
+
+def _still_captions(place: Place) -> list[str]:
+    count = len(place.frames)
+    if place.kind == "cut":
+        return ["before", "after"]
+    if place.kind == "transition":
+        return ["before", *(f"in {n}" for n in range(1, count - 1)), "after"]
+    return [""] * count
+
+
+def _still_sheet(folder: Folder, draft: DraftVideo, group: list[Vetted]) -> str:
+    video, size, fps, _ = draft
+    width = SHEET_PIXELS // VET_COLUMNS - GAP_PIXELS
+    box = width, round(width * size.height / size.width)
+    # Scaled to the box with no padding, which would look like a black edge of the reel.
+    filled = ["-vf", f"scale={box[0]}:{box[1]}"]
+    cells = [
+        (
+            f"{each.place.id} {frame / fps:.2f}s {caption}",
+            first_frame(video, _moment(frame, fps), filled, box),
+        )
+        for each in group
+        for frame, caption in zip(
+            each.place.frames, _still_captions(each.place), strict=True
+        )
+    ]
+    key = short_fingerprint([each.fingerprint for each in group])
+    path = project_folder(folder) / "sheets" / f"vet-{group[0].place.id}-{key}.jpg"
+    replace_file(path, _jpg(_cells(cells, VET_COLUMNS, box, VET_GREY)))
+    return str(share_sheet(folder, path))
+
+
+@contextmanager
+def _cache_for_partial_drafts(folder: Folder) -> Iterator[Path]:
+    """Never `renders`, where the app and pmag would list them as drafts."""
+    step = render_step(folder, final=False)
+    settings = folder_settings(folder).health
+    with cancellable(step.stamps):
+        health.wait_for_room("rendering", settings)
+        with locked(step.lock):
+            health.require_room(settings)
+            empty_place(folder, "cache", "vet")
+            cache = folder.state / "cache/vet"
+            cache.mkdir(parents=True, exist_ok=True)
+            try:
+                yield cache
+            finally:
+                empty_place(folder, "cache", "vet")
+
+
+def _draft_without(folder: Folder, cut: Revision, place: Place, into: Path) -> Path:
+    assert place.removable
+    kind, number = place.removable
+    uses = getattr(cut, kind)
+    fewer = uses[:number] + uses[number + 1 :]
+    changed = cut.model_copy(update={kind: fewer, "sounds": []})
+    video, _ = render_cut(folder, changed, place.format, final=False, into=into)
+    return video
+
+
+def changed_box(one: Picture, other: Picture) -> Crop | None:
+    difference = cv2.absdiff(one, other).max(axis=2)
+    changed = (cv2.blur(difference, (3, 3)) > CHANGED_LEVELS).astype(np.uint8)
+    _, _, found, _ = cv2.connectedComponentsWithStats(changed)
+    kept = [each for each in found[1:] if each[cv2.CC_STAT_AREA] >= SPECK_PIXELS]
+    if not kept:
+        return None
+    return _around(
+        [
+            (x, y, x + wide, y + high)
+            for x, y, wide, high, _ in map(np.ndarray.tolist, kept)
+        ]
+    )
+
+
+def _around(boxes: Sequence[Crop]) -> Crop:
+    lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+    return min(lefts), min(tops), max(rights), max(bottoms)
+
+
+def parts_to_show(boxes: Sequence[Crop], width: int, height: int) -> list[Crop]:
+    whole = (0, 0, width, height)
+    if not boxes:
+        return [whole]
+    left, top, right, bottom = _around(boxes)
+    across = math.ceil((right - left) * CROP_MARGIN)
+    down = math.ceil((bottom - top) * CROP_MARGIN)
+    left, top = max(0, left - across), max(0, top - down)
+    right, bottom = min(width, right + across), min(height, bottom + down)
+    share = (right - left) * (bottom - top) / (width * height)
+    if share < NEARLY_THE_WHOLE_PICTURE:
+        return [(left, top, right, bottom)]
+    return [(0, 0, width, height // 2), (0, height // 2, width, height)]
+
+
+def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]:
+    columns, (wide, high) = _pane_grid(count, size)
+    rows = math.ceil(count / columns)
+    scale = min(
+        1.0,
+        SHEET_PIXELS / (rows * (CAPTION_PIXELS + high)),
+        MOST_ENLARGED * size[0] / wide,
+    )
+    return columns, (max(1, int(wide * scale)), max(1, int(high * scale)))
+
+
+def _pair_sheet(
+    folder: Folder, without: Path, draft: DraftVideo, each: Vetted
+) -> tuple[str, bool]:
+    video, size, fps, _ = draft
+    whole = size.width, size.height
+    pictures = [
+        [
+            first_frame(source, _moment(frame, fps), [], whole)
+            for source in (without, video)
+        ]
+        for frame in each.place.frames
+    ]
+    boxes = [box for before, after in pictures if (box := changed_box(before, after))]
+    parts = parts_to_show(boxes, *whole)
+    left, top, right, bottom = parts[0]
+    columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))
+    cells = []
+    for frame, pair in zip(each.place.frames, pictures, strict=True):
+        for number, (left, top, right, bottom) in enumerate(parts):
+            half = "" if len(parts) == 1 else (" top", " bottom")[number]
+            panes = [
+                cv2.resize(
+                    picture[top:bottom, left:right],
+                    pane,
+                    interpolation=cv2.INTER_AREA
+                    if pane[0] < right - left
+                    else cv2.INTER_CUBIC,
+                )
+                for picture in pair
+            ]
+            caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
+            without_it, with_it = panes
+            cells.append((caption, _side_by_side(without_it, with_it, VET_GREY)))
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"vet-{each.place.id}-{short_fingerprint(each.fingerprint)}.jpg"
+    )
+    both = 2 * pane[0] + GAP_PIXELS, pane[1]
+    replace_file(path, _jpg(_cells(cells, columns, both, VET_GREY)))
+    return str(share_sheet(folder, path)), bool(boxes)
 
 
 def contact_sheet(
@@ -889,8 +1106,6 @@ CUTOUT_COLUMNS = 4
 CUTOUT_LONGEST_SIDE = 2
 MAGENTA = (255, 0, 255)
 OUTLINE_YELLOW = (0, 255, 255)
-
-Crop = tuple[int, int, int, int]
 
 
 def frames_to_show(mattes: Iterable[Matte]) -> list[int]:
@@ -1031,8 +1246,14 @@ def _pair(
     outlined = shown.copy()
     cv2.drawContours(outlined, outlines, -1, OUTLINE_YELLOW, 2)
     cut = np.where(inside[..., None], shown, np.array(MAGENTA, np.uint8))
-    gap = np.zeros((pane[1], GAP_PIXELS, 3), np.uint8)
-    return np.hstack([outlined, gap, cut]).astype(np.uint8)
+    return _side_by_side(outlined, cut)
+
+
+def _side_by_side(
+    left: NDArray[Any], right: NDArray[Any], gap_level: int = 0
+) -> Picture:
+    gap = np.full((left.shape[0], GAP_PIXELS, 3), gap_level, np.uint8)
+    return np.hstack([left, gap, right]).astype(np.uint8)
 
 
 def _clip_file(folder: Folder, clip: str) -> File:
@@ -1266,12 +1487,16 @@ def _sheet(
 
 
 def _cells(
-    cells: list[tuple[str, Picture]], columns: int, box: tuple[int, int]
+    cells: list[tuple[str, Picture]],
+    columns: int,
+    box: tuple[int, int],
+    background: int = 0,
 ) -> Picture:
     width, height = box
     cell = SHEET_PIXELS // columns
     rows = math.ceil(len(cells) / columns)
-    sheet = np.zeros((rows * (CAPTION_PIXELS + height), SHEET_PIXELS, 3), np.uint8)
+    tall = rows * (CAPTION_PIXELS + height)
+    sheet = np.full((tall, SHEET_PIXELS, 3), background, np.uint8)
     for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
         y, x = row * (CAPTION_PIXELS + height), column * cell
