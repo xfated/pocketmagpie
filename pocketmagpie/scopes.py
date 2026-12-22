@@ -88,7 +88,7 @@ class Camera(NamedTuple):
     def pictures(self, times: list[Seconds]) -> list[Values]:
         assert self.file.video
         size = fit(self.file.video.width, self.file.video.height, LONG_EDGE)
-        inner = inner_size(self.file, WHOLE, size)
+        wide, high = inner_size(self.file, WHOLE, size)
         return [
             sheets.clip_frame(
                 self.folder,
@@ -96,7 +96,7 @@ class Camera(NamedTuple):
                 self.planned,
                 self.clip,
                 self.file,
-                inner,
+                (wide, high),
                 time,
             )[..., ::-1]
             / 255
