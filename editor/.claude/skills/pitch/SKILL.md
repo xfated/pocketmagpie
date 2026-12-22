@@ -23,7 +23,7 @@ description: Two or three ideas for the video that really differ, honest about t
 - How it opens and how it ends, and which clips carry it.
 - Which parts follow the reference, if there is one: `from_reference` in the pitch.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
-  and how the rhythm of each part differs from the one before (`shape`).
+  and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look, transitions and effects, by their names in the tools.
 - Motifs: two to five techniques that come back, each with its sound and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
@@ -96,10 +96,10 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   `pmag moments check <ids>`; `pmag moments list` marks the unchecked ones.
 - Shortlist with `pmag moments list --tag <tag> --json` (and `--person`). Name the moment id
   in the storyboard's Clip column, such as `m7 c021 96–100 s`.
-- The answer's `footage` counts the clips used and lists the checked moments left out. Go
-  through that list before you show the pitch: add each one that fits, with `pmag pitch
-  revise`, and put the rest in `left_out` with the reason. Tell the user how many of their
-  clips the pitch uses. One clip may give several shots, anywhere.
+- The answer gives `clips_used` of `usable_clips`, and `unused_moments`: the checked moments
+  left out. Go through that list before you show the pitch: add each one that fits, with
+  `pmag pitch revise`, and say in `left_out` what you left and why, like ones together.
+  Tell the user how many of their clips the pitch uses. One clip may give several shots, anywhere.
 - When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
   gives a sheet. Ask before making many: each one costs tokens.
 - The sheet that `pmag pitch add` makes has one still per shot, numbered, with its clip and

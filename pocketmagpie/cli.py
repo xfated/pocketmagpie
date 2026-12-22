@@ -1046,7 +1046,7 @@ def song(
 
     `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
 
-    `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of start, null before song.start). Place cuts there by lyric words, `changes` and `pmag hits`. A change there is found on even steps, so its at is good to about half a beat.
+    `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of start, null before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
     """
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
