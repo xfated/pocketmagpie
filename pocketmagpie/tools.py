@@ -302,11 +302,12 @@ def encode_frames(
     fps: float,
     output: Path,
     pixels: str = "gray",
+    codec: Sequence[str] = ("-c:v", "ffv1"),
 ) -> None:
     width, height = size
     command: list[str | Path] = [_ffmpeg(), "-v", "error", "-n", "-f", "rawvideo"]
     command += ["-pix_fmt", pixels, "-s", f"{width}x{height}"]
-    command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", "-c:v", "ffv1"]
+    command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", *codec]
     command += ["-abort_on", "empty_output_stream"]
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=output.parent) as new:
         partial = Path(new, "out" + output.suffix)
@@ -324,6 +325,37 @@ def encode_frames(
         if process.returncode:
             raise _failed("ffmpeg", errors)
         partial.replace(output)
+
+
+def decode_rgba_frames(video: Path, size: tuple[int, int]) -> Iterator[bytes]:
+    if not video.is_absolute():
+        raise ValueError(f"{video} is not an absolute path")
+    command: list[str | Path] = [_ffmpeg(), "-v", "error", *INPUT_LIMITS, "-i", video]
+    command += ["-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+    frame_bytes = size[0] * size[1] * 4
+    stopped = stop.get()
+    # A pipe that nothing reads while the frames come could fill up and stop ffmpeg.
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            env={},
+        ) as process,
+    ):
+        assert process.stdout
+        try:
+            while len(frame := process.stdout.read(frame_bytes)) == frame_bytes:
+                if stopped and stopped.is_set():
+                    raise KeyboardInterrupt
+                yield frame
+            if process.wait():
+                errors.seek(0)
+                raise _failed("ffmpeg", errors.read())
+        finally:
+            process.kill()
 
 
 def _run(

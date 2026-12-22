@@ -56,6 +56,7 @@ def fill_home() -> None:
     put(home() / "techniques/grid.mp4", b"\x00\x01video")
     put(home() / "pictures/deep/er/logo.png", b"png")
     put(home() / "models/beats/weights.bin", b"weights")
+    put(home() / "fonts/0.ttf", b"font")
     put(home() / "samples/blur-0a1b2c3d4e5f.mp4", b"sample")
     put(home() / "editor/.claude/settings.json", "{}")
     put(home() / "songs.lock", "")

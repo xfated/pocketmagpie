@@ -39,6 +39,11 @@ class Source(NamedTuple):
     flash: int | None = None
 
 
+class Finished(NamedTuple):
+    video: Path
+    frames: int
+
+
 class Window(NamedTuple):
     width: int
     height: int
@@ -48,6 +53,7 @@ class Window(NamedTuple):
     pace: Pace = Pace()
     source: Source | None = None
     label: str = "matte"
+    shots_up_to_here: tuple[Finished, ...] = ()
 
 
 class Then(State):
@@ -67,6 +73,7 @@ def transition[F: Callable[..., str]](
     version: int = 1,
     needs_overlap: bool = True,
     length: Seconds | None = None,
+    shots_needed: int = 1,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         return TRANSITIONS.register(
@@ -74,6 +81,7 @@ def transition[F: Callable[..., str]](
             version=version,
             needs_overlap=needs_overlap,
             length=length,
+            shots_needed=shots_needed,
         )(make)
 
     return add
@@ -88,10 +96,36 @@ def needs_overlap(name: str) -> bool:
     return bool(find(name).extra["needs_overlap"])
 
 
+def shots_needed(name: str) -> int:
+    return int(find(name).extra["shots_needed"])
+
+
 def off_the_frame(angle: float) -> tuple[float, float]:
     across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     longest = max(abs(across), abs(down))
     return across / longest, down / longest
+
+
+# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
+CURVE_STEPS = 10000
+
+
+def frame_by_time(fps: float) -> str:
+    # overlay counts n from 1 on the window's first frame and crop from 0, so both
+    # use the time.
+    return f"round(t*{fps:.6f})"
+
+
+def eased_to_the_end(ease: Ease, progress: str) -> str:
+    shaped = eased(ease, progress)
+    if isinstance(ease, list):
+        return f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    return shaped
+
+
+def in_whole_frames(fps: float) -> str:
+    # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
+    return f"settb=1/{fps:.6f},setpts=N"
 
 
 def cut_frame(frames: int) -> int:

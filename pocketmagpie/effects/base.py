@@ -58,6 +58,27 @@ CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
 Moving = float | list[Key]
 LINE = Keyed(0, 0.5)
+POSITION = Keyed(-0.5, 1.5)
+SIZE = Keyed(0, 2)
+TornDepth = Annotated[
+    float, Field(ge=0, le=1, description="How deep the tear goes in and out.")
+]
+TornDetail = Annotated[
+    float,
+    Field(
+        ge=0, le=1, description="How much finer structure: 0 is smooth, 1 is ragged."
+    ),
+]
+RimWidth = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=0.05,
+        description="The usual width of the paler core that a tear lays bare, part of "
+        "the height; it varies along the edge. 0 leaves it out.",
+    ),
+]
+RimColour = Annotated[Colour, Field(description="The colour of the torn core.")]
 LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
     f"{out}{source}={weight}"
     for out in "rgb"
@@ -68,6 +89,11 @@ LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
 def colour_channels(colour: str) -> list[int]:
     hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
     return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
+
+
+def blue_green_red(colour: Colour) -> tuple[int, int, int]:
+    red, green, blue = colour_channels(colour)
+    return blue, green, red
 
 
 def flat_colour(colour: Colour) -> str:
@@ -351,7 +377,7 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, trace, map, text, overlay, grid, "
+                    "something new (flat, paper, shape, path, trace, map, text, overlay, grid, "
                     "light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
@@ -728,13 +754,16 @@ def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
 
 
-def _layer_source(on: Canvas, made: Path, recolour: str, repeats: int) -> str:
+def layer_source(
+    on: Canvas, made: Path, recolour: str = "", repeats: int = 0, pixels: str = "gbrap"
+) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
     looped = f",loop=loop={repeats}:size=1" if repeats else ""
     return (
         f"{colours.movie_filter(made)}{looped},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
+        f",format={pixels},{on_reel_time(on, shown)}{recolour}"
+        f",{just_before_each_frame(on)}"
     )
 
 
@@ -742,7 +771,7 @@ def layers_over_shot(
     on: Canvas, layers: list[tuple[Path, str, str]], repeats: int = 0
 ) -> str:
     sources = [
-        f"{_layer_source(on, made, recolour, repeats)}[{label}]"
+        f"{layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
     overlays = []

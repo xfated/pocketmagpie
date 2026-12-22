@@ -40,7 +40,8 @@ those moments, not for everything.
       many failed and one short line per part. It leaves out a failed or unwatched count of zero. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
       `camera`, `mood`, `events` (each with `start`, `end`, `what` and `sure`, in order) and
-      `awkward`, in seconds of the clip. `--results` never starts the model.
+      `awkward`, in seconds of the clip, and `shapes` (`what` and `where` in the frame) and
+      `light`, for the "For joins" line of the note. `--results` never starts the model.
    4. Write each clip's note from that text with `pmag notes set`. Save each moment that
       fits the brief with `pmag moments add`, and check it (the hard rule above).
    5. Look at frames where the model failed, an event has `sure` false or two events could
@@ -106,6 +107,12 @@ One paragraph, at most 1,500 characters:
   conversion.
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
 - The parts to avoid, with why.
+- For joins, in one line that starts with "For joins:", what could tie this clip to another
+  one: up to three strong shapes or lines with where they sit (such as "round clock, upper
+  middle, a third of the height" or "road leading to the centre from below"), the skyline or
+  horizon and its height, a level line that crosses four or more colours, a clear reflection and where it begins, and the light (its colour,
+  its side, the time of day). Heights and places are parts of the frame, by eye. Leave out
+  what the clip doesn't have.
 - Sound worth keeping, with its times. `wind_noise` is noise, not sound to keep.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.

@@ -12,7 +12,8 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 from pydantic import AwareDatetime, Field
 
-from pocketmagpie import making_of
+from pocketmagpie import effects, making_of
+from pocketmagpie import fonts as font_set
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import (
     HISTORY,
@@ -26,7 +27,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.collage import Cell
 from pocketmagpie.insets import Inset
-from pocketmagpie.presets import h264, presets
+from pocketmagpie.presets import h264, presets, unrendered_parts
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxies_step, proxy_options, proxy_path
 from pocketmagpie.scan import File, scan_step
@@ -278,6 +279,12 @@ def packages() -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+def _uses_installed_fonts(use: effects.Use) -> bool:
+    fonts = (use.settings["font"], *use.settings.get("fonts", ()))
+    may_lack_letters = not use.settings["words"].isascii()
+    return may_lack_letters or any(font_set.name_in_set(each) is None for each in fonts)
+
+
 def not_exact(cut: Revision, where: Environment) -> list[str]:
     found = []
     if where.encoder == "h264_videotoolbox":
@@ -285,10 +292,13 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
             "closely, not the bytes."
         )
-    if making_of.draws_text(cut):
+    if making_of.draws_labels(cut) or any(
+        use.effect == "text" and _uses_installed_fonts(use) for use in cut.effects
+    ):
         found.append(
-            "Text is drawn with fonts installed on this computer; another computer "
-            "can draw it differently."
+            "Text outside the font set, or with letters its font lacks, is drawn "
+            "with fonts installed on this computer; another computer can draw it "
+            "differently."
         )
     return found
 
@@ -589,6 +599,11 @@ def describes(folder: Folder, video: Path) -> bool:
     return path.exists() and Recipe.load(path).video.sha256 == full_hash(folder, video)
 
 
+def _recorded_presets(folder: Folder) -> dict[str, Any]:
+    found = presets(folder)
+    return found.model_dump(mode="json", exclude=unrendered_parts(found))
+
+
 def write(
     folder: Folder,
     cut: Revision,
@@ -612,7 +627,7 @@ def write(
         inputs=_inputs(folder, cut, final),
         steps=recipe_steps(folder, cut, made),
         revision=cut.model_dump(mode="json", by_alias=True),
-        presets=presets(folder).model_dump(mode="json"),
+        presets=_recorded_presets(folder),
         render_fingerprints=fingerprints,
         environment=where,
         packages=packages(),
@@ -750,7 +765,7 @@ def differences(a: Recipe, b: Recipe) -> list[Difference]:
 
 
 def preset_differences(folder: Folder, recipe: Recipe) -> list[Difference]:
-    now = presets(folder).model_dump(mode="json")
+    now = _recorded_presets(folder)
     return _compare(_flat({"presets": recipe.presets}), _flat({"presets": now}))
 
 

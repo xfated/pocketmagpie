@@ -343,10 +343,19 @@ def window_of(cache: Path) -> transitions.Window:
     return transitions.Window(EDGE, EDGE, FPS, WINDOW_FRAMES, cache)
 
 
+def finished_shots(count: int, cache: Path) -> tuple[transitions.Finished, ...]:
+    cache.mkdir(parents=True, exist_ok=True)
+    video = cache / "shot.mp4"
+    ffmpeg(*source("a", WINDOW_FRAMES), video)
+    return (transitions.Finished(video, WINDOW_FRAMES),) * count
+
+
 def check_transition_goes_from_one_shot_to_the_next(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
-    on = window_of(cache)
+    needed = tool.extra["shots_needed"]
+    shots = finished_shots(needed, cache) if needed > 1 else ()
+    on = window_of(cache)._replace(shots_up_to_here=shots)
     graph = tool.make(on, **settings_of(tool, example))
     inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"

@@ -21,6 +21,8 @@ WINDOW_FRAMES = 24
 SHOT_FRAMES = 15
 MAKING_SECONDS = 180
 HASH_LENGTH = 12
+# In ffmpeg 8 a full-range grey layer makes the whole picture full range.
+LIMITED_RANGE = "scale=out_range=tv,format=yuv420p"
 KINDS: dict[str, Registry] = {
     "transition": transitions.TRANSITIONS,
     "effect": effects.EFFECTS,
@@ -29,6 +31,8 @@ ENCODE = [
     *("-c:v", "libx264", "-crf", "18", "-preset", "veryfast"),
     *("-pix_fmt", "yuv420p", "-movflags", "+faststart"),
 ]
+# ffmpeg 8 makes full-range video when a drawn grey picture was mixed in.
+LIMITED_RANGE = "scale=out_range=tv,format=yuv420p"
 
 
 def folder() -> Path:
@@ -137,12 +141,27 @@ def _effect_graph(name: str, example: dict[str, Any], cache: Path) -> str:
     )
     return (
         f"{_sunset(EFFECT_FRAMES)},fps={FPS},"
-        f"{timed(0, [effects.filters(use, on)])},format=yuv420p[v]"
+        f"{timed(0, [effects.filters(use, on)])},{LIMITED_RANGE}[v]"
     )
 
 
+def _shots_before(cache: Path) -> tuple[transitions.Finished, ...]:
+    drawn = [_ripples(1), f"{_sunset(1)},hue=h=90", f"{_ripples(1)},hue=h=180"]
+    shots = []
+    for number, picture in enumerate([*drawn, _sunset(SHOT_FRAMES)]):
+        made = cache / f"shot{number}.mp4"
+        chain = ("-filter_complex", f"{picture},{LIMITED_RANGE}[v]", "-map", "[v]")
+        run_tool("ffmpeg", *chain, *ENCODE, output=made, folder=cache)
+        frames = SHOT_FRAMES if number == len(drawn) else 1
+        shots.append(transitions.Finished(made, frames))
+    return tuple(shots)
+
+
 def _transition_graph(name: str, example: dict[str, Any], cache: Path) -> str:
-    on = transitions.Window(WIDTH, HEIGHT, FPS, WINDOW_FRAMES, cache)
+    shown = _shots_before(cache) if transitions.shots_needed(name) > 1 else ()
+    on = transitions.Window(
+        WIDTH, HEIGHT, FPS, WINDOW_FRAMES, cache, shots_up_to_here=shown
+    )
     middle = transitions.graph(transitions.Then(transition=name, settings=example), on)
     return ";".join(
         [
@@ -153,7 +172,7 @@ def _transition_graph(name: str, example: dict[str, Any], cache: Path) -> str:
             f"[next_head]trim=end_frame={WINDOW_FRAMES},setpts=PTS-STARTPTS[b]",
             f"[next_rest]trim=start_frame={WINDOW_FRAMES},setpts=PTS-STARTPTS[after]",
             f"{middle},fps={FPS}[window]",
-            "[before][window][after]concat=n=3:v=1:a=0,format=yuv420p[v]",
+            f"[before][window][after]concat=n=3:v=1:a=0,{LIMITED_RANGE}[v]",
         ]
     )
 

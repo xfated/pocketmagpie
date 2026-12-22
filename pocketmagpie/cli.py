@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 from pocketmagpie import (
     backup,
     chat,
+    claude_skill,
     colour,
     edit,
     effects,
@@ -43,6 +44,7 @@ from pocketmagpie import (
     transitions,
 )
 from pocketmagpie import captions as speech
+from pocketmagpie import fonts as font_set
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -97,7 +99,16 @@ from pocketmagpie.pitches import (
     show_pitch,
 )
 from pocketmagpie.pitches import pitches as kept_pitches
-from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
+from pocketmagpie.presets import (
+    CardBackground,
+    CardLook,
+    change_folder,
+    change_signoff,
+    presets,
+    save_vibe,
+    signoff_answered,
+    vibes,
+)
 from pocketmagpie.project import (
     change_settings,
     clean,
@@ -161,6 +172,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     actor,
+    and_joined,
     ask_user_to,
     config,
     mark_built,
@@ -724,24 +736,29 @@ def _print_every_row(result: dict[str, Any]) -> None:
     say(_compact(result))
 
 
-def _print_page(result: dict[str, Any], rows: str, page: int) -> None:
-    around = {"page": 999, "pages": 999} | result | {rows: []}
-    pages = _split_into_pages(result[rows], PAGE_LIMIT - len(_compact(around)))
+def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
+    empty: dict[str, list[Any]] = {name: [] for name in lists}
+    around = {"page": 999, "pages": 999} | result | empty
+    rows = [(name, row) for name in lists for row in result[name]]
+    pages = _split_into_pages(rows, PAGE_LIMIT - len(_compact(around)))
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
-    _print_every_row(numbered | result | {rows: pages[page - 1]})
+    shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
+    _print_every_row(numbered | result | shown)
 
 
-def _split_into_pages(rows: list[Any], room: int) -> list[list[Any]]:
-    pages: list[list[Any]] = [[]]
+def _split_into_pages(
+    rows: list[tuple[str, Any]], room: int
+) -> list[list[tuple[str, Any]]]:
+    pages: list[list[tuple[str, Any]]] = [[]]
     used = 0
-    for row in rows:
+    for name, row in rows:
         size = len(_compact(row)) + 1
         if pages[-1] and used + size > room:
             pages.append([])
             used = 0
-        pages[-1].append(row)
+        pages[-1].append((name, row))
         used += size
     return pages
 
@@ -1380,6 +1397,74 @@ def _print_settings(settings: dict[str, Any], place: str = "") -> None:
             say(f"{place}{name} = {value}")
 
 
+@app.command("signoff")
+def signoff_(
+    end_card: Annotated[
+        bool | None,
+        typer.Option(
+            "--end-card/--no-end-card",
+            help='End on a short "made with PocketMagpie" card, in silence.',
+        ),
+    ] = None,
+    seconds: Annotated[
+        float | None,
+        typer.Option("--seconds", help="How long the end card lasts, 1.2 to 5."),
+    ] = None,
+    look: Annotated[
+        CardLook | None,
+        typer.Option(
+            "--look",
+            help="magpie: the last picture shrinks into the bird. soft: it blurs and "
+            "darkens, and the bird is drawn over it in white.",
+        ),
+    ] = None,
+    background: Annotated[
+        CardBackground | None,
+        typer.Option(
+            "--background",
+            help="Behind the magpie look: auto picks warm white, or dark for a very "
+            "light picture. No effect with the soft look.",
+        ),
+    ] = None,
+    every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="For all videos, not only this folder's."),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """The optional "made with PocketMagpie" end card, off unless you turn it on. Shows
+    what is used, if no option is given."""
+    folder = announced_folder()
+    given = {
+        "end_card": end_card,
+        "seconds": seconds,
+        "look": look,
+        "background": background,
+    }
+    changes = {name: value for name, value in given.items() if value is not None}
+    used = change_signoff(
+        folder, changes, every_video=every_video, save=not dry_run
+    ).model_dump()
+    kept_here = [name for name, value in changes.items() if used[name] != value]
+    answered = signoff_answered(folder)
+    if as_json:
+        answer = {"signoff": used, "folder_overrides": kept_here, "answered": answered}
+        _print_json(answer)
+        return
+    if changes:
+        where = "every video" if every_video else "this video"
+        options = " ".join(f"{name}={value}" for name, value in changes.items())
+        say(f"{'Would change' if dry_run else 'Changed'} {options} for {where}.")
+    _print_settings(used, "signoff.")
+    if not answered:
+        say("Not asked yet: the end card stays off until you say yes or no.")
+    if kept_here:
+        say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
+    if changes and not dry_run and (used["end_card"] or "end_card" in changes):
+        say("A new render shows it: pmag render")
+
+
 @app.command("save-vibe")
 def save_vibe_(name: str, as_json: Json = False) -> None:
     """Keep the pacing, weights, look and fade of the project as a vibe for every folder."""
@@ -1541,7 +1626,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1552,7 +1637,21 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands.
+    matte each piece flashes from when it lands. `paint` {kind, tier,
+    subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
+    inset's picture by hand over its time, the subject first and the background last,
+    over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
+    with matte, fill, flash or moves. kind: oil (default), watercolour, marker, pencil,
+    ink, charcoal, or outline for the subject's clean lines alone. tier: quick draws
+    only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to
+    2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a
+    rough outline of 3 or more points round the main subject, in parts of the box; left
+    out, what stands out near the middle. line: the colour of the lines, for oil of the
+    sketch. For oil:
+    sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the
+    widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
+    paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
+    0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
     `grade` is a clip's grade for the inset alone.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
@@ -1697,18 +1796,98 @@ def _list_tools(
     _print_listing(shown, lines, as_json)
 
 
+def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
+    every = font_set.styles({family: facts})
+    entry = {
+        "family": family,
+        "kind": facts.kind,
+        "moods": facts.moods,
+        "use": facts.use,
+        "fonts": list(every),
+        "thick": [name for name, style in every.items() if style.thick],
+        "not_fetched": font_set.not_fetched(family),
+        "pairs": facts.pairs,
+        "nearest_to": facts.nearest_to,
+        "languages": [each for each in facts.languages if each != "English"],
+    }
+    return {key: value for key, value in entry.items() if value}
+
+
+def _set_line(family: str, facts: font_set.Family) -> str:
+    line = f"  {family} ({', '.join(facts.styles)}): {', '.join(facts.moods)}"
+    if facts.nearest_to:
+        line += f"; like {', '.join(facts.nearest_to)}"
+    return f"{line} [not fetched]" if font_set.not_fetched(family) else line
+
+
+def _by_kind(found: dict[str, font_set.Family]) -> dict[str, list[str]]:
+    kinds: dict[str, list[str]] = {}
+    for family, facts in found.items():
+        kinds.setdefault(facts.kind, []).append(family)
+    return kinds
+
+
+def _set_shown(found: dict[str, font_set.Family]) -> dict[str, Any]:
+    entries = [_set_entry(*each) for each in found.items()]
+    if len(json.dumps(entries)) <= LIMIT * 3 // 4:
+        return {"set": entries}
+    moods = sorted({mood for facts in found.values() for mood in facts.moods})
+    return {"families": _by_kind(found), "narrow_by_mood": moods}
+
+
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
-    names = text_layer.font_names(find)
-    return {"fonts": names}, names or ["No font has that in its name."]
+    found = font_set.matching(find)
+    installed = text_layer.font_names(find)
+    lines = []
+    for kind, families in _by_kind(found).items():
+        lines += [kind, *(_set_line(each, found[each]) for each in families)]
+    if installed:
+        lines += ["installed on this Mac", *(f"  {name}" for name in installed)]
+    shown = {**_set_shown(found), "fonts": installed}
+    return shown, lines or ["No font matches that."]
 
 
 @app.command()
 def fonts(
-    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts with this in the name, or in a set font's kind, mood, "
+            "language or the paid font it is near to."
+        ),
+    ] = "",
     as_json: Json = False,
 ) -> None:
-    """List the fonts installed on this Mac that text can use."""
+    """List the fonts that text can use: the font set by kind, then those installed on this Mac."""
     _print_listing(*_font_listing(find), as_json)
+
+
+@app.command("fetch-fonts")
+def fetch_fonts(
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts that match this, as in pmag fonts. Large ones only by "
+            "name or language."
+        ),
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you give their name or language."""
+    fetched, left_out = font_set.fetch(find)
+    where = tilde(font_set.folder())
+    lines = [
+        f"Fetched {len(fetched)} fonts to {where}."
+        if fetched
+        else f"Nothing to fetch: they are in {where}."
+    ]
+    if left_out:
+        lines.append(
+            f"Left out, being large: {', '.join(left_out)}. "
+            f"Fetch with: {font_set.FETCH_COMMAND} <name or language>"
+        )
+    shown = {"fetched": fetched, "left_out": left_out, "folder": where}
+    _print_listing(shown, lines, as_json)
 
 
 @app.command("effects")
@@ -1841,14 +2020,29 @@ def command_reference() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _print_skill(name: str, as_json: bool) -> None:
+    chat.refuse_unknown_skill(name)
+    text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
+    _print_every_row({"skill": name, "text": text}) if as_json else say(text)
+
+
 @app.command("docs")
 def docs(
     for_editor: Annotated[
         bool, typer.Option("--for-editor", help="Write the editor kit's reference.")
     ] = False,
+    skill: Annotated[
+        str | None,
+        typer.Option(help="Print one of the editor kit's skills, such as grade."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Make the command reference from the commands: print it, or write the kit's."""
+    """Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit."""
+    if skill is not None:
+        if for_editor:
+            raise UserError("--skill only prints. Fix: leave out --for-editor.")
+        _print_skill(skill, as_json)
+        return
     text = command_reference()
     if for_editor and actor() == "claude":
         raise UserError(
@@ -2309,6 +2503,36 @@ def chat_(
         )
         return
     say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+
+
+@app.command("claude-skill")
+def claude_skill_(
+    remove: Annotated[
+        bool, typer.Option("--remove", help="Take the skill away again.")
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Add a skill to Claude Code, so that it can grade the photos and videos of the folder you open it in. Only a person can do this."""
+    chat.refuse_claude_session("change your Claude Code skills", "pmag claude-skill")
+    file = tilde(claude_skill.installed_skill())
+    if remove:
+        changed = claude_skill.remove_skill(dry_run=dry_run)
+        done = "Would remove" if dry_run else "Removed"
+        said = f"{done} {file}." if changed else "There is no skill to remove."
+    else:
+        change = claude_skill.add_skill(dry_run=dry_run)
+        changed = change is not None
+        verb = change or "keep"
+        past = {"add": "Added", "update": "Updated", "keep": "Kept"}
+        done = f"Would {verb}" if dry_run else past[verb]
+        said = f"{done} {file}."
+        if not dry_run:
+            said += (
+                " Open Claude Code in a folder of photos and videos and ask: "
+                "color grade everything in this folder."
+            )
+    _print_json({"skill": file, "changed": changed}) if as_json else say(said)
 
 
 @app.command("shell")
@@ -2956,6 +3180,7 @@ def fits_(
     clip: Annotated[
         str | None, typer.Option(help="Only what this clip, such as c014, allows.")
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """List what the clips allow, as facts and never as a style choice.
@@ -2991,11 +3216,12 @@ def fits_(
     fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
     on pmag frames before relying on them. For the hits one by one, see pmag hits.
     --clip limits the stills to that clip, and the pairs and places to those with a
-    shot of it.
+    shot of it. The pages of a long answer split the stills, then the crossings, and
+    each gives the rest whole.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
-        _print_json(made.model_dump())
+        _print_page(made.model_dump(), page, "stills", "crossings")
         return
     for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
@@ -3836,7 +4062,7 @@ def sound_timeline_(
 def _say_every_clip(found: list[ClipSounds], as_json: bool, page: int) -> None:
     if as_json:
         rows = [each.model_dump(mode="json") for each in found]
-        _print_page({"clips": rows}, "clips", page)
+        _print_page({"clips": rows}, page, "clips")
         return
     if not found:
         say("No clip has a sound track.")
@@ -4959,7 +5185,7 @@ def list_notes(
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
-        _print_page({"clips": [_without_empty(row) for row in rows]}, "clips", page)
+        _print_page({"clips": [_without_empty(row) for row in rows]}, page, "clips")
     else:
         for row in rows:
             say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
@@ -5038,7 +5264,7 @@ def list_moments(
         if movement:
             row["movement"] = movement.model_dump(exclude_none=True)
     if as_json:
-        _print_page({"moments": [_without_empty(row) for row in rows]}, "moments", page)
+        _print_page({"moments": [_without_empty(row) for row in rows]}, page, "moments")
         return
     for row in rows:
         tags = ", ".join(row["tags"])
@@ -5369,7 +5595,7 @@ def show_a_pitch(
     found, sheet = show_pitch(announced_folder(), id_)
     if as_json:
         shown = found.model_dump(mode="json") | {"file": str(sheet)}
-        _print_page(shown, "storyboard", page)
+        _print_page(shown, page, "storyboard")
         return
     say(sheet)
     for place, shot in enumerate(found.storyboard, 1):
@@ -5739,7 +5965,7 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_page(summary.model_dump(mode="json"), "clips", page)
+        _print_page(summary.model_dump(mode="json"), page, "clips")
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"

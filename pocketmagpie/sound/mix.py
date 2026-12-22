@@ -49,6 +49,7 @@ class Voices(NamedTuple):
     each: list[Voice]
     duck: Duck | None = None
     keys: tuple[Voice, ...] = ()
+    tail: Seconds = 0
 
     @property
     def song(self) -> Voice:
@@ -63,14 +64,18 @@ class Voices(NamedTuple):
         return [item for voice in self.each for item in voice.inputs]
 
     def output(self, first_input: int) -> str:
-        return "[out]" if self.mixed else f"{first_input}:a:0"
+        return "[out]" if self.mixed or self.tail else f"{first_input}:a:0"
 
     def filters(
         self, length: Seconds, first_input: int, loudness: str = ""
     ) -> list[str]:
         last = [loudness] if loudness else []
         if not self.mixed:
-            return ["-af", ",".join([*self.each[0].chain, *last])]
+            chain = ",".join([*self.each[0].chain, *last])
+            if not self.tail:
+                return ["-af", chain]
+            graph = self._followed_by_silence(f"[{first_input}:a:0]{chain}", length)
+            return ["-filter_complex", graph]
         stereo = "aformat=channel_layouts=stereo"
         lines, names, number = [], [], first_input
         for voice in self.each:
@@ -93,8 +98,17 @@ class Voices(NamedTuple):
             limiter(),
             *last,
         ]
-        lines.append(f"{','.join(stages)}[out]")
+        mixed = ",".join(stages)
+        if self.tail:
+            lines.append(self._followed_by_silence(mixed, length))
+        else:
+            lines.append(f"{mixed}[out]")
         return ["-filter_complex", ";".join(lines)]
+
+    def _followed_by_silence(self, edit: str, length: Seconds) -> str:
+        whole = length + self.tail
+        padded = _at_least(whole, ["[edit]"])
+        return f"{edit}[edit];{padded},atrim=duration={whole:.6f}[out]"
 
 
 class Reel(NamedTuple):

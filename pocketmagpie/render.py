@@ -26,6 +26,7 @@ from pocketmagpie import (
     moves,
     recipes,
     shape_follow,
+    signoff,
     steady,
     timing,
     transitions,
@@ -45,6 +46,7 @@ from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
+from pocketmagpie.layers import paint
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
@@ -53,10 +55,12 @@ from pocketmagpie.presets import (
     MIN_EDGE,
     Format,
     Presets,
+    Signoff,
     check_formats,
     decoder,
     h264,
     presets,
+    unrendered_parts,
 )
 from pocketmagpie.project import (
     Framing,
@@ -98,6 +102,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
     refuse_links,
+    short_fingerprint,
     write_atomically,
 )
 from pocketmagpie.steady import Reading, Stabilising
@@ -146,7 +151,9 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
-        "presets": fingerprint(found.model_dump(exclude={"proxy", "graded_copy"})),
+        "presets": fingerprint(
+            found.model_dump(exclude={"proxy", "graded_copy", *unrendered_parts(found)})
+        ),
         recipes.CLIPS_KEY: fingerprint(
             [
                 proxy_path(folder, files[clip.file]).name
@@ -156,6 +163,8 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
+        **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
         **_making_of_inputs(cut.clips),
@@ -424,6 +433,7 @@ def render_cut(
         readings,
     )
     segments = []
+    finished: list[transitions.Finished] = []
     for number, clip in enumerate(cut.clips):
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
@@ -431,20 +441,46 @@ def render_cut(
         in_pieces = clip.reverse or _reversed_inset_over(
             layers, borders[number] + skip, shown
         )
+        pieces = []
         for done, frames in _pieces_of_shot(shown, in_pieces):
             first = borders[number] + skip + done
-            segments.append(shoot.shot(number, first, frames, skip + done))
+            video = shoot.shot(number, first, frames, skip + done)
+            segments.append(video)
+            pieces.append(transitions.Finished(video, frames))
         if number in windows:
             first = borders[number] + counts[number] - tail
             segments.append(
-                shoot.window(number, windows[number], first, counts[number])
+                shoot.window(
+                    number,
+                    windows[number],
+                    first,
+                    counts[number],
+                    (*finished, *pieces[-1:]),
+                )
             )
+        finished += pieces[len(pieces) // 2 :][:1]
+
+    card_frames = 0
+    if found.signoff.end_card:
+        card_frames = round(found.signoff.seconds * style.fps)
+        card = _end_card(
+            folder,
+            segments[-1],
+            (width, height),
+            style.fps,
+            card_frames,
+            shoot._encode(),
+            found.signoff,
+        )
+        segments.append(card)
+    card_seconds = card_frames / style.fps
 
     audio = presets(folder).audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
+    sounded = voices._replace(tail=card_seconds)
     options = [
-        *("-map", "0:v:0", "-map", voices.output(1), "-c:v", "copy"),
-        *voices.filters(length, 1, loudness_filter),
+        *("-map", "0:v:0", "-map", sounded.output(1), "-c:v", "copy"),
+        *sounded.filters(length, 1, loudness_filter),
         *("-c:a", "aac", "-b:a", f"{audio.bitrate_kbps}k", "-movflags", "+faststart"),
     ]
     song_voice, *other_voices = voices.each
@@ -476,7 +512,7 @@ def render_cut(
                 join=segments,
                 output=output,
                 folder=place,
-                timeout=60 + 10 * length,
+                timeout=60 + 10 * (length + card_seconds),
                 while_working=True,
             )
         except ToolError as error:
@@ -1160,7 +1196,34 @@ class Shoot:
             self.mode,
             self.cut.settings.framing,
             over,
+            self._painted,
         )
+
+    def _painted(
+        self, layer: compose.Layer, filters: str, size: tuple[int, int]
+    ) -> Path:
+        inset, file, fps = layer.inset, layer.file, self.style.fps
+        assert inset.paint
+        source = _source_of(
+            self.folder, compose.Fed(inset.in_, file, 0.0, 1), self.final
+        )
+        still = (
+            self.cache / f"still-{short_fingerprint([source.name, filters], 24)}.png"
+        )
+        if not still.exists():
+            refuse_links(still)
+            still.parent.mkdir(parents=True, exist_ok=True)
+            _play(
+                self.folder,
+                partial(run_tool, "ffmpeg", output=still, folder=self.folder.state),
+                [source.played],
+                [
+                    *("-map", "0:V:0", "-an", "-vf", filters),
+                    *("-frames:v", "1", "-pix_fmt", "rgb24"),
+                ],
+            )
+        frames = frame_at(inset.to, fps) - frame_at(inset.from_, fps)
+        return paint.layer(still, inset.paint, size, frames, fps, self.cache)
 
     def _amounts(self, number: int, span: tuple[int, int]) -> list[list[float]] | None:
         clip, starts = reel_starts(self.cut.clips)[number]
@@ -1545,7 +1608,14 @@ class Shoot:
             stabilising,
         )
 
-    def window(self, number: int, joined: Joined, first: int, shot_frames: int) -> Path:
+    def window(
+        self,
+        number: int,
+        joined: Joined,
+        first: int,
+        shot_frames: int,
+        shots_up_to_here: tuple[transitions.Finished, ...],
+    ) -> Path:
         clip, after = self.cut.clips[number], self.cut.clips[number + 1]
         name, frames = clip.then.transition, joined.frames
         overlap = transitions.needs_overlap(name)
@@ -1629,7 +1699,9 @@ class Shoot:
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
             )
         under, versions = self._under(first, frames)
-        on = transitions.Window(width, height, fps, frames, self.cache)
+        on = transitions.Window(
+            width, height, fps, frames, self.cache, shots_up_to_here=shots_up_to_here
+        )
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over)
@@ -1710,6 +1782,24 @@ def _segment(
     return _make_fed_segment(folder, fed, options, versions, final, timeout)
 
 
+class _Source(NamedTuple):
+    played: tuple[Path, str, Speed]
+    name: list[str]
+
+
+def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
+    assert fed.file.video
+    direct = reads_original(fed.file, final)
+    if direct:
+        colour.check_lut(folder, fed.file)
+    path = original(folder, fed.file) if direct else ready_proxy(folder, fed.file)
+    start = _start(fed.in_, fed.file, fed.offset, direct)
+    # Originals can be renamed.
+    return _Source(
+        (path, start, fed.speed), [fed.file.id if direct else path.name, start]
+    )
+
+
 def _make_fed_segment(
     folder: Folder,
     fed: Sequence[compose.Fed],
@@ -1722,17 +1812,12 @@ def _make_fed_segment(
     named: list[object] = []
     measured: list[tuple[Stabilising, Path, str]] = []
     for each in fed:
-        assert each.file.video
-        direct = reads_original(each.file, final)
-        if direct:
-            colour.check_lut(folder, each.file)
-        path = original(folder, each.file) if direct else ready_proxy(folder, each.file)
-        start = _start(each.in_, each.file, each.offset, direct)
-        seeking.append((path, start, each.speed))
+        source = _source_of(folder, each, final)
+        path, start, _ = source.played
+        seeking.append(source.played)
         if each.stabilising:
             measured.append((each.stabilising, path, start))
-        # Originals can be renamed.
-        named += [each.file.id if direct else path.name, start]
+        named += source.name
     key = (
         [named, options, versions]
         if len(fed) > 1
@@ -1743,6 +1828,24 @@ def _make_fed_segment(
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
+
+
+def _end_card(
+    folder: Folder,
+    last: Path,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    encoding: list[str],
+    chosen: Signoff,
+) -> Path:
+    look = [chosen.look, chosen.background]
+    key = [last.name, size, fps, frames, encoding, look, signoff.VERSION]
+    output = _segment_file(folder, fingerprint(key).removeprefix("b2:"))
+    if not output.exists():
+        refuse_links(output)
+        signoff.encode_end_card(last, output, size, fps, frames, encoding, chosen)
+    return output
 
 
 def _segment_file(folder: Folder, made: str) -> Path:
@@ -1823,15 +1926,14 @@ def _play(
 
 
 def _trimmed(option: str, starts: list[float]) -> str:
-    remaining = iter(starts)
-
     def trim(found: re.Match[str]) -> str:
-        start = next(remaining, None)
-        if start is None:
-            return found.group()
-        return f":start_time=0,trim=start={start:.6f},setpts=PTS-STARTPTS,"
+        start = starts[int(found["source"] or 0)]
+        return f"{found.group()}trim=start={start:.6f},setpts=PTS-STARTPTS,"
 
-    return re.sub(":start_time=0,", trim, option)
+    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0,"
+    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0,"
+    labelled = re.search(from_its_source, option)
+    return re.sub(from_its_source if labelled else only_one_source, trim, option)
 
 
 def _start(in_: float, file: File, offset: float, direct: bool) -> str:

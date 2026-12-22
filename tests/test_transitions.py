@@ -67,6 +67,18 @@ def two_shots(folder, monkeypatch, first, second=None):
     return pmag("build", json.dumps({"clips": plan}))
 
 
+@pytest.mark.parametrize(
+    "name", ["planet", "silk", "tide", "outlines", "pass_light", "dive"]
+)
+def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    plain = middles()
+    two_shots(folder, monkeypatch, {"transition": name, "length": 0.2})
+    joined = middles()
+    assert len(joined) == len(plain)
+    assert np.abs(joined[-8:] - plain[-8:]).max() < 2
+
+
 def test_every_shot_has_a_then_and_the_printed_edit_builds_again(folder, monkeypatch):
     matte = {"matte": "shape", "settings": {"shape": "box"}}
     then = {"transition": "reveal", "length": 0.2, "settings": {"matte": matte}}
@@ -279,6 +291,20 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
     assert Path(sheet["file"]).is_file()
     for arguments in (["frames"], ["frames", "c001", "--draft"]):
         assert CliRunner().invoke(app, arguments).exit_code != 0
+
+
+def test_a_start_goes_to_the_source_it_belongs_to():
+    from pocketmagpie.render import _trimmed
+
+    chains = (
+        "[0:V:0]fps=30:start_time=0,null[a];"
+        "movie=painted.mkv,null[p];"
+        "[2:V:0]fps=30:start_time=0,null[b];[a][b]fps=30:start_time=0,null"
+    )
+    found = _trimmed(chains, [1.5, 2.0, 3.0])
+    assert "[0:V:0]fps=30:start_time=0,trim=start=1.5" in found
+    assert "[2:V:0]fps=30:start_time=0,trim=start=3.0" in found
+    assert found.count("trim") == 2
 
 
 def test_a_retry_plays_each_file_from_its_start_to_where_the_seek_was():

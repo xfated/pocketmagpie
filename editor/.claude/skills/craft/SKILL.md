@@ -50,6 +50,10 @@ Each shot hands something to the next, so the reel reads as one thought and not 
 - a detail, then the whole it belongs to; a look, then what is seen;
 - a place entered, then what is inside.
 
+A match of shapes works only when a viewer sees it at phone size without being told: the same
+clear outline, about as big and in about the same place in both shots. When you have to look
+for it on the sheet, link the two shots another way and use a plain cut.
+
 Group like shots before you order them, and change the shot size inside a group. A group can
 build and then open up: a collage of footsteps, then one shot that pans from feet to the full
 body. Break the chain only on purpose, best where the song changes.

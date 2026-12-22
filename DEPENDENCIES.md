@@ -20,6 +20,7 @@ are covered by the automatic checks below.
 | mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
 | SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
+| Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |
@@ -36,6 +37,10 @@ are covered by the automatic checks below.
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
 | gh (optional) | Posts a tool request as a GitHub issue with `pmag send-request`, with its usage reports off. Not installed by `just setup`; without it the browser is used | GitHub | MIT; run as a separate program | Signing in to GitHub without pmag holding a token |
 
+The letters of the "made with PocketMagpie" end card in `pocketmagpie/signoff.json` are drawn
+from the Figtree font (SIL Open Font License 1.1) and saved as outlines, so no font file is
+in the repo or needed.
+
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`
 in `pocketmagpie/models.py`.
 
@@ -46,6 +51,9 @@ by `pmag models fetch watch`, at the revision and file hashes in `watch_models.j
 The SAM 2.1 program is the same: its packages are locked in
 `pocketmagpie/engines/sam_torch.py.lock`, and its weights are downloaded only by
 `pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
+
+To change a pinned font in `pocketmagpie/fonts.json`, also raise the version of the `text`
+effect and the `text` matte, so that finished videos are drawn again.
 
 ## Automatic checks
 

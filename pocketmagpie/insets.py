@@ -1,16 +1,17 @@
 from collections.abc import Iterable
 from itertools import pairwise
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
-from pocketmagpie.effects.base import Blend, Colour, Mask
+from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
 from pocketmagpie.moves import Use as Moved
+from pocketmagpie.order import Seed
 from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.steady import Steady
@@ -63,6 +64,74 @@ class Flash(State):
     seconds: float = Field(default=0.04, gt=0, le=1)
 
 
+class Paint(State):
+    kind: Literal[
+        "oil", "watercolour", "marker", "pencil", "ink", "charcoal", "outline"
+    ] = Field(
+        default="oil",
+        description="What it is drawn with. oil: thick brush strokes. watercolour: "
+        "washes that spread, under a thin line. marker: flat bright colour under a "
+        "pen line. pencil: a graphite sketch, fine lines and soft grey shading. ink: "
+        "lines, with solid blacks in the subject and hatching behind it. charcoal: "
+        "broad soft lines and grainy tone. outline: only the subject's clean lines.",
+    )
+    tier: Literal["quick", "medium", "full"] = Field(
+        default="full",
+        description="How far the picture gets. quick: the subject alone, rough, for a "
+        "transition of 0.5 to 1 s. medium: the subject and what is round it, 1 to "
+        "2.5 s. full: the whole picture, 2.5 s or more.",
+    )
+    subject: Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)] | None = (
+        Field(
+            default=None,
+            description="[[x, y], ...]: points round the main subject, parts of the "
+            "box, which is drawn first and with the most care. A rough outline will do: "
+            "it is fitted to the subject's edges. Left out: what stands out near the "
+            "middle.",
+        )
+    )
+    canvas: Colour | None = Field(
+        default=None,
+        description="black, white or #rrggbb: a plain screen that the picture is "
+        "drawn on. Left out: it is drawn over what is under the inset, which plays on.",
+    )
+    line: Colour | None = Field(
+        default=None,
+        description="The colour of the lines, for oil of the sketch. Left out: light "
+        "on a dark canvas, dark on a light one, and over a shot light for pencil, ink, "
+        "charcoal and outline.",
+    )
+    sketch: float = Field(
+        default=0,
+        ge=0,
+        le=0.8,
+        description="For oil: the part of the time in which a pencil draws first. "
+        "0 is no pencil.",
+    )
+    brush: float = Field(
+        default=0.055,
+        ge=0.02,
+        le=0.2,
+        description="For oil: the width of the widest brush, a part of the box's "
+        "height. The finer brushes follow its size.",
+    )
+    loose: Fraction = Field(
+        default=0.6,
+        description="How much a hand is seen: unsteady lines, uneven edges, and in oil "
+        "first colours that are off and put right later. 0 is careful all over.",
+    )
+    relief: Fraction = Field(
+        default=1,
+        description="For oil: how much light and shadow the thick paint has.",
+    )
+    hold: Seconds = Field(
+        default=0.1,
+        ge=0,
+        description="Seconds the finished picture stays before the inset ends.",
+    )
+    seed: Seed = 0
+
+
 class Inset(State):
     shot: str
     file: str
@@ -88,6 +157,7 @@ class Inset(State):
     blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
+    paint: Paint | None = Field(default=None, exclude_if=lambda paint: paint is None)
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
