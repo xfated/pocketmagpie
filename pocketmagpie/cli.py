@@ -1515,8 +1515,8 @@ def build(
     subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
     inset's picture by hand over its time, the subject first and the background last,
     over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
-    with matte, fill, flash or moves. kind: oil (default), watercolour, marker, pencil,
-    ink, charcoal, or outline for the subject's clean lines alone. tier: quick draws
+    with matte, fill, flash or moves. kind: oil (default), marker, pencil,
+    charcoal, or outline for the subject's clean lines alone. tier: quick draws
     only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to
     2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a
     rough outline of 3 or more points round the main subject, in parts of the box; left

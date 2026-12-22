@@ -105,12 +105,12 @@ def test_lines_are_light_over_a_shot_and_dark_on_white(painted):
 
 @pytest.mark.parametrize("line", ["#ff8800", "#ffd400"])
 def test_a_bright_line_on_a_light_page_still_shades_the_dark_parts(painted, line):
-    frame = painted(kind="ink", tier="full", line=line, loose=0, **ON_WHITE)[-1]
+    frame = painted(kind="pencil", tier="full", line=line, loose=0, **ON_WHITE)[-1]
     inked = drawn_on(frame)
     assert inked[130:, 10:-10].mean() > inked[:50, 10:-10].mean()
 
 
-@pytest.mark.parametrize("kind", ["ink", "marker", "outline"])
+@pytest.mark.parametrize("kind", ["pencil", "marker", "outline"])
 def test_lines_are_light_on_a_black_canvas(painted, kind):
     frame = painted(kind=kind, tier="full", canvas="#000000", subject=DISC)[-1]
     assert (frame[..., :3].min(axis=2) > 200).sum() > 100
@@ -191,9 +191,9 @@ def test_an_inset_is_painted_over_the_shot_and_is_whole_at_the_cut(folder):
 def test_paint_is_saved_only_when_given_and_prints_what_was_set(folder):
     pmag("build", json.dumps(shots(painted_inset(paint=None))))
     assert "paint" not in load_revision(folder).fingerprinted()["insets"][0]
-    built = pmag("build", json.dumps(shots(painted_inset(paint={"kind": "ink"}))))
+    built = pmag("build", json.dumps(shots(painted_inset(paint={"kind": "pencil"}))))
     printed = CliRunner().invoke(app, ["build"]).stdout
-    assert json.loads(printed)["insets"][0]["paint"] == {"kind": "ink"}
+    assert json.loads(printed)["insets"][0]["paint"] == {"kind": "pencil"}
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
@@ -203,7 +203,7 @@ def test_paint_is_saved_only_when_given_and_prints_what_was_set(folder):
         ({"freeze": False}, "holds still"),
         ({"fill": "white"}, "fill is not allowed with paint"),
         ({"flash": {}}, "flash is not allowed with paint"),
-        ({"paint": {"kind": "ink", "sketch": 0.2}}, "sketch is only for oil"),
+        ({"paint": {"kind": "pencil", "sketch": 0.2}}, "sketch is only for oil"),
         (
             {"paint": {"subject": [[0.2, 0.2], [0.5, 0.5], [0.8, 0.8]]}},
             "all on one line",

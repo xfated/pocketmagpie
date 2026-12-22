@@ -267,29 +267,6 @@ def swept(
     return arrives, across
 
 
-def bloomed(
-    areas: Patchwork, starts: Share, ends: Share, chance: np.random.Generator
-) -> Plane:
-    size = areas.names.shape[::-1]
-    height = size[1]
-    uneven = 0.10 * noise(size, 70, chance) + 0.04 * noise(size, 18, chance)
-    arrives = np.full(areas.names.shape, NEVER, np.float32)
-    work = np.array([(areas.names == name).sum() ** 0.5 for name in areas.order])
-    begun = shares_before(work)
-    y, x = np.mgrid[0:height, 0 : size[0]].astype(np.float32) / height
-    for number, name in enumerate(areas.order):
-        mine = areas.names == name
-        places = np.flatnonzero(mine)
-        row, column = divmod(int(chance.choice(places)), size[0])
-        far = np.hypot(x[mine] - column / height, y[mine] - row / height)
-        spread = far / max(float(far.max()), 1e-6) + uneven[mine]
-        low, high = float(spread.min()), float(spread.max())
-        done = (spread - low) / max(high - low, 1e-6)
-        lasts = min(2.6 * work[number] / work.sum() + 0.12, 1 - begun[number])
-        arrives[mine] = starts + (ends - starts) * (begun[number] + lasts * done)
-    return arrives
-
-
 def kept_near(
     subject: Subject, reach: Share, rough: float, chance: np.random.Generator
 ) -> Plane:

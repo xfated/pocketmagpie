@@ -7,7 +7,6 @@ from numpy.typing import NDArray
 from pocketmagpie.layers.drawing import (
     Drawn,
     Patchwork,
-    bloomed,
     kept_near,
     line_field,
     noise,
@@ -166,22 +165,6 @@ def pencil(on: Scene) -> list[Drawn]:
     return found
 
 
-def ink(on: Scene) -> list[Drawn]:
-    tier = on.tier
-    field = _tier_lines(on, 1.15)
-    light = _left_empty(on, 2.2)
-    black = 0.17 + 0.02 * tier.tones
-    arrives, across = swept(on.areas, 0.45, 0.97, 15, [0.35, -0.5, 1.2], on.chance)
-    dry = np.where(across < 0.12, 0.06, 0)
-    filled = on.placed(
-        np.minimum(black - dry - light, _near(on) - 0.5), cv2.INTER_CUBIC
-    )
-    return [
-        _lines(on, field, tier.lines_done, 1, 1.6),
-        Drawn(on.flat(), np.clip(filled * 22 + 0.3, 0, 1), on.placed(arrives), 0.01),
-    ]
-
-
 def charcoal(on: Scene) -> list[Drawn]:
     tier = on.tier
     field = _tier_lines(on, 1.9, 1.5)
@@ -211,7 +194,8 @@ def charcoal(on: Scene) -> list[Drawn]:
     return [*found, lines]
 
 
-def _flat_colours(on: Scene, levels: float, vivid: float, lifted: float) -> Picture:
+def _flat_colours(on: Scene) -> Picture:
+    levels, vivid, lifted = 34, 1.55, 0.14
     calm = cv2.pyrMeanShiftFiltering(
         cv2.cvtColor(on.plan, cv2.COLOR_RGB2BGR), 12, levels
     )
@@ -224,7 +208,7 @@ def _flat_colours(on: Scene, levels: float, vivid: float, lifted: float) -> Pict
 
 def marker(on: Scene) -> list[Drawn]:
     tier = on.tier
-    colours = _flat_colours(on, 34, 1.55, 0.14)
+    colours = _flat_colours(on)
     near = _near(on)
     tip = {1: 34.0, 2: 28.0, 3: 24.0}[tier.tones]
     arrives, across = swept(on.areas, 0.15, 0.93, tip, [-0.42, -0.5, -0.36], on.chance)
@@ -241,42 +225,6 @@ def marker(on: Scene) -> list[Drawn]:
     return [fill, _lines(on, field, tier.lines_done, 1, 1.4)]
 
 
-def watercolour(on: Scene) -> list[Drawn]:
-    height, width = on.plan.shape[:2]
-    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
-    bleed = [noise((width, height), 34, on.chance) * 5 * on.loose for _ in range(2)]
-    near = _near(on)
-    found = []
-    for number, (soft, vivid, strength) in enumerate(((9, 1.7, 0.8), (3, 1.8, 0.85))):
-        flat = _flat_colours(on, 30, vivid, 0.10 - 0.08 * number)
-        soaked = cv2.GaussianBlur(flat, (0, 0), soft)
-        colours = cv2.remap(
-            soaked, x + bleed[0], y + bleed[1], cv2.INTER_LINEAR, None, 1
-        )
-        light = _lightness(on, 1.5 * soft)
-        load = np.clip(1.3 - light * 0.6, 0, 1) if number == 0 else 1 - light
-        reach = near if number == 0 else near * smooth_step(0.35, 0.65, 1 - light)
-        wet = np.asarray(
-            cv2.remap(reach, x + bleed[1], y + bleed[0], cv2.INTER_LINEAR, None, 1)
-        )
-        dried_edge = np.clip(wet - cv2.GaussianBlur(wet, (0, 0), 5), 0, 1) * 1.3
-        pools = 0.10 * noise((width, height), 46, on.chance)
-        cover = np.clip((load * strength + dried_edge + pools) * wet, 0, 0.96)
-        arrives = bloomed(on.areas, 0.12 + 0.34 * number, 0.97, on.chance)
-        grain = 1 + 0.07 * _tooth(on, 1.6)
-        painted = cv2.resize(colours, on.size, interpolation=cv2.INTER_LINEAR)
-        found.append(
-            Drawn(
-                np.asarray(painted, np.uint8),
-                on.placed(cover) * grain,
-                on.placed(arrives),
-                0.07,
-            )
-        )
-    field = _tier_lines(on, 1, 1.2)
-    return [*found, _lines(on, field, 0.6, 0.62, 0.5)]
-
-
 def outline(on: Scene) -> list[Drawn]:
     tier, width = on.tier, 4.5
     field = outline_field(on.subject, width)
@@ -287,9 +235,7 @@ def outline(on: Scene) -> list[Drawn]:
 
 KINDS = {
     "pencil": pencil,
-    "ink": ink,
     "charcoal": charcoal,
     "marker": marker,
-    "watercolour": watercolour,
     "outline": outline,
 }
