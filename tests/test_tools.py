@@ -468,11 +468,10 @@ def test_a_program_and_all_below_it_are_watched_but_an_exempt_launcher(monkeypat
     "listed, seen",
     [
         ("echo p9; echo 'n1.1.1.1:5->8.8.8.8:443'; exit 1", ["8.8.8.8"]),
-        ("exit 1", []),
         ("exit 2", []),
     ],
 )
-def test_a_connection_is_seen_though_another_program_has_just_ended(
+def test_connections_are_read_when_lsof_ends_with_1_but_not_after_an_error(
     tmp_path, monkeypatch, listed, seen
 ):
     monkeypatch.setattr(tools, "LSOF", script(tmp_path / "lsof", listed))

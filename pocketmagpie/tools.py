@@ -750,7 +750,8 @@ def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
         "-p",
         pids,
     ]
-    try:  # lsof ends with 1 when any of them has no connection or has just ended.
+    # lsof ends with 1 when none of them has a connection, or when any has just ended.
+    try:
         listed = _run("lsof", command, LOOK_UP_SECONDS, fine_codes=(0, 1))
     except ToolError:
         return []
