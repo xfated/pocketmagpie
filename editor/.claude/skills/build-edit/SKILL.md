@@ -7,7 +7,16 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
-Read the chosen pitch first with `pmag pitch show <id> --json`.
+Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
+length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
+lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
+<number>` them first. Then read the song's `changes` with `pmag song --json`.
+
+Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
+when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
+change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
+lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
+number of seconds.
 
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
@@ -77,6 +86,8 @@ The values here are made up. Only the keys are fixed.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
+- `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.
+  Look at it once at most.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 

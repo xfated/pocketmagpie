@@ -19,17 +19,19 @@ export function say(text, failed = false) {
   $("message").classList.toggle("failed", failed);
 }
 
+export const APP_STOPPED = "The app isn't running. Fix: pmag app, then use the page that it opens.";
+export const UNEXPECTED = "Something went wrong. The terminal that runs pmag app says why.";
+
 export async function ask(path, change) {
   try {
     const headers = { "Pmag-Key": localStorage.getItem("key") ?? "" };
     const options = change && { method: "POST", headers, body: JSON.stringify(change) };
     const answer = await fetch(path, options);
-    const unexpected = "Something went wrong. The terminal that runs pmag app says why.";
-    const result = await answer.json().catch(() => ({ error: unexpected }));
+    const result = await answer.json().catch(() => ({ error: UNEXPECTED }));
     if (answer.ok) return result;
     say(result.error, true);
   } catch {
-    say("The app isn't running. Fix: pmag app, then use the page that it opens.", true);
+    say(APP_STOPPED, true);
   }
 }
 

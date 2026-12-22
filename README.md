@@ -222,7 +222,9 @@ Drafts and finals of every format, with a button to play each one or show it in 
 
 The notes Claude keeps on what you like and dislike, grouped by topic such as pacing, shots
 or sound. They apply to every folder. Add, change or delete a note here. Taste also lists
-the techniques you asked Claude to save from a draft, and the comments kept for this video.
+the techniques you asked Claude to save from a draft (rename or delete each), and the comments
+kept for this video. Open "Built-in transitions" or "Built-in effects" to watch a short sample
+of each, made on first use.
 
 <details>
 <summary>Details and Activity</summary>

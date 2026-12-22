@@ -690,13 +690,13 @@ class Painted(NamedTuple):
     closing: list[str]
 
 
-def _timed(before: int, chains: list[str]) -> str:
+def timed(before: int, chains: list[str]) -> str:
     # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
     return f"setpts=PTS+{before},{','.join(chains)},setpts=PTS-STARTPTS"
 
 
 def _timed_or_null(before: int, chains: list[str]) -> str:
-    return _timed(before, chains) if chains else "null"
+    return timed(before, chains) if chains else "null"
 
 
 def _finished(
@@ -759,7 +759,7 @@ def _filters(
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under := [*painted.effects, *painted.closing]:
         around = compose.fitted(size, behind, blur)
-        filters += f"{around},{RGB},{_timed(before, under)},{OUT}"
+        filters += f"{around},{RGB},{timed(before, under)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, behind, blur)
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
@@ -1122,7 +1122,7 @@ class Shoot:
             ]
         else:
             whole = [*painted.effects, *painted.closing]
-            tail = f",{_timed(first, whole)}" if whole else ""
+            tail = f",{timed(first, whole)}" if whole else ""
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
         options = [
             *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
