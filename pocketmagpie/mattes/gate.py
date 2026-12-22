@@ -16,7 +16,7 @@ from pocketmagpie.effects.gate import (
     gate_mask,
     gate_window,
 )
-from pocketmagpie.layers import cached_gray_layer
+from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.base import matte, refuse_pacing
 from pocketmagpie.transitions.base import Window
 
@@ -55,7 +55,7 @@ def gate(
     window = gate_window(
         size, ratio or on.width / on.height, scale, (x, y), round, 0, opacity=1
     )
-    made = cached_gray_layer(
+    made = cached_layer(
         "gate-matte",
         [window, size, on.fps, MASK_VERSION],
         [(255 - gate_mask(window, size)).tobytes()],
