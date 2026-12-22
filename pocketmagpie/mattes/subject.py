@@ -125,14 +125,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
         try:
             found.append(
                 saved_cutouts(
-                    source.folder,
-                    source.clip,
-                    start,
-                    end,
-                    each.of,
-                    each.at,
-                    each.guess,
-                    "land the piece earlier, move `in` earlier, or end the inset earlier",
+                    source.folder, source.clip, start, end, each.of, each.at, each.guess
                 )
             )
         except UserError as refusal:
