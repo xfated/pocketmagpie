@@ -24,6 +24,7 @@ from pocketmagpie.transitions.base import (
 )
 
 FEWEST_SHOTS = 4
+MID_GREY = 128
 
 # Picked by eye on 720x1280 travel footage, with 15 shots on the wall.
 ZOOMED_OUT_BY = 0.78
@@ -33,7 +34,6 @@ COLOURED_FROM, COLOURED_BY = 0.25, 0.72
 MELTS_FROM = 0.72
 DETAIL_LEFT = 0.42
 FADE: Ease = "cubic-in-out"
-LIFTED_BY = 128
 
 Picture = np.ndarray
 type Size = tuple[int, int]
@@ -41,7 +41,6 @@ type Size = tuple[int, int]
 
 class Wall(NamedTuple):
     across: int
-    fps: float
     frames: int
 
     @property
@@ -69,7 +68,9 @@ def _frame_of(shot: Finished, share: float) -> Picture:
 def _smaller_and_smaller(picture: Picture) -> list[Picture]:
     sizes = [picture]
     while min(sizes[-1].shape[:2]) > 32:
-        sizes.append(cv2.resize(sizes[-1], None, fx=0.5, fy=0.5, interpolation=3))
+        sizes.append(
+            cv2.resize(sizes[-1], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+        )
     return sizes
 
 
@@ -159,9 +160,9 @@ def _wall_frames(
             _hang(flat, [means[which][None, None]], left, top, zoom / wall.across)
         coloured = _share(COLOURED_FROM, COLOURED_BY, frame, wall.frames)
         kept = 1 - (1 - DETAIL_LEFT) * coloured
-        lift = LIFTED_BY * coloured
-        room = cv2.addWeighted(drawn, kept, flat, -DETAIL_LEFT * coloured, lift)
-        yield room.tobytes()
+        lift = MID_GREY * coloured
+        tinted = cv2.addWeighted(drawn, kept, flat, -DETAIL_LEFT * coloured, lift)
+        yield tinted.tobytes()
 
 
 def _saved_wall(wall: Wall, on: Window, seed: int) -> Path:
@@ -170,7 +171,7 @@ def _saved_wall(wall: Wall, on: Window, seed: int) -> Path:
     made_from = [
         find("wall").version,
         [shot.video.name for shot in on.shots_up_to_here],
-        [*size, *wall, seed],
+        [*size, on.fps, *wall, seed],
     ]
     return cached_layer(
         "wall", made_from, frames, size, on.fps, on.cache / "walls", "bgr24"
@@ -194,16 +195,16 @@ def wall(
     seed: Seed = 0,
 ) -> str:
     """The shot shrinks into its place on a wall of pictures, one from each earlier shot of the reel, and the wall takes the colours of the next shot and becomes it. Place it with align."""
-    hung = Wall(across, on.fps, on.frames)
+    layout = Wall(across, on.frames)
 
     def draw(grid: Grid, frame: int) -> Sequence[np.ndarray]:
         at = progress(on, frame)
-        zoom, still = hung.zoom(at), hung.still_point
+        zoom, still = layout.zoom(at), layout.still_point
         x, y = (
             (place / side - still) / zoom + still
             for place, side in ((grid.x, on.width), (grid.y, on.height))
         )
-        own_x, own_y = (each * across - hung.own_place for each in (x, y))
+        own_x, own_y = (each * across - layout.own_place for each in (x, y))
         inside = (abs(own_x - 0.5) <= 0.5) & (abs(own_y - 0.5) <= 0.5)
         runs = 1 - float(smooth(RUNS_UNTIL, STILL_FROM, at))
         return [
@@ -224,11 +225,11 @@ def wall(
             f"[own]{at_size}[own_small]",
             f"[whole]{at_size}[whole_small]",
             (
-                f"{colour.movie_filter(_saved_wall(hung, on, seed))},format=gbrp,"
+                f"{colour.movie_filter(_saved_wall(layout, on, seed))},format=gbrp,"
                 f"{in_step(on)}[hung]"
             ),
             "[whole_small]split[whole_shown][whole_grey]",
-            f"[whole_grey]lutrgb=r={LIFTED_BY}:g={LIFTED_BY}:b={LIFTED_BY}[grey]",
+            f"[whole_grey]lutrgb=r={MID_GREY}:g={MID_GREY}:b={MID_GREY}[grey]",
             f"{colours}[colours]",
             "[grey][whole_shown][colours]maskedmerge[tint]",
             "[hung][tint]blend=all_mode=grainmerge[coloured]",

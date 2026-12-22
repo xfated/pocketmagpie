@@ -83,11 +83,13 @@ def test_another_seed_hangs_the_pictures_differently(tmp_path, shots):
     assert np.abs(one - other).max() > 60
 
 
-def reel(folder, monkeypatch, shots_before):
+def reel(folder, monkeypatch, shots_before, wall_length=0.2, **shot_before):
     build_two_shots(folder, monkeypatch)
     ends = [round(0.3 * (number + 1), 1) for number in range(shots_before)]
     plan = [{"clip": "c001", "in": 0.3 * n, "until": end} for n, end in enumerate(ends)]
-    plan[-1]["then"] = {"transition": "wall", "length": 0.2}
+    for each in plan[:-1]:
+        each.update(shot_before)
+    plan[-1]["then"] = {"transition": "wall", "length": wall_length}
     plan.append({"clip": "c002", "in": 0.5, "until": ends[-1] + 0.5})
     return pmag("build", json.dumps({"clips": plan}))
 
@@ -114,5 +116,17 @@ def test_a_reel_hangs_its_own_earlier_shots(folder, monkeypatch):
 
 
 def test_a_wall_with_too_few_shots_is_refused(folder, monkeypatch):
-    with pytest.raises(AssertionError, match="at least 4 shots"):
-        reel(folder, monkeypatch, 2)
+    with pytest.raises(AssertionError, match="3 earlier ones"):
+        reel(folder, monkeypatch, 3)
+
+
+def test_shots_that_only_show_inside_a_transition_do_not_count(folder, monkeypatch):
+    mixed = {"then": {"transition": "mix", "length": 0.3, "align": "before"}}
+    with pytest.raises(AssertionError, match="3 earlier ones"):
+        reel(folder, monkeypatch, 5, **mixed)
+
+
+def test_the_shrinking_shot_must_show_before_the_wall(folder, monkeypatch):
+    mixed = {"then": {"transition": "mix", "length": 0.2}}
+    with pytest.raises(AssertionError, match="its own shot"):
+        reel(folder, monkeypatch, 6, wall_length=0.4, **mixed)

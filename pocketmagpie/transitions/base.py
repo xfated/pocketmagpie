@@ -123,12 +123,6 @@ def eased_to_the_end(ease: Ease, progress: str) -> str:
     return shaped
 
 
-# `blend` counts its frames from 1.
-def eased_over(first: float, last: float, on: Window) -> str:
-    along = f"clip(((N-1)/{max(on.frames - 1, 1)}-{first})/{last - first:.6f},0,1)"
-    return f"({along}*{along}*(3-2*{along}))"
-
-
 def in_whole_frames(fps: float) -> str:
     # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
     return f"settb=1/{fps:.6f},setpts=N"
