@@ -59,14 +59,14 @@ class _Steps:
         return f"({after}-{self.first_of_step()})"
 
 
-def _on_t(expression: str) -> str:
+def _with_capital_t(expression: str) -> str:
     return expression.replace("t*", "T*")
 
 
 def _at_step_start(steps: _Steps) -> str:
     moved = (
-        f"if({_on_t(steps.outside())},{_on_t(steps.frame())},"
-        f"{_on_t(steps.first_of_step())})"
+        f"if({_with_capital_t(steps.outside())},{_with_capital_t(steps.frame())},"
+        f"{_with_capital_t(steps.first_of_step())})"
     )
     return f"setpts='({moved}-0.01)/{steps.fps}/TB'"
 
@@ -84,8 +84,8 @@ def _mean(steps: _Steps, length: int) -> str:
 
 
 def _share_of_mean(on: Canvas, steps: _Steps, length: int, smear: float) -> str:
-    inside = f"not({_on_t(steps.outside())})"
-    share = f"255*{smear:.6f}*{inside}*eq({_on_t(steps.length())},{length})"
+    inside = f"not({_with_capital_t(steps.outside())})"
+    share = f"255*{smear:.6f}*{inside}*eq({_with_capital_t(steps.length())},{length})"
     return (
         f"color=c=black:s=2x2:r={on.fps},format=gray,"
         f"{on_reel_time(on, range(on.shot_first_frame, steps.shown.stop))},"

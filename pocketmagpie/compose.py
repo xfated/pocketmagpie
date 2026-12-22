@@ -522,7 +522,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     )
 
 
-def _shown(on: Placed, scene: Scene, shot_first: int) -> str:
+def _enabled_while_on(on: Placed, scene: Scene, shot_first: int) -> str:
     return enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
 
 
@@ -531,7 +531,7 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     time = f"(t+{shot_first / scene.fps:.6f})"
     where_x = expression(box.x, scene.fps, POSITION, variable=time)
     where_y = expression(box.y, scene.fps, POSITION, variable=time)
-    shown = _shown(on, scene, shot_first)
+    shown = _enabled_while_on(on, scene, shot_first)
     return (
         f"overlay=x='main_w*({where_x})-overlay_w/2':y='main_h*({where_y})-overlay_h/2'"
         f":eval=frame:format=gbrp:eof_action=pass:{shown}"
@@ -567,7 +567,7 @@ def stack(
                 number,
                 _overlay(on, scene, shot_first),
                 on.layer.inset.blend,
-                _shown(on, scene, shot_first),
+                _enabled_while_on(on, scene, shot_first),
                 after,
             )
         )
