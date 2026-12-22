@@ -19,6 +19,7 @@ MOST_FIT_BEATS = 16
 MOST_GAP_OFF_SHARE = 0.2
 MOST_BEAT_OFF_SHARE = 0.2
 BEAT_EDGE_SECONDS = 0.05
+BEAT_ROUNDING_SECONDS = 0.02
 MOST_TEMPO_CHANGE = 25
 MOST_SEMITONES = 6
 SHORTEST_FADE_SECONDS = 0.01
@@ -67,9 +68,9 @@ class BeatLine(NamedTuple):
     def nearest(self, time: Seconds, length: Seconds) -> Seconds:
         number = round((time - self.origin) / self.period)
         found = self.origin + number * self.period
-        if found < -BEAT_EDGE_SECONDS:
+        if found < -BEAT_ROUNDING_SECONDS:
             found += self.period
-        elif found > length + BEAT_EDGE_SECONDS:
+        elif found > length + BEAT_ROUNDING_SECONDS:
             found -= self.period
         return min(max(found, 0), length)
 

@@ -355,6 +355,12 @@ def test_a_song_trimmed_to_the_bar_keeps_its_edges(tempo, count):
         assert line.nearest(edge, length) == pytest.approx(edge, abs=0.01)
 
 
+def test_a_song_that_starts_just_before_a_beat_is_entered_on_a_beat():
+    beats = [round(0.46 + i * 0.5, 2) for i in range(16)]
+    line = line_near("late", beats, 0, 9, 0)
+    assert line.nearest(0, 9) == pytest.approx(0.46, abs=0.01)
+
+
 @pytest.mark.parametrize("before_join", [3, 4, 5, 6, 7])
 def test_a_beat_line_follows_the_beats_by_the_join(before_join):
     early = [i * 0.5 for i in range(20)]
