@@ -6,18 +6,16 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.keys import eased_value
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import run_tool
-from pocketmagpie.transitions.base import Pace
+from pocketmagpie.transitions.base import Pace, clamped_ease
 
 VERSION = 1
 LARGE_LONG_EDGE = 4096
 # Under 255, so that rounding in the browser's drawing and in ProRes leaves no holes.
 SOLID = 250
-# A stroke narrower than this in the large drawing is mostly its soft edge, so the zoom
-# would show the resampling and not the letter.
+FULLY_OPEN = 1 - 1e-9
 FEWEST_SOLID_PIXELS = 8
 
 Size = tuple[int, int]
@@ -91,7 +89,7 @@ def opened_share(pace: Pace, number: int, frames: int) -> float:
     along = number / (frames - 1) if frames > 1 else 1.0
     if pace.way == "close":
         along = 1 - along
-    shaped = min(1.0, max(0.0, eased_value(pace.ease, along)))
+    shaped = clamped_ease(pace.ease, along)
     return pace.from_ + (pace.to - pace.from_) * shaped
 
 
@@ -141,7 +139,7 @@ def _frames(drawing: Path, frame: Size, frames: int, pace: Pace) -> Iterator[byt
     white = np.full(frame[::-1], 255, np.uint8).tobytes()
     for number in range(frames):
         share = opened_share(pace, number, frames)
-        if share >= 1:
+        if share >= FULLY_OPEN:
             yield white
         else:
             yield _seen(levels, zoom, zoom.end_scale**share, frame).tobytes()

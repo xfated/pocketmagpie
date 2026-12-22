@@ -4,15 +4,17 @@ import numpy as np
 import pytest
 from contracts import checks
 from contracts.checks import EDGE, rgb_frames, run_effect
-from helpers import PRORES_4444, ffmpeg, stand_in_words
+from helpers import stand_in_words
 
 from pocketmagpie import effects, mattes
+from pocketmagpie.layers import grown_text
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import UserError
-from pocketmagpie.transitions.base import Window
+from pocketmagpie.transitions.base import Pace, Window
 
 LOVE = {"words": "LOVE", "font": "DejaVu Sans", "size": 0.3}
 HALF = EDGE // 2
+LEFT_HALF = (0, 0, 0.5, 1)
 
 
 def test_a_text_matte_refuses_a_font_that_is_not_installed(monkeypatch):
@@ -31,7 +33,7 @@ def test_a_text_matte_refuses_a_font_that_is_not_installed(monkeypatch):
     "pace", [{"way": "close"}, {"from": 0.2}, {"to": 0.5}, {"ease": "cubic-in"}]
 )
 def test_a_text_matte_refuses_pacing_because_it_is_a_fixed_shape(drawn, pace):
-    with pytest.raises(ValueError, match="fixed shape.*pace"):
+    with pytest.raises(ValueError, match="fixed shape without grow.*pace"):
         mattes.check("text", {**LOVE, **pace})
 
 
@@ -39,8 +41,6 @@ def test_a_text_matte_that_grows_takes_the_pace_and_saves_grow_only_when_on(draw
     assert "grow" not in mattes.check("text", {**LOVE, "grow": False})
     saved = mattes.check("text", {**LOVE, "grow": True, "way": "close", "to": 0.5})
     assert (saved["grow"], saved["way"], saved["to"]) == (True, "close", 0.5)
-    with pytest.raises(ValueError, match="without grow"):
-        mattes.check("text", {**LOVE, "way": "close"})
 
 
 ONE_LETTER = (0.2, 0.15, 0.25, 0.6)
@@ -72,6 +72,11 @@ def test_grown_words_that_close_run_the_opening_backwards(library, monkeypatch):
     opening = matte_of(library, grow=True, ease="cubic-in")
     closing = matte_of(library, grow=True, ease="cubic-in", way="close")
     assert np.array_equal(closing, opening[::-1])
+
+
+def test_a_drawn_ease_opens_all_the_way():
+    pace = Pace(ease=[0.25, 0.1, 0.25, 1])
+    assert grown_text.opened_share(pace, 10, 11) >= grown_text.FULLY_OPEN
 
 
 def test_grown_words_stop_part_way(library, monkeypatch):
@@ -125,30 +130,8 @@ def test_the_text_matte_reads_the_alpha_of_the_drawn_layer(library):
     )
 
 
-def only_the_left_half_is_drawn(monkeypatch):
-    def draw(work, fps, engine):
-        page = (work / "index.html").read_text()
-        frames = round(
-            float(re.search(r'data-duration="([\d.]+)"', page)[1]) * float(fps)
-        )
-        look = f"color=c=white:s={EDGE}x{EDGE}:r={fps},format=yuva444p"
-        look += f",geq=lum=255:cb=128:cr=128:a='if(lt(X,{HALF}),255,0)'"
-        ffmpeg(
-            "-f",
-            "lavfi",
-            "-i",
-            look,
-            "-frames:v",
-            frames,
-            *PRORES_4444,
-            work / "layer.mov",
-        )
-
-    monkeypatch.setattr(drawing, "_render", draw)
-
-
 def test_an_inverted_text_matte_keeps_the_effect_off_the_words(library, monkeypatch):
-    only_the_left_half_is_drawn(monkeypatch)
+    stand_in_words(monkeypatch, LEFT_HALF)
     on = checks.effect_canvas(library)
     tool = effects.EFFECTS["flat"]
     settings = tool.settings.model_validate(
@@ -166,7 +149,7 @@ def test_an_inverted_text_matte_keeps_the_effect_off_the_words(library, monkeypa
 
 
 def test_a_text_matte_is_the_same_shape_on_every_frame(library, monkeypatch):
-    only_the_left_half_is_drawn(monkeypatch)
+    stand_in_words(monkeypatch, LEFT_HALF)
     found = mattes.find("text")
     graph = found.make(
         Window(EDGE, EDGE, 30, 5, library), **dict(found.settings.model_validate(LOVE))

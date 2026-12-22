@@ -534,7 +534,7 @@ def test_a_shape_matte_makes_an_iris_that_leaves_the_corners_to_the_shot(folder)
     assert seen(frames, 23, 0.22, 0.21) == "green"
 
 
-def test_an_inset_in_words_that_grow_ends_as_the_plain_clip(folder, monkeypatch):
+def test_an_inset_in_words_that_grow_ends_as_the_plain_clip(folder, drawn, monkeypatch):
     stand_in_words(monkeypatch, (0.2, 0.15, 0.25, 0.6))
     words = {"words": "GO", "font": "DejaVu Sans", "size": 0.3, "grow": True}
     pmag("build", json.dumps(matted({"matte": "text", "settings": words})))

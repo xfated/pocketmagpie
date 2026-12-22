@@ -238,9 +238,7 @@ def stand_in_words(monkeypatch, *letters):
         source = ["-f", "lavfi", "-i", ",".join(look), "-frames:v", frames]
         ffmpeg(*source, *PRORES_4444, work / "layer.mov")
 
-    monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", draw)
-    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
 
 
 def script(path, text):
