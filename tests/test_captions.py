@@ -141,7 +141,7 @@ def test_another_model_path_or_transcriber_hears_the_clips_again(folder):
     assert len(named.calls) == 2
 
 
-def test_the_work_folder_is_in_the_cache_and_the_filter_is_checked_once(folder):
+def test_the_work_folder_is_in_the_cache_and_the_transcriber_is_checked_once(folder):
     fake = Fake(HEARD)
     run(folder, fake)
     assert fake.checked == 1
@@ -195,7 +195,8 @@ SUNG = words_file(
         word(" hold", 3.0),
         word(" on", 3.4),
     ),
-    segment(word(" [Music]", 6.0)),
+    segment(word(" [", 6.0), word("Music", 6.1), word("]", 6.2)),
+    segment(word(" .", 6.5)),
     segment(word(" Bye", 7.0)),
 )
 
@@ -317,6 +318,34 @@ def test_a_character_split_over_two_tokens_is_one_character(tmp_path):
     assert found[0].text == "你好"
 
 
+@pytest.mark.parametrize(
+    ("language", "tokens", "expected"),
+    [
+        (
+            "en",
+            [(" me", 1.0), (" '", 1.5), ("cause", 1.6), (" $", 2.0), ("50", 2.1)],
+            [(1.0, "me"), (1.5, "'cause"), (2.0, "$50")],
+        ),
+        (
+            "zh",
+            [
+                ("（", 0.9),
+                ("我", 1.0),
+                ("i", 1.5),
+                ("Phone", 1.7),
+                ("，", 1.9),
+                ("好", 2.0),
+            ],
+            [(0.9, "（我"), (1.5, "iPhone，"), (2.0, "好")],
+        ),
+    ],
+)
+def test_marks_and_word_pieces_join_the_word_they_belong_to(language, tokens, expected):
+    heard = words_file(segment(*(word(*each) for each in tokens)), language=language)
+    (line,) = captions.lines_of_words(heard, 9)
+    assert [(w.start, w.text) for w in line.words] == expected
+
+
 def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path):
     calls = []
 
@@ -338,8 +367,14 @@ def test_a_missing_words_file_is_an_error_not_an_empty_clip(tmp_path):
 
 def test_only_one_whole_mark_is_noise(tmp_path):
     marks = words_file(
-        segment(word(" [a]", 1.0), word(" and", 1.2), word(" [b]", 1.4)),
-        segment(word(" (music)", 5.0)),
+        segment(
+            word(" [", 1.0),
+            word("a", 1.1),
+            word("]", 1.2),
+            word(" and", 1.3),
+            word(" [b]", 1.4),
+        ),
+        segment(word(" (", 5.0), word("music", 5.1), word(")", 5.2)),
     )
     found = whisper_cli(tmp_path, Calls(marks)).transcribe(
         tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)

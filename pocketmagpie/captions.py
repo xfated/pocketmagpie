@@ -178,58 +178,53 @@ def dtw_preset(model: Path) -> str:
     return name
 
 
-class _Heard:
-    def __init__(self, start: Seconds, text: bytes) -> None:
-        self.start = start
-        self.text = bytearray(text)
-
-    def word(self) -> Word:
-        return Word(start=self.start, text=_decoded(self.text).strip())
+def _decoded(text: bytes) -> str:
+    return text.decode("utf-8", errors="replace").strip()
 
 
-def _decoded(text: bytes | bytearray) -> str:
-    return bytes(text).decode("utf-8", errors="replace")
+def _has_letter(text: bytes) -> bool:
+    return bool(re.search(r"\w|\ufffd", _decoded(text)))
 
 
-def _ends_mid_character(text: bytes | bytearray) -> bool:
+# whisper-cli can split one character over two tokens, so tokens stay bytes until joined.
+def _ends_mid_character(text: bytes) -> bool:
     try:
-        bytes(text).decode("utf-8")
+        text.decode("utf-8")
     except UnicodeDecodeError as error:
-        return error.end == len(text) and error.reason == "unexpected end of data"
+        return error.reason == "unexpected end of data"
     return False
 
 
-def _has_letter(token: bytes) -> bool:
-    shown = _decoded(token)
-    return bool(re.search(r"\w", shown)) or "\ufffd" in shown
+def _starts_word(token: bytes, word: bytes, spaceless: bool) -> bool:
+    if token.startswith(b" "):
+        return True
+    if not spaceless or _ends_mid_character(word):
+        return False
+    inside_latin_word = word[-1:].isalnum() and token[:1].isalnum()
+    return _has_letter(word) and _has_letter(token) and not inside_latin_word
 
 
-def _heard_words(tokens: list[dict[str, Any]], spaceless: bool) -> list[_Heard]:
-    heard: list[_Heard] = []
+HeardWord = tuple[Seconds, bytes]
+
+
+def _heard_words(tokens: list[dict[str, Any]], spaceless: bool) -> list[HeardWord]:
+    heard: list[HeardWord] = []
     for token in tokens:
         if token["text"].startswith("[_"):
             continue
         text = token["text"].encode("utf-8", errors="surrogateescape")
-        if not _has_letter(text):
-            if heard:
-                heard[-1].text += text
-            continue
-        new = not heard or (
-            not _ends_mid_character(heard[-1].text)
-            if spaceless
-            else text.startswith(b" ")
-        )
-        if new:
-            heard.append(_Heard(max(0, token["t_dtw"] * SECONDS_PER_CENTISECOND), text))
+        if not heard or _starts_word(text, heard[-1][1], spaceless):
+            heard.append((max(0, token["t_dtw"] * SECONDS_PER_CENTISECOND), text))
         else:
-            heard[-1].text += text
+            start, word = heard[-1]
+            heard[-1] = start, word + text
     return heard
 
 
-def _split_at_gaps(heard: list[_Heard]) -> list[list[_Heard]]:
-    lines: list[list[_Heard]] = []
+def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
+    lines: list[list[HeardWord]] = []
     for each in heard:
-        if lines and each.start - lines[-1][-1].start <= LONGEST_WORD_SECONDS:
+        if lines and each[0] - lines[-1][-1][0] <= LONGEST_WORD_SECONDS:
             lines[-1].append(each)
         else:
             lines.append([each])
@@ -238,28 +233,29 @@ def _split_at_gaps(heard: list[_Heard]) -> list[list[_Heard]]:
 
 def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
     done = json.loads(raw.decode("utf-8", errors="surrogateescape"), strict=False)
-    spaceless = done.get("result", {}).get("language") in SPACELESS_LANGUAGES
+    spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
     lines = [
         line
         for each in done["transcription"]
         for line in _split_at_gaps(_heard_words(each["tokens"], spaceless))
     ]
+    next_starts = [line[0][0] for line in lines[1:]] + [length]
     found = []
-    for number, line in enumerate(lines):
-        start = line[0].start
-        ends = [line[-1].start + LONGEST_WORD_SECONDS, length]
-        if number + 1 < len(lines):
-            ends.append(lines[number + 1][0].start)
-        text = _decoded(b"".join(bytes(each.text) for each in line)).strip()
-        if text and not NOISE_MARKS.match(text):
-            found.append(
-                Segment(
-                    start=start,
-                    end=max(start, min(ends)),
-                    text=text,
-                    words=[each.word() for each in line],
-                )
+    for line, next_start in zip(lines, next_starts, strict=True):
+        joined = b"".join(word for _, word in line)
+        text = _decoded(joined)
+        if not _has_letter(joined) or NOISE_MARKS.match(text):
+            continue
+        start = line[0][0]
+        end = min(line[-1][0] + LONGEST_WORD_SECONDS, next_start, length)
+        found.append(
+            Segment(
+                start=start,
+                end=max(start, end),
+                text=text,
+                words=[Word(start=at, text=_decoded(word)) for at, word in line],
             )
+        )
     return found
 
 
