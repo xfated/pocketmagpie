@@ -253,8 +253,9 @@ def test_the_engine_is_told_where_ffmpeg_and_ffprobe_are(tmp_path, monkeypatch):
         lambda: drawing.Tools(tmp_path / "node", tmp_path / "cli", tmp_path / "chrome"),
     )
     monkeypatch.setattr(
-        drawing, "run_program", lambda command, **kwargs: seen.update(kwargs["env"])
+        drawing, "run_program", lambda command, **kwargs: seen.update(kwargs)
     )
     drawing._render(tmp_path, 30, tmp_path / "engine")
-    assert seen["HYPERFRAMES_FFMPEG_PATH"] == "/keg/bin/ffmpeg"
-    assert seen["HYPERFRAMES_FFPROBE_PATH"] == "/keg/bin/ffprobe"
+    assert seen["env"]["HYPERFRAMES_FFMPEG_PATH"] == "/keg/bin/ffmpeg"
+    assert seen["env"]["HYPERFRAMES_FFPROBE_PATH"] == "/keg/bin/ffprobe"
+    assert seen["while_working"]
