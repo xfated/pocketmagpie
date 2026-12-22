@@ -6,7 +6,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, line_width, unit
+from pocketmagpie.layers import SUBPIXEL_BITS, cached_layer, line_width, unit
 
 VERSION = 1
 DEPTH_LEVELS = 5
@@ -139,7 +139,7 @@ def layer(
     fps: float,
     cache: Path,
 ) -> Path:
-    return cached_gray_layer(
+    return cached_layer(
         "rain",
         [look, moments, first_frame, size, fps, VERSION],
         _frames(look, moments, first_frame, size, fps),

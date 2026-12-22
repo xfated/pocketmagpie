@@ -89,6 +89,10 @@ For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
+To draw maps from place names, run `pmag maps fetch` once. It downloads the public-domain
+[Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 21 MB
+copy in `~/.pocketmagpie/maps`.
+
 The small video model that watches your clips runs only on a Mac with Apple
 silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
 download is pinned.
@@ -311,7 +315,10 @@ warns if one is in your cut. Sounds you make are your own. Place any of them in 
 wipes between shots with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,
 two clips side by side, or one above the other (`insets` in `pmag build`), and one can
-freeze while the other plays. Add words to the picture with the `text` effect: any installed font
+freeze while the other plays. Draw a map with the `map`
+effect: countries, states, towns and lakes, with routes, pins and zooms, but no streets. It
+uses only the places you name, never the location in your clips; `pmag maps find` looks one
+up. Add words to the picture with the `text` effect: any installed font
 (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
 choose it: `pmag effects text` lists every setting.
@@ -430,8 +437,8 @@ it. Run again with `--replace` to use the zip's file: the old one is first copie
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
 The small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip unless you
-add `--everything`, which needs `--project`. Models never go in: `pmag models fetch` downloads them
-again and checks them. The paths of this Mac, the programs it uses and your Freesound
+add `--everything`, which needs `--project`. Models and map data never go in: `pmag models fetch` and
+`pmag maps fetch` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
 but only to `~/Downloads`.
 
@@ -447,6 +454,7 @@ but only to `~/Downloads`.
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
+| `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |

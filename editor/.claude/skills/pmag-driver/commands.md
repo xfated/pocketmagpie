@@ -126,7 +126,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix. song_start is the song time that is heard first, and song_delay is the seconds of silence in the reel before it: beats are counted from where the song is heard, and all times stay reel times. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. `length` can be left out, and is then the transition's default, which `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. Leave `until` out and the shot runs to the moment's end (at the shot's speed); a keyed speed needs `until`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill, flash, blend}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. `fill` (black, white or #rrggbb) shows that flat colour in place of the picture, so with a `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject` matte each piece flashes from when it lands. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and `cells` {columns, rows, share, hold} rounds it to a grid over the box: a cell shows whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold` seconds after it was last covered (0 to 2, default 0.3). With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale and must lie inside the frame. An inset's `blend` is how its picture joins what is under it, within its box, matte and opacity: normal (the default), add, screen, multiply, overlay, soft-light, lighten, darken or difference. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once in a grid, over the shots and insets and under the effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across, down, lands, speed, freeze, crops}, filled around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free place; one without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row, `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same x, y, width and height covers.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix. song_start is the song time that is heard first, and song_delay is the seconds of silence in the reel before it: beats are counted from where the song is heard, and all times stay reel times. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. Leave `until` out and the shot runs to the moment's end (at the shot's speed); a keyed speed needs `until`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once in a grid, over the shots and insets and under the effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across, down, lands, speed, freeze, crops}, filled around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free place; one without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row, `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same x, y, width and height covers.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -710,6 +710,31 @@ Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
 - `--name` (str): Letters, digits, _ and -. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag maps
+
+Maps from place names the user types or confirms, never from a clip's location.
+
+### pmag maps fetch
+
+Download the map data once: Natural Earth's countries, states, towns and lakes, which are public domain, about 80 MB. It is checked, kept compact in ~/.pocketmagpie/maps, and everything after works offline.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag maps find
+
+Find a place in the map data by name, best first: exact, without accents, other names and else close spellings, the bigger first. Each is printed as the full name to use in a map effect.
+
+- `<name>` (str, required): A country, state, province or town.
+- `--in` (str): Only places in this region or country.
+- `--json` (bool): Print a short JSON result.
+
+### pmag maps positions
+
+Tell where each place of a map effect is in the frame, to put a text, shape or path on it: x and y as parts of the frame, or keys in reel seconds when the view moves, one list per format. It writes nothing into the edit.
+
+- `<effect>` (int, required): The number of a map effect in the saved edit, from 1.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag brief
 
 What the owner wants from this folder's video, as they confirmed it.
@@ -1181,52 +1206,14 @@ A setting marked `keyed` is one number, or a list of keys that move it over time
 Soften the frame.
 
 - `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "title": "Amount", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Blur only along this line, like motion blur: degrees, clockwise from pointing right. Without it the blur is round.", "title": "Angle"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
 
 - `{"amount": 0.01}`
 - `{"amount": 0.05}`
-
-### colour_map
-
-Give the dark and the bright parts their own colour.
-
-- `shadows`: {"default": "#0b2a3a", "description": "Colour of the dark parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadows", "type": "string"}
-- `highlights`: {"default": "#ffb070", "description": "Colour of the bright parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Highlights", "type": "string"}
-- `strength`: {"default": 0.5, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `balance`: {"default": 0, "description": "Where the two colours cross over: above 0 gives more of the picture to the highlights' colour, below 0 to the shadows'.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Balance", "type": "number"}
-- `way`: {"default": "tint", "description": "tint: a split tone that keeps the shot's colours, brightness and black. replace: a duotone that runs from shadows to highlights.", "enum": ["tint", "replace"], "title": "Way", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"way": "replace", "strength": 0.8}`
-- `{"shadows": "#004c6d", "highlights": "#ff8c32", "strength": 1, "balance": 0.2}`
-
-### echo
-
-Show fading copies of earlier frames of the shot over it: ghost trails, light trails.
-
-- `count`: {"default": 3, "description": "Older copies shown.", "maximum": 8, "minimum": 1, "title": "Count", "type": "integer"}
-- `gap`: {"default": 0.08, "description": "Seconds from one copy to the next older one. count times gap may be at most 1 second.", "maximum": 0.5, "minimum": 0.02, "title": "Gap", "type": "number"}
-- `decay`: {"default": 0.6, "description": "Each older copy's share of the one before it.", "maximum": 1, "minimum": 0, "title": "Decay", "type": "number"}
-- `strength`: {"default": 1, "description": "0 is the shot, 1 is the full trail.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `join`: {"default": "mix", "description": "How the copies join: mix averages them; lighten lets bright things trail; darken lets dark things trail.", "enum": ["mix", "lighten", "darken"], "title": "Join", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"count": 3, "gap": 0.08, "strength": 1}`
-- `{"count": 6, "gap": 0.05, "decay": 0.8, "join": "lighten"}`
-- `{"count": 2, "gap": 0.15, "join": "darken"}`
 
 ### fade
 
@@ -1236,8 +1223,8 @@ Fade in from a colour, or out to it.
 - `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1245,28 +1232,6 @@ Examples:
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
 - `{"way": "out", "ease": "cubic-in", "amount": 0.5}`
-
-### flare
-
-A lens flare: a light with a line through it, a ring and ghosts, screened over the video.
-
-- `x`: {"default": 0.25, "description": "The light, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.25, "description": "The light, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `size`: {"default": 0.3, "description": "Reach of the light, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.05, "title": "Size", "type": "number"}
-- `colour`: {"default": "#ffd9a0", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `ghosts`: {"default": 4, "description": "Soft discs and rings on the line from the light through the frame's centre.", "maximum": 8, "minimum": 0, "title": "Ghosts", "type": "integer"}
-- `streak`: {"default": 0.4, "description": "A level line of light through the light.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Streak", "type": "number"}
-- `ring`: {"default": 0.3, "description": "A ring of light round the light.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Ring", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same ghosts.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"x": 0.25, "y": 0.3, "strength": 0.9, "size": 0.4}`
-- `{"x": [{"at": 0.34, "value": -0.2}, {"at": 0.6, "value": 1.2}], "y": 0.35, "colour": "#9fc8ff", "streak": 0.9, "ghosts": 6, "seed": 4}`
 
 ### flat
 
@@ -1278,8 +1243,8 @@ Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 - `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
 - `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1295,36 +1260,14 @@ Old-film flicker: the brightness wobbles smoothly, with dust and scratches if as
 - `dust`: {"default": 0, "description": "Dark specks and a few short hairs, a different number on every frame, with now and then a blotch. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Dust", "type": "number"}
 - `scratches`: {"default": 0, "description": "Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Scratches", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same flicker.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
 
 - `{"strength": 0.5}`
 - `{"strength": 0.3, "dust": 0.5, "scratches": 0.4, "seed": 2}`
-
-### gate
-
-A border that leaves a window of any ratio open: letterbox bars, a film gate, a small window.
-
-- `ratio`: {"default": 1.85, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale.", "keyed": true, "maximum": 5, "minimum": 0.2, "title": "Ratio", "type": "number"}
-- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "keyed": true, "maximum": 1, "minimum": 0.05, "title": "Scale", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "title": "Round", "type": "number"}
-- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
-- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is no border, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"ratio": 1.85, "scale": 0.8, "round": 0.1}`
-- `{"ratio": 1.33, "round": 0.12, "softness": 0.004}`
-- `{"ratio": [{"at": 0, "value": 1.78}, {"at": 0.5, "value": 2.39}]}`
 
 ### glitch
 
@@ -1335,36 +1278,14 @@ Swap strips of the frame and split its colour, on some frames.
 - `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "title": "Way", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
 
 - `{"rate": 30, "strips": 3, "amount": 0.2}`
 - `{"rate": 8, "strips": 1, "amount": 0.4, "seed": 5}`
-
-### glow
-
-Spread light from the bright parts of the shot over what is round them, as a glow or as streaks.
-
-- `strength`: {"default": 0.5, "description": "How strong the added light is. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `threshold`: {"default": 0.7, "description": "Only parts brighter than this glow, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Threshold", "type": "number"}
-- `size`: {"default": 0.03, "description": "How far the light reaches, as a part of the frame's height. A round glow is usually up to 0.3; streaks can take 1.", "keyed": true, "maximum": 1, "minimum": 0.002, "title": "Size", "type": "number"}
-- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tint", "type": "number"}
-- `streaks`: {"default": 0, "description": "0 is a round glow; 1 a line both ways, 2 a cross, 3 a six-point star.", "maximum": 3, "minimum": 0, "title": "Streaks", "type": "integer"}
-- `angle`: {"default": 0, "description": "Turn of the streaks, degrees clockwise from level.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `outside`: {"default": false, "description": "The light falls only round the bright parts, not on them, so snow, clouds and lamps keep their own colour.", "title": "Outside", "type": "boolean"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"threshold": 0.4, "strength": 1, "size": 0.05, "colour": "#ff3a10", "tint": 1}`
-- `{"threshold": 0.6, "strength": 0.8, "size": 0.3, "streaks": 2, "angle": 45}`
-- `{"threshold": 0.5, "streaks": 1, "size": [{"at": 0.34, "value": 0.1}, {"at": 0.6, "value": 0.5}], "colour": "#4a90ff", "tint": 0.8}`
 
 ### grain
 
@@ -1374,8 +1295,8 @@ Film grain that changes every frame, the same size in a draft and a final.
 - `size`: {"default": 0.003, "description": "One grain, as a part of the frame's height.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1397,8 +1318,8 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
 - `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "title": "Draw From", "type": "string"}
 - `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "title": "Draw Order", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1406,44 +1327,6 @@ Examples:
 - `{}`
 - `{"columns": 3, "rows": 5, "line": 0.01, "colour": "#ff3000", "opacity": 0.8, "inset": 0.05, "draw": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1}]}`
 - `{"columns": 3, "rows": 3, "draw": [{"at": 0, "value": 0}, {"at": 0.6, "value": 1}], "draw_from": "middle", "draw_order": "columns-first"}`
-
-### halftone
-
-Print the shot as dots, like a newspaper or a comic.
-
-- `size`: {"default": 0.015, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "title": "Size", "type": "number"}
-- `angle`: {"default": 45, "description": "Degrees the rows of dots are turned.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
-- `ink`: {"default": "black", "description": "Colour of the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Ink", "type": "string"}
-- `paper`: {"default": "white", "description": "Colour between the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Paper", "type": "string"}
-- `strength`: {"default": 1, "description": "How much of the print covers the shot.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `colour`: {"default": false, "description": "Keep the shot's colours, in dots of three screens on the paper; ink is then not used.", "title": "Colour", "type": "boolean"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"size": 0.04}`
-- `{"size": 0.03, "colour": true, "strength": 0.8}`
-- `{"ink": "#1a2a6c", "paper": "#f4ecd8", "angle": 15}`
-
-### lens
-
-Bend the picture like a lens, and part its colours towards the edges.
-
-- `bulge`: {"default": 0, "description": "Above 0 bulges like a fisheye, below 0 pinches the edges inwards like a pincushion; 0 is flat. The corners are never left empty.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Bulge", "type": "number"}
-- `fringe`: {"default": 0, "description": "Colour fringes: how far red and blue part at the left and right edge, as a part of the frame's width. None at the centre.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Fringe", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"bulge": 0.6, "fringe": 0.02}`
-- `{"bulge": -0.6, "x": 0.3, "y": 0.4}`
-- `{"bulge": [{"at": 0, "value": 0.6}, {"at": 0.5, "value": 0}]}`
 
 ### light_leak
 
@@ -1454,52 +1337,14 @@ Add a soft glow of colour over the frame.
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "title": "Size", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
 
 - `{}`
 - `{"colour": "#ff3000", "x": 0.1, "y": 0.2, "size": 0.8, "strength": 0.6}`
-
-### mirror
-
-Reflect one part of the picture over the rest.
-
-- `side`: {"default": "left", "description": "The part that is kept and reflected over the rest: left, right, top or bottom of the fold, or corners (the top-left, four ways).", "enum": ["left", "right", "top", "bottom", "corners"], "title": "Side", "type": "string"}
-- `line`: {"default": 0.5, "description": "Where the fold is, from the left or top edge. Where the reflection runs out it is reflected again.", "maximum": 0.9, "minimum": 0.1, "title": "Line", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"side": "left"}`
-- `{"side": "corners"}`
-- `{"side": "bottom", "line": 0.3}`
-
-### overlay
-
-Put a picture from `pmag pictures` over the video, in its own shape and colours.
-
-- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
-- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"picture": "logo"}`
-- `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
-- `{"picture": "logo", "width": 0.5, "rotation": 45}`
 
 ### path
 
@@ -1527,8 +1372,8 @@ A line through any points over the video, straight, curved, closed or filled, wh
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1537,19 +1382,54 @@ Examples:
 - `{"points": [[0.1, 0.8], [0.35, 0.55], [0.6, 0.6], [0.85, 0.25]], "smooth": true, "line": 0.02, "dash": 0.06, "gap": 0.04, "end": "dot", "draw_to": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}], "colour": "white"}`
 - `{"points": [[0.5, 0.2], [0.8, 0.5], [0.5, 0.8], [0.2, 0.5]], "form": "closed", "smooth": true, "line": 0.02, "wobble": 0.02, "wobble_length": 0.15, "wobble_every": 0.1, "motion_fps": 12, "colour": "#ffd400"}`
 
-### pixelate
+### map
 
-Turn the picture into square blocks; with a mask, hide a part of it.
+A map drawn over the shot from the names of places the user gave: countries, states, towns and lakes, with no streets. It fits what it is told to show, pans and zooms, highlights regions, and draws routes and pins. Needs `pmag maps fetch` once; labels are text effects placed with `pmag maps positions`.
 
-- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.26, "minimum": 0.002, "title": "Size", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `show`: {"default": [], "description": "Places, countries and regions that a still view fits in the frame. Only a place the user typed or confirmed: a full name as `pmag maps find` prints it, or, for one the data lacks, {\"name\": \"Hakone\", \"latitude\": 35.2, \"longitude\": 139.0}. Leave it out with views.", "items": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/GivenPlace"}]}, "maxItems": 50, "title": "Show", "type": "array"}
+- `views`: {"anyOf": [{"items": {"$ref": "#/$defs/ViewKey"}, "maxItems": 50, "type": "array"}, {"type": "null"}], "default": null, "description": "[{at, show, margin, closest, ease}] to pan and zoom from one view to the next: at is in reel seconds or beats, show as above, margin and closest default to the effect's, and ease is as on keys.", "title": "Views"}
+- `margin`: {"default": 0.15, "description": "Room kept clear around what show fits, part of the frame.", "maximum": 0.4, "minimum": 0, "title": "Margin", "type": "number"}
+- `closest`: {"default": 300, "description": "The least height of the view, in kilometres, so that one town doesn't fill the frame.", "maximum": 20000, "minimum": 1, "title": "Closest", "type": "number"}
+- `water`: {"default": "#a9c6d9", "description": "black, white, #rrggbb, or none: clear, the shot shows.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
+- `land`: {"default": "#f1ede3", "description": "The same as water, for land.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Land", "type": "string"}
+- `border`: {"default": "#8f897c", "description": "Colour of coasts, lake shores and borders, or none.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Border", "type": "string"}
+- `border_line`: {"default": 0.001, "description": "Width of the borders, part of the height.", "maximum": 0.02, "minimum": 0, "title": "Border Line", "type": "number"}
+- `region_borders`: {"default": false, "description": "Also the borders of states and provinces, thinner.", "title": "Region Borders", "type": "boolean"}
+- `highlight`: {"default": [], "description": "[{region, colour, opacity}] to fill a country, state or province, named in full; opacity takes keys.", "items": {"$ref": "#/$defs/Highlight"}, "maxItems": 50, "title": "Highlight", "type": "array"}
+- `routes`: {"default": [], "description": "[{through, bend, colour, line, draw_from, draw_to, dash, gap, start, end, head}]: a smooth arc from each place of through to the next, not along roads. bend 0 is straight, up to 1; line is part of the height; the rest is as in the path effect.", "items": {"$ref": "#/$defs/Route"}, "maxItems": 50, "title": "Routes", "type": "array"}
+- `pins`: {"default": [], "description": "[{place, size, colour, shape, from}]: a dot or ring on a place; size is part of the height; from, in reel seconds or beats, is when it pops on.", "items": {"$ref": "#/$defs/Pin"}, "maxItems": 50, "title": "Pins", "type": "array"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
 
-- `{"size": 0.1}`
-- `{"size": [{"at": 0, "value": 0.002}, {"at": 0.5, "value": 0.15}]}`
+- `{"show": ["Westmark", "Eastmark"], "routes": [{"through": ["Alder, North Vale, Westmark", "Cedar, Eastmark"], "bend": 0.3, "line": 0.012, "end": "dot", "draw_to": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}]}], "pins": [{"place": "Alder, North Vale, Westmark", "size": 0.04}, {"place": "Cedar, Eastmark", "size": 0.04, "shape": "ring"}]}`
+- `{"views": [{"at": 0, "show": ["Westmark", "Eastmark"]}, {"at": 1, "show": ["Alder, North Vale, Westmark"], "ease": "cubic-in-out"}], "water": "none", "highlight": [{"region": "North Vale, Westmark"}]}`
+
+### overlay
+
+Put a picture from `pmag pictures` over the video, in its own shape and colours.
+
+- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
+- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
+- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+
+Examples:
+
+- `{"picture": "logo"}`
+- `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
+- `{"picture": "logo", "width": 0.5, "rotation": 45}`
 
 ### rain
 
@@ -1563,8 +1443,8 @@ Falling rain streaks over the video. Near drops are longer, thicker, faster and 
 - `length`: {"default": 0.05, "description": "Streak length of a middle drop, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.5, "title": "Length", "type": "number"}
 - `blur`: {"default": 0.0007, "description": "Softness of the streaks, as a part of the frame's height.", "maximum": 0.01, "minimum": 0, "title": "Blur", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same rain.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1572,34 +1452,14 @@ Examples:
 - `{}`
 - `{"density": 0.8, "opacity": 0.7, "colour": "#a0c0ff", "angle": -15, "speed": 3, "length": 0.08, "blur": 0.002, "seed": 3}`
 
-### rays
-
-Stream light out from a point, made from the bright parts of the shot: sun rays.
-
-- `strength`: {"default": 0.6, "description": "How strong the rays are. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `threshold`: {"default": 0.6, "description": "Only parts brighter than this send rays, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Threshold", "type": "number"}
-- `x`: {"default": 0.5, "description": "The point the light streams from, from the left edge, part of the width. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point the light streams from, from the top edge, part of the height. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `length`: {"default": 0.5, "description": "How far each bright part smears away from the point, as a part of its distance from it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Length", "type": "number"}
-- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tint", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"threshold": 0.4, "strength": 1, "x": 0.3, "y": 0.3, "length": 0.5, "colour": "#ffb060", "tint": 0.8}`
-- `{"threshold": 0.6, "x": [{"at": 0.34, "value": 0.2}, {"at": 0.6, "value": 0.8}], "y": -0.2, "length": 0.8}`
-
 ### rgb_split
 
 Move the red and the blue apart.
 
 - `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1629,8 +1489,8 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "title": "Clockwise", "type": "boolean"}
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1639,42 +1499,6 @@ Examples:
 - `{"shape": "ellipse", "width": 0.3, "height": 0.3, "fill": false, "line": 0.03, "sweep": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}], "sweep_from": 180, "clockwise": false, "colour": "white"}`
 - `{"x": 0.05, "y": 0.85, "anchor": "left", "width": 0.8, "height": 0.08, "corner": 0.02, "colour": "white"}`
 - `{"shape": "ellipse", "width": 0.1, "height": 0.1, "softness": 0.05, "colour": "#ffd400"}`
-
-### step
-
-Show fewer pictures a second: stop motion and step printing.
-
-- `rate`: {"default": 8, "description": "Pictures a second: each is held until the next step. Steps are counted on the reel's time.", "maximum": 30, "minimum": 1, "title": "Rate", "type": "number"}
-- `smear`: {"default": 0, "description": "0 holds the step's first frame; 1 holds the mean of all the frames of the step, as a slow shutter.", "maximum": 1, "minimum": 0, "title": "Smear", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"rate": 8}`
-- `{"rate": 6, "smear": 1}`
-- `{"rate": 12, "smear": 0.5}`
-
-### tape
-
-VHS tape and camcorder: smeared colour, wobbling lines, scan lines, noise and a tracking band.
-
-- `bleed`: {"default": 0.5, "description": "Colour smears sideways and lags to the right: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Bleed", "type": "number"}
-- `wobble`: {"default": 0.3, "description": "Lines shift sideways a little: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Wobble", "type": "number"}
-- `lines`: {"default": 0.3, "description": "Darkness of the 240 scan lines: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Lines", "type": "number"}
-- `noise`: {"default": 0.3, "description": "Short sideways streaks of noise: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Noise", "type": "number"}
-- `tracking`: {"default": 0, "description": "A band of torn, noisy lines that drifts up: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tracking", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same tape.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
-
-Examples:
-
-- `{"bleed": 0.6, "wobble": 0.5, "lines": 0.5, "noise": 0.5, "tracking": 0.5}`
-- `{"bleed": 0.3, "wobble": 0.1, "lines": 0.15, "noise": 0.15}`
-- `{"tracking": [{"at": 0, "value": 1}, {"at": 0.3, "value": 0}], "seed": 4}`
 
 ### text
 
@@ -1743,8 +1567,8 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "title": "Digits", "type": "integer"}
 - `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "title": "Number As", "type": "string"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1766,8 +1590,8 @@ Change the colour, brightness and contrast of the frame, or a box of it: black a
 - `y`: {"default": 0.5, "description": "Centre of the part changed, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
 - `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1798,8 +1622,8 @@ A line along the outline of a real object of the shot, cut out with `pmag cutout
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1817,8 +1641,8 @@ Fade the frame towards its edges, to black or to a colour.
 - `size`: {"default": 0, "description": "Where the darkening starts, as a part of the way from the centre to the farthest corner.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Size", "type": "number"}
 - `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Softness", "type": "number"}
 - `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1836,8 +1660,8 @@ Punch in and blur outwards from a point, for a few frames on a hit.
 - `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, trace, map, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 Examples:
@@ -1862,60 +1686,29 @@ Examples:
 
 The shot before fades out to a colour and the next fades in from it, with no overlap, so it has no align.
 
-`length` left out: 0.4 s.
-
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How each fade moves: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `fade_out`: {"default": 1, "description": "The part of the time before the cut that the fade out takes. 0 leaves the shot before untouched, and the colour jumps in at the cut, or where the hold starts.", "maximum": 1, "minimum": 0, "title": "Fade Out", "type": "number"}
 
 Examples:
 
 - `{}`
 - `{"colour": "white"}`
 - `{"colour": "white", "hold": 0.1}`
-- `{"colour": "white", "fade_out": 0, "ease": "cubic-out"}`
-
-### burn
-
-Film burn: heat grows in from the edges as blobs, covers the cut and dies away over the next shot. No overlap, so it has no align.
-
-`length` left out: 0.8 s.
-
-- `colour`: {"default": "#ff4a10", "description": "The outer heat; the core goes lighter, then white.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `size`: {"default": 0.35, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.05, "title": "Size", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the side the heat comes from: 0 is the right, 90 the bottom. Left out: from all the edges.", "title": "Angle"}
-- `cover`: {"default": 1, "description": "How much of the frame is white-hot at the cut. 1 hides the cut; lower lets it show through the light.", "maximum": 1, "minimum": 0, "title": "Cover", "type": "number"}
-- `hold`: {"default": 0, "description": "Seconds the heat stays at its height around the cut, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-
-Examples:
-
-- `{}`
-- `{"angle": 0, "size": 0.5}`
-- `{"cover": 0.5, "seed": 3}`
 
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
 
-`length` left out: 0.5 s.
-
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the blend moves over its length: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `first`: {"default": "all", "description": "Which parts of the shot before turn into the next first. all: the whole picture at once. light: its bright parts, a luma fade. dark: its dark parts.", "enum": ["all", "light", "dark"], "title": "First", "type": "string"}
-- `soft`: {"default": 0.3, "description": "With first light or dark: how gradually each pixel turns. 0 is at once.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
 
 Examples:
 
 - `{}`
 - `{"ease": "cubic-in-out"}`
-- `{"first": "light"}`
 
 ### push
 
 A whip: the shot before is pushed out and the next shot is pushed in, with motion blur. Place it with align.
-
-`length` left out: 0.25 s.
 
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 - `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
@@ -1934,8 +1727,6 @@ Examples:
 
 Shows the next shot where a matte is white, over spare footage of both. Place it with align.
 
-`length` left out: 0.4 s.
-
 - `matte` (required): {"$ref": "#/$defs/MatteUse", "description": "{matte, settings} of a matte from `pmag transitions`."}
 - `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
 
@@ -1948,24 +1739,19 @@ Examples:
 
 One shot slides over the other, which stays still. Place it with align.
 
-`length` left out: 0.35 s.
-
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the moving shot goes: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 - `way`: {"default": "in", "description": "in: the next shot slides in over the shot before, which stays still. out: the shot before slides away and uncovers the next, which stays still.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `blur`: {"default": 0, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "cubic-out", "description": "How the move speeds up and slows down: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `ease`: {"$ref": "#/$defs/NamedEase", "default": "cubic-out", "description": "How the move speeds up and slows down."}
 
 Examples:
 
 - `{}`
 - `{"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"}`
-- `{"ease": [0.2, 0.9, 0.3, 1]}`
 
 ### zoom
 
 Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align.
-
-`length` left out: 0.4 s.
 
 - `x`: {"default": 0.5, "description": "The point zoomed into or away from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "The point zoomed into or away from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -2002,29 +1788,6 @@ Examples:
 - `{}`
 - `{"angle": 0, "x": 0.35}`
 - `{"angle": 45, "x": 0.2, "y": 0.7}`
-
-### noise
-
-Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
-
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `size`: {"default": 0.2, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.01, "title": "Size", "type": "number"}
-- `detail`: {"default": 0.5, "description": "How much finer structure: 0 is smooth blobs, 1 is ragged.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
-- `edge`: {"default": 0.05, "description": "How soft the boundary is, as a part of the opening. 0 is sharp.", "maximum": 0.5, "minimum": 0, "title": "Edge", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the way the opening also travels: 0 is to the right, 90 is down. Left out: no direction.", "title": "Angle"}
-- `spread`: {"default": 0.3, "description": "With angle or x and y: how ragged the front is. 0 is a straight wipe or a clean circle, 1 has no direction at all.", "maximum": 1, "minimum": 0, "title": "Spread", "type": "number"}
-- `x`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With y: it opens outwards from here, from the left edge.", "title": "X"}
-- `y`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With x: it opens outwards from here, from the top edge.", "title": "Y"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-
-Examples:
-
-- `{"size": 0.3}`
-- `{"x": 0.3, "y": 0.4, "edge": 0.15}`
-- `{"angle": 0, "spread": 0.1, "detail": 1, "edge": 0}`
 
 ### shape
 
@@ -2103,8 +1866,6 @@ Tiles that each turn from black to white at their own time: a grid, or blocks of
 - `together`: {"default": 1, "description": "How many land at the same time, in order.", "maximum": 576, "minimum": 1, "title": "Together", "type": "integer"}
 - `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre, and order list is grid only.", "enum": ["grid", "scatter"], "title": "Layout", "type": "string"}
 - `count`: {"default": 16, "description": "With layout scatter: how many blocks.", "maximum": 576, "minimum": 2, "title": "Count", "type": "integer"}
-- `strips`: {"default": 1, "description": "Each tile or block opens as this many level strips, each at its own time (see seed) inside the tile's opening. 1 opens it whole.", "maximum": 12, "minimum": 1, "title": "Strips", "type": "integer"}
-- `strip_share`: {"default": 0.3, "description": "With strips: how much of a tile's opening one strip takes to open. 1 opens all the strips together over the whole of it.", "maximum": 1, "minimum": 0.05, "title": "Strip Share", "type": "number"}
 
 Examples:
 
@@ -2113,8 +1874,6 @@ Examples:
 - `{"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5}`
 - `{"columns": 4, "rows": 2, "order": "list", "sequence": [[4, 2]], "together": 2}`
 - `{"layout": "scatter", "count": 10, "seed": 4}`
-- `{"columns": 16, "rows": 9, "strips": 4, "together": 12, "seed": 2}`
-- `{"columns": 4, "rows": 4, "strips": 3, "strip_share": 0.6}`
 
 ### wipe
 

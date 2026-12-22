@@ -34,6 +34,7 @@ from pocketmagpie.keys import (
     sendcmd_prefix,
 )
 from pocketmagpie.pictures import pictures
+from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
 from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
@@ -81,7 +82,7 @@ class ColourKey(State):
 
 
 PLAIN_COLOUR, COLOUR_KEYS = "plain-colour", "colour-keys"
-UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS})
+UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS, PLACE_NAME, GIVEN_PLACE})
 
 
 def _keyed_or_plain(value: Any) -> str:
@@ -346,8 +347,8 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, trace, text, overlay, grid, light_leak, "
-                    "flare, rain, gate): on effects that change the shot (blur, glitch, "
+                    "something new (flat, shape, path, trace, map, text, overlay, grid, "
+                    "light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
                     "normal: the others change little, or tint the shot grey.",
