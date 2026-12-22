@@ -276,6 +276,9 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
 
 
 class EffectObject(SoftObject):
+    soft: Fraction = Field(
+        default=0.002, description="The width of the edge, a part of the height."
+    )
     invert: bool = False
 
 
