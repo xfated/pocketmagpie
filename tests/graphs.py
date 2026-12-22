@@ -15,7 +15,9 @@ def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings
     graph = transitions.graph(Then(transition=name, settings=settings), on)
     command = [find_tool("ffmpeg"), "-v", "error"]
     for source in (before, after):
-        command += ["-f", "lavfi", "-i", f"{source}:s={width}x{height}:r={FPS}"]
+        first, comma, rest = source.partition(",")
+        sized = f"{first}:s={width}x{height}:r={FPS}{comma}{rest}"
+        command += ["-f", "lavfi", "-i", sized]
     inputs = ";".join(
         f"[{number}:v]format=gbrp,trim=end_frame={frames}[{label}]"
         for number, label in enumerate("ab")
