@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from itertools import pairwise
+from statistics import median
 from typing import NamedTuple
 
 import numpy as np
@@ -11,7 +13,6 @@ HIGHEST_NOTE_HZ = 2000
 C0_HZ = 16.3516
 NOTES = 12
 SILENT_RMS = 1e-4
-# Placeholder, not checked on real songs.
 LEVEL_COST = 0.02
 
 Span = tuple[Seconds, Seconds]
@@ -61,6 +62,27 @@ def hear(
     return Heard(list(beats), notes, power, np.array(nearest, int))
 
 
+def with_midpoints(beats: Sequence[Seconds]) -> list[Seconds]:
+    return sorted([*beats, *((a + b) / 2 for a, b in pairwise(beats))])
+
+
+def on_one_beat_length(
+    first: Sequence[Seconds], second: Sequence[Seconds]
+) -> tuple[list[Seconds], list[Seconds]]:
+    first_beat, second_beat = (
+        median(np.diff(beats).tolist()) for beats in (first, second)
+    )
+    if second_beat > first_beat * 2**0.5:
+        return list(first), with_midpoints(second)
+    if first_beat > second_beat * 2**0.5:
+        return with_midpoints(first), list(second)
+    return list(first), list(second)
+
+
+def downbeat_times(heard: Heard) -> np.ndarray:
+    return np.asarray(np.asarray(heard.beats)[heard.downbeats])
+
+
 def around(notes: np.ndarray, places: np.ndarray, reach: int) -> tuple[np.ndarray, ...]:
     numbers = places[:, None] + np.arange(-reach, reach)
     there = (numbers >= 0) & (numbers < len(notes))
@@ -99,11 +121,11 @@ def best_places(
     other_gain_db: float,
     leave: Span | None,
     enter: Span | None,
+    joinable: np.ndarray,
     most: int,
 ) -> list[Place]:
     leaves, enters = song.downbeats, other.downbeats
-    leave_times = np.asarray(song.beats)[leaves]
-    enter_times = np.asarray(other.beats)[enters]
+    leave_times, enter_times = downbeat_times(song), downbeat_times(other)
     stacked, there = around(song.notes, leaves, reach)
     moved = np.roll(other.notes, semitones, axis=1)
     other_stacked, other_there = around(moved, enters, reach)
@@ -114,7 +136,8 @@ def best_places(
     level = decibels(following)[None, :] + other_gain_db - decibels(before)[:, None]
     jumps = enters[None, :] - leaves[:, None]
     allowed = (
-        (pairs >= reach)
+        joinable
+        & (pairs >= reach)
         & (has_before & within(leave_times, leave))[:, None]
         & (has_after & within(enter_times, enter))[None, :]
     )

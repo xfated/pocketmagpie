@@ -9,9 +9,9 @@ from typer.testing import CliRunner
 from pocketmagpie import song
 from pocketmagpie.cli import app
 from pocketmagpie.scan import scan
-from pocketmagpie.song_join import beat_line, joined_rights
-from pocketmagpie.songs import KeptSong
-from pocketmagpie.state import open_folder
+from pocketmagpie.song_join import beat_line
+from pocketmagpie.songs import KeptSong, joined_rights
+from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 FIRST_BEAT = 0.2
@@ -175,7 +175,7 @@ def test_match_with_no_place_says_how_to_get_one(tmp_path):
 
 def test_join_of_two_songs_keeps_the_beat_of_the_first(tmp_path):
     first = add(tmp_path, "one", track(SECTION_A + SECTION_B))
-    second = add(tmp_path, "two", track(SECTION_A + SECTION_B, tempo=110))
+    add(tmp_path, "two", track(SECTION_A + SECTION_B, tempo=110))
     before = (first.read_bytes(), (library() / "two.flac").read_bytes())
     enter = FIRST_BEAT + 4 * 60 / 110
     made = pmag("join", "one:-4.21", f"two:{enter:.3f}-")
@@ -193,7 +193,6 @@ def test_join_of_two_songs_keeps_the_beat_of_the_first(tmp_path):
     assert len(clicks) >= 18
     assert np.abs(off_grid).max() < 0.02
     assert (first.read_bytes(), (library() / "two.flac").read_bytes()) == before
-    assert second.exists()
     assert pmag("join", "one:-4.21", f"two:{enter:.3f}-")["new"] is False
 
 
@@ -212,9 +211,7 @@ def test_join_of_one_song_snaps_to_beats_and_is_made_once(tmp_path):
 
 
 def test_join_moves_the_pitch_by_semitones(tmp_path):
-    tone = (
-        track(["C"] * 16) * 0 + sine(440, FIRST_BEAT + 8)[: int(8.2 * song.RATE)] * 0.2
-    )
+    tone = sine(440, FIRST_BEAT + 8) * 0.2
     add(tmp_path, "tone", tone + track(["C"] * 16, volume=0.5))
     pmag("join", "tone:-4.2", "tone:4.2-:+2")
     assert pitch_between("tone_join", 1, 3) == pytest.approx(440, abs=3)
@@ -238,10 +235,6 @@ def test_a_fade_with_no_sound_to_run_on_is_short(tmp_path):
     made = pmag("join", "one", "two", "--fade-beats", 4)
     assert duration("one_join") == pytest.approx(made["length"], abs=0.02)
     assert made["length"] == pytest.approx(8.19, abs=0.02)
-
-
-def rights(**said):
-    return {"licence": None, "credit": None, "cleared": None} | said
 
 
 def record(**said):
@@ -284,6 +277,20 @@ def test_licences_credits_sources_and_references_add_up():
     assert (bare["licence"], bare["credit"]) == (None, "Ann")
 
 
+@pytest.mark.parametrize(
+    ("field", "joined", "single", "expected"),
+    [
+        ("source", "a.wav + b.wav", "a.wav", "a.wav + b.wav"),
+        ("licence", "cc0 + by", "by", "cc0 + by"),
+        ("credit", "Ann; Bo", "Bo", "Ann; Bo"),
+        ("from_reference", "r1, r2", "r2", "r1, r2"),
+    ],
+)
+def test_joining_a_joined_song_repeats_nothing(field, joined, single, expected):
+    records = [record(**{field: joined}), record(**{field: single})]
+    assert joined_rights(records)[field] == expected
+
+
 def test_a_joined_song_can_be_cut_and_outlives_its_sources(tmp_path, monkeypatch):
     monkeypatch.setattr("pocketmagpie.songs.refuse_claude", lambda message: None)
     add(tmp_path, "one", track(SECTION_A), licence="cc0")
@@ -315,6 +322,7 @@ def test_a_joined_song_can_be_cut_and_outlives_its_sources(tmp_path, monkeypatch
         (["one:x", "one"], "NAME:START-END"),
         (["one:1-2:9", "one"], "NAME:START-END"),
         (["one:-2.2:+7", "one"], "semitones"),
+        (["one:+2", "one"], "NAME:START-END"),
     ],
 )
 def test_a_join_that_cannot_be_made_is_refused(tmp_path, parts, said):
@@ -325,9 +333,73 @@ def test_a_join_that_cannot_be_made_is_refused(tmp_path, parts, said):
     assert not (library() / "one_join.flac").exists()
 
 
-def test_a_beat_line_is_not_bent_by_rounding_or_a_missed_beat():
-    true = 0.3 + np.arange(16) * 0.4687
-    rounded = [round(t * 50) / 50 for t in np.delete(true, 7)]
-    line = beat_line(rounded)
-    assert line.period == pytest.approx(0.4687, abs=0.001)
-    assert line.nearest(true[7] + 0.1, 100) == pytest.approx(true[7], abs=0.01)
+@pytest.mark.parametrize(
+    ("extra", "missed"),
+    [([], [7]), ([7.5], []), ([2.5, 7.5, 11.4], []), ([7.5], [3])],
+)
+def test_a_beat_line_is_not_bent_by_rounding_or_a_wrong_beat(extra, missed):
+    true = 0.313 + np.arange(16) * 0.48
+    found = [*np.delete(true, missed), *(0.313 + np.array(extra) * 0.48)]
+    line = beat_line(sorted(round(t * 50) / 50 for t in found))
+    assert line.period == pytest.approx(0.48, abs=0.002)
+    assert line.nearest(true[12] + 0.1, 100) == pytest.approx(true[12], abs=0.02)
+
+
+def test_beats_that_fit_no_one_beat_length_are_refused():
+    with pytest.raises(UserError, match="Fix:"):
+        beat_line([0, 0.3, 1.3, 1.5, 2.9])
+
+
+def test_a_join_made_again_is_no_more_cleared_than_its_parts(tmp_path, monkeypatch):
+    monkeypatch.setattr("pocketmagpie.songs.refuse_claude", lambda message: None)
+    add(tmp_path, "one", track(SECTION_A))
+    add(tmp_path, "two", track(SECTION_B))
+    join = ("join", "one:-2.2", "two:2.2-")
+    pmag(*join)
+    pmag("set", "one_join", "--cleared")
+    assert pmag(*join)["cleared"] is True
+    pmag("set", "two", "--not-cleared")
+    assert pmag(*join)["cleared"] is False
+    pmag("set", "two", "--cleared")
+    assert pmag(*join)["cleared"] is False
+
+
+@pytest.mark.parametrize(("first", "second"), [("full", "half"), ("half", "full")])
+def test_match_finds_the_same_bar_in_a_song_tracked_at_half_time(
+    tmp_path, monkeypatch, first, second
+):
+    def find(samples):
+        found = [round(float(t), 3) for t in click_times(samples)]
+        if np.abs(samples).max() < 0.6:
+            found = found[::2]
+        return found, found[::4]
+
+    monkeypatch.setattr(song, "find_beats", find)
+    add(tmp_path, "full", track(ABAC))
+    add(tmp_path, "half", track(ABAC, volume=0.5))
+    found = pmag("match", first, second)
+    best = found["places"][0]
+    assert (beat_number(best["enter"]) - beat_number(best["leave"])) % 16 == 0
+    assert best["alike"] > 0.95
+    assert found["tempo_change"] == pytest.approx(0, abs=0.5)
+
+
+def test_match_offers_only_places_with_enough_beats_to_join(tmp_path, monkeypatch):
+    def find(samples):
+        found = [round(float(t), 3) for t in click_times(samples)]
+        return found, found[2::4]
+
+    monkeypatch.setattr(song, "find_beats", find)
+    add(tmp_path, "one", track(SECTION_A))
+    for span in (("--leave", "1-1.5"), ("--enter", "3-4")):
+        assert pmag("match", "one", "--beats", 1, *span)["places"] == []
+    places = pmag("match", "one", "--beats", 1, "--most", 50)["places"]
+    assert {beat_number(p["leave"]) for p in places} == {6}
+    assert {beat_number(p["enter"]) for p in places} == {2}
+
+
+def test_match_refuses_a_tempo_that_join_refuses(tmp_path):
+    add(tmp_path, "one", track(SECTION_A))
+    add(tmp_path, "slow", track(SECTION_A, tempo=85))
+    refused = pmag("match", "one", "slow", "--beats", 4, ok=False)
+    assert refused == pmag("join", "one:-2.2", "slow:2.2-", ok=False)

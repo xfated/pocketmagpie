@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 
@@ -16,8 +16,9 @@ from pocketmagpie.state import Seconds, State, UserError
 # join points come from a line through several beats.
 FEWEST_FIT_BEATS = 4
 MOST_FIT_BEATS = 16
+MOST_GAP_OFF_SHARE = 0.2
+MOST_BEAT_OFF_SHARE = 0.2
 BEAT_EDGE_SECONDS = 0.05
-# Placeholder, not checked on real songs.
 MOST_TEMPO_CHANGE = 25
 MOST_SEMITONES = 6
 SHORTEST_FADE_SECONDS = 0.01
@@ -29,7 +30,7 @@ RANGE = re.compile(rf"{_NUMBER}-{_NUMBER}")
 SEMITONES = re.compile(r"[+-]\d+")
 PART_HELP = (
     "NAME, NAME:START-END, NAME:START- or NAME:-END in seconds, then :+2 or :-3 to move "
-    "it by semitones (a whole song moved down is NAME:0-:-3)"
+    "it by semitones. The range comes first: a whole song moved up is NAME:0-:+2"
 )
 
 
@@ -106,8 +107,6 @@ class Plan(NamedTuple):
 def read_part(text: str) -> AskedPart:
     refused = UserError(f"{text!r} is not a part. Fix: write {PART_HELP}")
     name, *fields = text.split(":")
-    if len(fields) == 1 and fields[0].startswith("+"):
-        fields = ["-", *fields]
     if not name or len(fields) > 2:
         raise refused
     span = RANGE.fullmatch(fields[0]) if fields else None
@@ -127,40 +126,73 @@ def read_part(text: str) -> AskedPart:
     )
 
 
-def beat_line(beats: Sequence[Seconds]) -> BeatLine:
-    gaps = np.diff(beats)
+def beat_line(beats: Sequence[Seconds], where: str = "This part") -> BeatLine:
+    refused = UserError(
+        f"{where} has fewer than {FEWEST_FIT_BEATS} beats on one beat length. "
+        "Fix: take a longer part, or one with a steadier beat"
+    )
+    if len(beats) < FEWEST_FIT_BEATS:
+        raise refused
+    times = np.asarray(beats, float)
+    gaps = np.diff(times)
     usual = median(gaps)
-    numbers = np.concatenate([[0], np.cumsum(np.round(gaps / usual))])
-    period, origin = np.polyfit(numbers, beats, 1)
+    near_usual = gaps[np.abs(gaps - usual) <= MOST_GAP_OFF_SHARE * usual]
+    if not len(near_usual):
+        raise refused
+    period = near_usual.mean()
+    counted = (times[None, :] - times[:, None]) / period
+    fitting = np.abs(counted - np.round(counted)) <= MOST_BEAT_OFF_SHARE
+    anchor = int(np.argmax(fitting.sum(axis=1)))
+    used = fitting[anchor]
+    if used.sum() < FEWEST_FIT_BEATS:
+        raise refused
+    period, origin = np.polyfit(np.round(counted[anchor][used]), times[used], 1)
     return BeatLine(float(period), float(origin))
 
 
-def line_near(piece: Piece, time: Seconds) -> BeatLine:
+def line_near(
+    name: str,
+    beats: Sequence[Seconds],
+    start: Seconds,
+    end: Seconds,
+    time: Seconds,
+) -> BeatLine:
     inside = [
-        b
-        for b in piece.source.beats
-        if piece.start - BEAT_EDGE_SECONDS <= b <= piece.end + BEAT_EDGE_SECONDS
+        b for b in beats if start - BEAT_EDGE_SECONDS <= b <= end + BEAT_EDGE_SECONDS
     ]
     nearest = sorted(inside, key=lambda b: abs(b - time))[:MOST_FIT_BEATS]
-    if len(nearest) < FEWEST_FIT_BEATS:
-        raise UserError(
-            f"{piece.asked.name} has fewer than {FEWEST_FIT_BEATS} beats in "
-            f"{piece.start:g}-{piece.end:g} s. Fix: take a longer part"
-        )
-    return beat_line(sorted(nearest))
+    return beat_line(sorted(nearest), f"{name} in {start:g}-{end:g} s")
+
+
+def fold_to_same_tempo(ratios: np.ndarray) -> np.ndarray:
+    return np.asarray(ratios / 2 ** np.round(np.log2(ratios)))
 
 
 def stretch_to(wanted_beat: Seconds, beat: Seconds) -> float:
-    ratio = beat / wanted_beat
-    while ratio > 2**0.5:
-        ratio /= 2
-    while ratio < 2**-0.5:
-        ratio *= 2
-    return ratio
+    return float(fold_to_same_tempo(np.asarray(beat / wanted_beat)))
+
+
+def too_far(stretches: np.ndarray) -> np.ndarray:
+    return np.asarray(np.abs(stretches - 1) * 100 > MOST_TEMPO_CHANGE)
+
+
+def refuse_far_tempo(
+    first: str, first_beat: Seconds, other: str, other_beat: Seconds
+) -> None:
+    if too_far(np.asarray(stretch_to(first_beat, other_beat))):
+        raise UserError(
+            f"The tempo of {other} ({60 / other_beat:.1f} bpm) is more than "
+            f"{MOST_TEMPO_CHANGE} % from that of {first} ({60 / first_beat:.1f} bpm). "
+            "Fix: join songs of a closer tempo"
+        )
 
 
 def percent_change(ratio: float) -> float:
     return round((ratio - 1) * 100, 2)
+
+
+def gain_to(wanted: float | None, found: float | None) -> float:
+    return 0 if wanted is None or found is None else wanted - found
 
 
 def _piece(asked: AskedPart, source: SourceSong) -> Piece:
@@ -179,36 +211,24 @@ def _piece(asked: AskedPart, source: SourceSong) -> Piece:
     return Piece(asked, source, start, min(end, source.length))
 
 
-def _snapped(pieces: list[Piece]) -> Seconds:
-    beat = line_near(pieces[0], pieces[0].end).period
-    lines = [
-        (
-            line_near(piece, piece.start) if place else None,
-            line_near(piece, piece.end) if place < len(pieces) - 1 else None,
-        )
-        for place, piece in enumerate(pieces)
-    ]
-    first = pieces[0]
-    for piece, (entering, leaving) in zip(pieces, lines, strict=True):
+def _line_in(piece: Piece, time: Seconds) -> BeatLine:
+    return line_near(piece.asked.name, piece.source.beats, piece.start, piece.end, time)
+
+
+def _snap_and_stretch(pieces: list[Piece]) -> Seconds:
+    first, last = pieces[0], pieces[-1]
+    beat = _line_in(first, first.end).period
+    for piece in pieces:
+        entering = None if piece is first else _line_in(piece, piece.start)
+        leaving = None if piece is last else _line_in(piece, piece.end)
         if entering and piece.asked.name != first.asked.name:
+            refuse_far_tempo(first.asked.name, beat, piece.asked.name, entering.period)
             piece.stretch = stretch_to(beat, entering.period)
-            _refuse_far_tempo(first.asked.name, beat, piece, entering.period)
         if entering:
             piece.start = entering.nearest(piece.start, piece.source.length)
         if leaving:
             piece.end = leaving.nearest(piece.end, piece.source.length)
     return beat
-
-
-def _refuse_far_tempo(
-    first: str, first_beat: Seconds, piece: Piece, beat: Seconds
-) -> None:
-    if abs(piece.stretch - 1) * 100 > MOST_TEMPO_CHANGE:
-        raise UserError(
-            f"The tempo of {piece.asked.name} ({60 / beat:.1f} bpm) is more than "
-            f"{MOST_TEMPO_CHANGE} % from that of {first} ({60 / first_beat:.1f} bpm). "
-            "Fix: join songs of a closer tempo"
-        )
 
 
 def _fade_pieces(pieces: list[Piece], wanted: Seconds) -> list[Fade]:
@@ -238,17 +258,16 @@ def _refuse_short(pieces: list[Piece], fades: list[Fade]) -> None:
 
 
 def _level(piece: Piece, first: Piece) -> float:
-    wanted, found = first.source.loudness, piece.source.loudness
-    if piece.asked.name == first.asked.name or wanted is None or found is None:
+    if piece.asked.name == first.asked.name:
         return 0
-    return wanted - found
+    return gain_to(first.source.loudness, piece.source.loudness)
 
 
 def plan_join(
     asked: list[AskedPart], sources: dict[str, SourceSong], fade_beats: float
 ) -> Plan:
     pieces = [_piece(part, sources[part.name]) for part in asked]
-    beat = _snapped(pieces)
+    beat = _snap_and_stretch(pieces)
     fades = _fade_pieces(pieces, fade_beats * beat)
     _refuse_short(pieces, fades)
     total, starts = pieces[0].samples, [0.0]
@@ -306,20 +325,3 @@ def join_filter(plan: Plan) -> str:
         made = f"j{number}"
     lines.append(f"[{made}]{limiter(FULL_SCALE_DECIBELS)}[out]")
     return ";".join(lines)
-
-
-def _distinct(values: Sequence[str | None]) -> list[str]:
-    return list(dict.fromkeys(value for value in values if value))
-
-
-def joined_rights(records: Sequence[Any]) -> dict[str, Any]:
-    cleared = [record.cleared for record in records]
-    licences = [record.licence for record in records]
-    references = _distinct([record.from_reference for record in records])
-    return {
-        "source": " + ".join(_distinct([record.source for record in records])),
-        "licence": None if None in licences else " + ".join(_distinct(licences)),
-        "credit": "; ".join(_distinct([record.credit for record in records])) or None,
-        "cleared": False if False in cleared else None if None in cleared else True,
-        "from_reference": ", ".join(references) or None,
-    }

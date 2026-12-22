@@ -1,13 +1,14 @@
 import os
 import re
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
+import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie.describe import Described, described
@@ -24,7 +25,6 @@ from pocketmagpie.project import project_settings
 from pocketmagpie.song import (
     Beats,
     BeatTimes,
-    beat_of,
     decode_song,
     load_song,
     load_source,
@@ -45,14 +45,26 @@ from pocketmagpie.song_join import (
     JOIN_RATE,
     JoinedPart,
     SourceSong,
+    fold_to_same_tempo,
+    gain_to,
     join_filter,
-    joined_rights,
+    line_near,
     percent_change,
     plan_join,
     read_part,
+    refuse_far_tempo,
     stretch_to,
+    too_far,
 )
-from pocketmagpie.song_match import best_places, hear, key_between
+from pocketmagpie.song_match import (
+    Heard,
+    Span,
+    best_places,
+    downbeat_times,
+    hear,
+    key_between,
+    on_one_beat_length,
+)
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
@@ -89,8 +101,6 @@ INHERITED = {
     "from_reference",
 }
 
-Span = tuple[Seconds, Seconds]
-
 
 class LyricLine(State):
     start: Seconds
@@ -125,6 +135,29 @@ class KeptSong(Described):
     cuts: list[Cut] = Field(default_factory=list)
     lyrics: Lyrics | None = None
     joined: list[JoinedPart] = Field(default_factory=list)
+
+
+def _distinct(values: Sequence[str | None], separator: str) -> list[str]:
+    return list(
+        dict.fromkeys(
+            part for value in values if value for part in value.split(separator)
+        )
+    )
+
+
+def joined_rights(records: Sequence[KeptSong]) -> dict[str, Any]:
+    cleared = [record.cleared for record in records]
+    licences = [record.licence for record in records]
+    sources = _distinct([record.source for record in records], " + ")
+    credits = _distinct([record.credit for record in records], "; ")
+    references = _distinct([record.from_reference for record in records], ", ")
+    return {
+        "source": " + ".join(sources),
+        "licence": None if None in licences else " + ".join(_distinct(licences, " + ")),
+        "credit": "; ".join(credits) or None,
+        "cleared": False if False in cleared else None if None in cleared else True,
+        "from_reference": ", ".join(references) or None,
+    }
 
 
 class Kept(NamedTuple):
@@ -405,13 +438,17 @@ def cut(
         )
     if made.name in (name, parent_name):
         raise UserError("Nothing changed: the cut leaves the song as it was.")
-    if (
-        record.from_reference
-        and not made.new
-        and not read_kept(made.path).from_reference
-    ):
-        _tag_reference(made.name, record.from_reference)
+    _retag_reused(made, record.from_reference)
     return made
+
+
+def _retag_reused(made: Kept, reference: str | None) -> None:
+    if reference and not made.new and not read_kept(made.path).from_reference:
+        _tag_reference(made.name, reference)
+
+
+def _withdraw_clearance(name: str) -> None:
+    edit_song(name, lambda record: record.model_copy(update={"cleared": False}))
 
 
 def _loudness(path: Path, length: Seconds) -> float | None:
@@ -467,9 +504,9 @@ def join_songs(
         )
     if made.name in names:
         raise UserError("Nothing changed: the join gives a song that is already kept.")
-    reference = fields["from_reference"]
-    if reference and not made.new and not read_kept(made.path).from_reference:
-        _tag_reference(made.name, reference)
+    _retag_reused(made, fields["from_reference"])
+    if not made.new and fields["cleared"] is False:
+        _withdraw_clearance(made.name)
     return made
 
 
@@ -491,14 +528,28 @@ def match_songs(
     for each, record in records.items():
         if len(record.beats) < 2:
             raise UserError(f"{each} has no beats. Fix: choose another song")
+    beats_of = {each: record.beats for each, record in records.items()}
+    if not same:
+        beats_of[name], beats_of[other] = on_one_beat_length(
+            records[name].beats, records[other].beats
+        )
     heard = {
-        each: hear(decode_song(paths[each]), record.beats, record.downbeats)
+        each: hear(decode_song(paths[each]), beats_of[each], record.downbeats)
         for each, record in records.items()
     }
     gain = 0.0
     if not same:
-        wanted, found = (_loudness(paths[n], records[n].length) for n in (name, other))
-        gain = 0.0 if wanted is None or found is None else wanted - found
+        gain = gain_to(*(_loudness(paths[n], records[n].length) for n in (name, other)))
+    leaving = _join_periods(name, records[name], heard[name], leaving=True)
+    entering = _join_periods(other, records[other], heard[other], leaving=False)
+    joinable = ~np.isnan(leaving)[:, None] & ~np.isnan(entering)[None, :]
+    if not same and joinable.any():
+        close = ~too_far(fold_to_same_tempo(entering[None, :] / leaving[:, None]))
+        if not (joinable & close).any():
+            refuse_far_tempo(
+                name, _usual_period(leaving), other, _usual_period(entering)
+            )
+        joinable &= close
     places = best_places(
         heard[name],
         heard[other],
@@ -508,13 +559,18 @@ def match_songs(
         other_gain_db=gain,
         leave=leave,
         enter=enter,
+        joinable=joinable,
         most=most,
     )
-    stretch = (
-        1
-        if same
-        else stretch_to(beat_of(records[name].beats), beat_of(records[other].beats))
-    )
+    stretch = 1.0
+    if not same and places:
+        best = places[0]
+        stretch = stretch_to(
+            leaving[downbeat_times(heard[name]) == best.leave][0],
+            entering[downbeat_times(heard[other]) == best.enter][0],
+        )
+    elif not same and joinable.any():
+        stretch = stretch_to(_usual_period(leaving), _usual_period(entering))
     shift, alike = (0, 1.0) if same else key_between(heard[name], heard[other])
     return {
         "song": name,
@@ -525,6 +581,23 @@ def match_songs(
         "key": {"semitones": shift, "alike": alike},
         "places": [place._asdict() for place in places],
     }
+
+
+def _join_periods(
+    name: str, record: KeptSong, heard: Heard, *, leaving: bool
+) -> np.ndarray:
+    def period(time: Seconds) -> float:
+        start, end = (0, time) if leaving else (time, record.length)
+        try:
+            return line_near(name, record.beats, start, end, time).period
+        except UserError:
+            return np.nan
+
+    return np.array([period(float(time)) for time in downbeat_times(heard)])
+
+
+def _usual_period(periods: np.ndarray) -> Seconds:
+    return float(np.nanmedian(periods))
 
 
 def take_cut(

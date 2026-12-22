@@ -567,7 +567,7 @@ Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their 
 
 ### pmag songs match
 
-Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is the percent that join would stretch the other song by, and key.semitones is the move at which the two songs' notes are most alike.
+Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is about the percent that join would stretch the other song by, as the tempo is fitted near the join, and key.semitones is the move at which the two songs' notes are most alike.
 
 - `<song>` (str, required): A song from pmag songs, to leave.
 - `<other>` (str): The song to go to. Left out: the same song.
@@ -582,7 +582,7 @@ Find where to go from one part of a kept song to another part, or to another son
 
 Join parts of kept songs on the beat into a new kept song. The songs used stay as they are. Each join moves to the nearest beat, and another song is stretched to the tempo of the first part with its pitch kept. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`. joined[].at of --json says where each part starts in it.
 
-- `<parts>` (list[str], repeatable, required): Two or more, in order: NAME, NAME:START-END, NAME:START- or NAME:-END in seconds, then :+2 or :-3 to move it by semitones (a whole song moved down is NAME:0-:-3).
+- `<parts>` (list[str], repeatable, required): Two or more, in order: NAME, NAME:START-END, NAME:START- or NAME:-END in seconds, then :+2 or :-3 to move it by semitones. The range comes first: a whole song moved up is NAME:0-:+2.
 - `--fade-beats` (float range, default 1): Length of each crossfade, in beats.
 - `--match-level, --no-match-level` (bool, default True): Bring other songs to the loudness of the first.
 - `--name` (str): Letters, digits and _. <first>_join, if left out.

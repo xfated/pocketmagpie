@@ -120,6 +120,7 @@ from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import analyse_song
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
+from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -1072,7 +1073,7 @@ def song(
         _say_lyrics(kept_as)
 
 
-def _read_span(text: str) -> song_library.Span:
+def _read_span(text: str) -> Span:
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
     if not found:
         raise typer.BadParameter(
@@ -3088,7 +3089,7 @@ def match_songs(
     most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 8,
     as_json: Json = False,
 ) -> None:
-    """Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is the percent that join would stretch the other song by, and key.semitones is the move at which the two songs' notes are most alike."""
+    """Find where to go from one part of a kept song to another part, or to another song, on a bar. It only reads and ranks: join with `pmag songs join`. places has leave and enter in seconds, alike (-1 to 1: how much the music that comes matches the music that would have) and level_db (how much louder it gets, after the whole songs are matched). tempo_change is about the percent that join would stretch the other song by, as the tempo is fitted near the join, and key.semitones is the move at which the two songs' notes are most alike."""
     found = song_library.match_songs(
         song,
         other,
