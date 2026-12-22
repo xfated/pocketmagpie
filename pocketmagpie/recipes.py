@@ -53,7 +53,17 @@ RECIPE_VERSION = 1
 APPLY_COMMAND = "recipe apply"
 CARRIED_COMMANDS = ("assemble", APPLY_COMMAND)
 BOUND_SETTINGS = ("hero_shots", "must_include", "exclude", "exclude_clips", "ratings")
-CLIP_FIELDS = {"file", "in_", "out", "speed", "freeze", "reverse", "crops", "shot"}
+CLIP_FIELDS = {
+    "file",
+    "in_",
+    "out",
+    "speed",
+    "freeze",
+    "reverse",
+    "crops",
+    "shot",
+    "zones",
+}
 INSET_FIELDS = {"file", "in_", "out"}
 VIDEO_NAME = re.compile(
     r"(?P<project>.+)-(?P<format>[a-z0-9_]+)-r(?P<revision>[0-9]+)(?P<letter>[a-z]?)"
@@ -324,7 +334,15 @@ def _cell_bound(number: int, cell: Cell) -> BoundPart:
 
 def _clip_rule(number: int, clip: Clip) -> str:
     why = clip.why or "no reason given"
-    return f"clip {number}: {clip.shot} from {clip.in_:g} to {clip.out:g} s, {why}"
+    rule = f"clip {number}: {clip.shot} from {clip.in_:g} to {clip.out:g} s, {why}"
+    drawn = [
+        zone.name or f"zone {place}"
+        for place, zone in enumerate(clip.zones, 1)
+        if zone.windowed
+    ]
+    if drawn:
+        rule += f"; drawn on this footage and not carried over: {', '.join(drawn)}"
+    return rule
 
 
 def _inset_rule(number: int, inset: Inset) -> str:

@@ -109,6 +109,7 @@ from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
     check_sheet,
+    clip_grade_sheet,
     comment_view,
     draft_sheet,
     frame_sheet,
@@ -1835,6 +1836,33 @@ def edit_grade(
     _edited(as_json, edit.grade, clip, given, reset, did=f"Graded {target}.")
 
 
+@edits.command("zones")
+def edit_zones(
+    clip: Number,
+    zones: Annotated[
+        str, typer.Argument(help="A JSON list of zones. [] takes them all away.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Grade parts of a clip, at most 8. The list replaces the clip's zones, which are
+    graded in order after its grade and before the reel's grade and the look. A zone
+    is {name, grade, key, shape, object, invert}. grade takes the controls of pmag
+    edit grade and is needed, with at least one of key, shape and object; where
+    several are given, the zone is what all of them pick. invert grades everything
+    else instead. key picks by colour: {light: [low, high], hue: [from, to],
+    saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees
+    and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the
+    footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the
+    clip's whole picture, at the second of the clip they were drawn on, follow scene
+    (moves as the picture does), inside (as what is inside it does) or none. To take in
+    an edge of the picture fully, put the points beyond it, such as -0.2. object
+    picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft
+    is the width of an edge. A zoned clip is pinned. Look at the masks with pmag
+    contact-sheet --grade --clip <number>."""
+    did = f"Set the zones of clip {clip}."
+    _edited(as_json, edit.zones, clip, zones, did=did)
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
@@ -2325,10 +2353,26 @@ def contact_sheet(
             "first draft format.",
         ),
     ] = False,
+    clip: Annotated[
+        int | None,
+        typer.Option(
+            help="With --grade: one clip of the reel, in columns of times across the "
+            "shot, and rows before, one for the mask of each zone (white is graded) "
+            "and after.",
+        ),
+    ] = None,
+    count: Annotated[
+        int, typer.Option(min=1, max=6, help="With --clip: how many times.")
+    ] = 4,
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
     folder = announced_folder()
+    if clip is not None:
+        if not grade:
+            raise UserError("--clip is for the grade sheet. Fix: add --grade")
+        _print_clip_grade(folder, clip, count, as_json)
+        return
     path = (
         make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
     )
@@ -2336,6 +2380,17 @@ def contact_sheet(
         _print_json({"file": str(path)})
     else:
         say(path)
+
+
+def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> None:
+    made = clip_grade_sheet(folder, clip, count)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(made.file)
+    for each in made.zones:
+        lost = "" if each.lost is None else f", lost its place in {each.lost:.0%}"
+        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
 @app.command("review-pack")

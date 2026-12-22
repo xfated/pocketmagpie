@@ -235,6 +235,8 @@ Make one picture with a numbered thumbnail of each shot.
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
 - `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
+- `--clip` (int): With --grade: one clip of the reel, in columns of times across the shot, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag review-pack
@@ -1036,6 +1038,14 @@ Grade the colours of a clip, or of the whole reel. 0 changes nothing, and option
 - `--tint` (float): From -1 to 1. Above 0 is more magenta.
 - `--saturation` (float): From -1 to 1. -1 is black and white.
 - `--reset` (bool): Set every control to 0 first.
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit zones
+
+Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, key, shape, object, invert}. grade takes the controls of pmag edit grade and is needed, with at least one of key, shape and object; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft is the width of an edge. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
+
+- `<clip>` (int, required): The number of the clip in the reel.
+- `<zones>` (str, required): A JSON list of zones. [] takes them all away.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit pin

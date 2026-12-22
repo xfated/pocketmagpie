@@ -79,6 +79,7 @@ from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
+from pocketmagpie.zones import ZONES, Zone, Zones, late_problem, printed
 
 Level = Annotated[
     Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
@@ -142,6 +143,10 @@ class Part(State):
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
+    zones: Zones = Field(
+        default_factory=list,
+        description="Grades for parts of the shot, as in pmag edit zones.",
+    )
     sound: Level | None = Field(
         default=None,
         description="The level in dB of the shot's own sound. Left out: no sound.",
@@ -309,6 +314,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "grade": clip.grade,
+                    "zones": clip.zones,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
@@ -1129,6 +1135,10 @@ def _clips(
             problems.append(f"{label}: {_not_a_clip(folder, part.clip, files)}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
+        elif late := late_problem(
+            part.zones, file.video.duration, file.kind == "photo"
+        ):
+            problems.append(f"{label}: {late}")
         elif then is None or moved is None:
             pass
         elif length < 1 / fps - 1e-6:
@@ -1177,6 +1187,7 @@ def _clips(
                         pinned=True,
                         crops=part.crops,
                         grade=part.grade,
+                        zones=part.zones,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
@@ -1358,6 +1369,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "reverse": False,
             "crops": {},
             "grade": Grade(),
+            "zones": [],
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1563,6 +1575,33 @@ def grade(
         return clips
 
     return _edit(folder, command, change)
+
+
+def zones(folder: Folder, number: int, text: str) -> Revision:
+    found = _parsed_zones(text)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        files = {file.id: file for file in videos(folder)}
+        if not (file := files.get(old.file)) or not file.video:
+            raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+        if late := late_problem(found, file.video.duration, file.kind == "photo"):
+            raise UserError(f"Clip {number}: {late}")
+        clips[number - 1] = old.model_copy(update={"zones": found, "pinned": True})
+        return clips
+
+    given = json.dumps(printed(found), separators=(",", ":"))
+    return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
+
+
+def _parsed_zones(text: str) -> list[Zone]:
+    try:
+        return ZONES.validate_json(text)
+    except ValidationError as error:
+        said = "\n".join(_wrong(error, ["zones"]))
+        raise UserError(
+            f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
+        ) from None
 
 
 def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool:
