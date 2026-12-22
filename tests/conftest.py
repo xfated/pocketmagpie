@@ -194,7 +194,7 @@ def scratch_tools():
     from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
     saved = [dict(registry) for registry in registries]
     yield
     for registry, tools in zip(registries, saved, strict=True):
