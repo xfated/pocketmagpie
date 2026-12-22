@@ -5,6 +5,7 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie.compose import Surround, surround_for
 from pocketmagpie.cutouts import (
     Point,
     SavedCutouts,
@@ -214,6 +215,7 @@ def _keys_of_format(
     cuts: SavedCutouts,
     part: Box,
     frame: tuple[int, int],
+    surround: Surround,
     span: Span,
     fps: float,
     tracking: Tracking,
@@ -235,7 +237,7 @@ def _keys_of_format(
             for number in frames
         ]
     )
-    shown = in_frame(_filled(anchors), shot, part, frame)
+    shown = in_frame(_filled(anchors), shot, part, frame, surround)
     smooth = _smoothed(shown, int(tracking.smooth * fps / 2))
     shifted = (smooth + tracking.offset).round(POSITION_DIGITS)
     placed = np.clip(shifted, POSITION.low, POSITION.high)
@@ -289,6 +291,9 @@ def object_keys(
             cuts,
             part,
             (planned.width, planned.height),
+            surround_for(
+                shot.clip.crops.get(planned.format), planned.mode, cut.settings.framing
+            ),
             span,
             found.formats[planned.format].fps,
             tracking,

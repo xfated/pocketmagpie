@@ -10,7 +10,16 @@ from typing import Annotated
 import cv2
 import numpy as np
 import pytest
-from helpers import CLICKS, a_video_file, build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import (
+    CLICKS,
+    a_video_file,
+    build_two_shots,
+    cut,
+    ffmpeg,
+    make_trip,
+    pmag,
+    song_and_lengths,
+)
 from pydantic import Field
 from typer.testing import CliRunner
 
@@ -32,7 +41,7 @@ from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
-from pocketmagpie.project import BEHIND_BLUR, Look, ProjectSettings
+from pocketmagpie.project import Look, ProjectSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
@@ -1412,11 +1421,11 @@ def fitted_middle(frame):
 
 
 def fitted_in_rgb(behind, label=""):
-    return compose.fitted(FRAME, behind, BEHIND_BLUR, label=label)
+    return compose.fitted(FRAME, compose.Surround(behind), label=label)
 
 
 def fitted_in_the_output_format(behind):
-    return compose.converted_and_fitted(FRAME, behind, BEHIND_BLUR)
+    return compose.converted_and_fitted(FRAME, compose.Surround(behind))
 
 
 def blurred_contrast(blur):
@@ -1476,7 +1485,7 @@ def test_the_picture_of_an_hdr_clip_is_the_same_whatever_is_behind_it(folder):
             True,
             Playback(1),
             (0, 0),
-            behind=behind,
+            surround=compose.Surround(behind),
         )
         picture = ["-i", folder.root / hdr.path, *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
@@ -1551,6 +1560,213 @@ def test_a_clip_can_fit_in_a_reel_that_fills(formats_folder):
     fitted, filled = frames[MIDDLE_OF_THE_FIRST_SHOT], frames[NEAR_THE_END]
     assert fitted[:, :40].max() < 5 and fitted[:, -40:].max() < 5
     assert filled[:, :40].min() > 5 and filled[:, -40:].min() > 5
+
+
+MARKS = {"left": "red", "right": "0x00ff00", "top": "blue", "bottom": "yellow"}
+AROUND = "#ff00ff"
+SHOWN = {
+    "red": (255, 0, 0),
+    "green": (0, 255, 0),
+    "blue": (0, 0, 255),
+    "yellow": (255, 255, 0),
+    "magenta": (255, 0, 255),
+    "black": (0, 0, 0),
+    "gray": (128, 128, 128),
+}
+# A 180 x 320 draft of a picture that is 0.9 of the largest that fits.
+SMALLER = {"wide": (8, 114, 170, 206), "four_by_three": (8, 98, 170, 220)}
+CLIP_OF = {"wide": "c001", "four_by_three": "c002"}
+
+
+def marked(path, wide, high):
+    bars = ",".join(
+        f"drawbox=x={x}:y={y}:w={w}:h={h}:color={MARKS[side]}:t=fill"
+        for side, x, y, w, h in (
+            ("top", 0, 0, wide, 16),
+            ("bottom", 0, high - 16, wide, 16),
+            ("left", 0, 16, 16, high - 32),
+            ("right", wide - 16, 16, 16, high - 32),
+        )
+    )
+    look = f"color=c=0x808080:s={wide}x{high}:r=30:d=3,format=rgb24,{bars}"
+    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
+
+
+@pytest.fixture(scope="module")
+def marked_trip(shared_template):
+    def build(made):
+        marked(made / "a_wide.mp4", 320, 180)
+        marked(made / "b_four_by_three.mp4", 320, 240)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            scan(folder)
+            FolderSettings(presets={"draft": {"long_edge": 320}}).save(
+                folder.state / "folder.json"
+            )
+            make_proxies(folder)
+            with pytest.MonkeyPatch.context() as beats:
+                beats.setattr(
+                    "pocketmagpie.song.find_beats", lambda samples: ([1], [1])
+                )
+                song_and_lengths(folder)
+
+    return shared_template("render_marked", build)
+
+
+@pytest.fixture
+def marked_folder(tmp_path, marked_trip):
+    folder = open_folder(shutil.copytree(marked_trip, tmp_path / "Trip"))
+    pmag("set", "framing.default_mode=fit")
+    return folder
+
+
+def built(*clips, **more):
+    pmag("build", json.dumps({"clips": list(clips), **more}))
+    [video] = pmag("render", "--draft")["files"]
+    return first_frames(video, 1000, (180, 320), "rgb24").astype(int)
+
+
+def a_marked_shot(shape, **more):
+    return {"clip": CLIP_OF[shape], "in": 0, "until": 1, **more}
+
+
+def colour_of(frame, x, y):
+    pixel = frame[y, x]
+    return min(SHOWN, key=lambda name: np.abs(pixel - SHOWN[name]).sum())
+
+
+def sides(frame, box, inwards):
+    left, top, right, bottom = box
+    middle, centre = (top + bottom) // 2, (left + right) // 2
+    return [
+        colour_of(frame, left + inwards, middle),
+        colour_of(frame, right - 1 - inwards, middle),
+        colour_of(frame, centre, top + inwards),
+        colour_of(frame, centre, bottom - 1 - inwards),
+    ]
+
+
+MARKED_SIDES = ["red", "green", "blue", "yellow"]
+
+
+@pytest.mark.parametrize("effect", [False, True], ids=["plain", "with an effect"])
+@pytest.mark.parametrize("behind", ["black", AROUND, "blur"])
+@pytest.mark.parametrize("shape", SMALLER)
+def test_a_smaller_fitted_shot_keeps_the_whole_picture(
+    marked_folder, shape, behind, effect
+):
+    pmag("set", "framing.fit_scale=0.9", f"framing.behind={behind}")
+    tone = {"effect": "tone", "from": 0, "to": 1, "settings": {"exposure": -0.1}}
+    frame = built(a_marked_shot(shape), effects=[tone] if effect else [])[5]
+    box = SMALLER[shape]
+    assert sides(frame, box, 3) == MARKED_SIDES
+    around = sides(frame, box, -4)
+    if behind == "blur":
+        assert not set(around) & {*MARKED_SIDES, "black"}
+    else:
+        assert around == ["magenta" if behind == AROUND else "black"] * 4
+
+
+@pytest.mark.parametrize("effect", [False, True], ids=["plain", "with an effect"])
+@pytest.mark.parametrize("behind", ["black", AROUND])
+def test_round_corners_show_what_is_around_and_keep_the_middle_of_each_side(
+    marked_folder, behind, effect
+):
+    around = "magenta" if behind == AROUND else "black"
+    pmag(
+        "set",
+        "framing.fit_scale=0.9",
+        "framing.fit_round=0.6",
+        f"framing.behind={behind}",
+    )
+    tone = {"effect": "tone", "from": 0, "to": 1, "settings": {"exposure": -0.1}}
+    frames = built(a_marked_shot("wide"), effects=[tone] if effect else [])
+    assert len(frames) == 30
+    left, top, right, bottom = SMALLER["wide"]
+    corners = [
+        colour_of(frames[5], x, y)
+        for x in (left + 2, right - 3)
+        for y in (top + 2, bottom - 3)
+    ]
+    assert corners == [around] * 4
+    assert sides(frames[5], SMALLER["wide"], 3) == MARKED_SIDES
+
+
+def test_a_soft_edge_fades_inwards(marked_folder):
+    pmag("set", "framing.fit_scale=0.9", f"framing.behind={AROUND}")
+    hard = built(a_marked_shot("wide"))[5]
+    pmag("set", "framing.fit_soft=0.02")
+    soft = built(a_marked_shot("wide"))[5]
+    left, top, _, bottom = SMALLER["wide"]
+    middle = (top + bottom) // 2
+    assert np.abs(soft[middle, left - 2] - hard[middle, left - 2]).max() <= 6
+    assert soft[middle, left][2] > hard[middle, left][2] + 80
+    assert np.abs(soft[middle, left + 9] - hard[middle, left + 9]).max() <= 6
+
+
+def test_a_transition_between_fitted_shots_keeps_their_place(marked_folder):
+    pmag(
+        "set",
+        "framing.fit_scale=0.9",
+        "framing.fit_round=0.6",
+        f"framing.behind={AROUND}",
+    )
+    mix = {"then": {"transition": "mix", "length": 0.4}}
+    frames = built(
+        a_marked_shot("wide", **mix), a_marked_shot("wide", **{"in": 1, "until": 2})
+    )
+    left, top, _, _ = SMALLER["wide"]
+    assert len(frames) == 60
+    for number in (27, 30, 33):
+        assert sides(frames[number], SMALLER["wide"], 3) == MARKED_SIDES, number
+        assert sides(frames[number], SMALLER["wide"], -4) == ["magenta"] * 4, number
+        assert colour_of(frames[number], left + 2, top + 2) == "magenta", number
+
+
+def test_a_filled_shot_and_a_plain_inset_are_not_framed(marked_folder):
+    pmag("set", "framing.default_mode=fill", f"framing.behind={AROUND}")
+    inset = {
+        "clip": "c002",
+        "in": 0,
+        "from": 0.1,
+        "to": 0.4,
+        "box": {"x": 0.5, "y": 0.3, "width": 0.5, "height": 0.2},
+        "crops": {"reels_vertical": {"mode": "fit"}},
+    }
+    plain = built(a_marked_shot("wide"), insets=[inset])
+    pmag(
+        "set",
+        "framing.fit_scale=0.5",
+        "framing.fit_round=1",
+        "framing.fit_soft=0.02",
+    )
+    assert (built(a_marked_shot("wide"), insets=[inset]) == plain).all()
+
+
+def test_the_scopes_of_a_clip_leave_out_how_it_is_framed(marked_folder):
+    built(a_marked_shot("wide"))
+    plain = pmag("scopes")
+    pmag(
+        "set",
+        "framing.fit_scale=0.5",
+        "framing.fit_round=1",
+        f"framing.behind={AROUND}",
+    )
+    assert pmag("scopes")["clips"] == plain["clips"]
+
+
+def test_the_mask_of_a_zone_lands_on_the_smaller_picture(marked_folder):
+    pmag("set", "framing.fit_scale=0.5")
+    built(a_marked_shot("wide"))
+    cut = load_revision(marked_folder)
+    clip = cut.clips[0].model_copy(update={"zones": []})
+    [file] = [each for each in library(marked_folder).files if each.clip == "c001"]
+    [planned, *_] = planned_sizes(marked_folder, final=False)
+    cell = sheets._mask(marked_folder, cut, planned, clip, file, (180, 320), 0.2)
+    rows, columns = np.nonzero(cell.framed.any(axis=2))
+    assert columns.min() == 45 and 130 < columns.max() < 135
+    assert rows.max() + 1 - rows.min() == 50
 
 
 def test_a_render_without_ffprobe_stops_before_any_work(monkeypatch):

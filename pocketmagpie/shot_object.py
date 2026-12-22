@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie import timing
 from pocketmagpie.assemble import Clip, Revision, begin, reel_starts
-from pocketmagpie.compose import shot_spans
+from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
     SavedCutouts,
     cut_out_hash,
@@ -126,9 +126,13 @@ def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:
 
 
 def in_frame(
-    anchors: Positions, shot: Shot, part: Box, frame: tuple[int, int]
+    anchors: Positions,
+    shot: Shot,
+    part: Box,
+    frame: tuple[int, int],
+    surround: Surround,
 ) -> Positions:
-    across, down = shot_spans(shot.file, part, frame)
+    across, down = shot_spans(shot.file, part, frame, surround)
     left, top, wide, high = part
     corner = np.array([across.start, down.start])
     size = np.array([across.stop - across.start, down.stop - down.start])
@@ -163,12 +167,14 @@ def object_in_shot(
     pointed: PointedObject,
     part: Box,
     frame: tuple[int, int],
+    surround: Surround,
     fps: float,
 ) -> ObjectInShot:
     saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed)
     left, top, wide, high = part
     corners = np.array([[left, top], [left + wide, top + high]])
-    (x, y), (right, bottom) = (in_frame(corners, shot, part, frame) * frame).tolist()
+    shown = in_frame(corners, shot, part, frame, surround) * frame
+    (x, y), (right, bottom) = shown.tolist()
     region = x, y, right - x, bottom - y
 
     @cache
