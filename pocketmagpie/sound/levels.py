@@ -15,6 +15,9 @@ class Duck(State):
     ratio: float = Field(ge=1, le=20, strict=True)
     attack: Seconds = Field(ge=0.01, le=2, strict=True)
     release: Seconds = Field(ge=0.01, le=2, strict=True)
+    lead: Seconds = Field(
+        default=0, ge=0, le=2, strict=True, exclude_if=lambda lead: lead == 0
+    )
 
 
 class Mix(State):

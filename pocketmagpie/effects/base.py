@@ -413,26 +413,29 @@ def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     return f"split=2[{name}_keep][{name}_draw];{blended}"
 
 
+def _shown_part(on: Canvas, first_frame: int) -> str:
+    shown = shown_frames(on)
+    start = shown.start - first_frame
+    return (
+        f"trim=start_frame={start}:end_frame={start + len(shown)},"
+        f"{on_reel_time(on, shown)}"
+    )
+
+
 def _mask_on_reel(on: Canvas, mask: Mask) -> str:
-    shown, covered = shown_frames(on), covered_frames(on)
-    start = shown.start - covered.start
+    covered = covered_frames(on)
     return (
         f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
-        f"trim=start_frame={start}:end_frame={start + len(shown)},{on_reel_time(on, shown)}"
+        f"{_shown_part(on, covered.start)}"
     )
 
 
 def _around_object(on: Canvas, behind: SoftObject) -> str:
     assert on.matte_of
-    shown = shown_frames(on)
-    start = shown.start - on.shot_first_frame
-    return (
-        f"{on.matte_of(behind)},negate,"
-        f"trim=start_frame={start}:end_frame={start + len(shown)},{on_reel_time(on, shown)}"
-    )
+    return f"{on.matte_of(behind)},negate,{_shown_part(on, on.shot_first_frame)}"
 
 
-def _matte_of_both(on: Canvas, mask: Mask | None, behind: SoftObject | None) -> str:
+def _shown_where(on: Canvas, mask: Mask | None, behind: SoftObject | None) -> str:
     mattes = []
     if mask:
         mattes.append(_mask_on_reel(on, mask))
@@ -449,15 +452,11 @@ def _matte_of_both(on: Canvas, mask: Mask | None, behind: SoftObject | None) -> 
 
 def _masked(on: Canvas, chain: str, matte: str, blend: Blend) -> str:
     name = on.instance
-    shown = shown_frames(on)
-    shot_start = shown.start - on.shot_first_frame
-    count = len(shown)
     copies = 2 if blend == "normal" else 3
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
-    reel_time = on_reel_time(on, shown)
     timed = (
         f"{_blended(name, chain, blend, f'{name}_base')},"
-        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
+        f"{_shown_part(on, on.shot_first_frame)}[{name}_timed]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
     over = (
@@ -476,7 +475,7 @@ def _joined(
     if not touches(on):
         return chain
     if mask or behind:
-        return _masked(on, chain, _matte_of_both(on, mask, behind), blend)
+        return _masked(on, chain, _shown_where(on, mask, behind), blend)
     if blend == "normal":
         return chain
     return _blend_only(on, chain, blend)

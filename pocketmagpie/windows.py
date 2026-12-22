@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from functools import partial
 from itertools import accumulate, pairwise
 from typing import NamedTuple
 
@@ -46,6 +47,10 @@ def spans_without_windows(
     return spans
 
 
+def _shared_frames(one: range, other: range) -> int:
+    return min(one.stop, other.stop) - max(one.start, other.start)
+
+
 def behind_problems(
     uses: Sequence[effects.Use],
     counts: Sequence[int],
@@ -58,12 +63,8 @@ def behind_problems(
         if not use.settings.get("behind"):
             continue
         covered = effects.frames_between(use.from_, use.to, fps)
-
-        def shared(span: range, covered: range = covered) -> int:
-            return min(span.stop, covered.stop) - max(span.start, covered.start)
-
-        nearest = max(spans, key=shared)
-        if shared(nearest) < len(covered):
+        nearest = max(spans, key=partial(_shared_frames, covered))
+        if _shared_frames(covered, nearest) < len(covered):
             problems.append(
                 f"effect {number}: {use.effect}: behind needs the effect to stay inside "
                 "one shot, outside its transitions. Fix: keep it from "

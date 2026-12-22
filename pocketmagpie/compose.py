@@ -274,7 +274,8 @@ def mask_over_shot(
     reverse: bool,
 ) -> str:
     filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
-    filters += f",{HOLD_LAST},trim=end_frame={frames}"
+    # On gray, `pad` paints black as 16.
+    filters += f",format=gbrp,{HOLD_LAST},trim=end_frame={frames}"
     if reverse:
         filters += f",{BACKWARDS}"
     if placed_as.moving:
