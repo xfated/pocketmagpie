@@ -187,7 +187,7 @@ function behindLine(behind) {
 const join = (numbers) =>
   numbers.length < 2 ? `${numbers}` : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
 
-function shot({ file, at, clip, start, end, see, why, text, tools }) {
+function shot({ file, at, clip, start, end, see, why, text, sound, tools }) {
   return el(
     "li",
     { className: "shot" },
@@ -199,6 +199,7 @@ function shot({ file, at, clip, start, end, see, why, text, tools }) {
       el("b", {}, see),
       el("div", {}, why),
       text && el("blockquote", {}, `“${text}”`),
+      sound && el("div", { className: "quiet" }, `Its own sound: ${sound}`),
       tools.length && el("div", { className: "tags" }, ...tools.map((tool) => el("span", { className: "tag" }, named(tool)))),
     ),
   );

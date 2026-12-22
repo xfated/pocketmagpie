@@ -8,6 +8,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol
 
+from pydantic import Field
+
 from pocketmagpie import colour
 from pocketmagpie.scan import File, library, moving_video, original
 from pocketmagpie.sound.tracks import Track, best_track, probe_sound
@@ -24,7 +26,33 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 type Lufs = float
-type Label = Literal["laughter", "cheering", "applause", "music", "speech"]
+type Label = Literal[
+    "laughter",
+    "cheering",
+    "applause",
+    "music",
+    "speech",
+    "chatter",
+    "shouting",
+    "singing",
+    "clinks",
+    "footsteps",
+    "train",
+    "traffic",
+    "aircraft",
+    "boat",
+    "siren",
+    "wind",
+    "wind_noise",
+    "water",
+    "rain",
+    "birds",
+    "insects",
+    "animals",
+    "fire",
+    "fireworks",
+    "bells",
+]
 
 GROUPS: dict[Label, tuple[str, ...]] = {
     "laughter": (
@@ -35,6 +63,51 @@ GROUPS: dict[Label, tuple[str, ...]] = {
     "applause": ("applause", "clapping"),
     "music": ("music",),
     "speech": ("speech",),
+    "chatter": ("chatter", "babble", "crowd"),
+    "shouting": ("shout", "yell", "screaming", "children_shouting"),
+    "singing": ("singing", "choir_singing"),
+    "clinks": ("glass_clink", "cutlery_silverware", "dishes_pots_pans"),
+    "footsteps": ("person_walking", "person_running", "person_shuffling"),
+    "train": (
+        *("rail_transport", "train", "railroad_car", "subway_metro"),
+        *("train_horn", "train_whistle", "train_wheels_squealing"),
+    ),
+    "traffic": (
+        *("traffic_noise", "car_passing_by", "bus", "truck", "motorcycle"),
+        "car_horn",
+    ),
+    "aircraft": ("aircraft", "airplane", "helicopter"),
+    "boat": (
+        *("boat_water_vehicle", "motorboat_speedboat", "rowboat_canoe_kayak"),
+        *("sailing", "foghorn"),
+    ),
+    "siren": (
+        *("siren", "police_siren", "ambulance_siren", "fire_engine_siren"),
+        *("civil_defense_siren", "emergency_vehicle"),
+    ),
+    "wind": ("wind", "wind_rustling_leaves"),
+    "wind_noise": ("wind_noise_microphone",),
+    "water": (
+        *("water", "stream_burbling", "waterfall", "ocean", "sea_waves"),
+        *("liquid_splashing", "gurgling", "liquid_trickle_dribble"),
+    ),
+    "rain": ("rain", "raindrop", "thunder", "thunderstorm"),
+    "birds": (
+        *("bird", "bird_chirp_tweet", "bird_vocalization", "bird_squawk"),
+        *("bird_flapping", "crow_caw", "pigeon_dove_coo", "owl_hoot", "rooster_crow"),
+        *("chicken", "chicken_cluck", "fowl", "turkey_gobble", "duck_quack"),
+        "goose_honk",
+    ),
+    "insects": ("insect", "cricket_chirp", "bee_buzz", "fly_buzz", "mosquito_buzz"),
+    "animals": (
+        *("dog", "dog_bark", "dog_bow_wow", "dog_howl", "dog_growl", "dog_whimper"),
+        *("cat", "cat_meow", "cat_purr", "horse_neigh", "horse_clip_clop", "cow_moo"),
+        *("sheep_bleat", "pig_oink", "frog", "frog_croak", "lion_roar", "coyote_howl"),
+        *("elk_bugle", "whale_vocalization", "snake_hiss", "snake_rattle"),
+    ),
+    "fire": ("fire", "fire_crackle"),
+    "fireworks": ("fireworks", "firecracker"),
+    "bells": ("bell", "church_bell", "wind_chime", "chime"),
 }
 WINDOW_SECONDS = 1.0
 OVERLAP = 0.5
@@ -66,6 +139,11 @@ class Event(State):
     start: Seconds
     end: Seconds
     peak: float
+    seen: bool | None = Field(
+        default=None,
+        description="Whether the video model saw a thing that makes this sound, or the camera in it, "
+        "in the same part of the clip. null: not watched yet, the video model's answer was unclear, not a thing to see, or people out of view could make it.",
+    )
 
 
 class Timeline(State):
@@ -285,7 +363,7 @@ def _listen(
         )
         quiet = loudness(wav, Path(scratch), duration)
         windows = classifier.classify(wav)
-    if not windows:
+    if not windows and duration >= WINDOW_SECONDS:
         raise UserError(
             f"{classifier.name} heard nothing in a clip that has sound. "
             "Fix: run it again, or choose another sound_classifier."
