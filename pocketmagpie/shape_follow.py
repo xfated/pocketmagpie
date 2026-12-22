@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from pocketmagpie.cutouts import pictures_of
 from pocketmagpie.state import State, refuse_links, short_fingerprint
 
-FOLLOW_VERSION = 1
+FOLLOW_VERSION = 2
 CHUNK_FRAMES = 60
 MOST_FEATURES = 400
 FEWEST_GOOD = 8
@@ -20,7 +20,9 @@ MOST_OFF_PIXELS = 1.0
 # With OpenCV's own 21, points at a subject's edge take in the background and the fit
 # drifts: half as far off with 11, on a synthetic patch moving over a still picture.
 FLOW_WINDOW = (11, 11)
-INSIDE_GROWTH_OF_HEIGHT = 0.02
+# A flow window that reaches past the thing also sees the still background, and then the
+# shape lags: points stay half a window and a pixel inside.
+EDGE_PIXELS = FLOW_WINDOW[0] // 2 + 1
 
 Affine = tuple[float, float, float, float, float, float]
 Matrix = NDArray[np.float64]
@@ -123,29 +125,49 @@ def _steps(
         return
     total = np.eye(3)
     for before, after in pairwise(_pictures(footage, at, stop)):
-        where = None if inside is None else _around(moved(inside, total), before.shape)
-        step = _motion(before, after, where)
+        now = None if inside is None else moved(inside, total)
+        step = _motion(before, after, now)
         if step is not None:
             total = step @ total
         yield total, step is None
 
 
-def _around(polygon: Polygon, shape: tuple[int, ...]) -> Picture:
+def _filled(polygon: Polygon, shape: tuple[int, ...]) -> Picture:
     mask = np.zeros(shape, np.uint8)
     cv2.fillPoly(mask, [np.round(polygon).astype(np.int32)], 255)
-    grown = 2 * max(1, round(INSIDE_GROWTH_OF_HEIGHT * shape[0])) + 1
-    return np.asarray(cv2.dilate(mask, np.ones((grown, grown), np.uint8)), np.uint8)
+    return mask
+
+
+def _shrunk(mask: Picture) -> Picture:
+    side = 2 * EDGE_PIXELS + 1
+    return np.asarray(cv2.erode(mask, np.ones((side, side), np.uint8)), np.uint8)
+
+
+def _corners(picture: Picture, where: Picture | None) -> Any:
+    return cv2.goodFeaturesToTrack(
+        picture, MOST_FEATURES, qualityLevel=0.01, minDistance=5, mask=where
+    )
+
+
+def _enough(points: Any) -> bool:
+    return points is not None and len(points) >= FEWEST_GOOD
+
+
+def _features(picture: Picture, inside: Polygon | None) -> Any:
+    if inside is None:
+        return _corners(picture, None)
+    filled = _filled(inside, picture.shape)
+    found = _corners(picture, _shrunk(filled))
+    return found if _enough(found) else _corners(picture, filled)
 
 
 def _flowed(before: Picture, after: Picture, points: Any) -> tuple[Any, Any, Any]:
     return cv2.calcOpticalFlowPyrLK(before, after, points, None, winSize=FLOW_WINDOW)
 
 
-def _motion(before: Picture, after: Picture, where: Picture | None) -> Matrix | None:
-    points = cv2.goodFeaturesToTrack(
-        before, MOST_FEATURES, qualityLevel=0.01, minDistance=5, mask=where
-    )
-    if points is None or len(points) < FEWEST_GOOD:
+def _motion(before: Picture, after: Picture, inside: Polygon | None) -> Matrix | None:
+    points = _features(before, inside)
+    if not _enough(points):
         return None
     there, found, _ = _flowed(before, after, points)
     back, returned, _ = _flowed(after, before, there)

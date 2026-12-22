@@ -301,6 +301,40 @@ def test_following_moves_with_the_picture_with_what_is_inside_or_not_at_all(
         assert zones.following(filmed, zone.shape).track == followed.track
 
 
+def smooth_noise(high, wide, seed, low, top):
+    random = np.random.default_rng(seed)
+    small = random.integers(low, top, (high // 8 + 2, wide // 8 + 2), np.uint8)
+    grown = cv2.resize(small, (wide, high), interpolation=cv2.INTER_CUBIC)
+    return cv2.GaussianBlur(grown, (0, 0), 1.5).astype(np.float32)
+
+
+def sliding_patch_frames(step, frames=90):
+    ground = smooth_noise(360, 640, 2, 60, 190)
+    patch = smooth_noise(100, 100, 3, 20, 250)
+    noise = np.random.default_rng(1)
+    for number in range(frames):
+        placed = np.float32([[1, 0, 120 + step * number], [0, 1, 130]])
+        cover = cv2.warpAffine(np.ones_like(patch), placed, (640, 360))
+        over = cv2.warpAffine(patch, placed, (640, 360))
+        picture = ground * (1 - cover) + over + noise.normal(0, 2, ground.shape)
+        yield np.clip(picture, 0, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize("step", [0.5, 1])
+def test_following_what_is_inside_does_not_lag_behind_it(tmp_path, step):
+    raw = tmp_path / "slide.raw"
+    raw.write_bytes(b"".join(each.tobytes() for each in sliding_patch_frames(step)))
+    size = ["-f", "rawvideo", "-pix_fmt", "gray", "-s", "640x360", "-r", RATE]
+    video = tmp_path / "slide.mp4"
+    ffmpeg(*size, "-i", raw, "-pix_fmt", "yuv420p", "-crf", 18, video)
+    footage = shape_follow.Footage(video, (640, 360), RATE, 0, 89)
+    drawn = np.array([(120, 130), (220, 130), (220, 230), (120, 230)], float)
+    track = shape_follow.follow(tmp_path / "cache", footage, 0, drawn)
+    centre = drawn.mean(axis=0)[None]
+    [found] = shape_follow.moved(centre, track.matrix(89)) - centre
+    assert found == pytest.approx((89 * step, 0), abs=0.5)
+
+
 def test_following_counts_the_frames_where_it_lost_its_place(tmp_path):
     write_video(tmp_path / "flat.mp4", [np.full((HIGH, WIDE, 3), 90, np.uint8)] * 10)
     footage = shape_follow.Footage(tmp_path / "flat.mp4", (WIDE, HIGH), RATE, 0, 9)
