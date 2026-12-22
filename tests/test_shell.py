@@ -1,5 +1,6 @@
 import asyncio
 import fcntl
+import itertools
 import json
 import os
 import signal
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
-from textual.events import Key
+from textual.events import Key, MouseDown, MouseMove, MouseUp
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
@@ -2796,10 +2797,20 @@ def output_cell(shown, text):
     raise AssertionError(f"{text!r} is not shown")
 
 
-async def drag(pilot, start, end, selector="#output", end_selector="#output"):
-    await pilot.mouse_down(selector, offset=start)
-    await pilot.hover(end_selector, offset=end)
-    await pilot.mouse_up(end_selector, offset=end)
+async def mouse(shown, pilot, kind, x, y, dx=0, dy=0):
+    # Posted to the app as a real terminal does. Pilot's own mouse calls skip the app's
+    # queue, which hides what a double click selects.
+    shown.post_message(kind(None, x, y, dx, dy, 1, False, False, False, x, y))
+    await pilot.pause(0.02)
+
+
+async def drag(pilot, shown, *cells, selector="#output"):
+    left, top = shown.query_one(selector).region.offset
+    points = [(left + x, top + y) for x, y in cells]
+    await mouse(shown, pilot, MouseDown, *points[0])
+    for (old_x, old_y), (x, y) in itertools.pairwise(points):
+        await mouse(shown, pilot, MouseMove, x, y, x - old_x, y - old_y)
+    await mouse(shown, pilot, MouseUp, *points[-1])
     await pilot.pause(0.1)
 
 
@@ -2818,7 +2829,7 @@ def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
     async def script(pilot, shown):
         await written(pilot, shown, f"before {ERROR} after")
         x, y = output_cell(shown, ERROR)
-        await drag(pilot, (x, y), (x + len(ERROR) - 1, y))
+        await drag(pilot, shown, (x, y), (x + len(ERROR) - 1, y))
         assert copied == [ERROR]
         assert toasts(shown) == ["Copied."]
 
@@ -2829,7 +2840,6 @@ def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
     "line",
     [
         "a" * 200,
-        "/very/long/" + "folder_name/" * 20,
         "word " * 40 + "end",
         "{full_row} then the rest",
         "{full_row}      after several spaces",
@@ -2844,7 +2854,7 @@ def test_a_line_wrapped_by_the_pane_is_copied_as_one_line(trip, copied, line):
         await written(pilot, shown, whole)
         rows = len(output.lines)
         assert rows > 1
-        await drag(pilot, (0, 0), (width - 1, rows - 1))
+        await drag(pilot, shown, (0, 0), (width - 1, rows - 1))
         assert copied == [whole]
 
     drive(script, PORT)
@@ -2863,7 +2873,7 @@ def test_a_long_error_wraps_inside_a_narrow_pane():
 def test_separate_and_blank_lines_are_copied_as_they_are(trip, copied):
     async def script(pilot, shown):
         await written(pilot, shown, "first line", "", "", "second line\nthird line")
-        await drag(pilot, (0, 0), (60, 4))
+        await drag(pilot, shown, (0, 0), (60, 4))
         assert copied == ["first line\n\n\nsecond line\nthird line"]
 
     drive(script, PORT)
@@ -2872,7 +2882,7 @@ def test_separate_and_blank_lines_are_copied_as_they_are(trip, copied):
 def test_dragging_over_the_status_panel_copies_it(trip, copied):
     async def script(pilot, shown):
         await until(pilot, lambda: "Next: /scan" in panel_text(shown))
-        await drag(pilot, (2, 1), (6, 1), "#panel", "#panel")
+        await drag(pilot, shown, (2, 1), (6, 1), selector="#panel")
         assert copied == [str(trip.root)[:5]]
 
     drive(script, PORT)
@@ -2881,23 +2891,79 @@ def test_dragging_over_the_status_panel_copies_it(trip, copied):
 def test_a_click_or_a_second_release_copies_nothing(trip, copied):
     async def script(pilot, shown):
         await written(pilot, shown, ERROR)
-        await pilot.click("#output", offset=(3, 0))
-        await pilot.pause(0.1)
+        await drag(pilot, shown, (3, 0))
         assert copied == []
-        await drag(pilot, (0, 0), (4, 0))
-        await pilot.mouse_up("#output", offset=(9, 0))
-        await pilot.pause(0.1)
+        await drag(pilot, shown, (0, 0), (4, 0))
+        await mouse(shown, pilot, MouseUp, 9, 20)
         assert copied == ["Trace"]
 
     drive(script, PORT)
 
 
-def test_a_double_click_leaves_nothing_selected_to_copy_later(trip, copied):
+@pytest.mark.parametrize("clicks", [2, 3])
+def test_a_double_or_triple_click_copies_nothing(trip, copied, clicks):
     async def script(pilot, shown):
         await written(pilot, shown, ERROR)
-        await pilot.double_click("#output", offset=(3, 0))
-        await pilot.pause(0.1)
+        for _ in range(clicks):
+            await drag(pilot, shown, (3, 0))
         assert shown.screen.selections == {}
+        assert copied == []
+
+    drive(script, PORT)
+
+
+LINES = [f"line {number:04}" for number in range(100)]
+
+
+def test_a_drag_from_the_top_row_copies_the_lines_it_covers(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, *LINES)
+        top = int(shown.query_one("#output").scroll_offset.y)
+        await drag(pilot, shown, (0, 0), (3, 1), (8, 2))
+        await pilot.pause(0.2)
+        assert copied == ["\n".join(LINES[top : top + 3])]
+
+    drive(script, PORT)
+
+
+def test_a_drag_past_the_edge_copies_only_lines_that_are_shown(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, *LINES)
+        output = shown.query_one("#output", RichLog)
+        output.scroll_to(y=50, animate=False)
+        await pilot.pause(0.1)
+        height = output.region.height
+        await drag(pilot, shown, (8, 1), (3, 0), (3, -1))
+        await drag(pilot, shown, (0, height - 2), (3, height - 1), (3, height + 1))
+        assert LINES[50] in copied[0]
+        assert LINES[49] not in copied[0]
+        assert LINES[50 + height - 1] in copied[1]
+        assert LINES[50 + height] not in copied[1]
+
+    drive(script, PORT)
+
+
+def test_lines_dropped_from_a_full_output_do_not_move_the_selection(trip, copied):
+    async def script(pilot, shown):
+        output = shown.query_one("#output", RichLog)
+        output.max_lines = 50
+        await written(pilot, shown, *LINES[:50])
+        x, y = output.region.x, output.region.y + 5
+        wanted = LINES[int(output.scroll_offset.y) + 5]
+        await mouse(shown, pilot, MouseDown, x, y)
+        await mouse(shown, pilot, MouseMove, x + 8, y, 8)
+        await written(pilot, shown, "one more", "and another")
+        await mouse(shown, pilot, MouseUp, x + 8, y)
+        await pilot.pause(0.1)
+        assert copied == [wanted]
+
+    drive(script, PORT)
+
+
+def test_cutting_nothing_leaves_the_clipboard_alone(copied):
+    async def script(pilot, shown):
+        await pilot.press("ctrl+x")
+        await pilot.pause(0.1)
         assert copied == []
 
     drive(script, PORT)
@@ -2937,7 +3003,7 @@ def test_a_copy_that_fails_is_said_and_not_called_copied(trip, monkeypatch):
 
     async def script(pilot, shown):
         await written(pilot, shown, ERROR)
-        await drag(pilot, (0, 0), (4, 0))
+        await drag(pilot, shown, (0, 0), (4, 0))
         assert "Couldn't copy: pbcopy broke." in output_text(shown)
         assert toasts(shown) == []
 

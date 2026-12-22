@@ -24,11 +24,13 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Click, Key, Resize
-from textual.geometry import Size
+from textual.events import Key, Resize
+from textual.geometry import Offset, Size
 from textual.message import Message
+from textual.screen import Screen
 from textual.selection import Selection
 from textual.strip import Strip
+from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
@@ -631,29 +633,40 @@ class Output(RichLog):
             line.stylize(Style(meta=meta))
             self.write(line)
 
+    @property
+    def top_row(self) -> int:
+        return self._start_line + self.scroll_offset.y
+
     def render_line(self, y: int) -> Strip:
-        scroll_x, scroll_y = self.scroll_offset
-        row = scroll_y + y
+        scroll_x = self.scroll_offset.x
+        row = self.top_row + y
         strip = super().render_line(y)
         selection = self.text_selection
         span = selection.get_span(row) if selection else None
         if span:
-            strip = self.highlighted(strip, span[0] - scroll_x, span[1], scroll_x)
+            start, end = span
+            stop = len(strip.text) if end == -1 else end - scroll_x
+            strip = self.highlighted(strip, start - scroll_x, stop)
         return strip.apply_offsets(scroll_x, row)
 
-    def highlighted(self, strip: Strip, start: int, end: int, scroll_x: int) -> Strip:
-        stop = len(strip.text) if end == -1 else end - scroll_x
+    def highlighted(self, strip: Strip, start: int, stop: int) -> Strip:
         cuts = [cell_len(strip.text[: max(at, 0)]) for at in (start, stop)]
         before, selected, after = strip.divide([*cuts, strip.cell_length])
         style = self.screen.get_component_rich_style("screen--selection")
         marked = Strip(Segment.apply_style(selected, post_style=style))
         return Strip.join([before, marked, after])
 
+    def within_view(self, selection: Selection) -> Selection:
+        start, end = selection
+        bottom_row = self.top_row + self.scrollable_content_region.height
+        return Selection(start or Offset(0, self.top_row), end or Offset(0, bottom_row))
+
     def get_selection(self, selection: Selection) -> tuple[str, str] | None:
+        shown = self.within_view(selection)
         copied: list[str] = []
         above = Row()
-        for y, strip in enumerate(self.lines):
-            span = selection.get_span(y)
+        for y, strip in enumerate(self.lines, self._start_line):
+            span = shown.get_span(y)
             if span is None:
                 continue
             start, end = span
@@ -667,6 +680,11 @@ class Output(RichLog):
         return "\n".join(copied), "\n"
 
 
+class ShellScreen(Screen[None]):
+    def _select_all_in_widget(self, widget: Widget) -> None:
+        """Textual calls this on a double click, which would copy the whole output."""
+
+
 class CommandLine(Input):
     BINDINGS: ClassVar = [
         Binding("tab", "app.complete", show=False),
@@ -674,6 +692,8 @@ class CommandLine(Input):
 
 
 class ShellApp(App[str | None]):
+    # Textual also scrolls while a drag moves away from an edge, so other lines get copied.
+    ENABLE_SELECT_AUTO_SCROLL = False
     CSS = """
     #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
     ShellApp.-beside #panel { max-height: 35%; }
@@ -720,6 +740,9 @@ class ShellApp(App[str | None]):
         self.waiting = WaitingOutput(MAX_OUTPUT_LINES)
         self.said_read_only = False
         self.parts = Panel([], [])
+
+    def get_default_screen(self) -> ShellScreen:
+        return ShellScreen(id="_default")
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
@@ -836,23 +859,13 @@ class ShellApp(App[str | None]):
 
     def on_text_selected(self) -> None:
         text = self.screen.get_selected_text()
-        if not text:
-            return
         # A later release, such as after dragging the scrollbar, would copy it again.
         self.screen.clear_selection()
-        if self.copy_and_report(text):
-            self.notify("Copied.", timeout=2)
-
-    def on_click(self, event: Click) -> None:
-        # Textual selects the whole widget on a double click, after the release
-        # that would have copied it.
-        if event.chain > 1:
-            self.screen.clear_selection()
+        self.copy_to_clipboard(text or "")
 
     def copy_to_clipboard(self, text: str) -> None:
-        self.copy_and_report(text)
-
-    def copy_and_report(self, text: str) -> bool:
+        if not text:
+            return
         # Textual's own copy is an escape code that macOS Terminal ignores and tmux
         # drops by default.
         super().copy_to_clipboard(text)
@@ -860,8 +873,8 @@ class ShellApp(App[str | None]):
             tools.copy_to_mac_clipboard(text)
         except UserError as error:
             self.write(str(error), verbatim=True)
-            return False
-        return True
+        else:
+            self.notify("Copied.", timeout=2)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         value = event.value

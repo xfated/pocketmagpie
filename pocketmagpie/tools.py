@@ -111,16 +111,12 @@ def copy_to_mac_clipboard(text: str) -> None:
     pbcopy = find_tool("pbcopy")
     if pbcopy is None:
         return
-    # pbcopy reads its input as Mac Roman unless the locale says UTF-8, and LC_ALL
-    # would override LC_CTYPE.
-    environment = {
-        name: value for name, value in os.environ.items() if name != "LC_ALL"
-    }
+    # pbcopy reads its input as Mac Roman unless the locale says UTF-8.
     try:
         subprocess.run(
             [pbcopy],
             input=text.encode(),
-            env=environment | {"LC_CTYPE": "UTF-8"},
+            env=dict(os.environ) | {"LC_ALL": "en_US.UTF-8"},
             check=True,
             capture_output=True,
             timeout=5,
