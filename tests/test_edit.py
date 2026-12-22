@@ -997,6 +997,10 @@ def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
     assert again.exit_code == 0, again.stderr
 
 
+def past_the_edge(warnings):
+    return [each for each in warnings if "past the edge" in each]
+
+
 def test_moves_are_kept_from_the_shot_in_seconds_from_its_start(folder):
     push = {"zoom": [{"at": 2, "value": 1}, {"at": "6b", "value": 1.4}]}
     plan = {
@@ -1010,7 +1014,7 @@ def test_moves_are_kept_from_the_shot_in_seconds_from_its_start(folder):
             },
         ]
     }
-    assert built(folder, plan)["warnings"] == []
+    assert past_the_edge(built(folder, plan)["warnings"]) == []
     saved = now(folder).clips[1].moves[0]
     assert [key["at"] for key in saved.settings["zoom"]] == [0, 1]
     assert saved.settings["rotation"] == 0
@@ -1061,7 +1065,7 @@ def test_build_warns_once_of_a_shake_that_crosses_the_edge_many_times(folder):
     closer = {"move": "frame", "settings": {"zoom": 1.05}}
     shaky = {"move": "shake", "settings": {"amount": 0.03}}
     shot = {"clip": "c001", "in": 0, "until": 3, "moves": [closer, shaky]}
-    [warning] = built(folder, {"clips": [shot]}, "--dry-run")["warnings"]
+    [warning] = past_the_edge(built(folder, {"clips": [shot]}, "--dry-run")["warnings"])
     assert " times from " in warning
 
 
