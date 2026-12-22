@@ -69,9 +69,9 @@ The values here are made up. Only the keys are fixed.
   cut off, though its text shows the whole line, so move that end into a pause.
 - `sound_fade_in` and `sound_fade_out` (with `sound`, same units) fade the shot's own sound
   at the ends of what is heard. A sound of a place that starts or stops with no cut in the
-  picture sounds like a mistake without one; speech needs only a very short one. When the
-  shot next to it has `sound` too, both are heard while they overlap: fade one out as the
-  other comes in, and never overlap two lines of speech.
+  picture sounds like a mistake without one; speech needs only a very short one. Where
+  two shots' sounds overlap, fade one out as the other comes in, and never overlap two lines
+  of speech.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears

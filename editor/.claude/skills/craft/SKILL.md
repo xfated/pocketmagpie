@@ -65,8 +65,8 @@ body. Break the chain only on purpose, best where the song changes.
     hit on the beat, where sound and picture landing together is the point.
   - The viewer must be able to tell what the early sound was once its picture comes, and a
     line of speech that starts or runs over a cut is heard as whole words.
-  - Under a loud song nobody hears it. Make room in the song there, or don't do it. Where the
-    song itself opens up, let it, and bring the sound in after.
+  - Under a loud song nobody hears it: make room in the song there, or don't do it. Don't
+    cover a moment where the song opens up. Bring the sound in after it.
   - Two clips of one moment can hold the same laugh or line. Hear it from one of them only.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
   makes the next one land harder.
