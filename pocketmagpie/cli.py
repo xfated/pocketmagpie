@@ -192,6 +192,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
@@ -2112,6 +2113,56 @@ def edit_making_of(
     so the first zone still lands at start + every. A clip with making-of is pinned."""
     did = f"Set the making-of of clip {clip}."
     _edited(as_json, edit.set_making_of, clip, settings, did=did)
+
+
+@edits.command("typing")
+def edit_typing(
+    number: Annotated[
+        int,
+        typer.Argument(
+            help="The number of the clip in the reel, or with --inset of the inset."
+        ),
+    ],
+    inset: Annotated[
+        bool, typer.Option(help="Grow an inset box instead of zooming a clip.")
+    ] = False,
+    zoom: Annotated[float, typer.Option(help="How much closer, from 1.1 to 4.")] = 2,
+    ease: Annotated[
+        float, typer.Option(min=0, help="Seconds to go in and to come back.")
+    ] = 0.6,
+    taps: Annotated[
+        str | None,
+        typer.Option(help="Sounds of the library, comma separated, one a key."),
+    ] = None,
+    enter: Annotated[
+        str | None,
+        typer.Option(help="A sound of the library for when the line is sent."),
+    ] = None,
+    volume: Annotated[float, typer.Option(help="The taps and enter, in dB.")] = 0,
+    as_json: Json = False,
+) -> None:
+    """Zoom in on the typing of a screen recording and follow the caret, with key taps.
+
+    It finds the typing as pmag typing does and writes a new revision. It replaces the
+    clip's frame move with keys of zoom, x and y, or with --inset the box's x, y and
+    scale, so that a whole window grows over the background and past the frame; --zoom
+    is then times the box's own scale. The view is at rest until --ease before the first
+    key, follows the caret, holds 0.4 s after the last key or until the line is sent,
+    and eases back. Bursts closer than two eases plus 1 s are glided across. --taps
+    places one sound a key, never the same twice in a row when more than one is given,
+    each 0 to 4 dB under --volume. Running it again replaces the sounds of the same
+    names in the clip's time. Freeze, reverse, other moves, steady, a crop that follows
+    its subject and formats that crop differently are refused. A progress bar can look
+    like typing: check on pmag frames.
+    """
+    names = [name.strip() for name in taps.split(",")] if taps else []
+    wanted = Zoom(zoom, ease, names, enter, volume)
+    done = zoom_on_typing(announced_folder(), number, inset, wanted)
+    if as_json:
+        _print_json(done.model_dump(mode="json", by_alias=True))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    say(f"Zoomed on {len(done.bursts)} bursts with {done.taps} taps. Now at {where}.")
 
 
 @edits.command("pin")

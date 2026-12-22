@@ -1528,6 +1528,14 @@ def _edit(
     command: str,
     change: Callable[[list[Clip]], list[Clip]],
 ) -> Revision:
+    return revise(folder, command, lambda old: {"clips": change([*old.clips])})
+
+
+def revise(
+    folder: Folder,
+    command: str,
+    change: Callable[[Revision], dict[str, Any]],
+) -> Revision:
     with locked(assemble_step(folder).lock):
         old = load_revision(folder)
         if not same_cut(old.settings, project_settings(folder)):
@@ -1535,9 +1543,10 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        clips = change([*old.clips])
-        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
-        return add_revision(folder, old, command, clips)
+        changed = {"clips": [*old.clips], **change(old)}
+        fps = presets(folder).defaults.fps
+        _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
+        return add_revision(folder, old, command, **changed)
 
 
 def _refuse_unshowable_making_of(

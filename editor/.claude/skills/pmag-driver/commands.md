@@ -1225,6 +1225,19 @@ Show a clip's grade being built: its grade, then its zones one by one. Give {sta
 - `<settings>` (str, required): A JSON object. null takes it off the clip.
 - `--json` (bool): Print a short JSON result.
 
+### pmag edit typing
+
+Zoom in on the typing of a screen recording and follow the caret, with key taps. It finds the typing as pmag typing does and writes a new revision. It replaces the clip's frame move with keys of zoom, x and y, or with --inset the box's x, y and scale, so that a whole window grows over the background and past the frame; --zoom is then times the box's own scale. The view is at rest until --ease before the first key, follows the caret, holds 0.4 s after the last key or until the line is sent, and eases back. Bursts closer than two eases plus 1 s are glided across. --taps places one sound a key, never the same twice in a row when more than one is given, each 0 to 4 dB under --volume. Running it again replaces the sounds of the same names in the clip's time. Freeze, reverse, other moves, steady, a crop that follows its subject and formats that crop differently are refused. A progress bar can look like typing: check on pmag frames.
+
+- `<number>` (int, required): The number of the clip in the reel, or with --inset of the inset.
+- `--inset, --no-inset` (bool): Grow an inset box instead of zooming a clip.
+- `--zoom` (float, default 2): How much closer, from 1.1 to 4.
+- `--ease` (float range, default 0.6): Seconds to go in and to come back.
+- `--taps` (str): Sounds of the library, comma separated, one a key.
+- `--enter` (str): A sound of the library for when the line is sent.
+- `--volume` (float): The taps and enter, in dB.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit pin
 
 Keep a clip when the reel is cut again.

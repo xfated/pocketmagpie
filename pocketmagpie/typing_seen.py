@@ -15,8 +15,8 @@ from pocketmagpie.state import Folder, Seconds, State, clamp_range
 
 Grey = NDArray[np.uint8]
 
-# Chosen on proxies of screen recordings, made up and drawn: the text of a retina screen
-# stays readable at this size, and encoder noise stays under this many grey levels.
+# Chosen on proxies of a made-up 1960x2080 terminal recording and of drawn ones: its
+# text stays readable at this size, and encoder noise stays under this many grey levels.
 LONG_EDGE = 1280
 CHANGED_LEVELS = 30
 GAP_JOINED_PART = 1 / 80
@@ -24,16 +24,16 @@ SMALLEST_GLYPH_PIXELS = 8
 TALLEST_GLYPH_PART = 0.1
 WIDEST_GLYPH_HEIGHTS = 1.5
 
-# All in line heights.
-SMALLEST_STEP = 0.1
-LONGEST_STEP = 3
-TYPICAL_STEP = 1.2
-SHORTEST_KEY = 0.3
-TALLEST_KEY = 1.6
-WIDEST_KEY = 5
-WIDEST_WRAPPED_WORD = 8
-WRAP_DROP = (0.7, 2.2)
-WRAP_INDENT = 1.5
+SMALLEST_STEP_HEIGHTS = 0.1
+LONGEST_STEP_HEIGHTS = 3
+TYPICAL_STEP_HEIGHTS = 1.2
+# The encoder leaves changed specks one pixel high beside fresh text.
+SHORTEST_KEY_HEIGHTS = 0.3
+TALLEST_KEY_HEIGHTS = 1.6
+WIDEST_KEY_HEIGHTS = 5
+WIDEST_WRAPPED_WORD_HEIGHTS = 8
+WRAP_DROP_HEIGHTS = (0.7, 2.2)
+WRAP_INDENT_HEIGHTS = 1.5
 CARET_HEIGHTS = 0.6
 
 SAME_WIDTH = 0.8
@@ -124,26 +124,26 @@ class Line:
         return (
             abs(box.middle - self.row.middle) <= reach
             and self._tall_as_a_key(box)
-            and box.width <= self.height * WIDEST_KEY
-            and abs(box.right - self.caret) <= self.height * LONGEST_STEP
+            and box.width <= self.height * WIDEST_KEY_HEIGHTS
+            and abs(box.right - self.caret) <= self.height * LONGEST_STEP_HEIGHTS
         )
 
     def _tall_as_a_key(self, box: Box) -> bool:
-        return SHORTEST_KEY <= box.height / self.height <= TALLEST_KEY
+        return SHORTEST_KEY_HEIGHTS <= box.height / self.height <= TALLEST_KEY_HEIGHTS
 
     def is_step(self, box: Box) -> bool:
         step = box.right - self.caret
-        least = self.height * SMALLEST_STEP
+        least = self.height * SMALLEST_STEP_HEIGHTS
         return step > least or (bool(self.keys) and step < -least)
 
     def wraps_to(self, box: Box) -> bool:
         drop = (box.middle - self.row.middle) / self.height
         return (
             len(self.keys) >= 2
-            and WRAP_DROP[0] < drop <= WRAP_DROP[1]
-            and abs(box.left - self.row.left) <= self.height * WRAP_INDENT
+            and WRAP_DROP_HEIGHTS[0] < drop <= WRAP_DROP_HEIGHTS[1]
+            and abs(box.left - self.row.left) <= self.height * WRAP_INDENT_HEIGHTS
             and self._tall_as_a_key(box)
-            and box.width <= self.height * WIDEST_WRAPPED_WORD
+            and box.width <= self.height * WIDEST_WRAPPED_WORD_HEIGHTS
         )
 
     def press(self, frame: int, box: Box, *, wrapped: bool) -> None:
@@ -196,7 +196,7 @@ class Line:
         keys = self._with_opening_key()
         if len(keys) < FEWEST_KEYS:
             return None
-        if median(self.steps) > self.height * TYPICAL_STEP:
+        if median(self.steps) > self.height * TYPICAL_STEP_HEIGHTS:
             return None
         return Found(
             [Key(frame, box.right, box.middle) for frame, box in keys],
