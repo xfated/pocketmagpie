@@ -40,7 +40,7 @@ from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
-from pocketmagpie.tools import Stalled, find_tool, run_tool
+from pocketmagpie.tools import Stalled, ToolError, find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -51,8 +51,6 @@ DRAFT_LONG_EDGE = 640
 
 @pytest.fixture(scope="module")
 def trip(shared_template):
-    """With proxies, which several tests need and one test must do without."""
-
     def build(made):
         make_trip(made, 640)
         with pytest.MonkeyPatch.context() as patch:
@@ -197,13 +195,12 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     def final():
         return CliRunner().invoke(app, ["render", "--final"]).stderr
 
-    def change(*args):
-        """While the final is made, after the size was read."""
+    def shrink_during_the_final(*args):
         settings["presets"]["formats"]["square"]["long_edge"] = 80
         FolderSettings.model_validate(settings).save(folder.state / "folder.json")
         return "anull"
 
-    monkeypatch.setattr(mix, "loudness", change)
+    monkeypatch.setattr(mix, "loudness", shrink_during_the_final)
     assert "changed during the render" in final()
     # The same for what a person confirmed in the app.
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
@@ -546,8 +543,7 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert "c001, c002" in missing.stderr
 
 
-def brightness(kind="draft"):
-    """Of the middle of each frame."""
+def middle_brightness(kind="draft"):
     [video] = pmag("render", f"--{kind}")["files"]
     size = (DRAFT_LONG_EDGE, 360) if kind == "draft" else (540, 304)
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
@@ -557,7 +553,7 @@ def brightness(kind="draft"):
 
 def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    levels = brightness()
+    levels = middle_brightness()
     # One level a frame in the first clip, and two in the second, which has 60 fps.
     assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
 
@@ -594,15 +590,15 @@ def segments(folder):
 
 def test_a_grade_remakes_only_the_shots_that_it_changes(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    plain, before = brightness(), segments(folder)
+    plain, before = middle_brightness(), segments(folder)
     pmag("edit", "grade", "--clip", 2, "--exposure", 0.8)
-    one = brightness()
+    one = middle_brightness()
     assert one[:15] == pytest.approx(plain[:15], abs=0.5)
     assert one[15:].mean() > plain[15:].mean() + 5
     assert len(segments(folder) - before) == 1
     assert len(one) == len(plain)
     pmag("edit", "grade", "--exposure", -0.8)
-    assert brightness()[:15].mean() < plain[:15].mean() - 5
+    assert middle_brightness()[:15].mean() < plain[:15].mean() - 5
     assert len(segments(folder) - before) == 3
 
 
@@ -664,13 +660,13 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     filters = effects.filters
     monkeypatch.setattr(effects, "filters", spy)
     build_two_shots(folder, monkeypatch)
-    plain, without = brightness(), segments(folder)
+    plain, without = middle_brightness(), segments(folder)
 
     def add(start, end, way="out"):
         fade = {"effect": "fade", "from": start, "to": end, "settings": {"way": way}}
         result = pmag("build", json.dumps({"effects": [fade]}))
         assert (result["clips"], result["effects"]) == (2, 1)
-        return brightness()
+        return middle_brightness()
 
     faded = add(7 / 30, 0.8)  # From the odd frame 7, over the cut at 15, to frame 24.
     outside = [*range(7), *range(24, 33)]
@@ -679,7 +675,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     assert seen[0] == (360, DRAFT_LONG_EDGE, 30, 0.233333, 0.8, ("cache", "effects"))
     four = [8, 12, 18]
     assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
-    assert brightness("final") == pytest.approx(faded, abs=2)
+    assert middle_brightness("final") == pytest.approx(faded, abs=2)
 
     # Only the shot under the effect is made again.
     assert len(segments(folder) - without) == 4  # Two shots, as draft and as final.
@@ -1285,6 +1281,21 @@ def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):
 
     with pytest.raises(Stalled):
         render._play(open_folder(tmp_path), stuck, [(tmp_path / "a.mp4", "1", 1)], [])
+    assert len(calls) == 1
+
+
+def test_a_keyed_speed_shot_keeps_ffmpegs_own_error(tmp_path):
+    calls = []
+
+    def broken(*args):
+        calls.append(args)
+        raise ToolError("ffmpeg's own reason")
+
+    keyed = [Key(at=0, value=1), Key(at=1, value=2)]
+    with pytest.raises(ToolError, match="ffmpeg's own reason"):
+        render._play(
+            open_folder(tmp_path), broken, [(tmp_path / "a.mp4", "1", keyed)], []
+        )
     assert len(calls) == 1
 
 

@@ -104,8 +104,12 @@ def fits_whole(crop: Crop | None, mode: Mode) -> bool:
     return mode == "fit" and crop.behind is not None and not crop.is_placed
 
 
+def can_find_subjects() -> bool:
+    return sys.platform == "darwin"
+
+
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
-    if sys.platform != "darwin":
+    if not can_find_subjects():
         return []
     # Imported here because they take long to load.
     import objc
