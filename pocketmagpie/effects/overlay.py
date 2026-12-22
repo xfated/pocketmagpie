@@ -60,11 +60,11 @@ def _translucent(on: Canvas, opacity: float | list[Key]) -> str:
     return f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
 
 
-def _resized(on: Canvas, width: float | list[Key]) -> str:
+def _resized(on: Canvas, width: float | list[Key], flags: str = "") -> str:
     if not isinstance(width, list):
         return ""
     wide = tilt.pixels_wide_expression(on.width, expression(width, on.fps, WIDTH))
-    return f",scale=w='max(1,trunc(iw*{wide}/{on.width}))':h=-1:eval=frame"
+    return f",scale=w='max(1,trunc(iw*{wide}/{on.width}))':h=-1:eval=frame{flags}"
 
 
 def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
@@ -98,7 +98,13 @@ def _tilt_filters_before_and_after_the_loop(
     turned = tilt.perspective_filter(
         card, (width, height), frame, distance, on.fps, shown
     )
-    return before, f",{turned},unpremultiply=inplace=1"
+    # unpremultiply needs frames of one size.
+    resized = _resized(on, card.width, ":flags=bicubic+full_chroma_inp+full_chroma_int")
+    middle = f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame"
+    return (
+        before,
+        f",{turned}{resized}{middle if resized else ''},unpremultiply=inplace=1",
+    )
 
 
 def _ever_tilted(angle: float | list[Key]) -> bool:
@@ -186,7 +192,7 @@ def overlay(
         f"{path}:f=png_pipe{before_loop},loop=loop={len(shown) - 1}:size=1"
         f",{on_reel_time(on, shown)}{each_frame}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
-        f"{_resized(on, width)}"
+        f"{'' if tilted else _resized(on, width)}"
         f",{just_before_each_frame(on)}"
     )
     where_x = expression(x, on.fps, UNIT)

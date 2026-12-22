@@ -1948,8 +1948,14 @@ def test_the_default_sides_are_a_shade_that_shows_the_depth(chrome, drawn, face,
         {"tilt_y": keys((0, 0), (59, -80))},
         {"tilt_y": 30, "from_scale": 8, "in_time": 1},
         {"tilt_y": 150, "depth": 1, "size": 0.5},
+        {
+            "tilt_y": 70,
+            "perspective": 1,
+            "words": "ONE LINE THAT NEVER WRAPS",
+            "spacing": keys((0, 0), (59, 0.01)),
+        },
     ],
-    ids=["tilted", "keyed", "scaled", "from behind"],
+    ids=["tilted", "keyed", "scaled", "from behind", "keyed spacing"],
 )
 def test_text_that_passes_the_viewer_is_refused(tmp_path, drawn, change):
     on = canvas(tmp_path, start=0, end=60)

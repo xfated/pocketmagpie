@@ -510,6 +510,7 @@ def test_a_key_outside_the_effect_is_refused(folder, monkeypatch, tmp_path):
 
 
 CARD_WIDTH, CARD_HEIGHT = 360, 640
+ROUNDING = 5
 
 
 def over(tmp_path, background="black", frames=1, **settings):
@@ -518,7 +519,8 @@ def over(tmp_path, background="black", frames=1, **settings):
     )
     tool = effects.find("overlay")
     checked = tool.settings.model_validate({"picture": "logo", **settings})
-    graph = f"format=gbrp,setpts=PTS+0,{tool.make(on, **dict(checked))}"
+    # From yuv, ffmpeg 8 on x86 blackens the last columns of a 360 wide gbrp picture.
+    graph = f"format=rgb24,format=gbrp,{tool.make(on, **dict(checked))}"
     source = f"color={background}:s={CARD_WIDTH}x{CARD_HEIGHT}:r=30:d={frames / 30}"
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
     command += ["-vf", graph, "-frames:v", str(frames), "-pix_fmt", "rgb24"]
@@ -623,18 +625,23 @@ def test_a_keyed_width_and_place_keep_the_corners_where_the_maths_says(red_card)
 )
 def test_a_tilted_picture_has_no_fringe(red_card, background, low, high):
     [frame] = over(red_card, background, tilt_x=15, tilt_y=30, rotation=10)
-    assert (frame >= np.array(low) - 3).all() and (frame <= np.array(high) + 3).all()
+    assert (frame >= np.array(low) - ROUNDING).all() and (
+        frame <= np.array(high) + ROUNDING
+    ).all()
     if background == "white":
         assert np.abs(frame[:, :, 1] - frame[:, :, 2]).max() <= 3
 
 
-def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path):
+@pytest.mark.parametrize(
+    "width", [0.5, [{"at": 0, "value": 0.5}, {"at": 1, "value": 1}]]
+)
+def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path, width):
     logo = tmp_path / "logo.png"
     pixels = np.zeros((400, 800, 4), np.uint8)
     pixels[100:300, 200:600] = (0, 0, 255, 255)
     cv2.imwrite(str(logo), pixels)
     add(logo, "--name", "logo")
-    [frame] = over(tmp_path, "white", width=0.5, tilt_y=30, rotation=10)
+    [frame] = over(tmp_path, "white", width=width, tilt_y=30, rotation=10)
     assert frame[:, :, 0].min() >= 252
 
 

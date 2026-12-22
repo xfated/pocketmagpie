@@ -198,7 +198,8 @@ def _text_and_piece_boxes_guessed_without_the_font(
 ) -> tuple[tuple[float, float], ...]:
     size = settings["size"] * on.height
     letter = size * (LETTER_WIDTH + max(0, _largest(settings["spacing"])))
-    widest = settings["wrap"] * on.width
+    never_wraps = isinstance(settings["spacing"], list)
+    widest = math.inf if never_wraps else settings["wrap"] * on.width
     lines = [_split_as_the_page_does(line) for line in settings["words"].split("\n")]
     longest_word = max(_letters_in(word) for line in lines for word in line) * letter
     line_widths = [len(" ".join(line)) * letter for line in lines]

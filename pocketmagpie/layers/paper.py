@@ -445,12 +445,11 @@ def _canvas(rip: Rip, look: Look, half: Point, farthest: float) -> tuple[int, in
 
 
 def drawn_sheet(
-    rip: Rip, look: Look, sheet: Sheet, farthest: float, surface: Surface | None = None
+    rip: Rip, look: Look, sheet: Sheet, farthest: float, surface: Surface
 ) -> Drawn:
     size = look.shadow_size * rip.height
     canvas = _canvas(rip, look, (sheet.half_width, sheet.half_height), farthest)
     cut = cut_sheet(rip, sheet, canvas)
-    surface = surface or _surface(rip, look.grain, canvas)
     paper = _painted(look, cut, surface.middle(canvas))
     shadow = shadow_of(cut.alpha, look.shadow, size) if look.shadow else None
     return Drawn(paper, shadow, shadow_fall(size))
