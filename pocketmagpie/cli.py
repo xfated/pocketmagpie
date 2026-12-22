@@ -1974,6 +1974,7 @@ def shell_(
         bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
     ] = False,
     port: Port = DEFAULT_PORT,
+    follow: Annotated[str | None, typer.Option("--follow", hidden=True)] = None,
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
@@ -1986,6 +1987,8 @@ def shell_(
     if as_json:
         _print_json(shell.describe(port, ai, watch, folder))
         return
+    if follow:
+        raise typer.Exit(shell.open_shell(port, "beside", follow))
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
     raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
@@ -1994,12 +1997,26 @@ def shell_(
 @app.command("app")
 def app_(
     port: Port = DEFAULT_PORT,
+    restart: Annotated[
+        bool,
+        typer.Option(
+            "--restart", help="Stop the app that runs on the port, then start it."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again."""
     # Imported here because it would slow down every other command.
     from pocketmagpie import server
 
+    server.refuse_claude_start()
+    url = f"http://127.0.0.1:{port}"
+    if restart:
+        if chat.stop_app(port) and not as_json:
+            say(f"Stopped the app at {url}.")
+    elif chat.is_pocketmagpie(port):
+        _reopen_the_page(port, url, as_json)
+        return
     listener = server.listen(port)
     url = f"http://{server.address(listener)}"
     if not as_json:
@@ -2012,6 +2029,20 @@ def app_(
     elif not opened:
         say(chat.no_browser_note(url))
     server.create(listener, key).run(sockets=[listener])
+
+
+def _reopen_the_page(port: int, url: str, as_json: bool) -> None:
+    opened = chat.reopen_page(port)
+    if opened is None:
+        raise UserError(
+            f"The app at {url} is running but didn't open its page. "
+            "Fix: pmag app --restart"
+        )
+    if as_json:
+        say(json.dumps({"url": url, "opened": opened}))
+        return
+    say(f"PocketMagpie is at {url}")
+    say("Opened the page again." if opened else chat.no_browser_note(url))
 
 
 @app.command()

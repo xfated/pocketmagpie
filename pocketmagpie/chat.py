@@ -4,8 +4,10 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import socket
 import sys
 import time
@@ -59,6 +61,9 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
+APP_STOP_SECONDS = 5
+APP_COMMAND = re.compile(r"(?:-m pocketmagpie|\bpmag) app\b")
+PAGE_PATH = "/api/page"
 APP_TITLE = b"<title>PocketMagpie</title>"
 MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
@@ -199,6 +204,84 @@ def is_pocketmagpie(port: int) -> bool:
         return False
     finally:
         connection.close()
+
+
+class PageAnswer(State):
+    opened: bool
+
+
+def reopen_page(port: int) -> bool | None:
+    connection = http.client.HTTPConnection(
+        "127.0.0.1", port, timeout=APP_START_SECONDS
+    )
+    try:
+        connection.request(
+            "POST", PAGE_PATH, headers={"Origin": f"http://127.0.0.1:{port}"}
+        )
+        answer = connection.getresponse()
+        body = answer.read(MAX_PAGE_BYTES)
+        return (
+            PageAnswer.model_validate_json(body).opened
+            if answer.status == 200
+            else None
+        )
+    except (OSError, http.client.HTTPException, ValidationError):
+        return None
+    finally:
+        connection.close()
+
+
+def reopen_note(port: int, again: str) -> str:
+    url = f"http://127.0.0.1:{port}"
+    opened = reopen_page(port)
+    if opened is None:
+        return f"The app at {url} didn't open its page. Fix: {again}"
+    return f"Opened the page again at {url}." if opened else no_browser_note(url)
+
+
+def _has_stopped(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def _wait_until_stopped(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while not _has_stopped(pid):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(APP_POLL_SECONDS)
+    return True
+
+
+def _stop_pid(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGTERM)
+        if _wait_until_stopped(pid, APP_STOP_SECONDS):
+            return
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        raise UserError(
+            f"Can't stop process {pid}: permission denied. Fix: stop it yourself."
+        ) from None
+    _wait_until_stopped(pid, APP_STOP_SECONDS)
+
+
+def stop_app(port: int) -> bool:
+    pids = tools.listening_pids(port)
+    for pid in pids:
+        if not APP_COMMAND.search(tools.command_of(pid)):
+            raise UserError(
+                f"Port {port} is used by something that isn't the PocketMagpie app. "
+                f"Fix: quit it yourself, or run pmag app --port <number>."
+            )
+    for pid in pids:
+        _stop_pid(pid)
+    return bool(pids)
 
 
 def _port_taken(port: int, again: str) -> str:

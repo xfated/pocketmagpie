@@ -127,9 +127,10 @@ def test_only_this_mac_can_connect():
         assert listener.getsockname()[0] == "127.0.0.1"
 
 
-def test_a_port_in_use_says_what_to_do(address):
-    port = address.split(":")[1]
-    result = CliRunner().invoke(app, ["app", "--port", port])
+def test_a_port_in_use_says_what_to_do():
+    with server.listen(0) as listener:
+        port = str(listener.getsockname()[1])
+        result = CliRunner().invoke(app, ["app", "--port", port])
     assert result.exit_code == 1
     assert "--port" in result.stderr
 
@@ -176,6 +177,28 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     assert activities(folder)[-1].command == f"open {folder.root}"
     found = status(address)
     assert (found["project"]["clips"]["total"], found["next"]) == (0, "pmag scan")
+
+
+def test_the_page_is_opened_again_with_the_key_but_only_for_this_app(
+    address, monkeypatch
+):
+    opened = []
+    monkeypatch.setattr(
+        server.tools, "open_page", lambda url: opened.append(url) or True
+    )
+    for headers in (
+        {"Origin": "http://evil.example"},
+        {"Origin": f"http://{address}", "Host": "evil.example"},
+        {"Origin": f"http://{address}", "Sec_Fetch_Site": "cross-site"},
+        {},
+    ):
+        assert ask(address, "/api/page", "POST", **headers)[0] == 403
+    assert opened == []
+
+    code, _, body = ask(address, "/api/page", "POST", Origin=f"http://{address}")
+    assert (code, json.loads(body)) == (200, {"opened": True})
+    assert opened == [f"http://{address}/#key=key"]
+    assert b"key" not in body.replace(b"opened", b"")
 
 
 def test_a_problem_the_user_can_fix_is_explained(address, folder):

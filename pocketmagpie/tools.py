@@ -400,7 +400,11 @@ class Detached:
 
     def stop(self) -> None:
         self._process.terminate()
-        self._process.wait()
+        try:
+            self._process.wait(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
 
 
 @contextlib.contextmanager
@@ -586,6 +590,7 @@ def stream_lines(process: Streaming, on_lines: Callable[[list[str]], None]) -> i
 
 
 STOP_SECONDS = 5
+LOOKUP_SECONDS = 5
 GROUP_CHECK_SECONDS = 0.05
 READ_CHECK_SECONDS = 0.1
 LEFTOVER_SECONDS = 0.5
@@ -676,6 +681,36 @@ def run_tmux(*args: str) -> str:
     if done.returncode:
         reason = done.stderr.strip() or "no reason"
         raise UserError(f"tmux failed: {reason}")
+    return done.stdout.strip()
+
+
+def listening_pids(port: int) -> list[int]:
+    try:
+        done = subprocess.run(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True,
+            text=True,
+            timeout=LOOKUP_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UserError(
+            f"Can't tell what is using port {port}: {error}. Fix: stop it yourself."
+        ) from None
+    return [int(word) for word in done.stdout.split()]
+
+
+def command_of(pid: int) -> str:
+    try:
+        done = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=LOOKUP_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     return done.stdout.strip()
 
 
