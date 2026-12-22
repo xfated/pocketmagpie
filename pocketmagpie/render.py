@@ -28,6 +28,7 @@ from pocketmagpie import (
     shape_follow,
     signoff,
     steady,
+    text_engine,
     timing,
     transitions,
     zones,
@@ -47,7 +48,6 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import paint
-from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
@@ -351,7 +351,7 @@ def render_cut(
 ) -> tuple[Path, list[str]]:
     required_tools("ffmpeg", "ffprobe")
     if making_of.draws_text(cut):
-        text_layer.tools()
+        text_engine.tools()
     song = song_path(folder)
     start = cut.settings.song.start
     if start >= load_song(folder).duration:

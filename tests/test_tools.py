@@ -444,7 +444,7 @@ def test_a_stopped_program_is_named_in_the_message(tmp_path, monkeypatch):
         run(online=True)
 
 
-def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
+def test_a_program_and_all_below_it_are_watched_but_an_exempt_launcher(monkeypatch):
     table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome\n 5 4 other\n"
     listing = []
     failing = []
@@ -458,19 +458,40 @@ def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
             listing.append(command[-1])
             return b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
         assert command[0] == "/bin/ps"
+        if command[-1] == str(root):
+            return f"{commands[root]}\n".encode()
         return table.encode()
 
+    commands = {7: "npm exec x y", 1: "npm exec x y", 5: "other"}
     monkeypatch.setattr(tools, "_run", run)
+    root = 7
     assert tools._below(7) == {8: "node a b", 9: "chrome"}
     assert tools._remote(7, "npm exec ") == ["8.8.8.8"]
     assert listing == ["8,9"]
-    assert tools._remote(5) == []
+    root = 5
+    assert tools._remote(5) == ["8.8.8.8"]
+    assert listing[-1] == "5"
     table = " 7 1 npm exec x y\n"
+    root = 1
     assert tools._remote(1, "npm exec ") == []
     assert tools._remote(1) == ["8.8.8.8"]
     failing.append(1)
     table = " 1 0 init\n 8 1 node\n"
     assert tools._remote(1) == []
+
+
+@pytest.mark.parametrize("exempt", [None, "npm exec "])
+def test_a_connection_of_the_program_itself_is_seen(monkeypatch, exempt):
+    def run(name, command, timeout):
+        if name == "lsof":
+            assert command[-1] == "7"
+            return b"p7\nn1.1.1.1:5->8.8.8.8:443\n"
+        if command[-1] == "7":
+            return b"node hyperframes.mjs render\n"
+        return b" 7 1 node hyperframes.mjs render\n"
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert tools._remote(7, exempt) == ["8.8.8.8"]
 
 
 def test_what_the_engine_started_is_stopped_with_it(monkeypatch):

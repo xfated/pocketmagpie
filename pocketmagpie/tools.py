@@ -728,15 +728,21 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
+def _command_of(pid: int) -> str:
+    command = ["/bin/ps", "-o", "command=", "-p", str(pid)]
+    return _run("ps", command, LOOK_UP_SECONDS).decode().strip()
+
+
 def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
-    below = {
-        p
-        for p, command in _below(root).items()
+    commands = _below(root) | {root: _command_of(root) if exempt_launcher else ""}
+    watched = [
+        pid
+        for pid, command in commands.items()
         if not (exempt_launcher and command.startswith(exempt_launcher))
-    }
-    if not below:
+    ]
+    if not watched:
         return []
-    pids = ",".join(map(str, below))
+    pids = ",".join(map(str, sorted(watched)))
     command: list[str | Path] = [
         "/usr/sbin/lsof",
         "-nP",

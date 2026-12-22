@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from helpers import PRORES_4444, script
 
-from pocketmagpie import effects
+from pocketmagpie import effects, text_engine
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import Config, UserError, config_path
 from pocketmagpie.tools import find_tool, run_tool
@@ -52,7 +52,7 @@ def test_the_parts_for_drawing_are_found_or_named(tmp_path, monkeypatch):
         drawing.tools()
     configure(tmp_path, browser=tmp_path / "missing")
     with pytest.raises(
-        UserError, match="needs browser.*pmag models fetch text.*graphics_browser"
+        UserError, match="needs browser.*graphics_browser.*Fix: correct or remove"
     ):
         drawing.tools()
 
@@ -242,7 +242,9 @@ def test_the_engine_is_told_where_ffmpeg_and_ffprobe_are(tmp_path, monkeypatch):
     monkeypatch.setattr(
         drawing,
         "tools",
-        lambda: drawing.Tools(tmp_path / "node", tmp_path / "cli", tmp_path / "chrome"),
+        lambda: text_engine.Tools(
+            tmp_path / "node", tmp_path / "cli", tmp_path / "chrome"
+        ),
     )
     monkeypatch.setattr(
         drawing, "run_program", lambda command, **kwargs: seen.update(kwargs)

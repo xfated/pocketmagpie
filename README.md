@@ -468,7 +468,7 @@ but only to `~/Downloads`.
 
 `just setup` installs only what is missing and never upgrades tools you already have. Models are
 downloaded once and then work offline. Run the check of your Mac again at any time with
-`just doctor`. `pmag models fetch` gets anything that is missing.
+`just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing.
 
 <details>
 <summary>What gets installed, and why</summary>

@@ -4,19 +4,11 @@ import re
 import shutil
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from pocketmagpie import fonts as font_set
-from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
-from pocketmagpie.text_engine import (
-    FIX_FETCH,
-    OFF,
-    VERSION,
-    fetched_launcher,
-    found_browser,
-    required_part,
-    usable_node,
-)
+from pocketmagpie.state import UserError, refuse_links, short_fingerprint
+from pocketmagpie.text_engine import OFF, VERSION, tools
 from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
 PAGE = Path(__file__).with_name("text.html")
@@ -35,28 +27,6 @@ MOST_SECONDS_WITHOUT_WORK = 180
 # Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 ANY_POINT_SIZE = 12
-
-
-class Tools(NamedTuple):
-    node: Path
-    launcher: Path
-    browser: Path
-
-
-def tools() -> Tools:
-    launcher = required_part("launcher", _found_launcher(), FIX_FETCH)
-    node = usable_node()
-    browser = required_part("browser", found_browser(), FIX_FETCH)
-    return Tools(node=node, launcher=launcher, browser=browser)
-
-
-def _found_launcher() -> Path:
-    if configured := config().graphics_launcher:
-        return configured
-    if (fetched := fetched_launcher()).is_file():
-        return fetched
-    plugins = Path.home() / ".claude/plugins/cache/hyperframes/hyperframes"
-    return plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs"
 
 
 def _appkit_font(name: str) -> Any:

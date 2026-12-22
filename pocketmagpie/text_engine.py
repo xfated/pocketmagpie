@@ -2,6 +2,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 from pocketmagpie.localmodel import SETUP_SECONDS
 from pocketmagpie.state import UserError, config
@@ -19,17 +20,32 @@ OFF = {
     "HYPERFRAMES_NO_UPDATE_CHECK": "1",
     "HYPERFRAMES_NO_AUTO_INSTALL": "1",
 }
-# Any of these makes `browser ensure` skip its download, even with `--force`.
-BROWSER_PATHS = (
+# Any browser path makes `browser ensure` skip its download, even with `--force`, and a
+# named cache folder would take the download where it is not looked for.
+KEPT_FROM_FETCH = (
     "HYPERFRAMES_BROWSER_PATH",
     "PRODUCER_HEADLESS_SHELL_PATH",
     "PUPPETEER_EXECUTABLE_PATH",
+    "HYPERFRAMES_CACHE_DIR",
 )
 LOCKED = Path(__file__).with_name("engines") / "text"
 LOCK_FILES = ("package.json", "package-lock.json")
 LAUNCHER = "node_modules/hyperframes/bin/hyperframes.mjs"
 FIX_FETCH = "pmag models fetch text"
 FIX_SETUP = "just setup"
+
+
+class Tools(NamedTuple):
+    node: Path
+    launcher: Path
+    browser: Path
+
+
+def tools() -> Tools:
+    launcher = required_part("launcher", _found_launcher(), FIX_FETCH)
+    node = usable_node()
+    browser = required_part("browser", found_browser(), FIX_FETCH)
+    return Tools(node=node, launcher=launcher, browser=browser)
 
 
 def _folder() -> Path:
@@ -40,49 +56,96 @@ def fetched_launcher() -> Path:
     return _folder() / LAUNCHER
 
 
+def _found_launcher() -> Path:
+    if configured := config().graphics_launcher:
+        return configured
+    if (fetched := fetched_launcher()).is_file():
+        return fetched
+    plugins = Path.home() / ".claude/plugins/cache/hyperframes/hyperframes"
+    return plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs"
+
+
 def found_browser() -> Path | None:
     downloaded = sorted(Path.home().glob(BROWSERS))
     return config().graphics_browser or (downloaded[-1] if downloaded else None)
 
 
 def required_part(name: str, path: Path | None, fix: str) -> Path:
-    if path is None or not path.is_file():
+    if path is not None and path.is_file():
+        return path
+    if getattr(config(), f"graphics_{name}"):
         raise UserError(
-            f"Drawing text needs {name}, which is missing. Fix: {fix}, or put its "
-            f"path as graphics_{name} in ~/.pocketmagpie/config.json"
+            f"Drawing text needs {name}, and graphics_{name} in "
+            "~/.pocketmagpie/config.json points at a missing file. "
+            "Fix: correct or remove that key"
         )
-    return path
+    raise UserError(
+        f"Drawing text needs {name}, which is missing. Fix: {fix}, or put its "
+        f"path as graphics_{name} in ~/.pocketmagpie/config.json"
+    )
 
 
-def _found_node() -> Path | None:
-    found = shutil.which("node", path=NODE_BIN) or shutil.which("node")
-    return config().graphics_node or (Path(found) if found else None)
+def _nodes_found() -> list[Path]:
+    found = (shutil.which("node", path=NODE_BIN), shutil.which("node"))
+    return [Path(node) for node in found if node]
 
 
-def usable_node() -> Path:
-    node = required_part("node", _found_node(), FIX_SETUP)
+def _check_version(node: Path, fix: str) -> None:
     if (now := node_version(node)) < NODE_FROM:
         raise UserError(
             f"Node {now[0]}.{now[1]} is too old for drawing text, which needs "
-            f"{NODE_FROM[0]}.{NODE_FROM[1]} or newer. Fix: {FIX_SETUP}, or put a "
-            "newer one as graphics_node in ~/.pocketmagpie/config.json"
+            f"{NODE_FROM[0]}.{NODE_FROM[1]} or newer. Fix: {fix}"
         )
+
+
+def usable_node() -> Path:
+    configured = config().graphics_node
+    found = configured or next(iter(_nodes_found()), None)
+    node = required_part("node", found, FIX_SETUP)
+    if configured:
+        fix = "correct or remove graphics_node in ~/.pocketmagpie/config.json"
+    else:
+        fix = f"{FIX_SETUP}, or put a newer one as graphics_node in "
+        fix += "~/.pocketmagpie/config.json"
+    _check_version(node, fix)
     return node
 
 
+def _installing_node() -> Path:
+    found = _nodes_found()
+    node = next((each for each in found if each.with_name("npm").is_file()), None)
+    if node is None:
+        missing = (
+            f"npm is missing beside {found[0]}"
+            if found
+            else "Drawing text needs node, which is missing"
+        )
+        raise UserError(f"{missing}. Fix: {FIX_SETUP}")
+    _check_version(node, FIX_SETUP)
+    return node
+
+
+def _check_configured_parts() -> None:
+    settings = config()
+    if settings.graphics_launcher:
+        required_part("launcher", settings.graphics_launcher, FIX_FETCH)
+    if settings.graphics_node:
+        usable_node()
+    if settings.graphics_browser:
+        required_part("browser", settings.graphics_browser, FIX_FETCH)
+
+
 def fetch() -> None:
+    _check_configured_parts()
     if not fetched_launcher().is_file():
-        _install(usable_node())
+        _install(_installing_node())
     browser = found_browser()
     if browser is None or not browser.is_file():
-        _download_browser(usable_node())
+        _download_browser(_installing_node())
+    tools()
 
 
 def _install(node: Path) -> None:
-    # npm's own first line would pick whichever Node is on the PATH.
-    npm = node.with_name("npm")
-    if not npm.is_file():
-        raise UserError(f"npm is missing beside {node}. Fix: {FIX_SETUP}")
     folder = _folder()
     folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder.parent) as made:
@@ -90,32 +153,33 @@ def _install(node: Path) -> None:
         partial.mkdir()
         for name in LOCK_FILES:
             shutil.copyfile(LOCKED / name, partial / name)
+        # npm's own first line would pick whichever Node is on the PATH.
+        npm = node.with_name("npm")
         # No package's own code runs while it is installed.
-        install = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
-        _run_online([node, npm, *install], partial, "setup", "could not be installed")
+        _run_online(
+            [node, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+            partial,
+            "setup",
+            "could not be installed",
+        )
         (partial / "log.txt").unlink()
         shutil.rmtree(folder, ignore_errors=True)
         partial.replace(folder)
 
 
 def _download_browser(node: Path) -> None:
-    # Without `--force` an installed Google Chrome is taken, which pmag must not use.
-    ensure: list[str | Path] = [
-        node,
-        fetched_launcher(),
-        "browser",
-        "ensure",
-        "--force",
-    ]
     with tempfile.TemporaryDirectory(prefix="pmag-fetch-") as scratch:
+        # Without `--force` an installed Google Chrome is taken, which pmag must not use.
         _run_online(
-            ensure, Path(scratch), "browser download", "could not be downloaded"
+            [node, fetched_launcher(), "browser", "ensure", "--force"],
+            Path(scratch),
+            "browser download",
+            "could not be downloaded",
         )
-    required_part("browser", found_browser(), FIX_FETCH)
 
 
 def _run_online(command: list[str | Path], cwd: Path, step: str, failure: str) -> None:
-    kept = {k: v for k, v in os.environ.items() if k not in BROWSER_PATHS}
+    kept = {k: v for k, v in os.environ.items() if k not in KEPT_FROM_FETCH}
     run_program(
         command,
         env=kept | OFF,
