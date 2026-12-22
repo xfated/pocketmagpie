@@ -1227,11 +1227,11 @@ Examples:
 
 ### flicker
 
-Old-film flicker: the brightness jumps on every frame, with dust and scratches if asked. Pair it with grain and a black and white tone.
+Old-film flicker: the brightness wobbles smoothly, with dust and scratches if asked. Pair it with grain and a black and white tone.
 
-- `strength`: {"default": 0.5, "description": "How much the brightness jumps up or down on every frame. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `dust`: {"default": 0, "description": "Dark specks and a few short hairs, new on every frame. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Dust", "type": "number"}
-- `scratches`: {"default": 0, "description": "Thin light lines, nearly upright, that each stay for some frames and drift. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Scratches", "type": "number"}
+- `strength`: {"default": 0.5, "description": "How far the brightness wobbles up and down, a few times a second. 0 is none. Near 1 it flashes and can be hard on the eyes.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
+- `dust`: {"default": 0, "description": "Dark specks and a few short hairs, a different number on every frame, with now and then a blotch. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Dust", "type": "number"}
+- `scratches`: {"default": 0, "description": "Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Scratches", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same flicker.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
