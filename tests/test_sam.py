@@ -22,7 +22,7 @@ def test_the_model_needs_apple_silicon_and_names_both_fixes(monkeypatch):
         sam.check_ready()
 
 
-def test_a_model_that_is_not_fetched_names_both_fixes(mac, uv, installed, never_run):
+def test_a_model_that_is_not_fetched_names_both_fixes(mac, installed, never_run):
     with pytest.raises(
         UserError,
         match="missing.*pmag models fetch cutouts, or.*pmag set-folder cutouts.engine=vision",

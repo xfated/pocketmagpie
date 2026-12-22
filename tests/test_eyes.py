@@ -168,26 +168,22 @@ def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
     assert result.stdout.splitlines() == ["The captions model is ready."]
 
 
-def test_the_watcher_needs_uv_and_the_model_folder(
+def test_the_watcher_needs_the_model_and_uv_only_to_install_its_parts(
     tmp_path, monkeypatch, installed, never_run
 ):
     model = tmp_path / "model"
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: None)
-    with pytest.raises(UserError, match="uv is missing"):
-        LocalWatcher(model, never_run).check_ready()
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     with pytest.raises(UserError, match="model is missing.*pmag models fetch watch"):
         LocalWatcher(model, never_run).check_ready()
     model.mkdir()
     (model / "config.json").write_text("{}")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: None)
+    with pytest.raises(UserError, match="uv is missing"):
+        LocalWatcher(model, never_run).check_ready()
     installed(eyes.ENGINE)
     LocalWatcher(model, never_run).check_ready()
 
 
-def test_parts_that_cannot_be_installed_stop_the_watcher_before_any_clip(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+def test_parts_that_cannot_be_installed_stop_the_watcher_before_any_clip(tmp_path, uv):
     (tmp_path / "config.json").write_text("{}")
 
     def program(command, **options):

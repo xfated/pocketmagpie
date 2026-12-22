@@ -127,6 +127,7 @@ def ensure_packages(
 ) -> None:
     if packages_ready(engine):
         return
+    uv()
     try:
         install_packages(engine, what, run, online=False)
     except Busy:
