@@ -915,6 +915,10 @@ REVEALED = {"words": "HH", "size": 0.2, "in_time": 1, "fade": False, "ease": "li
 REVEAL_ROOM = 0.1 * 0.2 * 640
 
 
+def keys(*pairs):
+    return [{"at": START + frame / FPS, "value": value} for frame, value in pairs]
+
+
 def box_and_ink(chrome, time, **settings):
     page = opened(chrome, **settings)
     seek(page, time)
@@ -1041,6 +1045,62 @@ def test_a_shadow_is_whole_as_a_reveal_comes_to_rest(chrome, drawn):
     assert nearly[3] >= at_rest[3]
 
 
+SMALL_SHADOWED = {**REVEALED, "size": 0.04, "shadow": 1}
+SMALL_REVEAL_ROOM = 0.1 * 0.04 * 640
+SHADOWS = [{}, {"shadow_y": 0.05, "shadow_blur": 0.02}]
+
+
+@pytest.mark.parametrize("shadow", SHADOWS)
+def test_a_shadow_on_small_text_does_not_lower_the_edge_of_a_reveal(
+    chrome, drawn, shadow
+):
+    page = opened(chrome, **SMALL_SHADOWED, **shadow, reveal_in="up")
+    seek(page, 1.2)
+    box = box_of(page)
+    beyond = []
+    for time in [0.5, 0.65, 0.75, 0.85, 0.9, 0.92]:
+        seek(page, time)
+        found = ink(page)
+        if found:
+            beyond.append(beyond_edge(box, found, "bottom"))
+    page.close()
+    assert len(beyond) >= 3
+    assert max(beyond) <= SMALL_REVEAL_ROOM + 1
+
+
+@pytest.mark.parametrize("shadow", SHADOWS)
+def test_a_shadow_on_small_text_is_whole_as_a_reveal_comes_to_rest(
+    chrome, drawn, shadow
+):
+    settings = {**SMALL_SHADOWED, **shadow, "reveal_in": "up"}
+    _, at_rest = box_and_ink(chrome, 1.2, **settings)
+    _, nearly = box_and_ink(chrome, 0.999, **settings)
+    assert nearly[3] >= at_rest[3]
+
+
+@pytest.mark.parametrize("shadow", SHADOWS)
+def test_a_reveal_starts_with_all_of_a_shadow_on_small_text_hidden(
+    chrome, drawn, shadow
+):
+    _, nothing = box_and_ink(chrome, 0, **SMALL_SHADOWED, **shadow, reveal_in="down")
+    assert nothing is None
+
+
+@pytest.mark.parametrize("spacing", [-0.4, keys((0, -0.4), (59, -0.4))])
+def test_a_reveal_does_not_cut_tightly_spaced_letters_as_it_comes_to_rest(
+    chrome, drawn, spacing
+):
+    page = opened(chrome, **REVEALED, piece="word", spacing=spacing, reveal_in="left")
+    seek(page, 1.2)
+    [(_, _, box_right, _)] = rects(page, ".word")
+    at_rest = ink(page)
+    seek(page, 0.999)
+    nearly = ink(page)
+    page.close()
+    assert at_rest[2] > box_right + REVEAL_ROOM + 5
+    assert nearly[2] >= at_rest[2]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -1156,10 +1216,6 @@ def test_delay_holds_the_words_back_and_takes_them_away_early(chrome, drawn):
         seek(page, time)
         assert opacities(page) == shown
     page.close()
-
-
-def keys(*pairs):
-    return [{"at": START + frame / FPS, "value": value} for frame, value in pairs]
 
 
 @pytest.mark.parametrize("words", ["HHH HH", "\u05e9\u05dc\u05d5\u05dd \u05e2\u05dd"])
@@ -1371,12 +1427,7 @@ def test_a_plate_wipes_on_from_its_side_and_leaves_the_same_way(
         found = np.array(ink(page)) + (0, 0, 1, 1)
         assert found == pytest.approx(expected, abs=2)
     seek(page, 0)
-    assert (
-        page.eval_on_selector(
-            ".plate", "(p) => p.checkVisibility({visibilityProperty: true})"
-        )
-        is False
-    )
+    assert not plate_shown(page)
     page.close()
 
 

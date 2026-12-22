@@ -158,9 +158,9 @@ The times must fit inside the effect's length, or the render says how long it ne
 - A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
 - A masked title, the words rising from behind the edge of their own line: `{"piece": "line", "gap": 0.1, "in_time": 0.4, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false}`
-- A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`
+- A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`; keep it short or small enough to fit at its widest
 - A label on a plate: `{"plate": "black", "plate_opacity": 0.7, "plate_corner": 0.2, "plate_in": 0.3, "plate_out": 0.3}`
-- A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`
+- A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
 - A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`

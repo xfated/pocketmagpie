@@ -297,7 +297,8 @@ const reveals = {
 };
 const shadowReach = S.shadow > 0
   ? Math.hypot(S.shadow_x, S.shadow_y) * H + 2 * S.shadow_blur * H : 0;
-const inkRoom = (GLYPH_OVERHANG + S.outline) * fontSize;
+const tightestSpacing = Math.min(0, ...[S.spacing].flat());
+const inkRoom = (GLYPH_OVERHANG + S.outline - tightestSpacing) * fontSize;
 const openSide = -(W + H);
 const sides = ["top", "right", "bottom", "left"];
 
@@ -317,7 +318,8 @@ function revealMove(piece, ink, way, hidden, sign) {
   return { across: sign * across * travelled, down: sign * down * travelled, travelled };
 }
 
-const shadowRoomAtRest = (travelled) => Math.max(0, shadowReach - travelled);
+const shadowRoomAtRest = (travelled) =>
+  shadowReach * Math.max(0, 1 - travelled / (GLYPH_OVERHANG * fontSize));
 
 function reveal(piece, arrived, gone) {
   const ink = inkSpan(piece);
@@ -435,14 +437,15 @@ const heldTime = (time) => S.held ? perFrame(S.held, frameOf(time)) / FPS : time
 
 function drawAt(seconds) {
   const time = heldTime(seconds);
-  writeNumbers(frameOf(time));
-  spaceLetters(frameOf(time));
-  placeAt(frameOf(time));
+  const frame = frameOf(time);
+  writeNumbers(frame);
+  spaceLetters(frame);
+  placeAt(frame);
   const states = pieces.map((_, n) => stateOf(n, time));
   const family = familyAt(time);
   text.style.fontFamily = family;
   if (S.one_at_a_time) { showOnlyTheShownPieces(states); }
-  placeLettersOnTheArcWhenChanged(family + perFrame(S.spacing, frameOf(time)) + states.map((state) => state.started && !state.left ? "1" : "0").join(""));
+  placeLettersOnTheArcWhenChanged(family + perFrame(S.spacing, frame) + states.map((state) => state.started && !state.left ? "1" : "0").join(""));
   pieces.forEach((piece, n) => {
     const { started, left, arrived, gone } = states[n];
     const coming = 1 - arrived;
