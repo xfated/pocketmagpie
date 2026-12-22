@@ -13,6 +13,7 @@ from pocketmagpie.effects.base import (
     Canvas,
     Colour,
     KeyedColour,
+    MotionFps,
     colour_on_frames,
     covered_frames,
     effect,
@@ -64,12 +65,6 @@ def _some_words(words: str) -> str:
 
 def _page_frame(time: Seconds, fps: float) -> int:
     return math.floor(time * fps + 0.5)
-
-
-def _held_or_from_one(motion_fps: float) -> float:
-    if 0 < motion_fps < 1:
-        raise ValueError("must be 0, or from 1 to 60")
-    return motion_fps
 
 
 def _installed(name: str) -> str:
@@ -595,16 +590,7 @@ def text(
         NumberAs,
         Field(description="clock shows seconds as m:ss, or h:mm:ss from an hour."),
     ] = "plain",
-    motion_fps: Annotated[
-        float,
-        AfterValidator(_held_or_from_one),
-        Field(
-            ge=0,
-            le=60,
-            description="0 draws every frame. 1 to 60 holds each drawing for a "
-            "stepped look, counted from the effect's start.",
-        ),
-    ] = 0,
+    motion_fps: MotionFps = 0,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}

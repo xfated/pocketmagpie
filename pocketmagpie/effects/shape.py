@@ -5,12 +5,12 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
-    ColourKey,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
-    covered_frames,
+    MotionFps,
+    coloured_on_reel,
     effect,
+    held_frames,
     layer_over_shot,
     shown_frames,
 )
@@ -36,7 +36,7 @@ BOUNDS = {
 }
 
 
-def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
+def _poses(on: Canvas, moving: dict[str, Moving], frames: list[int]) -> list[Pose]:
     at = {
         name: on_frames(value, on.fps, BOUNDS[name]) for name, value in moving.items()
     }
@@ -51,15 +51,8 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
             sweep=at["sweep"](frame),
             opacity=at["opacity"](frame),
         )
-        for frame in covered_frames(on)
+        for frame in frames
     ]
-
-
-def _coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
-    red, green, blue = channel_expressions(colour, fps)
-    if isinstance(colour, list):
-        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
-    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
 @effect(
@@ -180,6 +173,7 @@ def shape(
         float,
         Field(ge=0, le=0.2, description="Width of a soft edge, part of the height."),
     ] = 0,
+    motion_fps: MotionFps = 0,
 ) -> str:
     """A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes."""
     shown = shown_frames(on)
@@ -204,7 +198,6 @@ def shape(
         "sweep": sweep,
         "opacity": opacity,
     }
-    made = drawing.layer(
-        form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
-    )
-    return layer_over_shot(on, made, "shape", _coloured_on_reel(colour, on.fps))
+    poses = _poses(on, moving, held_frames(on, motion_fps))
+    made = drawing.layer(form, poses, (on.width, on.height), on.fps, on.cache)
+    return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))
