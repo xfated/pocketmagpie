@@ -354,10 +354,7 @@ def _while_working(
             used = _cpu_seconds(process.pid)
             idle = used - used_before < LEAST_WORKING_CPU_SHARE * stall_seconds
             if idle and process.poll() is None:
-                raise Stalled(
-                    f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
-                    "Fix: quit other heavy apps, then try again"
-                ) from None
+                raise _stalled("ffmpeg", stall_seconds) from None
             # `communicate` takes its input only on the first call.
             unsent, used_before = None, used
 
@@ -368,10 +365,64 @@ def _cpu_seconds(pid: int) -> float:
         shown = _run("ps", command, LOOK_UP_SECONDS)
     except ToolError:
         return 0
+    return _clock_seconds(shown.decode())
+
+
+def _clock_seconds(clock: str) -> float:
     seconds = 0.0
-    for part in shown.decode().split(":"):
+    for part in clock.split(":"):
         seconds = seconds * 60 + float(part)
     return seconds
+
+
+def _stalled(what: str, seconds: float) -> Stalled:
+    return Stalled(
+        f"{what} was stopped: it did no work for {seconds:.0f} s. "
+        "Fix: quit other heavy apps, then try again"
+    )
+
+
+# A text layer's processes used 1% of a processor with the browser's pages frozen (5% for
+# 3 s) and at least 21% while drawing, on Linux with 4 cores and HyperFrames 0.10.46.
+LEAST_WORKING_CPU_SHARE_OF_A_TREE = 0.03
+
+
+def _tree_cpu_seconds(root: int) -> dict[int, float]:
+    try:
+        pids = ",".join(map(str, [root, *_below(root)]))
+        command = ["/bin/ps", "-o", "pid=,time=", "-p", pids]
+        shown = _run("ps", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return {}
+    rows = (line.split() for line in shown.decode().splitlines())
+    return {int(pid): _clock_seconds(clock) for pid, clock in rows}
+
+
+READINGS_PER_STALL = 10
+
+
+class _TreeWork:
+    def __init__(self, root: int, stall_seconds: float) -> None:
+        self._root = root
+        self._stall_seconds = stall_seconds
+        self._enough = LEAST_WORKING_CPU_SHARE_OF_A_TREE * stall_seconds
+        self._read_at = self._enough_at = time.monotonic()
+        self._used: dict[int, float] = {}
+        self._worked = 0.0
+
+    def has_stalled(self) -> bool:
+        now = time.monotonic()
+        if now - self._read_at < self._stall_seconds / READINGS_PER_STALL:
+            return False
+        used = _tree_cpu_seconds(self._root)
+        self._worked += sum(
+            max(0, seconds - self._used.get(pid, 0)) for pid, seconds in used.items()
+        )
+        self._read_at = now
+        self._used |= used
+        if self._worked >= self._enough:
+            self._enough_at, self._worked = now, 0
+        return now - self._enough_at > self._stall_seconds
 
 
 GH_SECONDS = 60
@@ -537,6 +588,7 @@ def run_program(
     exempt_launcher: str | None = None,
     online: bool = False,
     guard: Callable[[], UserError | None] | None = None,
+    while_working: bool = False,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
     # `online` is only for downloading a model that was asked for.
@@ -548,6 +600,7 @@ def run_program(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
         started, stopped = time.monotonic(), stop.get()
+        work = _TreeWork(process.pid, timeout)
         try:
             while process.poll() is None:
                 if stopped and stopped.is_set():
@@ -559,7 +612,10 @@ def run_program(
                     )
                 if guard and (stopping := guard()):
                     raise stopping
-                if time.monotonic() - started > timeout:
+                if while_working:
+                    if work.has_stalled() and process.poll() is None:
+                        raise _stalled(f"The {what}", timeout)
+                elif time.monotonic() - started > timeout:
                     raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)
         except BaseException:
