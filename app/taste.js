@@ -233,7 +233,8 @@ const sampleTile = ({ name, description }, slot) =>
 async function showSample(name, slot) {
   const answer = await fetch(`/sample/${encodeURIComponent(name)}`).catch(() => null);
   if (answer?.ok) {
-    const src = URL.createObjectURL(await answer.blob());
+    await answer.body?.cancel();
+    const src = `/sample/${encodeURIComponent(name)}`;
     slot.replaceWith(el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" }));
     return;
   }

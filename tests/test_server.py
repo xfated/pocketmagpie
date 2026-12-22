@@ -1617,6 +1617,7 @@ def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_
     effects_section.get_by_text("Built-in effects").click()
     expect(effects_section.locator("video")).to_have_count(1)
     expect(effects_section).to_contain_text("needs a picture")
+    expect(effects_section.locator("video")).to_have_js_property("readyState", 4)
     expect(effects_section.locator("video")).to_have_js_property("loop", True)
     expect(effects_section.locator("video")).to_have_js_property("muted", True)
     page.evaluate("document.querySelector('#taste video').dataset.same = 'yes'")
