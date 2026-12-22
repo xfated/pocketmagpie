@@ -2145,6 +2145,25 @@ Examples:
 - `{"angle": 0, "x": 0.35}`
 - `{"angle": 45, "x": 0.2, "y": 0.7}`
 
+### gate
+
+White inside the window that the gate effect leaves open, black outside: a box with round corners that holds still. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `ratio`: {"anyOf": [{"maximum": 5, "minimum": 0.2, "type": "number"}, {"type": "null"}], "default": null, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale. null is the shape of the frame, or of the inset's box.", "title": "Ratio"}
+- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "maximum": 1, "minimum": 0.05, "title": "Scale", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "title": "Round", "type": "number"}
+
+Examples:
+
+- `{"ratio": 1.7778, "scale": 0.95, "round": 0.16}`
+- `{"round": 0.2}`
+
 ### noise
 
 Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
