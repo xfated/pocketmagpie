@@ -467,7 +467,9 @@ def test_saturation_1_leaves_the_shot_in_the_letters_as_it_is(tmp_path, letters)
     assert np.ptp(seen(tmp_path, shot, **BARE, glass_saturation=0)[inside]) <= 1
 
 
-@pytest.mark.parametrize(("start", "frames"), [(0, 3), (3, 4), (7, 3), (0, 10), (-2, 5), (7, 6)])
+@pytest.mark.parametrize(
+    ("start", "frames"), [(0, 3), (3, 4), (7, 3), (0, 10), (-2, 5), (7, 6)]
+)
 def test_the_frames_of_the_shot_outside_the_effect_are_kept_to_the_bit(
     tmp_path, letters, start, frames
 ):
