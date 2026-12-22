@@ -49,7 +49,8 @@ mlx-vlm and what it brings in are locked in `pocketmagpie/engines/watch_mlx.py.l
 `pmag models fetch watch` installs them with `uv sync --script --locked` into
 `~/.pocketmagpie/engines/watch_mlx`, on Python 3.12, and `pmag` runs that
 folder's Python without uv. So emptying uv's cache doesn't break the model. When the lock
-file changes or the folder is damaged, `pmag` rebuilds it from uv's cache with `--offline`.
+file changes or the folder's Python is gone, `pmag` rebuilds it from uv's cache with
+`--offline`.
 The model weights are downloaded only by `pmag models fetch watch`, at the revision and file
 hashes in `watch_models.json`.
 

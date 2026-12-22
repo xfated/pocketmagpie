@@ -72,19 +72,16 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
     assert venv == [
         "/bin/uv",
         "venv",
-        "--clear",
         "--python",
         "3.12",
-        folder,
+        Path(second["env"]["VIRTUAL_ENV"]),
     ]
     assert sync == ["/bin/uv", "sync", "--locked", "--active", "--script", eyes.ENGINE]
-    assert second["env"]["VIRTUAL_ENV"] == str(folder)
     assert fetch[:3] == [folder / "bin/python", eyes.ENGINE, "fetch"]
     assert localmodel.packages_ready(eyes.ENGINE)
     for options in (first, second, third):
         assert options["online"] is True
         assert options["timeout"] == localmodel.SETUP_SECONDS
-        assert options["cwd"].name.startswith("pmag-fetch-")
         assert "HF_HUB_OFFLINE" not in options["env"]
     assert [first["what"], second["what"], third["what"]] == [
         "video model setup",
@@ -171,11 +168,9 @@ def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
     assert result.stdout.splitlines() == ["The captions model is ready."]
 
 
-def never_run(command, **options):
-    pytest.fail(f"started {command}")
-
-
-def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch, installed):
+def test_the_watcher_needs_uv_and_the_model_folder(
+    tmp_path, monkeypatch, installed, never_run
+):
     model = tmp_path / "model"
     monkeypatch.setattr(localmodel.shutil, "which", lambda name: None)
     with pytest.raises(UserError, match="uv is missing"):

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from pocketmagpie import health
 from pocketmagpie.state import (
+    Busy,
     HealthSettings,
     State,
     UserError,
@@ -22,6 +23,7 @@ SETUP_SECONDS = 1800
 # uv's cache holds only the packages that fit the Python they were downloaded for, so a
 # rebuild with no network must use the same one.
 PYTHON_VERSION = "3.12"
+INSTALLED_LOCK = "installed-lock.txt"
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
 # use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
@@ -79,16 +81,12 @@ def packages_python(engine: Path) -> Path:
     return packages_folder(engine) / "bin/python"
 
 
-def installed_lock(engine: Path) -> Path:
-    return packages_folder(engine) / "installed-lock.txt"
-
-
 def lock_sha256(engine: Path) -> str:
     return file_sha256(engine.with_name(f"{engine.name}.lock"))
 
 
 def packages_ready(engine: Path) -> bool:
-    marker = installed_lock(engine)
+    marker = packages_folder(engine) / INSTALLED_LOCK
     return (
         packages_python(engine).is_file()
         and marker.is_file()
@@ -97,31 +95,31 @@ def packages_ready(engine: Path) -> bool:
 
 
 def install_packages(
-    engine: Path,
-    what: str,
-    run: Callable[..., None],
-    scratch: Path,
-    *,
-    online: bool,
+    engine: Path, what: str, run: Callable[..., None], *, online: bool
 ) -> None:
-    program = uv()
-    folder = packages_folder(engine)
-    offline = [] if online else ["--offline"]
-    venv = ["venv", "--clear", "--python", PYTHON_VERSION]
-    sync = ["sync", "--locked", "--active", "--script"]
-    env = environment(offline=not online) | {"VIRTUAL_ENV": str(folder)}
-    with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
-        for command in ([*venv, folder], [*sync, engine]):
+    program, folder = uv(), packages_folder(engine)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder.parent) as made:
+        partial = Path(made, folder.name)
+        offline = [] if online else ["--offline"]
+        for command in (
+            ["venv", "--python", PYTHON_VERSION, partial],
+            ["sync", "--locked", "--active", "--script", engine],
+        ):
             run(
                 [program, *command, *offline],
-                env=env,
-                cwd=scratch,
+                env=environment(offline=not online) | {"VIRTUAL_ENV": str(partial)},
+                cwd=Path(made),
                 timeout=SETUP_SECONDS,
                 what=f"{what} setup",
                 failure="could not be installed",
                 online=online,
             )
-        installed_lock(engine).write_text(lock_sha256(engine))
+        (partial / INSTALLED_LOCK).write_text(lock_sha256(engine))
+        with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
+            if folder.exists():
+                folder.replace(Path(made, "replaced"))
+            partial.replace(folder)
 
 
 def ensure_packages(
@@ -129,20 +127,16 @@ def ensure_packages(
 ) -> None:
     if packages_ready(engine):
         return
-    with (
-        locked(model_lock(), WAIT_SECONDS, MODEL_BUSY),
-        tempfile.TemporaryDirectory(prefix="pmag-setup-") as made,
-    ):
-        if packages_ready(engine):
-            return
-        try:
-            install_packages(engine, what, run, Path(made), online=False)
-        except UserError as error:
-            raise UserError(
-                f"The parts that run the {what} are missing or out of date, and "
-                "could not be installed again without the internet. Fix: connect to "
-                f"it and run: {fetch_command}"
-            ) from error
+    try:
+        install_packages(engine, what, run, online=False)
+    except Busy:
+        raise
+    except UserError as error:
+        raise UserError(
+            f"The parts that run the {what} are missing or out of date, and "
+            "could not be installed again without the internet. Fix: connect to "
+            f"it and run: {fetch_command}"
+        ) from error
 
 
 def run_engine(
@@ -196,7 +190,7 @@ def fetch_pinned(
             "folder": str(folder),
         }
         request.write_text(json.dumps(asked))
-        install_packages(engine, what, run, scratch, online=True)
+        install_packages(engine, what, run, online=True)
         run(
             [packages_python(engine), engine, "fetch", request],
             env=environment(offline=False),

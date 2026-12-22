@@ -158,6 +158,18 @@ def mac(monkeypatch):
 
 
 @pytest.fixture
+def uv(monkeypatch):
+    from pocketmagpie import localmodel
+
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+
+
+@pytest.fixture
+def never_run():
+    return lambda command, **options: pytest.fail(f"started {command}")
+
+
+@pytest.fixture
 def installed():
     from pocketmagpie import localmodel
 
@@ -165,7 +177,8 @@ def installed():
         python = localmodel.packages_python(engine)
         python.parent.mkdir(parents=True, exist_ok=True)
         python.touch()
-        localmodel.installed_lock(engine).write_text(localmodel.lock_sha256(engine))
+        marker = localmodel.packages_folder(engine) / localmodel.INSTALLED_LOCK
+        marker.write_text(localmodel.lock_sha256(engine))
 
     return install
 
