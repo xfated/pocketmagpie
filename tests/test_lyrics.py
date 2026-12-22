@@ -191,17 +191,17 @@ def test_the_beat_counts_reel_beats_from_the_song_start(folder, tmp_path, fake):
     run_pmag("set", "song.start=2")
     shown = run_pmag("song", "--kept", "tune")["lyrics"]
     assert [(line["start"], line["at"], line["beat"]) for line in shown] == [
-        (1.0, None, None),
         (3.0, 1.0, 2),
         (5.0, 3.0, 6),
+        (1.0, None, None),
     ]
 
     run_pmag("set", "song.delay=1")
     later = run_pmag("song", "--kept", "tune")["lyrics"]
     assert [(line["at"], line["beat"]) for line in later] == [
-        (None, None),
         (2.0, 2),
         (4.0, 6),
+        (None, None),
     ]
 
 
@@ -330,6 +330,7 @@ def test_a_long_song_keeps_every_line_and_the_words_heard_in_the_reel(
     assert len(found["lyrics"]) == 40
     with_words = [line["start"] for line in found["lyrics"] if "words" in line]
     assert with_words == [20, 22, 24, 26, 28, 30, 32, 34]
+    assert all("words" in line for line in found["lyrics"][:8])
 
 
 def test_lyrics_saved_without_words_still_load():

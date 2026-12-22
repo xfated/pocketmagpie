@@ -1035,7 +1035,7 @@ def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path(monkeypatch):
 
     def followed(shown, freeze):
         shown = shown.model_copy(update={"freeze": freeze})
-        return render._followed(shown, file, 9 / 16, None, "fill", cut)
+        return render.followed(shown, file, 9 / 16, None, "fill", cut)
 
     for shown in (clip, inset):
         assert followed(shown, False) == "a path"

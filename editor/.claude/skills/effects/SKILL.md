@@ -38,7 +38,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   `pmag cutouts` with the same `clip`, `start`, `end` and `of` gives the matte (cached).
 - A `crossings` entry is a foreground object that enters across one edge and leaves across
   the opposite one (two crossers that overlap in the frame may be missed); its `widest`
-  moment may suit an object wipe into the next shot.
+  moment may suit an object wipe into the next shot, with a whoosh whose `pan` goes from
+  its `entry` side to its `exit` side (left to right is `[-0.5, 0.5]`).
 - The biggest moments sit on the song's `changes` (`pmag song --json`), big ones on
   downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
@@ -58,15 +59,23 @@ and whether it loops. A kind that loops is a bed: make it once and place it back
 | motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
 | cinematic | trailer weight: builds, big arrivals, falls, tension | `impact`, `braam`, `sub_drop`, `downer`, `drone`, `tonal_riser`, `reverse_cymbal`, `ping`, `sting`, `heartbeat`, `whip`, `ringing` |
 | vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer` |
-| nature and people | the sound of the place, weather, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause` |
+| nature and people | the sound of the place, water, weather, birds and insects, fire, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause`, `birds`, `stream`, `waterfall`, `campfire`, `cicadas`, `underwater` |
 
 - Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
   on it for the attack and a `sub_drop` under it for weight. Give each a job and turn the
   lower layers down; two sounds in the same band only blur each other.
 - Use a `braam` or a `sting` at most once in a reel, and `buzzer`, `scratch` or
   `cash_register` only when the footage makes the joke.
+- `pan` on a sound follows the picture: -1 is left, 0 (left out) the middle, 1 right, and
+  `[from, to]` moves it over its whole length. A whip or a car that crosses the frame goes the
+  way the picture moves; a small detail sits to its side of the frame at about 0.3 to 0.5.
+  Never pan a deep hit or a bed. A phone in the hand plays nearly mono, so nothing may
+  depend on it.
 - `beep` and `buzzer` are steady full tones, far louder than the other kinds at the same
   `volume`: start near -14.
+- `birds` is for a quiet background. When birds are heard up close or alone, a recording is
+  better: `pmag sounds find birdsong forest`. Gulls, owls, frogs and other single animals:
+  recordings only.
 - Made sounds are synthesised. For real voices, cheering, laughing, animals, engines or
   city streets use a recording: `pmag sounds find crowd cheering`, `pmag sounds find city
   street ambience`, `pmag sounds find dog bark`, `pmag sounds find motorbike engine`.
@@ -124,7 +133,7 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
 - **Flash hold**, the screen goes white and stays a beat before the next shot (`hold` is part of the length): `{"then": {"transition": "dip", "length": 0.5, "settings": {"colour": "white", "hold": 0.2}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Pull-out**, the mirror of a zoom-through: the shot shrinks away from a point and the next one lands from far, growing to fill the frame, at one speed through the cut (`ease` takes the key eases): `{"then": {"transition": "zoom", "length": 0.6, "settings": {"way": "out", "ease": "linear"}}, "sounds": [{"sound": "whoosh", "at": "16b", "align": "peak", "volume": -8}]}`
-- **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut: `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8}]}`
+- **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut and moving with the picture (`angle` 0 moves it to the right, so `pan` runs left to right; with `angle` 180 swap the two): `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8, "pan": [-0.5, 0.5]}]}`
 - **Tile change** between places, tiles turning over in random order with a click each: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 6, "rows": 4, "order": "random", "seed": 3, "stagger": 0.85}}}}, "sounds": [{"sound": "click", "at": "32b"}, {"sound": "click", "at": "32.5b"}]}`
 - **Checker** of small squares into the next shot: `{"then": {"transition": "reveal", "length": 0.4, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 12, "rows": 8, "order": "rows", "stagger": 0.7}}}}}`
 - **Tiles in your own order**, tiles turning two at a time, a chosen tile first: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 3, "rows": 3, "order": "list", "sequence": [[2, 2]], "together": 2, "stagger": 0.9}}}}}`
@@ -147,6 +156,8 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Landing**, a two-second fade out to black at the end, with the song keyed down: `{"effects": [{"effect": "fade", "from": 56.0, "to": 58.0, "settings": {"way": "out", "colour": "black"}}], "mix": {"song_volume": [{"at": 56.0, "value": 0}, {"at": 58.0, "value": -30, "ease": "cubic-in"}]}}`
 - **Ring draw-on**, a ring that draws itself round a subject from the bottom, anticlockwise: `{"effects": [{"effect": "shape", "from": 6.0, "to": 7.0, "settings": {"shape": "ellipse", "x": 0.5, "y": 0.45, "width": 0.4, "height": 0.4, "fill": false, "line": 0.01, "colour": "white", "sweep_from": 180, "clockwise": false, "sweep": [{"at": 6.0, "value": 0}, {"at": 6.6, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "whoosh", "at": 6.0, "volume": -10}]}`
 - **Arrow** drawn on to a point, the head travelling with the line, with a tick as it arrives: `{"effects": [{"effect": "path", "from": 6.0, "to": 8.0, "settings": {"points": [[0.2, 0.7], [0.3, 0.52], [0.55, 0.45]], "smooth": true, "line": 0.007, "colour": "white", "end": "arrow", "draw_to": [{"at": 6.0, "value": 0}, {"at": 6.5, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "tick", "at": 6.5}]}`
+- **Call-out that follows**, a dot on an object, a leader line and a name on a plate that all stay with it while it or the camera moves. Run `pmag object-keys <shot> --from <s> --to <s>` without `--at` first: it prints a `pmag cutouts` command. Read the object's point off the clip at that command's `--start` (`pmag frames`), run `object-keys` again with `--at x,y`, and run the `pmag cutouts` command it now prints (a Mac). Then `object-keys` with `--json` gives the keys of the dot and the leader (a `path` whose points start at 0,0, with the keys as its `x` and `y`), and once more with `--offset 0.14,-0.13`, the leader's far end, those of the `text` with its `plate`. One effects list serves every format and the keys are one format's own, so set the project to that one format (`pmag set formats=...`) before you paste them and render. Give the effects the same `from` and `to` as the keys, and pick `--anchor` for the part of the object to point at. The keys leave the frame with the object (`outside` says when), so put the label on the side with room. These keys are made up, to show where the real ones go: `{"effects": [{"effect": "shape", "from": 6.0, "to": 8.0, "settings": {"shape": "ellipse", "width": 0.04, "height": 0.04, "colour": "white", "x": [{"at": 6.0, "value": 0.42}, {"at": 8.0, "value": 0.58}], "y": [{"at": 6.0, "value": 0.55}, {"at": 8.0, "value": 0.5}]}}, {"effect": "path", "from": 6.0, "to": 8.0, "settings": {"points": [[0, 0], [0.14, -0.13]], "line": 0.004, "colour": "white", "x": [{"at": 6.0, "value": 0.42}, {"at": 8.0, "value": 0.58}], "y": [{"at": 6.0, "value": 0.55}, {"at": 8.0, "value": 0.5}]}}, {"effect": "text", "from": 6.0, "to": 8.0, "settings": {"words": "Old tower", "font": "Helvetica", "size": 0.03, "colour": "white", "plate": "black", "plate_corner": 0.3, "x": [{"at": 6.0, "value": 0.56}, {"at": 8.0, "value": 0.72}], "y": [{"at": 6.0, "value": 0.42}, {"at": 8.0, "value": 0.37}]}}]}`
+- **Still call-out**, the same over a shot that holds still, with plain `x` and `y` read off `pmag frames`: `{"effects": [{"effect": "shape", "from": 6.0, "to": 8.0, "settings": {"shape": "ellipse", "width": 0.04, "height": 0.04, "colour": "white", "x": 0.42, "y": 0.55}}, {"effect": "path", "from": 6.0, "to": 8.0, "settings": {"points": [[0.42, 0.55], [0.56, 0.42]], "line": 0.004, "colour": "white"}}, {"effect": "text", "from": 6.0, "to": 8.0, "settings": {"words": "Old tower", "font": "Helvetica", "size": 0.03, "colour": "white", "plate": "black", "plate_corner": 0.3, "x": 0.56, "y": 0.42}}]}`
 - **Route**, a dashed line that travels to a dot. For a map, list it after an `overlay` of a map picture the user added with `pmag pictures`: no command makes a map, so take the points from that picture: `{"effects": [{"effect": "path", "from": 10.0, "to": 14.0, "settings": {"points": [[0.18, 0.78], [0.35, 0.6], [0.62, 0.62], [0.58, 0.42], [0.8, 0.26]], "smooth": true, "line": 0.006, "dash": 0.018, "gap": 0.012, "end": "dot", "colour": "#ff3000", "draw_to": [{"at": 10.0, "value": 0}, {"at": 12.5, "value": 1, "ease": "cubic-in-out"}]}}], "sounds": [{"sound": "pop", "at": 12.5, "volume": -8}]}`
 - **Hand-drawn circle** round something, drawn on and then boiling in stepped motion (eight points make it round, and these are for a 9:16 frame: move and size them to the subject): `{"effects": [{"effect": "path", "from": 16.0, "to": 19.0, "settings": {"points": [[0.5, 0.338], [0.641, 0.37], [0.7, 0.45], [0.641, 0.53], [0.5, 0.562], [0.359, 0.53], [0.3, 0.45], [0.359, 0.37]], "form": "closed", "smooth": true, "line": 0.006, "colour": "#ffd400", "wobble": 0.006, "wobble_length": 0.08, "wobble_every": 0.25, "motion_fps": 12, "draw_to": [{"at": 16.0, "value": 0}, {"at": 16.6, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "swish", "at": 16.0, "volume": -10}]}`
 - **Underline** swipe under a word, quick and a little uneven: `{"effects": [{"effect": "path", "from": 20.0, "to": 22.0, "settings": {"points": [[0.25, 0.565], [0.5, 0.558], [0.76, 0.552]], "smooth": true, "line": 0.009, "colour": "#ff3000", "wobble": 0.003, "wobble_length": 0.1, "draw_to": [{"at": 20.0, "value": 0}, {"at": 20.25, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "swish", "at": 20.0, "volume": -10}]}`
@@ -206,7 +217,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in**). No other effect, transition or mask reads them yet, so do not promise one that does.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in**), and `pmag object-keys` reads them to place keys (see **Call-out that follows**). No other effect, transition or mask reads them yet, so do not promise one that does.
 
 ## Not built yet
 

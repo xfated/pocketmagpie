@@ -1288,7 +1288,7 @@ def _edit(
         return add_revision(folder, old, command, change([*old.clips]))
 
 
-def _clip(clips: list[Clip], number: int) -> Clip:
+def clip_numbered(clips: list[Clip], number: int) -> Clip:
     if not 1 <= number <= len(clips):
         raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
     return clips[number - 1]
@@ -1329,7 +1329,7 @@ def _left_out_shot(folder: Folder, shots: list[Shot], id: str) -> str | None:
 
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        old, found = _clip(clips, number), load_shots(folder)
+        old, found = clip_numbered(clips, number), load_shots(folder)
         here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
@@ -1372,8 +1372,8 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
 
 def move(folder: Folder, number: int, to: int) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        _clip(clips, to)
-        clips.remove(clip := _clip(clips, number))
+        clip_numbered(clips, to)
+        clips.remove(clip := clip_numbered(clips, number))
         clips.insert(to - 1, clip)
         return clips
 
@@ -1394,7 +1394,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
         return float(match[1]) * median(b - a for a, b in pairwise(song.beats))
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         _forward(old, number)
         rate = _plain_speed(old, number)
         if moves.keyed(old.moves):
@@ -1429,7 +1429,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 
 def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         _plain_speed(old, number)
         _not_frozen(old, number)
         files = {file.id: file.video for file in videos(folder)}
@@ -1511,7 +1511,7 @@ def crop(
     }
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         crops = {**old.crops}
         crop = crops.pop(format, Crop())
         if new:
@@ -1556,7 +1556,7 @@ def grade(
         return _set(folder, {"grade": new.model_dump()}, command)
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = _clip(clips, number)
+        old = clip_numbered(clips, number)
         clips[number - 1] = old.model_copy(
             update={"grade": changed(old.grade), "pinned": True}
         )
@@ -1573,7 +1573,7 @@ def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool
 
 def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        new = _clip(clips, number).model_copy(update={"pinned": pinned})
+        new = clip_numbered(clips, number).model_copy(update={"pinned": pinned})
         clips[number - 1] = new
         return clips
 
