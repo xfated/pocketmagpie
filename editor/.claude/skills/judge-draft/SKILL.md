@@ -28,6 +28,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      the moment names people or a person was seen during the action (null when that can't
      be told). Events from the
      notes are hints: when one has `sure: false`, check it on frames before you act on it;
+   - `reference`: the draft against the brief's reference, frame by frame, with its `sheets`
+     to read (follow-reference). It is null when the brief names none;
    - `song_parts`: the reel split where a listener hears the song change. For each part, the
      `change` that starts it, `cut` (the nearest cut minus the change, in seconds),
      `on_screen` (what else starts there), and how many `shots` start in it, the `shortest`
@@ -74,6 +76,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
   (`pmag taste --json`).
+- It follows the reference, if there is one: every point of follow-reference, "After every
+  render". No caption is off its time.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch

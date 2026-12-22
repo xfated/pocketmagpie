@@ -44,6 +44,7 @@ model or notes, so ask none of the questions above.
 | -- | -- |
 | Understand what the user needs | brief |
 | A finished video from one request, without stops | one-pass |
+| Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
 | The user says "get creative", or that an idea or draft is too safe | get-creative |
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
@@ -163,7 +164,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   again with `--again`, on the owner's yes. The lines heard in the reel (up to the project's
   `length`) come first. A
   cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
-  screen without the owner's yes: they are someone else's words.
+  screen without the owner's yes: they are someone else's words. A reference with the same song has
+  better times (follow-reference).
 
 ## The "made with PocketMagpie" sign-off
 

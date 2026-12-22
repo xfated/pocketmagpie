@@ -11,7 +11,8 @@ A note says where something felt wrong. The thing it names is the nearest thing 
 point at, and a cause they give is a clue. You are the director: find what is really wrong.
 Before you change anything, work out these four for each note:
 
-1. **What is there.** Look at that place: frames, the edit, the song and the sounds. Measure
+1. **What is there.** Look at that place: frames, the edit, the song and the sounds, and the same
+   moment of the reference, if there is one (follow-reference). Measure
    what can be measured, such as how far a hit is from the beat or how large a zoom is.
 2. **Why it bothers a viewer.** Imagine only the named thing changed: another colour, a
    shorter length. If the place would still feel wrong, the cause is larger: the effect

@@ -45,7 +45,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   beat, and `busy` in `pmag fits --json` where they come fast.
 - A change under singing lands on the start of the word it belongs to (`words` in
   `pmag song --json`, after `pmag songs lyrics`; a word's reel time is its line's `at` + the
-  word's `start` - the line's `start`). An effect that builds up, such as a bloom, reaches its
+  word's `start` - the line's `start`; with a reference on the same song, its caption times come
+  first, see follow-reference). An effect that builds up, such as a bloom, reaches its
   peak there, with the cut on the same time. Where the song has neither words nor beats at
   that moment, don't pick a round second in silence: say that the time is a guess and ask the
   owner which word or moment it should hit.
