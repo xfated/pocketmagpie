@@ -1406,7 +1406,7 @@ Examples:
 Film grain that changes every frame, the same size in a draft and a final.
 
 - `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `size`: {"default": 0.003, "description": "One grain, as a part of the frame's height.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
+- `size`: {"default": 0.0014, "description": "One grain, as a part of the frame's shorter side. The default is as fine as scanned film; a larger size looks like a coarse, fast stock.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
@@ -1416,7 +1416,7 @@ Film grain that changes every frame, the same size in a draft and a final.
 Examples:
 
 - `{"amount": 0.5}`
-- `{"amount": 0.8, "size": 0.005, "colour": true, "seed": 7}`
+- `{"amount": 0.8, "size": 0.003, "colour": true, "seed": 7}`
 
 ### grid
 
@@ -2064,6 +2064,25 @@ Examples:
 - `{}`
 - `{"angle": 0, "x": 0.35}`
 - `{"angle": 45, "x": 0.2, "y": 0.7}`
+
+### gate
+
+White inside the window that the gate effect leaves open, black outside: a box with round corners that holds still. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `ratio`: {"anyOf": [{"maximum": 5, "minimum": 0.2, "type": "number"}, {"type": "null"}], "default": null, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale. null is the shape of the frame, or of the inset's box.", "title": "Ratio"}
+- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "maximum": 1, "minimum": 0.05, "title": "Scale", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "title": "Round", "type": "number"}
+
+Examples:
+
+- `{"ratio": 1.7778, "scale": 0.95, "round": 0.16}`
+- `{"round": 0.2}`
 
 ### noise
 
