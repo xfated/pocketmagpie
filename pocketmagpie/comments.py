@@ -20,7 +20,15 @@ from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
-from pocketmagpie.state import Folder, State, UserError, actor, locked, replace_file
+from pocketmagpie.state import (
+    Folder,
+    State,
+    UserError,
+    actor,
+    frame_at,
+    locked,
+    replace_file,
+)
 from pocketmagpie.taste import current_taste, taste_rows
 from pocketmagpie.timing import clip_time
 
@@ -121,7 +129,7 @@ def _checked_spot(folder: Folder, cut: Revision, spot: Spot) -> Spot:
 
 
 def _frame_start(start: float, length: float, fps: float) -> float:
-    frame = min(int(start * fps + 1e-3), round(length * fps) - 1)
+    frame = min(int(start * fps + 1e-3), frame_at(length, fps) - 1)
     return frame / fps
 
 

@@ -235,7 +235,7 @@ def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut()
     cut = reel([0.516, 0.5, 0.5], [CUT, CUT, CUT])
     [first, second] = cuts_on_beats(cut, Beats([0, 0.5, 1.2], FPS, 2), FPS, [])
     assert (first.at, first.beat, first.off_by) == (0.5, "1b", 0)
-    assert (second.at, second.beat, second.off_by) == (1.0, None, -0.133)
+    assert (second.at, second.beat, second.off_by) == (1.0, None, -0.167)
 
 
 @pytest.mark.parametrize(

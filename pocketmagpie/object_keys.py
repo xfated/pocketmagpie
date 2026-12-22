@@ -31,7 +31,7 @@ from pocketmagpie.proxies import clips
 from pocketmagpie.render import PlannedSize, followed, planned_sizes
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
-from pocketmagpie.state import Folder, Seconds, State, UserError
+from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 
 POSITION_DIGITS = 4
 SAME_CORNER = 1e-6
@@ -267,7 +267,7 @@ def _thinned(positions: Positions, tolerance: float) -> list[int]:
 
 
 def _rendered_frames(start: Seconds, end: Seconds, fps: float) -> range:
-    return range(round(start * fps), round(end * fps))
+    return range(frame_at(start, fps), frame_at(end, fps))
 
 
 def _time_in_span(frame: int, fps: float, span: Span) -> Seconds:
@@ -301,7 +301,7 @@ def _keys_of_format(
             f"{span[0]:g} to {span[1]:g} s is shorter than one frame. Fix: change "
             "--from or --to"
         )
-    first_of_shot = round(shot.starts * fps)
+    first_of_shot = frame_at(shot.starts, fps)
     anchors = np.array(
         [
             _anchor_in_clip(

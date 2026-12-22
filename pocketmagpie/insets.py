@@ -9,10 +9,10 @@ from pocketmagpie.colour import Gamma
 from pocketmagpie.effects.base import Colour, Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
-from pocketmagpie.keys import Key, Keyed, check_within, frame_at
+from pocketmagpie.keys import Key, Keyed, check_within
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.sound import Decibels
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 

@@ -16,11 +16,11 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
-from pocketmagpie.keys import UNIT, Key, expression, frame_at
+from pocketmagpie.keys import UNIT, Key, expression
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, Seconds
+from pocketmagpie.state import Folder, Seconds, frame_at
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import Source

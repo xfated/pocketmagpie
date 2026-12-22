@@ -2,13 +2,16 @@ import hashlib
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
-from helpers import make_trip, pmag
+from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import watch
 from pocketmagpie.cli import app
-from pocketmagpie.sound import timeline
+from pocketmagpie.scan import library, scan
+from pocketmagpie.sound import sight, timeline
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
     Window,
@@ -158,6 +161,26 @@ def test_a_classifier_that_hears_nothing_in_a_clip_with_sound_is_not_cached(fold
     assert not list((folder.state / "cache/sounds").glob("*.json"))
 
 
+def test_a_clip_shorter_than_a_window_may_be_heard_as_nothing(folder):
+    class Deaf(Fake):
+        def classify(self, wav):
+            return []
+
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=d=0.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=d=0.5",
+        folder.root / "d.mp4",
+    )
+    scan(folder)
+    assert sound_timeline(folder, "c003", 0, None, 0.5, Deaf()).events == []
+
+
 def test_changing_the_groups_or_silence_level_hears_the_clip_again(folder, monkeypatch):
     fake = Fake()
     sound_timeline(folder, "c002", 0, None, 0.5, fake)
@@ -207,3 +230,147 @@ def test_an_unknown_classifier_setting_names_the_choices(folder):
     Config(active_folder=folder.root, sound_classifier="nope").save(config_path())
     with pytest.raises(UserError, match="apple_sound_analysis"):
         sound_timeline(folder, "c002", 0, None, 0.5)
+
+
+# Apple's SNClassifierIdentifierVersion1 knownClassifications, as two macOS 27 dumps list them.
+APPLE_CLASSES = set(
+    (Path(__file__).parent / "apple_sound_classes.txt").read_text().split()
+)
+
+
+def test_every_group_names_only_classes_that_apple_has():
+    named = {name for names in timeline.GROUPS.values() for name in names}
+    assert named - APPLE_CLASSES == set()
+
+
+def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(folder):
+    blue_strip_photo(folder.root / "a.jpg")
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=d=2",
+        folder.root / "d.mp4",
+    )
+    scan(folder)
+    fake = Fake()
+    found = sight.every_clip(folder, 0.5, fake)
+    lengths = {file.clip: file.video.duration for file in library(folder).files}
+    assert [(each.clip, each.length) for each in found] == [
+        ("c002", round(lengths["c002"], 3)),
+        ("c004", round(lengths["c004"], 3)),
+    ]
+    assert [(s.label, s.seconds, s.peak) for s in found[0].sounds] == [
+        ("laughter", 1, 0.9),
+        ("music", 1, 0.6),
+    ]
+    pmag("set", "exclude_clips=c002")
+    assert [each.clip for each in sight.every_clip(folder, 0.5, fake)] == ["c004"]
+    assert fake.calls == 2
+
+
+def test_kinds_are_summed_over_their_spans_longest_first():
+    found = sight._totals(
+        [
+            timeline.Event(label="wind", start=0, end=1, peak=0.6),
+            timeline.Event(label="train", start=1, end=3, peak=0.7),
+            timeline.Event(label="wind", start=4, end=5.5, peak=0.8),
+        ]
+    )
+    assert [(s.label, s.seconds, s.peak) for s in found] == [
+        ("wind", 2.5, 0.8),
+        ("train", 2, 0.7),
+    ]
+
+
+def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypatch):
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
+    Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
+    shown = pmag("sound-timeline", "--all")
+    assert [each["clip"] for each in shown["clips"]] == ["c002"]
+    assert set(shown["clips"][0]) == {"clip", "length", "sounds", "unseen"}
+    plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert plain.endswith(
+        "\nc002  laughter 1 s (0.90, unchecked), music 1 s (0.60, unchecked)\n"
+    )
+    pmag("set", "exclude_clips=c002")
+    quiet = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert quiet.endswith("\nNo clip has a sound track.\n")
+    for args, problem in (
+        (["c002", "--all"], "--all hears whole clips"),
+        (["--all", "--start", "1"], "--all hears whole clips"),
+        ([], "give a clip, such as c014, or --all"),
+    ):
+        result = CliRunner().invoke(app, ["sound-timeline", *args])
+        assert problem in result.stderr
+
+
+def heard_at(label, start, end):
+    return timeline.Event(label=label, start=start, end=end, peak=0.9)
+
+
+def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera_in_it():
+    looked = [
+        sight.Sight(0, 6, {"a car or bus"}, True),
+        sight.Sight(6, 12, {"on foot", "running water or waves"}, True),
+    ]
+    assert [
+        sight.seen(heard_at(label, start, end), looked)
+        for label, start, end in [
+            ("train", 1, 3),
+            ("traffic", 1, 3),
+            ("footsteps", 7, 8),
+            ("water", 5, 7),
+            ("rain", 7, 9),
+            ("wind_noise", 1, 2),
+            ("birds", 13, 14),
+            ("traffic", 6, 8),
+            ("footsteps", 5, 6),
+            ("laughter", 1, 2),
+        ]
+    ] == [False, True, True, True, False, None, None, False, False, None]
+    unclear = [sight.Sight(0, 6, {"on foot"}, False)]
+    assert sight.seen(heard_at("water", 1, 2), unclear) is None
+
+
+def test_every_kind_is_seen_as_choices_that_the_video_model_is_offered():
+    offered = set(watch.SOUND_SOURCES + watch.CAMERA_PLACES)
+    assert set(sight.SEEN_AS) == set(timeline.GROUPS)
+    assert {name for names in sight.SEEN_AS.values() for name in names} <= offered
+
+
+def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
+    found = [
+        heard_at("train", 0, 2).model_copy(update={"seen": False}),
+        heard_at("traffic", 0, 2).model_copy(update={"seen": True}),
+        heard_at("traffic", 4, 5).model_copy(update={"seen": False}),
+        heard_at("birds", 6, 7),
+    ]
+    assert [(k.label, k.seconds, k.seen) for k in sight._totals(found)] == [
+        ("traffic", 2, True),
+        ("birds", 1, None),
+    ]
+    assert sight._unseen(found) == ["train"]
+
+
+def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
+    looked = [sight.Sight(0, 3, {"people laughing"}, True)]
+    monkeypatch.setattr(sight, "sights", lambda folder, clip: looked)
+    [clip] = sight.every_clip(folder, 0.5, Fake())
+    assert [(k.label, k.seen) for k in clip.sounds] == [("laughter", True)]
+    assert clip.unseen == ["music"]
+    found = sight.seen_timeline(folder, "c002", 0, None, 0.5, Fake())
+    assert [(e.label, e.seen) for e in found.events] == [
+        ("laughter", True),
+        ("music", False),
+    ]
+    first = sight.seen_timeline(folder, "c002", 0, 1, 0.5, Fake())
+    assert [(e.label, e.seen) for e in first.events] == [("laughter", True)]
+    Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
+    plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert plain.endswith("\nc002  laughter 1 s (0.90, seen); not seen: music\n")
