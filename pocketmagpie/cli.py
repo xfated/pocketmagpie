@@ -1514,7 +1514,8 @@ def build(
     only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to
     2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a
     rough outline of 3 or more points round the main subject, in parts of the box; left
-    out, what stands out near the middle. line: the colour of the lines. For oil:
+    out, what stands out near the middle. line: the colour of the lines, for oil of the
+    sketch. For oil:
     sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the
     widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
     paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default

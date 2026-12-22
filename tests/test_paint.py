@@ -1,5 +1,4 @@
 import json
-import shutil
 from typing import get_args
 
 import cv2
@@ -12,6 +11,7 @@ from test_insets import (
     box,
     build_refusal,
     draft_frames,
+    folder,
     seen,
     shots,
     trip,
@@ -22,17 +22,11 @@ from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Paint
 from pocketmagpie.layers.paint import painted_frames
-from pocketmagpie.state import open_folder
 
-__all__ = ["trip"]
+__all__ = ["folder", "trip"]
 
 WIDTH, HEIGHT, FRAMES = 90, 160, 10
 SKY, GROUND = (90, 150, 210), (60, 110, 40)
-
-
-@pytest.fixture
-def folder(tmp_path, trip):
-    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
 @pytest.fixture(scope="module")
@@ -107,6 +101,46 @@ def test_lines_are_light_over_a_shot_and_dark_on_white(painted):
     drawn = light[..., 3] > 200
     assert light[drawn][:, :3].mean() > 220
     assert dark[drawn][:, :3].mean() < 60
+
+
+@pytest.mark.parametrize("line", ["#ff8800", "#ffd400"])
+def test_a_bright_line_on_a_light_page_still_shades_the_dark_parts(painted, line):
+    frame = painted(kind="ink", tier="full", line=line, loose=0, **ON_WHITE)[-1]
+    inked = drawn_on(frame)
+    assert inked[130:, 10:-10].mean() > inked[:50, 10:-10].mean()
+
+
+@pytest.mark.parametrize("kind", ["ink", "marker", "outline"])
+def test_lines_are_light_on_a_black_canvas(painted, kind):
+    frame = painted(kind=kind, tier="full", canvas="#000000", subject=DISC)[-1]
+    assert (frame[..., :3].min(axis=2) > 200).sum() > 100
+
+
+def test_an_outline_leaves_the_background_empty(painted):
+    frame = painted(kind="outline", tier="full", loose=0, **ON_WHITE)[-1]
+    assert not drawn_on(frame)[:, 70:].any()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_loose_hand_changes_every_kind(painted, kind):
+    careful, loose = (
+        painted(kind=kind, tier="quick", loose=loose, **ON_WHITE)[-1]
+        for loose in (0, 1)
+    )
+    assert not np.array_equal(careful, loose)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        [[0.48, 0.48], [0.52, 0.48], [0.52, 0.52], [0.48, 0.52]],
+        [[0.3, 0.3], [0.7, 0.7], [0.7, 0.3], [0.3, 0.7]],
+    ],
+    ids=["tiny", "self-crossing"],
+)
+def test_any_subject_gets_an_outline(painted, subject):
+    frame = painted(kind="outline", canvas="#ffffff", subject=subject)[-1]
+    assert drawn_on(frame).any()
 
 
 def test_the_pencil_draws_before_the_brush(painted):

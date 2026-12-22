@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie.layers.drawing import Patchwork, noise
+from pocketmagpie.layers.drawing import Patchwork, noise, shares_before
 from pocketmagpie.layers.planned import PLAN_LINES, Picture, Plane, Share
 from pocketmagpie.layers.subject import Subject
 
@@ -187,31 +187,21 @@ def _softened(picture: Picture, width: float) -> Picture:
     return np.asarray(cv2.GaussianBlur(picture, (0, 0), max(width / 9, 0.8)), np.uint8)
 
 
-def visits_in_turn(
-    work: Sequence[float], starts: Share, ends: Share, chance: np.random.Generator
-) -> list[tuple[Share, Share]]:
-    """Bursts with pauses between them, a little into one another, in the order given."""
-    lengths = [each**0.6 for each in work]
-    usual = sum(lengths) / max(len(lengths), 1)
-    at, slots = 0.0, []
-    for length in lengths:
-        slots.append((at, length))
-        rests = chance.random() < 0.35
-        at += length * (1.0 if rests else 0.7) + (0.45 * usual if rests else 0)
-    whole = max((at + length for at, length in slots), default=1) or 1
-    scale = (ends - starts) / whole
-    return [(starts + at * scale, length * scale) for at, length in slots]
+def _in_bursts(
+    count: int, starts: Share, ends: Share, chance: np.random.Generator
+) -> list[Share]:
+    pauses = np.where(chance.random(count) < 0.35, 1.45, 0.7)
+    begins = starts + (ends - starts) * shares_before(pauses)
+    return [float(each) for each in begins]
 
 
 def _planned_visits(
     areas: Patchwork, reached: Plane, used: Pass, chance: np.random.Generator
 ) -> dict[tuple[int, int], Visit]:
-    work = [float(reached[areas.names == name].sum()) ** 0.5 for name in areas.order]
-    begins = (
-        np.concatenate([[0], np.cumsum(work)[:-1]])
-        / max(sum(work), 1)
-        * LAST_AREA_STARTS
+    work = np.array(
+        [reached[areas.names == name].sum() ** 0.5 for name in areas.order], np.float64
     )
+    begins = shares_before(work) * LAST_AREA_STARTS
     window = 1 - LAST_AREA_STARTS - 0.12
     visits = {}
     for name, begin in zip(areas.order, begins.tolist(), strict=True):
@@ -385,11 +375,11 @@ def _accents(
                     len(PASSES),
                 )
             )
-    slots = visits_in_turn([1] * len(found), ACCENTS_START, 0.985, chance)
+    slots = _in_bursts(len(found), ACCENTS_START, 0.985, chance)
     shuffled = chance.permutation(len(found)).tolist()
     return [
         found[number]._replace(starts=starts)
-        for number, (starts, _) in zip(shuffled, slots, strict=True)
+        for number, starts in zip(shuffled, slots, strict=True)
     ]
 
 
@@ -408,8 +398,9 @@ def strokes_for(
     seen: _RoughlySoFar | None = None
     for number in style.tier.passes:
         used = PASSES[number]
-        roughly = style.tier.reach * (1 if style.tier.reach >= 1 else 0.75**number)
-        reached = np.asarray(away <= (roughly if roughly < 1 else np.inf), np.float32)
+        reach = style.tier.reach
+        roughly = reach * 0.75**number if reach < 1 else np.inf
+        reached = np.asarray(away <= roughly, np.float32)
         soft = _softened(picture, used.width * style.brush * PLAN_LINES)
         strokes = _paint_pass(
             used, style, soft, seen, angles, areas, care, reached, chance

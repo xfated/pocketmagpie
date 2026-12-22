@@ -7,7 +7,7 @@ import numpy as np
 from pocketmagpie.effects.base import colour_channels
 from pocketmagpie.insets import Paint
 from pocketmagpie.layers import cached_layer
-from pocketmagpie.layers.drawing import Drawn
+from pocketmagpie.layers.drawing import Drawn, patchwork
 from pocketmagpie.layers.easel import Easel, brush_marks
 from pocketmagpie.layers.kinds import KINDS, TIERS, Scene, first_sketch
 from pocketmagpie.layers.planned import Picture, Plane, Share, planned_picture
@@ -19,16 +19,22 @@ from pocketmagpie.layers.subject import subject_of
 
 VERSION = 1
 DARK_LINE, LIGHT_LINE = "#1f1f22", "#f7f4ec"
-COLOURED = "oil", "marker", "watercolour"
+READ_AS_DARK_OVER_A_SHOT = "oil", "marker", "watercolour"
 BRUSH_STARTS_IN_SKETCH = 0.7
 
 
 def _line_colour(paint: Paint) -> list[int]:
     if paint.line:
         return colour_channels(paint.line)
-    canvas = colour_channels(paint.canvas) if paint.canvas else [0, 0, 0]
-    on_dark = sum(canvas) < 3 * 128 and paint.kind not in COLOURED
-    return colour_channels(LIGHT_LINE if on_dark else DARK_LINE)
+    if paint.canvas:
+        light = _brightness(colour_channels(paint.canvas)) < 128
+    else:
+        light = paint.kind not in READ_AS_DARK_OVER_A_SHOT
+    return colour_channels(LIGHT_LINE if light else DARK_LINE)
+
+
+def _brightness(colour: list[int]) -> float:
+    return sum(colour) / 3
 
 
 def _picture_in(still: Path) -> Picture:
@@ -97,15 +103,18 @@ def painted_frames(
     canvas = colour_channels(paint.canvas) if paint.canvas else None
     chance = np.random.default_rng(paint.seed)
     plan = planned_picture(picture)
+    subject = subject_of(plan, paint.subject)
+    line = _line_colour(paint)
     scene = Scene(
         plan,
-        subject_of(plan, paint.subject),
+        subject,
         along_the_shapes(plan),
-        areas_of(plan, chance),
+        patchwork(areas_of(plan, chance), subject),
         size,
         paint.loose,
         TIERS[paint.tier],
-        _line_colour(paint),
+        line,
+        _brightness(line) > (_brightness(canvas) if canvas else 128),
         chance,
     )
     if paint.kind == "oil":
@@ -131,7 +140,7 @@ def _in_oil(
     height = scene.size[1]
     style = Style(paint.brush, paint.loose, OIL_TIERS[paint.tier])
     planned = strokes_for(
-        scene.plan, scene.areas(), scene.subject, scene.angles, style, scene.chance
+        scene.plan, scene.areas, scene.subject, scene.angles, style, scene.chance
     )
     scale = np.array(scene.size, np.float32) / scene.plan.shape[1::-1]
     strokes = [

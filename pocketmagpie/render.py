@@ -1685,15 +1685,14 @@ def _play(
 
 
 def _trimmed(option: str, starts: list[float]) -> str:
-    remaining = iter(starts)
-
     def trim(found: re.Match[str]) -> str:
-        start = next(remaining, None)
-        if start is None:
-            return found.group()
-        return f":start_time=0,trim=start={start:.6f},setpts=PTS-STARTPTS,"
+        start = starts[int(found["source"] or 0)]
+        return f"{found.group()}trim=start={start:.6f},setpts=PTS-STARTPTS,"
 
-    return re.sub(":start_time=0,", trim, option)
+    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0,"
+    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0,"
+    labelled = re.search(from_its_source, option)
+    return re.sub(from_its_source if labelled else only_one_source, trim, option)
 
 
 def _start(in_: float, file: File, offset: float, direct: bool) -> str:

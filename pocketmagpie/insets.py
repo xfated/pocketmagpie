@@ -96,8 +96,9 @@ class Paint(State):
     )
     line: Colour | None = Field(
         default=None,
-        description="The colour of the lines. Left out: dark, or light on a dark "
-        "canvas and over a shot.",
+        description="The colour of the lines, for oil of the sketch. Left out: light "
+        "on a dark canvas, dark on a light one, and over a shot light for pencil, ink, "
+        "charcoal and outline.",
     )
     sketch: float = Field(
         default=0,
@@ -115,8 +116,8 @@ class Paint(State):
     )
     loose: Fraction = Field(
         default=0.6,
-        description="How much a hand is seen: lines tried twice, uneven edges, first "
-        "colours that are off and put right later. 0 is careful all over.",
+        description="How much a hand is seen: unsteady lines, uneven edges, and in oil "
+        "first colours that are off and put right later. 0 is careful all over.",
     )
     relief: Fraction = Field(
         default=1,

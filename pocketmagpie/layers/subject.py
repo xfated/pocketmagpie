@@ -20,7 +20,8 @@ def _filled(points: Sequence[tuple[Share, Share]], size: tuple[int, int]) -> Pic
     mask = np.zeros(size[::-1], np.uint8)
     placed = np.round(np.array(points, float) * size).astype(np.int32)
     cv2.fillPoly(mask, [placed], 1)
-    return mask
+    outer, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return np.asarray(cv2.drawContours(mask, outer, -1, 1, cv2.FILLED), np.uint8)
 
 
 def _fitted_to_its_edges(picture: Picture, rough: Picture) -> Picture:

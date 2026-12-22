@@ -21,7 +21,9 @@ class Drawn(NamedTuple):
     settles: Share
 
 
-def _up(plane: np.ndarray, size: tuple[int, int], way: int = cv2.INTER_CUBIC) -> Plane:
+def resized(
+    plane: np.ndarray, size: tuple[int, int], way: int = cv2.INTER_LINEAR
+) -> Plane:
     return np.asarray(
         cv2.resize(plane.astype(np.float32), size, interpolation=way), np.float32
     )
@@ -31,7 +33,7 @@ def noise(size: tuple[int, int], blob: float, chance: np.random.Generator) -> Pl
     width, height = size
     cells = max(2, math.ceil(height / blob)) + 3, max(2, math.ceil(width / blob)) + 3
     coarse = chance.normal(0, 1, cells).astype(np.float32)
-    return _up(coarse, size)
+    return resized(coarse, size, cv2.INTER_CUBIC)
 
 
 def _along(plane: Plane, angles: Plane, reach: int) -> Plane:
@@ -46,6 +48,10 @@ def _along(plane: Plane, angles: Plane, reach: int) -> Plane:
         )
         weights += weight
     return np.asarray(total / weights, np.float32)
+
+
+def shares_before(work: NDArray[np.float64]) -> NDArray[np.float64]:
+    return (np.cumsum(work) - work) / max(float(work.sum()), 1e-6)
 
 
 def line_field(
@@ -67,7 +73,7 @@ def line_field(
     if reach < 1:
         found = np.where(subject.away > reach, -1, found)
     marked = np.asarray(found > 0, np.uint8)
-    count, names, boxes, _ = cv2.connectedComponentsWithStats(marked)
+    _, names, boxes, _ = cv2.connectedComponentsWithStats(marked)
     middle = np.minimum(
         boxes[:, :2] + boxes[:, 2:4] // 2, np.array(marked.shape)[::-1] - 1
     )
@@ -75,7 +81,6 @@ def line_field(
     needed = shortest * (1 + 3 * np.minimum(away / max(reach, 1e-3), 1))
     long = np.hypot(boxes[:, 2], boxes[:, 3]) >= needed * picture.shape[0]
     long[0] = True
-    assert count == len(long)
     return np.where(long[names], found, -1.0).astype(np.float32)
 
 
@@ -84,8 +89,9 @@ def outline_field(subject: Subject, width: float) -> Plane:
     contours, _ = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     field = np.zeros(inside.shape, np.uint8)
     height, across = inside.shape
+    largest = max(map(cv2.contourArea, contours), default=0)
     for contour in contours:
-        if cv2.contourArea(contour) < 0.0008 * inside.size:
+        if cv2.contourArea(contour) < 0.02 * largest:
             continue
         points = contour[:, 0].astype(np.float32)
         smooth = np.stack(
@@ -185,7 +191,7 @@ def pen_arrives(
         return np.full(field.shape, NEVER, np.float32)
     long_lines_faster = 0.7
     work = np.array([len(path) ** long_lines_faster + 1.5 for path in paths])
-    begun = np.concatenate([[0], np.cumsum(work)[:-1]]) / work.sum()
+    begun = shares_before(work)
     hand = 2.5 * work / work.sum() + 0.03
     times = starts + (ends - starts) * begun / (1 + hand.max())
     lasts = (ends - starts) * hand / (1 + hand.max())
@@ -199,13 +205,12 @@ def pen_arrives(
     known = arrives < NEVER
     near = cv2.erode(arrives, np.ones((9, 9), np.uint8))
     arrives = np.where(known, arrives, np.asarray(near, np.float32))
-    return _up(arrives, (width, height), cv2.INTER_NEAREST)
+    return resized(arrives, (width, height), cv2.INTER_NEAREST)
 
 
 class Patchwork(NamedTuple):
     names: NDArray[np.int32]
     order: list[int]
-    away: dict[int, float]
 
 
 def _rounded(names: NDArray[np.int32]) -> NDArray[np.int32]:
@@ -229,7 +234,7 @@ def patchwork(names: NDArray[np.int32], subject: Subject) -> Patchwork:
         name: float(subject.away[cut == name].mean()) + (0 if name % 2 else 0.05)
         for name in found
     }
-    return Patchwork(cut.astype(np.int32), sorted(found, key=lambda n: away[n]), away)
+    return Patchwork(cut.astype(np.int32), sorted(found, key=lambda n: away[n]))
 
 
 def swept(
@@ -244,9 +249,8 @@ def swept(
     y, x = np.mgrid[0 : size[1], 0 : size[0]].astype(np.float32)
     wobble = noise(size, 90, chance) * 0.16 * width
     arrives, across = np.full(areas.names.shape, NEVER, np.float32), np.zeros_like(x)
-    counts = {name: int((areas.names == name).sum()) for name in areas.order}
-    work = np.array([counts[name] ** 0.5 for name in areas.order])
-    begun = np.concatenate([[0], np.cumsum(work)[:-1]]) / work.sum()
+    work = np.array([(areas.names == name).sum() ** 0.5 for name in areas.order])
+    begun = shares_before(work)
     for number, name in enumerate(areas.order):
         mine = areas.names == name
         slant = slants[number % len(slants)] + chance.normal(0, 0.12)
@@ -271,7 +275,7 @@ def bloomed(
     uneven = 0.10 * noise(size, 70, chance) + 0.04 * noise(size, 18, chance)
     arrives = np.full(areas.names.shape, NEVER, np.float32)
     work = np.array([(areas.names == name).sum() ** 0.5 for name in areas.order])
-    begun = np.concatenate([[0], np.cumsum(work)[:-1]]) / work.sum()
+    begun = shares_before(work)
     y, x = np.mgrid[0:height, 0 : size[0]].astype(np.float32) / height
     for number, name in enumerate(areas.order):
         mine = areas.names == name
