@@ -878,6 +878,23 @@ def test_an_object_leaving_by_an_edge_as_another_enters_there_are_two_crossings(
     ]
 
 
+@pytest.mark.parametrize(
+    ("follower", "crossed"),
+    [
+        ([-68 + 8 * n for n in range(18)], ("left", "right")),
+        ([104 - 8 * n for n in range(18)], ("right", "left")),
+    ],
+    ids=["same direction", "opposite directions"],
+)
+def test_boxes_in_the_frame_together_for_a_while_are_both_found(follower, crossed):
+    leader = [-28 + 8 * n for n in range(18)]
+    frames = boxes_in_frames([leader, follower], size=20, tall=32)
+    found = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == sorted(
+        [("left", "right"), crossed]
+    )
+
+
 def tiles_that_change_bottom_to_top_and_stay():
     rng = np.random.default_rng(1)
     grey = np.kron(rng.integers(60, 120, (3, 3)), np.ones((12, 22), int))[:36, :64]

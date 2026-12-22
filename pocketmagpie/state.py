@@ -1052,7 +1052,8 @@ class FitsSettings(State):
         description="The most of a frame, as a share of its pixels, that may be moving "
         "(see fits.crossing_level) just before something crossing is first seen and "
         "just after it is last seen, or in the first or last frame of the still shot "
-        "when it is seen there.",
+        "when it is seen there. Things crossing sideways (or up and down), in either "
+        "direction, at overlapping or touching times are judged together.",
     )
     free_share: float = Field(
         default=0.2,

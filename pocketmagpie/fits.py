@@ -495,17 +495,20 @@ def _passes(
     objects = _linked(
         np.asarray(labels, np.int32), count, round(positions * settings.crossing_jump)
     )
+    spans = {
+        label: _spans(objects == label, sides, settings.crossing_travel)
+        for label in range(1, int(objects.max()) + 1)
+    }
+    kept = _between_calm([span for each in spans.values() for span in each], calm)
     found = []
 
     def at(index: int) -> Seconds:
         return round(start + index / settings.crossing_fps, 3)
 
-    for label in range(1, int(objects.max()) + 1):
+    for label, its_spans in spans.items():
         inside = objects == label
         area = np.where(inside, heights, 0).sum(axis=1)
-        for span in _spans(inside, sides, settings.crossing_travel):
-            if not _calm_around(span, calm):
-                continue
+        for span in (each for each in its_spans if each in kept):
             rows = slice(span.first, span.last + 1)
             found.append(
                 Crossing(
@@ -521,9 +524,26 @@ def _passes(
     return found
 
 
-def _calm_around(span: Span, calm: NDArray[np.bool_]) -> bool:
-    before, after = max(span.first - 1, 0), min(span.last + 1, len(calm) - 1)
-    return bool(calm[before] and calm[after])
+def _between_calm(spans: list[Span], calm: NDArray[np.bool_]) -> set[Span]:
+    kept: set[Span] = set()
+    for group in _overlapping_or_touching(spans):
+        before = max(group[0].first - 1, 0)
+        after = min(max(span.last for span in group) + 1, len(calm) - 1)
+        if calm[before] and calm[after]:
+            kept.update(group)
+    return kept
+
+
+def _overlapping_or_touching(spans: list[Span]) -> list[list[Span]]:
+    groups: list[list[Span]] = []
+    reached = -1
+    for span in sorted(spans, key=lambda span: span.first):
+        if groups and span.first <= reached + 1:
+            groups[-1].append(span)
+        else:
+            groups.append([span])
+        reached = max(reached, span.last)
+    return groups
 
 
 def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int32]:

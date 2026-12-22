@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import effects, timing
-from pocketmagpie.analyse import clip_features, load_shots
+from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
@@ -552,8 +552,7 @@ def _people_in(action: Action, subjects: SavedSubjects) -> bool | None:
     seconds = subjects.get(action.file)
     if sys.platform != "darwin" or not seconds:
         return None
-    first = min(math.floor(action.start), len(seconds) - 1)
-    during = seconds[first : math.ceil(action.end)]
+    during = seconds_during(seconds, action.start, action.end)
     return any(subject.kind == "person" for second in during for subject in second)
 
 

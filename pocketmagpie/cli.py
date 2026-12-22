@@ -2570,7 +2570,10 @@ def fits_(
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
     of the frame's height, or width for top and bottom), found from the frames, on any
-    machine; two crossers that overlap in the frame may be missed.
+    machine; two crossers that overlap in the frame may be missed. The frame must be
+    still just before and just after (fits.crossing_calm), taking those that cross
+    sideways (or up and down) at overlapping times as one, so one already well inside
+    the frame when the still starts, or not out of it when it ends, isn't listed.
     same_framing: pairs of shots from different clips whose edges overlap more than
     chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
