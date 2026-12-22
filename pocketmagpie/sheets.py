@@ -1,7 +1,7 @@
 import math
 import sys
-from collections.abc import Mapping, Sequence
-from itertools import accumulate, pairwise
+from collections.abc import Iterable, Mapping, Sequence
+from itertools import accumulate, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -12,14 +12,22 @@ from pydantic import Field
 
 from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
-from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
+from pocketmagpie.assemble import (
+    Clip,
+    Revision,
+    begin,
+    footage_span,
+    load_revision,
+)
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
-from pocketmagpie.edit import show, starts_before_the_end
+from pocketmagpie.compose import inner_size
+from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
+from pocketmagpie.edit import clip_and_file, show, starts_before_the_end
 from pocketmagpie.effects import Use
-from pocketmagpie.framing import Subject
+from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import (
@@ -56,8 +64,10 @@ from pocketmagpie.state import (
     frame_at,
     replace_file,
 )
+from pocketmagpie.steadying import Matte
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import plan
+from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
@@ -846,6 +856,158 @@ def reference_sheet(
     return str(share_sheet(folder, path)), len(shown)
 
 
+CUTOUT_FRAMES = 8
+CUTOUT_CHANGES = 2
+CUTOUT_COLUMNS = 4
+CUTOUT_LONGEST_SIDE = 2
+MAGENTA = (255, 0, 255)
+OUTLINE_YELLOW = (0, 255, 255)
+
+Crop = tuple[int, int, int, int]
+
+
+def frames_to_show(mattes: Iterable[Matte]) -> list[int]:
+    areas = [int(np.count_nonzero(matte)) for matte in mattes]
+    wanted = {0, len(areas) - 1}
+    for first in [*_biggest_area_changes(areas), *_longest_empty_edge(areas)]:
+        wanted |= {first, first + 1}
+    return _spread(sorted(wanted), min(CUTOUT_FRAMES, len(areas)))
+
+
+def _biggest_area_changes(areas: list[int]) -> list[int]:
+    changes = [
+        (abs(after - before) / max(before, after), number)
+        for number, (before, after) in enumerate(pairwise(areas))
+        if before and after and before != after
+    ]
+    changes.sort(key=lambda change: (-change[0], change[1]))
+    return [number for _, number in changes[:CUTOUT_CHANGES]]
+
+
+def _longest_empty_edge(areas: list[int]) -> list[int]:
+    runs = [
+        list(run)
+        for empty, run in groupby(range(len(areas)), lambda n: not areas[n])
+        if empty
+    ]
+    if not runs:
+        return []
+    longest = max(runs, key=len)
+    if longest[0]:
+        return [longest[0] - 1]
+    return [longest[-1]] if longest[-1] + 1 < len(areas) else []
+
+
+def _spread(wanted: list[int], total: int) -> list[int]:
+    gaps = list(pairwise(wanted))
+    parts = [1] * len(gaps)
+    for _ in range(total - len(wanted)):
+        widest = max(
+            range(len(gaps)), key=lambda n: (gaps[n][1] - gaps[n][0]) / parts[n]
+        )
+        parts[widest] += 1
+    between = {
+        round(float(frame))
+        for (first, last), count in zip(gaps, parts, strict=True)
+        for frame in np.linspace(first, last, count + 1)
+    }
+    return sorted(between | set(wanted))
+
+
+def crop_size(boxes: Iterable[Box], width: int, height: int) -> tuple[int, int]:
+    wide, high = (max(sides) for sides in zip(*(box[2:] for box in boxes), strict=True))
+    across, down = _doubled(wide, width), _doubled(high, height)
+    across = max(across, min(down // CUTOUT_LONGEST_SIDE, width))
+    down = max(down, min(across // CUTOUT_LONGEST_SIDE, height))
+    return across, down
+
+
+def _doubled(share: float, pixels: int) -> int:
+    return min(pixels, math.ceil(2 * share * pixels - 1e-6))
+
+
+def crop_around(box: Box, size: tuple[int, int], width: int, height: int) -> Crop:
+    left, top, wide, high = box
+    start_x = _centred(left + wide / 2, size[0], width)
+    start_y = _centred(top + high / 2, size[1], height)
+    return start_x, start_y, start_x + size[0], start_y + size[1]
+
+
+def _centred(middle: float, length: int, limit: int) -> int:
+    return min(max(0, round(middle * limit - length / 2)), limit - length)
+
+
+def nearest_box(boxes: Mapping[int, Box], number: int) -> Box:
+    return boxes[min(boxes, key=lambda found: abs(found - number))]
+
+
+def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
+    saved = load_saved(folder.root / report.path)
+    proxy = ready_proxy(folder, _clip_file(folder, report.clip))
+    height, width = saved.shape
+    shown = frames_to_show(saved.matte(n) > 0 for n in range(len(saved.present)))
+    mattes = (saved.matte(number) > 0 for number in range(len(saved.present)))
+    boxes = {
+        number: exact_box(matte) for number, matte in enumerate(mattes) if matte.any()
+    }
+    size = crop_size(boxes.values(), width, height)
+    columns, pane = _pane_grid(len(shown), size)
+    cells = []
+    for place, number in enumerate(shown, 1):
+        frame = round(saved.start * saved.fps) + number
+        picture = first_frame(
+            proxy,
+            _moment(frame, saved.fps),
+            ["-vf", f"scale={width}:{height}:flags=area"],
+            (width, height),
+        )
+        empty = "" if saved.present[number] else "  empty"
+        caption = f"{place}  {saved.start + number / saved.fps:.2f}s{empty}"
+        crop = crop_around(nearest_box(boxes, number), size, width, height)
+        cells.append((caption, _pair(picture, saved.matte(number), crop, pane)))
+    path = project_folder(folder) / "sheets" / f"cutouts-{Path(report.path).stem}.jpg"
+    box = (2 * pane[0] + GAP_PIXELS, pane[1])
+    replace_file(path, _jpg(_cells(cells, columns, box)))
+    return share_sheet(folder, path)
+
+
+def _pane_grid(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]:
+    shape = size[1] / size[0]
+
+    def pane_width(columns: int) -> int:
+        return (SHEET_PIXELS // columns - 2 * GAP_PIXELS) // 2
+
+    def seen_width(columns: int) -> float:
+        rows = math.ceil(count / columns)
+        height = rows * (CAPTION_PIXELS + pane_width(columns) * shape)
+        return pane_width(columns) * min(1, SHEET_PIXELS / height)
+
+    columns = max(range(1, CUTOUT_COLUMNS + 1), key=seen_width)
+    wide = pane_width(columns)
+    return columns, (wide, max(1, round(wide * shape)))
+
+
+def _pair(
+    picture: Picture,
+    matte: NDArray[np.uint8],
+    crop: Crop,
+    pane: tuple[int, int],
+) -> Picture:
+    left, top, right, bottom = crop
+    shown = cv2.resize(
+        picture[top:bottom, left:right], pane, interpolation=cv2.INTER_CUBIC
+    )
+    inside = cv2.resize(matte[top:bottom, left:right], pane) > HALF
+    outlines, _ = cv2.findContours(
+        inside.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE
+    )
+    outlined = shown.copy()
+    cv2.drawContours(outlined, outlines, -1, OUTLINE_YELLOW, 2)
+    cut = np.where(inside[..., None], shown, np.array(MAGENTA, np.uint8))
+    gap = np.zeros((pane[1], GAP_PIXELS, 3), np.uint8)
+    return np.hstack([outlined, gap, cut]).astype(np.uint8)
+
+
 def _clip_file(folder: Folder, clip: str) -> File:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
@@ -864,16 +1026,36 @@ def _moment(frame: float, fps: float) -> float:
     return max(0, (frame - 0.5) / fps)
 
 
-def grade_sheet(folder: Folder, cut: Revision | None = None) -> Path:
+class GradeSheet(State):
+    file: str
+    warnings: list[str]
+
+
+def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     cut = cut or load_revision(folder)
-    path = (
-        project_folder(folder)
-        / "sheets"
-        / f"grade-{cut.alternative}-{cut.revision}.jpg"
-    )
-    if not path.exists():
-        replace_file(path, _jpg(_graded_cells(folder, cut)))
-    return share_sheet(folder, path)
+    name = f"grade-{cut.alternative}-{cut.revision}.jpg"
+    path = project_folder(folder) / "sheets" / name
+    if path.exists() and not any(clip.zones for clip in cut.clips):
+        return GradeSheet(file=str(share_sheet(folder, path)), warnings=[])
+    drawable, warnings = _without_missing_cut_outs(folder, cut)
+    replace_file(path, _jpg(_graded_cells(folder, drawable)))
+    return GradeSheet(file=str(share_sheet(folder, path)), warnings=warnings)
+
+
+def _without_missing_cut_outs(
+    folder: Folder, cut: Revision
+) -> tuple[Revision, list[str]]:
+    files = {file.id: file for file in clips(folder)}
+    drawable, warnings = [], []
+    for number in range(1, len(cut.clips) + 1):
+        clip, file = clip_and_file(cut.clips, files, number)
+        filmed = Filmed.of(folder, file, clip)
+        if refusals := missing_cut_outs(filmed, clip.zones):
+            warnings += [f"Clip {number}: {refusal}" for refusal in refusals]
+            kept = [zone for zone in clip.zones if not zone.object]
+            clip = clip.model_copy(update={"zones": kept})
+        drawable.append(clip)
+    return cut.model_copy(update={"clips": drawable}), warnings
 
 
 def _graded_cells(folder: Folder, cut: Revision) -> Picture:
@@ -882,11 +1064,10 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
     columns = min(GRADE_COLUMNS, len(cut.clips))
     width = SHEET_PIXELS // columns - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
-    neutral = {"grade": Grade()}
     plain = cut.model_copy(
         update={
-            "settings": cut.settings.model_copy(update=neutral),
-            "clips": [clip.model_copy(update=neutral) for clip in cut.clips],
+            "settings": cut.settings.model_copy(update={"grade": Grade()}),
+            "clips": [ungraded(clip) for clip in cut.clips],
         }
     )
     blank = "", np.zeros((size[1], size[0], 3), np.uint8)
@@ -897,7 +1078,7 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
             pictures = [
                 (
                     f"{number} {label}",
-                    _frame(folder, shown, planned, clip, files[clip.file], size),
+                    clip_frame(folder, shown, planned, clip, files[clip.file], size),
                 )
                 for number, clip in row
             ]
@@ -905,18 +1086,132 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
     return _cells(cells, columns, size)
 
 
-def _frame(
+def ungraded(clip: Clip) -> Clip:
+    return clip.model_copy(update={"grade": Grade(), "zones": []})
+
+
+class ZoneSeen(State):
+    zone: int
+    name: str
+    cover: float
+    lost: float | None
+
+
+class ClipGradeSheet(State):
+    file: str
+    times: list[Seconds]
+    zones: list[ZoneSeen]
+
+
+def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
+    cut = load_revision(folder)
+    files = {file.id: file for file in clips(folder)}
+    clip, file = clip_and_file(cut.clips, files, number)
+    assert file.video
+    [planned, *_] = planned_sizes(folder, final=False)
+    width = SHEET_PIXELS // count - GAP_PIXELS
+    size = width, round(width * planned.height / planned.width / 2) * 2
+    times = times_across(clip, begin(clip.in_, file.video), count)
+    plain = ungraded_reel(cut)
+
+    def row(label: str, shown: Revision, of: Clip) -> list[tuple[str, Picture]]:
+        return [
+            (
+                f"{label} {time:.2f}s",
+                clip_frame(folder, shown, planned, of, file, size, time),
+            )
+            for time in times
+        ]
+
+    cells = row("before", plain, ungraded(clip))
+    seen = []
+    filmed = Filmed.of(folder, file, clip)
+    for place, zone in enumerate(clip.zones, 1):
+        upto = clip.model_copy(update={"zones": clip.zones[:place]})
+        masks = [_mask(folder, plain, planned, upto, file, size, t) for t in times]
+        label = zone.name or f"zone {place}"
+        cells += [
+            (f"{label} {time:.2f}s", mask.framed)
+            for time, mask in zip(times, masks, strict=True)
+        ]
+        cover = sum(mask.cover for mask in masks) / len(masks)
+        seen.append(
+            ZoneSeen(
+                zone=place,
+                name=zone.name,
+                cover=round(cover, 3),
+                lost=lost_share(filmed, zone),
+            )
+        )
+    cells += row("after", cut, clip)
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"grade-{cut.alternative}-{cut.revision}-clip{number}-{count}.jpg"
+    )
+    replace_file(path, _jpg(_cells(cells, count, size)))
+    return ClipGradeSheet(file=str(share_sheet(folder, path)), times=times, zones=seen)
+
+
+def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
+    reel = [(number + 0.5) * clip.length / count for number in range(count)]
+    if clip.freeze:
+        found = [start for _ in reel]
+    elif clip.reverse:
+        end = start + clip.out - clip.in_
+        found = [end - timing.clip_time(clip.speed, time) for time in reel]
+    else:
+        found = [start + timing.clip_time(clip.speed, time) for time in reel]
+    return [round(max(0.0, time), 3) for time in found]
+
+
+def ungraded_reel(cut: Revision) -> Revision:
+    look = cut.settings.look.model_copy(update={"preset": None})
+    settings = cut.settings.model_copy(update={"look": look, "grade": Grade()})
+    return cut.model_copy(update={"settings": settings})
+
+
+class MaskCell(NamedTuple):
+    framed: Picture
+    cover: float
+
+
+def _mask(
     folder: Folder,
     cut: Revision,
     planned: PlannedSize,
     clip: Clip,
     file: File,
     size: tuple[int, int],
-) -> Picture:
-    options = frame_options(folder, cut, planned, clip, file, size)
-    return first_frame(
-        ready_proxy(folder, file), sum(footage_span(clip)) / 2, options, size
+    time: Seconds,
+) -> MaskCell:
+    assert file.video
+    width, height = size
+    crop = clip.crops.get(planned.format)
+    part = view(file.video, width / height, clip.subject, crop, planned.mode)
+    wide, high = inner_size(file, part, size)
+    options = frame_options(
+        folder, cut, planned, clip, file, (wide, high), time, show_mask=True
     )
+    mask = first_frame(ready_proxy(folder, file), time, options, (wide, high))
+    framed = np.zeros((height, width, 3), np.uint8)
+    left, top = (width - wide) // 2, (height - high) // 2
+    framed[top : top + high, left : left + wide] = mask
+    return MaskCell(framed, float(mask.mean()) / 255)
+
+
+def clip_frame(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    clip: Clip,
+    file: File,
+    size: tuple[int, int],
+    time: Seconds | None = None,
+) -> Picture:
+    time = sum(footage_span(clip)) / 2 if time is None else time
+    options = frame_options(folder, cut, planned, clip, file, size, time)
+    return first_frame(ready_proxy(folder, file), time, options, size)
 
 
 def stills_sheet(video: Path, size: tuple[int, int], times: list[float]) -> bytes:

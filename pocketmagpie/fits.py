@@ -22,6 +22,7 @@ from pocketmagpie.analyse import (
 from pocketmagpie.cutouts import (
     NoSubject,
     Of,
+    Target,
     clip_cutouts,
     frame_range,
     pictures_of,
@@ -313,7 +314,7 @@ def still_cut_out(
     person = still.subject and still.subject.kind == "person"
     for of in (Of.people, Of.things) if person else (Of.things,):
         try:
-            report = clip_cutouts(folder, still.clip, start, end, of, None)
+            report = clip_cutouts(folder, still.clip, start, end, Target(of, None))
             break
         except NoSubject:
             continue

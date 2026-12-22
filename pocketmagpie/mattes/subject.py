@@ -1,38 +1,32 @@
 from collections.abc import Iterator
-from functools import cache
 from pathlib import Path
 from typing import Annotated, Any
 
 import cv2
 import numpy as np
-from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.cutouts import (
-    FORMAT_VERSION,
-    Of,
     SavedCutouts,
     clip_video,
+    cut_out_hash,
+    cutout_inputs,
     frame_at_or_before,
     load_saved,
     picture_frame,
     proxy_rate,
+    resized,
     rounded,
     saved_cutouts,
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
-from pocketmagpie.sam import Guess
+from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
-    Folder,
     Seconds,
-    State,
     UserError,
-    file_hash,
-    fingerprint,
-    folder_settings,
     frame_at,
     refuse_links,
     short_fingerprint,
@@ -43,23 +37,10 @@ from pocketmagpie.transitions.base import Source, Window
 MOST_PIECES = 24
 
 
-class Piece(State):
-    at: tuple[Fraction, Fraction] = Field(
-        description="A point on the object, as parts of the clip's picture: x from the left edge, y from the top. The same --at as `pmag cutouts`."
-    )
+class Piece(PointedObject):
     lands: Seconds = Field(
         ge=0,
         description="When the object snaps in, in seconds of the reel. A time before the inset starts counts as its start.",
-    )
-    of: Of = Field(
-        default=Of.things,
-        exclude_if=lambda of: of == Of.things,
-        description="people: a person. things: any object, such as a tree or a car.",
-    )
-    guess: Guess = Field(
-        default=Guess.best,
-        exclude_if=lambda guess: guess == Guess.best,
-        description="Only for things with cutouts.engine sam: which of the model's guesses of what is at `at` to keep. best: its top score. largest: the one that covers most of the picture, for a point that gives only a part. The same --guess as `pmag cutouts`.",
     )
 
 
@@ -128,9 +109,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
         start, end = _clip_range(on, source, each.lands, rate)
         try:
             found.append(
-                saved_cutouts(
-                    source.folder, source.clip, start, end, each.of, each.at, each.guess
-                )
+                saved_cutouts(source.folder, source.clip, start, end, each.target)
             )
         except UserError as refusal:
             refusals.append(f"Piece {number}: {refusal}")
@@ -139,21 +118,12 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def _drawn(shown: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
-    if shown.shape == (size[1], size[0]):
-        return shown
-    return np.asarray(
-        cv2.resize(shown, size, interpolation=cv2.INTER_NEAREST), np.uint8
-    )
-
-
 def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
     seek = _seek(source) + source.skipped / on.fps
     shown = picture_frame(slot, seek, cut.fps, on.fps)
-    number = shown - round(cut.start * cut.fps)
-    return min(max(0, number), len(cut.present) - 1)
+    return cut.number_of(shown)
 
 
 def _frames(
@@ -176,7 +146,7 @@ def _frames(
             landing = max(frame_at(each.lands, on.fps), begins)
             if _drawn_on(first + slot, landing, source.flash):
                 number = _cut_out_number(on, source, cut, slot)
-                union = np.maximum(union, _drawn(cut.matte(number), size))
+                union = np.maximum(union, resized(cut.matte(number), size))
         yield (union if grown is None else cv2.dilate(union, grown)).tobytes()
 
 
@@ -196,23 +166,13 @@ def flashing(
     )
 
 
-@cache
-def _hashed(path: Path, modified: int, size: int) -> str:
-    return file_hash(path)
-
-
-def _cut_out_hash(path: Path) -> str:
-    found = path.stat()
-    return _hashed(path, found.st_mtime_ns, found.st_size)
-
-
 def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> Path:
     paths = _saved_paths(on, source, pieces)
     size = (on.width, on.height)
     made = short_fingerprint(
         [
             find("subject").version,
-            [_cut_out_hash(path) for path in paths],
+            [cut_out_hash(path) for path in paths],
             [each.model_dump(mode="json") for each in pieces],
             dilate,
             (size, on.fps, on.frames),
@@ -238,15 +198,11 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     return output
 
 
-def _cutout_inputs(folder: Folder) -> str:
-    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
-
-
 @matte(
     version=2,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
-    inputs=_cutout_inputs,
+    inputs=cutout_inputs,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},
         {
@@ -265,7 +221,7 @@ def subject(
         Field(
             min_length=1,
             max_length=MOST_PIECES,
-            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
+            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
         ),
     ],
     dilate: Annotated[

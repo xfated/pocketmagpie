@@ -10,8 +10,10 @@ from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
+from pocketmagpie.cutout_checks import set_check
 from pocketmagpie.cutouts import (
     CutoutsReport,
+    Target,
     cache_path,
     frame_range,
     rounded,
@@ -20,7 +22,6 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.state import Folder, folder_settings, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -30,6 +31,18 @@ CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
 
 def ffmpeg(*args):
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
+
+
+def disc_clip(folder):
+    centre = "hypot(X-(150+20*N)\\,Y-180)"
+    paint = ":".join(
+        f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
+        for c, inside in zip("rgb", (255, 40, 20), strict=True)
+    )
+    source = f"color=c=0x3c3c3c:s=640x360:r=10:d=2,format=gbrp,geq={paint}"
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
+    scan(open_folder(folder))
+    pmag("proxies")
 
 
 SOUND_HEAD_START_SECONDS = 0.5
@@ -154,7 +167,7 @@ def prepare_two_shots(made, before=None):
         build_two_shots(folder, patch)
 
 
-def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on):
+def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on, *, good=True):
     file = next(each for each in clips(folder) if each.clip == clip)
     proxy, rate = ready_proxy(folder, file), proxy_fps(folder, file)
     first, total = frame_range(start, end, rate)
@@ -173,7 +186,7 @@ def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on):
         path="x",
     )
     path = cache_path(
-        folder, proxy, start, end, of, at, folder_settings(folder).cutouts, Guess.best
+        folder, proxy, start, end, Target(of, at), folder_settings(folder).cutouts
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     mattes = [matte_on(first + number) for number in range(total)]
@@ -181,6 +194,8 @@ def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on):
         None if each is None or not each.any() else np.packbits(each) for each in mattes
     ]
     save(path, kept, shape, report)
+    if good is not None:
+        set_check(folder, path.stem, good, "the thing", "all of it, nothing else")
     return path
 
 

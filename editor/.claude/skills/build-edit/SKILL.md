@@ -80,6 +80,8 @@ The values here are made up. Only the keys are fixed.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
+- `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
+  everything around it. Use the grade skill for both.
 - `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
   out is the transition's default. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
@@ -137,7 +139,7 @@ paints an inset one flat colour, for a silhouette with a matte. `flash` `{}` sta
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
-  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first.
+  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
