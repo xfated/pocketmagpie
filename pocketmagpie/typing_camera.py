@@ -121,8 +121,12 @@ def grown(track: Track, rest: Rest, size: tuple[float, float], zoom: float) -> T
     share, aim = track[:, :1], track[:, 1:]
     scale = rest.scale * zoom
     half = np.array(size) * scale / 2
-    wanted = 0.5 - (aim - 0.5) * half * 2
-    held = np.clip(wanted, np.minimum(half, 1 - half), np.maximum(half, 1 - half))
+    held = 0.5 - (aim - 0.5) * half * 2
+    floats_above_and_below = size[1] * rest.scale < 1
+    clamped = 1 if floats_above_and_below else 2
+    held[:, :clamped] = np.clip(
+        held, np.minimum(half, 1 - half), np.maximum(half, 1 - half)
+    )[:, :clamped]
     held = np.clip(held, POSITION.low, POSITION.high)
     start = np.array([rest.x, rest.y])
     centre = start + (held - start) * share

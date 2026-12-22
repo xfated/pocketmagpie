@@ -213,14 +213,16 @@ def test_a_zoomed_shot_never_shows_past_its_picture():
     assert (np.abs(x - 0.5) <= 0.5 - 0.5 / zoom + 1e-9).all()
 
 
-def test_a_grown_inset_covers_the_width_it_is_wider_than_and_else_stays_inside():
+def test_a_grown_inset_covers_the_width_and_floats_its_caret_to_the_middle():
     edge = typed(30, *[(1.0, 0.0)] * 6)
     rest = Rest(x=0.5, y=0.4, scale=1)
     x, y, scale = grown(camera([edge], 120, RATE, 0.6), rest, (0.9, 0.4), 2).T
     assert (x[0], y[0], scale[0]) == (0.5, 0.4, 1)
     assert scale[40] == 2
     assert x[40] == pytest.approx(1 - 0.9)
-    assert y[40] == pytest.approx(0.6)
+    assert y[40] == pytest.approx(0.9)
+    tall = grown(camera([edge], 120, RATE, 0.6), rest, (0.9, 1), 2)
+    assert tall[40, 1] == pytest.approx(1)
 
 
 def test_a_track_becomes_few_keys_that_stay_on_it():
