@@ -45,7 +45,8 @@ SECONDS_PER_CENTISECOND = 1e-2
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
-LONGEST_WORD_SECONDS = 1.5
+# On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
+LONGEST_WORD_SECONDS = 1.7
 SPACELESS_LANGUAGES = {"zh", "ja", "th", "lo", "my", "yue"}
 DTW_PRESETS = (
     *("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en"),

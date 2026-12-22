@@ -277,9 +277,9 @@ def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
     assert call[call.index("-mc") + 1] == "0"
     assert call_more["timeout"] > 9
     assert [(s.start, s.end, s.text) for s in found] == [
-        (0.5, 1.2 + 1.5, "London, calling"),
-        (3.0, 3.4 + 1.5, "hold on"),
-        (7.0, 8.5, "Bye"),
+        (0.5, 1.2 + 1.7, "London, calling"),
+        (3.0, 3.4 + 1.7, "hold on"),
+        (7.0, 7.0 + 1.7, "Bye"),
     ]
     assert [(w.start, w.text) for w in found[0].words] == [
         (0.5, "London,"),
@@ -298,11 +298,11 @@ def test_a_line_ends_where_the_next_starts_or_at_the_audio_end(tmp_path):
 
 
 def test_a_held_note_starts_a_new_line_inside_a_segment(tmp_path):
-    held = words_file(segment(word(" la", 1.0), word(" la", 2.4), word(" la", 4.0)))
+    held = words_file(segment(word(" la", 1.0), word(" la", 2.6), word(" la", 4.4)))
     found = whisper_cli(tmp_path, Calls(held)).transcribe(
         tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)
     )
-    assert [(s.start, s.text) for s in found] == [(1.0, "la la"), (4.0, "la")]
+    assert [(s.start, s.text) for s in found] == [(1.0, "la la"), (4.4, "la")]
 
 
 def test_a_character_split_over_two_tokens_is_one_character(tmp_path):
