@@ -181,6 +181,9 @@ BLEND_MODES = {
     "difference": BlendMode("difference", "black"),
 }
 DEFAULTS = {"mask": None, "blend": "normal"}
+# blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
+# after it.
+OPACITIES = ["all_opacity", "c0_opacity", "c1_opacity", "c2_opacity"]
 type Blend = Literal[
     "normal",
     "add",

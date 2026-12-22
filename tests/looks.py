@@ -19,7 +19,7 @@ def look_frames(
     source: str | None = None,
     frame_height: int | None = None,
     cache: Path | None = None,
-    painted: str = "",
+    painted: str = "null",
     **settings,
 ) -> np.ndarray:
     tall = frame_height or edge
@@ -31,7 +31,7 @@ def look_frames(
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
     command += [
         "-vf",
-        f"{painted}format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
+        f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}",
         "-frames:v",
         str(frames),
     ]
@@ -53,7 +53,7 @@ def layer_frames(path: Path, size: tuple[int, int]) -> np.ndarray:
 
 def box(edge: int, left: float, top: float, side: float, colour: str = "white") -> str:
     x, y, size = (round(edge * part) for part in (left, top, side))
-    return f"drawbox=x={x}:y={y}:w={size}:h={size}:color={colour}:t=fill,"
+    return f"drawbox=x={x}:y={y}:w={size}:h={size}:color={colour}:t=fill"
 
 
 def frames_match_plain_on_both_sides_of_a_step(
