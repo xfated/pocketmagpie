@@ -12,8 +12,8 @@ from typer.testing import CliRunner
 from pocketmagpie import effects, moves, transitions
 from pocketmagpie.cli import app
 from pocketmagpie.toolkit import Registry, Tool
-from pocketmagpie.tools import find_tool
-from pocketmagpie.transitions.base import cut_frame
+from pocketmagpie.tools import ffmpeg_reads_options_from_files, find_tool
+from pocketmagpie.transitions.base import cut_frame, off_the_frame
 
 EDGE = 64
 FPS = 30
@@ -31,6 +31,7 @@ RESAMPLED_EDGE_SHARE = 0.06
 # A text number is refused unless the words name it: tests/effects/test_text.py keys it.
 SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate"), ("text", "number")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
+UNSEEN_STEP = 10
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
 # 64 test-seconds with ffmpeg's own threads and 49 with one thread each.
 SINGLE_THREAD = [
@@ -43,10 +44,11 @@ SINGLE_THREAD = [
 ]
 
 
-def decode(args: list[str]) -> np.ndarray:
+def decode(args: list[str], script: str | None = None) -> np.ndarray:
     command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *args]
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    piped = None if script is None else script.encode()
+    raw = subprocess.run(command, input=piped, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
 
 
@@ -368,6 +370,11 @@ def make_picture(path: Path) -> None:
     ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16", "-frames:v", "1", path)
 
 
+def graph_from_stdin() -> list[str]:
+    from_file = ffmpeg_reads_options_from_files()
+    return ["-/filter_complex" if from_file else "-filter_complex_script", "/dev/stdin"]
+
+
 def transitioned(
     name: str, cache: Path, frames: int = WINDOW_FRAMES, **settings: Any
 ) -> np.ndarray:
@@ -376,8 +383,40 @@ def transitioned(
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
     inputs = [*source("a", frames), *source("b", frames)]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
-    return decode([*inputs, "-filter_complex", prefix + graph]).astype(float)
+    return decode([*inputs, *graph_from_stdin()], prefix + graph).astype(float)
 
 
 def shot_frames(name: str) -> np.ndarray:
     return decode([*source(name, WINDOW_FRAMES), "-vf", "format=gbrp"]).astype(float)
+
+
+def two_colour_frames(
+    graph: str,
+    width: int,
+    height: int,
+    frames: int,
+    colours: tuple[str, str] = ("red", "blue"),
+    chains: tuple[str, str] = ("format=gbrp", "format=gbrp"),
+) -> np.ndarray:
+    solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
+    command = [find_tool("ffmpeg"), "-v", "error"]
+    for colour in colours:
+        command += ["-f", "lavfi", "-i", f"color={colour}:{solid}"]
+    command += [*graph_from_stdin(), "-frames:v", str(frames)]
+    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    script = f"[0:v]{chains[0]}[a];[1:v]{chains[1]}[b];{graph}".encode()
+    raw = subprocess.run(command, input=script, check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+
+
+def biggest_jump(frame: np.ndarray) -> int:
+    return max(np.abs(np.diff(frame, axis=axis)).max() for axis in (0, 1))
+
+
+def along_a_down_right_angle(side: int, angle: float) -> np.ndarray:
+    centres = (np.arange(side) + 0.5) / side
+    along = centres[None, :].repeat(side, axis=0)
+    down = off_the_frame(angle)[1]
+    if down:
+        along = np.minimum(along, centres[:, None] / down)
+    return along

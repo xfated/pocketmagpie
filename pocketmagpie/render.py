@@ -834,7 +834,8 @@ def _filters(
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
-# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+# One argument can be 128 KiB at most on Linux. A chain of keyed speed grows with the shot,
+# and a push on a curve ease is longer than that whatever the shot.
 LONGEST_INLINE_FILTERS = 60_000
 OPTIONS_TO_READ_FILTERS_FROM_A_FILE = {
     "-vf": ("-/filter:v", "-filter_script:v"),
@@ -1427,16 +1428,14 @@ def _play(
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
-        slowed = [float(start) / _plain(speed) for _, start, speed in sources]
+        slowed = []
+        for _, start, speed in sources:
+            if isinstance(speed, list):
+                raise
+            slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         trimmed = [_trimmed(option, slowed) for option in options]
         make(*playing, *_with_long_filters_in_files(folder, trimmed))
-
-
-def _plain(speed: Speed) -> float:
-    if isinstance(speed, list):
-        raise ToolError("A shot with keyed speed can't be played from the file's start")
-    return speed
 
 
 def _trimmed(option: str, starts: list[float]) -> str:
