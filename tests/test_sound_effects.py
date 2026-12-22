@@ -1,9 +1,11 @@
 import json
+import math
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from helpers import ffmpeg, pmag
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -451,3 +453,126 @@ def test_the_kinds_command_lists_every_kind_with_its_facts():
 
 def test_no_kind_can_be_longer_than_a_length_may_be_set():
     assert max(kind.longest for kind in KINDS.values()) <= LONGEST_SECONDS
+
+
+BED_LEVEL = 0.25
+UPMIXED_LEVEL = BED_LEVEL * math.sqrt(0.5)
+WINDOW = MIXED_RATE // 100
+
+
+def left_gain(position):
+    return math.sqrt(2) * math.cos((position + 1) * math.pi / 4)
+
+
+def right_gain(position):
+    return math.sqrt(2) * math.sin((position + 1) * math.pi / 4)
+
+
+def library_sound(home, name, seconds, channels=1):
+    path = home / ".pocketmagpie/sounds" / f"{name}.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if channels == 1:
+        path.write_bytes(wav_bytes(np.full(seconds * MADE_RATE, BED_LEVEL)))
+    else:
+        levels = f"{BED_LEVEL}|{BED_LEVEL / 2}"
+        ffmpeg(
+            "-f", "lavfi", "-i", f"aevalsrc={levels}:s={MADE_RATE}:d={seconds}", path
+        )
+    return path
+
+
+def stereo_levels(voices, length):
+    joined = mix.Voices(voices)
+    out = ["-map", joined.output(0), *joined.filters(length, 0)]
+    raw = run_tool(
+        "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
+    )
+    samples = np.frombuffer(raw, np.float32).reshape(-1, 2)
+
+    def at(seconds):
+        start = round(seconds * MIXED_RATE)
+        return tuple(np.abs(samples[start : start + WINDOW]).mean(axis=0))
+
+    return at
+
+
+def heard_in_reel(folder, use, length):
+    reel = SimpleNamespace(length=length)
+    voices = mix.effect_voices(SimpleNamespace(sounds=[use]), reel, [])
+    return stereo_levels([silent_song(folder, MIXED_RATE), *voices.each], length)
+
+
+def assert_panned(levels, position, source=(UPMIXED_LEVEL, UPMIXED_LEVEL)):
+    expected = (source[0] * left_gain(position), source[1] * right_gain(position))
+    assert levels == pytest.approx(expected, abs=0.004)
+
+
+@pytest.mark.parametrize(
+    ("channels", "source"),
+    [(1, (UPMIXED_LEVEL, UPMIXED_LEVEL)), (2, (BED_LEVEL, BED_LEVEL / 2))],
+)
+@pytest.mark.parametrize(
+    ("pan", "positions"),
+    [
+        (0, (0, 0, 0)),
+        (-1, (-1, -1, -1)),
+        (0.5, (0.5, 0.5, 0.5)),
+        ([-1, 1], (-0.9, 0, 0.9)),
+        ([0.8, 0], (0.76, 0.4, 0.04)),
+    ],
+)
+def test_a_panned_sound_is_where_its_pan_says(
+    home, tmp_path, channels, source, pan, positions
+):
+    library_sound(home, "bed", 2, channels)
+    levels = heard_in_reel(tmp_path, Placed(sound="bed", at=0.5, pan=pan), 3)
+    for seconds, position in zip((0.6, 1.5, 2.4), positions, strict=True):
+        assert_panned(levels(seconds - 0.005), position, source)
+
+
+def test_a_sound_cut_by_the_reels_end_keeps_its_whole_path(home, tmp_path):
+    library_sound(home, "bed", 4)
+    levels = heard_in_reel(tmp_path, Placed(sound="bed", at=1, pan=[-1, 1]), 3)
+    assert_panned(levels(1.995), -0.5)
+    assert_panned(levels(2.795), -0.1)
+
+
+def test_a_sound_cut_by_the_reels_start_keeps_its_whole_path(home, tmp_path):
+    path = home / ".pocketmagpie/sounds/late.wav"
+    path.parent.mkdir(parents=True)
+    samples = np.full(4 * MADE_RATE, BED_LEVEL)
+    samples[2 * MADE_RATE : 2 * MADE_RATE + MADE_RATE // 100] = 2 * BED_LEVEL
+    path.write_bytes(wav_bytes(samples))
+    head = measure(path).peak - 1
+    use = Placed(sound="late", at=1, align="peak", pan=[-1, 1])
+    levels = heard_in_reel(tmp_path, use, 4)
+    for seconds in (0.2, 2.5):
+        assert_panned(levels(seconds - 0.005), -1 + (seconds + head) / 2)
+
+
+def test_a_sound_in_the_middle_is_the_same_as_one_with_no_pan():
+    plain = Placed(sound="w", at=1)
+    for middle in (0, 0.0, [0, 0]):
+        use = Placed(sound="w", at=1, pan=middle)
+        assert mix.effect_voice(use, 1) == mix.effect_voice(plain, 1)
+    centred = Placed(sound="w", at=1, pan=0)
+    assert centred.model_dump() == plain.model_dump()
+    assert "pan" not in centred.model_dump_json()
+    assert Placed(sound="w", at=1, pan=[-1, 0.5]).model_dump()["pan"] == [-1, 0.5]
+
+
+@pytest.mark.parametrize(
+    "pan", [1.5, -2, [0, 1.5], [1, 0, -1], [0.5], "0.5", ["0", 1], True, None]
+)
+def test_a_pan_that_is_not_one_or_two_places_is_refused(pan):
+    with pytest.raises(ValidationError, match="pan is a number from -1"):
+        Placed(sound="w", at=1, pan=pan)
+
+
+def test_the_rate_of_a_file_with_replaygain_tags_is_read(tmp_path):
+    tagged = tmp_path / "tagged.mp3"
+    ffmpeg(
+        "-f", "lavfi", "-i", "sine=r=44100:d=0.2",
+        "-metadata", "REPLAYGAIN_TRACK_GAIN=-6.0 dB", tagged,
+    )  # fmt: skip
+    assert mix.sound_rate(tagged) == 44100

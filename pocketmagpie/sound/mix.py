@@ -281,7 +281,7 @@ def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
 def sound_rate(path: Path) -> int | None:
     found = run_tool(
         *("ffprobe", "-select_streams", "a:0"),
-        *("-show_entries", "stream=sample_rate", "-of", "csv=p=0", path),
+        *("-show_entries", "stream=sample_rate", "-of", "default=nw=1:nk=1", path),
     )
     return int(found.split()[0]) if found.strip() else None
 
@@ -421,6 +421,17 @@ def footage_source(
     return Voices([voice], keys=(voice,))
 
 
+def _panned(ends: tuple[float, float], head: Seconds, whole: Seconds) -> list[str]:
+    """Constant power, scaled so that both sides are 1 in the middle."""
+    first, last = ends
+    position = f"({first:.6f}+{last - first:.6f}*min((t+{head:.6f})/{whole:.6f},1))"
+    angle = f"({position}+1)*PI/4"
+    return [
+        "aformat=channel_layouts=stereo",
+        f"aeval='val(0)*sqrt(2)*cos({angle})|val(1)*sqrt(2)*sin({angle})':c=same",
+    ]
+
+
 def effect_voice(
     use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
@@ -430,5 +441,7 @@ def effect_voice(
     if use.fade_out:
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
+    if use.pan_ends != (0, 0):
+        chain += _panned(use.pan_ends, head, head + heard)
     start = use.at if begins is None else begins
     return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

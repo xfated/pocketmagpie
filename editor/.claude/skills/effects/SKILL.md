@@ -38,7 +38,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   `pmag cutouts` with the same `clip`, `start`, `end` and `of` gives the matte (cached).
 - A `crossings` entry is a foreground object that enters across one edge and leaves across
   the opposite one (two crossers that overlap in the frame may be missed); its `widest`
-  moment may suit an object wipe into the next shot.
+  moment may suit an object wipe into the next shot, with a whoosh whose `pan` goes from
+  its `entry` side to its `exit` side (left to right is `[-0.5, 0.5]`).
 - Big moments sit on downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
   beat, and `busy` in `pmag fits --json` where they come fast.
@@ -64,6 +65,11 @@ and whether it loops. A kind that loops is a bed: make it once and place it back
   lower layers down; two sounds in the same band only blur each other.
 - Use a `braam` or a `sting` at most once in a reel, and `buzzer`, `scratch` or
   `cash_register` only when the footage makes the joke.
+- `pan` on a sound follows the picture: -1 is left, 0 (left out) the middle, 1 right, and
+  `[from, to]` moves it while it is heard. A whip or a car that crosses the frame goes the
+  way the picture moves; a small detail sits to its side of the frame at about 0.3 to 0.5.
+  Never pan a deep hit or a bed. A phone in the hand plays nearly mono, so nothing may
+  depend on it.
 - `beep` and `buzzer` are steady full tones, far louder than the other kinds at the same
   `volume`: start near -14.
 - Made sounds are synthesised. For real voices, cheering, laughing, animals, engines or
@@ -123,7 +129,7 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
 - **Flash hold**, the screen goes white and stays a beat before the next shot (`hold` is part of the length): `{"then": {"transition": "dip", "length": 0.5, "settings": {"colour": "white", "hold": 0.2}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Pull-out**, the mirror of a zoom-through: the shot shrinks away from a point and the next one lands from far, growing to fill the frame, at one speed through the cut (`ease` takes the key eases): `{"then": {"transition": "zoom", "length": 0.6, "settings": {"way": "out", "ease": "linear"}}, "sounds": [{"sound": "whoosh", "at": "16b", "align": "peak", "volume": -8}]}`
-- **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut: `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8}]}`
+- **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut and moving with the picture (`angle` 0 moves it to the right, so `pan` runs left to right; with `angle` 180 swap the two): `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8, "pan": [-0.5, 0.5]}]}`
 - **Tile change** between places, tiles turning over in random order with a click each: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 6, "rows": 4, "order": "random", "seed": 3, "stagger": 0.85}}}}, "sounds": [{"sound": "click", "at": "32b"}, {"sound": "click", "at": "32.5b"}]}`
 - **Checker** of small squares into the next shot: `{"then": {"transition": "reveal", "length": 0.4, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 12, "rows": 8, "order": "rows", "stagger": 0.7}}}}}`
 - **Tiles in your own order**, tiles turning two at a time, a chosen tile first: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 3, "rows": 3, "order": "list", "sequence": [[2, 2]], "together": 2, "stagger": 0.9}}}}}`

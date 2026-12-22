@@ -1,6 +1,13 @@
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_serializer,
+)
 
 from pocketmagpie.library import name_rule
 from pocketmagpie.state import Seconds, State
@@ -16,6 +23,21 @@ MEASURED_SECONDS = 30
 
 Align = Literal["start", "peak"]
 
+PanPosition = Annotated[float, Field(ge=-1, le=1, strict=True)]
+PanPath = Annotated[list[PanPosition], Field(min_length=2, max_length=2)]
+
+
+def _explain_pan(given: Any, check: ValidatorFunctionWrapHandler) -> Any:
+    try:
+        return check(given)
+    except ValidationError:
+        raise ValueError(
+            "pan is a number from -1 (left) to 1 (right), or two of them: [from, to]"
+        ) from None
+
+
+Pan = Annotated[PanPosition | PanPath, WrapValidator(_explain_pan)]
+
 
 class Placed(State):
     sound: str = Field(pattern=SOUND_NAME)
@@ -29,3 +51,23 @@ class Placed(State):
         description="start: the sound begins at `at`. peak: its loudest moment in "
         f"its first {MEASURED_SECONDS} s is at `at`.",
     )
+    pan: Pan = Field(
+        default=0.0,
+        description="-1 is left, 0 the middle, 1 right. [from, to]: it moves evenly "
+        "from one to the other over the time the sound is heard.",
+    )
+
+    @property
+    def pan_ends(self) -> tuple[float, float]:
+        if isinstance(self.pan, list):
+            return self.pan[0], self.pan[1]
+        return self.pan, self.pan
+
+    @model_serializer(mode="wrap")
+    def _leave_out_the_middle(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        if self.pan == 0:
+            shown.pop("pan", None)
+        return shown
