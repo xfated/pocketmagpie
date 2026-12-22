@@ -548,6 +548,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
 | `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |

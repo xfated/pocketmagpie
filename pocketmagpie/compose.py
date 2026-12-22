@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-from pocketmagpie import colour, mattes, moves, steady, timing
+from pocketmagpie import colour, mattes, moves, shadows, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
@@ -19,6 +19,7 @@ from pocketmagpie.effects.base import (
     looped_still,
     matte_frames,
 )
+from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
@@ -47,6 +48,7 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
+STILL_MATTE = "gate"
 
 
 class Layer(NamedTuple):
@@ -377,6 +379,38 @@ def mask_over_shot(
     return f"{filters},{_pad(size, 'black', EVEN_MIDDLE)},format=gray"
 
 
+def out_of_focus(
+    soft: float | list[Key],
+    picture: Sequence[int],
+    frame_height: int,
+    fps: float,
+    span: tuple[int, int],
+    instance: str,
+) -> str:
+    if not soft:
+        return ""
+    first, frames = span
+    if isinstance(soft, list):
+        soft = [key.model_copy(update={"at": key.at - first / fps}) for key in soft]
+    sharpest = min(timing.values(soft)) * frame_height
+    small = shadows.reduced(picture, sharpest)
+    sent, blurred = sends_and_blur(
+        f"gblur@soft{instance}",
+        ["sigma", "sigmaV"],
+        soft,
+        frame_height * small[0] / picture[0],
+        fps,
+        range(frames),
+    )
+    if small == list(picture):
+        return f"{sent}{blurred},"
+
+    def resized(to: Sequence[int]) -> str:
+        return f"zscale=w={to[0]}:h={to[1]}:filter=bilinear"
+
+    return f"{resized(small)},{sent}{blurred},{resized(picture)},"
+
+
 def prepare(
     folder: Folder,
     file: File,
@@ -441,40 +475,114 @@ def inner_size(file: File, part: Box, size: tuple[float, float]) -> list[int]:
     return [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
 
 
-def _even_up(edge: float) -> int:
+def even_up(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
-        _even_up(width * inset.box.width * scale),
-        _even_up(height * inset.box.height * scale),
+        even_up(width * inset.box.width * scale),
+        even_up(height * inset.box.height * scale),
     )
 
 
-def _resized(on: Placed, scene: Scene, offset: float) -> str:
+def _scaled_edge(base: float, scale: list[Key], fps: float, time: str) -> str:
+    return f"max(2,trunc({base}*({expression(scale, fps, SCALE, variable=time)})/2)*2)"
+
+
+def _resized(
+    on: Placed, scene: Scene, offset: float, base: tuple[float, float] | None = None
+) -> str:
     box = on.layer.inset.box
     if not isinstance(box.scale, list):
         return ""
-    base = box_pixels(on.layer.inset, scene.frame, 1)
-    wide = expression(box.scale, scene.fps, SCALE, variable=f"(t+{offset:.6f})")
-    return (
-        f",scale=w='max(2,trunc({base[0]}*({wide})/2)*2)'"
-        f":h='max(2,trunc({base[1]}*({wide})/2)*2)':eval=frame"
+    base = base or box_pixels(on.layer.inset, scene.frame, 1)
+    time = f"(t+{offset:.6f})"
+    wide, high = (_scaled_edge(edge, box.scale, scene.fps, time) for edge in base)
+    return f",scale=w='{wide}':h='{high}':eval=frame"
+
+
+def _shadow_cast(inset: Inset, frame_height: int) -> shadows.Cast:
+    assert inset.shadow
+    return shadows.cast(inset.shadow, frame_height, inset.box.largest_scale())
+
+
+def _shadow_chain(
+    on: Placed,
+    scene: Scene,
+    number: int,
+    shot_first: int,
+    outline: str,
+    size: tuple[int, int],
+) -> str:
+    inset = on.layer.inset
+    assert inset.shadow
+    label = f"shadow{number}"
+    shape = _shadow_cast(inset, scene.frame[1])
+    still = not inset.paint and (not inset.matte or inset.matte.matte == STILL_MATTE)
+    if still:
+        outline += ",trim=end_frame=1"
+    loose = isinstance(inset.box.scale, list)
+    chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
+    if still:
+        chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
+    offset = on.first / scene.fps
+    opacity = inset.box.opacity
+    if isinstance(opacity, list):
+        share = _keyed_share(opacity, scene.fps, offset)
+        chain += f",{shadows.faded(share, shadows.canvas(size, shape), label)}"
+    chain += f",{shadows.inked(inset.shadow, label)}"
+    resized = _resized(on, scene, offset, _shadow_base(inset, scene, shape, size))
+    faded = "" if isinstance(opacity, list) else _translucent(on, scene, offset)
+    return f"{chain}{resized}{faded},{_on_shot_time(on, scene, shot_first)}[{label}]"
+
+
+def _shadow_base(
+    inset: Inset, scene: Scene, shape: shadows.Cast, size: tuple[int, int]
+) -> tuple[float, float]:
+    wide, high = (
+        base * padded / edge
+        for base, padded, edge in zip(
+            box_pixels(inset, scene.frame, 1),
+            shadows.canvas(size, shape),
+            size,
+            strict=True,
+        )
     )
+    return wide, high
+
+
+# setpts truncates to the stream time base (1/fps), which moves every inset frame one
+# frame early, so the shift is made in the fine time base.
+def _on_shot_time(on: Placed, scene: Scene, shot_first: int) -> str:
+    return f"{FINE_TIME_BASE},setpts=PTS+{(on.first - shot_first) / scene.fps}/TB"
+
+
+def _keyed_share(opacity: list[Key], fps: float, offset: float) -> str:
+    return expression(opacity, fps, OPACITY, variable=f"(T+{offset:.6f})")
 
 
 def _translucent(on: Placed, scene: Scene, offset: float) -> str:
     opacity = on.layer.inset.box.opacity
     if isinstance(opacity, list):
-        alpha = expression(opacity, scene.fps, OPACITY, variable=f"(T+{offset:.6f})")
+        alpha = _keyed_share(opacity, scene.fps, offset)
         return (
             f",format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{alpha}'"
         )
     if opacity < 1:
         return f",format=gbrap,colorchannelmixer=aa={opacity:.6f}"
     return ""
+
+
+# geq keeps the size of the first frame it is given, so keyed opacity goes before a keyed
+# scale.
+def _scaled_and_faded(on: Placed, scene: Scene, offset: float) -> str:
+    resized = _resized(on, scene, offset)
+    faded = _translucent(on, scene, offset)
+    if isinstance(on.layer.inset.box.opacity, list):
+        return faded + resized
+    return resized + faded
 
 
 class Cut(NamedTuple):
@@ -701,9 +809,9 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
     )
 
 
-# setpts truncates to the stream time base (1/fps), which moves every inset frame one
-# frame early, so the shift is made in the fine time base.
-def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
+def _chain(
+    on: Placed, scene: Scene, number: int, shot_first: int
+) -> tuple[str, str | None]:
     layer = on.layer
     inset, file = layer.inset, layer.file
     assert file.video
@@ -751,33 +859,75 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         picture += f",{flat_colour(inset.fill)}"
     if inset.flash:
         picture = _flashed(picture, on, scene, size, framing, file, number)
+    outline = f"[inset{number}_outline]null"
     if inset.matte:
+        matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
+        if inset.shadow:
+            matte += f",split[inset{number}_matte][inset{number}_outline]"
+        else:
+            matte += f"[inset{number}_matte]"
         picture += (
-            f"[inset{number}_picture];"
-            f"{_matted(on, scene, size, framing, file, f'inset{number}_matte')}"
-            f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
+            f"[inset{number}_picture];{matte};"
+            f"[inset{number}_picture][inset{number}_matte]alphamerge"
         )
-    return (
-        f"{picture}"
-        f"{_resized(on, scene, offset)}{_translucent(on, scene, offset)}"
-        f",{FINE_TIME_BASE},setpts=PTS+{(on.first - shot_first) / scene.fps}/TB"
+    elif inset.shadow and inset.paint:
+        picture += (
+            f",split[inset{number}_picture][inset{number}_painted];"
+            f"[inset{number}_painted]alphaextract[inset{number}_outline];"
+            f"[inset{number}_picture]null"
+        )
+    elif inset.shadow:
+        outline = f"color=c=white:s={size[0]}x{size[1]}:r={scene.fps},format=gbrp"
+    shadow = None
+    if inset.shadow:
+        shadow = _shadow_chain(on, scene, number, shot_first, outline, size)
+    picture += (
+        f"{_scaled_and_faded(on, scene, offset)},{_on_shot_time(on, scene, shot_first)}"
     )
+    return picture, shadow
 
 
 def _enabled_while_on(on: Placed, scene: Scene, shot_first: int) -> str:
     return enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
 
 
-def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+def _centre(on: Placed, scene: Scene, shot_first: int) -> tuple[str, str]:
     box = on.layer.inset.box
     time = f"(t+{shot_first / scene.fps:.6f})"
-    where_x = expression(box.x, scene.fps, POSITION, variable=time)
-    where_y = expression(box.y, scene.fps, POSITION, variable=time)
-    shown = _enabled_while_on(on, scene, shot_first)
     return (
-        f"overlay=x='main_w*({where_x})-overlay_w/2':y='main_h*({where_y})-overlay_h/2'"
-        f":eval=frame:format=gbrp:eof_action=pass:{shown}"
+        f"main_w*({expression(box.x, scene.fps, POSITION, variable=time)})",
+        f"main_h*({expression(box.y, scene.fps, POSITION, variable=time)})",
     )
+
+
+def _overlay_at(x: str, y: str, shown: str) -> str:
+    return f"overlay=x='{x}':y='{y}':eval=frame:format=gbrp:eof_action=pass:{shown}"
+
+
+def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+    x, y = _centre(on, scene, shot_first)
+    shown = _enabled_while_on(on, scene, shot_first)
+    return _overlay_at(f"{x}-overlay_w/2", f"{y}-overlay_h/2", shown)
+
+
+# overlay truncates its x and y to whole pixels, so the shadow's corner is counted from
+# the inset's truncated one, or the hole in it would be a pixel off the inset's outline.
+def _shadow_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+    inset = on.layer.inset
+    box = inset.box
+    if isinstance(box.scale, list):
+        time = f"(t+{shot_first / scene.fps:.6f})"
+        base = box_pixels(inset, scene.frame, 1)
+        sizes = [_scaled_edge(edge, box.scale, scene.fps, time) for edge in base]
+    else:
+        sizes = [str(edge) for edge in box_pixels(inset, scene.frame, box.scale)]
+    x, y = (
+        f"trunc({centre}-{edge}/2)-(overlay_{side}-{edge})/2"
+        for centre, edge, side in zip(
+            _centre(on, scene, shot_first), sizes, ("w", "h"), strict=True
+        )
+    )
+    return _overlay_at(x, y, _enabled_while_on(on, scene, shot_first))
 
 
 def layered(
@@ -797,12 +947,21 @@ def stack(
     over = scene.over
     parts: list[str] = []
     label = base
+    shaded = set()
     for number, on in enumerate(over):
-        parts.append(
-            f"{_chain(on, scene, first_input + number, shot_first)}[inset{number}]"
-        )
+        picture, shadow = _chain(on, scene, first_input + number, shot_first)
+        parts.append(f"{picture}[inset{number}]")
+        if shadow:
+            parts.append(shadow)
+            shaded.add(number)
     for number, on in enumerate(over):
         after = f"stacked{number}"
+        if number in shaded:
+            parts.append(
+                f"[{label}][shadow{first_input + number}]"
+                f"{_shadow_overlay(on, scene, shot_first)}[shaded{number}]"
+            )
+            label = f"shaded{number}"
         parts.append(
             layered(
                 label,

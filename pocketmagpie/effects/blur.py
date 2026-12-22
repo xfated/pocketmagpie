@@ -46,10 +46,23 @@ def blur(
         name, per_spread, options = "dblur", 1 / LINE_SPREAD_PER_RADIUS, ["radius"]
         fixed = f"angle={angle:.6f}:"
     name = f"{name}@{on.instance}"
-    pixels = on.height * per_spread
+    sent, blurred = sends_and_blur(
+        name, options, amount, on.height * per_spread, on.fps, shown, fixed
+    )
+    return f"{sent}{blurred}:{enabled_on(shown, on.fps)}"
+
+
+def sends_and_blur(
+    target: str,
+    options: list[str],
+    amount: float | list[Key],
+    pixels: float,
+    fps: float,
+    frames: range,
+    fixed: str = "",
+) -> tuple[str, str]:
     size = scaled(amount, pixels)
     first = ":".join(f"{option}={first_value(size):.6f}" for option in options)
-    blurred = f"{name}={fixed}{first}:{enabled_on(shown, on.fps)}"
     bounds = Keyed(AMOUNT.low * pixels, AMOUNT.high * pixels)
-    sent = sendcmd_prefix(size, on.fps, shown, name, options, bounds)
-    return f"{sent}{blurred}"
+    sent = sendcmd_prefix(size, fps, frames, target, options, bounds)
+    return sent, f"{target}={fixed}{first}"

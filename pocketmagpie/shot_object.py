@@ -101,6 +101,12 @@ def visible_part(
     clip = shot.clip
     crop = clip.crops.get(format_name)
     part = view(shot.video, size[0] / size[1], clip.subject, crop, mode)
+    return held(part, path, f"Shot {shot.number}", format_name, unfollowed)
+
+
+def held(
+    part: Box, path: FollowPath, shown: str, format_name: str, unfollowed: str
+) -> Box:
     if not path:
         return part
     if any(
@@ -109,7 +115,7 @@ def visible_part(
         for each in path
     ):
         raise UserError(
-            f"Shot {shot.number} follows its subject in {format_name}, which moves "
+            f"{shown} follows its subject in {format_name}, which moves "
             f"the picture in a way {unfollowed}. Fix: turn it off with pmag "
             "set framing.follow=false, or place the crop with pmag edit crop"
         )

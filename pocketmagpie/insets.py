@@ -28,6 +28,12 @@ KeyedNumber = float | list[Key]
 ROUNDING_NOISE = 1e-6
 
 
+class Rest(State):
+    x: float = Field(ge=POSITION.low, le=POSITION.high)
+    y: float = Field(ge=POSITION.low, le=POSITION.high)
+    scale: float = Field(ge=SCALE.low, le=SCALE.high)
+
+
 class InsetBox(State):
     x: Annotated[KeyedNumber, POSITION] = Field(
         default=0.5, description="Centre, from the left edge."
@@ -40,6 +46,12 @@ class InsetBox(State):
     scale: Annotated[KeyedNumber, SCALE] = Field(default=1, description="Of the box.")
     opacity: Annotated[KeyedNumber, OPACITY] = Field(
         default=1, description="0 is clear, 1 is solid."
+    )
+    rest: Rest | None = Field(
+        default=None,
+        exclude_if=lambda rest: rest is None,
+        description="{x, y, scale}: where the box is before it grows. pmag edit "
+        "typing --inset writes it with its keys, and starts from it when run again.",
     )
 
     def keyed(self) -> dict[str, Any]:
@@ -62,6 +74,26 @@ class InsetBox(State):
 class Flash(State):
     colour: Colour = "white"
     seconds: float = Field(default=0.04, gt=0, le=1)
+
+
+class Shadow(State):
+    size: float = Field(
+        default=0.03, ge=0, le=0.2, description="The blur, part of the frame's height."
+    )
+    opacity: Fraction = 0.5
+    colour: Colour = "black"
+    x: float = Field(
+        default=0,
+        ge=-0.5,
+        le=0.5,
+        description="How far right it falls, part of the frame's height.",
+    )
+    y: float = Field(
+        default=0.012,
+        ge=-0.5,
+        le=0.5,
+        description="How far down it falls, part of the frame's height.",
+    )
 
 
 class Paint(State):
@@ -157,6 +189,9 @@ class Inset(State):
     blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
+    shadow: Shadow | None = Field(
+        default=None, exclude_if=lambda shadow: shadow is None
+    )
     paint: Paint | None = Field(default=None, exclude_if=lambda paint: paint is None)
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral

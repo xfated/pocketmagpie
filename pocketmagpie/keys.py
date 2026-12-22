@@ -331,6 +331,12 @@ def value_at(keys: list[Key], at: Seconds) -> float:
     return keys[-1].value
 
 
+def command_time(frame: int, fps: float) -> Seconds:
+    # ffmpeg 6.1 doesn't apply a command at a negative time, such as half a frame
+    # before the first frame.
+    return max(0.0, (frame - 0.5) / fps)
+
+
 def sendcmd_script(
     frames: range,
     fps: float,
@@ -352,7 +358,7 @@ def sendcmd_script(
         sends = ", ".join(
             f"{target} {option} {value}" for option, value in changed.items()
         )
-        lines.append(f"{(frame - 0.5) / fps:.6f} {sends}")
+        lines.append(f"{command_time(frame, fps):.6f} {sends}")
     return ";".join(lines)
 
 

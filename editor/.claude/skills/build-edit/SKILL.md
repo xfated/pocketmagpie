@@ -93,6 +93,9 @@ The values here are made up. Only the keys are fixed.
   if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
   `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near
   them. Where no line has to be heard clearly, a steady lower `song_volume` is enough.
+- `soft` puts the shot's own picture out of focus, to set it back behind a sharp inset or
+  text. It is a part of the frame's height, 0 to 0.1, or keys with reel times inside the
+  shot. What is drawn over the shot stays sharp, unlike under the `blur` effect.
 - `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
