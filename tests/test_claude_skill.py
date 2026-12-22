@@ -72,7 +72,7 @@ def test_an_older_or_edited_copy_of_its_own_is_replaced_and_said_first(pmag):
 
 def test_a_link_that_leads_nowhere_in_place_of_the_skills_folder_is_named(pmag):
     skills = skill_file().parent.parent
-    skills.parent.mkdir()
+    skills.parent.mkdir(parents=True)
     skills.symlink_to("not-there")
     for args in ([], ["--dry-run"], ["--remove"]):
         refused = pmag("claude-skill", *args)
