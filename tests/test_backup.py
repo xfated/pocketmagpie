@@ -500,6 +500,20 @@ def test_every_setting_is_portable_or_machine():
     assert not set(PORTABLE_SETTINGS) & set(MACHINE_SETTINGS)
 
 
+@pytest.mark.parametrize("typed", ["~/kept.zip", "~draft.zip"])
+def test_a_zip_typed_with_a_tilde_is_written_and_read(tmp_path, monkeypatch, typed):
+    fill_home()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    run("export", typed)
+
+    written = Path.home() if typed.startswith("~/") else elsewhere
+    assert (written / Path(typed).name).is_file()
+    assert run("import", typed)["same"]
+
+
 def test_export_never_writes_through_a_link_at_the_target(tmp_path):
     fill_home()
     victim = tmp_path / "victim.txt"
