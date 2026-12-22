@@ -8,17 +8,15 @@ from pocketmagpie.effects.base import (
     Canvas,
     KeyedColour,
     KeyedFraction,
+    Moving,
     effect,
     shown_frames,
 )
-from pocketmagpie.keys import Key, Keyed, on_frames
+from pocketmagpie.keys import Keyed, on_frames
 from pocketmagpie.layers.light import (
     Plane,
     commanded,
-    doubling_passes,
     highlights,
-    is_zero,
-    most,
     screened_over_shot,
     working_plane,
 )
@@ -30,9 +28,7 @@ MOST_PASSES = 10
 LEFT_AT_THE_END_OF_A_STREAK = 0.1
 PASSES_REACH_PAST_THE_SIZE = 1.5
 CORE_SIGMA = 0.004
-# One gaussian leaves no visible halo round a small lamp; a tight one with it does.
 NEAR_SHARE_OF_REACH = 0.25
-Moving = float | list[Key]
 
 
 def _round_glow(
@@ -55,6 +51,14 @@ def _round_glow(
         f";[{label}_near]{blur('near', NEAR_SHARE_OF_REACH)}[{label}_tight]"
         f";[{label}_wide][{label}_tight]blend=all_mode=average"
     )
+
+
+def _longest(size: Moving) -> float:
+    return max(key.value for key in size) if isinstance(size, list) else size
+
+
+def _doubling_passes(longest: float) -> int:
+    return min(MOST_PASSES, max(1, math.ceil(math.log2(longest + 1))))
 
 
 def _smear_pass(
@@ -106,10 +110,10 @@ def _line(
     level = degrees % 180 == 0
     side = math.ceil(math.hypot(*plane) / 2) * 2
     across = plane.width if level else side
-    longest = most(size) * plane.height * PASSES_REACH_PAST_THE_SIZE
+    longest = _longest(size) * plane.height * PASSES_REACH_PAST_THE_SIZE
     smears = "".join(
         _smear_pass(on, shown, f"line{number}_{p}", 2**p, size, plane.height, commands)
-        for p in range(doubling_passes(longest, MOST_PASSES))
+        for p in range(_doubling_passes(longest))
         if 2**p < across
     )
     if level:
@@ -177,7 +181,7 @@ def glow(
         Field(description="Only parts brighter than this glow, from their luma."),
     ] = 0.7,
     size: Annotated[
-        float | list[Key],
+        Moving,
         SIZE,
         Field(
             description="How far the light reaches, as a part of the frame's height. "
@@ -211,7 +215,7 @@ def glow(
 ) -> str:
     """Spread light from the bright parts of the shot over what is round them, as a glow or as streaks."""
     shown = shown_frames(on)
-    if not shown or is_zero(strength):
+    if not shown or strength == 0:
         return "null"
     commands: list[str] = []
     plane = working_plane(on, STREAK_ROWS if streaks else ROUND_ROWS)

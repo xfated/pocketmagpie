@@ -5,9 +5,14 @@ from pydantic import Field
 from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
 
 Side = Literal["left", "right", "top", "bottom", "corners"]
+Axis = Literal["h", "v"]
 
 
-def _folded(label: str, axis: Literal["h", "v"], length: int, kept: int) -> str:
+def _length(on: Canvas, axis: Axis) -> int:
+    return on.width if axis == "h" else on.height
+
+
+def _folded(label: str, axis: Axis, length: int, kept: int) -> str:
     copies = -(-length // kept)
     names = [f"{label}_{number}" for number in range(copies)]
     flipped = ";".join(f"[{name}]{axis}flip[{name}f]" for name in names[1::2])
@@ -23,29 +28,31 @@ def _folded(label: str, axis: Literal["h", "v"], length: int, kept: int) -> str:
     )
 
 
-def _from_start(label: str, axis: Literal["h", "v"], length: int, line: float) -> str:
-    return _folded(f"{label}_{axis}", axis, length, max(1, round(line * length)))
+def _from_start(on: Canvas, axis: Axis, line: float) -> str:
+    length = _length(on, axis)
+    kept = max(1, round(line * length))
+    return _folded(f"{on.instance}_{axis}", axis, length, kept)
 
 
-def _from_end(label: str, axis: Literal["h", "v"], length: int, line: float) -> str:
+def _from_end(on: Canvas, axis: Axis, line: float) -> str:
+    length = _length(on, axis)
     kept = max(1, length - round(line * length))
-    return f"{axis}flip,{_folded(f'{label}_{axis}', axis, length, kept)},{axis}flip"
+    folded = _folded(f"{on.instance}_{axis}", axis, length, kept)
+    return f"{axis}flip,{folded},{axis}flip"
 
 
 def _reflected(on: Canvas, side: Side, line: float) -> str:
-    across: tuple[str, Literal["h"], int, float] = (on.instance, "h", on.width, line)
-    down: tuple[str, Literal["v"], int, float] = (on.instance, "v", on.height, line)
     match side:
         case "left":
-            return _from_start(*across)
+            return _from_start(on, "h", line)
         case "right":
-            return _from_end(*across)
+            return _from_end(on, "h", line)
         case "top":
-            return _from_start(*down)
+            return _from_start(on, "v", line)
         case "bottom":
-            return _from_end(*down)
+            return _from_end(on, "v", line)
         case "corners":
-            return f"{_from_start(*across)},{_from_start(*down)}"
+            return f"{_from_start(on, 'h', line)},{_from_start(on, 'v', line)}"
 
 
 @effect(

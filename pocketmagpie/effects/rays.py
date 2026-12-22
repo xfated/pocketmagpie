@@ -7,15 +7,15 @@ from pocketmagpie.effects.base import (
     Canvas,
     KeyedColour,
     KeyedFraction,
+    Moving,
     covered_frames,
     effect,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, expression, on_frames
+from pocketmagpie.keys import UNIT, Keyed, expression, on_frames
 from pocketmagpie.layers.light import (
     Plane,
     highlights,
-    is_zero,
     screened_over_shot,
     working_plane,
 )
@@ -26,7 +26,6 @@ PASSES = 6
 LEFT_AT_THE_END_OF_A_RAY = 0.25
 # Averaging along a ray thins its light; 2 is the most colorchannelmixer takes.
 GAIN = 2
-Moving = float | list[Key]
 
 
 def _margins(on: Canvas, place: Moving, length: int) -> tuple[int, int]:
@@ -132,7 +131,7 @@ def rays(
 ) -> str:
     """Stream light out from a point, made from the bright parts of the shot: sun rays."""
     shown = shown_frames(on)
-    if not shown or is_zero(strength):
+    if not shown or strength == 0:
         return "null"
     commands: list[str] = []
     plane = working_plane(on, ROWS)

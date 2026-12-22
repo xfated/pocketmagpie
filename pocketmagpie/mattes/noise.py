@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import Fraction, looped_still
 from pocketmagpie.layers.noise import OutFrom, Ramp, Toward, noise_table
 from pocketmagpie.layers.threshold import opened_through
 from pocketmagpie.mattes.base import matte, progress
@@ -103,5 +103,5 @@ def noise(
         frames=on.frames,
         edge=edge,
         label=on.label,
-        hold=f",loop=loop=-1:size=1,settb=AVTB,setpts=N/({on.fps:.6f}*TB)",
+        hold=f",{looped_still(on.fps)}",
     )

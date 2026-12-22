@@ -4,7 +4,13 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie import colour as colours
-from pocketmagpie.effects.base import Colour, Fraction, colour_channels
+from pocketmagpie.effects.base import (
+    FINE_TIME_BASE,
+    Colour,
+    Fraction,
+    colour_channels,
+    looped_still,
+)
 from pocketmagpie.layers.noise import (
     InFromTheEdges,
     Ramp,
@@ -74,8 +80,7 @@ def _level(on: Window, hold: Seconds, cover: float) -> str:
 def _still(on: Window, table: str, rows: int, label: str) -> str:
     return (
         f"{table},format=gray16le,scale={plane_width(on.width, on.height, ROWS)}:{rows},"
-        f"loop=loop=-1:size=1,settb=AVTB,setpts=N/({on.fps:.6f}*TB),"
-        f"trim=end_frame={on.frames}[{label}]"
+        f"{looped_still(on.fps)},trim=end_frame={on.frames}[{label}]"
     )
 
 
@@ -153,7 +158,7 @@ def burn(
     )
     return ";".join(
         [
-            f"{first_then_next(on)},settb=AVTB,setpts=N/({on.fps:.6f}*TB)[burn_shots]",
+            f"{first_then_next(on)},{FINE_TIME_BASE},setpts=N/({on.fps:.6f}*TB)[burn_shots]",
             _still(on, colours.movie_filter(heat), ROWS, "burn_heat"),
             _still(on, colours.movie_filter(drift), ROWS + DRIFT_ROWS, "burn_tall"),
             f"[burn_tall]crop=w={columns}:h={ROWS}:x=0:{moving}[burn_drift]",

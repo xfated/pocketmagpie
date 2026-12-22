@@ -9,16 +9,13 @@ from pocketmagpie.effects.base import (
     ColourKey,
     KeyedColour,
     KeyedFraction,
-    covered_frames,
+    Moving,
     effect,
-    enabled_on,
-    just_before_each_frame,
-    on_reel_time,
-    over_the_shot,
+    screened_plane,
     shown_frames,
 )
-from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Key, Keyed, expression
-from pocketmagpie.layers.light import Plane, channel_shares, is_zero, working_plane
+from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Keyed, expression
+from pocketmagpie.layers.light import Plane, channel_shares, working_plane
 
 POINT = Keyed(-0.5, 1.5)
 SIZE = Keyed(0.05, 1)
@@ -29,7 +26,6 @@ LIGHT_X, LIGHT_Y, REACH, STRENGTH, STREAK, RING, ACROSS, DOWN = range(
 )
 CHANNEL_RING_RADII = (1.05, 1, 0.95)
 CORE_WHITENESS = 0.75
-Moving = float | list[Key]
 
 
 class Ghost(NamedTuple):
@@ -155,7 +151,7 @@ def flare(
         KeyedFraction, Field(description="0 is none, 1 is full.")
     ] = 0.8,
     size: Annotated[
-        float | list[Key],
+        Moving,
         SIZE,
         Field(description="Reach of the light, as a part of the frame's height."),
     ] = 0.3,
@@ -181,7 +177,7 @@ def flare(
 ) -> str:
     """A lens flare: a light with a line through it, a ring and ghosts, screened over the video."""
     shown = shown_frames(on)
-    if not shown or is_zero(strength):
+    if not shown or strength == 0:
         return "null"
     plane = working_plane(on, ROWS)
     keyed = {
@@ -192,12 +188,5 @@ def flare(
         "streak": (streak, UNIT),
         "ring": (ring, UNIT),
     }
-    drawn = (
-        f"color=c=black:s={plane.width}x{plane.height}:r={on.fps},format=gbrp"
-        f",{on_reel_time(on, shown)}"
-        f",geq={_plane_light(on, plane, keyed, colour, _ghosts(ghosts, seed))}"
-        f",scale={on.width}:{on.height}:flags=bilinear"
-        f",{just_before_each_frame(on)}"
-    )
-    mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled_on(covered_frames(on), on.fps)}"
-    return over_the_shot(drawn, "flare", mix)
+    pixels = _plane_light(on, plane, keyed, colour, _ghosts(ghosts, seed))
+    return screened_plane(on, plane, pixels, "flare")

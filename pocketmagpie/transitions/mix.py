@@ -2,14 +2,13 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import LUMA_AS_GREY, Fraction
 from pocketmagpie.keys import EASES_LISTED, UNIT, Ease, Key, eased, expression
 from pocketmagpie.layers.threshold import opened_through
 from pocketmagpie.transitions.base import Window, transition
 
 First = Literal["all", "light", "dark"]
 SOFT = 0.3
-LUMA = "rr=0:rg=0:rb=0:gr=0.2126:gg=0.7152:gb=0.0722:br=0:bg=0:bb=0"
 
 
 @transition(
@@ -53,10 +52,7 @@ def mix(
 def _by_luma(on: Window, ease: Ease, first: First, soft: float) -> str:
     opened = eased(ease, f"N/{max(on.frames - 1, 1)}")
     turns_at = ",negate" if first == "light" else ""
-    plane = (
-        f"[{on.label}_seen]colorchannelmixer={LUMA},extractplanes=g{turns_at},"
-        "format=gray16le"
-    )
+    plane = f"[{on.label}_seen]{LUMA_AS_GREY},extractplanes=g{turns_at},format=gray16le"
     matte = opened_through(
         plane,
         f"clip({opened},0,1)",

@@ -1,4 +1,3 @@
-import io
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -6,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pocketmagpie.state import refuse_links, replace_file, short_fingerprint
+from pocketmagpie.state import refuse_links, short_fingerprint, write_atomically
 
 NOISE_VERSION = 1
 MATTE_ROWS = 540
@@ -92,11 +91,8 @@ def _table(cache: Path, name: str, made: Callable[[], np.ndarray]) -> Path:
         return path
     levels = np.round(made() * DEEPEST).astype(">u2")
     rows, columns = levels.shape
-    pgm = io.BytesIO()
-    pgm.write(f"P5\n{columns} {rows}\n{DEEPEST}\n".encode())
-    pgm.write(levels.tobytes())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    replace_file(path, pgm.getvalue())
+    header = f"P5\n{columns} {rows}\n{DEEPEST}\n".encode()
+    write_atomically(path, lambda file: file.write(header + levels.tobytes()))
     return path
 
 

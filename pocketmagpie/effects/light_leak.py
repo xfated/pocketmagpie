@@ -7,12 +7,8 @@ from pocketmagpie.effects.base import (
     Canvas,
     KeyedColour,
     KeyedFraction,
-    covered_frames,
     effect,
-    enabled_on,
-    just_before_each_frame,
-    on_reel_time,
-    over_the_shot,
+    screened_plane,
     shown_frames,
 )
 from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Key, Keyed, expression
@@ -75,12 +71,4 @@ def light_leak(
         f"{plane}='{glow};ld({GLOW_VARIABLE})*{share}'"
         for plane, share in zip("rgb", channel_shares(colour, on.fps), strict=True)
     )
-    plane = (
-        f"color=c=black:s={plane_width}x{PLANE_ROWS}:r={on.fps},format=gbrp"
-        f",{on_reel_time(on, shown)}"
-        f",geq={light}"
-        f",scale={on.width}:{on.height}:flags=bilinear"
-        f",{just_before_each_frame(on)}"
-    )
-    mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled_on(covered_frames(on), on.fps)}"
-    return over_the_shot(plane, "glow", mix)
+    return screened_plane(on, (plane_width, PLANE_ROWS), light, "glow")

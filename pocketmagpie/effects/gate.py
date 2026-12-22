@@ -1,5 +1,3 @@
-from collections.abc import Iterator
-from pathlib import Path
 from typing import Annotated, NamedTuple
 
 import numpy as np
@@ -18,7 +16,7 @@ from pocketmagpie.effects.base import (
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, on_frames
-from pocketmagpie.layers import cached_gray_layer
+from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
 
 RATIO = Keyed(0.2, 5)
 SCALE = Keyed(0.05, 1)
@@ -93,22 +91,6 @@ def _mask(window: Window, size: tuple[int, int]) -> np.ndarray:
     return mask
 
 
-def _frames(windows: list[Window], size: tuple[int, int]) -> Iterator[bytes]:
-    before: tuple[Window, bytes] | None = None
-    for window in windows:
-        if before is None or before[0] != window:
-            before = (window, _mask(window, size).tobytes())
-        yield before[1]
-
-
-def _drawn(
-    windows: list[Window], size: tuple[int, int], fps: float, cache: Path
-) -> Path:
-    made_from = [windows, size, fps, MASK_VERSION]
-    frames = _frames(windows, size)
-    return cached_gray_layer("gate", made_from, frames, size, fps, cache)
-
-
 @effect(
     examples=[
         {"ratio": 1.85, "scale": 0.8, "round": 0.1},
@@ -172,7 +154,10 @@ def gate(
         for frame in covered_frames(on)
     ]
     still = len(set(windows)) == 1
-    made = _drawn(windows[:1] if still else windows, size, on.fps, on.cache)
+    drawn = windows[:1] if still else windows
+    frames = drawn_once_while_held(drawn, lambda window: _mask(window, size))
+    made_from = [drawn, size, on.fps, MASK_VERSION]
+    made = cached_gray_layer("gate", made_from, frames, size, on.fps, on.cache)
     repeats = len(windows) - 1 if still else 0
     return layer_over_shot(
         on, made, "gate", coloured_on_reel(colour, on.fps), repeats=repeats

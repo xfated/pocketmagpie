@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Canvas, effect, shown_frames
+from pocketmagpie.effects.base import Canvas, effect, shown_at, shown_frames
 from pocketmagpie.keys import (
     Key,
     Keyed,
@@ -35,11 +35,8 @@ def _k1(bulge: float, corner: float) -> float:
 
 
 def _while_shown(value: float | list[Key], on: Canvas, bounds: Keyed) -> str:
-    shown = shown_frames(on)
-    first, stop = ((edge - 0.5) / on.fps for edge in (shown.start, shown.stop))
-    return (
-        f"(({expression(value, on.fps, bounds)})*gte(t,{first:.6f})*lt(t,{stop:.6f}))"
-    )
+    shown = shown_at(shown_frames(on), on.fps)
+    return f"(({expression(value, on.fps, bounds)})*{shown})"
 
 
 def _zoom_until_corners_sample_corners(k1: str) -> str:

@@ -8,6 +8,7 @@ from pydantic import Field
 from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
+    LUMA_AS_GREY,
     Canvas,
     Colour,
     KeyedFraction,
@@ -18,7 +19,6 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.effects.colour_map import (
     blend_sends_and_filter,
-    luma_as_grey,
     rest_of,
 )
 from pocketmagpie.state import write_atomically
@@ -120,7 +120,7 @@ def halftone(
     gain = max(LEAST_GAIN, pitch / PITCH_PIXELS_PER_GAIN)
     angles = [angle + turn if colour else angle for turn in CHANNEL_ANGLES]
     screen = _screen(on, pitch, angles, 128 / gain)
-    tones = "null" if colour else luma_as_grey(when)
+    tones = "null" if colour else f"{LUMA_AS_GREY}:{when}"
     dots = [0, 0, 0] if colour else colour_channels(ink)
     sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
     return (

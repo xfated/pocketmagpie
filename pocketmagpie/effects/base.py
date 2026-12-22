@@ -49,6 +49,11 @@ CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
 Moving = float | list[Key]
 LINE = Keyed(0, 0.5)
+LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
+    f"{out}{source}={weight}"
+    for out in "rgb"
+    for source, weight in zip("rgb", colours.LUMA, strict=True)
+)
 
 
 def colour_channels(colour: str) -> list[int]:
@@ -120,6 +125,15 @@ def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list
     return [
         "#" + "".join(f"{round(at(frame)):02x}" for at in channels) for frame in frames
     ]
+
+
+def channels_on_frames(
+    colour: str | list[ColourKey], fps: float, frames: range
+) -> Callable[[int], list[int]]:
+    if not isinstance(colour, list):
+        return lambda _: colour_channels(colour)
+    shown = colour_on_frames(colour, fps, frames)
+    return lambda frame: colour_channels(shown[frame - frames.start])
 
 
 def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
@@ -473,9 +487,13 @@ def touches(on: Canvas) -> bool:
     return bool(shown_frames(on))
 
 
-def enabled_on(frames: range, fps: float) -> str:
+def shown_at(frames: range, fps: float) -> str:
     first, stop = ((edge - 0.5) / fps for edge in (frames.start, frames.stop))
-    return f"enable='gte(t,{first:.6f})*lt(t,{stop:.6f})'"
+    return f"gte(t,{first:.6f})*lt(t,{stop:.6f})"
+
+
+def enabled_on(frames: range, fps: float) -> str:
+    return f"enable='{shown_at(frames, fps)}'"
 
 
 def inside_on_reel(frames: range, fps: float) -> str:
@@ -496,6 +514,10 @@ def shown_frames(on: Canvas) -> range:
     return range(first, max(first, stop))
 
 
+def looped_still(fps: float) -> str:
+    return f"loop=loop=-1:size=1,{FINE_TIME_BASE},setpts=N/({fps:.6f}*TB)"
+
+
 def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
 
@@ -506,6 +528,20 @@ def just_before_each_frame(on: Canvas) -> str:
 
 def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
+
+
+def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -> str:
+    width, height = size
+    drawn = (
+        f"color=c=black:s={width}x{height}:r={on.fps},format=gbrp"
+        f",{on_reel_time(on, shown_frames(on))}"
+        f",geq={pixels}"
+        f",scale={on.width}:{on.height}:flags=bilinear"
+        f",{just_before_each_frame(on)}"
+    )
+    enabled = enabled_on(covered_frames(on), on.fps)
+    mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled}"
+    return over_the_shot(drawn, label, mix)
 
 
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"

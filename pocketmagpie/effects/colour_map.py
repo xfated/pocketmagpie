@@ -4,15 +4,16 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from pocketmagpie.colour import LUMA
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
+    LUMA_AS_GREY,
     OPACITIES,
     Canvas,
     ColourKey,
     KeyedColour,
     KeyedFraction,
-    colour_channels,
-    colour_on_frames,
+    channels_on_frames,
     effect,
     enabled_on,
     shown_frames,
@@ -29,16 +30,9 @@ from pocketmagpie.keys import (
 
 BALANCE = Keyed(-1, 1)
 CROSSOVER_REACH = 0.35
-LUMA_WEIGHTS = (0.2126, 0.7152, 0.0722)
 PLANES = "rgb"
 Way = Literal["tint", "replace"]
 Levels = list[int]
-
-
-def luma_as_grey(when: str) -> str:
-    red, green, blue = LUMA_WEIGHTS
-    mixed = ":".join(f"{out}r={red}:{out}g={green}:{out}b={blue}" for out in PLANES)
-    return f"colorchannelmixer={mixed}:{when}"
 
 
 def _gamma(balance: float) -> float:
@@ -47,9 +41,7 @@ def _gamma(balance: float) -> float:
 
 
 def _difference_from_grey(colour: Levels) -> list[float]:
-    grey = sum(
-        weight * level for weight, level in zip(LUMA_WEIGHTS, colour, strict=True)
-    )
+    grey = sum(weight * level for weight, level in zip(LUMA, colour, strict=True))
     return [level - grey for level in colour]
 
 
@@ -80,15 +72,6 @@ CURVES: dict[Way, Callable[[Levels, Levels, float], list[str]]] = {
 }
 
 
-def _colour_on(
-    colour: str | list[ColourKey], fps: float, frames: range
-) -> Callable[[int], Levels]:
-    if not isinstance(colour, list):
-        return lambda _: colour_channels(colour)
-    shown = colour_on_frames(colour, fps, frames)
-    return lambda frame: colour_channels(shown[frame - frames.start])
-
-
 def _lut(
     on: Canvas,
     way: Way,
@@ -97,8 +80,8 @@ def _lut(
     balance: float | list[Key],
 ) -> str:
     shown = shown_frames(on)
-    low = _colour_on(shadows, on.fps, shown)
-    high = _colour_on(highlights, on.fps, shown)
+    low = channels_on_frames(shadows, on.fps, shown)
+    high = channels_on_frames(highlights, on.fps, shown)
     lean = on_frames(balance, on.fps, BALANCE)
 
     def curves_on(frame: int) -> dict[str, str]:
@@ -170,7 +153,7 @@ def colour_map(
         return "null"
     name = on.instance
     when = enabled_on(shown, on.fps)
-    drawn = f"{luma_as_grey(when)},{_lut(on, way, shadows, highlights, balance)}"
+    drawn = f"{LUMA_AS_GREY}:{when},{_lut(on, way, shadows, highlights, balance)}"
     mode, opacity = "grainmerge", strength
     if way == "replace":
         mode, opacity = "normal", rest_of(strength)

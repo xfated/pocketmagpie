@@ -6,6 +6,7 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     Canvas,
     KeyedFraction,
+    Moving,
     effect,
     enabled_around,
     enabled_on,
@@ -17,13 +18,11 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.keys import (
     FIRST_FREE_REGISTER,
     UNIT,
-    Key,
     expression,
     on_frames,
     sendcmd_script,
 )
 
-Amount = float | list[Key]
 SCAN_LINES = 240
 STREAKS_ACROSS_THE_HEIGHT = 48
 BLEED_SOFTNESS = 0.01
@@ -45,7 +44,7 @@ SEEDS = 10000
 NOISE, TORN = range(FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 2)
 
 
-def _bled(on: Canvas, shown: range, amount: Amount) -> str:
+def _bled(on: Canvas, shown: range, amount: Moving) -> str:
     blur, shift = f"gblur@{on.instance}", f"chromashift@{on.instance}"
     amount_on = on_frames(amount, on.fps, UNIT)
 
@@ -81,7 +80,7 @@ def _random(a: str, b: str, salt: float) -> str:
     return f"mod(abs(sin({once}*437.585+({a})*4.898+({b})*7.23)*23421.631),1)"
 
 
-class _Tape:
+class _TapePlanes:
     def __init__(self, on: Canvas, shown: range, seed: int) -> None:
         self.on = on
         self.shown = shown
@@ -89,7 +88,7 @@ class _Tape:
         self.frame = f"floor(T*{on.fps}+0.5)"
         self.inside = inside_on_reel(shown, on.fps)
 
-    def amount(self, amount: Amount) -> str:
+    def amount(self, amount: Moving) -> str:
         return f"({self.inside}*({expression(amount, self.on.fps, UNIT, 'T')}))"
 
     def band(self, row: str) -> str:
@@ -122,7 +121,7 @@ class _Tape:
             f"{on_reel_time(self.on, shot)},{just_before_each_frame(self.on)}"
         )
 
-    def noise(self, noise: Amount, tracking: Amount) -> str:
+    def noise(self, noise: Moving, tracking: Moving) -> str:
         cell = _random("X", f"Y+{self.frame}*{SCAN_LINES}", self.salt + 2)
         dropout = _random("X", f"Y+{self.frame}*{SCAN_LINES}", self.salt + 3)
         torn = _random("X", f"Y+{self.frame}*{SCAN_LINES}", self.salt + 4)
@@ -140,7 +139,7 @@ class _Tape:
         down = f"scale={self.on.width}:{self.on.height}:flags=neighbor"
         return self.plane((max(8, width), SCAN_LINES), levels, f"{across},{down}")
 
-    def shifts(self, wobble: Amount, tracking: Amount) -> str:
+    def shifts(self, wobble: Moving, tracking: Moving) -> str:
         row = f"(Y+0.5)/{SCAN_LINES}"
         slow = _random(self.frame, "1", self.salt)
         fast = _random(self.frame, "2", self.salt)
@@ -161,7 +160,7 @@ class _Tape:
         stretched = f"scale={self.on.width}:{self.on.height}:flags=bilinear"
         return self.plane((2, SCAN_LINES), f"clip(round({levels}),0,255)", stretched)
 
-    def lines(self, amount: Amount) -> str:
+    def lines(self, amount: Moving) -> str:
         pixels_a_line = self.on.height / SCAN_LINES
         contrast = 0.0
         if pixels_a_line > 1:
@@ -208,26 +207,26 @@ def tape(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    tape_ = _Tape(on, shown, seed)
+    planes = _TapePlanes(on, shown, seed)
     label = f"{on.instance}_tape"
     near_the_effect = enabled_around(shown, on.fps)
     chain = _bled(on, shown, bleed) if bleed != 0 else "null"
     if noise != 0 or tracking != 0:
         chain += (
-            f"[{label}_a];{tape_.noise(noise, tracking)}[{label}_noise];"
+            f"[{label}_a];{planes.noise(noise, tracking)}[{label}_noise];"
             f"[{label}_a][{label}_noise]blend=all_mode=grainmerge:shortest=1"
             f":eof_action=pass:{near_the_effect}"
         )
     if wobble != 0 or tracking != 0:
         chain += (
-            f"[{label}_b];{tape_.shifts(wobble, tracking)}[{label}_x];"
-            f"{tape_.unmoved()}[{label}_y];"
+            f"[{label}_b];{planes.shifts(wobble, tracking)}[{label}_x];"
+            f"{planes.unmoved()}[{label}_y];"
             f"[{label}_b][{label}_x][{label}_y]displace=edge=smear:{near_the_effect}"
             f",settb=1/{on.fps}"
         )
     if lines != 0:
         chain += (
-            f"[{label}_c];{tape_.lines(lines)}[{label}_lines];"
+            f"[{label}_c];{planes.lines(lines)}[{label}_lines];"
             f"[{label}_c][{label}_lines]blend=all_mode=multiply:shortest=1"
             f":eof_action=pass:{near_the_effect}"
         )

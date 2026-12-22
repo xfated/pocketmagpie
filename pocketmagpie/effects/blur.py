@@ -40,22 +40,12 @@ def blur(
     if not shown:
         return "null"
     if angle is None:
-        return _softened(on, amount, f"gblur@{on.instance}", 1, ["sigma", "sigmaV"])
-    along = f"dblur@{on.instance}"
-    return _softened(
-        on, amount, along, 1 / LINE_SPREAD_PER_RADIUS, ["radius"], f"angle={angle:.6f}:"
-    )
-
-
-def _softened(
-    on: Canvas,
-    amount: float | list[Key],
-    name: str,
-    per_spread: float,
-    options: list[str],
-    fixed: str = "",
-) -> str:
-    shown = shown_frames(on)
+        name, per_spread, options = "gblur", 1.0, ["sigma", "sigmaV"]
+        fixed = ""
+    else:
+        name, per_spread, options = "dblur", 1 / LINE_SPREAD_PER_RADIUS, ["radius"]
+        fixed = f"angle={angle:.6f}:"
+    name = f"{name}@{on.instance}"
     pixels = on.height * per_spread
     size = scaled(amount, pixels)
     first = ":".join(f"{option}={first_value(size):.6f}" for option in options)
