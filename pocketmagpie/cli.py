@@ -3492,6 +3492,22 @@ def make_sound(
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
+@sounds.command("kinds")
+def sound_kinds(as_json: Json = False) -> None:
+    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam."""
+    groups = sound_make.kinds_by_group()
+    if as_json:
+        _print_json({"groups": groups})
+        return
+    for group, kinds in groups.items():
+        say(f"{group}:")
+        for name, facts in kinds.items():
+            loops = ", loops" if facts["loops"] else ""
+            say(
+                f"  {name:<15} {facts['length']:g} s, up to {facts['longest']:g} s{loops}. {facts['about']}"
+            )
+
+
 @sounds.command("tag")
 def tag_sound(
     name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
