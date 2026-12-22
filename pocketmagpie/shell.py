@@ -6,10 +6,12 @@ import shutil
 import signal
 import sys
 import threading
+import time
+import traceback
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
@@ -48,7 +50,8 @@ Mode = Literal["manual", "watch", "beside"]
 
 BUILT_INS = {
     "ai": "Talk to Claude, with this view beside it.",
-    "app": "Start the app in the background. It stops when you quit.",
+    "app": "Start the app in the background, or open its page again. It stops when you quit.",
+    "app restart": "Stop the app and start it again, for example after it crashed.",
     "help": "List the commands, or show the help of one: /help <command>.",
     "clear": "Clear the output.",
     "quit": "Close the shell.",
@@ -95,6 +98,11 @@ BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
 PANE_WAIT = "Press Enter to close."
 APP_STOPPED = "The app stopped at once. Fix: see {log}."
 STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
+SHELL_PANE_SHARE = "35%"
+CRASH_LOOP_SECONDS = 10
+CRASHED_NOTE = "The shell crashed and opened again. Fix: see {log} and report it."
+CRASH_LOOP_NOTE = "The shell crashed within {seconds} seconds of opening. Fix: see {log} and report it."
+NO_SHELL_PANE = "Couldn't open the shell beside Claude ({reason}). Fix: run pmag shell."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
@@ -377,11 +385,11 @@ def _cd_failure(target: Path, error: OSError) -> str:
 
 
 def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
-    if not typed.startswith("/") or " " in typed:
+    if not typed.startswith("/"):
         return []
-    return [line for line in _help_lines(commands) if line.startswith(typed)][
-        :MAX_SUGGESTIONS
-    ]
+    return [
+        line for line in _help_lines(commands) if line.split("  ")[0].startswith(typed)
+    ][:MAX_SUGGESTIONS]
 
 
 def _activity_line(activity: Activity) -> str:
@@ -785,8 +793,12 @@ class ShellApp(App[str | None]):
             self.exit(None)
         elif name == "clear":
             self.query_one("#output", RichLog).clear()
-        elif name == "app":
+        elif name == "app" and rest == ["restart"]:
+            self.start_app(restart=True)
+        elif name == "app" and not rest:
             self.start_app()
+        elif name == "app":
+            self.write("/app takes only restart. Fix: /app restart")
         elif rest and rest[0] in self.commands:
             self.run_command([rest[0], "--help"], f"help {rest[0]}")
         elif rest:
@@ -806,23 +818,28 @@ class ShellApp(App[str | None]):
             return
         self.exit("ai")
 
-    def start_app(self) -> None:
+    def start_app(self, restart: bool = False) -> None:
         if self.background and not self.background.running():
             self.background = None
-        if self.background:
-            self.write(f"The app is already running at http://127.0.0.1:{self.port}.")
-            return
         if self.launching:
             self.write(f"The app is starting at http://127.0.0.1:{self.port}.")
             return
         self.launching = True
-        self.launch_app()
+        self.launch_app(restart)
 
     @work(thread=True, group="app")
-    def launch_app(self) -> None:
+    def launch_app(self, restart: bool) -> None:
         try:
+            if restart:
+                self.stop_app()
+            elif self.background or chat.is_pocketmagpie(self.port):
+                self.note_from_thread(chat.reopen_note(self.port, "/app restart"))
+                return
             app = chat.start_app(self.port, self.note_from_thread, "pmag shell")
             self.background = app
+        except UserError as error:
+            self.note_from_thread(str(error))
+            return
         except OSError as error:
             self.note_from_thread(in_words(error))
             return
@@ -833,6 +850,13 @@ class ShellApp(App[str | None]):
         elif app:
             self.note_from_thread(f"Starting the app at http://127.0.0.1:{self.port}.")
             self.watch_app_start(app)
+
+    def stop_app(self) -> None:
+        if self.background:
+            self.background.stop()
+            self.background = None
+        if chat.stop_app(self.port):
+            self.note_from_thread("Stopped the app.")
 
     def watch_app_start(self, app: tools.Detached) -> None:
         answer = chat.wait_for_app(app)
@@ -1069,6 +1093,31 @@ def _left_in_tmux() -> str | None:
     return STILL_IN_TMUX
 
 
+def _own_session_of(pane: str) -> bool:
+    name = tools.run_tmux("display-message", "-p", "-t", pane, "#{session_name}")
+    return name.startswith(f"{SESSION_PREFIX}-")
+
+
+def _alone_in_its_window(pane: str) -> bool:
+    return tools.run_tmux("display-message", "-p", "-t", pane, "#{window_panes}") == "1"
+
+
+def bring_back_the_shell(port: int) -> None:
+    running = chat.running_chat()
+    if not (running and running.pane):
+        return
+    pane = running.pane
+    try:
+        if _own_session_of(pane) and _alone_in_its_window(pane):
+            tools.run_tmux(
+                "split-window", "-h", "-d", "-l", SHELL_PANE_SHARE,
+                "-t", pane, "-c", str(_working_folder()),
+                *_pmag_command(["shell", "--follow", pane, "--port", str(port)]),
+            )  # fmt: skip
+    except UserError as error:
+        chat.say(NO_SHELL_PANE.format(reason=str(error).removeprefix("tmux failed: ")))
+
+
 def _split(plan: AiPlan) -> str | None:
     try:
         return tools.run_tmux(*plan.tmux)
@@ -1145,6 +1194,7 @@ def start_ai(
         working = _folder_to_work_on(folder, pane)
     except chat.NothingStarted:
         return 0
+    bring_back_the_shell(port)
     run = _start_claude(port, here or pane, PANE_WAIT if pane else None, working)
     if run.pane:
         return open_shell(port, "beside", run.pane, note=run.note)
@@ -1169,15 +1219,40 @@ def _in_own_session() -> bool:
     return name.startswith(f"{SESSION_PREFIX}-")
 
 
+def shell_log_file() -> Path:
+    return Path.home() / ".pocketmagpie/shell.log"
+
+
+def _log_crash(error: BaseException) -> None:
+    log = shell_log_file()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    trace = "".join(traceback.format_exception(error))
+    with log.open("a") as file:
+        file.write(f"{stamp}\n{trace}\n")
+
+
 def open_shell(
     port: int, mode: Mode = "manual", follow: str | None = None, note: str | None = None
 ) -> int:
-    while (
-        ShellApp(
+    while True:
+        shown = ShellApp(
             port, mode, follow, note=note, mouse=mode == "beside" and _in_own_session()
-        ).run()
-        == "ai"
-    ):
+        )
+        opened = time.monotonic()
+        answer = shown.run()
+        # Textual keeps the error of a crash here; run() only returns None for it.
+        if crash := shown._exception:
+            _log_crash(crash)
+            log = tilde(shell_log_file())
+            seconds = time.monotonic() - opened
+            if seconds < CRASH_LOOP_SECONDS:
+                chat.say(CRASH_LOOP_NOTE.format(seconds=CRASH_LOOP_SECONDS, log=log))
+                return 1
+            note = CRASHED_NOTE.format(log=log)
+            continue
+        if answer != "ai":
+            return 0
         try:
             run = _start_claude(port, False, BACK_TO_THE_SHELL, config().active_folder)
         except UserError as error:
@@ -1185,4 +1260,3 @@ def open_shell(
             continue
         mode = "beside" if run.pane else "manual"
         follow, note = run.pane, run.note
-    return 0
