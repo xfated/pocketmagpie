@@ -14,7 +14,14 @@ from pocketmagpie.effects.base import (
     on_reel_time,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, expression, on_frames, sendcmd_script
+from pocketmagpie.keys import (
+    FIRST_FREE_REGISTER,
+    UNIT,
+    Key,
+    expression,
+    on_frames,
+    sendcmd_script,
+)
 
 Amount = float | list[Key]
 SCAN_LINES = 240
@@ -33,6 +40,7 @@ BAND_HAZE_LEVELS = 60
 DARKEST_LINE = 0.6
 NO_CHANGE = 128
 SEEDS = 10000
+NOISE, TORN = range(FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 2)
 
 
 def _bled(on: Canvas, shown: range, amount: Amount) -> str:
@@ -118,12 +126,12 @@ class _Tape:
         torn = _random("X", f"Y+{self.frame}*{SCAN_LINES}", self.salt + 4)
         row = f"(Y+0.5)/{SCAN_LINES}"
         levels = (
-            f"st(0,{self.amount(noise)});"
-            f"st(1,{self.amount(tracking)}*{self.band(row)});"
-            f"{NO_CHANGE}+ld(0)*{STREAK_GRAIN_LEVELS}*(2*{cell}-1)"
-            f"+{DROPOUT_LEVELS}*gt({dropout},1-{DROPOUT_SHARE}*ld(0))"
-            f"+{DROPOUT_LEVELS}*gt({torn},1-{BAND_STREAK_SHARE}*ld(1))"
-            f"+ld(1)*{BAND_HAZE_LEVELS}*(1.5*{cell}-0.5)"
+            f"st({NOISE},{self.amount(noise)});"
+            f"st({TORN},{self.amount(tracking)}*{self.band(row)});"
+            f"{NO_CHANGE}+ld({NOISE})*{STREAK_GRAIN_LEVELS}*(2*{cell}-1)"
+            f"+{DROPOUT_LEVELS}*gt({dropout},1-{DROPOUT_SHARE}*ld({NOISE}))"
+            f"+{DROPOUT_LEVELS}*gt({torn},1-{BAND_STREAK_SHARE}*ld({TORN}))"
+            f"+ld({TORN})*{BAND_HAZE_LEVELS}*(1.5*{cell}-0.5)"
         )
         width = round(STREAKS_ACROSS_THE_HEIGHT * self.on.width / self.on.height)
         across = f"scale={self.on.width}:{SCAN_LINES}:flags=bilinear"

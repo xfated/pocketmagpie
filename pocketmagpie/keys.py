@@ -20,6 +20,7 @@ from pocketmagpie.state import Seconds, State
 FLOAT_NOISE = 1e-9
 BEZIER_PIECES = 16
 BISECTIONS = 40
+FIRST_FREE_REGISTER = 1
 
 
 def _curve_stays_in_time(curve: list[float]) -> list[float]:

@@ -15,12 +15,14 @@ from pocketmagpie.effects.base import (
     over_the_shot,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, expression
+from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Key, Keyed, expression
 from pocketmagpie.layers.light import channel_shares
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
-X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
+X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(
+    FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 5
+)
 
 
 def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) -> str:

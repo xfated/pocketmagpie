@@ -17,15 +17,16 @@ from pocketmagpie.effects.base import (
     over_the_shot,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, expression
+from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Key, Keyed, expression
 from pocketmagpie.layers.light import Plane, channel_shares, is_zero, working_plane
 
 POINT = Keyed(-0.5, 1.5)
 SIZE = Keyed(0.05, 1)
 MOST_GHOSTS = 8
 ROWS = 270
-# Registers 0 and 1 stay free: keyed eases write to 0.
-LIGHT_X, LIGHT_Y, REACH, STRENGTH, STREAK, RING, ACROSS, DOWN = range(2, 10)
+LIGHT_X, LIGHT_Y, REACH, STRENGTH, STREAK, RING, ACROSS, DOWN = range(
+    FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 8
+)
 CHANNEL_RING_RADII = (1.05, 1, 0.95)
 CORE_WHITENESS = 0.75
 Moving = float | list[Key]
