@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie import effects, mattes, transitions
+from pocketmagpie import effects, maps, mattes, transitions
 from pocketmagpie.pictures import pictures
 from pocketmagpie.render import timed
 from pocketmagpie.state import Seconds, UserError, locked, tilde
@@ -178,6 +178,7 @@ def _drop_older(name: str, kept: Path) -> None:
             path.unlink()
 
 
+@maps.made_up_land()
 def sample(name: str) -> Path:
     kind, tool = _found(name)
     if folder().resolve() != Path.home().resolve() / ".pocketmagpie/samples":

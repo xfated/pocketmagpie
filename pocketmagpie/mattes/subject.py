@@ -31,7 +31,7 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions.base import Source, Window
 
 MOST_PIECES = 24
@@ -190,7 +190,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     output.parent.mkdir(parents=True, exist_ok=True)
     cuts = [load_saved(path) for path in paths]
     frames = _frames(on, source, pieces, cuts, dilate, size)
-    encode_gray_frames(frames, size, on.fps, output)
+    encode_frames(frames, size, on.fps, output)
     return output
 
 
