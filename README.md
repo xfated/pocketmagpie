@@ -377,9 +377,9 @@ song and no settings. Claude looks at every file, fixes its colours, lights part
 where that helps, and makes files from the same place match. It shows you before and after, and
 asks once before it writes the copies.
 
-The copies go to `Exports/Graded` in your folder, with the same names. Photos stay photos (JPEG,
-full size) and videos keep their size, length and sound. Your originals never change, and the
-copies hold no location. HDR videos come out in normal colour. RAW photos (DNG) can't be graded yet.
+The copies go to `Exports/Graded` in your folder, with the same names, ending in
+.jpg or .mp4. Photos keep their full size, and videos their size, length and sound. Your
+originals never change, and the copies hold no location. HDR videos come out in normal colour. RAW photos (DNG) can't be graded yet.
 
 Not happy with some? Say so, such as "the beach ones are too warm", and only those are made again.
 

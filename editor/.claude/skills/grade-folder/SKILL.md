@@ -1,6 +1,6 @@
 ---
 name: grade-folder
-description: Colour grade the photos and videos of a folder themselves and give back a graded copy of each, with no edit or reel. Use when the user asks to colour grade, colour correct, fix the colours of, or improve the look of all or some of their photos, pictures, clips or files, such as "color grade everything in this folder" or "make my trip photos look better". Not for shots of an edit, a cut or a reel; that is grade.
+description: Colour grade the photos and videos of a folder themselves and give back a graded copy of each, with no edit or reel. Use when the user asks to colour grade, colour correct, fix the colours of, relight with masks, or improve the look of all or some of their photos, pictures, clips or files, such as "color grade everything in this folder" or "make my trip photos look better". Not for shots of an edit, a cut or a reel; that is grade.
 ---
 
 # Grade a folder
@@ -9,8 +9,8 @@ The user gets a graded copy of each photo and video, at its own size and length.
 song, pitch, notes or cut. You are the colourist: look at every file and decide its grade and
 masks yourself. The user shouldn't need to know a setting.
 
-The craft is in the **grade** skill: read it first, and follow its sections 2, 3, 4 and 6 for
-white balance, exposure, matching, masks and judging. Only the commands differ:
+The craft is in the **grade** skill: read it first, and follow its sections 1 to 4 and 6 for
+what to look for, white balance, exposure, matching, masks and judging. Only the commands differ:
 
 | In grade | Here |
 | -- | -- |
@@ -18,14 +18,16 @@ white balance, exposure, matching, masks and judging. Only the commands differ:
 | `pmag contact-sheet --grade --clip <n>` | `pmag grades sheet --clip c005 --json` |
 | `pmag scopes --clip <n>` | `pmag grades scopes c005 --json` |
 | `pmag edit grade` and `pmag edit zones` | `pmag grades set '<json>'` |
+| a draft and `pmag frames --draft` | `pmag grades sheet --clip c005 --compare --json`, before and after, large |
 
-There is no reel here, so no reel grade, no look from `pmag luts` and no `colour_match`: you match
-the files yourself. To see one large, use its `--clip` sheet.
+There is no reel here, so nothing about a crop, a pitch, a neighbour on screen or time on screen
+applies, and there is no reel grade, no look from `pmag luts` and no `colour_match`: you match the
+files yourself.
 
 ## 1. Get ready
 
-`pmag scan --json`, then `pmag proxies --json`, which makes small copies to look at. Read
-`pmag health --json` before `proxies`. Then `pmag grades list --json`: `undecided` is your list
+`pmag scan --json`, then `pmag proxies --json`, which makes small copies to look at. Nothing needs
+to be watched or analysed, whatever `unwatched` or `pmag status` says. Then `pmag grades list --json`: `undecided` is your list
 of work, and grades from an earlier session are kept. `unreadable` files, such as DNG, can't be
 graded: tell the user which.
 
@@ -37,9 +39,14 @@ give their clip names to every command.
 - `pmag grades sheet --before --json` shows the files as they are. Read every page in `files`.
 - `pmag grades scopes --json` measures them. For a big folder, name the clips of one group at a time.
 - Sort the files into groups that belong together: the same place and light, as in one walk or
-  one room. File names and times help, but trust the pictures.
+  one room. File names and times help, but trust the pictures. A
+  file that belongs to no group is graded for itself.
+- The pages are for sorting. Before you grade a file, see it large:
+  `pmag frames c005 --count 1 --json`, with a higher count for a video. Draw a mask's points on
+  that picture.
 - Tell the user in a few lines what you see and plan, group by group: "the lake shots are flat
-  and grey, so I'll relight them; the two indoor photos are too orange". Then go on.
+  and grey, so I'll relight them; the two indoor photos are too orange". Then go on
+  without waiting for an answer.
 
 ## 3. Grade, one group at a time
 
@@ -55,6 +62,10 @@ give their clip names to every command.
 
 - One grade covers a whole video. When its light changes on the way, as from outside to inside,
   choose what suits every column of the `--clip` sheet, and tell the user that it is a compromise.
+- When a video cuts from one scene to another, one grade can't suit both. Grade the main scene, use
+  masks with a `key` that finds nothing in the other, and say so.
+- For an `object` zone, set the zone first: the sheet's `warnings` print the `pmag cutouts` command to
+  run.
 - Not every file needs masks. Use them where they earn it: a flat landscape, a glaring wall, a
   person who should stand out.
 - A photo's points are drawn at `"at": 0`.
@@ -73,15 +84,15 @@ The before and after sheets are in the app beside the chat, on the Project scree
 2. Say how many photos and videos it will write, how long the videos are together and about how
    much space they take, and ask once if you may start. It is heavy work for the Mac. Skip the
    question only when the user already said to finish without asking.
-3. Read `pmag health --json`, then run `pmag grades export --json`. For more than a few videos, run
+3. Run `pmag grades export --json`. For more than a few videos, run
    it as a background command. `copy` in `pmag grades list --json` says which are done.
    `pmag render --cancel` stops it, and the next run goes on where it stopped.
 4. `failed` names each file with a reason, and `not_ours` a file of the user's that sits where a
    copy would go. Follow the `Fix`, or tell the user.
 
-Tell the user that the copies are in `Exports/Graded` in their folder, with the same names, and
-that the originals are unchanged. When the folder has them, say too that HDR videos come out in
-normal colour, that photos come out as JPEG, and that a Live Photo becomes a photo and a video.
+Tell the user that the copies are in `Exports/Graded` in their folder, with the same names (ending
+in .jpg or .mp4), and that the originals are unchanged. HDR videos come out in normal colour, so
+say that when they look less bright than the user is used to.
 
 For a change afterwards, such as "the beach ones are too warm", set those files again, show their
 sheet, and export again: only the changed copies are replaced.
