@@ -3,46 +3,71 @@ import tarfile
 from pathlib import Path
 from typing import NamedTuple
 
+from pocketmagpie.sound.cleanup import low_cut_filters
 from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import Seconds, UserError, file_sha256
 
-ADDRESS = (
-    "https://archive.ubuntu.com/ubuntu/pool/universe/b/blanket/"
-    "blanket_0.8.0.orig.tar.gz"
-)
-SHA256 = "46bc401182a738d9b4986b7491dfe330127117a511c24b81309b49ed5b9e6e83"
-MEMBER = "blanket-0.8.0/data/resources/sounds/{}.ogg"
 ID_PREFIX = "recorded:"
+
+
+class Download(NamedTuple):
+    place: str
+    address: str
+    sha256: str
+    member: str | None = None
 
 
 class Recording(NamedTuple):
     key: str
-    file: str
+    download: Download
     title: str
     search_words: str
     licence: str
     page: str
     length: Seconds
     gain_decibels: float
+    start: Seconds = 0
+    lowest_hertz: float | None = None
 
     @property
     def identifier(self) -> str:
         return ID_PREFIX + self.key
 
     @property
-    def loudness_filters(self) -> str:
-        return f"volume={self.gain_decibels}dB,{limiter()}"
+    def filters(self) -> str:
+        low_cut = low_cut_filters(self.lowest_hertz)
+        return ",".join([*low_cut, f"volume={self.gain_decibels}dB", limiter()])
+
+
+def _blanket(name: str) -> Download:
+    return Download(
+        place="Ubuntu's archive",
+        address="https://archive.ubuntu.com/ubuntu/pool/universe/b/blanket/"
+        "blanket_0.8.0.orig.tar.gz",
+        sha256="46bc401182a738d9b4986b7491dfe330127117a511c24b81309b49ed5b9e6e83",
+        member=f"blanket-0.8.0/data/resources/sounds/{name}.ogg",
+    )
+
+
+def _park_service(file: str, sha256: str) -> Download:
+    return Download(
+        place="The US National Park Service",
+        address=f"https://www.nps.gov/nps-audiovideo/{file}.mp3",
+        sha256=sha256,
+    )
 
 
 FREESOUND_PEOPLE = "https://freesound.org/people/"
 SOUNDBIBLE = "https://soundbible.com/"
+PARKS = "https://www.nps.gov/"
 # Licences are from Blanket's SOUNDS_LICENSING.md and Debian's copyright file. Blanket's
-# other sounds are CC BY or CC BY-SA, which would ask for a credit in every video. Each
-# gain brings its recording to -22 LUFS, measured with ffmpeg's ebur128.
+# other sounds are CC BY or CC BY-SA, which would ask for a credit in every video. The park
+# service says its sounds are in the public domain and would like a credit, but needs none.
+# Each gain brings its recording to -22 LUFS, measured with ffmpeg's ebur128.
 RECORDINGS = (
     Recording(
         key="birds",
-        file="birds",
+        download=_blanket("birds"),
         title="Birds",
         search_words="bird birdsong chirping tweet forest morning nature",
         licence="cc0",
@@ -52,7 +77,7 @@ RECORDINGS = (
     ),
     Recording(
         key="stream",
-        file="stream",
+        download=_blanket("stream"),
         title="Stream",
         search_words="water river brook creek flowing nature",
         licence="cc0",
@@ -62,7 +87,7 @@ RECORDINGS = (
     ),
     Recording(
         key="fireplace",
-        file="fireplace",
+        download=_blanket("fireplace"),
         title="Fireplace",
         search_words="fire campfire wood crackling",
         licence="pdm",
@@ -72,7 +97,7 @@ RECORDINGS = (
     ),
     Recording(
         key="crickets",
-        file="summer-night",
+        download=_blanket("summer-night"),
         title="Crickets at night",
         search_words="cricket insects summer evening nature",
         licence="pdm",
@@ -82,7 +107,7 @@ RECORDINGS = (
     ),
     Recording(
         key="wind",
-        file="wind",
+        download=_blanket("wind"),
         title="Wind",
         search_words="breeze gust weather nature",
         licence="cc0",
@@ -92,7 +117,7 @@ RECORDINGS = (
     ),
     Recording(
         key="boat",
-        file="boat",
+        download=_blanket("boat"),
         title="Boat",
         search_words="water lapping creaking sailing sea",
         licence="cc0",
@@ -102,13 +127,94 @@ RECORDINGS = (
     ),
     Recording(
         key="coffee_shop",
-        file="coffee-shop",
+        download=_blanket("coffee-shop"),
         title="Coffee shop",
         search_words="cafe restaurant chatter people crowd ambience",
         licence="pdm",
         page=SOUNDBIBLE + "1664-Restaurant-Ambiance.html",
         length=16.66,
         gain_decibels=0.7,
+    ),
+    Recording(
+        key="rain",
+        download=_park_service(
+            "audiovideo/925637e9-288a-4a15-a48d-d0080ecf500c",
+            "45898a2699dd74f8e43e34f97d26288d73b598d478e7be4dbfb6f708a443fcd0",
+        ),
+        title="Heavy rain on leaves",
+        search_words="raindrops downpour forest weather nature",
+        licence="pdm",
+        page=PARKS + "bith/learn/photosmultimedia/sound-library.htm",
+        length=11.99,
+        gain_decibels=1.4,
+        lowest_hertz=350,
+    ),
+    Recording(
+        key="rain_and_thunder",
+        download=_park_service(
+            "audiovideo/925637e9-288a-4a15-a48d-d0080ecf500c",
+            "45898a2699dd74f8e43e34f97d26288d73b598d478e7be4dbfb6f708a443fcd0",
+        ),
+        title="Heavy rain on leaves with thunder",
+        search_words="storm thunderstorm downpour forest weather nature",
+        licence="pdm",
+        page=PARKS + "bith/learn/photosmultimedia/sound-library.htm",
+        length=11.99,
+        gain_decibels=-4.1,
+    ),
+    Recording(
+        key="thunderstorm",
+        download=_park_service(
+            "legacy/mp3/nri/avElement/nri-Thunder",
+            "54d6a7fc85b5c7b0c65dd36ff3c5f398d698c37e733bfc98a234a6724c2d0a49",
+        ),
+        title="Loud rolling thunder with rain",
+        search_words="storm lightning weather nature",
+        licence="pdm",
+        page=PARKS + "subjects/sound/sounds-thunder.htm",
+        length=46.03,
+        gain_decibels=1.6,
+    ),
+    Recording(
+        key="thunder",
+        download=_park_service(
+            "legacy/mp3/imr/avElement/romo-ThunderstormROMO662017HollowellPark1",
+            "ad23948e17d53abd5fa72b461b73d6b910a2f95ea1de85c1dd9f1795f3d6f142",
+        ),
+        title="Thunder over a meadow",
+        search_words="storm thunderstorm lightning weather nature",
+        licence="pdm",
+        page=PARKS + "romo/learn/photosmultimedia/sounds-ambient-soundscapes.htm",
+        length=22,
+        gain_decibels=6.1,
+        start=1049,
+    ),
+    Recording(
+        key="thunder_from_a_tent",
+        download=_park_service(
+            "legacy/mp3/imr/avElement/romo-ThunderstormAmbientROMO6716SunriseSiteFinalwav",
+            "8dcf1e1c072e2cd0b8ccae6bccb85eebeeada6b7089512e316ef7315df7bc9d2",
+        ),
+        title="Thunder and drops, heard from a tent",
+        search_words="storm thunderstorm rain camping weather nature",
+        licence="pdm",
+        page=PARKS + "romo/learn/photosmultimedia/sounds-ambient-soundscapes.htm",
+        length=22,
+        gain_decibels=6.5,
+        start=1384,
+    ),
+    Recording(
+        key="waves",
+        download=_park_service(
+            "legacy/mp3/nri/avElement/nri-OceanOlympicNP",
+            "372d12d439a03b5ca1e4eb87b0c7305e352f0a3492adecf99636cfc3813d92f4",
+        ),
+        title="Ocean waves with gulls",
+        search_words="sea surf beach water shore nature",
+        licence="pdm",
+        page=PARKS + "subjects/sound/sounds-ocean.htm",
+        length=6.62,
+        gain_decibels=-4.8,
     ),
 )
 
@@ -132,14 +238,17 @@ def by_identifier(identifier: str) -> Recording:
     )
 
 
-def unpack(archive: Path, recording: Recording, target: Path) -> None:
-    if file_sha256(archive) != SHA256:
+def take_out(received: Path, recording: Recording, target: Path) -> None:
+    if file_sha256(received) != recording.download.sha256:
         raise UserError(
-            "The archive of recordings has the wrong checksum, so nothing was kept. "
+            "The downloaded recording has the wrong checksum, so nothing was kept. "
             "Fix: try again; if it happens again, choose another sound"
         )
-    with tarfile.open(archive, "r:gz") as tar:
-        member = tar.extractfile(MEMBER.format(recording.file))
+    if recording.download.member is None:
+        received.rename(target)
+        return
+    with tarfile.open(received, "r:gz") as tar:
+        member = tar.extractfile(recording.download.member)
         assert member is not None
         with member, target.open("wb") as out:
             shutil.copyfileobj(member, out)
