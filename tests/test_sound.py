@@ -17,7 +17,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
-from pocketmagpie.sound import Placed, library, mix
+from pocketmagpie.sound import Placed, library, loudness, mix
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -268,7 +268,7 @@ def test_loud_voices_never_go_over_the_limit_and_the_mix_fades_out(tmp_path):
         *("-map", voices.output(0), "-ar", str(RATE), "-ac", "1", "-f", "f32le"),
     )
     samples = np.frombuffer(raw, np.float32)
-    assert np.abs(samples).max() <= 10 ** (mix.PEAK_LIMIT_DECIBELS / 20) + 0.01
+    assert np.abs(samples).max() <= 10 ** (loudness.PEAK_LIMIT_DECIBELS / 20) + 0.01
     assert np.abs(samples[-8:]).max() < 0.05
 
 
