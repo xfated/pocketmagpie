@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.edit import Part, _wrong
+from pocketmagpie.edit import Part, wrong_fields
 from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
@@ -1397,7 +1397,7 @@ def test_an_error_names_each_part_of_its_place_but_not_the_colour_union():
     try:
         Outer.model_validate({"inner": {"inner": "x"}, "colour": "red"})
     except ValidationError as error:
-        wrong = _wrong(error, ["effect 1"])
+        wrong = wrong_fields(error, ["effect 1"])
     assert wrong[0].startswith("effect 1: inner: inner: ")
     assert wrong[1].startswith("effect 1: colour: String should match")
 

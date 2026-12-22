@@ -706,7 +706,8 @@ def _plan(
         return plan, heard, Beats.of(song, heard, fps)
     except ValidationError as error:
         raise UserError(
-            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
+            "; ".join(wrong_fields(error, []))
+            + ". Fix: change those fields of the edit"
         ) from None
     except (ValueError, TypeError):
         raise UserError(
@@ -715,7 +716,7 @@ def _plan(
         ) from None
 
 
-def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
+def wrong_fields(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
         where = ": ".join(
@@ -734,7 +735,7 @@ def _effects(
         try:
             each = Added.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         first = 0 if each.from_ is None else frame_at(each.from_, beats.fps)
         last = frame_at(length if each.to is None else each.to, beats.fps)
@@ -755,7 +756,7 @@ def _effects(
                     within=(times["from"], times["to"], beats.fps),
                 )
             except ValidationError as error:
-                problems += _wrong(error, [label, each.effect])
+                problems += wrong_fields(error, [label, each.effect])
                 continue
             except ValueError as error:
                 problems.append(f"{label}: {each.effect}: {error}")
@@ -782,7 +783,7 @@ def _insets(
         try:
             each = Laid.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         if made := _inset(each, label, where, found, problems):
             found.append(made)
@@ -808,7 +809,7 @@ def _collages(
         try:
             each = collage.Gathered.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         made, wrong = collage.gathered(each, footage)
         problems += [f"{label}: {text}" for text in wrong]
@@ -1080,7 +1081,7 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
             sounds.check(each.sound)
             found.append(each.to_placed())
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
         except UserError as error:
             problems.append(f"{label}: {error}")
     return found
@@ -1203,7 +1204,7 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
     try:
         return Mix.model_validate(plan.mix, context=beats)
     except ValidationError as error:
-        problems += _wrong(error, ["mix"])
+        problems += wrong_fields(error, ["mix"])
         return None
 
 
@@ -1272,7 +1273,7 @@ def _then(
         problems.append(f"{label}: {error}")
         return None
     except ValidationError as error:
-        problems += _wrong(error, [label, name])
+        problems += wrong_fields(error, [label, name])
         return None
     overlapping = transitions.needs_overlap(name)
     length = given.length or transitions.default_length(name)
@@ -1356,7 +1357,7 @@ def _clips(
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         cut = round(frame_at(part.until, fps) / fps, 6)
         length = cut - last
@@ -1456,7 +1457,7 @@ def _moves(
                 each.move, each.settings, beats=beats, within=(*span, beats.fps)
             )
         except ValidationError as error:
-            problems += _wrong(error, [place, each.move])
+            problems += wrong_fields(error, [place, each.move])
             return None
         except ValueError as error:
             problems.append(f"{place}: {each.move}: {error}")
@@ -1883,7 +1884,7 @@ def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
     try:
         return MakingOf.model_validate(given, context=beats)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["making_of"]))
+        said = "\n".join(wrong_fields(error, ["making_of"]))
         raise UserError(f"{said}\n{fix}") from None
 
 
@@ -1891,7 +1892,7 @@ def _parsed_zones(text: str) -> list[Zone]:
     try:
         return ZONES.validate_json(text)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["zones"]))
+        said = "\n".join(wrong_fields(error, ["zones"]))
         raise UserError(
             f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
         ) from None
