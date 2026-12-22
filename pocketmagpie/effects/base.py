@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
     AfterValidator,
@@ -13,6 +13,7 @@ from pydantic import (
     ValidationInfo,
     create_model,
     field_validator,
+    model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
@@ -55,6 +56,11 @@ LINE = Keyed(0, 0.5)
 def colour_channels(colour: str) -> list[int]:
     hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
     return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
+
+
+def flat_colour(colour: Colour) -> str:
+    red, green, blue = colour_channels(colour)
+    return f"lutrgb=r={red}:g={green}:b={blue}"
 
 
 class ColourKey(State):
@@ -196,6 +202,23 @@ type Blend = Literal[
 ]
 
 
+class Cells(State):
+    columns: CellCount = Field(description="Cells across.")
+    rows: CellCount = Field(description="Cells down.")
+    share: Annotated[float, Field(gt=0, le=1)] = Field(
+        default=0.15,
+        description="How much of a cell, 0 to 1, the matte must cover to turn all of "
+        "it white.",
+    )
+    hold: float = Field(
+        default=0.3,
+        ge=0,
+        le=2,
+        description="Seconds a white cell stays white after the matte last covered "
+        "it, so a cell at the edge does not blink. 0 turns it off.",
+    )
+
+
 # mattes and transitions import this module, so the functions below import them when called
 class Mask(State):
     matte: str
@@ -207,6 +230,22 @@ class Mask(State):
         description="How soft the matte's edge is, as a part of the height of what the "
         "matte covers. 0 is sharp.",
     )
+    cells: Cells | None = Field(
+        default=None,
+        exclude_if=lambda cells: cells is None,
+        description="Round the matte to a grid of {columns, rows, share, hold}: a cell is all "
+        "white once the matte covers that share of it, else black. invert comes after. "
+        "The cells line up with the grid effect's of the same columns and rows.",
+    )
+
+    @model_validator(mode="after")
+    def _refuse_soft_with_cells(self) -> Self:
+        if self.cells and self.soft:
+            raise ValueError(
+                "soft would be lost when the matte is rounded to cells. "
+                "Fix: leave soft out, or leave cells out"
+            )
+        return self
 
     @field_validator("matte")
     @classmethod
@@ -237,6 +276,9 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
 
 
 class EffectObject(SoftObject):
+    soft: Fraction = Field(
+        default=0.002, description="The width of the edge, a part of the height."
+    )
     invert: bool = False
 
 
@@ -256,10 +298,12 @@ def effect[F: Callable[..., str]](
                 EffectMask,
                 Field(
                     None,
-                    description="{matte, settings, invert, soft}: the effect shows only "
-                    "where a matte from `pmag transitions` is white, as the matte opens "
-                    "over the effect's time. invert shows it where the matte is black, "
-                    "and soft blurs the matte's edge (a part of the frame's height).",
+                    description="{matte, settings, invert, soft, cells}: the effect "
+                    "shows only where a matte from `pmag transitions` is white, as the "
+                    "matte opens over the effect's time. invert shows it where the matte "
+                    "is black, soft blurs the matte's edge (a part of the frame's "
+                    "height), and cells ({columns, rows, share, hold}) rounds it to "
+                    "the cells of a grid.",
                 ),
             ),
             blend=(
@@ -361,6 +405,41 @@ def soft_edge(soft: float, height: int) -> str:
     return f",gblur=sigma={sigma:.6f}" if soft else ""
 
 
+# swscale's area and neighbor scaling drift by levels and pixels at large ratios (ffmpeg
+# 6.1), so pixelize takes the means and both scales stay near 1:1. pixelize takes blocks
+# of at most 1024.
+LARGEST_PIXELIZE_BLOCK = 1024
+# Rounding in ffmpeg leaves a tile that is fully open a few levels below 255.
+FULLY_OPEN_LEVEL = 250
+
+
+def _held_white(frames: int) -> str:
+    if not frames:
+        return ""
+    # lagfun multiplies the last picture by decay on each frame, so a white cell is
+    # still at half or above for exactly this many frames.
+    decay = 0.5 ** (1 / (frames + 0.5))
+    return f",lagfun=decay={decay:.9f},lut=c0='if(gte(val,128),255,0)'"
+
+
+def held_cell_frames(cells: Cells, fps: float) -> int:
+    return round(cells.hold * fps)
+
+
+def rounded_to_cells(cells: Cells, size: tuple[int, int], fps: float) -> str:
+    width, height = size
+    across = min(math.ceil(width / cells.columns), LARGEST_PIXELIZE_BLOCK)
+    down = min(math.ceil(height / cells.rows), LARGEST_PIXELIZE_BLOCK)
+    least_level = max(1, math.floor(cells.share * FULLY_OPEN_LEVEL))
+    return (
+        f",scale={cells.columns * across}:{cells.rows * down}:flags=neighbor"
+        f",pixelize=w={across}:h={down}:mode=avg"
+        f",lut=c0='if(gte(val,{least_level}),255,0)'"
+        f"{_held_white(held_cell_frames(cells, fps))}"
+        f",scale={width}:{height}:flags=neighbor"
+    )
+
+
 def drawn_matte(
     mask: Mask,
     size: tuple[int, int],
@@ -380,18 +459,17 @@ def drawn_matte(
     return drawn
 
 
-def finished_matte(mask: Mask, height: int) -> str:
-    return (
-        f"{soft_edge(mask.soft, height)},format=gray{',negate' if mask.invert else ''}"
-    )
+def finished_matte(mask: Mask, size: tuple[int, int], fps: float) -> str:
+    cells = rounded_to_cells(mask.cells, size, fps) if mask.cells else ""
+    negated = ",negate" if mask.invert else ""
+    return f"{soft_edge(mask.soft, size[1])},format=gray{cells}{negated}"
 
 
 def matte_frames(
     mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
 ) -> str:
-    return (
-        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
-    )
+    drawn = drawn_matte(mask, size, fps, frames, cache)
+    return f"{drawn}{finished_matte(mask, size, fps)}"
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:

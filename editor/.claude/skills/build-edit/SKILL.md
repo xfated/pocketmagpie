@@ -88,7 +88,8 @@ The values here are made up. Only the keys are fixed.
   or with things passing close by: there it can add shake.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both.
-- `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
+- `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
+  out is the transition's default. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
@@ -132,7 +133,9 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 `width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
 `y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets. No layout is built in: these are all just boxes.
+as text are over the insets. `fill` paints an inset one flat colour, for a silhouette with a
+matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
+(`colour` and `seconds` change it). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.

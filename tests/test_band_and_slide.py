@@ -199,3 +199,16 @@ def test_a_blurred_slide_starts_and_ends_on_one_whole_shot(way):
     red, blue = frames[..., 0], frames[..., 2]
     first, last = (red, blue) if way == "in" else (blue, red)
     assert first[0].min() > 250 and last[-1].min() > 250
+
+
+def test_a_slide_takes_a_curve_and_never_passes_its_ends(library):
+    frames = transitioned("slide", library, angle=0, ease=[0.3, 1.8, 0.5, 1])
+    assert same(frames[0], shot_frames("a")[0]).all()
+    assert same(frames[-1], shot_frames("b")[-1]).all()
+    assert same(frames[-3], shot_frames("b")[-3]).all()
+
+
+@pytest.mark.parametrize("blur", [0, 0.5])
+def test_a_curve_slides_the_shot_before_all_the_way_out(blur):
+    frames = slid(720, 36, way="out", ease=[0.25, 0.1, 0.25, 1], blur=blur)
+    assert (frames[-1] == frames[-1][0, 0]).all()

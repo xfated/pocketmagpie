@@ -44,7 +44,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import Grade, look_path
-from pocketmagpie.effects.base import UNION_TAGS, Mask
+from pocketmagpie.effects.base import UNION_TAGS, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moments import moment_sources
@@ -219,11 +219,12 @@ class Laid(State):
     )
     matte: Mask | None = Field(
         default=None,
-        description="{matte, settings, invert, soft}: the inset shows only where a matte "
-        "from `pmag transitions` is white, drawn in the inset's box over the inset's own "
-        "time, so a wipe matte wipes it on and a shape matte makes an iris. invert "
-        "shows it where the matte is black, and soft blurs the matte's edge (a part of "
-        "the box's height). Left out: the whole box is shown.",
+        description="{matte, settings, invert, soft, cells}: the inset shows only where "
+        "a matte from `pmag transitions` is white, drawn in the inset's box over the "
+        "inset's own time, so a wipe matte wipes it on and a shape matte makes an iris. "
+        "invert shows it where the matte is black, soft blurs the matte's edge (a part "
+        "of the box's height), and cells ({columns, rows, share, hold}) rounds it to "
+        "the cells of a grid over the box. Left out: the whole box is shown.",
     )
     window: bool = Field(
         default=False,
@@ -235,6 +236,20 @@ class Laid(State):
         "Over the bars of a fit format it is black. The box can't move or "
         "scale by keys and must lie inside the frame. Left out: the whole clip fits in "
         "the box.",
+    )
+    fill: Colour | None = Field(
+        default=None,
+        description="black, white or #rrggbb: the inset shows this flat colour in place "
+        "of its picture, with the same box, matte and opacity, so a matte gives a "
+        "silhouette and opacity keys make it flicker. Left out: the picture is shown.",
+    )
+    flash: insets.Flash | None = Field(
+        default=None,
+        description="{colour, seconds}: the inset starts as a flat colour (white) for "
+        "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
+        "defaults. With a subject matte each piece flashes from when it lands, "
+        "and with cells the whole inset does at each landing. Drawn over fill. "
+        "Refused with an inverted subject matte, unless it has cells.",
     )
     out: float | None = Field(
         default=None,
@@ -489,6 +504,8 @@ def _printed_inset(
         "steady": inset.steady,
         "matte": inset.matte,
         "window": inset.window,
+        "fill": inset.fill,
+        "flash": inset.flash,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -861,6 +878,18 @@ def _refused(each: Laid, label: str) -> str | None:
     return _steady_problem(each, label)
 
 
+def _unseen_flash(each: Laid) -> str | None:
+    matte = each.matte
+    if not (each.flash and matte and matte.invert) or matte.cells:
+        return None
+    if not mattes.cut_from_the_inset(matte.matte):
+        return None
+    return (
+        f"the flash would never show, because invert hides what the {matte.matte} "
+        "matte cuts out. Fix: leave out flash, or invert"
+    )
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -913,6 +942,8 @@ def _inset(
             f"the {each.matte.matte} matte cuts objects out of {each.clip}, which "
             "is a photo. Fix: use a video clip, or another matte"
         )
+    if problem := _unseen_flash(each):
+        return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
@@ -972,6 +1003,8 @@ def _inset(
             "steady": each.steady,
             "matte": each.matte,
             "window": each.window,
+            "fill": each.fill,
+            "flash": each.flash,
             "crops": each.crops,
         }
     )
@@ -1157,18 +1190,17 @@ def _then(
         problems += _wrong(error, [label, name])
         return None
     overlapping = transitions.needs_overlap(name)
+    length = given.length or transitions.default_length(name)
     if name == transitions.CUT and given.length is not None:
         problems.append(f"{label}: cut has no length")
-    elif name != transitions.CUT and given.length is None:
-        problems.append(f"{label}: {name} needs a length")
-    elif (
-        given.length is not None and round(given.length * fps) < SHORTEST_WINDOW_FRAMES
-    ):
+    elif length is not None and round(length * fps) < SHORTEST_WINDOW_FRAMES:
         problems.append(f"{label}: length must be at least 2 frames")
     elif not overlapping and given.align != "centre":
         problems.append(f"{label}: align is only for transitions that need both shots")
     else:
-        return transitions.Then(**{**dict(given), "settings": settings})
+        return transitions.Then(
+            **{**dict(given), "settings": settings, "length": length}
+        )
     return None
 
 

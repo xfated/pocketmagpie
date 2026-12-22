@@ -9,7 +9,7 @@ from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from pocketmagpie import render
+from pocketmagpie import render, transitions
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
@@ -207,7 +207,6 @@ def test_a_transition_is_checked_against_its_registry(folder, monkeypatch):
         return result.stderr
 
     assert "There is no transition 'spin'" in refused({"transition": "spin"})
-    assert "mix needs a length" in refused({"transition": "mix"})
     assert "cut has no length" in refused({"transition": "cut", "length": 1})
     assert "at least 2 frames" in refused({"transition": "mix", "length": 0.01})
     assert "align is only for" in refused(
@@ -407,3 +406,82 @@ def test_a_reveal_that_would_not_end_on_the_next_shot_is_refused(timing):
 def test_a_reveal_may_ease_its_matte():
     use = MatteUse(matte="wipe", settings={"ease": "cubic-in"})
     assert use.settings["ease"] == "cubic-in"
+
+
+def dipped_white(**settings):
+    then = Then(transition="dip", length=0.4, settings={"colour": "white"} | settings)
+    return levels_through(then, before=100, after=200)
+
+
+@pytest.mark.parametrize(("hold", "colour_from"), [(0, 6), (0.1, 5)])
+def test_a_dip_without_a_fade_out_jumps_to_its_colour(hold, colour_from):
+    levels = dipped_white(fade_out=0, hold=hold)
+    assert list(levels[:colour_from]) == [100] * colour_from
+    assert levels[colour_from:7] == pytest.approx(255, abs=1)
+
+
+def test_a_fade_out_takes_its_part_of_the_time_before_the_cut():
+    levels = dipped_white(fade_out=0.4)
+    assert list(levels[:4]) == [100] * 4
+    assert 100 < levels[4] < levels[5] == pytest.approx(255, abs=1)
+
+
+def test_an_ease_moves_both_fades_of_a_dip():
+    linear, eased = dipped_white(), dipped_white(ease="cubic-out")
+    assert eased[[0, 5, 6, 11]] == pytest.approx(linear[[0, 5, 6, 11]], abs=1)
+    assert eased[2] > linear[2] + 20
+    assert eased[8] < linear[8] - 10
+
+
+def test_a_dip_left_at_its_defaults_saves_and_draws_what_it_did():
+    assert transitions.check("dip", {}) == {"colour": "black", "hold": 0}
+    drawn = graph(
+        Then(transition="dip", length=0.4), Window(32, 32, FPS, 12, Path("."))
+    )
+    assert "maskedmerge" not in drawn
+    assert "fade=t=out:s=0:n=5:color=black" in drawn
+
+
+def test_a_dip_at_the_end_passes_on_its_ease_and_fade_out():
+    def closing(**settings):
+        then = Then(
+            transition="dip", length=0.4, settings={"colour": "white"} | settings
+        )
+        return _dip_out(SimpleNamespace(then=then), 20, 30, FPS)
+
+    [fade] = closing(ease="cubic-out", fade_out=0.5)
+    assert (fade.from_, fade.to) == (0.766667, 1)
+    assert fade.settings["ease"] == "cubic-out"
+    [last_frame] = closing(fade_out=0)
+    assert (last_frame.from_, last_frame.to) == (0.966667, 1)
+    [flat] = closing(fade_out=0, hold=0.1)
+    assert (flat.effect, flat.from_, flat.to) == ("flat", 0.9, 1)
+
+
+@pytest.mark.parametrize(
+    "name", [name for name in transitions.TRANSITIONS if name != "cut"]
+)
+def test_every_transition_but_cut_shows_its_default_length(name):
+    default = transitions.default_length(name)
+    shown = json.loads(CliRunner().invoke(app, ["transitions", name, "--json"]).stdout)
+    assert shown["default_length"] == default > 0
+
+
+def test_the_saved_and_printed_edit_hold_the_default_length(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix"})
+    assert load_revision(folder).clips[0].then.length == 0.5
+    printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    assert printed["clips"][0]["then"]["length"] == 0.5
+
+
+def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
+    flash = {"colour": "white", "fade_out": 0, "ease": "cubic-out"}
+    two_shots(folder, monkeypatch, {"transition": "dip", "settings": flash})
+    assert len(middles()) == round(1.1 * FPS)
+
+
+@pytest.mark.parametrize("frames", [2, 3])
+def test_a_very_short_dip_keeps_every_frame_of_the_reel(folder, monkeypatch, frames):
+    dip = {"transition": "dip", "length": round(frames / FPS, 6)}
+    two_shots(folder, monkeypatch, dip)
+    assert len(middles()) == round(1.1 * FPS)

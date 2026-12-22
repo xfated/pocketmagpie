@@ -826,6 +826,22 @@ def test_an_effect_on_an_object_shows_only_there(project, monkeypatch):
         assert (marker & white).sum() / (marker | white).sum() > 0.75, number
 
 
+def test_an_effect_behind_an_object_does_not_bleed_over_it_by_default(
+    project, monkeypatch
+):
+    pan_cut(project, monkeypatch)
+    plain = rendered_frames(project, "landscape_1080")
+    behind = {"at": [0.6, 0.5], "invert": True}
+    pmag("build", json.dumps({"effects": [white_behind_the_marker(object=behind)]}))
+    marker_cut_out(project)
+    covered = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        marker = red_parts(plain[number]).astype(np.uint8)
+        inside, deeper = (cv2.erode(marker, np.ones((n, n), np.uint8)) for n in (3, 5))
+        changed = np.abs(covered[number].astype(int) - plain[number]).max(axis=-1)
+        assert np.median(changed[inside > deeper]) < 4, number
+
+
 def test_an_effect_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
     build_mix(project, monkeypatch)
     across = white_behind_the_marker(0, 0.7)

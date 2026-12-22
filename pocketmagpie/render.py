@@ -1285,12 +1285,18 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
     if then.transition != "dip" or then.length is None:
         return []
     covered = min(window_frames(then.length, fps), frames)
-    colour = then.settings["colour"]
-    [hold] = hold_frames(then.settings.get("hold", 0), fps, covered)
-    fade = {"way": "out", "colour": colour}
-    parts = [("fade", total - covered, total - hold, fade)]
-    if hold:
-        parts.append(("flat", total - hold, total, {"colour": colour}))
+    dip = transitions.find("dip").settings.model_validate(then.settings).model_dump()
+    [hold] = hold_frames(dip["hold"], fps, covered)
+    fade = {"way": "out", "colour": dip["colour"]}
+    if "ease" in dip:
+        fade["ease"] = dip["ease"]
+    fading = covered - hold
+    if (fade_out := dip.get("fade_out")) is not None:
+        rising = round((fading - 1) * fade_out)
+        fading = rising + 1 if rising else 0
+    parts = [("fade", total - hold - fading, total - hold, fade)] if fading else []
+    if hold or not fading:
+        parts.append(("flat", total - max(hold, 1), total, {"colour": dip["colour"]}))
     return [
         effects.Use.model_validate(
             {

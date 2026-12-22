@@ -17,6 +17,7 @@ find = MATTES.find
 
 
 SCATTER_COUNT = 16
+STRIP_SHARE = 0.3
 PACE = Pace()
 PACING = ("ease", "way", "from", "to")
 UNSAVED_DEFAULTS: dict[str, Any] = {
@@ -24,6 +25,8 @@ UNSAVED_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "sequence": [],
     "together": 1,
+    "strips": 1,
+    "strip_share": STRIP_SHARE,
     "layout": "grid",
     "count": SCATTER_COUNT,
     "ease": PACE.ease,
