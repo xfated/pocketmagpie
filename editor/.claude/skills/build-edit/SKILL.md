@@ -292,4 +292,4 @@ Use `--dry-run` first to see the steps and instructions.
    place it at the same reel times with `pmag edit swap` or `pmag edit trim`. Insets and
    collage cells have no edit command: re-pick them with `pmag build`, which changes
    several parts at once (start from the edit that `pmag build` prints).
-3. Render a draft and use judge-draft. For a final, run `pmag render --final` when the user asks.
+3. Render a draft and use judge-draft. For a final, run `pmag render --final` when the user asks; ask about the end card first, once, if pmag-driver says to.

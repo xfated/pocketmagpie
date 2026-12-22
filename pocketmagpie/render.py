@@ -54,6 +54,7 @@ from pocketmagpie.presets import (
     MIN_EDGE,
     Format,
     Presets,
+    Signoff,
     check_formats,
     decoder,
     h264,
@@ -455,6 +456,7 @@ def render_cut(
             style.fps,
             card_frames,
             shoot._encode(),
+            found.signoff,
         )
         segments.append(card)
     card_seconds = card_frames / style.fps
@@ -1664,12 +1666,14 @@ def _end_card(
     fps: float,
     frames: int,
     encoding: list[str],
+    chosen: Signoff,
 ) -> Path:
-    key = [last.name, size, fps, frames, encoding, signoff.VERSION]
+    look = [chosen.look, chosen.background]
+    key = [last.name, size, fps, frames, encoding, look, signoff.VERSION]
     output = _segment_file(folder, fingerprint(key).removeprefix("b2:"))
     if not output.exists():
         refuse_links(output)
-        signoff.encode_end_card(last, output, size, fps, frames, encoding)
+        signoff.encode_end_card(last, output, size, fps, frames, encoding, chosen)
     return output
 
 

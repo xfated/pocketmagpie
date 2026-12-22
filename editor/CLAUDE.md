@@ -25,7 +25,9 @@ skill says how, and the other skills cover each part of the work.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.
-  Before it, say which cut it renders, its alternative and revision. `pmag sounds get`,
+  Before it, say which cut it renders, its alternative and revision, and if
+  `pmag signoff --json` says `answered` is false, ask about the end card once (pmag-driver,
+  **The "made with PocketMagpie" sign-off**). `pmag sounds get`,
   except for a kit sound once the kit is downloaded, needs the user's `/approve <id>` in the `pmag` pane beside the chat (or `pmag approve <id>`
   in their own terminal).
 - Only the user cleans up, with `/clean` in the `pmag` pane beside the chat (or `pmag clean`

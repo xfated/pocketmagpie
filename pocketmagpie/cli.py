@@ -97,10 +97,13 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import (
+    CardBackground,
+    CardLook,
     change_folder,
     change_signoff,
     presets,
     save_vibe,
+    signoff_answered,
     vibes,
 )
 from pocketmagpie.project import (
@@ -1353,6 +1356,22 @@ def signoff_(
         float | None,
         typer.Option("--seconds", help="How long the end card lasts, 1.2 to 5."),
     ] = None,
+    look: Annotated[
+        CardLook | None,
+        typer.Option(
+            "--look",
+            help="magpie: the last picture shrinks into the bird. soft: it blurs and "
+            "darkens, and the bird is drawn over it in white.",
+        ),
+    ] = None,
+    background: Annotated[
+        CardBackground | None,
+        typer.Option(
+            "--background",
+            help="Behind the magpie look: auto picks warm white, or dark for a very "
+            "light picture. No effect with the soft look.",
+        ),
+    ] = None,
     every_video: Annotated[
         bool,
         typer.Option("--every-video", help="For all videos, not only this folder's."),
@@ -1363,20 +1382,29 @@ def signoff_(
     """The optional "made with PocketMagpie" end card, off unless you turn it on. Shows
     what is used, if no option is given."""
     folder = announced_folder()
-    given = {"end_card": end_card, "seconds": seconds}
+    given = {
+        "end_card": end_card,
+        "seconds": seconds,
+        "look": look,
+        "background": background,
+    }
     changes = {name: value for name, value in given.items() if value is not None}
     used = change_signoff(
         folder, changes, every_video=every_video, save=not dry_run
     ).model_dump()
     kept_here = [name for name, value in changes.items() if used[name] != value]
+    answered = signoff_answered(folder)
     if as_json:
-        _print_json({"signoff": used, "folder_overrides": kept_here})
+        answer = {"signoff": used, "folder_overrides": kept_here, "answered": answered}
+        _print_json(answer)
         return
     if changes:
         where = "every video" if every_video else "this video"
         options = " ".join(f"{name}={value}" for name, value in changes.items())
         say(f"{'Would change' if dry_run else 'Changed'} {options} for {where}.")
     _print_settings(used, "signoff.")
+    if not answered:
+        say("Not asked yet: the end card stays off until you say yes or no.")
     if kept_here:
         say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
     if changes and not dry_run:

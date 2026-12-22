@@ -324,10 +324,15 @@ or letters that arrive one by one. Every look is a setting and no style is appli
 choose it: `pmag effects text` lists every setting.
 
 **Made with PocketMagpie.** If you want to say what you edited with, `pmag signoff --end-card`
-adds a short card after your reel, in silence: its last picture shrinks into a magpie and
-"made with PocketMagpie" rises below it (1.8 seconds, or 1.2 to 5 with `--seconds`). It is off
-unless you turn it on. It is for this folder's video; add `--every-video` for all of yours.
-Turn it off with `--no-end-card`, then render again.
+adds a short card after your reel, in silence (1.8 seconds, or 1.2 to 5 with `--seconds`). It is
+off unless you say yes; `pmag chat` asks you once. It is for this folder's video; add
+`--every-video` for all of yours. Turn it off with `--no-end-card`, then render again.
+
+- `--look magpie` (the default): the last picture shrinks into a magpie and "made with
+  PocketMagpie" rises below it. `--background white` or `black` sets what is behind it; `auto`
+  takes warm white, or dark for a very light picture.
+- `--look soft`: the last picture blurs and darkens, the magpie is drawn over it in white and
+  the words rise below. `--background` has no effect.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.

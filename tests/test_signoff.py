@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie import signoff
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import CardBackground, CardLook, presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render, render_inputs
 from pocketmagpie.state import FolderSettings, config, fingerprint, open_folder
@@ -71,6 +71,10 @@ def _film(width, height, light=0):
     return picture.astype(np.uint8)
 
 
+def _magpie(film, background=CardBackground.AUTO):
+    return signoff.MagpieCard(film, background)
+
+
 def test_it_is_off_and_adds_nothing(renders):
     folder = open_folder(renders)
     pmag("signoff", "--no-end-card")
@@ -86,7 +90,7 @@ def test_the_end_card_follows_an_unchanged_edit(renders):
     assert len(card) == len(plain) + added
     assert np.array_equal(card[: len(plain)], plain)
     assert np.abs(card[len(plain)] - plain[-1]).mean() < 4
-    drawn = signoff.EndCard(plain[-1].astype(np.uint8))
+    drawn = _magpie(plain[-1].astype(np.uint8))
     assert np.abs(card[-1] - drawn.frame(CARD_SECONDS)).mean() < 3
     for corner in [card[-1][:8, :8], card[-1][-8:, -8:]]:
         assert np.abs(corner - drawn.paper).max() < 6
@@ -118,13 +122,52 @@ def test_the_card_starts_as_the_whole_last_frame_and_ends_as_the_bird(size):
 
 
 def test_a_film_too_light_for_warm_white_gets_dark_paper():
-    settled = signoff.EndCard(_film(216, 384, light=225)).frame(2)
-    assert np.array_equal(settled[0, 0], signoff.DARK_INK)
+    settled = _magpie(_film(216, 384, light=225)).frame(2)
+    assert np.array_equal(settled[0, 0], signoff.BLACK_PAPER)
     assert (np.abs(settled.astype(int) - signoff.WARM_WHITE).max(axis=2) < 10).any()
 
 
+@pytest.mark.parametrize(
+    ("light", "background", "paper"),
+    [
+        (225, CardBackground.WHITE, signoff.WARM_WHITE),
+        (0, CardBackground.BLACK, signoff.BLACK_PAPER),
+    ],
+)
+def test_a_chosen_background_is_followed_whatever_the_film(light, background, paper):
+    card = _magpie(_film(216, 384, light=light), background)
+    assert np.array_equal(card.frame(2)[0, 0], paper)
+
+
+@pytest.mark.parametrize("size", [(216, 384), (384, 216), (270, 270)])
+def test_the_soft_card_starts_as_the_last_frame_and_ends_dark_with_white_words(size):
+    film = _film(*size, light=100)
+    frames = [
+        np.frombuffer(each, np.uint8).reshape(film.shape).astype(np.int16)
+        for each in signoff.card_frames(film, FPS, round(1.8 * FPS), CardLook.SOFT)
+    ]
+    assert len(frames) == 54
+    assert np.array_equal(frames[0], film)
+    settled = frames[-1]
+    assert settled[0, 0].max() < 140
+    white = (settled > 245).all(axis=2)
+    assert white.mean() > 0.004
+    rows = np.flatnonzero(white.any(axis=1))
+    middle = (rows[0] + rows[-1]) / 2 / film.shape[0]
+    assert middle == pytest.approx(signoff.LOCKUP_MIDDLE_OF_HEIGHT, abs=0.04)
+
+
+def test_the_soft_bird_is_drawn_from_tail_to_beak():
+    card = signoff.SoftCard(_film(1080, 1920))
+    early, whole = (card._bird_drawn_from_tail(drawn) for drawn in [0.4, 1])
+    columns = np.flatnonzero(whole.mask.any(axis=0))
+    tail, beak = columns[: len(columns) // 5], columns[-len(columns) // 5 :]
+    assert early.mask[:, tail].sum() > 0.9 * whole.mask[:, tail].sum()
+    assert early.mask[:, beak].sum() < 0.1 * whole.mask[:, beak].sum()
+
+
 def test_the_bird_is_drawn_with_the_hole_in_its_wing():
-    card = signoff.EndCard(_film(1080, 1920))
+    card = _magpie(_film(1080, 1920))
     body, wing = card._bird(1)
     x, y = wing.mean(0).astype(int)
     assert np.array_equal(card.frame(2)[y, x], card.paper)
@@ -144,6 +187,8 @@ def test_the_command_sets_this_video_or_every_video(tmp_path):
     assert _signoff()["signoff"] == {
         "end_card": False,
         "seconds": 1.8,
+        "look": "magpie",
+        "background": "auto",
     }
     assert _signoff("--end-card", "--every-video", "--dry-run")["signoff"]["end_card"]
     assert config().presets == {}
@@ -163,3 +208,22 @@ def test_a_wrong_value_is_refused_and_saves_nothing(tmp_path):
         assert result.exit_code == 1
         assert "signoff.seconds" in result.stderr
     assert config().presets == {}
+
+
+@pytest.mark.parametrize("answer", ["--end-card", "--no-end-card"])
+@pytest.mark.parametrize("where", [[], ["--every-video"]])
+def test_either_answer_counts_as_asked(tmp_path, answer, where):
+    open_folder(tmp_path)
+    assert not _signoff()["answered"]
+    assert not _signoff(answer, *where, "--dry-run")["answered"]
+    assert not _signoff("--look", "soft", "--seconds", "2", *where)["answered"]
+    assert "Not asked yet" in CliRunner().invoke(app, ["signoff"]).stdout
+    assert _signoff(answer, *where)["answered"]
+    assert "Not asked yet" not in CliRunner().invoke(app, ["signoff"]).stdout
+
+
+def test_the_look_and_background_are_saved_for_the_video(tmp_path):
+    open_folder(tmp_path)
+    used = _signoff("--look", "soft", "--background", "black")["signoff"]
+    assert (used["look"], used["background"]) == ("soft", "black")
+    assert _signoff()["signoff"] == used

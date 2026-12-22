@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -140,9 +141,22 @@ class Defaults(State):
     fps: float = Field(ge=10, le=240)
 
 
+class CardLook(StrEnum):
+    MAGPIE = "magpie"
+    SOFT = "soft"
+
+
+class CardBackground(StrEnum):
+    AUTO = "auto"
+    WHITE = "white"
+    BLACK = "black"
+
+
 class Signoff(State):
     end_card: bool
     seconds: Seconds = Field(ge=1.2, le=5)
+    look: CardLook
+    background: CardBackground
 
 
 class Presets(State):
@@ -229,6 +243,11 @@ def _without_none(values: dict[str, Any]) -> dict[str, Any]:
         for key, value in values.items()
         if value is not None
     }
+
+
+def signoff_answered(folder: Folder) -> bool:
+    kept = (config().presets, folder_settings(folder).presets)
+    return any("end_card" in each.get("signoff", {}) for each in kept)
 
 
 def change_signoff(
