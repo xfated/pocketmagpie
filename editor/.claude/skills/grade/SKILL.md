@@ -19,10 +19,10 @@ Work in this order.
   `pmag set-folder colour_profiles.<camera>=<profile>`, where the profile is normal, hdr,
   dlog, dlog2, or one from `pmag luts list --json`.
 - **Harsh indoor light** is easy to miss, because the shot is sharp and well lit: pale walls,
-  curtains and sofas glow, faces are darker than the wall behind them, and often
-  all of it is orange. In the scopes, `light` and `white` stand well above the other shots, `blown` is not
-  0, and `balance` asks for much less warmth, often with `reaches` false. Look for it in
-  every indoor shot, and fix it without being asked (section 4).
+  curtains and sofas glow, faces are darker than the wall behind them, and often all of it is
+  orange. In the scopes, `light` and `white` stand well above the other shots, `blown` is not
+  0, and `balance` asks for much less warmth, often with `reaches` false. Look for it in every
+  indoor shot, and fix it without being asked (section 4).
 - **The look of the project** is what every fix aims for. `project` in the scopes gives the
   tones of its clips that aren't left out, in the reel or not, and `typical`, their median,
   all before any grade. In a small project the odd shot itself pulls `typical`, so read the
