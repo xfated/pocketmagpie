@@ -138,7 +138,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
-from pocketmagpie.song import analyse_song
+from pocketmagpie.song import Song, analyse_song, analysed_song, song_path
 from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_changes
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
@@ -159,6 +159,7 @@ from pocketmagpie.state import (
     actor,
     ask_user_to,
     config,
+    file_hash,
     mark_built,
     merge_settings,
     open_folder,
@@ -1072,7 +1073,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it. `beats_moved` is how many seconds all the beats were moved onto the song's own hits, because they sat late or early (0 when they were not).
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it. `beats_moved` is how many seconds all the beats were moved onto the song's own hits, because they sat late or early (0 when they were not). A saved analysis is redone only by `pmag song <file>`. When that moves the beats of the same song and there is an edit, `warnings` says by how much: the edit was cut to the old beats, so build it again.
 
     `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
 
@@ -1091,6 +1092,7 @@ def song(
     if dry_run:
         asked = file or kept or reference or cutting or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
+    before = _analysis_to_redo(folder) if file else None
     if file:
         song_library.take(folder, file, None if cutting else name)
     if reference:
@@ -1105,7 +1107,10 @@ def song(
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    found = analyse_song(folder, partial(song_library.known_beats, folder))
+    found = analyse_song(
+        folder, partial(song_library.known_beats, folder), afresh=bool(file)
+    )
+    warnings = _moved_under_the_edit(folder, before, found)
     bands = " ".join(bar.band for bar in found.bars)
     kept_as = song_library.placed_facts(folder)
     lyrics = kept_as.pop("lyrics") if kept_as else None
@@ -1115,6 +1120,7 @@ def song(
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         shown = {"duration": found.duration, **counts, "bands": bands}
         shown["beats_moved"] = found.beats_moved
+        shown["warnings"] = warnings
         listed = [change.model_dump() for change in heard]
         gaps = [stretch.model_dump() for stretch in unbeaten]
         timed = {"changes": listed, "no_beats": gaps}
@@ -1124,6 +1130,8 @@ def song(
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
     if found.beats_moved:
         say(f"Beats moved {found.beats_moved * 1000:+.0f} ms onto the song's hits.")
+    for warning in warnings:
+        say(warning)
     _say_changes(heard)
     _say_no_beats(unbeaten)
     if kept_as:
@@ -1135,6 +1143,27 @@ def song(
         )
         _say_proposals(kept_as)
         _say_lyrics(lyrics or [])
+
+
+def _analysis_to_redo(folder: Folder) -> tuple[str, Song] | None:
+    saved = analysed_song(folder)
+    return (file_hash(song_path(folder)), saved) if saved else None
+
+
+def _moved_under_the_edit(
+    folder: Folder, before: tuple[str, Song] | None, found: Song
+) -> list[str]:
+    if not before or not last_revision(folder):
+        return []
+    audio, old = before
+    moved = found.beats_moved - old.beats_moved
+    if not moved or audio != file_hash(song_path(folder)):
+        return []
+    warning = (
+        f"The beats moved by {moved * 1000:+.0f} ms. The current edit was cut to the "
+        "old ones: build it again."
+    )
+    return [warning]
 
 
 def _reel_place(reel: Seconds | None) -> str:
@@ -3229,11 +3258,11 @@ def vet_(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Show every cut, transition and masked part of the draft close up, or judge them.
+    """Show every cut, transition, collage, inset and drawn effect of the draft close up, or judge them.
 
-    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1 with a matte, start, end), kind, at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills. Such an effect or an inset with a matte shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing.
+    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing. When the edit has formats of different shapes, each shape has its own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
 
-    With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
+    With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes, or a cut moves against the beat. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
     """
     folder = announced_folder()
     if ids is not None:
@@ -3241,7 +3270,7 @@ def vet_(
             raise UserError(
                 'A verdict needs more. Fix: pmag vet <ids> good|bad --seen "..."'
             )
-        named = [each for each in ids.split(",") if each]
+        named = [each.strip() for each in ids.split(",") if each.strip()]
         made = set_verdicts(folder, named, verdict is Verdict.good, seen)
         if as_json:
             _print_json({"ids": named} | made.model_dump(mode="json"))

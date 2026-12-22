@@ -109,6 +109,7 @@ def _mark_layer(
         {"strength": 0.3, "dust": 0.5, "scratches": 0.4, "seed": 2},
     ],
     version=2,
+    by_reel_frame=True,
 )
 def flicker(
     on: Canvas,

@@ -49,7 +49,6 @@ RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
 LONGEST_SECONDS = 60 * 60
 # Chosen on one real song whose beats were 42 ms late against its hits.
-SONG_VERSION = 2
 FARTHEST_HIT_OF_A_BEAT: Seconds = 0.08
 FEWEST_BEATS_WITH_A_HIT = 8
 LEAST_SHARE_WITH_A_HIT = 0.25
@@ -203,7 +202,6 @@ def song_step(folder: Folder) -> Step:
         return {
             "audio/song.flac": file_hash(path) if path.exists() else "missing",
             "song.downbeat_offset": str(offset),
-            "version": str(SONG_VERSION),
         }
 
     return Step("song", project_folder(folder) / "stamps", inputs)
@@ -299,8 +297,22 @@ def song_facts(samples: Samples) -> SongFacts:
     return SongFacts(beats, downbeats, found.duration, tempo, bands)
 
 
+def analysed_song(folder: Folder) -> Song | None:
+    """The saved analysis, if it is of the song that is in the project now."""
+    stamp, path = song_step(folder).stamp(), song_path(folder)
+    saved = project_folder(folder) / "beats.json"
+    if not stamp or stamp.result != "ok" or not (path.exists() and saved.exists()):
+        return None
+    if stamp.inputs.get("audio/song.flac") != file_hash(path):
+        return None
+    return Song.load(saved)
+
+
 def analyse_song(
-    folder: Folder, known: Callable[[], BeatTimes | None] | None = None
+    folder: Folder,
+    known: Callable[[], BeatTimes | None] | None = None,
+    *,
+    afresh: bool = False,
 ) -> Song:
     path = song_path(folder)
     if not path.exists():
@@ -310,7 +322,8 @@ def analyse_song(
         samples = decode_song(path)
         beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
-        moved = lag_of_beats(beats, _hit_times(samples))
+        before = None if afresh else analysed_song(folder)
+        moved = before.beats_moved if before else lag_on_hits(beats, samples)
         beats, downbeats = later_by(moved, beats), later_by(moved, downbeats)
         song = measure(samples, beats, shift(beats, downbeats, offset))
         song.beats_moved = moved
@@ -322,10 +335,11 @@ def analyse_song(
     return song_step(folder).run(work)
 
 
-def _hit_times(samples: Samples) -> list[Seconds]:
+def lag_on_hits(beats: Sequence[Seconds], samples: Samples) -> Seconds:
     from pocketmagpie.sound.onsets import loud_hits
 
-    return [each.at for each in loud_hits(samples, HitsSettings().least_db)]
+    hits = loud_hits(samples, HitsSettings().least_db)
+    return lag_of_beats(beats, [each.at for each in hits])
 
 
 def lag_of_beats(beats: Sequence[Seconds], hits: Sequence[Seconds]) -> Seconds:

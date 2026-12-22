@@ -1,15 +1,17 @@
 import json
 
+import cv2
 import numpy as np
 import pytest
 import test_transitions
 from helpers import build_two_shots, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, sheets
+from pocketmagpie import beat_cuts, effects, health, sheets
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.sheets import changed_box, parts_to_show
+from pocketmagpie.song import load_song
 from pocketmagpie.vet import vetted
 
 CUT = {"transition": "cut"}
@@ -59,6 +61,13 @@ def three_shots(
     pmag("build", json.dumps({"clips": plan, "effects": effects}))
 
 
+def beat_on_every_tenth(folder, monkeypatch):
+    tune = load_song(folder)
+    tune.beats = [number / 10 for number in range(40)]
+    tune.save(folder.state / "project/beats.json")
+    monkeypatch.setattr(beat_cuts, "hits_in_reel", lambda folder, song: [])
+
+
 def places(folder):
     return {each.place.id: each for each in vetted(folder)}
 
@@ -86,9 +95,10 @@ def test_the_places_of_a_cut_and_their_frames(
 
 
 def test_a_verdict_stays_with_a_place_that_moves_along_the_reel(folder, monkeypatch):
+    beat_on_every_tenth(folder, monkeypatch)
     three_shots(folder, monkeypatch)
     pmag("vet")
-    pmag("vet", "c2,e1", "good", "--seen", "whole and steady")
+    pmag("vet", "c2, e1", "good", "--seen", "whole and steady")
 
     three_shots(folder, monkeypatch, first=0.5)
 
@@ -192,8 +202,8 @@ def test_the_review_pack_names_places_not_vetted_and_judged_bad(folder, monkeypa
         "shots": [1, 2],
         "detail": "c1 was judged bad: a flash of white",
     }
-    assert unseen["detail"] == (
-        "2 cuts and transitions nobody has looked at: start, end. Run pmag vet."
+    assert (
+        unseen["detail"] == "2 places nobody has looked at: start, end. Run pmag vet."
     )
 
 
@@ -206,24 +216,13 @@ def test_a_verdict_on_an_id_that_is_not_in_the_edit_saves_nothing(folder, monkey
     assert not judged(folder)
 
 
-def test_drawn_words_and_shapes_are_places_and_looks_are_not(folder, monkeypatch):
-    two_shots(folder, monkeypatch, CUT)
-    box = white_box(0.6, 1.0, mask=None)
-    vignette = {"effect": "vignette", "from": 0, "to": 1, "settings": {}}
-    add_effects(box, vignette)
-
-    found = places(folder)
-
-    assert list(found) == ["start", "c1", "e1", "end"]
-    assert found["e1"].place.what == "effect flat"
-
-
 def test_a_look_over_the_whole_reel_keeps_verdicts_when_an_early_shot_is_trimmed(
     folder, monkeypatch
 ):
     def grain(end):
         return {"effect": "grain", "from": 0, "to": end, "settings": {}}
 
+    beat_on_every_tenth(folder, monkeypatch)
     three_shots(folder, monkeypatch, box=False)
     add_effects(grain(1.4))
     pmag("vet")
@@ -251,34 +250,38 @@ def test_a_verdict_on_a_place_not_shown_as_it_is_now_is_refused(folder, monkeypa
     [
         ("flat", {"mask": None}),
         ("grain", {"mask": {"matte": "noise"}}),
+        ("fade", {"way": "out"}),
+        ("step", {}),
     ],
+    ids=["drawn", "masked", "over its span", "by the reel's frames"],
 )
 def test_what_can_look_different_after_its_times_change_is_judged_again(
     folder, monkeypatch, effect, settings
 ):
     def over_the_reel(end):
         if effect == "flat":
-            use = white_box(0, end, **settings)
-        else:
-            use = {"effect": effect, "from": 0, "to": end, "settings": settings}
-        return use
+            return white_box(0, end, **settings)
+        return {"effect": effect, "from": 0, "to": end, "settings": settings}
 
+    beat_on_every_tenth(folder, monkeypatch)
     three_shots(folder, monkeypatch, box=False)
     add_effects(over_the_reel(1.4))
     pmag("vet")
     pmag("vet", "c2", "good", "--seen", "whole and steady")
+    assert "c2" in judged(folder)
 
     three_shots(folder, monkeypatch, first=0.2, box=False)
     add_effects(over_the_reel(1.3))
 
-    assert judged(folder) == set()
+    assert "c2" not in judged(folder)
 
 
-def test_a_drawn_flare_and_border_are_places_and_new_looks_are_not(folder, monkeypatch):
+def test_what_draws_on_the_picture_is_a_place_and_a_look_is_not(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
-    looks = ["glow", "lens", "tape", "halftone", "rays", "mirror"]
+    looks = ["glow", "lens", "tape", "halftone", "rays", "mirror", "vignette"]
     drawn = ["flare", "gate"]
     add_effects(
+        white_box(0.6, 1.0, mask=None),
         *(
             {
                 "effect": name,
@@ -287,9 +290,98 @@ def test_a_drawn_flare_and_border_are_places_and_new_looks_are_not(folder, monke
                 "settings": effects.find(name).examples[0],
             }
             for name in [*drawn, *looks]
-        )
+        ),
     )
 
-    whats = [each.place.what for each in vetted(folder) if each.place.kind == "masked"]
+    whats = [each.place.what for each in vetted(folder) if each.place.kind == "drawn"]
 
-    assert whats == ["effect flare", "effect gate"]
+    assert sorted(whats) == ["effect flare", "effect flat", "effect gate"]
+
+
+def add_to_the_edit(**more):
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    pmag("build", json.dumps(edit | more))
+
+
+def test_collages_and_insets_with_no_matte_are_places(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}
+    inset = {"clip": "c002", "in": 0.5, "from": 0, "to": 0.4, "box": box}
+    cells = [
+        {"clip": "c002", "in": 0.5, "column": column, "row": 1, "lands": lands}
+        for column, lands in [(1, 0.6), (2, 0.8)]
+    ]
+    collage = {"from": 0.6, "to": 1.0, "columns": 2, "rows": 1, "cells": cells}
+    add_to_the_edit(insets=[inset], collages=[collage])
+
+    shown = {place["id"]: place for place in pmag("vet")["places"]}
+
+    assert [shown["i1"]["kind"], shown["g1"]["kind"]] == ["inset", "collage"]
+    assert places(folder)["g1"].place.frames == [18, 24]
+
+
+def test_a_verdict_dies_when_the_cut_out_settings_change_under_a_trace(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    around = {"at": [0.5, 0.5]}
+    add_effects(
+        {"effect": "trace", "from": 0.6, "to": 1.0, "settings": {"around": around}}
+    )
+    before = places(folder)["e1"].fingerprint
+
+    pmag("set-folder", "cutouts.follow=0.5")
+
+    assert places(folder)["e1"].fingerprint != before
+
+
+def test_a_cut_that_slides_off_the_beat_is_judged_again(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("vet")
+    pmag("vet", "start, c1", "good", "--seen", "whole and steady")
+
+    pmag("set", "song.start=0.2")
+
+    assert judged(folder) == {"start"}
+
+
+def test_each_shape_of_the_edit_is_vetted_for_itself(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("set", "formats=reels_vertical,feed_portrait")
+
+    shown = pmag("vet")
+    pmag("vet", "c1@feed_portrait", "good", "--seen", "whole and steady")
+
+    named = {place["id"]: place["format"] for place in shown["places"]}
+    assert named["c1@reels_vertical"] == "reels_vertical"
+    assert named["c1@feed_portrait"] == "feed_portrait"
+    assert len(named) == 6
+    assert judged(folder) == {"c1@feed_portrait"}
+
+
+def test_the_stills_of_a_sheet_stand_on_grey(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+
+    [sheet] = pmag("vet")["sheets"]
+
+    picture = cv2.imread(sheet)
+    assert picture[-1, -1] == pytest.approx([128] * 3, abs=4)
+
+
+def test_the_drafts_that_vet_compares_need_memory_and_are_not_kept(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    add_effects(white_box(0.6, 1.0))
+    pmag("vet")
+    assert not list((folder.state / "cache/vet").iterdir())
+    asked = []
+
+    def short_after_the_draft(settings):
+        asked.append(settings)
+        if len(asked) > 1:
+            raise health.ShortOfMemory("short of memory")
+
+    monkeypatch.setattr(health, "require_room", short_after_the_draft)
+
+    result = CliRunner().invoke(app, ["vet", "--all"])
+
+    assert "short of memory" in result.stderr

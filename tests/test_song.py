@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from test_song_join import write_wav
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline, song, songs, state
+from pocketmagpie import pipeline, reference, song, songs, state
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.scan import scan
@@ -471,10 +471,6 @@ def test_beats_that_sit_late_against_the_hits_are_moved_onto_them(folder, monkey
     assert made.beats == pytest.approx(hits, abs=0.01)
     assert made.downbeats == pytest.approx(hits[::4], abs=0.01)
     assert [bar.start for bar in made.bars[1:]] == made.downbeats[1:]
-    step = song.song_step(folder)
-    stamp = step.stamp()
-    del stamp.inputs["version"]
-    assert step.changes(stamp) == ["version"]
 
 
 @pytest.mark.parametrize(
@@ -495,3 +491,14 @@ def test_beats_stay_where_the_hits_do_not_agree_on_a_lag(lags):
 
 def test_a_beat_moved_earlier_never_goes_below_zero():
     assert song.later_by(-0.05, [0.02, 1.0]) == [0, 0.95]
+
+
+def test_the_beats_of_a_reference_are_moved_onto_its_hits(folder, monkeypatch):
+    hits = [0.02 + 0.5 * number for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(reference, "find_beats", lambda samples: (late, late[::4]))
+    track = kicks(folder.root / "kicks.wav", hits, 8.5)
+
+    found = reference.Parts(folder, track).beats()
+
+    assert found == pytest.approx(hits, abs=0.01)

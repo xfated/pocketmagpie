@@ -159,7 +159,7 @@ def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
     ids = [each.place.id for each in vetted if each.verdict is None]
     if not ids:
         return
-    noun = "cut or transition" if len(ids) == 1 else "cuts and transitions"
+    noun = "place" if len(ids) == 1 else "places"
     named = len(ids)
     while True:
         more = f" and {len(ids) - named} more" if named < len(ids) else ""
