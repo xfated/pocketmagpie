@@ -49,9 +49,13 @@ move = MOVES.register
 find = MOVES.find
 
 
-def frame_time(on: Canvas) -> str:
+def perspective_time(first_frame: int, fps: float) -> str:
     # `in` of `perspective` counts from 1 (ffmpeg 6.1).
-    return f"((in-1+{on.first_frame})/{on.fps:.6f})"
+    return f"((in-1+{first_frame})/{fps:.6f})"
+
+
+def frame_time(on: Canvas) -> str:
+    return perspective_time(on.first_frame, on.fps)
 
 
 def check(

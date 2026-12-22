@@ -1616,3 +1616,259 @@ def test_a_curved_piece_shown_alone_bows_as_it_would_as_the_whole_text(
             one_at_a_time=True,
         )
         assert found == pytest.approx(expected, abs=0.01)
+
+
+FAR = 10
+SOLID = {"size": 0.2, "words": "III"}
+
+
+def screen(page, time=1.0):
+    seek(page, time)
+    return decoded(page).astype(int)
+
+
+def shown(chrome, time=1.0, **settings):
+    page = opened(chrome, **settings)
+    picture = screen(page, time)
+    page.close()
+    return picture
+
+
+def extent(mask):
+    rows, columns = np.nonzero(mask)
+    return int(columns.min()), int(rows.min()), int(columns.max()), int(rows.max())
+
+
+def inked(picture):
+    return picture[..., 3] > 128
+
+
+def tall_at_ends(picture):
+    left, _, right, _ = extent(inked(picture))
+    ends = inked(picture)[:, left : left + 4], inked(picture)[:, right - 3 : right + 1]
+    return [np.ptp(np.nonzero(end)[0]) for end in ends]
+
+
+def of_colour(picture, red, green, blue):
+    near = np.abs(picture[..., :3] - (blue, green, red)).max(axis=2) < 30
+    return near & inked(picture)
+
+
+def test_a_tilt_narrows_the_words_by_its_cosine(chrome, drawn):
+    flat = extent(inked(shown(chrome, **SOLID)))
+    turned = extent(inked(shown(chrome, **SOLID, tilt_y=60, perspective=FAR)))
+    tipped = extent(inked(shown(chrome, **SOLID, tilt_x=60, perspective=FAR)))
+    assert turned[2] - turned[0] == pytest.approx((flat[2] - flat[0]) / 2, abs=4)
+    assert tipped[3] - tipped[1] == pytest.approx((flat[3] - flat[1]) / 2, abs=4)
+
+
+STRONG = {**SOLID, "perspective": 0.6}
+
+
+def test_a_positive_tilt_y_brings_the_left_edge_nearer(chrome, drawn):
+    near, far = tall_at_ends(shown(chrome, **STRONG, tilt_y=40))
+    assert near > far + 8
+    near, far = tall_at_ends(shown(chrome, **STRONG, tilt_y=-40))
+    assert far > near + 8
+
+
+def wide_at_top_and_bottom(picture):
+    _, top, _, bottom = extent(inked(picture))
+    return [
+        np.ptp(np.nonzero(inked(picture)[rows])[1])
+        for rows in (slice(top, top + 4), slice(bottom - 3, bottom + 1))
+    ]
+
+
+def test_a_positive_tilt_x_leans_the_top_away(chrome, drawn):
+    top, bottom = wide_at_top_and_bottom(shown(chrome, **STRONG, tilt_x=40))
+    assert bottom > top + 8
+    top, bottom = wide_at_top_and_bottom(shown(chrome, **STRONG, tilt_x=-40))
+    assert top > bottom + 8
+
+
+DEEP = {
+    "size": 0.3,
+    "words": "I",
+    "depth": 0.6,
+    "colour": "white",
+    "depth_colour": "#ff0000",
+}
+
+
+@pytest.mark.parametrize(("tilt", "side"), [(35, -1), (-35, 1)])
+def test_depth_shows_on_the_side_that_faces_the_viewer(chrome, drawn, tilt, side):
+    picture = shown(chrome, **DEEP, tilt_y=tilt)
+    face = extent(of_colour(picture, 255, 255, 255))
+    sides = extent(of_colour(picture, 255, 0, 0))
+    reach = side * ((sides[0] + sides[2]) - (face[0] + face[2])) / 2
+    assert reach > 10
+
+
+@pytest.mark.parametrize("tilt", [20, 55, 80])
+def test_a_deep_letter_has_no_gaps_from_its_back_to_its_face(chrome, drawn, tilt):
+    picture = shown(chrome, **{**DEEP, "depth": 1}, tilt_y=tilt)
+    solid = inked(picture)
+    _, top, _, bottom = extent(of_colour(picture, 255, 255, 255))
+    for row in range(top + 4, bottom - 3):
+        columns = np.nonzero(solid[row])[0]
+        assert len(columns) == columns.max() - columns.min() + 1, row
+
+
+def test_the_sides_are_a_darker_shade_of_a_keyed_colour(chrome, drawn):
+    colour = [
+        {"at": START, "value": "#ff0000"},
+        {"at": START + 1, "value": "#00ff00", "ease": "hold"},
+    ]
+    page = opened(chrome, **{**DEEP, "depth_colour": None, "colour": colour}, tilt_y=35)
+    assert of_colour(screen(page, 0.5), 115, 0, 0).sum() > 500
+    assert of_colour(screen(page, 1.0), 0, 115, 0).sum() > 500
+    page.close()
+
+
+# Chrome snaps flat text to whole pixels and not text in 3D, so edges differ within a pixel
+# and in how they are smoothed.
+SMOOTHING = 80
+
+
+def premultiplied(picture):
+    return (picture * (picture[..., 3:] / 255)).astype(np.float32)
+
+
+def beyond_a_pixel(picture, of):
+    around = np.ones((3, 3))
+    low, high = cv2.erode(of, around), cv2.dilate(of, around)
+    return (np.maximum(low - picture, picture - high) > SMOOTHING).sum()
+
+
+DRAWN_AS_BEFORE = {
+    "plain": {"words": "Magpie two"},
+    "wrapped lines": {"words": "a longer title that wraps", "piece": "line"},
+    "words of both directions": {
+        "words": "one \u05d1\u05d9\u05ea \u05e1\u05e4\u05e8 two",
+        "piece": "word",
+    },
+    "curved letters": {"words": "ARCH", "curve": 120, "piece": "letter"},
+    "gradient and outline": {
+        "words": "Magpie",
+        "colour_to": "#ff0000",
+        "outline": 0.05,
+        "piece": "word",
+    },
+    "plate": {"words": "Magpie", "plate": "#103050", "plate_opacity": 0.5, "angle": 9},
+    "shadow": {"words": "Magpie", "shadow": 0.8},
+    "number": {"words": "{number} km", "number": 42},
+}
+
+
+@pytest.mark.parametrize("name", DRAWN_AS_BEFORE)
+def test_a_tilt_of_nothing_draws_what_the_flat_page_draws(chrome, drawn, name):
+    settings = {"size": 0.1, "wrap": 0.7, **DRAWN_AS_BEFORE[name]}
+    flat = shown(chrome, **settings)
+    level = shown(chrome, **settings, tilt_y=keys((0, 0), (59, 0)))
+    assert extent(inked(level)) == pytest.approx(extent(inked(flat)), abs=1)
+    assert beyond_a_pixel(premultiplied(level), premultiplied(flat)) == 0
+    assert beyond_a_pixel(premultiplied(flat), premultiplied(level)) == 0
+
+
+@pytest.mark.parametrize("colour_to", [None, "white"])
+def test_a_fade_is_of_the_whole_solid_not_of_each_layer(chrome, drawn, colour_to):
+    settings = {**DEEP, "depth_colour": "white", "colour_to": colour_to, "tilt_y": 35}
+    picture = shown(chrome, time=0.5, **settings, in_time=1, ease="linear")
+    assert picture[..., 3].max() == pytest.approx(128, abs=3)
+    face = shown(chrome, time=0.5, **settings, in_time=0)
+    assert extent(picture[..., 3] > 64) == pytest.approx(extent(inked(face)), abs=1)
+
+
+def test_a_shadow_of_tilted_words_is_cast_down_the_screen(chrome, drawn):
+    settings = {**SOLID, "tilt_y": 30, "depth": 0.2, "angle": 90}
+    bare = extent(inked(shown(chrome, **settings)))
+    cast = shown(chrome, **settings, shadow=1, shadow_y=0.1, shadow_blur=0)
+    assert extent(inked(cast))[3] == pytest.approx(bare[3] + 64, abs=2)
+
+
+def test_a_blur_of_an_arriving_tilted_word_softens_it(chrome, drawn):
+    settings = {**SOLID, "tilt_y": 30, "in_time": 1, "fade": False}
+    sharp = shown(chrome, time=0.2, **settings)
+    soft = shown(chrome, time=0.2, **settings, from_blur=0.02)
+    partly = lambda picture: ((picture[..., 3] > 10) & (picture[..., 3] < 245)).sum()
+    assert partly(soft) > 4 * partly(sharp)
+
+
+def test_a_reveal_cuts_the_tilted_solid_at_the_edge_of_its_box(chrome, drawn):
+    settings = {**SOLID, "tilt_y": 30, "depth": 0.3, "fade": False, "ease": "linear"}
+    whole = extent(inked(shown(chrome, **settings)))
+    part = extent(inked(shown(chrome, time=0.5, **settings, reveal_in="up", in_time=1)))
+    assert part[1] > whole[1] + 20
+    assert part[3] - part[1] < 0.7 * (whole[3] - whole[1])
+
+
+@pytest.mark.parametrize("axis", ["from_tilt_x", "from_tilt_y"])
+def test_each_letter_tilts_in_round_its_own_middle(chrome, drawn, axis):
+    settings = {"size": 0.15, "words": "H H", "piece": "letter", "perspective": FAR}
+    rest = letter_extents(shown(chrome, **settings))
+    tilted = letter_extents(
+        shown(chrome, time=0.5, **settings, **{axis: 120}, in_time=1, ease="linear")
+    )
+    assert len(rest) == len(tilted) == 2
+    for before, after in zip(rest, tilted, strict=True):
+        assert np.add(after[0], after[2]) / 2 == pytest.approx(
+            np.add(before[0], before[2]) / 2, abs=3
+        )
+        across, down = after[2] - after[0], after[3] - after[1]
+        shrunk = down if axis == "from_tilt_x" else across
+        unshrunk = (
+            before[3] - before[1] if axis == "from_tilt_x" else before[2] - before[0]
+        )
+        assert shrunk == pytest.approx(unshrunk / 2, abs=4)
+
+
+def letter_extents(picture):
+    mask = (picture[..., 3] > 40).astype(np.uint8)
+    count, labels = cv2.connectedComponents(mask)
+    return sorted(extent(labels == n) for n in range(1, count))
+
+
+def test_the_back_of_a_letter_shows_mirrored(chrome, drawn):
+    settings = {"size": 0.3, "words": "L"}
+    front = inked(shown(chrome, **settings))
+    back = inked(shown(chrome, **settings, tilt_y=180))
+    assert (front[:, ::-1] != back).sum() < 0.03 * front.sum()
+
+
+def test_edge_on_words_draw_nothing_or_a_line(chrome, drawn):
+    picture = shown(chrome, **SOLID, tilt_y=90)
+    assert inked(picture).sum() < 200
+
+
+def test_unused_tilt_settings_leave_the_page_as_it_was(drawn):
+    plain = effects.check("text", WORDS)
+    before = {
+        name: value
+        for name, value in plain.items()
+        if name not in (*drawing.TILTING, "perspective", "depth_colour")
+    }
+    assert "depth" in plain and "depth" not in before
+    unused = drawing.page({**plain, "perspective": 3}, 360, 640, 30, 45)
+    assert drawing.page(plain, 360, 640, 30, 45) == unused
+    assert drawing.page(before, 360, 640, 30, 45) == unused
+    assert "preserve-3d" not in unused
+    assert "preserve-3d" in drawing.page({**plain, "depth": 0.1}, 360, 640, 30, 45)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"from_tilt_x": 90}, {"from_tilt_y": 90}],
+)
+def test_a_reveal_in_is_refused_with_a_tilt_in(tmp_path, drawn, change):
+    on = canvas(tmp_path, start=0, end=60)
+    with pytest.raises(UserError, match=next(iter(change))):
+        make(on, reveal_in="up", in_time=0.1, **change)
+    make(on, reveal_out="up", out_time=0.1, in_time=0.1, **change)
+
+
+@pytest.mark.parametrize("change", [{"to_tilt_x": 90}, {"to_tilt_y": 90}])
+def test_a_reveal_out_is_refused_with_a_tilt_out(tmp_path, drawn, change):
+    on = canvas(tmp_path, start=0, end=60)
+    with pytest.raises(UserError, match=next(iter(change))):
+        make(on, reveal_out="up", out_time=0.1, **change)

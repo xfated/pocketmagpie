@@ -18,6 +18,16 @@ from pocketmagpie.tools import (
 VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
 NODE_FROM = (22, 19)
 PAGE = Path(__file__).with_name("text.html")
+TILT_PAGE = Path(__file__).with_name("tilt.js")
+TILTING = (
+    "tilt_x",
+    "tilt_y",
+    "from_tilt_x",
+    "from_tilt_y",
+    "to_tilt_x",
+    "to_tilt_y",
+    "depth",
+)
 # Chrome itself calls Google while it runs, so only the headless shell is used.
 BROWSERS = ".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell"
 FONT_NAME = re.compile(r"^[\w .\-]{1,80}$")
@@ -113,9 +123,17 @@ def _font_face(family: str, font: str) -> str:
     return f'@font-face {{ font-family: "{family}"; src: {sources}; }}'
 
 
+def _without_unused_tilt(settings: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    if any(settings.get(name) for name in TILTING):
+        return settings, TILT_PAGE.read_text()
+    unused = {*TILTING, "perspective", "depth_colour"}
+    return {k: v for k, v in settings.items() if k not in unused}, ""
+
+
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
     fonts = [settings["font"], *settings["fonts"]]
     families = [f"pmag-text-{index}" for index in range(len(fonts))]
+    settings, tilting = _without_unused_tilt(settings)
     values = {
         "FONTFACES": "\n".join(
             _font_face(family, font)
@@ -127,6 +145,7 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
         "DURATION": f"{n / fps:.6f}",
         "LAST": f"{(n - 1) / fps:.6f}",
         "SETTINGS": _script_safe({**settings, "families": families}),
+        "TILT": tilting,
     }
     return _filled(PAGE.read_text(), values)
 

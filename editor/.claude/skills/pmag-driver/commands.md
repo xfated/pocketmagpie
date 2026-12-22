@@ -1579,6 +1579,9 @@ Put a picture from `pmag pictures` over the video, in its own shape and colours.
 - `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `tilt_x`: {"default": 0, "description": "Degrees the picture, a flat card, turns round the level axis through its middle: positive leans the top away. rotation turns it afterwards.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt X", "type": "number"}
+- `tilt_y`: {"default": 0, "description": "Degrees round the upright axis through its middle: positive brings the left edge nearer. Past 90 it shows mirrored.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt Y", "type": "number"}
+- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "title": "Perspective", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, map, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
@@ -1588,6 +1591,7 @@ Examples:
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+- `{"picture": "logo", "width": 0.5, "tilt_x": 8, "tilt_y": 15}`
 
 ### paper
 
@@ -1776,7 +1780,12 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise, in the plane of the video. With a tilt it turns the tilted words afterwards.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
+- `tilt_x`: {"default": 0, "description": "Degrees the words turn round the level axis through their middle: positive leans the top away.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt X", "type": "number"}
+- `tilt_y`: {"default": 0, "description": "Degrees the words turn round the upright axis through their middle: positive brings the left edge nearer.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt Y", "type": "number"}
+- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt and depth. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "title": "Perspective", "type": "number"}
+- `depth`: {"default": 0, "description": "Thickness of the letters, part of size. The sides show where the words are tilted, and faintly where they are off the middle of the video: straight on in the middle they are hidden.", "maximum": 1, "minimum": 0, "title": "Depth", "type": "number"}
+- `depth_colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "Of the sides. Left out, a darker shade of colour.", "title": "Depth Colour"}
 - `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
 - `spacing`: {"default": 0, "description": "Between letters, part of size. While keyed, lines break only at \\n and the text stays centred as it spreads.", "keyed": true, "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
 - `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
@@ -1803,6 +1812,10 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "To Scale", "type": "number"}
 - `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "From Turn", "type": "number"}
 - `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "To Turn", "type": "number"}
+- `from_tilt_x`: {"default": 0, "description": "Each piece arrives tipping from here round its own level axis, signs as tilt_x: letters flip in. Not with reveal_in.", "maximum": 360, "minimum": -360, "title": "From Tilt X", "type": "number"}
+- `from_tilt_y`: {"default": 0, "description": "Each piece arrives swinging from here round its own upright axis, signs as tilt_y. Not with reveal_in.", "maximum": 360, "minimum": -360, "title": "From Tilt Y", "type": "number"}
+- `to_tilt_x`: {"default": 0, "description": "Leave tipping to here, as from_tilt_x. Not with reveal_out.", "maximum": 360, "minimum": -360, "title": "To Tilt X", "type": "number"}
+- `to_tilt_y`: {"default": 0, "description": "Leave swinging to here, as from_tilt_y. Not with reveal_out.", "maximum": 360, "minimum": -360, "title": "To Tilt Y", "type": "number"}
 - `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. It leaves with the mirror. The old none and power1 to power4 still work.", "title": "Ease"}
@@ -1837,6 +1850,7 @@ Examples:
 - `{"words": "Slow down", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "word", "gap": 0.1, "in_time": 0.15, "from_y": 0.04}`
 - `{"words": "SHUFFLE", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "letter", "gap": 0.02, "in_time": 0.1, "order": "random", "seed": 3, "from_scale": 1.6}`
 - `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
+- `{"words": "SWING", "font": "Helvetica", "size": 0.1, "colour": "white", "tilt_y": 18, "depth": 0.3}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
 ### tone

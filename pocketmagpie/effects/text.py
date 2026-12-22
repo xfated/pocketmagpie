@@ -21,7 +21,15 @@ from pocketmagpie.effects.base import (
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import EASES_LISTED, Ease, Key, Keyed, ease_rises, on_frames
+from pocketmagpie.keys import (
+    EASES_LISTED,
+    TURN,
+    Ease,
+    Key,
+    Keyed,
+    ease_rises,
+    on_frames,
+)
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds, UserError
@@ -40,6 +48,8 @@ Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
+Tilt = Annotated[float | list[Key], TURN]
+Distance = Annotated[float, Field(ge=0.3, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SPACING = Keyed(-0.5, 2)
@@ -119,8 +129,16 @@ def pieces_of(words: str, piece: Piece) -> int:
 
 def _refuse_clashing_reveal(settings: dict[str, Any]) -> None:
     for way, time, edge_movers in (
-        ("reveal_in", "in_time", {"from_scale": 1, "from_turn": 0}),
-        ("reveal_out", "out_time", {"to_scale": 1, "to_turn": 0}),
+        (
+            "reveal_in",
+            "in_time",
+            {"from_scale": 1, "from_turn": 0, "from_tilt_x": 0, "from_tilt_y": 0},
+        ),
+        (
+            "reveal_out",
+            "out_time",
+            {"to_scale": 1, "to_turn": 0, "to_tilt_x": 0, "to_tilt_y": 0},
+        ),
     ):
         if settings[way] == "none":
             continue
@@ -285,7 +303,8 @@ def _on_covered_frames(
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = {name: value for name, value in settings.items() if name != "number"}
-    for name, bounds in (("x", POSITION), ("y", POSITION), ("spacing", SPACING)):
+    keyed = {"x": POSITION, "y": POSITION, "spacing": SPACING}
+    for name, bounds in (keyed | {"tilt_x": TURN, "tilt_y": TURN}).items():
         if isinstance(settings[name], list):
             made[name] = _on_covered_frames(settings[name], bounds, on)
     if isinstance(settings["colour"], list):
@@ -348,6 +367,14 @@ def still_layer(
             "shadow": 0.6,
         },
         {
+            "words": "SWING",
+            "font": "Helvetica",
+            "size": 0.1,
+            "colour": "white",
+            "tilt_y": 18,
+            "depth": 0.3,
+        },
+        {
             "words": "The end",
             "font": "Helvetica",
             "size": 0.07,
@@ -401,7 +428,48 @@ def text(
     ] = 0.5,
     wrap: Wrap = 0.9,
     align: Align = "middle",
-    angle: Annotated[Degrees, Field(description="Degrees, clockwise.")] = 0,
+    angle: Annotated[
+        Degrees,
+        Field(
+            description="Degrees, clockwise, in the plane of the video. With a tilt "
+            "it turns the tilted words afterwards."
+        ),
+    ] = 0,
+    tilt_x: Annotated[
+        Tilt,
+        Field(
+            description="Degrees the words turn round the level axis through their "
+            "middle: positive leans the top away."
+        ),
+    ] = 0,
+    tilt_y: Annotated[
+        Tilt,
+        Field(
+            description="Degrees the words turn round the upright axis through their "
+            "middle: positive brings the left edge nearer."
+        ),
+    ] = 0,
+    perspective: Annotated[
+        Distance,
+        Field(
+            description="The viewer's distance from the video in its heights, for "
+            "tilt and depth. Smaller is stronger."
+        ),
+    ] = 1.5,
+    depth: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="Thickness of the letters, part of size. The sides show "
+            "where the words are tilted, and faintly where they are off the middle "
+            "of the video: straight on in the middle they are hidden.",
+        ),
+    ] = 0,
+    depth_colour: Annotated[
+        Colour | None,
+        Field(description="Of the sides. Left out, a darker shade of colour."),
+    ] = None,
     curve: Annotated[
         Degrees,
         Field(
@@ -495,6 +563,32 @@ def text(
     ] = 0,
     to_turn: Annotated[
         Degrees, Field(description="Leave turning to here, degrees clockwise.")
+    ] = 0,
+    from_tilt_x: Annotated[
+        Degrees,
+        Field(
+            description="Each piece arrives tipping from here round its own level "
+            "axis, signs as tilt_x: letters flip in. Not with reveal_in."
+        ),
+    ] = 0,
+    from_tilt_y: Annotated[
+        Degrees,
+        Field(
+            description="Each piece arrives swinging from here round its own upright "
+            "axis, signs as tilt_y. Not with reveal_in."
+        ),
+    ] = 0,
+    to_tilt_x: Annotated[
+        Degrees,
+        Field(
+            description="Leave tipping to here, as from_tilt_x. Not with reveal_out."
+        ),
+    ] = 0,
+    to_tilt_y: Annotated[
+        Degrees,
+        Field(
+            description="Leave swinging to here, as from_tilt_y. Not with reveal_out."
+        ),
     ] = 0,
     from_blur: Annotated[
         Blur, Field(description="Arrive from this blur, part of the height.")
