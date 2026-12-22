@@ -101,6 +101,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   can't tell is no fault of the draft.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
+- It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
+  template, dated or unfinished, and fix it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
   used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.

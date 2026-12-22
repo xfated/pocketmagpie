@@ -251,8 +251,9 @@ times to fit the reel, or build something else from the same effects.
    black|blur|#1a1a1a` is what shows around a fitted shot (add `--mode fit` to a shot
    that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
-   `zoom`. To frame fitted shots in a box with round corners, over a colour or the blur,
-   see the effects skill, **Rounded frame**.
+   `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
+   round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
+   edge (see the effects skill, **Rounded frame**).
 2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.

@@ -1258,8 +1258,10 @@ def test_a_reel_without_a_choice_of_behind_keeps_its_fingerprint(folder):
     cut = edit(folder, "crop", 1, "--format", "square", "--x", "0.3")
     found = cut.fingerprinted()
     assert found["clips"][0]["crops"] == {"square": {"x": 0.3, "y": None, "zoom": 1.0}}
-    assert not {"behind", "behind_blur"} & set(found["settings"]["framing"])
+    framed = {"behind", "behind_blur", "fit_scale", "fit_round", "fit_soft"}
+    assert not framed & set(found["settings"]["framing"])
     assert "behind" not in assemble_step(folder).inputs()["settings.framing"]
+    assert "fit_" not in assemble_step(folder).inputs()["settings.framing"]
 
 
 def test_a_crop_with_a_behind_changes_the_fingerprint(folder):
@@ -1267,6 +1269,14 @@ def test_a_crop_with_a_behind_changes_the_fingerprint(folder):
         folder, "crop", 1, "--format", "square", "--mode", "fit", "--behind", "blur"
     )
     assert cut.fingerprinted()["clips"][0]["crops"]["square"]["behind"] == "blur"
+
+
+def test_a_project_frame_changes_the_fingerprint_and_the_inputs(folder):
+    chosen = {"fit_scale": 0.9, "fit_round": 0.2, "fit_soft": 0.01}
+    pmag("set", *(f"framing.{name}={value}" for name, value in chosen.items()))
+    assert chosen.items() <= now(folder).fingerprinted()["settings"]["framing"].items()
+    inputs = assemble_step(folder).inputs()["settings.framing"]
+    assert all(name in inputs for name in chosen)
 
 
 def test_a_project_behind_changes_the_fingerprint_and_the_inputs(folder):

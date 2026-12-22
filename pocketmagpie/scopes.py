@@ -22,7 +22,7 @@ from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
 from pocketmagpie.edit import clip_and_file
 from pocketmagpie.presets import fit
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import Framing, project_folder
 from pocketmagpie.proxies import clips, kept_clips
 from pocketmagpie.render import PlannedSize, planned_sizes
 from pocketmagpie.scan import File
@@ -121,12 +121,19 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     files = {file.id: file for file in clips(folder)}
     [planned, *_] = planned_sizes(folder, final=False)
     whole = planned.model_copy(update={"mode": "fit"})
+    bare = _without_framing(cut)
     return Scopes(
         clips=[
-            clip_scopes(folder, cut, whole, files, each, each, spot) for each in numbers
+            clip_scopes(folder, bare, whole, files, each, each, spot)
+            for each in numbers
         ],
         project=project_tones(folder),
     )
+
+
+def _without_framing(cut: Revision) -> Revision:
+    settings = cut.settings.model_copy(update={"framing": Framing()})
+    return cut.model_copy(update={"settings": settings})
 
 
 def project_tones(folder: Folder) -> ProjectTones | None:

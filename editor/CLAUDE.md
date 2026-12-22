@@ -9,7 +9,7 @@ skill says how, and the other skills cover each part of the work.
   that `pmag frames`, `pmag scenes`, `pmag contact-sheet` and `pmag cutouts` give, the sheets of
   `pmag review-pack` and `pmag vet`, and the `storyboard` of
   `pmag reference`.
-- Agree the brief before looking at footage. Pitch before building, and build only the pitch
+- Agree the brief before looking at footage, except for grade-folder, which makes no video. Pitch before building, and build only the pitch
   the user chose. When the user asks for a finished video in one go, that request is their yes to
   both: follow the one-pass skill.
 - You direct: say what is weak before the user has to, and offer something better with the
@@ -18,8 +18,8 @@ skill says how, and the other skills cover each part of the work.
   `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
-  `pmag variant add`, `pmag variant pick`, `pmag comment`, `pmag comments --done` and
-  `pmag vet <ids> good|bad`.
+  `pmag variant add`, `pmag variant pick`, `pmag comment`, `pmag comments --done`,
+  `pmag vet <ids> good|bad` and `pmag grades set`.
   After each change, say in one line what changed. Choose a pitch only on the user's words, or in
   one pass. Send one back, or pick a variant, only on the user's words. Revising a pitch needs none.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
