@@ -37,7 +37,7 @@ def test_names_every_missing_ffmpeg_feature(mac, capsys):
     assert doctor.main() == 1
     err = capsys.readouterr().err
     assert (
-        "filters: blend, loudnorm, lut3d, tonemap, vidstabdetect, vidstabtransform, zscale."
+        "filters: blend, loudnorm, lut3d, rubberband, tonemap, vidstabdetect, vidstabtransform, zscale."
         in err
     )
     assert "encoders: h264_videotoolbox, hevc_videotoolbox." in err

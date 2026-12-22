@@ -16,6 +16,7 @@ FILTERS = {
     "lut3d",
     "blend",
     "loudnorm",
+    "rubberband",
     "vidstabdetect",
     "vidstabtransform",
 }
