@@ -238,3 +238,49 @@ def test_more_dust_or_scratches_only_adds_marks(draw):
         assert (few <= many).all()
         ink += [few.sum(), many.sum()]
     assert ink[0] < ink[1]
+
+
+def drawn_specks(count: int, size_share: float = 0.9) -> list[np.ndarray]:
+    height = 1080
+    specks = []
+    for mark in film._marks(5, count, 3, film.SPECK_SALT, film.LUMP_PARTS):
+        mark[:3] = [0.5, 0.5, size_share]
+        canvas = np.zeros((height, height), np.uint8)
+        film._draw_speck(canvas, mark)
+        rows, columns = np.nonzero(canvas)
+        specks.append(
+            canvas[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
+        )
+    return specks
+
+
+def test_specks_are_uneven_lumps_with_soft_edges_and_no_two_alike():
+    specks = drawn_specks(12)
+    elongation = []
+    for speck in specks:
+        rows, columns = np.nonzero(speck)
+        spread = np.linalg.eigvalsh(
+            np.cov(np.stack([rows, columns]), aweights=speck[rows, columns])
+        )
+        elongation.append(np.sqrt(spread[1] / spread[0]))
+        assert len(np.unique(speck)) > 8
+    assert np.median(elongation) > 1.3
+    assert len({round(value, 1) for value in elongation}) > 6
+
+
+def test_a_tiny_speck_is_a_faint_soft_dot_not_a_plus_sign():
+    (tiny,) = drawn_specks(1, size_share=0.0)
+    assert tiny.max() < 0.8 * 255 and len(np.unique(tiny)) > 3
+
+
+def test_a_hair_bends_smoothly_is_uneven_and_thin_at_the_ends():
+    bends = []
+    for mark in film._marks(5, 8, 3, film.HAIR_SALT, film.HAIR_PARTS):
+        points, widths = film._hair_outline(mark, 1080)
+        steps = np.diff(points, axis=0)
+        heading = np.unwrap(np.arctan2(steps[:, 1], steps[:, 0]))
+        assert np.abs(np.diff(heading)).max() < 0.35
+        assert widths.std() > 0.15 * widths.mean()
+        assert widths[[0, -1]].max() < 0.6 * widths.max()
+        bends.append(np.ptp(heading))
+    assert np.median(bends) > 0.4
