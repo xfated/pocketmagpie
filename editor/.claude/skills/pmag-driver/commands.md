@@ -330,7 +330,7 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 
 ### pmag motion
 
-Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle at the start and the end, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -794,7 +794,7 @@ Timed, tagged moments in clips, to find and use in an edit.
 
 ### pmag moments list
 
-Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them.
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is how the main subject moves on screen over the moment, for match cuts: subject (left, right, up, down, closer, away or still), from and to (its middle at the start and the end, x and y as parts of the frame from the top left) and camera (its first and last move, as pmag motion names them, or null). A camera that follows a subject can make it still on screen. movement is null when the clip has no saved measurements (pmag motion makes them) or the subject's path can't be told, as pmag motion says, so always off a Mac.
 
 - `--tag` (list[str]): Only moments with this tag.
 - `--clip` (list[str]): Only moments of this clip.

@@ -86,6 +86,7 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
         "people": ["Mia"],
         "text": "Secretword blows out",
         "checked": False,
+        "movement": None,
     }
     assert [r["id"] for r in listed("--tag", "LAUGHING")] == ["m3", "m1"]
     assert [r["id"] for r in listed("--tag", "toast", "--tag", "cake")] == ["m2", "m1"]

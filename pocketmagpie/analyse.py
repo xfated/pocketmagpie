@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from itertools import count, pairwise
 from math import ceil
 from pathlib import Path
@@ -15,7 +15,9 @@ from pocketmagpie.motion import (
     MotionReport,
     MotionStep,
     Move,
+    Movement,
     motion_report,
+    movement_of,
     second_steps,
     window_edges,
 )
@@ -271,6 +273,21 @@ def clip_features(folder: Folder, file: File) -> Features:
     )
     features.save(path)
     return features
+
+
+def saved_movements(
+    folder: Folder, spans: Sequence[tuple[str, Seconds, Seconds]]
+) -> list[Movement | None]:
+    files = {str(file.clip): file for file in clips(folder)}
+    settings = folder_settings(folder).motion
+    paths = {clip: _features_path(folder, files[clip]) for clip, _, _ in spans}
+    saved = {clip: Features.load(path) for clip, path in paths.items() if path.exists()}
+    return [
+        movement_of(saved[clip].steps, saved[clip].subjects, settings, start, end)
+        if clip in saved
+        else None
+        for clip, start, end in spans
+    ]
 
 
 def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]:

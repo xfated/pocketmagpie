@@ -44,7 +44,7 @@ from pocketmagpie import (
 from pocketmagpie import captions as speech
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
-from pocketmagpie.analyse import Shot, clip_motion, load_shots
+from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
@@ -3142,10 +3142,13 @@ def motion_(
     Gives segments (start, end and move: static, pan_left, pan_right, tilt_up,
     tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and
     how the main subject moves across the range (left, right, up, down, closer, away or
-    still; null when it is in view for less than half of it, and always null off a
-    Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends
-    in a move to one that starts in the same direction. The picture moves the other way
-    from the camera: content going left is pan_right. The limits are the settings
+    still; null when it is in view for less than half of it or in only one picture (one
+    is taken a second), when it can't be told apart from another, and always off a
+    Mac), with from and to: its middle at the start and the end, x and y as parts of
+    the frame from the top left. Cut on a boundary, not in the middle of a segment,
+    and join a shot that ends in a move to one that starts in the same direction. The
+    picture moves the other way from the camera: content going left is pan_right. The
+    limits are the settings
     motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow
     (pmag set-folder). They are placeholders and are not measured yet: confirm a move
     on pmag frames before you rely on it. Changing a setting needs no new measuring.
@@ -4630,6 +4633,14 @@ def set_clip_note(
         say(f"Noted {clip}.")
 
 
+def _movement_words(movement: dict[str, Any] | None) -> str:
+    if not movement:
+        return ""
+    camera = movement["camera"]
+    seen = f", camera {' to '.join(dict.fromkeys(camera))}" if camera else ""
+    return f"  (subject {movement['subject']}{seen})"
+
+
 @moments.command("list")
 def list_moments(
     tag: Annotated[
@@ -4646,10 +4657,19 @@ def list_moments(
     """Show the moments, oldest clip first.
 
     Each filter keeps a moment that matches any of its values. Give several filters,
-    and a moment must match all of them.
+    and a moment must match all of them. movement is how the main subject moves on
+    screen over the moment, for match cuts: subject (left, right, up, down, closer,
+    away or still), from and to (its middle at the start and the end, x and y as parts
+    of the frame from the top left) and camera (its first and last move, as pmag motion
+    names them, or null). A camera that follows a subject can make it still on screen.
+    movement is null when the clip has no saved measurements (pmag motion makes them)
+    or the subject's path can't be told, as pmag motion says, so always off a Mac.
     """
     folder = announced_folder()
     rows = moment_rows(folder, tag or [], clip or [], person or [])
+    spans = [(row["clip"], row["start"], row["end"]) for row in rows]
+    for row, movement in zip(rows, saved_movements(folder, spans), strict=True):
+        row["movement"] = movement.model_dump() if movement else None
     if as_json:
         _print_json({"moments": rows})
         return
@@ -4658,7 +4678,10 @@ def list_moments(
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
         span += "" if row["checked"] else " (not checked)"
-        say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
+        moving = _movement_words(row["movement"])
+        say(
+            f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}{moving}  {row['text']}"
+        )
     if rows:
         return
     if (tag or clip or person) and moment_rows(folder, [], [], []):
