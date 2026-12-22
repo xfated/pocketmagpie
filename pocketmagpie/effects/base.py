@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
     AfterValidator,
@@ -13,6 +13,7 @@ from pydantic import (
     ValidationInfo,
     create_model,
     field_validator,
+    model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
@@ -28,7 +29,9 @@ from pocketmagpie.keys import (
     check_key_order,
     check_within,
     expression,
+    first_value,
     on_frames,
+    sendcmd_prefix,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.pointed import PointedObject, SoftObject
@@ -54,11 +57,21 @@ CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
 Moving = float | list[Key]
 LINE = Keyed(0, 0.5)
+LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
+    f"{out}{source}={weight}"
+    for out in "rgb"
+    for source, weight in zip("rgb", colours.LUMA, strict=True)
+)
 
 
 def colour_channels(colour: str) -> list[int]:
     hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
     return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
+
+
+def flat_colour(colour: Colour) -> str:
+    red, green, blue = colour_channels(colour)
+    return f"lutrgb=r={red}:g={green}:b={blue}"
 
 
 class ColourKey(State):
@@ -125,6 +138,15 @@ def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list
     return [
         "#" + "".join(f"{round(at(frame)):02x}" for at in channels) for frame in frames
     ]
+
+
+def channels_on_frames(
+    colour: str | list[ColourKey], fps: float, frames: range
+) -> Callable[[int], list[int]]:
+    if not isinstance(colour, list):
+        return lambda _: colour_channels(colour)
+    shown = colour_on_frames(colour, fps, frames)
+    return lambda frame: colour_channels(shown[frame - frames.start])
 
 
 def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
@@ -195,6 +217,9 @@ BLEND_MODES = {
     "difference": BlendMode("difference", "black"),
 }
 DEFAULTS = {"mask": None, "blend": "normal", "object": None}
+# blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
+# after it.
+OPACITIES = ["all_opacity", "c0_opacity", "c1_opacity", "c2_opacity"]
 type Blend = Literal[
     "normal",
     "add",
@@ -208,6 +233,23 @@ type Blend = Literal[
 ]
 
 
+class Cells(State):
+    columns: CellCount = Field(description="Cells across.")
+    rows: CellCount = Field(description="Cells down.")
+    share: Annotated[float, Field(gt=0, le=1)] = Field(
+        default=0.15,
+        description="How much of a cell, 0 to 1, the matte must cover to turn all of "
+        "it white.",
+    )
+    hold: float = Field(
+        default=0.3,
+        ge=0,
+        le=2,
+        description="Seconds a white cell stays white after the matte last covered "
+        "it, so a cell at the edge does not blink. 0 turns it off.",
+    )
+
+
 # mattes and transitions import this module, so the functions below import them when called
 class Mask(State):
     matte: str
@@ -219,6 +261,22 @@ class Mask(State):
         description="How soft the matte's edge is, as a part of the height of what the "
         "matte covers. 0 is sharp.",
     )
+    cells: Cells | None = Field(
+        default=None,
+        exclude_if=lambda cells: cells is None,
+        description="Round the matte to a grid of {columns, rows, share, hold}: a cell is all "
+        "white once the matte covers that share of it, else black. invert comes after. "
+        "The cells line up with the grid effect's of the same columns and rows.",
+    )
+
+    @model_validator(mode="after")
+    def _refuse_soft_with_cells(self) -> Self:
+        if self.cells and self.soft:
+            raise ValueError(
+                "soft would be lost when the matte is rounded to cells. "
+                "Fix: leave soft out, or leave cells out"
+            )
+        return self
 
     @field_validator("matte")
     @classmethod
@@ -249,6 +307,9 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
 
 
 class EffectObject(SoftObject):
+    soft: Fraction = Field(
+        default=0.002, description="The width of the edge, a part of the height."
+    )
     invert: bool = False
 
 
@@ -268,10 +329,12 @@ def effect[F: Callable[..., str]](
                 EffectMask,
                 Field(
                     None,
-                    description="{matte, settings, invert, soft}: the effect shows only "
-                    "where a matte from `pmag transitions` is white, as the matte opens "
-                    "over the effect's time. invert shows it where the matte is black, "
-                    "and soft blurs the matte's edge (a part of the frame's height).",
+                    description="{matte, settings, invert, soft, cells}: the effect "
+                    "shows only where a matte from `pmag transitions` is white, as the "
+                    "matte opens over the effect's time. invert shows it where the matte "
+                    "is black, soft blurs the matte's edge (a part of the frame's "
+                    "height), and cells ({columns, rows, share, hold}) rounds it to "
+                    "the cells of a grid.",
                 ),
             ),
             blend=(
@@ -283,10 +346,11 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, trace, text, overlay, grid, rain): on "
-                    "effects that "
-                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) "
-                    "use normal: the others change little, or tint the shot grey.",
+                    "something new (flat, shape, path, trace, text, overlay, grid, light_leak, "
+                    "flare, rain, gate): on effects that change the shot (blur, glitch, "
+                    "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
+                    "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
+                    "normal: the others change little, or tint the shot grey.",
                 ),
             ),
             object=(
@@ -382,6 +446,41 @@ def soft_edge(soft: float, height: int) -> str:
     return f",gblur=sigma={sigma:.6f}" if soft else ""
 
 
+# swscale's area and neighbor scaling drift by levels and pixels at large ratios (ffmpeg
+# 6.1), so pixelize takes the means and both scales stay near 1:1. pixelize takes blocks
+# of at most 1024.
+LARGEST_PIXELIZE_BLOCK = 1024
+# Rounding in ffmpeg leaves a tile that is fully open a few levels below 255.
+FULLY_OPEN_LEVEL = 250
+
+
+def _held_white(frames: int) -> str:
+    if not frames:
+        return ""
+    # lagfun multiplies the last picture by decay on each frame, so a white cell is
+    # still at half or above for exactly this many frames.
+    decay = 0.5 ** (1 / (frames + 0.5))
+    return f",lagfun=decay={decay:.9f},lut=c0='if(gte(val,128),255,0)'"
+
+
+def held_cell_frames(cells: Cells, fps: float) -> int:
+    return round(cells.hold * fps)
+
+
+def rounded_to_cells(cells: Cells, size: tuple[int, int], fps: float) -> str:
+    width, height = size
+    across = min(math.ceil(width / cells.columns), LARGEST_PIXELIZE_BLOCK)
+    down = min(math.ceil(height / cells.rows), LARGEST_PIXELIZE_BLOCK)
+    least_level = max(1, math.floor(cells.share * FULLY_OPEN_LEVEL))
+    return (
+        f",scale={cells.columns * across}:{cells.rows * down}:flags=neighbor"
+        f",pixelize=w={across}:h={down}:mode=avg"
+        f",lut=c0='if(gte(val,{least_level}),255,0)'"
+        f"{_held_white(held_cell_frames(cells, fps))}"
+        f",scale={width}:{height}:flags=neighbor"
+    )
+
+
 def drawn_matte(
     mask: Mask,
     size: tuple[int, int],
@@ -389,38 +488,43 @@ def drawn_matte(
     frames: int,
     cache: Path,
     source: "Source | None" = None,
+    label: str = "matte",
 ) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
     drawn: str = found.make(
-        Window(*size, fps, frames, cache, source=source),
+        Window(*size, fps, frames, cache, source=source, label=label),
         **dict(found.settings.model_validate(mask.settings)),
     )
     return drawn
 
 
-def finished_matte(mask: Mask, height: int) -> str:
-    return (
-        f"{soft_edge(mask.soft, height)},format=gray{',negate' if mask.invert else ''}"
-    )
+def finished_matte(mask: Mask, size: tuple[int, int], fps: float) -> str:
+    cells = rounded_to_cells(mask.cells, size, fps) if mask.cells else ""
+    negated = ",negate" if mask.invert else ""
+    return f"{soft_edge(mask.soft, size[1])},format=gray{cells}{negated}"
 
 
 def matte_frames(
-    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+    mask: Mask,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+    label: str = "matte",
 ) -> str:
-    return (
-        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
-    )
+    drawn = drawn_matte(mask, size, fps, frames, cache, label=label)
+    return f"{drawn}{finished_matte(mask, size, fps)}"
 
 
-def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
+def blended(name: str, chain: str, blend: Blend, base: str, enabled: str = "") -> str:
     if blend == "normal":
         return f"[{name}_draw]{chain},format=gbrp"
     mode = BLEND_MODES[blend]
     backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
-    joined = f"blend=all_mode={mode.filter}:shortest=1"
+    joined = f"blend=all_mode={mode.filter}:shortest=1{enabled and f':{enabled}'}"
     if mode.pixels == "gbrp":
         return (
             f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
@@ -435,8 +539,8 @@ def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
 
 def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     name = on.instance
-    blended = _blended(name, chain, blend, f"{name}_keep")
-    return f"split=2[{name}_keep][{name}_draw];{blended}"
+    drawn = blended(name, chain, blend, f"{name}_keep")
+    return f"split=2[{name}_keep][{name}_draw];{drawn}"
 
 
 def _shown_part(on: Canvas, first_frame: int) -> str:
@@ -451,7 +555,7 @@ def _shown_part(on: Canvas, first_frame: int) -> str:
 def _mask_on_reel(on: Canvas, mask: Mask) -> str:
     covered = covered_frames(on)
     return (
-        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache, on.instance)},"
         f"{_shown_part(on, covered.start)}"
     )
 
@@ -482,7 +586,7 @@ def _masked(on: Canvas, chain: str, matte: str, blend: Blend) -> str:
     copies = 2 if blend == "normal" else 3
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
     timed = (
-        f"{_blended(name, chain, blend, f'{name}_base')},"
+        f"{blended(name, chain, blend, f'{name}_base')},"
         f"{_shown_part(on, on.shot_first_frame)}[{name}_timed]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
@@ -541,9 +645,24 @@ def touches(on: Canvas) -> bool:
     return bool(shown_frames(on))
 
 
-def enabled_on(frames: range, fps: float) -> str:
+def shown_at(frames: range, fps: float) -> str:
     first, stop = ((edge - 0.5) / fps for edge in (frames.start, frames.stop))
-    return f"enable='gte(t,{first:.6f})*lt(t,{stop:.6f})'"
+    return f"gte(t,{first:.6f})*lt(t,{stop:.6f})"
+
+
+def enabled_on(frames: range, fps: float) -> str:
+    return f"enable='{shown_at(frames, fps)}'"
+
+
+def inside_on_reel(frames: range, fps: float) -> str:
+    first, stop = frames.start - 0.5, frames.stop - 0.5
+    return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
+
+
+# ffmpeg 6.1 judges `enable` of a two-input filter at the time of the last frame read from
+# any input, so it only saves time and the pixels themselves set the edges
+def enabled_around(frames: range, fps: float) -> str:
+    return enabled_on(range(frames.start - 2, frames.stop + 2), fps)
 
 
 def shown_frames(on: Canvas) -> range:
@@ -551,6 +670,25 @@ def shown_frames(on: Canvas) -> range:
     first = max(covered.start, on.shot_first_frame)
     stop = min(covered.stop, on.shot_first_frame + on.shot_frames)
     return range(first, max(first, stop))
+
+
+def rest_of(share: Moving) -> Moving:
+    if isinstance(share, list):
+        return [key.model_copy(update={"value": 1 - key.value}) for key in share]
+    return 1 - share
+
+
+def blend_sends_and_filter(
+    on: Canvas, mode: str, strength: Moving, options: str = ""
+) -> tuple[str, str]:
+    name = f"blend@{on.instance}"
+    sent = sendcmd_prefix(strength, on.fps, shown_frames(on), name, OPACITIES, UNIT)
+    mix = f"{name}=all_mode={mode}:all_opacity={first_value(strength):.6f}{options}"
+    return sent, mix
+
+
+def looped_still(fps: float) -> str:
+    return f"loop=loop=-1:size=1,{FINE_TIME_BASE},setpts=N/({fps:.6f}*TB)"
 
 
 def on_reel_time(on: Canvas, shown: range) -> str:
@@ -565,21 +703,38 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
+def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -> str:
+    width, height = size
+    drawn = (
+        f"color=c=black:s={width}x{height}:r={on.fps},format=gbrp"
+        f",{on_reel_time(on, shown_frames(on))}"
+        f",geq={pixels}"
+        f",scale={on.width}:{on.height}:flags=bilinear"
+        f",{just_before_each_frame(on)}"
+    )
+    enabled = enabled_on(covered_frames(on), on.fps)
+    mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled}"
+    return over_the_shot(drawn, label, mix)
+
+
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
 
 
-def _layer_source(on: Canvas, made: Path, recolour: str) -> str:
+def _layer_source(on: Canvas, made: Path, recolour: str, repeats: int) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
+    looped = f",loop=loop={repeats}:size=1" if repeats else ""
     return (
-        f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
+        f"{colours.movie_filter(made)}{looped},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
 
 
-def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
+def layers_over_shot(
+    on: Canvas, layers: list[tuple[Path, str, str]], repeats: int = 0
+) -> str:
     sources = [
-        f"{_layer_source(on, made, recolour)}[{label}]"
+        f"{_layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
     overlays = []
@@ -591,5 +746,7 @@ def layers_over_shot(on: Canvas, layers: list[tuple[Path, str, str]]) -> str:
     return ";".join(["null[shot]", *sources, *overlays])
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
-    return layers_over_shot(on, [(made, label, recolour)])
+def layer_over_shot(
+    on: Canvas, made: Path, label: str, recolour: str = "", repeats: int = 0
+) -> str:
+    return layers_over_shot(on, [(made, label, recolour)], repeats)

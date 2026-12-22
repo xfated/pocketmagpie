@@ -3,6 +3,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    OPACITIES,
     Canvas,
     KeyedFraction,
     covered_frames,
@@ -18,7 +19,6 @@ from pocketmagpie.keys import UNIT, first_value, sendcmd_prefix
 NOISE_STRENGTH = 100
 SEED_STEP = 7919
 MAX_SEED = 2**31
-OPACITIES = ["all_opacity", "c0_opacity", "c1_opacity", "c2_opacity"]
 GrainSize = Annotated[float, Field(ge=0.0005, le=0.01)]
 
 
@@ -53,7 +53,6 @@ def grain(
     if not shown:
         return "null"
     width, height = _plane_size(on, size)
-    # blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent after it
     # ffmpeg 6.1 `noise` ignores c0_seed and only takes all_seed; luma alone gives grey grain
     name = f"blend@{on.instance}" if isinstance(amount, list) else "blend"
     sent = sendcmd_prefix(amount, on.fps, shown, name, OPACITIES, UNIT)

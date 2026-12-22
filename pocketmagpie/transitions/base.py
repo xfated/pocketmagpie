@@ -5,7 +5,14 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import AfterValidator, Field
 
-from pocketmagpie.keys import Ease, eased, eased_value
+from pocketmagpie.keys import (
+    UNIT,
+    Ease,
+    Key,
+    eased,
+    eased_value,
+    expression,
+)
 from pocketmagpie.state import Folder, Seconds, State
 from pocketmagpie.toolkit import Registry
 
@@ -29,6 +36,7 @@ class Source(NamedTuple):
     starts: Seconds
     frames: int
     skipped: int
+    flash: int | None = None
 
 
 class Window(NamedTuple):
@@ -39,6 +47,7 @@ class Window(NamedTuple):
     cache: Path
     pace: Pace = Pace()
     source: Source | None = None
+    label: str = "matte"
 
 
 class Then(State):
@@ -53,14 +62,26 @@ find = TRANSITIONS.find
 
 
 def transition[F: Callable[..., str]](
-    *, examples: list[dict[str, Any]], version: int = 1, needs_overlap: bool = True
+    *,
+    examples: list[dict[str, Any]],
+    version: int = 1,
+    needs_overlap: bool = True,
+    length: Seconds | None = None,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         return TRANSITIONS.register(
-            examples=examples, version=version, needs_overlap=needs_overlap
+            examples=examples,
+            version=version,
+            needs_overlap=needs_overlap,
+            length=length,
         )(make)
 
     return add
+
+
+def default_length(name: str) -> Seconds | None:
+    length: Seconds | None = find(name).extra["length"]
+    return length
 
 
 def needs_overlap(name: str) -> bool:
@@ -119,6 +140,16 @@ def travelled(ease: CutEase, frame: str, on: Window, *, arriving: bool) -> str:
     frames = on.frames - here if arriving else here
     along = f"min({frame}/{max(frames - 1, 1)},1)"
     return f"pow({'(1-' + along + ')' if arriving else along},2)"
+
+
+def eased_weights(on: Window, ease: Ease, first: int, last: int, frames: int) -> str:
+    one_pixel = f"color=c=black:s=1x1:r={on.fps:.6f},format=gray"
+    keys = [Key(at=first, value=0), Key(at=last, value=1, ease=ease)]
+    weight = expression(keys, on.fps, UNIT, variable="N", exact=True)
+    return (
+        f"{one_pixel},trim=end_frame={frames},geq=lum='255*{weight}+0.5',"
+        f"scale={on.width}:{on.height}:flags=neighbor,format=gbrp"
+    )
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
