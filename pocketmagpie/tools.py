@@ -398,18 +398,30 @@ def _tree_cpu_seconds(root: int) -> dict[int, float]:
     return {int(pid): _clock_seconds(clock) for pid, clock in rows}
 
 
-def _stop_if_idle(
-    process: subprocess.Popen[bytes],
-    what: str,
-    stall_seconds: float,
-    used_before: dict[int, float],
-) -> dict[int, float]:
-    used = _tree_cpu_seconds(process.pid)
-    worked = sum(seconds - used_before.get(pid, 0) for pid, seconds in used.items())
-    idle = worked < LEAST_WORKING_CPU_SHARE_OF_A_TREE * stall_seconds
-    if idle and process.poll() is None:
-        raise _stalled(f"The {what}", stall_seconds)
-    return used
+READINGS_PER_STALL = 10
+
+
+class _TreeWork:
+    def __init__(self, root: int, stall_seconds: float) -> None:
+        self._root = root
+        self._stall_seconds = stall_seconds
+        self._enough = LEAST_WORKING_CPU_SHARE_OF_A_TREE * stall_seconds
+        self._read_at = self._enough_at = time.monotonic()
+        self._used: dict[int, float] = {}
+        self._worked = 0.0
+
+    def has_stalled(self) -> bool:
+        now = time.monotonic()
+        if now - self._read_at < self._stall_seconds / READINGS_PER_STALL:
+            return False
+        used = _tree_cpu_seconds(self._root)
+        self._worked += sum(
+            max(0, seconds - self._used.get(pid, 0)) for pid, seconds in used.items()
+        )
+        self._read_at, self._used = now, used
+        if self._worked >= self._enough:
+            self._enough_at, self._worked = now, 0
+        return now - self._enough_at > self._stall_seconds
 
 
 GH_SECONDS = 60
@@ -586,8 +598,8 @@ def run_program(
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
-        since, stopped = time.monotonic(), stop.get()
-        used: dict[int, float] = {}
+        started, stopped = time.monotonic(), stop.get()
+        work = _TreeWork(process.pid, timeout)
         try:
             while process.poll() is None:
                 if stopped and stopped.is_set():
@@ -599,11 +611,11 @@ def run_program(
                     )
                 if guard and (stopping := guard()):
                     raise stopping
-                if time.monotonic() - since > timeout:
-                    if not while_working:
-                        raise UserError(f"The {what} took more than {timeout:.0f} s.")
-                    used = _stop_if_idle(process, what, timeout, used)
-                    since = time.monotonic()
+                if while_working:
+                    if work.has_stalled() and process.poll() is None:
+                        raise _stalled(f"The {what}", timeout)
+                elif time.monotonic() - started > timeout:
+                    raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)
         except BaseException:
             _stop(process)

@@ -238,20 +238,37 @@ def test_a_program_that_does_no_work_is_stopped_with_what_it_started(
     tmp_path, monkeypatch
 ):
     text = "/bin/sleep 30 &\necho $! > child\nwait"
-    message = "The text layer was stopped: it did no work for 0 s. Fix: quit other"
+    message = "The text layer was stopped: it did no work for 2 s. Fix: quit other"
     with pytest.raises(Stalled, match=message):
-        draw_while_working(tmp_path, monkeypatch, text, timeout=0.3)
+        draw_while_working(tmp_path, monkeypatch, text, timeout=2)
     assert_gone(int((tmp_path / "child").read_text()))
 
 
-def test_the_work_of_a_program_that_ended_is_not_taken_off_later_work(
-    tmp_path, monkeypatch
+def stalled_at(monkeypatch, readings):
+    clock = itertools.count(0, 10)
+    monkeypatch.setattr(tools.time, "monotonic", lambda: next(clock))
+    left = iter(readings)
+    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: next(left))
+    work = tools._TreeWork(1, 100)
+    return [10 * n for n in range(1, len(readings) + 1) if work.has_stalled()]
+
+
+def test_a_program_is_stuck_when_all_it_started_did_too_little_for_the_limit(
+    monkeypatch,
 ):
-    readings = iter([{1: 0, 2: 100}, {1: 0.5}, {1: 0.5}])
-    monkeypatch.setattr(tools, "_tree_cpu_seconds", lambda root: next(readings))
-    with pytest.raises(Stalled):
-        draw_while_working(tmp_path, monkeypatch, "/bin/sleep 30", timeout=0.2)
-    assert next(readings, None) is None
+    quiet = [{1: 5 + 0.2 * n} for n in range(12)]
+    assert stalled_at(monkeypatch, quiet) == [120]
+
+
+def test_work_counts_when_the_process_that_did_it_has_ended(monkeypatch):
+    drawing = [{1: 0, 2: 5 * n} for n in range(9)]
+    closing = [{1: 0}] * 8
+    assert stalled_at(monkeypatch, [*drawing, *closing]) == []
+
+
+def test_a_process_whose_time_reads_lower_takes_no_work_off(monkeypatch):
+    readings = [{1: 4 * n, 2: 0 if n else 100} for n in range(15)]
+    assert stalled_at(monkeypatch, readings) == []
 
 
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
