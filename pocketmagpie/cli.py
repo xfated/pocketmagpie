@@ -3228,9 +3228,9 @@ def vet_(
 ) -> None:
     """Show every cut, transition and masked part of the draft close up, or judge them.
 
-    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 with a mask or an object, i1 inset 1 with a matte, start, end), kind, at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills. A masked effect or inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing.
+    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws words or shapes or has a mask or an object, i1 inset 1 with a matte, start, end), kind, at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills. Such an effect or an inset with a matte shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing.
 
-    With ids, good or bad and --seen it saves the verdict. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
+    With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
     """
     folder = announced_folder()
     if ids is not None:

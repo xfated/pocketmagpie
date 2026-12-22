@@ -79,7 +79,7 @@ from pocketmagpie.state import (
 from pocketmagpie.steadying import Matte
 from pocketmagpie.to_fix import ToFix, to_fix
 from pocketmagpie.tools import ToolError, run_tool
-from pocketmagpie.vet import Place, Vetted, vetted
+from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
 from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
@@ -900,6 +900,7 @@ def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
                 **beats,
             )
         )
+    note_shown(folder, [each.fingerprint for each in wanted])
     return VetSheets(places=places, sheets=list(dict.fromkeys(sheet_of.values())))
 
 

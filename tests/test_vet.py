@@ -87,6 +87,7 @@ def test_the_places_of_a_cut_and_their_frames(
 
 def test_a_verdict_stays_with_a_place_that_moves_along_the_reel(folder, monkeypatch):
     three_shots(folder, monkeypatch)
+    pmag("vet")
     pmag("vet", "c2,e1", "good", "--seen", "whole and steady")
 
     three_shots(folder, monkeypatch, first=0.5)
@@ -107,6 +108,7 @@ def test_a_verdict_dies_with_a_change_of_what_shows(
     folder, monkeypatch, before, after, place
 ):
     three_shots(folder, monkeypatch, box=False, **before)
+    pmag("vet")
     pmag("vet", place, "good", "--seen", "whole and steady")
     assert judged(folder) == {place}
 
@@ -148,6 +150,7 @@ def test_vet_says_when_an_effect_shows_nothing_and_shows_judged_places_only_if_a
 ):
     two_shots(folder, monkeypatch, CUT)
     add_effects(white_box(0.6, 1.0, opacity=0))
+    pmag("vet")
     pmag("vet", "start,c1,end", "good", "--seen", "whole")
 
     [place] = pmag("vet")["places"]
@@ -176,6 +179,7 @@ def test_a_changed_box_leaves_out_specks_and_grows_and_splits_a_whole_picture():
 
 def test_the_review_pack_names_places_not_vetted_and_judged_bad(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
+    pmag("vet")
     pmag("vet", "c1", "bad", "--seen", "a flash of white")
 
     bad, unseen = sorted(
@@ -199,4 +203,44 @@ def test_a_verdict_on_an_id_that_is_not_in_the_edit_saves_nothing(folder, monkey
     result = CliRunner().invoke(app, ["vet", "c1,t1", "good", "--seen", "fine"])
 
     assert "Not in the current edit: t1" in result.stderr
+    assert not judged(folder)
+
+
+def test_drawn_words_and_shapes_are_places_and_looks_are_not(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    box = white_box(0.6, 1.0, mask=None)
+    vignette = {"effect": "vignette", "from": 0, "to": 1, "settings": {}}
+    add_effects(box, vignette)
+
+    found = places(folder)
+
+    assert list(found) == ["start", "c1", "e1", "end"]
+    assert found["e1"].place.what == "effect flat"
+
+
+def test_a_look_over_the_whole_reel_keeps_verdicts_when_an_early_shot_is_trimmed(
+    folder, monkeypatch
+):
+    def grain(end):
+        return {"effect": "grain", "from": 0, "to": end, "settings": {}}
+
+    three_shots(folder, monkeypatch, box=False)
+    add_effects(grain(1.4))
+    pmag("vet")
+    pmag("vet", "c2,end", "good", "--seen", "whole and steady")
+
+    three_shots(folder, monkeypatch, first=0.2, box=False)
+    add_effects(grain(1.3))
+
+    assert judged(folder) == {"c2", "end"}
+
+
+def test_a_verdict_on_a_place_not_shown_as_it_is_now_is_refused(folder, monkeypatch):
+    three_shots(folder, monkeypatch, box=False)
+    pmag("vet")
+    three_shots(folder, monkeypatch, second_in=1.2, box=False)
+
+    result = CliRunner().invoke(app, ["vet", "start,c2", "good", "--seen", "fine"])
+
+    assert "c2 has changed since you looked. Fix: pmag vet" in result.stderr
     assert not judged(folder)

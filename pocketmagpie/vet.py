@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -46,6 +48,7 @@ class Verdict(State):
 
 class Verdicts(State):
     verdicts: dict[str, Verdict] = Field(default_factory=dict)
+    shown: list[str] = Field(default_factory=list)
 
 
 class Place(NamedTuple):
@@ -149,12 +152,13 @@ def _borders(reel: _Reel) -> list[Place]:
     return found
 
 
-def _masked(reel: _Reel) -> list[Place]:
+def _to_look_at(reel: _Reel) -> list[Place]:
     uses: list[tuple[Literal["effects", "insets"], int, Seconds, Seconds, str]] = []
     for number, use in enumerate(reel.cut.effects):
         limits = [name for name in ("object", "mask") if use.settings.get(name)]
-        if limits:
-            what = f"effect {use.effect} with {' and '.join(limits)}"
+        if limits or effects.find(use.effect).extra.get("draws"):
+            limited = f" with {' and '.join(limits)}" if limits else ""
+            what = f"effect {use.effect}{limited}"
             uses.append(("effects", number, use.from_, use.to, what))
     for number, inset in enumerate(reel.cut.insets):
         if inset.matte:
@@ -206,7 +210,7 @@ def _ends(reel: _Reel) -> tuple[Place, Place]:
 def _places(reel: _Reel) -> list[Place]:
     start, end = _ends(reel)
     return sorted(
-        [start, *_borders(reel), *_masked(reel), end], key=lambda place: place.at
+        [start, *_borders(reel), *_to_look_at(reel), end], key=lambda place: place.at
     )
 
 
@@ -229,6 +233,11 @@ def _shown_shot(clip: Clip) -> dict[str, Any]:
     for name in UNSEEN_IN_A_PICTURE:
         found.pop(name, None)
     return found
+
+
+def _runs_past_the_stills(on: range, place: Place) -> bool:
+    first, last = place.frames[0], place.frames[-1]
+    return (on.start < first or on.start == 0) and on.stop > last
 
 
 def _fingerprint(reel: _Reel, place: Place) -> str:
@@ -255,6 +264,12 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
 
     def measured(each: Use | Inset | Collage) -> Any:
         return _from_anchor(each.model_dump(mode="json", by_alias=True), anchor, fps)
+
+    def measured_effect(use: Use) -> Any:
+        found = measured(use)
+        if _runs_past_the_stills(reel.shown(use.from_, use.to), place):
+            del found["from"], found["to"]
+        return found
 
     uses = on_screen(cut.effects)
     insets = on_screen(cut.insets)
@@ -288,7 +303,7 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
                 [window.start - anchor, len(window), clip.then.model_dump(mode="json")]
                 for (_, window), clip in zip(joins, joined, strict=True)
             ],
-            "effects": [measured(each) for each in uses],
+            "effects": [measured_effect(each) for each in uses],
             "insets": [measured(each) for each in insets],
             "collages": [measured(each) for each in collages],
             "removed": removed,
@@ -334,6 +349,19 @@ def vetted(folder: Folder) -> list[Vetted]:
     return found
 
 
+@contextmanager
+def _saving(folder: Folder) -> Iterator[Verdicts]:
+    with locked(folder.state / "stamps/vet-verdicts.lock"):
+        saved = _saved(folder)
+        yield saved
+        saved.save(_saved_path(folder))
+
+
+def note_shown(folder: Folder, fingerprints: list[str]) -> None:
+    with _saving(folder) as saved:
+        saved.shown = list(dict.fromkeys([*saved.shown, *fingerprints]))
+
+
 def set_verdicts(folder: Folder, ids: list[str], good: bool, seen: str) -> Verdict:
     here = {each.place.id: each.fingerprint for each in vetted(folder)}
     if not ids or (unknown := [id for id in ids if id not in here]):
@@ -341,14 +369,18 @@ def set_verdicts(folder: Folder, ids: list[str], good: bool, seen: str) -> Verdi
         raise UserError(
             f"Not in the current edit: {named}. Fix: give ids that pmag vet --all lists."
         )
+    seen_before = _saved(folder).shown
+    if changed := [id for id in ids if here[id] not in seen_before]:
+        verb = "has" if len(changed) == 1 else "have"
+        raise UserError(
+            f"{', '.join(changed)} {verb} changed since you looked. Fix: pmag vet"
+        )
     made = Verdict(
         good=good,
         seen=checked_text(seen, TEXT_LENGTH, "What is seen", minimum=1),
         actor=actor(),
         at=datetime.now().astimezone(),
     )
-    with locked(folder.state / "stamps/vet-verdicts.lock"):
-        saved = _saved(folder)
+    with _saving(folder) as saved:
         saved.verdicts.update({here[id]: made for id in ids})
-        saved.save(_saved_path(folder))
     return made
