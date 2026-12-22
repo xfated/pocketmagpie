@@ -372,6 +372,55 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 
 A `shape` matte works as an effect `mask` too, like `wipe` and `tiles`.
 
+### Transitions that need the right two shots
+
+These are showpieces. Each works only between shots that have what it needs, so start from the
+shots and never from the list:
+
+1. Read the "For joins" line of the clip notes (study-clips) for both shots of a cut that
+   matters: a new place, a change of mood, the start of a chorus. Leave ordinary cuts as cuts.
+   A note without that line: look at a still of each shot instead.
+2. Check the **Needs** of a transition against both shots. If one is missing, or the **Not**
+   line fits the video, leave it out. No showpiece at all is a good answer.
+3. Look at one still of each side of the cut (`pmag frames`) and set the numbers from what
+   you see: where the horizon, the subject or the colourful line sits. The numbers below are
+   examples.
+4. Use one or two kinds in a video, each once, far apart. Give it its full length on the
+   song: these last 1 to 2 seconds, so each shot needs about half that
+   much spare footage past the cut, and the song needs a phrase that carries it, not a run of
+   fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.
+   `"align": "before"` ends it on the cut, and `"after"` starts it there.
+5. Look at 8 to 12 frames of it in the draft (`pmag frames --draft`) against **Look for**. If
+   it fails and one change of settings doesn't fix it, use a cut or a `mix`.
+
+No transition, effect or matte may leave a tight cluster of small dots or holes on the
+picture, at any moment of it: many people find that sight unpleasant. Use fewer, larger and
+softer shapes.
+
+- **Silk threads**, one line of the shot is drawn out into long swaying threads that shrink back into the next shot: `{"then": {"transition": "silk", "length": 1.1, "settings": {"row": 0.36, "next_row": 0.18}}}`
+  **Suits:** colourful, dreamy or fashion moments; gardens, markets, sunsets. **Needs:** in each shot one level line, from the left edge to the right, that crosses at least four clearly different colours (rows of one colour each are not that); put `row` and `next_row` on them. **Not:** grey or one-colour shots (the threads turn into a flat wash), documentary or tense parts, a cut on a face.
+  **Look for:** at least four or five clear colours in the threads at the middle. Fewer: move `row` or `next_row`.
+- **Tiny planet**, the shot curls up into a small round world that spins, and unrolls into the next place: `{"then": {"transition": "planet", "length": 1.6, "settings": {"horizon": 0.5, "next_horizon": 0.62, "size": 0.32, "spin": 2}}}`
+  **Suits:** playful travel, "all over the world", a jump between two wide views. **Needs:** wide shots with a level horizon and open sky in both; put `horizon` and `next_horizon` on the ground lines. **Not:** people or faces near the camera, rooms, tight streets, tender or sad parts.
+  **Look for:** land inside the ball and sky around it, no cut-off person round the edge, and the horizon level again when it opens. `spin` 1 for a slow song, 2 for a lively one, more only on a fast one. When the next place is water and the song is soft, choose the tide instead.
+- **Tide**, water rises from the bottom with the next shot under its surface, then turns calm and clear: `{"then": {"transition": "tide", "length": 1.4, "settings": {"water": "#0a5a78", "murk": 0.25, "waves": 0.5}}}`
+  **Suits:** the sea, lakes, rivers, pools, boats; arriving at water. **Needs:** water in the next shot, or a story reason for it; the first shot may be dry. Take the colour of `water` from that shot, and keep it dark: a pale one hardly shows. **Not:** two dry places with no link to water, or a next shot whose main thing is a face low in the frame, which the waves bend.
+  **Look for:** a surface line that you can see against both shots, and no tint left when the next shot is clear.
+- **Glowing outlines**, a wave turns the shot dark except for its glowing outlines, which become those of the next shot: `{"then": {"transition": "outlines", "length": 1.3, "settings": {"x": 0.6, "y": 0.5, "detail": 0.5}}}`
+  **Suits:** cities, bridges, machines, night, electronic music, a drop. **Needs:** strong clean shapes in both shots (steel, buildings, a vehicle, a skyline); put `x` and `y` on the main one of the next shot. **Not:** leaves, water, crowds or gravel over most of the frame, which turn into specks; soft, tender parts.
+  **Look for:** shapes you can name from their outlines alone. Specks: lower `detail`. Lines too thin: raise it. `colour` gives all the lines one colour.
+- **Passing the light**, the light and colours of the shot slowly turn into those of the next one, then the next shot melts in, its bright parts first: `{"then": {"transition": "pass_light", "length": 2, "settings": {"amount": 0.9}}}`
+  **Suits:** time going by: noon into dusk, night into morning, autumn into winter; calm travel, films, slow songs. **Needs:** light that clearly differs between the shots, and layouts that agree: sky over sky, ground over ground. A road into a road or water into water is best. **Not:** two shots with the same light (it is only a `mix` then), fast parts, a face that would turn a strange colour, a next shot full of one strong colour such as red leaves.
+  **Look for:** just before the melt, the shot looks as if it was filmed at the next one's time of day, with natural skin, snow and water. An odd tint: lower `amount` to 0.6, or use a `mix`.
+- **Reflection dive**, the reflection in still water turns into the next place, upside down, and the camera goes in and rolls over until it is upright: `{"then": {"transition": "dive", "length": 1.6, "settings": {"waterline": 0.49, "shore": 0.84, "ripples": 0.5}}}`
+  **Suits:** travel, dreamy or surprising arrivals, the start of a chorus. **Needs:** a wide shot with water that mirrors what is above it, such as a calm lake, a wet street or a pool, filling at least a third of the frame below a level waterline; put `waterline` on that line, and `shore` where stones or a bank in front begin (1 when there are none). The next shot is wide too. **Not:** rough water, a tilted waterline, people in the water, close faces in either shot, words or a person at the edge of the next one (the edges are mirrored during the roll), tender or tense parts.
+  **Look for:** the next shot starting exactly at the waterline with nothing of it on the land, no hard line at the shore, and a level next shot when it lands. The ripples should bend the picture softly; if trees or buildings look like zigzags, lower `ripples`.
+- **Rising peak**, the next mountain or skyline rises behind this one, the sky changes, and this one sinks out of the frame. It is two insets with `subject` mattes over a short `mix`, and it needs cut-outs, so a Mac. Below, the cut is at 8.0: `{"clips": [{"clip": "c021", "in": 2.0, "until": 8.0, "then": {"transition": "mix", "length": 0.26}}, {"clip": "c022", "in": 1.85, "until": 11.0}], "insets": [{"clip": "c022", "in": 1.05, "from": 7.2, "to": 8.2, "box": {"x": 0.5, "width": 1, "height": 1, "y": [{"at": 7.2, "value": 1.0}, {"at": 7.9, "value": 0.5, "ease": "cubic-out"}]}, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.3, 0.5], "lands": 7.2}]}}}, {"clip": "c021", "in": 9.2, "from": 7.2, "to": 8.8, "box": {"x": 0.5, "width": 1, "height": 1, "y": [{"at": 7.2, "value": 0.5}, {"at": 8.1, "value": 0.5}, {"at": 8.8, "value": 1.6, "ease": "cubic-in"}]}, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.5, 0.8], "lands": 7.2}]}}}]}`
+  Put every time on a whole frame of the reel, or the pieces land a frame apart: at 30 fps, 7.2 is one and 7.15 is not. The first `y` of the rising land must hide it whole behind this shot's land.
+  Keep the clip times in step, or the land jumps when an inset ends: each inset shows its clip at the same clip time as the shot does at that reel time. The cut-outs are all the land from the skyline to the bottom edge; add `also` points for the ground, water and trees below the peak.
+  **Suits:** mountains, dunes, city skylines; "and then an even bigger one". **Needs:** a clear skyline against open sky in both shots, a camera that is nearly still, and a next skyline that stands higher than this one. **Not:** branches or wires across the skyline, people against the sky, moving cameras.
+  **Look for:** a skyline with no old sky stuck to it and no holes; this shot's land solid in front all the way; nothing that jumps when each inset ends.
+
 ## Cut-outs
 
 `pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] --json`
@@ -425,7 +474,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person**), and the `trace` effect draws round them (see **Trace**). No transition reads them yet, so do not promise one that does.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak recipe does it with two insets.
 
 ## Not built yet
 

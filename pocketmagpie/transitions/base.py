@@ -112,6 +112,7 @@ def eased_to_the_end(ease: Ease, progress: str) -> str:
 
 
 def in_whole_frames(fps: float) -> str:
+    # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
     return f"settb=1/{fps:.6f},setpts=N"
 
 
