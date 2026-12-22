@@ -267,6 +267,10 @@ def geometry(
     return Geometry(cropping, mask_cropping, working, moving, inner)
 
 
+# On gray, `pad` paints black as 16.
+READY_TO_PAD = "format=gbrp"
+
+
 def mask_over_shot(
     mask: Path,
     placed_as: Geometry,
@@ -276,8 +280,7 @@ def mask_over_shot(
     reverse: bool,
 ) -> str:
     filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
-    # On gray, `pad` paints black as 16.
-    filters += f",format=gbrp,{HOLD_LAST},trim=end_frame={frames}"
+    filters += f",{READY_TO_PAD},{HOLD_LAST},trim=end_frame={frames}"
     if reverse:
         filters += f",{BACKWARDS}"
     if placed_as.moving:
@@ -551,12 +554,12 @@ def _flashed(
     frames = max(1, round(inset.flash.seconds * scene.fps))
     skipped = on.first - on.layer.first
     paint = flat_colour(inset.flash.colour)
-    pieces = inset.matte and mattes.cut_from_the_inset(inset.matte.matte)
-    landed = (
-        landings(inset.matte.settings, inset.from_, scene.fps)
-        if inset.matte and pieces
-        else [0]
+    cut_out = (
+        inset.matte
+        if inset.matte and mattes.cut_from_the_inset(inset.matte.matte)
+        else None
     )
+    landed = landings(cut_out.settings, inset.from_, scene.fps) if cut_out else [0]
     flashes = [
         range(max(landing - skipped, 0), landing + frames - skipped)
         for landing in landed
@@ -564,10 +567,10 @@ def _flashed(
     ]
     if not flashes:
         return picture
-    if not (inset.matte and pieces) or inset.matte.cells:
+    if not cut_out or cut_out.cells:
         painted = [f"{paint}:{enabled_on(each, scene.fps)}" for each in flashes]
         return ",".join([picture, *painted])
-    matte = _cut_out_matte(on, scene, size, framing, file, inset.matte, frames)
+    matte = _cut_out_matte(on, scene, size, framing, file, cut_out, frames)
     label = f"inset{number}"
     return (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -586,7 +589,8 @@ def _framed_like_the_picture(
     whole = f"{fitted(frame, 'black', 0)}," if framing.behind_the_whole_frame else ""
     return (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
-        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{whole}{framing.cut_filter()}"
+        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{READY_TO_PAD},"
+        f"{whole}{framing.cut_filter()}"
         f"{fitted(size, 'black', 0, framing.at)},format=gray"
     )
 

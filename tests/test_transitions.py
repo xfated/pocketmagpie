@@ -478,3 +478,10 @@ def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
     flash = {"colour": "white", "fade_out": 0, "ease": "cubic-out"}
     two_shots(folder, monkeypatch, {"transition": "dip", "settings": flash})
     assert len(middles()) == round(1.1 * FPS)
+
+
+@pytest.mark.parametrize("frames", [2, 3])
+def test_a_very_short_dip_keeps_every_frame_of_the_reel(folder, monkeypatch, frames):
+    dip = {"transition": "dip", "length": round(frames / FPS, 6)}
+    two_shots(folder, monkeypatch, dip)
+    assert len(middles()) == round(1.1 * FPS)

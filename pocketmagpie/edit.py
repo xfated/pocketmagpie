@@ -872,7 +872,7 @@ def _refused(each: Laid, label: str) -> str | None:
 
 def _unseen_flash(each: Laid) -> str | None:
     matte = each.matte
-    if not (each.flash and matte and matte.invert):
+    if not (each.flash and matte and matte.invert) or matte.cells:
         return None
     if not mattes.cut_from_the_inset(matte.matte):
         return None

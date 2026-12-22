@@ -876,6 +876,16 @@ def test_a_filled_subject_inset_shows_the_colour_only_where_the_piece_is(folder)
     assert shown_at(frames, AFTER_THE_FIRST, inside, outside) == ["blue", "red"]
 
 
+def test_a_subject_matte_leaves_the_bars_of_a_fitted_inset_empty(folder):
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA))
+    plan = snapping(piece(FIRST_PIECE, LANDS_FIRST))
+    plan["insets"][0]["fill"] = "white"
+    plan["insets"][0]["matte"]["cells"] = {"columns": 6, "rows": 12, "share": 0.05}
+    pmag("build", json.dumps(plan))
+    assert draft_frames()[AFTER_THE_FIRST][:4].max() < 8
+
+
 def test_pieces_that_share_a_time_land_together_in_groups(folder):
     pmag("set", "framing.default_mode=fit")
     places = [0.05 + 0.1 * number for number in range(10)]
@@ -1342,8 +1352,7 @@ def test_each_piece_flashes_as_it_lands_and_then_shows_itself(folder):
     assert {n: shown_at(frames, n, one, two, outside) for n in expected} == expected
 
 
-@pytest.mark.parametrize("cut_at", [0.5, 0.55])
-def test_a_cell_held_after_the_piece_left_it_flashes_too(folder, cut_at):
+def test_a_cell_held_after_the_piece_left_it_flashes_too(folder):
     def sliding(number):
         left = 0.05 * number
         return area_of(left, 0.2, left + 0.15, 0.8)
@@ -1388,3 +1397,5 @@ def test_a_flash_that_an_inverted_cut_out_would_never_show_is_refused(folder):
     refusal = build_refusal(plan)
     assert "flash would never show" in refusal
     assert "Fix:" in refusal
+    plan["insets"][0]["matte"]["cells"] = {"columns": 6, "rows": 12}
+    pmag("build", json.dumps(plan))
