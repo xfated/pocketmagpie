@@ -210,6 +210,7 @@ def tape(
             f"[{label}_b];{tape_.shifts(wobble, tracking)}[{label}_x];"
             f"{tape_.unmoved()}[{label}_y];"
             f"[{label}_b][{label}_x][{label}_y]displace=edge=smear:{near_the_effect}"
+            f",settb=1/{on.fps}"
         )
     if lines != 0:
         chain += (

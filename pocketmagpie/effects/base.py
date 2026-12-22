@@ -483,8 +483,8 @@ def inside_on_reel(frames: range, fps: float) -> str:
     return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
 
 
-# ffmpeg 6.1 evaluates `enable` of a two-input filter for the frame after the one it
-# is drawing, so such a filter only saves time and the pixels themselves set the edges
+# ffmpeg 6.1 judges `enable` of a two-input filter at the time of the last frame read from
+# any input, so it only saves time and the pixels themselves set the edges
 def enabled_around(frames: range, fps: float) -> str:
     return enabled_on(range(frames.start - 2, frames.stop + 2), fps)
 

@@ -128,3 +128,44 @@ def test_the_noise_follows_the_reel_so_it_carries_on_through_a_cut():
     across = grey(128, noise=1, frames=1)
     later = look_frames("tape", 128, frames=1, first=7, **NOTHING | {"noise": 1})
     assert np.abs(across - later).mean() > 3
+
+
+@pytest.mark.parametrize(
+    "layer",
+    [("gate", {"scale": 0.5}), ("grain", {"amount": 1})],
+    ids=["gate", "grain"],
+)
+@pytest.mark.parametrize("end", [20, 60], ids=["effect ends", "shot ends"])
+def test_a_layer_after_tape_is_on_every_frame(tmp_path, layer, end):
+    clip = np.random.default_rng(1).integers(40, 200, (30, 64, 36, 3), np.uint8)
+    torn = through_effect("tape", clip, end=end, tracking=1)
+    both = through_effect(
+        "tape", clip, end=end, tracking=1, then=(layer,), cache=tmp_path
+    )
+    changed = np.abs(both.astype(int) - torn)[: min(end, 30)].max(axis=(1, 2, 3))
+    assert (changed > 3).all()
+
+
+def test_an_eased_tracking_key_leaves_the_noise_as_it_was():
+    eased = [
+        {"at": 0, "value": 0},
+        {"at": 0.5, "value": 0, "ease": [0.5, 0, 0.5, 1]},
+    ]
+    plain = grey(128, noise=0.5, frames=10)
+    keyed = grey(128, noise=0.5, tracking=eased, frames=10)
+    assert np.abs(keyed - plain).max() <= 1
+
+
+def test_a_tall_final_tears_as_far_as_its_draft():
+    def furthest_tear(tall: int) -> float:
+        wide, edge = 1024, 512
+        clip = np.zeros((8, tall, wide, 3), np.uint8)
+        clip[:, :, edge:] = 255
+        furthest = 0.0
+        for seed in range(3):
+            out = through_tape(clip, tracking=1, wobble=1, seed=seed)
+            moved = (out[..., 1] > 127).argmax(axis=2) - edge
+            furthest = max(furthest, np.abs(moved).max() / tall)
+        return float(furthest)
+
+    assert furthest_tear(3840) == pytest.approx(furthest_tear(960), abs=0.002)

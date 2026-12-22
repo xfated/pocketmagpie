@@ -97,7 +97,7 @@ def _share_of_mean(on: Canvas, steps: _Steps, length: int, smear: float) -> str:
 def _smeared(on: Canvas, steps: _Steps, smear: float, label: str) -> tuple[str, str]:
     lengths = steps.lengths()
     names = "".join(f"[{label}_m{n}]" for n in range(len(lengths)))
-    chains = [f"[{label}_means]split={len(lengths)}{names}"]
+    chains = [f"[{label}_means]{FINE_TIME_BASE},split={len(lengths)}{names}"]
     over = f"[{label}_held]"
     for number, length in enumerate(lengths):
         chains += [
@@ -147,7 +147,7 @@ def step(
     over = "overlay=format=gbrp:eof_action=repeat"
     ways = 3 if smear else 2
     names = "".join(f"[{label}_{name}]" for name in ["keep", "from", "means"][:ways])
-    start = f"{FINE_TIME_BASE},split={ways}{names};[{label}_from]{_held(steps)}"
+    start = f"split={ways}{names};[{label}_from]{FINE_TIME_BASE},{_held(steps)}"
     if not smear:
         return f"{start}[{label}_held];[{label}_keep][{label}_held]{over}"
     means, smeared = _smeared(on, steps, smear, label)
