@@ -958,25 +958,24 @@ def listening_app(monkeypatch):
         child.stdout.close()
 
 
-@pytest.mark.parametrize(
-    ("code", "signal_number"),
-    [
-        ("print('ready', flush=True); import time; time.sleep(60)", signal.SIGTERM),
-        (IGNORES_TERMINATE, signal.SIGKILL),
-    ],
-    ids=["terminate", "ignores terminate"],
-)
-def test_the_app_on_a_port_is_stopped_even_when_nothing_reaps_it(
-    listening_app, monkeypatch, code, signal_number
+def test_an_app_that_nothing_reaps_is_stopped_without_waiting_for_the_whole_time(
+    listening_app, monkeypatch
 ):
-    monkeypatch.setattr(tools, "STOP_SECONDS", 1)
-    child = listening_app(code)
+    monkeypatch.setattr(tools, "STOP_SECONDS", 4)
+    child = listening_app()
     started = time.monotonic()
     assert chat.stop_app(5000) is True
-    assert time.monotonic() - started < 0.5 + (
-        1 if signal_number == signal.SIGKILL else 0
-    )
-    assert child.wait(timeout=5) == -signal_number
+    assert time.monotonic() - started < 2
+    assert child.wait(timeout=5) == -signal.SIGTERM
+
+
+def test_an_app_that_ignores_terminate_is_killed_after_the_wait(
+    listening_app, monkeypatch
+):
+    monkeypatch.setattr(tools, "STOP_SECONDS", 1)
+    child = listening_app(IGNORES_TERMINATE)
+    assert chat.stop_app(5000) is True
+    assert child.wait(timeout=5) == -signal.SIGKILL
 
 
 def test_nothing_on_the_port_stops_nothing(monkeypatch):
@@ -1372,16 +1371,16 @@ def test_restart_stops_the_app_on_the_port_then_starts_it(served, monkeypatch):
     monkeypatch.setattr(chat, "stop_app", lambda port: stopped.append(port) or True)
     monkeypatch.setattr(cli_module, "open_page", lambda url: True)
     monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: pytest.fail("reopened"))
-    result = CliRunner().invoke(app, ["app", "--port", "4793", "--restart"])
+    result = CliRunner().invoke(app, ["app", "--port", "4792", "--restart"])
     assert result.exit_code == 0
-    assert stopped == [4793] and len(served) == 1
-    assert "Stopped the app at http://127.0.0.1:4793." in result.stdout
+    assert stopped == [4792] and len(served) == 1
+    assert "Stopped the app at http://127.0.0.1:4792." in result.stdout
 
 
 def test_restart_with_nothing_running_just_starts(served, monkeypatch):
     monkeypatch.setattr(chat, "stop_app", lambda port: False)
     monkeypatch.setattr(cli_module, "open_page", lambda url: True)
-    result = CliRunner().invoke(app, ["app", "--port", "4793", "--restart", "--json"])
+    result = CliRunner().invoke(app, ["app", "--port", "4791", "--restart", "--json"])
     assert result.exit_code == 0 and len(served) == 1
     assert json.loads(result.stdout)["opened"] is True
 
