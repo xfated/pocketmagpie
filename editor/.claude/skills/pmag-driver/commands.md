@@ -1947,6 +1947,25 @@ Examples:
 - `{"angle": 0, "size": 0.5}`
 - `{"cover": 0.5, "seed": 3}`
 
+### drops
+
+Rain on glass: small drops land on the shot, the big ones run down and leave streaks, and the view behind the wet glass melts into the next shot, first inside the water. Place it with align.
+
+`length` left out: 1.4 s.
+
+- `count`: {"default": 420, "description": "How many drops land, few at first, then more.", "maximum": 600, "minimum": 1, "title": "Count", "type": "integer"}
+- `size`: {"default": 0.022, "description": "The radius of the largest drops, of the height. Most are much smaller.", "maximum": 0.1, "minimum": 0.01, "title": "Size", "type": "number"}
+- `running`: {"default": 0.6, "description": "How much water runs down the glass and leaves streaks. With 0 every drop stays where it lands.", "maximum": 1, "minimum": 0, "title": "Running", "type": "number"}
+- `bend`: {"default": 0.6, "description": "How strongly the water bends the view, like a lens.", "maximum": 1, "minimum": 0, "title": "Bend", "type": "number"}
+- `shine`: {"default": 0.6, "description": "How strong the light and shadow on the water are. 0 is none.", "maximum": 1, "minimum": 0, "title": "Shine", "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"count": 60, "size": 0.05, "bend": 1}`
+- `{"count": 300, "running": 0, "seed": 4, "shine": 0}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
@@ -1962,6 +1981,41 @@ Examples:
 - `{}`
 - `{"ease": "cubic-in-out"}`
 - `{"first": "light"}`
+
+### outlines
+
+A wave spreads from a point and turns the shot dark, leaving only its glowing outlines. They turn into the outlines of the next shot, which then fills in with the same wave. Place it with align.
+
+`length` left out: 1.3 s.
+
+- `x`: {"default": 0.5, "description": "Where the change starts, from the left. Best on a subject.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the change starts, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `glow`: {"default": 1, "description": "How bright the glowing outlines are.", "maximum": 1, "minimum": 0, "title": "Glow", "type": "number"}
+- `detail`: {"default": 0.5, "description": "How many faint edges light up too: 0 draws only the strongest outlines, 1 also draws fine texture.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
+- `colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "One colour for all the outlines. Left out: the shot's own colours, made stronger.", "title": "Colour"}
+
+Examples:
+
+- `{}`
+- `{"x": 0, "y": 1, "colour": "#40e0ff"}`
+- `{"detail": 1, "glow": 0.5}`
+
+### planet
+
+The shot curls up into a tiny planet, which spins while the next shot comes round it, then unrolls flat. Best with a level horizon and open sky in both shots. Place it with align.
+
+`length` left out: 1.6 s.
+
+- `horizon`: {"default": 0.5, "description": "The ground line of the shot before, from the top edge. What is below it becomes the planet, what is above it the sky around it.", "maximum": 0.9, "minimum": 0.1, "title": "Horizon", "type": "number"}
+- `next_horizon`: {"default": 0.5, "description": "The ground line of the next shot.", "maximum": 0.9, "minimum": 0.1, "title": "Next Horizon", "type": "number"}
+- `size`: {"default": 0.32, "description": "The planet's radius, of the frame's shorter side.", "maximum": 0.48, "minimum": 0.1, "title": "Size", "type": "number"}
+- `spin`: {"default": 1, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 3, "minimum": -3, "title": "Spin", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"horizon": 0.4, "next_horizon": 0.65, "size": 0.45}`
+- `{"spin": -2, "size": 0.2}`
 
 ### push
 
@@ -1996,6 +2050,23 @@ Examples:
 - `{"matte": {"matte": "wipe"}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
 
+### silk
+
+One line of the shot is drawn out into long threads that hang and sway like silk, change colour, and shrink back into the next shot. Place it with align.
+
+`length` left out: 1.1 s.
+
+- `row`: {"default": 0.5, "description": "The line of the shot before that is drawn out into threads, from the top edge. Pick one with several clear colours along it.", "maximum": 1, "minimum": 0, "title": "Row", "type": "number"}
+- `next_row`: {"default": 0.5, "description": "The line of the next shot that its threads shrink back to.", "maximum": 1, "minimum": 0, "title": "Next Row", "type": "number"}
+- `sway`: {"default": 0.5, "description": "How far the threads sway. 0 keeps them straight.", "maximum": 1, "minimum": 0, "title": "Sway", "type": "number"}
+- `folds`: {"default": 0.5, "description": "How strong the light and shadow of the folds are. 0 is flat.", "maximum": 1, "minimum": 0, "title": "Folds", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"row": 0.3, "next_row": 0.7, "sway": 0}`
+- `{"folds": 1, "sway": 1}`
+
 ### slide
 
 One shot slides over the other, which stays still. Place it with align.
@@ -2012,6 +2083,22 @@ Examples:
 - `{}`
 - `{"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"}`
 - `{"ease": [0.2, 0.9, 0.3, 1]}`
+
+### tide
+
+Water rises from the bottom of the frame with the next shot under its surface, rippling and tinted, then goes calm and clear. Place it with align.
+
+`length` left out: 1.4 s.
+
+- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
+- `murk`: {"default": 0.25, "description": "How strongly the water colours the shot. 0 is clear.", "maximum": 1, "minimum": 0, "title": "Murk", "type": "number"}
+- `waves`: {"default": 0.5, "description": "How high the waves are and how much the water bends the shot under it. 0 is a flat, still surface.", "maximum": 1, "minimum": 0, "title": "Waves", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"waves": 1, "murk": 1, "water": "#204030"}`
+- `{"waves": 0, "murk": 0}`
 
 ### zoom
 
