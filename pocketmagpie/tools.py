@@ -418,7 +418,8 @@ class _TreeWork:
         self._worked += sum(
             max(0, seconds - self._used.get(pid, 0)) for pid, seconds in used.items()
         )
-        self._read_at, self._used = now, used
+        self._read_at = now
+        self._used |= used
         if self._worked >= self._enough:
             self._enough_at, self._worked = now, 0
         return now - self._enough_at > self._stall_seconds

@@ -271,6 +271,11 @@ def test_a_process_whose_time_reads_lower_takes_no_work_off(monkeypatch):
     assert stalled_at(monkeypatch, readings) == []
 
 
+def test_a_failed_reading_does_not_make_old_work_count_again(monkeypatch):
+    readings = [{} if n == 8 else {1: 50} for n in range(12)]
+    assert stalled_at(monkeypatch, readings) == [120]
+
+
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
     slow = tmp_path / "ffmpeg"
     slow.write_text("#!/bin/sh\n/bin/sleep 0.3\nexec /usr/bin/wc -c\n")
