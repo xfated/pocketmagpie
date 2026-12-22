@@ -1617,9 +1617,9 @@ A map drawn over the shot from the names of places the user gave: countries, sta
 - `views`: {"anyOf": [{"items": {"$ref": "#/$defs/ViewKey"}, "maxItems": 50, "type": "array"}, {"type": "null"}], "default": null, "description": "[{at, show, margin, closest, ease}] to pan and zoom from one view to the next: at is in reel seconds or beats, show as above, margin and closest default to the effect's, and ease is as on keys.", "title": "Views"}
 - `margin`: {"default": 0.15, "description": "Room kept clear around what show fits, part of the frame.", "maximum": 0.4, "minimum": 0, "title": "Margin", "type": "number"}
 - `closest`: {"default": 600, "description": "The least height of the view, in kilometres, so that one town doesn't fill the frame.", "maximum": 20000, "minimum": 1, "title": "Closest", "type": "number"}
-- `water`: {"default": "#a9c6d9", "description": "black, white, #rrggbb, or none: clear, the shot shows.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
-- `land`: {"default": "#f1ede3", "description": "The same as water, for land.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Land", "type": "string"}
-- `border`: {"default": "#8f897c", "description": "Colour of coasts, lake shores and borders, or none.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Border", "type": "string"}
+- `water`: {"default": "#12171e", "description": "black, white, #rrggbb, or none: clear, the shot shows.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
+- `land`: {"default": "#2b333d", "description": "The same as water, for land.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Land", "type": "string"}
+- `border`: {"default": "#4d5866", "description": "Colour of coasts, lake shores and borders, or none.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Border", "type": "string"}
 - `border_line`: {"default": 0.001, "description": "Width of the borders, part of the height.", "maximum": 0.02, "minimum": 0, "title": "Border Line", "type": "number"}
 - `region_borders`: {"default": false, "description": "Also the borders of states and provinces, thinner.", "title": "Region Borders", "type": "boolean"}
 - `highlight`: {"default": [], "description": "[{region, colour, opacity}] to fill a country, state or province, named in full; opacity takes keys.", "items": {"$ref": "#/$defs/Highlight"}, "maxItems": 50, "title": "Highlight", "type": "array"}
@@ -1966,10 +1966,10 @@ A line along the outline of a real object of the shot, cut out with `pmag cutout
 
 - `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}], "title": "Around"}
 - `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "title": "Offset", "type": "number"}
-- `smooth`: {"default": 0.004, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
+- `smooth`: {"default": 0.002, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
 - `holes`: {"default": false, "description": "Also go round the holes in the object.", "title": "Holes", "type": "boolean"}
 - `begin`: {"default": "bottom", "description": "The side the line starts drawing from.", "enum": ["bottom", "top", "left", "right"], "title": "Begin", "type": "string"}
-- `line`: {"default": 0.006, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
+- `line`: {"default": 0.003, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
 - `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `draw_from`: {"default": 0, "description": "Where what shows begins, as a part of the length: key it after draw_to to make the line run off.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw From", "type": "number"}

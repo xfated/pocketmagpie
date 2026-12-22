@@ -195,6 +195,7 @@ def _states(
 
 
 @effect(
+    version=2,
     inputs=lambda folder: maps.version_in_use(),
     draws=True,
     examples=[
