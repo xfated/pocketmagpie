@@ -26,6 +26,8 @@ LEVEL_STEP_SAMPLES = 512
 # sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
 # 3 of 960 renders on ffmpeg 7.0 under load. The same frame size on both made 0 of 1920 fail.
 DUCK_FRAME_SAMPLES = 1024
+PLACING_RATE = 48000
+RESAMPLER_TAIL_SECONDS = 0.01
 
 
 class Voice(NamedTuple):
@@ -114,10 +116,7 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     ]
     silence = []
     if song.delay:
-        silence = [
-            _delay(song.delay, _rate_of(reel.song)),
-            f"atrim=duration={reel.length:.6f}",
-        ]
+        silence = [_delay(song.delay), f"atrim=duration={reel.length:.6f}"]
     if song.delay >= reel.length:
         warnings.append("The song is not heard: it comes in after the reel ends.")
     chain = [
@@ -205,8 +204,9 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
             warnings.append(
                 f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
             )
-        chain = effect_voice(use, _rate_of(path), heard, head, begins)
-        voice = Voice(["-i", path], chain, hash_of(path))
+        voice = Voice(
+            ["-i", path], effect_voice(use, heard, head, begins), hash_of(path)
+        )
         found.append(Voices([voice]))
     return join(*found)
 
@@ -286,12 +286,6 @@ def sound_rate(path: Path) -> int | None:
     return int(found.split()[0]) if found.strip() else None
 
 
-def _rate_of(path: Path) -> int:
-    rate = sound_rate(path)
-    assert rate
-    return rate
-
-
 def _atempo(speed: float) -> list[str]:
     """`atempo` takes factors from 0.5 to 2."""
     steps = []
@@ -304,15 +298,25 @@ def _atempo(speed: float) -> list[str]:
     return [*steps, f"atempo={speed:.6f}"]
 
 
-def _delay(seconds: Seconds, rate: int) -> str:
+def _delay(seconds: Seconds) -> str:
+    return f"adelay=delays={seconds * 1000:.3f}:all=1"
+
+
+def _placed_to_the_sample(at: Seconds) -> list[str]:
     """`adelay` rounds fractional milliseconds its own way, which loses or doubles a sample
-    between back to back sounds, so the delay is given in samples."""
-    return f"adelay=delays={round(seconds * rate)}S:all=1"
+    between back to back sounds. It counts samples at whatever rate ffmpeg picks for it, so
+    the rate is fixed on both sides."""
+    return [
+        f"apad=pad_dur={RESAMPLER_TAIL_SECONDS}",
+        f"aresample={PLACING_RATE}",
+        f"adelay=delays={round(at * PLACING_RATE)}S:all=1",
+        f"aformat=sample_rates={PLACING_RATE}",
+    ]
 
 
-def _shift(lag: Seconds, rate: int) -> str:
+def _shift(lag: Seconds) -> str:
     if lag >= 0:
-        return _delay(lag, rate)
+        return _delay(lag)
     return f"atrim=start={-lag:.6f},{RESTART}"
 
 
@@ -342,7 +346,7 @@ def play(speed: float, rate: int, span: Seconds) -> list[str]:
     if speed == 1:
         return _trim(span)
     lag = _lag(speed, rate)
-    return [*_atempo(speed), *_trim(span - lag), _shift(lag, rate)]
+    return [*_atempo(speed), *_trim(span - lag), _shift(lag)]
 
 
 def _window_read(
@@ -382,7 +386,7 @@ def clip_voice(
         *clean_filters(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
-        _delay(first, rate),
+        _delay(first),
     ]
     return inputs, chain
 
@@ -418,11 +422,7 @@ def footage_source(
 
 
 def effect_voice(
-    use: Placed,
-    rate: int,
-    heard: Seconds,
-    head: Seconds = 0,
-    begins: Seconds | None = None,
+    use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
     chain = [f"atrim=start={head:.6f}:duration={heard:.6f}", RESTART]
     if use.fade_in:
@@ -431,4 +431,4 @@ def effect_voice(
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
     start = use.at if begins is None else begins
-    return [*chain, f"volume={use.volume:g}dB", _delay(start, rate)]
+    return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

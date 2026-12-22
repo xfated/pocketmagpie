@@ -9,10 +9,12 @@ from pocketmagpie.sound.synth import (
     RATE,
     SEED_HELP,
     SHORTEST_SECONDS,
+    SILENT_BELOW,
     TWO_PI,
     Kind,
     Settings,
     cutoffs,
+    frequencies,
     lowpassed,
     noise,
     spectrum_shaped,
@@ -156,7 +158,7 @@ THUNDER_CRACK_LEVEL = 0.6
 
 
 def _rain_gain(count: int, brightness: float) -> np.ndarray:
-    hz = np.fft.rfftfreq(count, 1 / RATE)
+    hz = frequencies(count)
     top = RAIN_DULL_HZ + (RAIN_BRIGHT_HZ - RAIN_DULL_HZ) * brightness
     return np.asarray(
         (hz / (hz + RAIN_LOW_CUT_HZ)) ** 2 / np.sqrt(1 + (hz / top) ** 4), dtype=float
@@ -196,7 +198,7 @@ def _thunder(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
     count, length = len(time), len(time) / RATE
-    hz = np.fft.rfftfreq(count, 1 / RATE)
+    hz = frequencies(count)
     crack_top = 1500 + 6000 * settings.brightness
     crack = steady(
         spectrum_shaped(noise(count, rng), 1 / np.sqrt(1 + (hz / crack_top) ** 4))
@@ -222,7 +224,7 @@ def _thunder(
     near = 0.6 + 0.8 * settings.brightness
     return np.asarray(
         near * THUNDER_CRACK_LEVEL * crack
-        + rolling / max(float(np.abs(rolling).max()), 1e-9),
+        + rolling / max(float(np.abs(rolling).max()), SILENT_BELOW),
         dtype=float,
     )
 
@@ -321,7 +323,7 @@ def render(kind: str, settings: Settings) -> np.ndarray:
         fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)
         made[:fade] *= np.linspace(0, 1, fade)
         made[-fade:] *= np.linspace(1, 0, fade)
-    return made / max(float(np.abs(made).max()), 1e-9) * LOUDEST_PEAK
+    return made / max(float(np.abs(made).max()), SILENT_BELOW) * LOUDEST_PEAK
 
 
 def wav_bytes(samples: np.ndarray) -> bytes:

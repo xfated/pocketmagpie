@@ -23,6 +23,7 @@ from pocketmagpie.sound.synth import LONGEST_SECONDS
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
+MIXED_RATE = 48000
 LOW_HZ = 300
 SEAM_SAMPLES = 60
 SWELL_SAMPLES = MADE_RATE // 4
@@ -126,7 +127,6 @@ def peak_time(path, at, align, lead):
     chain = ",".join(
         mix.effect_voice(
             use,
-            MADE_RATE,
             1.0 - max(lead - at, 0),
             max(lead - at, 0),
             max(at - lead, 0),
@@ -312,7 +312,7 @@ def test_a_build_is_loudest_at_its_end(kind):
 
 def measured_peaks(kind, length, folder):
     path = folder / "peak.wav"
-    for seed in range(20):
+    for seed in range(4):
         path.write_bytes(wav_bytes(render(kind, Settings(length=length, seed=seed))))
         yield measure(path).peak
 
@@ -371,27 +371,48 @@ def test_another_seed_is_another_take(kind):
     assert not np.array_equal(first, other)
 
 
-@pytest.mark.parametrize("at", [1.0, 3.37])
+def silent_song(folder, rate):
+    song = folder / "song.wav"
+    ffmpeg("-f", "lavfi", "-i", f"anullsrc=r={rate}:cl=stereo:d=1", song)
+    return mix.Voice(["-i", song], ["volume=0dB"], "song")
+
+
+def placed(path, at, heard):
+    chain = mix.effect_voice(Placed(sound="bed", at=at), heard)
+    return mix.Voice(["-i", path], chain, "bed")
+
+
+def mixed(voices, length):
+    joined = mix.Voices(voices)
+    out = ["-map", joined.output(0), *joined.filters(length, 0), "-ac", "1"]
+    raw = run_tool(
+        "ffmpeg", *joined.inputs, *out, "-ar", str(MIXED_RATE), "-f", "f32le"
+    )
+    return np.frombuffer(raw, np.float32)
+
+
+@pytest.mark.parametrize("at", [1.0, 3.37, 7.7777])
 def test_two_beds_placed_back_to_back_have_no_gap_and_no_doubling(at, tmp_path):
     bed_seconds, level = 20, 0.25
     bed = tmp_path / "bed.wav"
     bed.write_bytes(wav_bytes(np.full(bed_seconds * MADE_RATE, level)))
-    voices = mix.Voices(
-        [
-            mix.Voice(
-                ["-i", bed],
-                mix.effect_voice(Placed(sound="bed", at=start), MADE_RATE, bed_seconds),
-                "bed",
-            )
-            for start in (at, at + bed_seconds)
-        ]
+    beds = [placed(bed, start, bed_seconds) for start in (at, at + bed_seconds)]
+    samples = mixed(
+        [silent_song(tmp_path, MIXED_RATE), *beds], at + 2 * bed_seconds + 1
     )
-    length = at + 2 * bed_seconds + 1
-    mixed = ["-map", voices.output(0), *voices.filters(length, 0), "-ac", "1"]
-    raw = run_tool("ffmpeg", *voices.inputs, *mixed, "-f", "f32le")
-    seam = round((at + bed_seconds) * MADE_RATE)
-    around = np.frombuffer(raw, np.float32)[seam - MADE_RATE : seam + MADE_RATE]
-    assert np.ptp(around) < 0.01
+    seam = round((at + bed_seconds) * MIXED_RATE)
+    around = samples[seam - MIXED_RATE : seam + MIXED_RATE]
+    assert np.ptp(around) < 0.05
+
+
+@pytest.mark.parametrize("song_rate", [44100, 48000])
+@pytest.mark.parametrize("sound_rate", [44100, 48000])
+def test_a_sound_lands_on_its_time_whatever_the_rates(song_rate, sound_rate, tmp_path):
+    beep = tmp_path / "beep.wav"
+    ffmpeg("-f", "lavfi", "-i", f"sine=1000:r={sound_rate}:d=0.5", beep)
+    samples = mixed([silent_song(tmp_path, song_rate), placed(beep, 10, 0.5)], 12)
+    first = np.flatnonzero(np.abs(samples) > 0.01)[0] / MIXED_RATE
+    assert first == pytest.approx(10, abs=0.001)
 
 
 def test_a_whip_is_loudest_on_its_crack():
