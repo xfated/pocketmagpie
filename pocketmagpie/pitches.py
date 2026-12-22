@@ -47,6 +47,12 @@ class StoryShot(State):
     text: str | None = Field(
         None, max_length=200, description="Words on screen, if any."
     )
+    sound: str | None = Field(
+        None,
+        max_length=200,
+        description="The clip's own sound this shot keeps, such as a train going past, "
+        "and how it sits with the song. Left out: the shot is silent under the song.",
+    )
     tools: list[str] = Field(
         [], description="Names from pmag effects and pmag transitions."
     )
@@ -222,6 +228,8 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
                 f"shot {number}: it must run from before its end to at most "
                 f"{file.video.duration:.2f} s, the length of {shot.clip}. Fix: change start or end"
             )
+        elif shot.sound and file.kind == "photo":
+            yield f"shot {number}: {shot.clip} is a photo, so it has no sound. Fix: leave out sound"
         elif shot.still is not None and not shot.start <= shot.still <= shot.end:
             yield f"shot {number}: the still must be within the shot. Fix: change still"
         elif not checked(folder, file.id, shot.start, shot.end):

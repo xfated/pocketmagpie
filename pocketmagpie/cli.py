@@ -136,7 +136,7 @@ from pocketmagpie.sound import extract, library, online, recordings
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
-from pocketmagpie.sound.timeline import sound_timeline
+from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -3011,7 +3011,16 @@ def frames(
 
 @app.command("sound-timeline")
 def sound_timeline_(
-    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    clip: Annotated[
+        str | None, typer.Argument(help="Such as c014. Left out: give --all.")
+    ] = None,
+    every: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Every clip that is not left out.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -3027,13 +3036,34 @@ def sound_timeline_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
-    applause, music or speech, each with how sure the classifier is.
+    """Hear a clip: its loudness in each second, and when each kind of sound is in it,
+    with how sure the classifier is. The kinds are people (laughter, cheering, applause,
+    speech, chatter, shouting, singing, clinks, footsteps), music, places and things
+    (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
+    (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone.
 
+    Each sound is checked against what the video model saw in the same part of the clip
+    (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it
+    (a car for traffic, on foot for footsteps), false when it saw none in the watched parts
+    the sound overlaps, and null when no part of it is watched yet, the model's answer was unclear, the sound isn't a thing to see
+    (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting).
+
+    With --all, hear every clip with a sound track and say which kinds each one has,
+    for how many seconds. Spans with `seen` false are not counted, and a kind with no
+    other span is left out of `sounds` and named in `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
-    found = sound_timeline(announced_folder(), clip, start, end, sure)
+    if every:
+        if clip is not None or start or end is not None:
+            raise typer.BadParameter(
+                "--all hears whole clips: leave out the clip, --start and --end"
+            )
+        _say_every_clip(every_clip(announced_folder(), sure), as_json)
+        return
+    if clip is None:
+        raise typer.BadParameter("give a clip, such as c014, or --all")
+    found = seen_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -3041,10 +3071,28 @@ def sound_timeline_(
         say("No sound track.")
         return
     for each in found.events:
-        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+        sight = {True: "seen", False: "not seen", None: "unchecked"}[each.seen]
+        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}  {sight}")
     levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
     say(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
     say(f"{len(found.events)} events.")
+
+
+def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
+    if as_json:
+        _print_json({"clips": [each.model_dump(mode="json") for each in found]})
+        return
+    if not found:
+        say("No clip has a sound track.")
+        return
+    for each in found:
+        heard = ", ".join(
+            f"{total.label} {total.seconds:g} s ({total.peak:.2f}, "
+            f"{'seen' if total.seen else 'unchecked'})"
+            for total in each.sounds
+        )
+        unseen = f"; not seen: {', '.join(each.unseen)}" if each.unseen else ""
+        say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}{unseen}")
 
 
 @luts.callback()
@@ -4402,8 +4450,9 @@ def add_a_pitch(
     from_reference (which parts follow the reference video, if there is one), left_out,
     unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
     that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
-    storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
-    are seconds in the clip, and tools are names from pmag effects and pmag
+    storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end
+    and still are seconds in the clip, sound is the clip's own sound the shot keeps and
+    how it sits with the song, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
     mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
@@ -4474,6 +4523,8 @@ def show_a_pitch(
         say(
             f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
         )
+        if shot.sound:
+            say(f"   Its own sound: {shot.sound}")
     for need in found.needs:
         shots = ", ".join(map(str, need.shots)) or "all"
         say(f"Needs: {need.what} (shots: {shots})")

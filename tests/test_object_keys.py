@@ -245,8 +245,8 @@ def test_a_shot_starts_on_the_frame_the_render_starts_it_on(folder):
     one_format_at(folder, 25)
     edit(*two_shots_meeting_at(0.3))
     found = keys_of(folder, 2, *EXACT)
-    assert found["formats"]["odd"]["x"][0]["at"] == 0.32
-    assert_keys_follow_the_render(found, range(8, 30), format="odd", fps=25)
+    assert found["formats"]["odd"]["x"][0]["at"] == 0.3
+    assert_keys_follow_the_render(found, range(7, 30), format="odd", fps=25)
 
 
 def test_each_format_of_the_project_has_its_own_keys(folder):

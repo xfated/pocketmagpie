@@ -197,7 +197,17 @@ if (gradient) {
   filled.forEach((box) => { box.style.backgroundClip = "text"; });
 }
 
+/* Chrome measures offsetLeft and offsetTop from the nearest ancestor with a transform or a
+   filter, even one that moves nothing. */
+function measureLettersFromTheTextBlock() {
+  for (const piece of pieces) {
+    piece.style.transform = "none";
+    piece.style.filter = "none";
+  }
+}
+
 function placeLettersOnTheArc() {
+  measureLettersFromTheTextBlock();
   const arcs = new Map();
   for (const letter of letters) {
     letter.style.transform = "none";

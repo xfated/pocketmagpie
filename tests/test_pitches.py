@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2
 import pytest
-from helpers import look_at_every_clip, make_trip
+from helpers import blue_strip_photo, look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
 from pocketmagpie import sheets, techniques
@@ -14,7 +14,7 @@ from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.moments import checked_since
 from pocketmagpie.proxies import make_proxies, proxy_fps
-from pocketmagpie.scan import File, Library, Video, library
+from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.state import Moments, activities, open_folder
 from pocketmagpie.taste import add_taste, changed_since, remove_tastes, taste_rows
 
@@ -405,6 +405,28 @@ def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):
     result = run("moments", "check", "m1")
     assert result.exit_code == 1
     assert "The clip of m1 is gone" in result.stderr
+
+
+def test_a_shot_keeps_what_its_own_sound_is_and_show_says_it(folder):
+    shots = pitch()["storyboard"]
+    shots[1]["sound"] = "The train going past, the song lowered under it"
+    added(pitch(storyboard=shots))
+    kept = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["sound"] for shot in kept["storyboard"]] == [
+        None,
+        "The train going past, the song lowered under it",
+        None,
+    ]
+    assert "Its own sound: The train going past" in run("pitch", "show", 1).stdout
+
+
+def test_a_photo_shot_cannot_keep_a_sound(folder):
+    blue_strip_photo(folder.root / "photo.jpg")
+    scan(folder)
+    shots = pitch()["storyboard"]
+    shots[1] |= {"clip": "c003", "sound": "Waves"}
+    result = add(pitch(storyboard=shots))
+    assert "shot 2: c003 is a photo, so it has no sound" in result.stderr
 
 
 def revised(number, changes="Slower pacing", **draft):

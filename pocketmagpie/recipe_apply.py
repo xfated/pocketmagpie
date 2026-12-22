@@ -14,7 +14,6 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.effects import Use
-from pocketmagpie.keys import frame_at
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
@@ -41,13 +40,7 @@ from pocketmagpie.songs import Kept, find_kept_file, take_kept
 from pocketmagpie.sound import Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
-from pocketmagpie.state import (
-    Folder,
-    Seconds,
-    State,
-    UserError,
-    file_sha256,
-)
+from pocketmagpie.state import Folder, Seconds, State, UserError, file_sha256, frame_at
 from pocketmagpie.transitions import Then
 
 READY = "ready"
@@ -116,11 +109,11 @@ def _lay_effects(
     dropped: list[Dropped] = []
     for number, use in enumerate(uses, 1):
         what = f"effect {number} {use.effect}"
-        if round(use.from_ * fps) >= old_end:
+        if frame_at(use.from_, fps) >= old_end:
             dropped.append(_dropped(what, use.from_, use.to, unseen))
         elif frame_at(use.from_, fps) >= end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
-        elif round(use.to * fps) >= old_end:
+        elif frame_at(use.to, fps) >= old_end:
             kept.append(use.model_copy(update={"to": round(new_length, 6)}))
         elif frame_at(use.to, fps) > end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
@@ -136,7 +129,7 @@ def _lay_sounds(
     kept: list[Placed] = []
     dropped: list[Dropped] = []
     for number, each in enumerate(heard, 1):
-        if round(each.at * fps) >= round(new_length * fps):
+        if frame_at(each.at, fps) >= frame_at(new_length, fps):
             what = f"sound {number} {each.sound}"
             dropped.append(_dropped(what, each.at, None, ends))
         else:
@@ -192,7 +185,7 @@ def lay(
     fps: float,
 ) -> Placement:
     frames = edit.frames_of(spans, fps)
-    old_end = round(parts.length * fps)
+    old_end = frame_at(parts.length, fps)
     laid_effects, lost_effects = _lay_effects(parts.effects, old_end, new_length, fps)
     laid_sounds, lost_sounds = _lay_sounds(parts.sounds, new_length, fps)
     laid_thens, lost_thens = _lay_thens(parts.thens, frames, fps)

@@ -22,6 +22,7 @@ from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import newest_draft
+from pocketmagpie.sound import sight
 from pocketmagpie.state import (
     Config,
     UserError,
@@ -1420,3 +1421,54 @@ def test_the_queue_does_not_start_before_the_proxies(folder, detached):
 def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
     proxy_path(folder, clips(folder)[1]).unlink()
     assert watch.unwatched_clips(folder) == ["c001"]
+
+
+def test_only_known_camera_places_and_sound_sources_are_kept(folder):
+    reply = notes_reply(
+        camera_in="A car or bus.", sound_sources=["a  train", "Birds", "birds"]
+    )
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert (found.notes.camera_in, found.notes.sound_sources) == (
+        "a car or bus",
+        ["a train", "birds"],
+    )
+    for odd in (["a train", "a dragon"], [{"name": "a train"}]):
+        unlisted = notes_reply(sound_sources=odd)
+        [found] = watch_clip(
+            folder, "c001", 2, 3, Fake(lambda job, reply=unlisted: reply)
+        )
+        assert found.notes.sound_sources is None
+    odd = notes_reply(camera_in=None, sound_sources="birds")
+    [found] = watch_clip(folder, "c001", 1, 2, Fake(lambda job: odd))
+    assert (found.notes.camera_in, found.notes.sound_sources) == ("", None)
+    assert found.notes.action_arc
+
+
+def test_sights_are_read_from_the_saved_watch_of_a_clip(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.margin=0")
+    monkeypatch.setattr(watch, "MAX_PARTS", 1)
+    reply = notes_reply(camera_in="on foot", sound_sources=["birds"])
+    watch.watch_all(folder, Fake(lambda job: reply))
+    assert sight.sights(folder, "c001") == [
+        sight.Sight(0, 3, {"on foot", "birds"}, True)
+    ]
+    assert sight.sights(folder, "c009") == []
+
+
+def test_a_part_with_an_answer_off_the_list_is_not_complete(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.margin=0")
+    monkeypatch.setattr(watch, "MAX_PARTS", 1)
+    reply = notes_reply(camera_in="on foot", sound_sources=["a stream", "birds"])
+    watch.watch_all(folder, Fake(lambda job: reply))
+    assert sight.sights(folder, "c001") == [sight.Sight(0, 3, {"on foot"}, False)]
+
+
+def test_the_prompt_offers_every_camera_place_and_sound_source():
+    prompt = watch.clip_prompt(3)
+    assert f"at most {watch.MAX_EVENTS} objects" in prompt
+    assert f"at most {watch.MAX_AWKWARD} objects" in prompt
+    assert all(name in prompt for name in watch.CAMERA_PLACES + watch.SOUND_SOURCES)

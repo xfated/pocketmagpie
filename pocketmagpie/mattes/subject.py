@@ -23,13 +23,13 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import frame_at
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.sam import Guess
 from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    frame_at,
     refuse_links,
     short_fingerprint,
 )
@@ -197,6 +197,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 
 @matte(
+    version=2,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inputs=cutout_inputs,

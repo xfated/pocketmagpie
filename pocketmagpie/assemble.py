@@ -40,7 +40,16 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
-from pocketmagpie.state import Folder, Seconds, State, Step, UserError, actor, file_hash
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    Step,
+    UserError,
+    actor,
+    file_hash,
+    frame_at,
+)
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
@@ -529,7 +538,7 @@ def cut_points(
 
     def on_frame(time: float) -> float:
         return round(
-            reel_start + min(frames, round((time - reel_start) * fps)) / fps, 6
+            reel_start + min(frames, frame_at(time - reel_start, fps)) / fps, 6
         )
 
     return [

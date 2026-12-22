@@ -354,9 +354,10 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 
 ### pmag sound-timeline
 
-Hear one clip: its loudness in each second, and when it has laughter, cheering, applause, music or speech, each with how sure the classifier is. Each clip is heard once. For the words that were said, use `pmag captions`.
+Hear a clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. Each sound is checked against what the video model saw in the same part of the clip (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it (a car for traffic, on foot for footsteps), false when it saw none in the watched parts the sound overlaps, and null when no part of it is watched yet, the model's answer was unclear, the sound isn't a thing to see (wind_noise), or people out of view could make it (laughter, cheering, applause, speech, chatter, shouting). With --all, hear every clip with a sound track and say which kinds each one has, for how many seconds. Spans with `seen` false are not counted, and a kind with no other span is left out of `sounds` and named in `unseen`. Each clip is heard once. For the words that were said, use `pmag captions`.
 
-- `<clip>` (str, required): Such as c014.
+- `<clip>` (str): Such as c014. Left out: give --all.
+- `--all` (bool): Every clip that is not left out.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
@@ -813,7 +814,7 @@ Show the newest version of every pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.
