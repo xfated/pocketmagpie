@@ -21,6 +21,8 @@ WINDOW_FRAMES = 24
 SHOT_FRAMES = 15
 MAKING_SECONDS = 180
 HASH_LENGTH = 12
+# In ffmpeg 8 a full-range grey layer makes the whole picture full range.
+LIMITED_RANGE = "scale=out_range=tv,format=yuv420p"
 KINDS: dict[str, Registry] = {
     "transition": transitions.TRANSITIONS,
     "effect": effects.EFFECTS,

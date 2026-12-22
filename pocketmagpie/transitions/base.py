@@ -50,11 +50,6 @@ class Window(NamedTuple):
     label: str = "matte"
 
 
-def in_whole_frames(on: Window) -> str:
-    # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
-    return f"settb=1/{on.fps:.6f},setpts=N"
-
-
 class Then(State):
     transition: str = CUT
     length: Seconds | None = Field(default=None, gt=0)
@@ -97,6 +92,28 @@ def off_the_frame(angle: float) -> tuple[float, float]:
     across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     longest = max(abs(across), abs(down))
     return across / longest, down / longest
+
+
+# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
+CURVE_STEPS = 10000
+
+
+def frame_by_time(fps: float) -> str:
+    # overlay counts n from 1 on the window's first frame and crop from 0, so both
+    # use the time.
+    return f"round(t*{fps:.6f})"
+
+
+def eased_to_the_end(ease: Ease, progress: str) -> str:
+    shaped = eased(ease, progress)
+    if isinstance(ease, list):
+        return f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    return shaped
+
+
+def in_whole_frames(fps: float) -> str:
+    # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
+    return f"settb=1/{fps:.6f},setpts=N"
 
 
 def cut_frame(frames: int) -> int:

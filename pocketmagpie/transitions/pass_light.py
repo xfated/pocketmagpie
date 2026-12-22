@@ -80,6 +80,6 @@ def pass_light(
             "[stretched][shift_large]blend=all_mode=addition,format=gbrp[lit]",
             f"[b_bright]{GREY},split[bright][bright_again]",
             f"[bright][bright_again]blend=all_expr='{share}',{_drawn_large(on)},format=gbrp[melt]",
-            f"[lit][b_shot][melt]maskedmerge,{in_whole_frames(on)}",
+            f"[lit][b_shot][melt]maskedmerge,{in_whole_frames(on.fps)}",
         ]
     )

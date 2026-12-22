@@ -293,6 +293,20 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
         assert CliRunner().invoke(app, arguments).exit_code != 0
 
 
+def test_a_start_goes_to_the_source_it_belongs_to():
+    from pocketmagpie.render import _trimmed
+
+    chains = (
+        "[0:V:0]fps=30:start_time=0,null[a];"
+        "movie=painted.mkv,null[p];"
+        "[2:V:0]fps=30:start_time=0,null[b];[a][b]fps=30:start_time=0,null"
+    )
+    found = _trimmed(chains, [1.5, 2.0, 3.0])
+    assert "[0:V:0]fps=30:start_time=0,trim=start=1.5" in found
+    assert "[2:V:0]fps=30:start_time=0,trim=start=3.0" in found
+    assert found.count("trim") == 2
+
+
 def test_a_retry_plays_each_file_from_its_start_to_where_the_seek_was():
     chains = "[0:V:0]fps=30:start_time=0,pad;[1:V:0]fps=30:start_time=0,pad;[a][b]fps=30:start_time=0,out"
     from pocketmagpie.render import _trimmed

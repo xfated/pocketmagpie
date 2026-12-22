@@ -10,7 +10,7 @@ from pocketmagpie.effects.base import (
     KeyedFraction,
     MotionFps,
     Moving,
-    colour_channels,
+    blue_green_red,
     effect,
     held_frames,
     layer_over_shot,
@@ -131,10 +131,7 @@ def view_stops(
 
 
 def bgr(colour: str) -> drawn.Bgr | None:
-    if colour == "none":
-        return None
-    red, green, blue = colour_channels(colour)
-    return blue, green, red
+    return None if colour == "none" else blue_green_red(colour)
 
 
 def _route_of(route: Route, height: int) -> drawn.Route:

@@ -145,6 +145,6 @@ def warped(
         f"[shade]lutrgb={_light_left(shade_colour)}[light]",
         "[plain][light]blend=all_mode=multiply:shortest=1[shaded]",
         "[shaded][shine]blend=all_mode=screen:shortest=1,format=gbrp,"
-        + in_whole_frames(on),
+        + in_whole_frames(on.fps),
     ]
     return ";".join(chains)

@@ -193,6 +193,7 @@ def outlines(
             "[b_glow][b_glow_share]blend=all_mode=multiply:shortest=1[b_light]",
             "[a_left][b_left]blend=all_mode=addition[shots]",
             "[a_light][b_light]blend=all_mode=addition[lights]",
-            "[shots][lights]blend=all_mode=screen,format=gbrp," + in_whole_frames(on),
+            "[shots][lights]blend=all_mode=screen,format=gbrp,"
+            + in_whole_frames(on.fps),
         ]
     )
