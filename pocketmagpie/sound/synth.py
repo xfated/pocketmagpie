@@ -144,12 +144,14 @@ def saw(
     cutoff_hz: np.ndarray | float = RATE,
     every: int = 1,
 ) -> np.ndarray:
-    phase = TWO_PI * np.cumsum(hz) / RATE
-    made = np.zeros_like(phase)
+    turn = np.exp(1j * TWO_PI * np.cumsum(hz) / RATE)
+    step = turn**every
+    darkening = (hz / cutoff_hz) ** 4
+    made = np.zeros(len(turn))
     for number in range(1, partials + 1, every):
-        over = number * hz
-        level = np.where(over < RATE / 2, 1 / np.sqrt(1 + (over / cutoff_hz) ** 4), 0)
-        made += level * np.sin(number * phase) / number
+        level = 1 / (number * np.sqrt(1 + number**4 * darkening))
+        made += np.where(number * hz < RATE / 2, level, 0) * turn.imag
+        turn = turn * step
     return made
 
 

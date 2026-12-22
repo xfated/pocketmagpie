@@ -1,6 +1,8 @@
+import hashlib
 import http.client
 import io
 import json
+import tarfile
 import urllib.request
 import urllib.response
 from pathlib import Path
@@ -12,7 +14,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import machines
 from pocketmagpie.cli import app
-from pocketmagpie.sound import extract, library, online
+from pocketmagpie.sound import extract, library, online, recordings
 from pocketmagpie.sound.facts import RATE, decode
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import UserError, config, config_path, open_folder
@@ -102,7 +104,7 @@ def test_find_merges_both_places_sends_only_the_words_and_keeps_licences_that_ma
     folder, asked
 ):
     with_key()
-    found = pmag("sounds", "find", "camera", "click")
+    found = pmag("sounds", "find", "camera", "click", "--licence", "any")
     ids = {row["id"] for row in found["sounds"]}
     assert ids == {
         f"openverse:{FIRST}",
@@ -123,7 +125,7 @@ def test_find_merges_both_places_sends_only_the_words_and_keeps_licences_that_ma
     assert "freesound.org/apiv2/search/" in asked[1]
     assert all(str(folder.root) not in url and "Trip" not in url for url in asked)
     assert KEY not in CliRunner().invoke(app, ["sounds", "find", "whoosh"]).output
-    no_credit = pmag("sounds", "find", "x", "--licence", "cc0")["sounds"]
+    no_credit = pmag("sounds", "find", "x")["sounds"]
     assert {row["licence"] for row in no_credit} == {"cc0", "pdm"}
     assert len(no_credit) == 3
 
@@ -218,8 +220,84 @@ def test_get_refuses_a_licence_that_changed_and_a_bad_id(folder, served):
     assert downloads == [] and not sounds.names()
 
 
-def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monkeypatch):
-    command = ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+@pytest.fixture
+def archive(tmp_path, monkeypatch, served):
+    packed = tmp_path / "blanket.tar.gz"
+    with tarfile.open(packed, "w:gz") as tar:
+        for name in [each.file for each in recordings.RECORDINGS]:
+            sound = tmp_path / f"{name}.ogg"
+            ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.5", sound)
+            tar.add(sound, f"blanket-0.8.0/data/resources/sounds/{name}.ogg")
+    digest = hashlib.sha256(packed.read_bytes()).hexdigest()
+    monkeypatch.setattr(recordings, "SHA256", digest)
+    other = online._open
+
+    def opened(url):
+        if url == recordings.ADDRESS:
+            return io.BytesIO(packed.read_bytes())
+        return other(url)
+
+    monkeypatch.setattr(online, "_open", opened)
+
+
+def test_find_lists_a_recording_first_and_by_a_search_word(folder, asked):
+    first, *others = pmag("sounds", "find", "campfire")["sounds"]
+    assert (first["id"], first["source"]) == ("recorded:fireplace", "recorded")
+    assert others and all(row["source"] == "openverse" for row in others)
+
+
+def test_a_recording_that_matches_only_one_of_the_words_is_left_out():
+    assert recordings.search("crowd cheering") == []
+    assert [each.key for each in recordings.search("river water")] == ["stream"]
+
+
+def test_find_still_lists_recordings_when_no_place_answers(folder, asked, monkeypatch):
+    monkeypatch.setitem(SEARCHES, "openverse", OSError("offline"))
+    found = pmag("sounds", "find", "Campfire")
+    assert [row["id"] for row in found["sounds"]] == ["recorded:fireplace"]
+
+
+def test_no_recording_needs_a_credit():
+    assert {each.licence for each in recordings.RECORDINGS} <= {"cc0", "pdm"}
+
+
+def test_get_keeps_a_recording_louder_with_its_licence_and_page(folder, archive):
+    got = pmag("sounds", "get", "recorded:crickets", "--name", "night")
+    page = "https://soundbible.com/2083-Crickets-Chirping-At-Night.html"
+    assert (got["licence"], got["credit"], got["quality"]) == ("pdm", None, "original")
+    [row] = pmag("sounds", "list")["sounds"]
+    assert (row["source"], row["url"]) == ("downloaded", page)
+    heard = np.abs(decode(sounds.check("night"))).max()
+    assert heard == pytest.approx(0.125 * 10 ** (4.7 / 20), rel=0.05)
+
+
+def test_an_archive_with_a_wrong_checksum_leaves_nothing(folder, archive, monkeypatch):
+    monkeypatch.setattr(recordings, "SHA256", "0" * 64)
+    failed = CliRunner().invoke(
+        app, ["sounds", "get", "recorded:birds", "--name", "birds"]
+    )
+    assert failed.exit_code == 1 and "checksum" in failed.stderr
+    assert "Fix:" in failed.stderr
+    assert not list(sounds.folder.glob("*"))
+
+
+def test_kinds_lists_the_recordings():
+    listed = pmag("sounds", "kinds")["recordings"]
+    by_id = {row["id"]: row for row in listed}
+    assert len(by_id) == 7
+    assert by_id["recorded:fireplace"] == {
+        "id": "recorded:fireplace",
+        "title": "Fireplace",
+        "length": 25.54,
+        "licence": "pdm",
+    }
+
+
+@pytest.mark.parametrize("identifier", [f"openverse:{FIRST}", "recorded:birds"])
+def test_claude_needs_a_yes_for_each_get_and_it_works_once(
+    folder, archive, monkeypatch, identifier
+):
+    command = ["sounds", "get", identifier, "--name", "click"]
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     asked_first = CliRunner().invoke(app, command)
     assert asked_first.exit_code == 4 and "pmag approve" in asked_first.stderr
@@ -611,7 +689,7 @@ def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer
         },
     )
     monkeypatch.setitem(SEARCHES, "openverse", {"nothing": 1})
-    found = pmag("sounds", "find", "whoosh")
+    found = pmag("sounds", "find", "whoosh", "--licence", "any")
     by = {row["id"]: row for row in found["sounds"]}
     assert set(by) == {"freesound:1", "freesound:2"}
     assert by["freesound:1"]["credit"].endswith(
@@ -624,7 +702,7 @@ def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer
 def test_a_credit_leaves_out_what_the_source_did_not_give(folder, asked, monkeypatch):
     bare = openverse_item(THIRD, "by", license_version=None, foreign_landing_url=None)
     monkeypatch.setitem(SEARCHES, "openverse", {"results": [bare]})
-    [row] = pmag("sounds", "find", "x")["sounds"]
+    [row] = pmag("sounds", "find", "x", "--licence", "any")["sounds"]
     assert row["credit"] == "Title 3 by Ann, CC BY"
 
 
