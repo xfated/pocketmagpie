@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import tempfile
 import unicodedata
@@ -225,6 +226,10 @@ def _parsed(text: str, files: dict[str, File]) -> dict[str, FileGrade | None]:
         photo = files[name].kind == "photo"
         if late := late_problem(entry.zones, video.duration, photo):
             problems.append(f"{name}: {late}")
+        if photo and any(zone.object for zone in entry.zones):
+            problems.append(
+                f"{name}: an object zone needs a video. Fix: use a shape or a key"
+            )
         found[name] = entry
     if problems:
         said = "\n".join(problems)
@@ -509,10 +514,9 @@ def _made_from(folder: Folder, found: Presets, file: File, entry: FileGrade) -> 
 
 
 def _our_stamp(folder: Folder, written: WrittenCopies, relative: str) -> Stamp | None:
-    """The record that the file there still matches, as it was before or after a move."""
     path = folder.root / relative
     copy = written.copies.get(relative)
-    if not copy or path.is_symlink() or not path.is_file():
+    if not copy or os.path.islink(path) or not os.path.isfile(path):
         return None
     stat = path.stat()
     for stamp in (copy, copy.previous):
@@ -527,7 +531,7 @@ def _copy_state(
     folder: Folder, written: WrittenCopies, relative: str, made_from: str | None
 ) -> CopyState:
     path = folder.root / relative
-    if not path.exists() and not path.is_symlink():
+    if not os.path.lexists(path):
         return "none"
     stamp = _our_stamp(folder, written, relative)
     if not stamp:

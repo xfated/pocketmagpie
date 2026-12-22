@@ -15,7 +15,7 @@ from pocketmagpie.machines import cancel_render
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import scan
-from pocketmagpie.state import UserError, open_folder
+from pocketmagpie.state import UserError, is_locked, open_folder
 from pocketmagpie.tools import run_tool
 
 WIDE, HIGH, FRAMES, BOX = 160, 90, 20, 8
@@ -589,6 +589,36 @@ def test_a_cancelled_export_says_how_to_go_on(folder, clip, monkeypatch):
     monkeypatch.setattr(file_grades, "_photo_copy", cancel_and_wait)
     with pytest.raises(UserError, match="Fix: pmag grades export"):
         file_grades.export(folder, [])
+
+
+def test_the_project_can_be_edited_during_an_export(folder, clip, monkeypatch):
+    graded({clip(JPEG): {}})
+    held = []
+
+    def look_at_the_locks(*args):
+        stamps = project_folder(folder) / "stamps"
+        held.extend(is_locked(stamps / f"{name}.lock") for name in ("edit", "video"))
+        raise ValueError("seen enough")
+
+    monkeypatch.setattr(file_grades, "_photo_copy", look_at_the_locks)
+    file_grades.export(folder, [])
+    assert held == [False, True]
+
+
+def test_an_object_zone_on_a_photo_is_refused_when_it_is_set(folder, clip):
+    zones_of_photo = {
+        clip(JPEG): {"zones": [{"object": {"at": [0.5, 0.5]}, "grade": GREYED}]}
+    }
+    said = fails("grades", "set", json.dumps(zones_of_photo))
+    assert "needs a video" in said and "Fix:" in said
+
+
+def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):
+    long = "a" * 249
+    clips = folder_of(tmp_path, f"{long}.png", f"{long}.tif", "ok.jpg")
+    assert len(clips) == 3
+    graded({clips["ok.jpg"]: {}})
+    assert {each["copy"] for each in pmag("grades", "list")["files"]} == {"none"}
 
 
 def test_compare_shows_one_file_before_and_after_side_by_side(folder, clip):

@@ -64,8 +64,8 @@ give their clip names to every command.
   choose what suits every column of the `--clip` sheet, and tell the user that it is a compromise.
 - When a video cuts from one scene to another, one grade can't suit both. Grade the main scene, use
   masks with a `key` that finds nothing in the other, and say so.
-- For an `object` zone, set the zone first: the sheet's `warnings` print the `pmag cutouts` command to
-  run.
+- An `object` zone works on videos only; on a photo use `shape` or `key`. Set the zone first: the
+  sheet's `warnings` print the `pmag cutouts` command to run.
 - Not every file needs masks. Use them where they earn it: a flat landscape, a glaring wall, a
   person who should stand out.
 - A photo's points are drawn at `"at": 0`.
