@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 from pocketmagpie import (
     backup,
     chat,
+    claude_skill,
     colour,
     edit,
     effects,
@@ -43,6 +44,7 @@ from pocketmagpie import (
     transitions,
 )
 from pocketmagpie import captions as speech
+from pocketmagpie import fonts as font_set
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -1686,18 +1688,98 @@ def _list_tools(
     _print_listing(shown, lines, as_json)
 
 
+def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
+    every = font_set.styles({family: facts})
+    entry = {
+        "family": family,
+        "kind": facts.kind,
+        "moods": facts.moods,
+        "use": facts.use,
+        "fonts": list(every),
+        "thick": [name for name, style in every.items() if style.thick],
+        "not_fetched": font_set.not_fetched(family),
+        "pairs": facts.pairs,
+        "nearest_to": facts.nearest_to,
+        "languages": [each for each in facts.languages if each != "English"],
+    }
+    return {key: value for key, value in entry.items() if value}
+
+
+def _set_line(family: str, facts: font_set.Family) -> str:
+    line = f"  {family} ({', '.join(facts.styles)}): {', '.join(facts.moods)}"
+    if facts.nearest_to:
+        line += f"; like {', '.join(facts.nearest_to)}"
+    return f"{line} [not fetched]" if font_set.not_fetched(family) else line
+
+
+def _by_kind(found: dict[str, font_set.Family]) -> dict[str, list[str]]:
+    kinds: dict[str, list[str]] = {}
+    for family, facts in found.items():
+        kinds.setdefault(facts.kind, []).append(family)
+    return kinds
+
+
+def _set_shown(found: dict[str, font_set.Family]) -> dict[str, Any]:
+    entries = [_set_entry(*each) for each in found.items()]
+    if len(json.dumps(entries)) <= LIMIT * 3 // 4:
+        return {"set": entries}
+    moods = sorted({mood for facts in found.values() for mood in facts.moods})
+    return {"families": _by_kind(found), "narrow_by_mood": moods}
+
+
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
-    names = text_layer.font_names(find)
-    return {"fonts": names}, names or ["No font has that in its name."]
+    found = font_set.matching(find)
+    installed = text_layer.font_names(find)
+    lines = []
+    for kind, families in _by_kind(found).items():
+        lines += [kind, *(_set_line(each, found[each]) for each in families)]
+    if installed:
+        lines += ["installed on this Mac", *(f"  {name}" for name in installed)]
+    shown = {**_set_shown(found), "fonts": installed}
+    return shown, lines or ["No font matches that."]
 
 
 @app.command()
 def fonts(
-    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts with this in the name, or in a set font's kind, mood, "
+            "language or the paid font it is near to."
+        ),
+    ] = "",
     as_json: Json = False,
 ) -> None:
-    """List the fonts installed on this Mac that text can use."""
+    """List the fonts that text can use: the font set by kind, then those installed on this Mac."""
     _print_listing(*_font_listing(find), as_json)
+
+
+@app.command("fetch-fonts")
+def fetch_fonts(
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts that match this, as in pmag fonts. Large ones only by "
+            "name or language."
+        ),
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you give their name or language."""
+    fetched, left_out = font_set.fetch(find)
+    where = tilde(font_set.folder())
+    lines = [
+        f"Fetched {len(fetched)} fonts to {where}."
+        if fetched
+        else f"Nothing to fetch: they are in {where}."
+    ]
+    if left_out:
+        lines.append(
+            f"Left out, being large: {', '.join(left_out)}. "
+            f"Fetch with: {font_set.FETCH_COMMAND} <name or language>"
+        )
+    shown = {"fetched": fetched, "left_out": left_out, "folder": where}
+    _print_listing(shown, lines, as_json)
 
 
 @app.command("effects")
@@ -1830,14 +1912,29 @@ def command_reference() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _print_skill(name: str, as_json: bool) -> None:
+    chat.refuse_unknown_skill(name)
+    text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
+    _print_every_row({"skill": name, "text": text}) if as_json else say(text)
+
+
 @app.command("docs")
 def docs(
     for_editor: Annotated[
         bool, typer.Option("--for-editor", help="Write the editor kit's reference.")
     ] = False,
+    skill: Annotated[
+        str | None,
+        typer.Option(help="Print one of the editor kit's skills, such as grade."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Make the command reference from the commands: print it, or write the kit's."""
+    """Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit."""
+    if skill is not None:
+        if for_editor:
+            raise UserError("--skill only prints. Fix: leave out --for-editor.")
+        _print_skill(skill, as_json)
+        return
     text = command_reference()
     if for_editor and actor() == "claude":
         raise UserError(
@@ -2248,6 +2345,36 @@ def chat_(
         )
         return
     say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+
+
+@app.command("claude-skill")
+def claude_skill_(
+    remove: Annotated[
+        bool, typer.Option("--remove", help="Take the skill away again.")
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Add a skill to Claude Code, so that it can grade the photos and videos of the folder you open it in. Only a person can do this."""
+    chat.refuse_claude_session("change your Claude Code skills", "pmag claude-skill")
+    file = tilde(claude_skill.installed_skill())
+    if remove:
+        changed = claude_skill.remove_skill(dry_run=dry_run)
+        done = "Would remove" if dry_run else "Removed"
+        said = f"{done} {file}." if changed else "There is no skill to remove."
+    else:
+        change = claude_skill.add_skill(dry_run=dry_run)
+        changed = change is not None
+        verb = change or "keep"
+        past = {"add": "Added", "update": "Updated", "keep": "Kept"}
+        done = f"Would {verb}" if dry_run else past[verb]
+        said = f"{done} {file}."
+        if not dry_run:
+            said += (
+                " Open Claude Code in a folder of photos and videos and ask: "
+                "color grade everything in this folder."
+            )
+    _print_json({"skill": file, "changed": changed}) if as_json else say(said)
 
 
 @app.command("shell")
@@ -2968,7 +3095,7 @@ def hits_(
 ) -> None:
     """List the song's hits (drum hits and other sudden sounds) in reel seconds, the times an edit counts, so they can be copied into one.
 
-    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time heard first, and song_delay, the reel seconds of silence before it. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
+    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time heard first, and song_delay, the reel seconds of silence before it. Only hits at least hits.least_db above the song's median strength are listed. A sound that only swells in, such as most sung notes, is left out. Hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
     """
     made = reel_hits(announced_folder(), start, end)
     if as_json:

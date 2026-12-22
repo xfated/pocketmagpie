@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from helpers import (
@@ -506,3 +507,214 @@ def test_a_key_outside_the_effect_is_refused(folder, monkeypatch, tmp_path):
     assert "effect 1: overlay: x: key 1 (at 0) is outside the effect's time" in (
         refused.stderr
     )
+
+
+CARD_WIDTH, CARD_HEIGHT = 360, 640
+ROUNDING = 5
+
+
+def over(tmp_path, background="black", frames=1, **settings):
+    on = effects.Canvas(
+        CARD_WIDTH, CARD_HEIGHT, 30, 0, frames / 30, tmp_path / "cache", 0, frames, "o"
+    )
+    tool = effects.find("overlay")
+    checked = tool.settings.model_validate({"picture": "logo", **settings})
+    # From yuv, ffmpeg 8 on x86 blackens the last columns of a 360 wide gbrp picture.
+    graph = f"format=rgb24,format=gbrp,{tool.make(on, **dict(checked))}"
+    source = f"color={background}:s={CARD_WIDTH}x{CARD_HEIGHT}:r=30:d={frames / 30}"
+    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
+    command += ["-vf", graph, "-frames:v", str(frames), "-pix_fmt", "rgb24"]
+    raw = subprocess.run(
+        [*command, "-f", "rawvideo", "-"], capture_output=True, check=True
+    ).stdout
+    shape = (frames, CARD_HEIGHT, CARD_WIDTH, 3)
+    return np.frombuffer(raw, np.uint8).reshape(shape).astype(int)
+
+
+@pytest.fixture
+def red_card(home, tmp_path):
+    add(solid(tmp_path / "card.png", size="200x100"), "--name", "logo")
+    return tmp_path
+
+
+def turn_x(degrees):
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+
+def turn_y(degrees):
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def turn_z(degrees):
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def expected_corners(
+    x=0.5, y=0.5, width=0.5, tilt_x=0, tilt_y=0, rotation=0, perspective=1.5
+):
+    half = np.array([width * CARD_WIDTH / 2, width * CARD_WIDTH / 4, 0])
+    centre = np.array([x * CARD_WIDTH, y * CARD_HEIGHT])
+    middle = np.array([CARD_WIDTH / 2, CARD_HEIGHT / 2])
+    distance = perspective * CARD_HEIGHT
+    turn = turn_z(rotation) @ turn_x(tilt_x) @ turn_y(tilt_y)
+    corners = []
+    for sign in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        point = turn @ (half * (*sign, 0))
+        on_card = centre - middle + point[:2]
+        corners.append(middle + on_card * distance / (distance - point[2]))
+    return np.array(corners)
+
+
+def covered(frame):
+    return (frame[:, :, 0] > 127) & (frame[:, :, 1] < 128)
+
+
+def box_of_points(corners):
+    return [*corners.min(axis=0), *corners.max(axis=0)]
+
+
+def box_of_pixels(mask):
+    rows, columns = np.where(mask)
+    return [columns.min(), rows.min(), columns.max() + 1, rows.max() + 1]
+
+
+POSES = [
+    {"tilt_y": 40},
+    {"tilt_x": -55, "perspective": 0.5},
+    {"tilt_x": 25, "tilt_y": -35, "rotation": 30, "x": 0.3, "y": 0.2},
+    {"tilt_y": 150, "x": 0.7},
+    {"tilt_x": 180, "rotation": 15},
+]
+
+
+@pytest.mark.parametrize("pose", POSES)
+def test_the_corners_of_a_tilted_picture_land_where_the_maths_says(red_card, pose):
+    [frame] = over(red_card, width=0.5, **pose)
+    corners = expected_corners(**pose)
+    mask = covered(frame)
+    assert box_of_pixels(mask) == pytest.approx(box_of_points(corners), abs=1)
+    drawn = np.zeros(mask.shape, np.uint8)
+    cv2.fillConvexPoly(drawn, np.round(corners * 16).astype(int), 1, shift=4)
+    edge = cv2.dilate(drawn, np.ones((3, 3))) - cv2.erode(drawn, np.ones((3, 3)))
+    assert not ((mask != drawn.astype(bool)) & ~edge.astype(bool)).any()
+
+
+def test_a_keyed_width_and_place_keep_the_corners_where_the_maths_says(red_card):
+    frames = over(
+        red_card,
+        frames=16,
+        tilt_y=35,
+        width=turned_keys((0, 0.3), (0.5, 0.6)),
+        x=turned_keys((0, 0.3), (0.5, 0.7)),
+    )
+    for n, share in ((0, 0), (15, 1)):
+        corners = expected_corners(
+            tilt_y=35, width=0.3 + 0.3 * share, x=0.3 + 0.4 * share
+        )
+        assert box_of_pixels(covered(frames[n])) == pytest.approx(
+            box_of_points(corners), abs=2
+        )
+
+
+@pytest.mark.parametrize(
+    ("background", "low", "high"),
+    [("white", (255, 0, 0), (255, 255, 255)), ("black", (0, 0, 0), (255, 0, 0))],
+)
+def test_a_tilted_picture_has_no_fringe(red_card, background, low, high):
+    [frame] = over(red_card, background, tilt_x=15, tilt_y=30, rotation=10)
+    assert (frame >= np.array(low) - ROUNDING).all() and (
+        frame <= np.array(high) + ROUNDING
+    ).all()
+    if background == "white":
+        assert np.abs(frame[:, :, 1] - frame[:, :, 2]).max() <= 3
+
+
+@pytest.mark.parametrize(
+    "width", [0.5, [{"at": 0, "value": 0.5}, {"at": 1, "value": 1}]]
+)
+def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path, width):
+    logo = tmp_path / "logo.png"
+    pixels = np.zeros((400, 800, 4), np.uint8)
+    pixels[100:300, 200:600] = (0, 0, 255, 255)
+    cv2.imwrite(str(logo), pixels)
+    add(logo, "--name", "logo")
+    [frame] = over(tmp_path, "white", width=width, tilt_y=30, rotation=10)
+    assert frame[:, :, 0].min() >= 252
+
+
+def test_many_keys_make_a_short_filter_however_they_ease(red_card):
+    swaying = [
+        {"at": n / 30, "value": 20 if n % 2 else -20, "ease": "cubic-in-out"}
+        for n in range(30)
+    ]
+    on = effects.Canvas(360, 640, 30, 0, 1, red_card / "cache", 0, 30, "o")
+    tool = effects.find("overlay")
+    settings = dict(
+        tool.settings.model_validate(
+            {"picture": "logo", "tilt_x": swaying, "tilt_y": swaying}
+        )
+    )
+    assert len(tool.make(on, **settings)) < 20_000
+
+
+def test_a_keyed_tilt_turns_the_picture_smoothly(red_card):
+    frames = over(red_card, frames=31, width=0.6, tilt_y=turned_keys((0, 0), (1, 60)))
+    widths = [np.ptp(np.where(covered(frame))[1]) for frame in frames]
+    steps = -np.diff(widths)
+    assert widths[0] - widths[-1] > 70
+    assert steps.min() >= -1 and steps.max() <= 8
+
+
+def test_a_keyed_constant_tilt_is_the_plain_tilt(red_card):
+    [plain] = over(red_card, tilt_y=30, tilt_x=10, rotation=5)
+    keyed = over(
+        red_card,
+        frames=2,
+        tilt_y=turned_keys((0, 30), (1 / 30, 30)),
+        tilt_x=turned_keys((0, 10), (1 / 30, 10)),
+        rotation=turned_keys((0, 5), (1 / 30, 5)),
+    )
+    assert np.abs(keyed - plain).max() <= 3
+
+
+def test_a_picture_tilted_past_the_edge_shows_mirrored(home, tmp_path):
+    halves = tmp_path / "halves.png"
+    ffmpeg(
+        *("-f", "lavfi", "-i", "color=red:s=100x100"),
+        *("-f", "lavfi", "-i", "color=lime:s=100x100"),
+        *("-filter_complex", "hstack", "-frames:v", 1, halves),
+    )
+    add(halves, "--name", "logo")
+    [front] = over(tmp_path, width=0.5)
+    [back] = over(tmp_path, width=0.5, tilt_y=180)
+    left, right = (320, 150), (320, 210)
+    assert front[left][0] > 200 and front[right][1] > 200
+    assert back[left][1] > 200 and back[right][0] > 200
+
+
+@pytest.mark.parametrize("pose", [{"tilt_y": 90}, {"tilt_x": 90}, {"tilt_x": -270}])
+def test_a_picture_seen_edge_on_is_nothing(red_card, pose):
+    [frame] = over(red_card, **pose)
+    assert not covered(frame).any()
+
+
+def test_a_picture_edge_on_off_the_middle_is_a_thin_card(red_card):
+    [frame] = over(red_card, width=0.4, x=0.15, tilt_y=90)
+    left, _, right, _ = box_of_pixels(covered(frame))
+    assert 0 < right - left < 30
+
+
+def test_a_tilt_that_reaches_the_viewer_is_refused(red_card):
+    with pytest.raises(UserError, match="Fix: a larger perspective"):
+        over(red_card, width=1, tilt_y=90, perspective=0.3)
+
+
+def test_a_picture_with_no_tilt_is_drawn_as_before(red_card):
+    on = effects.Canvas(360, 640, 30, 0, 1, red_card / "cache", 0, 30, "o")
+    make = effects.find("overlay").make
+    plain = make(on, "logo", 0.5, 0.5, 0.5, 1, 0, 0, 20)
+    assert make(on, "logo", 0.5, 0.5, 0.5, 1, 0, 0, 20, 0, 0, 3) == plain
+    assert "perspective" not in plain and "premultiply" not in plain

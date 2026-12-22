@@ -8,6 +8,7 @@ setup:
     uv sync --locked
     uv run --no-sync pmag models fetch
     uv run --no-sync pre-commit install
+    uv run --no-sync pmag fetch-fonts
     @just doctor
 
 # Check this Mac, its tools and the ffmpeg features

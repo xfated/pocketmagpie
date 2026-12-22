@@ -58,6 +58,27 @@ CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
 Moving = float | list[Key]
 LINE = Keyed(0, 0.5)
+POSITION = Keyed(-0.5, 1.5)
+SIZE = Keyed(0, 2)
+TornDepth = Annotated[
+    float, Field(ge=0, le=1, description="How deep the tear goes in and out.")
+]
+TornDetail = Annotated[
+    float,
+    Field(
+        ge=0, le=1, description="How much finer structure: 0 is smooth, 1 is ragged."
+    ),
+]
+RimWidth = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=0.05,
+        description="The usual width of the paler core that a tear lays bare, part of "
+        "the height; it varies along the edge. 0 leaves it out.",
+    ),
+]
+RimColour = Annotated[Colour, Field(description="The colour of the torn core.")]
 LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
     f"{out}{source}={weight}"
     for out in "rgb"
@@ -68,6 +89,11 @@ LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
 def colour_channels(colour: str) -> list[int]:
     hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
     return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
+
+
+def blue_green_red(colour: Colour) -> tuple[int, int, int]:
+    red, green, blue = colour_channels(colour)
+    return blue, green, red
 
 
 def flat_colour(colour: Colour) -> str:
@@ -351,7 +377,7 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, trace, map, text, overlay, grid, "
+                    "something new (flat, paper, shape, path, trace, map, text, overlay, grid, "
                     "light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "

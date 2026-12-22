@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, cast, get_args
 import regex
 from pydantic import AfterValidator, Field
 
+from pocketmagpie import tilt
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
@@ -23,7 +24,15 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.effects.glass import LIGHT
 from pocketmagpie.effects.glass import over_shot as glass_over_shot
-from pocketmagpie.keys import EASES_LISTED, Ease, Key, Keyed, ease_rises, on_frames
+from pocketmagpie.keys import (
+    EASES_LISTED,
+    TURN,
+    Ease,
+    Key,
+    Keyed,
+    ease_rises,
+    on_frames,
+)
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds, UserError
@@ -42,6 +51,7 @@ Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
+Tilt = Annotated[float | list[Key], TURN]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SPACING = Keyed(-0.5, 2)
@@ -69,9 +79,9 @@ def _page_frame(time: Seconds, fps: float) -> int:
     return math.floor(time * fps + 0.5)
 
 
-def _installed(name: str) -> str:
+def _drawable(name: str) -> str:
     try:
-        drawing.installed_font(name)
+        drawing.font_face_source(name)
     except UserError as error:
         raise ValueError(str(error)) from None
     return name
@@ -84,8 +94,8 @@ Words = Annotated[
 ]
 Font = Annotated[
     str,
-    Field(description="Installed on this Mac: pmag fonts."),
-    AfterValidator(_installed),
+    Field(description="From the font set or installed on this Mac: pmag fonts."),
+    AfterValidator(_drawable),
 ]
 Size = Annotated[float, Field(gt=0, le=1, description="Part of the video's height.")]
 Wrap = Annotated[
@@ -121,8 +131,16 @@ def pieces_of(words: str, piece: Piece) -> int:
 
 def _refuse_clashing_reveal(settings: dict[str, Any]) -> None:
     for way, time, edge_movers in (
-        ("reveal_in", "in_time", {"from_scale": 1, "from_turn": 0}),
-        ("reveal_out", "out_time", {"to_scale": 1, "to_turn": 0}),
+        (
+            "reveal_in",
+            "in_time",
+            {"from_scale": 1, "from_turn": 0, "from_tilt_x": 0, "from_tilt_y": 0},
+        ),
+        (
+            "reveal_out",
+            "out_time",
+            {"to_scale": 1, "to_turn": 0, "to_tilt_x": 0, "to_tilt_y": 0},
+        ),
     ):
         if settings[way] == "none":
             continue
@@ -176,6 +194,81 @@ def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
         raise UserError("times replaces delay. Fix: add the delay to each time")
     if settings["plate"] is not None and settings["curve"] != 0:
         raise UserError("A curve has no box for a plate. Fix: leave curve at 0")
+
+
+# A guess that needs no font: most letters are narrower than this part of the size. CJK ones are 1,
+# and the room left before the viewer covers them.
+LETTER_WIDTH = 0.8
+# The line-height of text.html.
+LINE_HEIGHT = 1.2
+
+
+def _text_and_piece_boxes_guessed_without_the_font(
+    on: Canvas, settings: dict[str, Any]
+) -> tuple[tuple[float, float], ...]:
+    size = settings["size"] * on.height
+    letter = size * (LETTER_WIDTH + max(0, _largest(settings["spacing"])))
+    never_wraps = isinstance(settings["spacing"], list)
+    widest = math.inf if never_wraps else settings["wrap"] * on.width
+    lines = [_split_as_the_page_does(line) for line in settings["words"].split("\n")]
+    longest_word = max(_letters_in(word) for line in lines for word in line) * letter
+    line_widths = [len(" ".join(line)) * letter for line in lines]
+    wrapped = sum(max(1, math.ceil(width / widest)) for width in line_widths)
+    width = max(longest_word, min(max(line_widths), widest))
+    text_box = (width, wrapped * LINE_HEIGHT * size)
+    piece_box = {
+        "all": text_box,
+        "line": (width, LINE_HEIGHT * size),
+        "word": (longest_word, LINE_HEIGHT * size),
+        "letter": (letter, LINE_HEIGHT * size),
+    }[settings["piece"]]
+    return text_box, piece_box
+
+
+def _largest(value: float | list[Key]) -> float:
+    return max(key.value for key in value) if isinstance(value, list) else value
+
+
+def _widest_sine(degrees: float) -> float:
+    return 1 if abs(degrees) >= 90 else math.sin(math.radians(abs(degrees)))
+
+
+def _refuse_passing_the_viewer(on: Canvas, settings: dict[str, Any]) -> None:
+    ways = [
+        way for way, time in (("from", "in_time"), ("to", "out_time")) if settings[time]
+    ]
+    scale = max([1, *(settings[f"{way}_scale"] for way in ways)])
+    own_x, own_y = (
+        max([0, *(_widest_sine(settings[f"{way}_tilt_{axis}"]) for way in ways)])
+        for axis in "xy"
+    )
+    move_x, move_y = (
+        max([0, *(abs(settings[f"{way}_{axis}"]) for way in ways)]) for axis in "xy"
+    )
+    (width, height), (piece_width, piece_height) = (
+        _text_and_piece_boxes_guessed_without_the_font(on, settings)
+    )
+    thickness = settings["depth"] * settings["size"] * on.height
+    covered = covered_frames(on)
+    tilt_x, tilt_y = (
+        on_frames(settings[name], on.fps, TURN) for name in ("tilt_x", "tilt_y")
+    )
+    for frame in covered:
+        turned = tilt.axes(tilt_x(frame), tilt_y(frame))
+        across_sine, down_sine = abs(turned.right[2]), abs(turned.down[2])
+        towards = (
+            (width - piece_width + 2 * move_x * on.width) / 2 * across_sine
+            + (height - piece_height + 2 * move_y * on.height) / 2 * down_sine
+            + scale * piece_width / 2 * min(1, across_sine + own_y)
+            + scale * piece_height / 2 * min(1, down_sine + own_x)
+            + scale * thickness * max(0, -turned.normal[2])
+        )
+        tilt.refuse_near_viewer(
+            towards,
+            settings["perspective"] * on.height,
+            "text",
+            "a larger perspective, smaller words or a smaller tilt",
+        )
 
 
 def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> None:
@@ -305,7 +398,14 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = _for_the_page(settings)
     del made["number"]
-    for name, bounds in (("x", POSITION), ("y", POSITION), ("spacing", SPACING)):
+    keyed = {
+        "x": POSITION,
+        "y": POSITION,
+        "spacing": SPACING,
+        "tilt_x": TURN,
+        "tilt_y": TURN,
+    }
+    for name, bounds in keyed.items():
         if isinstance(settings[name], list):
             made[name] = _on_covered_frames(settings[name], bounds, on)
     if isinstance(settings["colour"], list):
@@ -368,6 +468,14 @@ def still_layer(
             "shadow": 0.6,
         },
         {
+            "words": "SWING",
+            "font": "Helvetica",
+            "size": 0.1,
+            "colour": "white",
+            "tilt_y": 18,
+            "depth": 0.3,
+        },
+        {
             "words": "The end",
             "font": "Helvetica",
             "size": 0.07,
@@ -404,10 +512,10 @@ def text(
         ),
     ] = 180,
     fonts: Annotated[
-        tuple[Annotated[str, AfterValidator(_installed)], ...],
+        tuple[Annotated[str, AfterValidator(_drawable)], ...],
         Field(
             max_length=MOST_FONTS,
-            description="Other installed fonts (pmag fonts): the text swaps through "
+            description="Other fonts (pmag fonts): the text swaps through "
             "font and then these, one every font_every seconds, from the effect's start.",
         ),
     ] = (),
@@ -422,7 +530,52 @@ def text(
     ] = 0.5,
     wrap: Wrap = 0.9,
     align: Align = "middle",
-    angle: Annotated[Degrees, Field(description="Degrees, clockwise.")] = 0,
+    angle: Annotated[
+        Degrees,
+        Field(
+            description="Degrees, clockwise, in the plane of the video. With a tilt "
+            "it turns the tilted words afterwards."
+        ),
+    ] = 0,
+    tilt_x: Annotated[
+        Tilt,
+        Field(
+            description="Degrees the words turn round the level axis through their "
+            "middle: positive leans the top away."
+        ),
+    ] = 0,
+    tilt_y: Annotated[
+        Tilt,
+        Field(
+            description="Degrees the words turn round the upright axis through their "
+            "middle: positive brings the left edge nearer."
+        ),
+    ] = 0,
+    perspective: Annotated[
+        tilt.ViewerDistance,
+        Field(
+            description="The viewer's distance from the video in its heights, for "
+            "tilt and depth. Smaller is stronger."
+        ),
+    ] = 1.5,
+    depth: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="Thickness of the letters, part of size. The sides show "
+            "where the words are tilted, and faintly where they are off the middle "
+            "of the video: straight on in the middle they are hidden.",
+        ),
+    ] = 0,
+    depth_colour: Annotated[
+        Colour | None,
+        Field(
+            description="Of the sides. Left out, a darker shade of colour, or of "
+            "outline_colour where fill is false, and a lighter one where that is "
+            "black or nearly."
+        ),
+    ] = None,
     curve: Annotated[
         Degrees,
         Field(
@@ -516,6 +669,32 @@ def text(
     ] = 0,
     to_turn: Annotated[
         Degrees, Field(description="Leave turning to here, degrees clockwise.")
+    ] = 0,
+    from_tilt_x: Annotated[
+        Degrees,
+        Field(
+            description="Each piece arrives tipping from here round its own level "
+            "axis, signs as tilt_x: letters flip in. Not with reveal_in."
+        ),
+    ] = 0,
+    from_tilt_y: Annotated[
+        Degrees,
+        Field(
+            description="Each piece arrives swinging from here round its own upright "
+            "axis, signs as tilt_y. Not with reveal_in."
+        ),
+    ] = 0,
+    to_tilt_x: Annotated[
+        Degrees,
+        Field(
+            description="Leave tipping to here, as from_tilt_x. Not with reveal_out."
+        ),
+    ] = 0,
+    to_tilt_y: Annotated[
+        Degrees,
+        Field(
+            description="Leave swinging to here, as from_tilt_y. Not with reveal_out."
+        ),
     ] = 0,
     from_blur: Annotated[
         Blur, Field(description="Arrive from this blur, part of the height.")
@@ -710,6 +889,7 @@ def text(
     del settings["on"]
     _refuse_clashing_settings(settings)
     _refuse_bad_timing(on, settings)
+    _refuse_passing_the_viewer(on, settings)
     shown = shown_frames(on)
     if not shown:
         return "null"

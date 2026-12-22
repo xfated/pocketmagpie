@@ -20,7 +20,7 @@ from pocketmagpie.cutouts import (
     saved_cutouts,
 )
 from pocketmagpie.edit import clip_numbered
-from pocketmagpie.effects.shape import POSITION
+from pocketmagpie.effects.base import POSITION
 from pocketmagpie.fits import runs
 from pocketmagpie.framing import Box
 from pocketmagpie.presets import presets

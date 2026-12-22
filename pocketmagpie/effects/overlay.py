@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie import colour
+from pocketmagpie import colour, tilt
 from pocketmagpie.effects.base import (
     Canvas,
     KeyedFraction,
@@ -16,7 +16,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.keys import TURN, UNIT, WIDTH, Key, expression
 from pocketmagpie.library import digest
-from pocketmagpie.pictures import PICTURE_NAME, pictures
+from pocketmagpie.pictures import PICTURE_NAME, pictures, read_picture
 from pocketmagpie.state import replace_file
 
 
@@ -47,12 +47,10 @@ def _turning(on: Canvas, rotation: list[Key]) -> str:
     )
 
 
-def _corner(position: str, keyed: bool) -> str:
-    return f"floor({position})" if keyed else position
-
-
-def _pixels(on: Canvas, width: float) -> int:
-    return max(1, round(on.width * width))
+def _rounding(tilted: bool, turned_by_keys: bool) -> str:
+    if tilted:
+        return "floor({}+0.5)"
+    return "floor({})" if turned_by_keys else "{}"
 
 
 def _translucent(on: Canvas, opacity: float | list[Key]) -> str:
@@ -62,11 +60,11 @@ def _translucent(on: Canvas, opacity: float | list[Key]) -> str:
     return f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
 
 
-def _resized(on: Canvas, width: float | list[Key]) -> str:
+def _resized(on: Canvas, width: float | list[Key], flags: str = "") -> str:
     if not isinstance(width, list):
         return ""
-    wide = expression(width, on.fps, WIDTH)
-    return f",scale=w='max(1,trunc(iw*max(1,round({on.width}*{wide}))/{on.width}))':h=-1:eval=frame"
+    wide = tilt.pixels_wide_expression(on.width, expression(width, on.fps, WIDTH))
+    return f",scale=w='max(1,trunc(iw*{wide}/{on.width}))':h=-1:eval=frame{flags}"
 
 
 def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
@@ -81,11 +79,54 @@ def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
     return fades
 
 
+def _tilt_filters_before_and_after_the_loop(
+    on: Canvas, shown: range, card: tilt.Card, picture: Path, perspective: float
+) -> tuple[str, str]:
+    found = read_picture(picture)
+    first_width = tilt.pixels_wide(
+        on.width, WIDTH.high if isinstance(card.width, list) else card.width
+    )
+    size = (first_width, max(1, round(found.height * first_width / found.width)))
+    frame = (on.width, on.height)
+    distance = perspective * on.height
+    width, height = tilt.canvas_size(card, size, frame, distance, on.fps, shown)
+    before = (
+        f",format=gbrap,premultiply=inplace=1,scale={size[0]}:{size[1]}"
+        f",pad={width}:{height}:{(width - size[0]) // 2}:{(height - size[1]) // 2}"
+        ":color=black@0"
+    )
+    turned = tilt.perspective_filter(
+        card, (width, height), frame, distance, on.fps, shown
+    )
+    # unpremultiply needs frames of one size.
+    resized = _resized(on, card.width, ":flags=bicubic+full_chroma_inp+full_chroma_int")
+    middle = f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame"
+    return (
+        before,
+        f",{turned}{resized}{middle if resized else ''},unpremultiply=inplace=1",
+    )
+
+
+def _ever_tilted(angle: float | list[Key]) -> bool:
+    return any(key.value for key in angle) if isinstance(angle, list) else angle != 0
+
+
+def _flat(
+    on: Canvas, width: float | list[Key], rotation: float | list[Key]
+) -> tuple[str, str]:
+    first_width = WIDTH.high if isinstance(width, list) else width
+    before = f",scale={tilt.pixels_wide(on.width, first_width)}:-1,format=gbrap"
+    if isinstance(rotation, list):
+        return before, _turning(on, rotation)
+    return before + _turned(rotation), ""
+
+
 @effect(
     examples=[
         {"picture": "logo"},
         {"picture": "logo", "x": 0.2, "opacity": 0.5},
         {"picture": "logo", "width": 0.5, "rotation": 45},
+        {"picture": "logo", "width": 0.5, "tilt_x": 8, "tilt_y": 15},
     ],
     draws=True,
 )
@@ -107,32 +148,58 @@ def overlay(
     rotation: Annotated[
         float | list[Key], TURN, Field(description="Degrees, clockwise.")
     ] = 0,
+    tilt_x: Annotated[
+        float | list[Key],
+        TURN,
+        Field(
+            description="Degrees the picture, a flat card, turns round the level axis "
+            "through its middle: positive leans the top away. rotation turns it "
+            "afterwards."
+        ),
+    ] = 0,
+    tilt_y: Annotated[
+        float | list[Key],
+        TURN,
+        Field(
+            description="Degrees round the upright axis through its middle: positive "
+            "brings the left edge nearer. Past 90 it shows mirrored."
+        ),
+    ] = 0,
+    perspective: Annotated[
+        tilt.ViewerDistance,
+        Field(
+            description="The viewer's distance from the video in its heights, for "
+            "tilt. Smaller is stronger."
+        ),
+    ] = 1.5,
 ) -> str:
     """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
-    path = colour.movie_filter(_cached_copy(picture, on.cache))
+    copy = _cached_copy(picture, on.cache)
+    path = colour.movie_filter(copy)
     shown = shown_frames(on)
     if not shown:
         return "null"
-    turn_by_keys, turn_before_loop = (
-        (_turning(on, rotation), "")
-        if isinstance(rotation, list)
-        else ("", _turned(rotation))
-    )
-    first_width = WIDTH.high if isinstance(width, list) else width
-    first_scale = f",scale={_pixels(on, first_width)}:-1"
+    tilted = _ever_tilted(tilt_x) or _ever_tilted(tilt_y)
+    if tilted:
+        card = tilt.Card(x, y, width, tilt_x, tilt_y, rotation)
+        before_loop, each_frame = _tilt_filters_before_and_after_the_loop(
+            on, shown, card, copy, perspective
+        )
+    else:
+        before_loop, each_frame = _flat(on, width, rotation)
+    rounding = _rounding(tilted, bool(each_frame))
     source = (
-        f"{path}:f=png_pipe{first_scale}"
-        f",format=gbrap{turn_before_loop},loop=loop={len(shown) - 1}:size=1"
-        f",{on_reel_time(on, shown)}{turn_by_keys}"
+        f"{path}:f=png_pipe{before_loop},loop=loop={len(shown) - 1}:size=1"
+        f",{on_reel_time(on, shown)}{each_frame}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
-        f"{_resized(on, width)}"
+        f"{'' if tilted else _resized(on, width)}"
         f",{just_before_each_frame(on)}"
     )
     where_x = expression(x, on.fps, UNIT)
     where_y = expression(y, on.fps, UNIT)
     place = (
-        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', bool(turn_by_keys))}'"
-        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', bool(turn_by_keys))}'"
+        f"overlay=x='{rounding.format(f'main_w*{where_x}-overlay_w/2')}'"
+        f":y='{rounding.format(f'main_h*{where_y}-overlay_h/2')}'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return over_the_shot(source, "picture", place)
