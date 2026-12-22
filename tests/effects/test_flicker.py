@@ -75,6 +75,14 @@ def test_a_keyed_strength_builds_up_the_flicker(flickered):
 
 
 @pytest.mark.parametrize("mark", ["dust", "scratches"])
+def test_keyed_marks_start_clean_and_build_up(flickered, mark):
+    keys = [{"at": 0, "value": 0}, {"at": 1, "value": 1}]
+    frames = flickered(strength=0, **{mark: keys})
+    assert (frames[0] == GREY).all()
+    assert (frames[10:] != GREY).any()
+
+
+@pytest.mark.parametrize("mark", ["dust", "scratches"])
 def test_dust_and_scratches_keys_count_in_reel_time(mark, monkeypatch, tmp_path):
     made = []
 
