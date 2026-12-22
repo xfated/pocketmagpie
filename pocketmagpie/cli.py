@@ -2863,9 +2863,9 @@ def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
         return
     for each in found:
         heard = ", ".join(
-            f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f}, "
-            f"{'seen' if kept.seen else 'unchecked'})"
-            for kept in each.sounds
+            f"{total.label} {total.seconds:g} s ({total.peak:.2f}, "
+            f"{'seen' if total.seen else 'unchecked'})"
+            for total in each.sounds
         )
         unseen = f"; not seen: {', '.join(each.unseen)}" if each.unseen else ""
         say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}{unseen}")

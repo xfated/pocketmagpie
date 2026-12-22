@@ -121,7 +121,7 @@ def _totals(found: list[Event]) -> list[KindTotal]:
     for each in found:
         if each.seen is not False:
             spans.setdefault(each.label, []).append(each)
-    kept = [
+    totals = [
         KindTotal(
             label=label,
             seconds=round(sum(e.end - e.start for e in group), 3),
@@ -130,7 +130,7 @@ def _totals(found: list[Event]) -> list[KindTotal]:
         )
         for label, group in spans.items()
     ]
-    return sorted(kept, key=lambda each: (-each.seconds, each.label))
+    return sorted(totals, key=lambda each: (-each.seconds, each.label))
 
 
 def _unseen(found: list[Event]) -> list[Label]:
