@@ -457,7 +457,7 @@ def _stabilising(
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
 
 
-def _followed(
+def followed(
     shown: Clip | Inset,
     file: File,
     shape: float,
@@ -495,9 +495,7 @@ def _with_follow(
         frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
     )
     mode = shot_mode if inset.window else "fill"
-    path = _followed(
-        inset, layer.file, width / height, inset.crops.get(name), mode, cut
-    )
+    path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
@@ -935,7 +933,7 @@ class Shoot:
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
-        path = _followed(
+        path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)

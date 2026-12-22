@@ -69,6 +69,7 @@ from pocketmagpie.machines import (
 )
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
+from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
@@ -2577,6 +2578,96 @@ def hits_(
         return
     for each in made.hits:
         say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
+
+
+@app.command("object-keys")
+def object_keys_(
+    shot: Annotated[
+        int,
+        typer.Argument(help="The number of the shot in the reel, as for pmag edit."),
+    ],
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="A point on the object, read off the clip at the --start of the pmag "
+            "cutouts command this prints (the first frame of the cut-out with the "
+            "subject): x,y as parts of the frame from 0 to 1, such as 0.5,0.4."
+        ),
+    ] = None,
+    of: Annotated[
+        Of, typer.Option(help="things, such as a tree or a car, or people.")
+    ] = Of.things,
+    guess: Annotated[Guess, typer.Option(help="As in pmag cutouts.")] = Guess.best,
+    from_: Annotated[
+        float | None,
+        typer.Option("--from", min=0, help="Reel seconds. Left out: the shot's start."),
+    ] = None,
+    to: Annotated[
+        float | None,
+        typer.Option(min=0, help="Reel seconds. Left out: the shot's end."),
+    ] = None,
+    anchor: Annotated[
+        Anchor, typer.Option(help="The point of the object's box that the keys follow.")
+    ] = Anchor.middle,
+    offset: Annotated[
+        str,
+        typer.Option(
+            help="dx,dy added to every key, as parts of the frame, right and down."
+        ),
+    ] = "0,0",
+    smooth: Annotated[
+        float, typer.Option(min=0, help="Seconds of moving average. 0 is none.")
+    ] = 0.2,
+    tolerance: Annotated[
+        float,
+        typer.Option(
+            min=0,
+            help="Part of the frame a frame may be off by, so that fewer keys are "
+            "given.",
+        ),
+    ] = 0.004,
+    as_json: Json = False,
+) -> None:
+    """Give x and y keys that follow an object of a shot, to make a call-out stay on it.
+
+    Paste them into text, shape, overlay or path (a path with points around 0,0 and
+    these keys as its x and y is a leader line that stays on the object). The keys are
+    in reel seconds and in parts of the frame, with linear ease. They go from -0.5 to
+    1.5, so that a label leaves the frame with its object: text, shape and path take
+    that, and overlay takes only 0 to 1. There is one list per format of the project,
+    because formats crop differently, but one effects list serves every format: set
+    the project to one format (pmag set formats=...) before you paste its keys and
+    render. It writes nothing into the edit and runs no model: it reads the cut-out
+    that pmag cutouts saved for the part of the clip the span shows, and otherwise
+    prints the command to run. empty_share is the part of the cut-out's frames with no
+    mask (they are filled in a straight line, and the ends hold). outside lists the
+    reel spans where the point, after --offset, is off the frame. A shot with moves,
+    steady or a crop that follows its subject, and a photo, are refused. Transitions
+    and effects that move the whole picture are not followed.
+    """
+    tracking = Tracking(
+        of=of,
+        at=parse_point(at) if at else None,
+        guess=guess,
+        anchor=anchor,
+        offset=parse_offset(offset),
+        smooth=smooth,
+        tolerance=tolerance,
+    )
+    found = object_keys(announced_folder(), shot, from_, to, tracking)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(
+        f"Shot {found.shot} ({found.clip}), {found.from_}-{found.to} s. "
+        f"Empty share {found.empty_share:g}. {found.note}"
+    )
+    for name, keys in found.formats.items():
+        say(f"{name}:")
+        for axis, values in (("x", keys.x), ("y", keys.y)):
+            say(f"  {axis}: {json.dumps([each.model_dump() for each in values])}")
+        for start, end in keys.outside:
+            say(f"  Off the frame {start}-{end} s")
 
 
 @app.command("motion")
