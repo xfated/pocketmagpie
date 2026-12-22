@@ -19,6 +19,7 @@ from pocketmagpie.transitions.base import Window, transition
 # Picked by eye on 720x1280 travel footage, until the outlines read as light on black. Blurs
 # are parts of the height.
 LINE_SOFTNESS = 0.0012
+EDGE_STRENGTH = 1
 AROUND_A_LINE = 0.0375
 COLOUR_SOFTNESS = 0.0024
 CLOSE_GLOW, WIDE_GLOW = 0.0078, 0.031
@@ -39,19 +40,27 @@ def _more_colour() -> str:
     return f"colorchannelmixer={mix}"
 
 
+def _brightest(taken: str, made: str) -> list[str]:
+    parts = "".join(f"[{made}_{plane}]" for plane in "gbr")
+    return [
+        f"[{taken}]extractplanes=g+b+r{parts}",
+        f"[{made}_g][{made}_b]lut2='max(x,y)'[{made}_gb]",
+        f"[{made}_gb][{made}_r]lut2='max(x,y)'[{made}]",
+    ]
+
+
 def _bright_colours(shot: str, on: Window) -> list[str]:
-    parts = "".join(f"[{shot}_{plane}]" for plane in "gbr")
     return [
         (
             f"[{shot}_colours]gblur=sigma={COLOUR_SOFTNESS * on.height:.3f},"
             f"{_more_colour()},split=2[{shot}_rich][{shot}_to_part]"
         ),
-        f"[{shot}_to_part]extractplanes=g+b+r{parts}",
-        f"[{shot}_g][{shot}_b]lut2='max(x,y)'[{shot}_gb]",
-        f"[{shot}_gb][{shot}_r]lut2='max(x,y)',format=gray,format=gbrp[{shot}_top]",
-        f"[{shot}_rich][{shot}_top]"
-        + _both_planes("clip(x*255/(y+1)+25,0,255)")
-        + f"[{shot}_bright]",
+        *_brightest(f"{shot}_to_part", f"{shot}_top"),
+        f"[{shot}_top]format=gray,format=gbrp[{shot}_tops]",
+        (
+            f"[{shot}_rich][{shot}_tops]"
+            f"{_both_planes('clip(x*255/(y+1)+25,0,255)')}[{shot}_bright]"
+        ),
     ]
 
 
@@ -66,13 +75,15 @@ def _glowing(shot: str, on: Window, colour: str | None, detail: float) -> list[s
     def blurred(part: float) -> str:
         return f"gblur=sigma={max(0.1, part * on.height / SMALLER):.3f}"
 
+    softness = max(0.4, LINE_SOFTNESS * on.height)
     stands_out, soft = 1.7 - 1.1 * detail, 62 - 72 * detail
     return [
         (
-            f"[{shot}_edges]gblur=sigma={max(0.4, LINE_SOFTNESS * on.height):.3f},"
-            "colorchannelmixer=rr=.5:rg=.5:rb=.5:gr=.5:gg=.5:gb=.5:br=.5:bg=.5:bb=.5,"
-            f"format=gray,sobel=scale={on.height / 1280:.4f},split=2[{shot}_sharp][{shot}_wide]"
+            f"[{shot}_edges]gblur=sigma={softness:.3f},"
+            f"sobel=scale={EDGE_STRENGTH * softness:.4f}[{shot}_steep]"
         ),
+        *_brightest(f"{shot}_steep", f"{shot}_edge"),
+        f"[{shot}_edge]split=2[{shot}_sharp][{shot}_wide]",
         f"[{shot}_wide]{small},{blurred(AROUND_A_LINE)},{full}[{shot}_around]",
         (
             f"[{shot}_sharp][{shot}_around]lut2="
