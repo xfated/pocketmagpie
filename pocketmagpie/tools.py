@@ -293,11 +293,15 @@ def encode_gray_frames(
 
 
 def _run(
-    name: str, command: Sequence[str | Path], timeout: float, stdin: bytes = b""
+    name: str,
+    command: Sequence[str | Path],
+    timeout: float,
+    stdin: bytes = b"",
+    env: dict[str, str] | None = None,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
-        command, stdin=pipe, stdout=pipe, stderr=pipe, env={}
+        command, stdin=pipe, stdout=pipe, stderr=pipe, env=env or {}
     ) as process:
 
         def watch(stopped: threading.Event) -> None:
@@ -319,6 +323,24 @@ def _run(
     if process.returncode:
         raise _failed(name, errors)
     return printed
+
+
+GH_SECONDS = 60
+
+
+def run_gh(*args: str) -> str:
+    gh = find_tool("gh")
+    if gh is None:
+        raise ToolError("gh is missing")
+    # gh finds its sign-in through the user's environment. It must send no usage
+    # report, ask nothing and look for no update.
+    quiet = {
+        "GH_TELEMETRY": "false",
+        "GH_PROMPT_DISABLED": "1",
+        "GH_NO_UPDATE_NOTIFIER": "1",
+    }
+    printed = _run("gh", [gh, *args], GH_SECONDS, env=dict(os.environ) | quiet)
+    return printed.decode(errors="replace").strip()
 
 
 def ffmpeg_filters() -> str:

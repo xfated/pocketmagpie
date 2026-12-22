@@ -34,6 +34,10 @@ The values here are made up. Only the keys are fixed.
 }
 ```
 
+- `song_start` is the song time heard first. `song_delay` (left out or 0 for none) is the
+  seconds of silence in the reel before it, for example for a title in silence. That
+  silence has no beats, so give cuts in it in seconds. The clips' own sound and sound
+  effects are still heard there.
 - `in` is seconds into the clip. `until` is where the shot ends in the reel, in seconds or
   as a beat such as `8b`.
 - A shot can be `{"moment": "m7"}`: it starts where the moment starts and runs to its end,

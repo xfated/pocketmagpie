@@ -396,6 +396,9 @@ class ToolRequest(State):
     actor: str = "unknown"
     built: AwareDatetime | None = None
     skill: str | None = None
+    shown: str | None = None
+    started: AwareDatetime | None = None
+    issue: str | None = None
 
 
 class ToolRequests(State):
@@ -409,7 +412,7 @@ def tool_requests() -> list[ToolRequest]:
 
 
 @contextmanager
-def _changed_requests() -> Iterator[list[ToolRequest]]:
+def changed_requests() -> Iterator[list[ToolRequest]]:
     path = config_path().with_name("tool_requests.json")
     with locked(path.with_suffix(".lock")):
         requests = tool_requests()
@@ -446,7 +449,7 @@ def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     if skill is not None and skill not in (known := kit_skills()):
         raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
-    with _changed_requests() as requests:
+    with changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
         made = ToolRequest(
@@ -456,17 +459,22 @@ def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
     return made
 
 
+def numbered_request(requests: list[ToolRequest], number: int) -> ToolRequest:
+    for found in requests:
+        if found.id == number:
+            return found
+    raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
+
+
 def mark_built(number: int) -> ToolRequest:
     refuse_claude(
         "A builder marks a tool as built, not an editor session. "
         "Fix: ask the user to tell the builder."
     )
-    with _changed_requests() as requests:
-        for found in requests:
-            if found.id == number:
-                found.built = found.built or datetime.now().astimezone()
-                return found
-    raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
+    with changed_requests() as requests:
+        found = numbered_request(requests, number)
+        found.built = found.built or datetime.now().astimezone()
+    return found
 
 
 class Note(State):

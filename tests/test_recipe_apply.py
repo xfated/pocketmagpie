@@ -146,8 +146,10 @@ def test_applying_a_recipe_to_new_footage_lays_what_carries_over_and_leaves_the_
     source, target
 ):
     carried = Recipe.load(recipe_path(source)).cut()
+    pmag("set", "song.delay=1")
     result = apply(source)
     head = load_revision(target)
+    assert head.settings.song.delay == 0
     assert head.command == f"recipe apply {source[1].name}"
     assert head.actor
     assert result["steps"] == {

@@ -7,6 +7,7 @@ const LABELS = {
   formats: "Formats",
   length: "Length, in seconds",
   "song.start": "Start of the song, in seconds",
+  "song.delay": "Silence before the song, in seconds",
   "song.fade_out": "Fade out, in seconds",
   "song.downbeat_offset": "Move the bars, in beats",
   "pacing.low": "Change the shot in quiet parts every",

@@ -238,13 +238,13 @@ def song_facts(
     settings: FitsSettings,
     hit_settings: HitsSettings,
     steps: int,
-    song_start: Seconds,
+    reel_start: Seconds,
 ) -> SongFacts:
     tempo, beat, stretches = None, None, []
     if len(song.beats) >= 2:
         length = beat_of(song.beats)
         tempo, beat = tempo_of(song.beats), round(length, 3)
-        stretches = _busy(wave, hit_times, length / steps, hit_settings, song_start)
+        stretches = _busy(wave, hit_times, length / steps, hit_settings, reel_start)
     return SongFacts(
         tempo=tempo,
         beat=beat,
@@ -738,7 +738,7 @@ def _busy(
     hits: Sequence[Seconds],
     step: Seconds,
     settings: HitsSettings,
-    song_start: Seconds,
+    reel_start: Seconds,
 ) -> list[Busy]:
     runs: list[list[Seconds]] = []
     for at in sorted(hits):
@@ -751,7 +751,7 @@ def _busy(
             start=run[0],
             end=run[-1],
             hits=len(run),
-            level_db=_level_db(wave, song_start + run[0], song_start + run[-1]),
+            level_db=_level_db(wave, reel_start + run[0], reel_start + run[-1]),
         )
         for run in runs
         if len(run) >= 2 and run[-1] - run[0] >= settings.busy_seconds - 1e-9
@@ -813,9 +813,9 @@ def _song(folder: Folder, settings: FitsSettings) -> SongFacts | None:
     return song_facts(
         load_song(folder),
         load_waveform(folder),
-        [each.at for each in reel_onsets(folder, song.start)],
+        [each.at for each in reel_onsets(folder, song)],
         settings,
         folder_settings(folder).hits,
         song.steps_per_beat,
-        song.start,
+        song.reel_start,
     )

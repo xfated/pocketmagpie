@@ -46,8 +46,9 @@ PocketMagpie does that work for you, and leaves the taste to you.
   1080p and 4K, all from one edit. Nothing is ever stretched.
 - 🗂️ **One folder is one project.** Point it at a folder. That's it. Your clips stay where
   they are.
-- 🔒 **Private by design.** No upload, no cloud render, no account. Everything is rendered
-  on your Mac, and your clips' location data never leaves it.
+- 🔒 **Private by design.** Your video files are never uploaded, there is no cloud render, and
+  you need no account to make videos. If Claude edits, it sees small sheets of stills and text.
+  Your clips' location data never leaves your Mac.
 
 ## What you need
 
@@ -430,6 +431,8 @@ but only to `~/Downloads`.
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
+| `pmag tool-requests` | List the tools that were asked for, and whether each was sent |
+| `pmag send-request <number>` | Preview a tool request, then send it with `--yes` as a public GitHub issue |
 | `pmag clean [proxies] [cache] [renders]` | Free space by emptying those folders in `.pocketmagpie` (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
 
 Every command has `--help`, and many have `--dry-run` to show what they would do. Add
@@ -462,6 +465,16 @@ transitions, moves, insets and sound effects.
 ## Contributing
 
 Ideas and bug reports are welcome as [issues](https://github.com/xfated/pocketmagpie/issues).
+
+To get a tool that PocketMagpie lacks:
+
+1. **Request it.** `pmag request-tool "<what it must do>" --why "<the idea that needs it>"`
+   saves it on your Mac (Claude can do this for you). `pmag send-request <number>` shows the
+   public issue it would make, and `--yes` sends it. With [`gh`](https://cli.github.com) signed
+   in, pmag posts it. Otherwise GitHub opens in your browser and you press Create.
+2. **Build it**, if you like. Anyone can: fork the repository, work on a branch and open a pull
+   request with `Closes #<issue>` in its description.
+
 To work on the code, read [`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md)
 first, and run the tests with `just test`. `just screenshots` remakes the reel and pictures
 above.
