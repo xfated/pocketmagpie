@@ -83,7 +83,12 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, required_tools, run_tool
+from pocketmagpie.tools import (
+    ToolError,
+    ffmpeg_reads_options_from_files,
+    required_tools,
+    run_tool,
+)
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -813,15 +818,20 @@ def _filters(
 
 # One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
 LONGEST_INLINE_FILTERS = 60_000
-WHOLE_GRAPH_SCRIPT = "-filter_complex_script"
-FILTER_SCRIPT = "-filter_script:v"
 
 
 def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list[str]:
     if len(filters) <= LONGEST_INLINE_FILTERS:
         return ["-filter_complex" if whole else "-vf", filters]
     script = _filter_script(folder.state / "cache/filters", filters)
-    return [WHOLE_GRAPH_SCRIPT if whole else FILTER_SCRIPT, str(script)]
+    option = _script_options()[0 if whole else 1]
+    return [option, str(script)]
+
+
+def _script_options() -> tuple[str, str]:
+    if ffmpeg_reads_options_from_files():
+        return "-/filter_complex", "-/filter:v"
+    return "-filter_complex_script", "-filter_script:v"
 
 
 def _filter_script(directory: Path, filters: str) -> Path:
@@ -1368,7 +1378,7 @@ def _plain(speed: Speed) -> float:
 def _played_from_the_start(options: list[str], starts: list[float]) -> list[str]:
     trimmed = [_trimmed(option, starts) for option in options]
     for place, option in enumerate(options):
-        if option in (WHOLE_GRAPH_SCRIPT, FILTER_SCRIPT):
+        if option in _script_options():
             script = Path(options[place + 1])
             filters = _trimmed(script.read_text(), starts)
             trimmed[place + 1] = str(_filter_script(script.parent, filters))

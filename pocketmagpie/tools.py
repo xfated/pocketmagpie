@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextvars import ContextVar
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 from types import FrameType
 from typing import IO, Any, Literal
@@ -241,6 +242,21 @@ def run_tool(
         printed = _run(name, command, timeout, listed, while_working=while_working)
         partial.replace(output)
     return printed
+
+
+# ffmpeg 7.0 brought `-/option file`, and 9.0 dropped the older `-filter_script`.
+FIRST_FFMPEG_WITH_OPTIONS_FROM_FILES = 7
+
+
+def ffmpeg_reads_options_from_files() -> bool:
+    return _reads_options_from_files(_ffmpeg())
+
+
+@cache
+def _reads_options_from_files(ffmpeg: str) -> bool:
+    printed = printed_by(ffmpeg, "-version") or ""
+    stated = re.match(r"ffmpeg version n?(\d+)\.", printed)
+    return not stated or int(stated[1]) >= FIRST_FFMPEG_WITH_OPTIONS_FROM_FILES
 
 
 def frame_rate(fps: float) -> Fraction:

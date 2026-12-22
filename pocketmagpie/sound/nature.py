@@ -372,91 +372,6 @@ def _waterfall(
     )
 
 
-CRACKLE_BANK = 48
-FIRE_BURSTS_PER_SECOND = 2.2
-FIRE_LONE_CLICKS_PER_SECOND = 5
-FIRE_POPS_PER_SECOND = 0.45
-FIRE_ROAR_LEVEL = 0.05
-FIRE_HISS_LEVEL = 0.004
-FIRE_PEAK_LIMIT = 0.4
-
-
-def _crackle(brightness: float, rng: np.random.Generator) -> np.ndarray:
-    seconds = rng.uniform(0.001, 0.005)
-    time = times(seconds)
-    low_hz = rng.uniform(1000, 3000) * (0.7 + 0.6 * brightness)
-    high_hz = low_hz * rng.uniform(1.6, 3.0)
-    snap = noise_band(4 * len(time), rng, low_hz, high_hz)[: len(time)]
-    return np.asarray(snap * ramp_in(time, 0.0002) * np.exp(-time * 5 / seconds))
-
-
-def _pop(brightness: float, rng: np.random.Generator) -> np.ndarray:
-    time = times(0.08)
-    body_hz = rng.uniform(140, 320) * (0.8 + 0.4 * brightness)
-    body = tone(body_hz, time) * ramp_in(time, 0.001) * np.exp(-time * 70)
-    snap = noise_band(len(time), rng, 800, 4000 + 4000 * brightness)
-    return np.asarray(0.5 * body + 0.4 * snap * np.exp(-time * 350), dtype=float)
-
-
-def _crackle_levels(count: int, rng: np.random.Generator) -> np.ndarray:
-    return np.asarray(np.minimum(0.07 * (1 + rng.pareto(1.3, count)), 1.0))
-
-
-def _crackle_times(length: Seconds, rng: np.random.Generator) -> np.ndarray:
-    bursts = max(int(length * FIRE_BURSTS_PER_SECOND), 1)
-    found = [rng.uniform(0, length, int(length * FIRE_LONE_CLICKS_PER_SECOND))]
-    for start in rng.uniform(0, length, bursts):
-        gaps = rng.exponential(rng.uniform(0.008, 0.05), int(rng.pareto(1.2) * 4) % 24)
-        found.append(start + np.concatenate([[0.0], np.cumsum(gaps)]))
-    return np.concatenate(found)
-
-
-def _campfire(
-    time: np.ndarray, settings: Settings, rng: np.random.Generator
-) -> np.ndarray:
-    bright, count, length = settings.brightness, len(time), seconds_of(time)
-    roar = noise_band(count, rng, 80, 250 + 300 * bright) * _flutter(count, rng, 8, 0.4)
-    hiss = noise_band(count, rng, 1500, 4000 + 6000 * bright)
-    made = FIRE_ROAR_LEVEL * roar + FIRE_HISS_LEVEL * (0.5 + bright) * hiss * _flutter(
-        count, rng, 2, 0.3
-    )
-    bank = [_crackle(bright, rng) for _ in range(CRACKLE_BANK)]
-    offered = _crackle_times(length, rng)
-    for at, level in zip(offered, _crackle_levels(len(offered), rng), strict=True):
-        place_round(made, bank[int(rng.integers(CRACKLE_BANK))], at, level)
-    for at in rng.uniform(0, length, max(int(length * FIRE_POPS_PER_SECOND), 1)):
-        place_round(made, _pop(bright, rng), at, rng.uniform(0.5, 1.0))
-    return np.asarray(FIRE_PEAK_LIMIT * np.tanh(made / FIRE_PEAK_LIMIT), dtype=float)
-
-
-CICADA_SWELL_LOWEST = 0.12
-
-
-def _cicada(time: np.ndarray, centre_hz: float, rng: np.random.Generator) -> np.ndarray:
-    length = seconds_of(time)
-    near = np.exp(-(((frequencies(len(time)) - centre_hz) / (0.07 * centre_hz)) ** 2))
-    rasp = steady(spectrum_shaped(noise(len(time), rng), near))
-    pulses_hz = whole_cycles_hz(rng.uniform(100, 170), length)
-    wavering = 0.6 * slow_wave(time, 0.4, rng)
-    cycle = 0.5 + 0.5 * np.cos(TWO_PI * pulses_hz * time + wavering)
-    rise = 0.5 + 0.5 * slow_wave(time, rng.uniform(3, 6), rng)
-    swelling = CICADA_SWELL_LOWEST + (1 - CICADA_SWELL_LOWEST) * rise**1.5
-    return np.asarray(rasp * (0.05 + cycle**3) * swelling, dtype=float)
-
-
-def _cicadas(
-    time: np.ndarray, settings: Settings, rng: np.random.Generator
-) -> np.ndarray:
-    insects = int(rng.integers(2, 4))
-    homes = rng.permutation(np.linspace(-500, 500, insects))
-    made = np.zeros(len(time))
-    for number in range(insects):
-        centre_hz = 5000 + 1500 * settings.brightness + homes[number]
-        level = 1.0 if number == 0 else rng.uniform(0.25, 0.55)
-        made += level * _cicada(time, centre_hz + rng.uniform(-150, 150), rng)
-    return made
-
-
 UNDERWATER_GROUP_EVERY_SECONDS = 3.5
 
 
@@ -500,12 +415,6 @@ KINDS: dict[str, Kind] = {
     ),
     "stream": Kind(12, _stream, "A brook running: by a stream, in woods.", 120, True),
     "waterfall": Kind(12, _waterfall, "A waterfall's steady rush.", 120, True),
-    "campfire": Kind(
-        12, _campfire, "A wood fire: low roar, crackles and pops.", 120, True
-    ),
-    "cicadas": Kind(
-        10, _cicadas, "Cicadas' rasping drone: a hot summer day.", 120, True
-    ),
     "underwater": Kind(
         12,
         _underwater,

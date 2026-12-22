@@ -290,9 +290,12 @@ with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh
 licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
 and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
 work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
-`pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
-`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes
-in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+`pmag sounds find <words>` looks for sounds you may use. Real recordings of birds, a
+stream, wind, a fire, crickets, a boat and a coffee shop come first: `pmag sounds get` fetches them from
+Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s sounds (an 18 MB
+download each time). Then it looks on Openverse and, with a free key in
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. It shows only sounds that need no credit.
+`--licence any` adds CC BY ones, whose credit must go in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
 
 A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render

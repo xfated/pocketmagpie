@@ -132,7 +132,7 @@ from pocketmagpie.song import analyse_song
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
-from pocketmagpie.sound import extract, library, online
+from pocketmagpie.sound import extract, library, online, recordings
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
@@ -3601,15 +3601,15 @@ def find_sounds(
     licence: Annotated[
         str,
         typer.Option(
-            help="any: cc0, public domain or by (needs a credit). cc0: no credit."
+            help="cc0: cc0 and public domain, which need no credit. any: also by, which needs a credit in every post."
         ),
-    ] = "any",
+    ] = "cc0",
     count: Annotated[
         int, typer.Option(min=1, help="Most sounds from each place.")
     ] = online.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    """Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
     found = online.find(" ".join(words), licence, count)
     if as_json:
         _print_json(found)
@@ -3632,7 +3632,7 @@ def get_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads an 18 MB archive from Ubuntu and keeps the one recording, raised to an even loudness. Freesound gives a preview quality file."""
     library.check_free_name(name)
     library.check_role(role)
     row = online.details(identifier)
@@ -3764,10 +3764,19 @@ def make_sound(
 
 @sounds.command("kinds")
 def sound_kinds(as_json: Json = False) -> None:
-    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam."""
+    """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam. Also lists the recordings that `sounds get` can download."""
     groups = sound_make.kinds_by_group()
+    recorded = [
+        {
+            "id": each.identifier,
+            "title": each.title,
+            "length": each.length,
+            "licence": each.licence,
+        }
+        for each in recordings.RECORDINGS
+    ]
     if as_json:
-        _print_json({"groups": groups})
+        _print_json({"groups": groups, "recordings": recorded})
         return
     for group, kinds in groups.items():
         say(f"{group}:")
@@ -3776,6 +3785,9 @@ def sound_kinds(as_json: Json = False) -> None:
             say(
                 f"  {name:<15} {facts['length']:g} s, up to {facts['longest']:g} s{loops}. {facts['about']}"
             )
+    say("recordings (pmag sounds get <id>):")
+    for row in recorded:
+        say(f"  {row['id']:<22} {row['length']:g} s, {row['licence']}")
 
 
 @sounds.command("tag")
