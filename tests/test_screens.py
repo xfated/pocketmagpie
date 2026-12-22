@@ -6,6 +6,7 @@ import pytest
 from helpers import fails, ffmpeg, pmag
 
 from pocketmagpie import screens
+from pocketmagpie.analyse import load_shots
 from pocketmagpie.layers import text
 from pocketmagpie.scan import library
 from pocketmagpie.state import open_folder
@@ -154,3 +155,13 @@ def test_a_screen_that_cannot_be_drawn_says_how_to_fix_it(folder, spec, said):
 
 def test_a_name_that_is_a_path_is_refused(folder):
     assert "Fix:" in refused(CHAT, name="../ask")
+
+
+def test_a_drawn_screen_is_analysed_when_the_project_was_before(folder):
+    draw("ask", CHAT)
+    assert not (folder.state / "project/shots.json").exists()
+    pmag("analyse")
+    draw("later", CHAT | {"seconds": 6})
+    assert set(load_shots(folder).lengths) == {
+        file.id for file in library(folder).files
+    }
