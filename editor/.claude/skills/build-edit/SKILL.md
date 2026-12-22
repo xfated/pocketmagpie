@@ -210,7 +210,7 @@ times to fit the reel, or build something else from the same effects.
    `zoom`.
 2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
-   is still wanted. Leave a render that the user started unless they ask.
+   is still wanted.
 
 ## Make it again on new footage
 

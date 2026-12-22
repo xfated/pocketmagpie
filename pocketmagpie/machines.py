@@ -239,8 +239,15 @@ def _lock_holder(lines: list[Job]) -> Job | None:
     return latest if latest.state == "running" else None
 
 
-def _render_files(stamps: Path) -> tuple[Path, Path]:
-    return stamps / "render-active.lock", stamps / "render-cancel"
+class RenderFiles(NamedTuple):
+    active: Path
+    request: Path
+    obeyed: Path
+
+
+def _render_files(stamps: Path) -> RenderFiles:
+    names = ("render-active.lock", "render-cancel", "render-cancelled")
+    return RenderFiles(*(stamps / name for name in names))
 
 
 def _token(path: Path) -> bytes:
@@ -257,17 +264,16 @@ def _ending_on_hangup() -> AbstractContextManager[None]:
 
 @contextmanager
 def cancellable(stamps: Path) -> Iterator[None]:
-    active, request = _render_files(stamps)
-    # Read before the lock is taken: a cancel that sees the lock then changes it.
-    before = _token(request)
-    with _ending_on_hangup(), locked(active, kind=fcntl.LOCK_SH):
+    files = _render_files(stamps)
+    token_before_lock = _token(files.request)
+    with _ending_on_hangup(), locked(files.active, kind=fcntl.LOCK_SH):
         stop = tools.stop.get() or threading.Event()
         reset = tools.stop.set(stop)
         cancelled, ended = threading.Event(), threading.Event()
 
         def look() -> None:
             while not ended.wait(CANCEL_LOOK_SECONDS):
-                if _token(request) != before:
+                if _token(files.request) != token_before_lock:
                     cancelled.set()
                     stop.set()
                     return
@@ -278,6 +284,7 @@ def cancellable(stamps: Path) -> Iterator[None]:
             yield
         except KeyboardInterrupt:
             if cancelled.is_set():
+                replace_file(files.obeyed, _token(files.request))
                 raise UserError(RENDER_CANCELLED) from None
             raise
         finally:
@@ -292,30 +299,48 @@ class Cancel(NamedTuple):
     words: str
 
 
-def _live_render(stamps: Path) -> Job | None:
+def _live_renders(stamps: Path) -> list[Job]:
     found = [last_job(Step(name, stamps, dict)) for name in ("final", "draft")]
     live = [each for each in found if each and each.state in ("running", "queued")]
-    return min(live, key=lambda each: each.state != "running", default=None)
+    return sorted(live, key=lambda each: each.state != "running")
 
 
-def cancel_render(stamps: Path) -> Cancel:
-    active, request = _render_files(stamps)
-    if not is_locked(active, fcntl.LOCK_EX):
-        return Cancel(False, None, NOTHING_RENDERS)
-    live = _live_render(stamps)
-    replace_file(request, secrets.token_hex(8).encode())
+def _latest(stamps: Path, jobs: list[Job]) -> list[Job]:
+    lines = {line.id: line for line in Job.load_lines(stamps.parent / "jobs.jsonl")}
+    return [lines[job.id] for job in jobs]
+
+
+def _is_rendering(active: Path) -> bool:
+    # An import holds every lock of the project exclusively. Renders share this one.
+    return not is_locked(active, fcntl.LOCK_SH) and is_locked(active, fcntl.LOCK_EX)
+
+
+def _wait_until_ended(stamps: Path, asked: list[Job]) -> None:
+    active = _render_files(stamps).active
     end = time.monotonic() + CANCEL_WAIT_SECONDS
     while is_locked(active, fcntl.LOCK_EX):
+        latest = _latest(stamps, asked)
+        if latest and all(job.state not in ("running", "queued") for job in latest):
+            return
         if time.monotonic() > end:
             raise Busy(
                 "The render was told to stop but is still ending. Fix: see pmag status"
             )
         time.sleep(0.05)
-    if not live:
-        return Cancel(True, None, "The render was cancelled.")
-    lines = Job.load_lines(stamps.parent / "jobs.jsonl")
-    last = [line for line in lines if line.id == live.id][-1]
-    if last.state in ("done", "failed"):
-        words = f"The {live.step} render ended by itself before it could be cancelled."
-        return Cancel(False, live.step, words)
-    return Cancel(True, live.step, f"The {live.step} render was cancelled.")
+
+
+def cancel_render(stamps: Path) -> Cancel:
+    files = _render_files(stamps)
+    if not _is_rendering(files.active):
+        return Cancel(False, None, NOTHING_RENDERS)
+    asked = _live_renders(stamps)
+    token = secrets.token_hex(8).encode()
+    replace_file(files.request, token)
+    _wait_until_ended(stamps, asked)
+    ended = _latest(stamps, asked)
+    stopped = [job for job in ended if job.state == "cancelled"]
+    step = next((job.step for job in [*stopped, *ended]), None)
+    name = f"The {step} render" if step else "The render"
+    if stopped or _token(files.obeyed) == token:
+        return Cancel(True, step, f"{name} was cancelled.")
+    return Cancel(False, step, f"{name} ended by itself before it could be cancelled.")

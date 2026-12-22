@@ -510,15 +510,19 @@ def _below(root: int) -> dict[int, str]:
     return {pid: command[pid] for pid in found}
 
 
-def _stop(process: subprocess.Popen[bytes]) -> None:
-    # A stop that is already asked for would end ps too, and leave the program running.
+def _below_even_when_stopped(root: int) -> dict[int, str]:
     token = stop.set(None)
     try:
-        below = _below(process.pid)
-    except ToolError:
-        below = {}
+        return _below(root)
     finally:
         stop.reset(token)
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    try:
+        below = _below_even_when_stopped(process.pid)
+    except ToolError:
+        below = {}
     process.kill()
     for pid in below:
         try:

@@ -681,7 +681,7 @@ def locked(
     end = time.monotonic() + (PATIENCE if patience is None else patience)
     while not (lock := _flock(path, kind)):
         if time.monotonic() > end:
-            raise Busy(_holder_words(path) or busy if busy == BUSY else busy)
+            raise Busy((busy == BUSY and _holder_words(path)) or busy)
         time.sleep(0.05)
     try:
         if kind == fcntl.LOCK_EX:

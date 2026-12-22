@@ -274,9 +274,8 @@ def test_cancel_ends_a_running_render_and_the_next_one_works(
         found = cancel()
         step = "final" if final else "draft"
         assert json.loads(found.stdout) == {"cancelled": True, "step": step}
-        assert running.done() or running.exception(5)
         with pytest.raises(machines.UserError, match="was cancelled. Fix: pmag render"):
-            running.result()
+            running.result(5)
     assert jobs(folder) == ["done", "cancelled"]
     assert (folder.root / "made").read_text() == "d"
 
@@ -442,3 +441,51 @@ def test_a_rebuild_of_a_recipe_can_be_cancelled(folder, monkeypatch):
     monkeypatch.setattr(pipeline, "render_cut", make)
     recipe = SimpleNamespace(video=SimpleNamespace(final=False, format="wide"))
     pipeline._render_again(folder, recipe, None)
+
+
+def test_cancel_does_not_wait_for_a_render_that_starts_after_it(folder, monkeypatch):
+    monkeypatch.setattr(machines, "CANCEL_WAIT_SECONDS", 3)
+    stamps = folder.state / "project/stamps"
+    asked = stamps / "render-cancel"
+    release = threading.Event()
+
+    def later_render():
+        while not asked.exists():
+            time.sleep(0.01)
+        with cancellable(stamps):
+            release.wait(10)
+
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    with ThreadPoolExecutor() as pool:
+        pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        later = pool.submit(later_render)
+        found = machines.cancel_render(stamps)
+        release.set()
+        later.result(5)
+    assert found == (True, "draft", "The draft render was cancelled.")
+
+
+def test_cancel_does_not_claim_a_rebuild_that_ended_by_itself(folder):
+    stamps = folder.state / "project/stamps"
+    asked, inside = stamps / "render-cancel", threading.Event()
+
+    def rebuild():
+        with cancellable(stamps):
+            inside.set()
+            while not asked.exists():
+                time.sleep(0.01)
+
+    with ThreadPoolExecutor() as pool:
+        pool.submit(rebuild)
+        assert inside.wait(5)
+        found = machines.cancel_render(stamps)
+    words = "The render ended by itself before it could be cancelled."
+    assert found == (False, None, words)
+
+
+def test_cancel_during_an_import_says_nothing_renders(folder):
+    stamps = folder.state / "project/stamps"
+    with locked(stamps / "render-active.lock"):
+        found = machines.cancel_render(stamps)
+    assert found == (False, None, "Nothing is rendering.")
