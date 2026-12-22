@@ -107,7 +107,7 @@ def test_active_shows_every_setting_in_use(pmag, folder, tmp_path):
     assert plain.splitlines()[0] == f"Folder: {folder.root}"
     assert "Saved vibes: none" in plain
     assert "Captions language: auto (default)" in plain
-    assert "Captions transcriber: ffmpeg_whisper (default)" in plain
+    assert "Captions transcriber: whisper_cli (default)" in plain
     assert "Whisper model: default" in plain
     config = state.config()
     config.vibes = {"calm_day": {"length": 20}}
@@ -124,7 +124,7 @@ def test_active_shows_every_setting_in_use(pmag, folder, tmp_path):
         "recent_folders": [str(folder.root)],
         "saved_vibes": ["calm_day"],
         "captions_language": "fr",
-        "captions_transcriber": "ffmpeg_whisper",
+        "captions_transcriber": "whisper_cli",
         "whisper_model": str(tmp_path / "model.bin"),
     }
 

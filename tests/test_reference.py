@@ -33,7 +33,7 @@ from pocketmagpie.reference import (
 from pocketmagpie.song import RATE
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, find_onsets
-from pocketmagpie.state import ReferenceSettings, UserError, open_folder
+from pocketmagpie.state import ReferenceSettings, UserError, Word, open_folder
 from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -737,7 +737,12 @@ class Fake:
         self.ends.append(end)
         return [
             Segment(start=1, end=2, text="hi"),
-            Segment(start=2, end=3, text="at 1.2345, 103.8765"),
+            Segment(
+                start=2,
+                end=3,
+                text="at 1.2345, 103.8765",
+                words=[Word(start=2, text="1.2345,")],
+            ),
         ]
 
 
@@ -779,6 +784,7 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
         {"shot": 2, "at": 3, "from_beat": 0, "on_beat": True}
     ]
     assert [line["text"] for line in read["speech"]] == ["hi", reference.HIDDEN_PLACE]
+    assert "1.2345" not in json.dumps(read["speech"])
     assert len(read["loudness"]) == 6
     assert read["length"] == 6 and read["fps"] == 30
     assert read["stills"] == 2 and Path(read["storyboard"]).is_file()

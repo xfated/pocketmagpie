@@ -19,11 +19,16 @@ from pocketmagpie.songs import (
     lyrics_after_cuts,
     songs,
 )
-from pocketmagpie.state import UserError, config, config_path, open_folder
+from pocketmagpie.state import UserError, Word, config, config_path, open_folder
 
 MODEL = Path("/private/place/models/ggml-test.bin")
 SUNG = [
-    Segment(start=1.0, end=2.0, text="sailing on the sea"),
+    Segment(
+        start=1.0,
+        end=2.0,
+        text="sailing on the sea",
+        words=[Word(start=1.0, text="sailing"), Word(start=1.5, text="on")],
+    ),
     Segment(start=3.0, end=4.0, text="hold my hand"),
     Segment(start=5.0, end=6.0, text="boat at night"),
 ]
@@ -263,3 +268,40 @@ def test_a_line_after_the_start_but_before_the_first_beat_is_named_so(capsys):
     placed = _placed_line(LyricLine(start=10.2, end=11, text="hi"), 10.0, [0.5, 1.0])
     _say_lyrics({"lyrics": [placed]})
     assert "before the first beat" in capsys.readouterr().out
+
+
+def test_the_words_of_each_line_are_saved_and_shown(tmp_path, fake):
+    keep_song(tmp_path)
+    shown = lyrics()["lyrics"]["lines"]
+    assert shown[0]["words"] == [
+        {"start": 1.0, "text": "sailing"},
+        {"start": 1.5, "text": "on"},
+    ]
+    assert shown[1]["words"] == []
+
+
+def test_the_projects_song_shows_the_words(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    lyrics()
+    shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    assert shown[0]["words"][1] == {"start": 1.5, "text": "on"}
+
+
+def test_lyrics_saved_without_words_still_load():
+    old = {"start": 1.0, "end": 2.0, "text": "old"}
+    assert LyricLine.model_validate(old).words == []
+
+
+def test_the_words_of_a_kept_line_move_with_it():
+    parent = Lyrics(
+        transcriber="fake",
+        model="m.bin",
+        language="en",
+        lines=[
+            LyricLine(
+                start=6, end=7, text="after", words=[Word(start=6, text="after")]
+            ),
+        ],
+    )
+    mapped = lyrics_after_cuts(parent, [Cut(start=3, end=4, reason="asked")])
+    assert mapped.lines[0].words == [Word(start=5, text="after")]

@@ -48,6 +48,7 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    Word,
     ask_user_to,
     file_hash,
     file_sha256,
@@ -80,6 +81,7 @@ class LyricLine(State):
     start: Seconds
     end: Seconds
     text: str
+    words: list[Word] = Field(default_factory=list)
 
 
 class Lyrics(State):
@@ -291,7 +293,14 @@ def lyrics_after_cuts(lyrics: Lyrics, cuts: list[Cut]) -> Lyrics:
             return None
         earlier = sum(c.end - c.start for c in cuts if c.end <= line.start)
         return line.model_copy(
-            update={"start": line.start - earlier, "end": line.end - earlier}
+            update={
+                "start": line.start - earlier,
+                "end": line.end - earlier,
+                "words": [
+                    word.model_copy(update={"start": word.start - earlier})
+                    for word in line.words
+                ],
+            }
         )
 
     kept = [line for line in map(moved, lyrics.lines) if line]

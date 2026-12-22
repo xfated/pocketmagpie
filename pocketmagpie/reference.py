@@ -1027,7 +1027,7 @@ def _cleaned_text(text: str) -> str:
 
 
 def _cleaned_line(line: Segment) -> Segment:
-    return line.model_copy(update={"text": _cleaned_text(line.text)})
+    return line.model_copy(update={"text": _cleaned_text(line.text), "words": []})
 
 
 def recognise_text(picture: Picture) -> list[str]:
