@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -7,6 +8,15 @@ from helpers import pmag
 
 from pocketmagpie.state import open_folder
 from pocketmagpie.tools import find_tool
+from pocketmagpie.typing_camera import (
+    Rest,
+    Typed,
+    camera,
+    grown,
+    keyed_columns,
+    taps,
+    zoomed,
+)
 from pocketmagpie.typing_seen import find_bursts
 
 RATE = 30
@@ -154,3 +164,79 @@ def test_the_command_prints_the_keys_in_seconds_of_the_clip(screen_clip):
     ]
     assert burst["keys"][0]["x"] == pytest.approx((LEFT + 2 * CELL_WIDE) / WIDE, 0.02)
     assert (burst["from"], burst["to"]) == (1, 2.2)
+
+
+def typed(first, *places, sent=None, every=6):
+    keys = [(first + number * every, x, y) for number, (x, y) in enumerate(places)]
+    return Typed(keys, sent)
+
+
+def along(y=0.5, first=30, start=0.2, **more):
+    return typed(first, *((start + 0.05 * number, y) for number in range(10)), **more)
+
+
+def test_the_camera_is_there_on_the_first_key_and_back_after_the_hold():
+    share = camera([along()], 150, RATE, 0.6)[:, 0]
+    last = 30 + 9 * 6
+    assert not share[: 30 - 18 + 1].any() and share[30] == 1
+    assert share[21] == pytest.approx(0.5, abs=0.01)
+    assert (share[30 : last + 12 + 1] == 1).all()
+    assert not share[last + 12 + 18 :].any()
+
+
+def test_the_camera_follows_the_caret():
+    track = camera([along()], 150, RATE, 0.6)
+    assert (np.diff(track[30:85, 1]) >= 0).all()
+    assert track[60, 1] == pytest.approx(0.45, abs=0.02)
+
+
+def test_the_camera_holds_until_the_line_is_sent():
+    share = camera([along(sent=120)], 200, RATE, 0.6)[:, 0]
+    assert share[120] == 1 and share[125] < 1
+
+
+def test_bursts_close_together_are_glided_across_and_far_ones_are_not():
+    near = camera([along(), along(y=0.7, first=130)], 300, RATE, 0.6)
+    assert (near[84:130, 0] == 1).all()
+    assert (np.diff(near[84:140, 2]) >= 0).all() and near[140, 2] == pytest.approx(0.7)
+    far = camera([along(), along(first=200)], 300, RATE, 0.6)
+    assert far[150, 0] == 0
+
+
+def test_a_zoomed_shot_never_shows_past_its_picture():
+    corner = typed(30, *[(1.0, 0.0)] * 6)
+    zoom, x, y = zoomed(camera([corner], 120, RATE, 0.6), 2).T
+    assert (zoom[0], x[0], y[0]) == (1, 0.5, 0.5)
+    assert (zoom[40], x[40], y[40]) == (2, 0.75, 0.25)
+    assert (np.abs(x - 0.5) <= 0.5 - 0.5 / zoom + 1e-9).all()
+
+
+def test_a_grown_inset_covers_the_width_it_is_wider_than_and_else_stays_inside():
+    edge = typed(30, *[(1.0, 0.0)] * 6)
+    rest = Rest(x=0.5, y=0.4, scale=1)
+    x, y, scale = grown(camera([edge], 120, RATE, 0.6), rest, (0.9, 0.4), 2).T
+    assert (x[0], y[0], scale[0]) == (0.5, 0.4, 1)
+    assert scale[40] == 2
+    assert x[40] == pytest.approx(1 - 0.9)
+    assert y[40] == pytest.approx(0.6)
+
+
+def test_a_track_becomes_few_keys_that_stay_on_it():
+    track = zoomed(camera([along()], 150, RATE, 0.6), 2)
+    zoom, _, _ = keyed_columns(track, 30, RATE)
+    assert len(zoom) < 50
+    assert (zoom[0].at, zoom[-1].at) == (1, round(179 / RATE, 6))
+    times, amounts = [key.at for key in zoom], [key.value for key in zoom]
+    on_frames = np.interp((30 + np.arange(150)) / RATE, times, amounts)
+    assert np.abs(on_frames - track[:, 0]).max() < 0.01
+
+
+def test_taps_are_one_a_frame_never_the_same_twice_and_a_little_uneven():
+    found = taps([10, 14, 14, 20, 26, 32], ["a", "b", "c"], -6, RATE)
+    assert [use.at for use in found] == [
+        round(frame / RATE, 6) for frame in (10, 14, 20, 26, 32)
+    ]
+    assert all(one.sound != next_.sound for one, next_ in pairwise(found))
+    assert all(-10 <= use.volume <= -6 and use.align == "peak" for use in found)
+    assert len({use.volume for use in found}) > 1
+    assert taps([10, 14, 14, 20, 26, 32], ["a", "b", "c"], -6, RATE) == found

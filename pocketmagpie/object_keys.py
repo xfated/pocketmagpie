@@ -162,7 +162,7 @@ def _filled(anchors: Positions) -> Positions:
     )
 
 
-def _smoothed(positions: Positions, reach: int) -> Positions:
+def smoothed(positions: Positions, reach: int) -> Positions:
     last = len(positions) - 1
     reaches = (min(reach, at, last - at) for at in range(len(positions)))
     means = [
@@ -238,7 +238,7 @@ def _keys_of_format(
         ]
     )
     shown = in_frame(_filled(anchors), shot, part, frame, surround)
-    smooth = _smoothed(shown, int(tracking.smooth * fps / 2))
+    smooth = smoothed(shown, int(tracking.smooth * fps / 2))
     shifted = (smooth + tracking.offset).round(POSITION_DIGITS)
     placed = np.clip(shifted, POSITION.low, POSITION.high)
     kept = thinned(placed, tracking.tolerance)
