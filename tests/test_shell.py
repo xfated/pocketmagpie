@@ -2679,3 +2679,39 @@ def test_two_quick_restarts_start_one_app_and_it_stops_on_quit(background, monke
 
     drive(script, PORT)
     assert len(stops) == 1
+
+
+def test_a_slow_check_for_the_app_does_not_leave_a_second_app_running_after_a_restart(
+    monkeypatch,
+):
+    monkeypatch.setattr(chat, "stop_app", lambda port: False)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: time.sleep(0.5) or False)
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+    started = []
+    real = chat.start_app
+    monkeypatch.setattr(
+        chat,
+        "start_app",
+        lambda *a: started.append(real(*a)) or started[-1],
+    )
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.1)
+        await submit(pilot, shown, "/app restart")
+        await until(pilot, lambda: len(started) == 2 and not shown.launching)
+
+    drive(script, PORT)
+    deadline = time.monotonic() + 5
+    while len(stops) < len(started):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert {id(each) for each in stops} == {id(each) for each in started}

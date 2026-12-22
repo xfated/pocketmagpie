@@ -629,6 +629,7 @@ class ShellApp(App[str | None]):
         self.background: tools.Detached | None = None
         self.launching = False
         self.restarting = False
+        self.app_lock = threading.Lock()
         self.exiting = False
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
@@ -848,22 +849,26 @@ class ShellApp(App[str | None]):
             self.restarting = self.restarting and not restart
 
     def launch(self, restart: bool) -> None:
-        if restart:
-            self.stop_app()
-        elif chat.is_pocketmagpie(self.port):
+        app = None
+        with self.app_lock:
+            answering = not restart and chat.is_pocketmagpie(self.port)
+            if not answering and not restart and self.background:
+                self.note_from_thread(chat.not_answering(self.port, APP_RESTART))
+                return
+            if not answering:
+                if restart:
+                    self.stop_app()
+                app = chat.start_app(
+                    self.port, self.note_from_thread, "pmag shell", APP_RESTART
+                )
+                if app and self.exiting:
+                    app.stop()
+                elif app:
+                    self.background = app
+        if answering:
             self.launching = False
             self.reopen_page()
-            return
-        elif self.background:
-            self.note_from_thread(chat.not_answering(self.port, APP_RESTART))
-            return
-        app = chat.start_app(
-            self.port, self.note_from_thread, "pmag shell", APP_RESTART
-        )
-        self.background = app
-        if app and self.exiting:
-            app.stop()
-        elif app:
+        elif app and not self.exiting:
             self.note_from_thread(f"Starting the app at http://127.0.0.1:{self.port}.")
             self.watch_app_start(app)
 
