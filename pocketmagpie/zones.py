@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from math import ceil
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self
@@ -50,6 +50,7 @@ SIGMAS_PER_EDGE = 3
 ANTIALIASING = 4
 SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
+AMOUNT_SIDE = 8
 # `pmag frames` prints times to 3 decimals, so a frame's time can read a little late.
 MOST_ROUNDED_UP = 0.0005
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
@@ -255,6 +256,7 @@ class Stage(NamedTuple):
     outside: str
     inside: str
     mask: Path | None
+    amount: Path | None = None
 
 
 def stage(cache: Path, zone: Zone, mask: Path | None, show_mask: bool = False) -> Stage:
@@ -278,17 +280,25 @@ class Zoned(NamedTuple):
     def filters(self, whole_to_shown: str, size: Sequence[int], fps: float) -> str:
         text = "format=gbrp16le,"
         for number, each in enumerate(self.stages):
-            if each.mask is None:
-                text += f"{each.inside},"
-                continue
             name = f"{self.label}zone{number}"
-            text += (
-                f"split[{name}a][{name}b];"
-                f"[{name}a]{each.outside or 'null'}[{name}o];"
-                f"[{name}b]{each.inside or 'null'}[{name}i];"
-                f"{shown_mask(each.mask, whole_to_shown, size, fps)},{GRAY_TO_RGB16}[{name}w];"
-                f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps},"
-            )
+            staged = each.inside
+            if each.mask is not None:
+                staged = (
+                    f"split[{name}a][{name}b];"
+                    f"[{name}a]{each.outside or 'null'}[{name}o];"
+                    f"[{name}b]{each.inside or 'null'}[{name}i];"
+                    f"{shown_mask(each.mask, whole_to_shown, size, fps)},{GRAY_TO_RGB16}[{name}w];"
+                    f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps}"
+                )
+            if each.amount is not None:
+                how_much = shown_mask(each.amount, "", size, fps)
+                staged = (
+                    f"split[{name}p][{name}q];"
+                    f"[{name}q]{staged}[{name}s];"
+                    f"{how_much},{GRAY_TO_RGB16}[{name}t];"
+                    f"[{name}p][{name}s][{name}t]maskedmerge,settb=1/{fps}"
+                )
+            text += f"{staged},"
         return text + self.then
 
 
@@ -478,38 +488,60 @@ def window_video(
     frames: list[int],
     fps: float,
 ) -> Path:
-    track = following(filmed, shape, frames) if shape else None
-    cut_out = cut_out_of_shot(filmed, thing) if thing else None
-    proxy = ready_proxy(filmed.folder, filmed.file)
-    stat = proxy.stat()
-    made = short_fingerprint(
-        [
-            ZONES_VERSION,
-            shape.model_dump(mode="json") if shape else None,
-            track.model_dump(mode="json") if track else None,
-            thing.model_dump(mode="json") if thing else None,
-            cut_out_hash(cut_out) if cut_out else None,
-            proxy.name,
-            stat.st_size,
-            filmed.size,
-            frames,
-            fps,
-        ],
-        24,
-    )
+    window = window_of(filmed, shape, thing, frames)
+    made = short_fingerprint([*window.made_from, frames, fps], 24)
     output = filmed.folder.state / "cache/effects/zones" / f"{made}.mkv"
     if output.exists():
         return output
-    window = Window(
-        shape,
-        thing,
-        filmed.size,
-        track,
-        load_saved(cut_out) if cut_out else None,
-    )
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    encode_frames(_drawn(window, frames), filmed.size, fps, output)
+    encode_frames(_drawn(window.load(), frames), filmed.size, fps, output)
+    return output
+
+
+class Windowing(NamedTuple):
+    made_from: list[object]
+    load: Callable[[], Window]
+
+
+def window_of(
+    filmed: Filmed,
+    shape: Shape | None,
+    thing: SoftObject | None,
+    frames: list[int],
+) -> Windowing:
+    track = following(filmed, shape, frames) if shape else None
+    cut_out = cut_out_of_shot(filmed, thing) if thing else None
+    proxy = ready_proxy(filmed.folder, filmed.file)
+    made_from: list[object] = [
+        ZONES_VERSION,
+        shape.model_dump(mode="json") if shape else None,
+        track.model_dump(mode="json") if track else None,
+        thing.model_dump(mode="json") if thing else None,
+        cut_out_hash(cut_out) if cut_out else None,
+        proxy.name,
+        proxy.stat().st_size,
+        filmed.size,
+    ]
+
+    def load() -> Window:
+        saved = load_saved(cut_out) if cut_out else None
+        return Window(shape, thing, filmed.size, track, saved)
+
+    return Windowing(made_from, load)
+
+
+def amount_video(cache: Path, amounts: Sequence[float], fps: float) -> Path:
+    levels = [round(amount * 255) for amount in amounts]
+    made = short_fingerprint([ZONES_VERSION, levels, fps], 24)
+    output = cache / f"amount-{made}.mkv"
+    if output.exists():
+        return output
+    refuse_links(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    side = AMOUNT_SIDE
+    pictures = (bytes([level]) * side * side for level in levels)
+    encode_frames(pictures, (side, side), fps, output)
     return output
 
 
