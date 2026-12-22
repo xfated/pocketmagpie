@@ -241,7 +241,7 @@ def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
     ]
     next_starts = [line[0][0] for line in lines[1:]] + [length]
     found = []
-    for line, next_start in zip(lines, next_starts, strict=True):
+    for line, next_start in zip(lines, next_starts, strict=False):
         joined = b"".join(word for _, word in line)
         text = _decoded(joined)
         if not _has_letter(joined) or NOISE_MARKS.match(text):

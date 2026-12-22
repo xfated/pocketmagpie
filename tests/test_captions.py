@@ -298,6 +298,10 @@ def test_a_line_ends_where_the_next_starts_or_at_the_audio_end(tmp_path):
     assert [(s.start, s.end) for s in found] == [(1.0, 2.0), (2.0, 2.5)]
 
 
+def test_sound_where_nothing_was_heard_has_no_lines():
+    assert captions.lines_of_words(words_file(), 9) == []
+
+
 def test_a_held_note_starts_a_new_line_inside_a_segment(tmp_path):
     held = words_file(segment(word(" la", 1.0), word(" la", 2.6), word(" la", 4.4)))
     found = whisper_cli(tmp_path, Calls(held)).transcribe(
