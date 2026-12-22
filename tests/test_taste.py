@@ -59,7 +59,7 @@ def test_taste_is_kept_without_a_folder_listed_filtered_and_removed():
         ).exit_code
         == 0
     )
-    assert [row["id"] for row in listed()] == ["t1", "t2", "t3"]
+    assert [row["id"] for row in listed()] == ["t3", "t2", "t1"]
     [glitch] = listed("--kind", "dislike")
     assert (glitch["id"], glitch["by"], glitch["text"]) == (
         "t2",
@@ -68,12 +68,12 @@ def test_taste_is_kept_without_a_folder_listed_filtered_and_removed():
     )
     assert pmag("taste").stdout.splitlines()[:2] == [
         "other",
-        "  t1  like  by you-terminal  Slow, warm cuts",
+        "  t3  habit  by you-terminal  -x",
     ]
     assert json.loads(pmag("taste", "remove", "t2", "--json").stdout) == {
         "removed": ["t2"]
     }
-    assert [row["id"] for row in listed()] == ["t1", "t3"]
+    assert [row["id"] for row in listed()] == ["t3", "t1"]
     assert (
         pmag(
             "taste", "add", "--topic", "other", "--kind", "like", "More"
@@ -209,9 +209,8 @@ def test_a_note_has_a_topic_and_a_source_and_old_notes_load_as_other():
     )
     add("Slow cuts", "like", "pacing", "--source", "comment 4")
     add("Big titles", "dislike", "text")
-    assert [row["topic"] for row in listed()] == ["pacing", "text", "other"]
+    assert [row["topic"] for row in listed()] == ["text", "pacing", "other"]
     assert [row["id"] for row in listed("--topic", "text")] == ["t3"]
-    assert listed("--topic", "pacing")[0]["source"] == "comment 4"
     assert pmag("taste").stdout.splitlines()[:2] == [
         "pacing",
         "  t2  like  by you-terminal  from comment 4  Slow cuts",
@@ -282,7 +281,7 @@ def test_a_replacing_note_takes_the_place_of_the_old_ones(tmp_path):
     )
     assert made["id"] == "t4" and made["replaced"] == ["t1", "t2"]
     assert [row["id"] for row in made["same_topic"]] == ["t3"]
-    assert [row["id"] for row in listed()] == ["t3", "t4"]
+    assert [row["id"] for row in listed()] == ["t4", "t3"]
     assert current_taste("t1") == "t4" and current_taste("t3") == "t3"
     plain = pmag(
         "taste",
@@ -346,7 +345,7 @@ def test_a_note_is_edited_in_place(monkeypatch):
     )
     assert changed["changed_at"]
     assert pmag("taste", "edit", "t1", "--source", "later").exit_code == 0
-    assert listed()[0]["source"] == "later"
+    assert "from later  Slower cuts" in pmag("taste").stdout
     assert pmag("taste", "edit", "t1").exit_code == 1
     assert "Nothing to change" in pmag("taste", "edit", "t1").output
     assert pmag("taste", "edit", "t9", "x").exit_code == 1
@@ -435,3 +434,67 @@ def test_a_bad_kind_topic_text_or_source_says_what_is_wrong():
     assert "A source has 1 to 120 characters" in refused["source"].output
     add("One", "like", "pacing")
     assert "A taste note has 1 to 300" in pmag("taste", "edit", "t1", " ").output
+
+
+def test_the_json_list_holds_every_note_however_long_the_list_is():
+    for number in range(MAX_TASTES - 1):
+        add_taste("like", f"Note {number} " + "é" * 120, "other", "comment 4")
+    add_taste("like", "Cuts\u00a0on the beat", "other")
+    result = pmag("taste", "--json")
+    answer = json.loads(result.stdout)
+    assert list(answer) == ["taste"] and len(answer["taste"]) == MAX_TASTES
+    assert answer["taste"][0]["text"] == "Cuts\u00a0on the beat"
+    assert "é" * 120 in result.stdout
+    assert listed("list") == answer["taste"]
+
+
+def test_the_json_list_puts_the_latest_change_first_with_its_day_and_no_more():
+    from pocketmagpie.state import config_path
+
+    note = {"kind": "like", "actor": "claude"}
+    path = config_path().with_name("taste.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "next_number": 3,
+                "tastes": [
+                    {
+                        "id": "t1",
+                        "text": "Changed later",
+                        "at": "2026-01-01T12:00:00+00:00",
+                        "changed_at": "2026-03-01T12:00:00+00:00",
+                        "changed_by": "claude",
+                        "source": "comment 4",
+                        **note,
+                    },
+                    {
+                        "id": "t2",
+                        "text": "Said between",
+                        "at": "2026-02-01T12:00:00+00:00",
+                        **note,
+                    },
+                ],
+            }
+        )
+    )
+    first, second = listed()
+    assert first == {
+        "id": "t1",
+        "kind": "like",
+        "topic": "other",
+        "by": "claude",
+        "day": "2026-03-01",
+        "text": "Changed later",
+    }
+    assert second["id"] == "t2"
+    assert pmag("taste").stdout.splitlines()[1].startswith("  t1 ")
+
+
+def test_a_note_becomes_newer_when_it_says_something_else_not_when_it_is_refiled():
+    for text in ("said first", "said second"):
+        add(text)
+    pmag("taste", "edit", "t1", "--topic", "look")
+    assert [each["id"] for each in listed()] == ["t2", "t1"]
+    pmag("taste", "edit", "t1", "said again")
+    assert [each["id"] for each in listed()] == ["t1", "t2"]

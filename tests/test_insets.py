@@ -825,6 +825,53 @@ def test_a_window_shows_the_blur_the_shot_has_there(folder, placed, region):
     assert alone.mean() > 20
 
 
+@pytest.mark.parametrize(
+    "framed",
+    [
+        ("behind=black", "fit_scale=0.8"),
+        ("behind=black", "fit_round=0.6"),
+        ("behind=#0000ff", "fit_scale=0.8", "fit_round=0.6", "fit_soft=0.01"),
+        ("behind=blur", "fit_scale=0.8", "fit_round=0.6"),
+    ],
+    ids=["smaller", "round", "smaller and soft over a colour", "over a blur"],
+)
+def test_a_window_shows_a_framed_shot_as_the_shot_is_shown(folder, framed):
+    settings = [f"framing.{each}" for each in ("default_mode=fit", *framed)]
+    pmag("set", *settings)
+    corner = box(0.1, 0.05, 0.1, 0.05)
+    pmag("build", json.dumps(window_shot(GRADIENT, corner)))
+    shot = draft_frames()[12].astype(int)
+    pmag("build", json.dumps(window_shot(GRADIENT, box(0.2, 0.35, 0.4, 0.2))))
+    assert np.abs(draft_frames()[12].astype(int) - shot).max() <= 6
+
+
+def in_small_clip(x, y):
+    return 0.5 + (x - 0.5) / 2, 0.5 + (y - 0.5) * 135 / 320 / 2
+
+
+def test_a_cut_out_of_a_window_lands_on_the_smaller_picture(folder):
+    pmag("set", "framing.default_mode=fit", "framing.fit_scale=0.5")
+    cached_cutout(folder, FIRST_PIECE, area_of(0, 0, 0.2, 1))
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, LANDS_FIRST))))
+    points = (in_small_clip(0.1, 0.5), in_small_clip(0.4, 0.5))
+    assert shown_at(draft_frames(), AFTER_THE_FIRST, *points) == ["green", "red"]
+
+
+def test_an_effect_on_an_object_lands_on_the_smaller_picture(folder):
+    pmag("set", "framing.default_mode=fit", "framing.fit_scale=0.5")
+    cached_cutout(folder, FIRST_PIECE, area_of(0, 0, 0.5, 1), end=1)
+    painted = {
+        "effect": "flat",
+        "from": 0,
+        "to": 1,
+        "settings": {"colour": "#0000ff", "object": {"at": list(FIRST_PIECE)}},
+    }
+    green = {"clip": GREEN, "in": 0, "until": 1}
+    pmag("build", json.dumps({"clips": [green], "effects": [painted]}))
+    points = (in_small_clip(0.25, 0.5), in_small_clip(0.75, 0.5), (0.1, 0.5))
+    assert shown_at(draft_frames(), 12, *points) == ["blue", "green", "other"]
+
+
 def test_an_inset_that_fits_shows_the_colour_behind_it(folder):
     fitted = {"reels_vertical": {"mode": "fit", "behind": "#0000ff"}}
     plan = shots(
