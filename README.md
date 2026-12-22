@@ -164,6 +164,10 @@ pmag render                     # a new draft of the latest cut
 Every change is a new revision, so you can always go back with `pmag edit undo` or
 `pmag edit restore`.
 
+To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
+of the open project, wherever it was started, and returns once it has ended. Finished videos
+stay.
+
 **5. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post.
@@ -437,6 +441,7 @@ but only to `~/Downloads`.
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
+| `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |

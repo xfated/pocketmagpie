@@ -216,7 +216,9 @@ times to fit the reel, or build something else from the same effects.
    that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
    `zoom`.
-2. `pmag render --draft --json`, then judge-draft.
+2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
+   runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
+   is still wanted.
 
 ## Make it again on new footage
 

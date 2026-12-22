@@ -319,9 +319,9 @@ def _run(
                 if stopped.wait(0.2):
                     process.kill()
 
-        if stopped:
-            threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
+            if stopped:
+                threading.Thread(target=watch, args=[stopped], daemon=True).start()
             if while_working:
                 printed, errors = _while_working(process, stdin, timeout)
             else:
@@ -498,7 +498,9 @@ def exiting_on_hangup(
     if ignoring_interrupt:
         handlers[signal.SIGINT] = signal.SIG_IGN
     before = {
-        number: signal.signal(number, handler) for number, handler in handlers.items()
+        number: signal.signal(number, handler)
+        for number, handler in handlers.items()
+        if signal.getsignal(number) != signal.SIG_IGN
     }
     try:
         yield
@@ -545,9 +547,11 @@ def run_program(
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
-        started = time.monotonic()
+        started, stopped = time.monotonic(), stop.get()
         try:
             while process.poll() is None:
+                if stopped and stopped.is_set():
+                    raise KeyboardInterrupt
                 if not online and (remote := _remote(process.pid, exempt_launcher)):
                     raise UserError(
                         f"The {what} opened a connection to {', '.join(remote)}, so "
@@ -589,9 +593,17 @@ def _below(root: int) -> dict[int, str]:
     return {pid: command[pid] for pid in found}
 
 
+def _below_even_when_stopped(root: int) -> dict[int, str]:
+    token = stop.set(None)
+    try:
+        return _below(root)
+    finally:
+        stop.reset(token)
+
+
 def _stop(process: subprocess.Popen[bytes]) -> None:
     try:
-        below = _below(process.pid)
+        below = _below_even_when_stopped(process.pid)
     except ToolError:
         below = {}
     process.kill()
