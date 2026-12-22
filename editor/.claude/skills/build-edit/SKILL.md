@@ -198,7 +198,7 @@ The times must fit inside the effect's length, or the render says how long it ne
 - A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
 - A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
-- Frosted glass letters that the shot shows through: `{"glass": true, "glass_frost": 0.035}`; leave `glass_frost` out for clear glass over calm footage such as sky or water; use a thick font and a large size
+- Liquid Glass letters that the shot shows through: `{"glass": true}`, and over busy footage softer: `{"glass": true, "glass_frost": 0.022, "glass_tint": 0.16}`; the glass leaves the font and its styling as they are, so pick a thick, rounded font and a large size
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
 ## Motion graphics
