@@ -1444,6 +1444,27 @@ def test_only_known_camera_places_and_sound_sources_are_kept(folder):
     assert found.notes.action_arc
 
 
+def test_still_shapes_are_kept_with_a_known_place_in_the_frame(folder):
+    clock = {"what": "a round clock", "where": "Upper centre."}
+    reply = notes_reply(
+        shapes=[{"what": "a tower", "where": "far away"}, {"where": "lower left"}]
+        + [clock] * 4,
+        light="warm, low, from the left",
+    )
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert [(each.what, each.where) for each in found.notes.shapes] == [
+        ("a round clock", "upper centre")
+    ] * watch.MAX_SHAPES
+    assert found.notes.light == "warm, low, from the left"
+
+
+def test_shapes_and_light_never_keep_a_place(folder):
+    spot = "48.85837, 2.294481"
+    reply = notes_reply(shapes=[{"what": spot, "where": "lower left"}], light=spot)
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert (found.notes.shapes, found.notes.light, found.dropped) == ([], "", 2)
+
+
 def test_sights_are_read_from_the_saved_watch_of_a_clip(folder, monkeypatch):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
@@ -1472,3 +1493,9 @@ def test_the_prompt_offers_every_camera_place_and_sound_source():
     assert f"at most {watch.MAX_EVENTS} objects" in prompt
     assert f"at most {watch.MAX_AWKWARD} objects" in prompt
     assert all(name in prompt for name in watch.CAMERA_PLACES + watch.SOUND_SOURCES)
+
+
+def test_the_prompt_asks_for_still_shapes_in_a_known_place():
+    prompt = watch.clip_prompt(3)
+    assert f"at most {watch.MAX_SHAPES} objects" in prompt
+    assert all(name in prompt for name in watch.FRAME_PLACES)
