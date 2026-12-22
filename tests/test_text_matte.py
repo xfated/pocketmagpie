@@ -64,7 +64,20 @@ def test_grown_words_start_as_still_words_and_end_white_all_over(
     assert np.abs(grown[0] - matte_of(library, size)[0]).mean() < 4
     share = (grown > 127).mean(axis=(1, 2))
     assert (np.diff(share) >= 0).all() and share[0] < 0.2
+    assert share[5] == pytest.approx(0.5, abs=0.05)
     assert (grown[-1] == 255).all()
+
+
+def test_the_first_grown_frame_has_soft_edges(library, monkeypatch):
+    stand_in_words(monkeypatch, ONE_LETTER)
+    left_edge = matte_of(library, grow=True)[0][EDGE // 2, int(0.2 * EDGE)]
+    covered = 1 - 0.2 * EDGE % 1
+    assert left_edge == pytest.approx(255 * covered, abs=20)
+
+
+def test_letters_that_already_cover_the_frame_stay_white(library, monkeypatch):
+    stand_in_words(monkeypatch, (0, 0, 1, 1))
+    assert (matte_of(library, grow=True) >= 250).all()
 
 
 def test_grown_words_that_close_run_the_opening_backwards(library, monkeypatch):
