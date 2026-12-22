@@ -112,3 +112,18 @@ def test_a_text_matte_is_the_same_shape_on_every_frame(library, monkeypatch):
     frames = checks.decode(["-filter_complex", graph])[..., 0]
     assert (frames == frames[0]).all()
     assert (frames[0][:, :HALF] == 255).all() and (frames[0][:, HALF:] == 0).all()
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"plate": "black"},
+        {"fill": False},
+        {"number": 1},
+        {"reveal_in": "up"},
+        {"spacing": [{"at": 0, "value": 0}]},
+    ],
+)
+def test_a_text_matte_takes_none_of_the_moving_text_settings(drawn, setting):
+    with pytest.raises(ValueError):
+        mattes.check("text", {**LOVE, **setting})

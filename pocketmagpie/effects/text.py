@@ -1,5 +1,6 @@
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
@@ -12,9 +13,11 @@ from pocketmagpie.effects.base import (
     Canvas,
     Colour,
     KeyedColour,
+    MotionFps,
     colour_on_frames,
     covered_frames,
     effect,
+    held_frames,
     layer_over_shot,
     shown_frames,
 )
@@ -27,6 +30,11 @@ Alignment = Literal["left", "middle", "right"]
 Piece = Literal["all", "line", "word", "letter"]
 OldEase = Literal["none", "power1", "power2", "power3", "power4"]
 Order = Literal["forward", "backward", "random", "middle", "edges"]
+Reveal = Literal["none", "up", "down", "left", "right"]
+PlateFor = Literal["all", "line"]
+Side = Literal["left", "right", "top", "bottom", "middle"]
+Thousands = Literal["", ",", ".", " "]
+NumberAs = Literal["plain", "clock"]
 Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
@@ -34,6 +42,12 @@ Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
+SPACING = Keyed(-0.5, 2)
+LARGEST_NUMBER = 999_999_999_999
+NUMBER = Keyed(-LARGEST_NUMBER, LARGEST_NUMBER)
+Padding = Annotated[float, Field(ge=0, le=2)]
+NUMBER_MARK = "{number}"
+NO_BREAK_SPACE = "\u00a0"
 SLACK = 1e-6
 MOST_FONTS = 12
 PAGE_SPACES = re.compile(
@@ -77,7 +91,10 @@ Wrap = Annotated[
 ]
 Align = Annotated[Alignment, Field(description="Of the lines.")]
 Spacing = Annotated[
-    float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
+    float,
+    Field(
+        ge=SPACING.low, le=SPACING.high, description="Between letters, part of size."
+    ),
 ]
 
 
@@ -98,6 +115,66 @@ def pieces_of(words: str, piece: Piece) -> int:
         "word": len(_split_as_the_page_does(words)),
         "letter": sum(map(_letters_in, _split_as_the_page_does(words))),
     }[piece]
+
+
+def _refuse_clashing_reveal(settings: dict[str, Any]) -> None:
+    for way, time, edge_movers in (
+        ("reveal_in", "in_time", {"from_scale": 1, "from_turn": 0}),
+        ("reveal_out", "out_time", {"to_scale": 1, "to_turn": 0}),
+    ):
+        if settings[way] == "none":
+            continue
+        if settings["curve"] != 0:
+            raise UserError(f"{way} can't follow a curve. Fix: leave curve at 0")
+        if settings[time] == 0:
+            raise UserError(f"{way} needs {time}. Fix: set {time} above 0")
+        for name, unmoved in edge_movers.items():
+            if settings[name] != unmoved:
+                raise UserError(
+                    f"{way} cuts at the edge of the piece's box, which {name} would "
+                    f"move. Fix: {way} or {name}, not both"
+                )
+
+
+def _refuse_clashing_hollow(settings: dict[str, Any]) -> None:
+    if settings["fill"]:
+        return
+    if settings["outline"] == 0:
+        raise UserError("fill false draws only the outline. Fix: set outline above 0")
+    if settings["colour_to"] is not None:
+        raise UserError(
+            "fill false has no fill for colour_to. Fix: leave colour_to out"
+        )
+
+
+def _refuse_clashing_number(settings: dict[str, Any]) -> None:
+    if settings["number"] is None:
+        return
+    if NUMBER_MARK not in settings["words"]:
+        raise UserError(f"number replaces {NUMBER_MARK}. Fix: put it in the words")
+    if settings["piece"] == "letter":
+        raise UserError("number can't arrive letter by letter. Fix: another piece")
+    if settings["curve"] != 0:
+        raise UserError("number can't follow a curve. Fix: leave curve at 0")
+
+
+def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
+    _refuse_clashing_reveal(settings)
+    _refuse_clashing_hollow(settings)
+    _refuse_clashing_number(settings)
+    if settings["delay"] > 0 and settings["times"] is not None:
+        raise UserError("times replaces delay. Fix: add the delay to each time")
+    if settings["plate"] is not None and settings["curve"] != 0:
+        raise UserError("A curve has no box for a plate. Fix: leave curve at 0")
+
+
+def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> None:
+    needed = sum(settings[name] for name in ("plate_delay", "plate_in", "plate_out"))
+    if settings["plate"] is not None and needed > available + SLACK:
+        raise UserError(
+            f"plate_delay, plate_in and plate_out need {needed:.2f} s, and the effect has "
+            f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
+        )
 
 
 def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
@@ -133,12 +210,14 @@ def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
                     f"({in_time + out_time:.2f} s) and at least one frame. "
                     "Fix: a longer step, or shorter in_time and out_time"
                 )
-    needed = arrivals[-1] + in_time + out_time
+    delays = settings["delay"] * (2 if out_time > 0 else 1)
+    needed = delays + arrivals[-1] + in_time + out_time
     available = (len(covered_frames(on)) - 1) / on.fps
+    _refuse_bad_plate_timing(settings, available)
     if needed > available + SLACK:
         raise UserError(
             f"The text is too long for its time: its {pieces} pieces need "
-            f"{needed:.2f} s from the last arrival, in_time and out_time, and the "
+            f"{needed:.2f} s from the last arrival, delay, in_time and out_time, and the "
             f"effect has {available:.2f} s. Fix: make the effect longer, or these "
             "times shorter"
         )
@@ -167,15 +246,56 @@ def _starts(settings: dict[str, Any], pieces: int) -> list[float]:
     return [n * settings["gap"] for n in range(pieces)]
 
 
+def _rounded(value: float, decimals: int) -> Decimal:
+    without_float_noise = Decimal(str(round(value, 9)))
+    return without_float_noise.quantize(Decimal(1).scaleb(-decimals), ROUND_HALF_UP)
+
+
+def _padded(whole: int, digits: int, thousands: Thousands) -> str:
+    between = NO_BREAK_SPACE if thousands == " " else thousands
+    return re.sub(r"(?<=\d)(?=(?:\d{3})+$)", between, str(whole).zfill(digits))
+
+
+def _clock(whole_seconds: int, digits: int) -> str:
+    minutes, seconds = divmod(whole_seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{str(hours).zfill(digits)}:{minutes:02d}:{seconds:02d}"
+    return f"{str(minutes).zfill(digits)}:{seconds:02d}"
+
+
+def _written(value: float, settings: dict[str, Any]) -> str:
+    rounded = _rounded(value, settings["decimals"])
+    sign = "-" if rounded < 0 else ""
+    whole, _, fraction = f"{abs(rounded):f}".partition(".")
+    if settings["number_as"] == "clock":
+        shown = _clock(int(whole), settings["digits"])
+    else:
+        shown = _padded(int(whole), settings["digits"], settings["thousands"])
+    return sign + shown + (f".{fraction}" if fraction else "")
+
+
+def _on_covered_frames(
+    value: float | list[Key], bounds: Keyed, on: Canvas
+) -> list[float]:
+    at = on_frames(value, on.fps, bounds)
+    return [at(frame) for frame in covered_frames(on)]
+
+
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
-    made = dict(settings)
-    for name in ("x", "y"):
+    made = {name: value for name, value in settings.items() if name != "number"}
+    for name, bounds in (("x", POSITION), ("y", POSITION), ("spacing", SPACING)):
         if isinstance(settings[name], list):
-            at = on_frames(settings[name], on.fps, POSITION)
-            made[name] = [at(frame) for frame in covered]
+            made[name] = _on_covered_frames(settings[name], bounds, on)
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
+    if settings["number"] is not None:
+        counted = _on_covered_frames(settings["number"], NUMBER, on)
+        made["numbers"] = [_written(value, settings) for value in counted]
+    if settings["motion_fps"]:
+        held = held_frames(on, settings["motion_fps"])
+        made["held"] = [frame - covered.start for frame in held]
     return _with_page_ease(made)
 
 
@@ -289,7 +409,14 @@ def text(
             "positive bows the middle up like an arch."
         ),
     ] = 0,
-    spacing: Spacing = 0,
+    spacing: Annotated[
+        float | list[Key],
+        SPACING,
+        Field(
+            description="Between letters, part of size. While keyed, lines break "
+            "only at \\n and the text stays centred as it spreads."
+        ),
+    ] = 0,
     outline: Annotated[
         float, Field(ge=0, le=0.3, description="Width, part of size.")
     ] = 0,
@@ -382,10 +509,111 @@ def text(
             "mirror. The old none and power1 to power4 still work."
         ),
     ] = "cubic-out",
+    reveal_in: Annotated[
+        Reveal,
+        Field(
+            description="The way a piece moves as it comes out from behind the edge "
+            "of its own box over in_time: up rises from below. fade false gives the "
+            "clean masked look. Not with from_scale or from_turn."
+        ),
+    ] = "none",
+    reveal_out: Annotated[
+        Reveal,
+        Field(
+            description="The way a piece moves as it goes behind the edge of its own "
+            "box over out_time. fade false gives the clean masked look. Not with "
+            "to_scale or to_turn."
+        ),
+    ] = "none",
+    fill: Annotated[
+        bool,
+        Field(
+            description="false draws only the outline, outline wide in total, and "
+            "the video shows through the letters."
+        ),
+    ] = True,
+    delay: Annotated[
+        Duration,
+        Field(
+            description="Seconds after the effect starts before the first piece. "
+            "With out_time the words are gone this long before the effect ends."
+        ),
+    ] = 0,
+    plate: Annotated[
+        Colour | None,
+        Field(
+            description="A box of this colour behind the words that fits them. It "
+            "moves and turns with x, y and angle, not with the pieces."
+        ),
+    ] = None,
+    plate_for: Annotated[
+        PlateFor, Field(description="One plate, or one for each \\n line.")
+    ] = "all",
+    plate_opacity: Annotated[float, Field(ge=0, le=1, description="1 is solid.")] = 1,
+    plate_x: Annotated[
+        Padding, Field(description="Room left and right of the words, part of size.")
+    ] = 0.4,
+    plate_y: Annotated[
+        Padding, Field(description="Room above and below the words, part of size.")
+    ] = 0.2,
+    plate_corner: Annotated[
+        Padding, Field(description="Radius of the corners, part of size.")
+    ] = 0,
+    plate_height: Annotated[
+        float,
+        Field(
+            ge=0.01,
+            le=1,
+            description="The part of the plate that is drawn, from its bottom: 0.4 "
+            "is a highlighter, 0.08 an underline.",
+        ),
+    ] = 1,
+    plate_delay: Annotated[
+        Duration,
+        Field(
+            description="Seconds after the effect starts before the plate starts to "
+            "wipe on, so it can come after the words are read."
+        ),
+    ] = 0,
+    plate_in: Annotated[
+        Duration,
+        Field(description="Seconds the plate takes to wipe on, with ease."),
+    ] = 0,
+    plate_out: Annotated[
+        Duration,
+        Field(description="Seconds the plate takes to wipe off at the effect's end."),
+    ] = 0,
+    plate_from: Annotated[
+        Side,
+        Field(
+            description="Where the plate wipes on from: it leaves the same way it "
+            "came. middle grows to the left and the right."
+        ),
+    ] = "left",
+    number: Annotated[
+        float | list[Key] | None,
+        NUMBER,
+        Field(description="Written in the place of {number} in the words."),
+    ] = None,
+    decimals: Annotated[
+        int, Field(ge=0, le=3, description="Of the number, rounded half up.")
+    ] = 0,
+    thousands: Annotated[
+        Thousands, Field(description="Between each three digits of the number.")
+    ] = "",
+    digits: Annotated[
+        int, Field(ge=1, le=12, description="At least this many, padded with zeros.")
+    ] = 1,
+    number_as: Annotated[
+        NumberAs,
+        Field(description="clock shows seconds as m:ss, or h:mm:ss from an hour."),
+    ] = "plain",
+    motion_fps: MotionFps = 0,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
+    _refuse_clashing_settings(settings)
     _refuse_bad_timing(on, settings)
     shown = shown_frames(on)
     if not shown:
