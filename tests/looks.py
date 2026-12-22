@@ -19,6 +19,7 @@ def look_frames(
     source: str | None = None,
     frame_height: int | None = None,
     cache: Path | None = None,
+    painted: str = "null",
     **settings,
 ) -> np.ndarray:
     tall = frame_height or edge
@@ -30,7 +31,7 @@ def look_frames(
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
     command += [
         "-vf",
-        f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
+        f"format=gbrp,{painted},setpts=PTS+{first}/{FPS}/TB,{made}",
         "-frames:v",
         str(frames),
     ]
