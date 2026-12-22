@@ -62,7 +62,7 @@ class PointBalance(Balance):
 
 
 class ClipScopes(State):
-    clip: int
+    clip: int | str
     footage: str
     times: list[Seconds]
     shot: Scope
@@ -122,12 +122,14 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     [planned, *_] = planned_sizes(folder, final=False)
     whole = planned.model_copy(update={"mode": "fit"})
     return Scopes(
-        clips=[_clip_scopes(folder, cut, whole, files, each, spot) for each in numbers],
-        project=_project_tones(folder),
+        clips=[
+            clip_scopes(folder, cut, whole, files, each, each, spot) for each in numbers
+        ],
+        project=project_tones(folder),
     )
 
 
-def _project_tones(folder: Folder) -> ProjectTones | None:
+def project_tones(folder: Folder) -> ProjectTones | None:
     if not (project_folder(folder) / "shots.json").exists():
         return None
     measured = load_shots(folder).tones
@@ -150,12 +152,13 @@ def _rounded(tone: Tone) -> Tone:
     return Tone(**{name: round(value, 3) for name, value in values.items()})
 
 
-def _clip_scopes(
+def clip_scopes(
     folder: Folder,
     cut: Revision,
     planned: PlannedSize,
     files: dict[str, File],
     number: int,
+    label: int | str,
     spot: Spot | None,
 ) -> ClipScopes:
     clip, file = clip_and_file(cut.clips, files, number)
@@ -175,7 +178,7 @@ def _clip_scopes(
     shot = before.pictures(times)
     refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones)
     return ClipScopes(
-        clip=number,
+        clip=label,
         footage=file.clip,
         times=times,
         shot=_scope(shot),

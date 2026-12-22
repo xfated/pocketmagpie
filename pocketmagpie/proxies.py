@@ -218,7 +218,7 @@ def _photo_encoder(folder: Folder) -> list[str]:
     return ["-c:v", "libx264", "-crf", str(presets(folder).photo.crf)]
 
 
-def _turn(source: Path) -> str:
+def turn_filter(source: Path) -> str:
     facts = json.loads(run_tool("exiftool", "-j", "-Orientation#", source))[0]
     turn = ORIENTATION_FILTERS.get(int(facts.get("Orientation", 1)))
     return f"{turn}," if turn else ""
@@ -256,7 +256,7 @@ def _make(folder: Folder, file: File) -> None:
         # Without a specifier, -noautorotate leaves a HEIF grid turned by its irot box.
         reading = [f"-noautorotate:{picture}", "-display_rotation", "0"]
         reading += still_input(source)
-        filters = _photo_filters(folder, file, _turn(source))
+        filters = _photo_filters(folder, file, turn_filter(source))
         options = [*still_filters(picture, filters), "-frames:v", "1", "-r", "1", "-an"]
         options += _photo_encoder(folder)
     else:

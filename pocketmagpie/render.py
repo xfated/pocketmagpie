@@ -142,7 +142,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
-        "presets": fingerprint(found.model_dump(exclude={"proxy"})),
+        "presets": fingerprint(found.model_dump(exclude={"proxy", "graded_copy"})),
         recipes.CLIPS_KEY: fingerprint(
             [
                 proxy_path(folder, files[clip.file]).name
@@ -797,7 +797,7 @@ def frame_options(
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
     fps = presets(folder).formats[planned.format].fps
-    graded = _clip_grading(
+    graded = clip_grading(
         folder,
         clip,
         file,
@@ -822,7 +822,7 @@ def frame_options(
         behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
         blur=cut.settings.framing.behind_blur,
     )
-    return _with_long_filters_in_files(folder, options)
+    return with_long_filters_in_files(folder, options)
 
 
 def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
@@ -891,7 +891,7 @@ def _frame_of_still(seen: Seconds, fps: float, filmed: zones.Filmed) -> list[int
     return [min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)]
 
 
-def _frames_of_shot(
+def frames_of_shot(
     clip: Clip,
     file: File,
     fps: float,
@@ -908,7 +908,7 @@ def _frames_of_shot(
     return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
 
 
-def _clip_grading(
+def clip_grading(
     folder: Folder,
     clip: Clip,
     file: File,
@@ -1002,7 +1002,7 @@ OPTIONS_TO_READ_FILTERS_FROM_A_FILE = {
 }
 
 
-def _with_long_filters_in_files(folder: Folder, options: list[str]) -> list[str]:
+def with_long_filters_in_files(folder: Folder, options: list[str]) -> list[str]:
     given = list(options)
     for at, (option, filters) in enumerate(pairwise(options)):
         spellings = OPTIONS_TO_READ_FILTERS_FROM_A_FILE.get(option)
@@ -1247,7 +1247,7 @@ class Shoot:
     ) -> str:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
-        shown = _frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         placed_as = compose.geometry(
             self.folder,
             file,
@@ -1280,14 +1280,14 @@ class Shoot:
         under, versions = self._under(first, frames, matte_of)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(clip)
-        graded = _clip_grading(
+        graded = clip_grading(
             self.folder,
             clip,
             file,
             self.cut,
             self.style.fps,
             partial(
-                _frames_of_shot,
+                frames_of_shot,
                 clip,
                 file,
                 self.style.fps,
@@ -1385,13 +1385,13 @@ class Shoot:
             )
             sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             playback = self._playback(each, file)
-            graded = _clip_grading(
+            graded = clip_grading(
                 self.folder,
                 each,
                 file,
                 self.cut,
                 fps,
-                partial(_frames_of_shot, each, file, fps, playback, span, stabilising),
+                partial(frames_of_shot, each, file, fps, playback, span, stabilising),
                 label,
             )
             head, _ = compose.prepare(
@@ -1599,7 +1599,7 @@ def _play(
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
-        make(*seeking, *_with_long_filters_in_files(folder, options))
+        make(*seeking, *with_long_filters_in_files(folder, options))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
@@ -1610,7 +1610,7 @@ def _play(
             slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         trimmed = [_trimmed(option, slowed) for option in options]
-        make(*playing, *_with_long_filters_in_files(folder, trimmed))
+        make(*playing, *with_long_filters_in_files(folder, trimmed))
 
 
 def _trimmed(option: str, starts: list[float]) -> str:
