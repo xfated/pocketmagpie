@@ -84,6 +84,12 @@ class Span(State):
     from_: Time = Field(alias="from")
     to: Time
 
+    @model_validator(mode="after")
+    def _forwards(self) -> "Span":
+        if self.to < self.from_:
+            raise ValueError("it ends before it starts. Give from before to")
+        return self
+
 
 class Scroll(Span):
     rows: float = Field(gt=0, le=60)
@@ -285,11 +291,6 @@ def _length(spec: Chat | Grid | Timeline, said: list[_Said]) -> Seconds:
     return _up_to_a_frame(seconds, spec.fps)
 
 
-def _check_moves(spec: Chat | Grid | Timeline) -> None:
-    if any(move.to < move.from_ for move in _spans(spec)):
-        raise UserError("A move ends before it starts. Fix: give from before to")
-
-
 def _small_picture(folder: Folder, clip: str, at: float | None) -> Path:
     file = clip_file(folder, clip)
     assert file.video
@@ -467,7 +468,6 @@ def draw(folder: Folder, name: str, given: str) -> Drawn:
             "such as first_ask"
         )
     spec = _parsed(given)
-    _check_moves(spec)
     said = _said(spec) if isinstance(spec, Chat) else []
     seconds = _length(spec, said)
     path = _file(folder, name)

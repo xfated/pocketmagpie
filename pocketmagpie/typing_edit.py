@@ -131,7 +131,7 @@ def _as_keys(values: Track, first: int, fps: float, names: list[str]) -> dict[st
     }
 
 
-def _other_uses(
+def _other_zoomed_uses(
     cut: Revision, file: str, fps: float, *, shot: int = 0, inset: int = 0
 ) -> list[range]:
     shots = [
@@ -139,12 +139,14 @@ def _other_uses(
         for number, (clip, (began, until)) in enumerate(
             zip(cut.clips, reel_spans(cut, fps), strict=True), 1
         )
-        if clip.file == file and number != shot
+        if clip.file == file
+        and number != shot
+        and any(use.move == "frame" for use in clip.moves)
     ]
     insets = [
         range(frame_at(each.from_, fps), frame_at(each.to, fps))
         for number, each in enumerate(cut.insets, 1)
-        if each.file == file and number != inset
+        if each.file == file and number != inset and each.box.rest
     ]
     return [*shots, *insets]
 
@@ -179,7 +181,7 @@ def _shot_target(
         changed[number - 1] = clip.model_copy(update={"moves": [use], "pinned": True})
         return {"clips": changed}
 
-    elsewhere = _other_uses(cut, clip.file, fps, shot=number)
+    elsewhere = _other_zoomed_uses(cut, clip.file, fps, shot=number)
     return Target(name, footage, part, zoomed_clips, elsewhere)
 
 
@@ -257,7 +259,7 @@ def _inset_target(
         return {"insets": changed}
 
     part = _inset_part(folder, cut, inset, file, name)
-    elsewhere = _other_uses(cut, inset.file, fps, inset=number)
+    elsewhere = _other_zoomed_uses(cut, inset.file, fps, inset=number)
     return Target(name, footage, part, grown_insets, elsewhere)
 
 
@@ -310,7 +312,7 @@ def _typed_in_target(folder: Folder, target: Target) -> list[TypedBurst]:
 def _entered(
     typed: list[TypedBurst], footage: Footage, wanted: Zoom, fps: float
 ) -> list[Placed]:
-    if wanted.enter is None:
+    if not wanted.enter:
         return []
     return [
         Placed(
@@ -325,11 +327,16 @@ def _entered(
 
 
 def without_earlier(
-    placed: list[Placed], clip: str, now: range, elsewhere: list[range], fps: float
+    placed: list[Placed],
+    clip: str,
+    now: range,
+    elsewhere: list[range],
+    in_the_cut: set[str],
+    fps: float,
 ) -> list[Placed]:
     def stays(use: Placed) -> bool:
         if use.typing_of != clip:
-            return True
+            return use.typing_of is None or use.typing_of in in_the_cut
         frame = frame_at(use.at, fps)
         return frame not in now and any(frame in span for span in elsewhere)
 
@@ -406,7 +413,12 @@ def zoom_on_typing(
         tapped = taps(pressed, wanted.taps, wanted.volume, fps) if wanted.taps else []
         if wanted.names:
             now = range(footage.first_frame, footage.first_frame + len(footage.due))
-            kept = without_earlier(old.sounds, footage.clip, now, target.elsewhere, fps)
+            in_the_cut = {each.shot for each in old.clips} | {
+                each.shot for each in old.insets
+            }
+            kept = without_earlier(
+                old.sounds, footage.clip, now, target.elsewhere, in_the_cut, fps
+            )
             made = [*tapped, *_entered(typed, footage, wanted, fps)]
             marked = [
                 use.model_copy(update={"typing_of": footage.clip}) for use in made

@@ -349,16 +349,32 @@ def test_taps_of_an_earlier_run_go_and_a_hand_placed_sound_stays(
     assert all(use.at >= 2.5 for use in sounds if use.typing_of)
 
 
-def test_only_taps_in_another_use_of_the_clip_are_left():
+def test_only_taps_of_another_use_or_clip_in_the_cut_are_left():
     def tap(at, of="c001"):
         return Placed(sound="bell", at=at, typing_of=of)
 
     here, elsewhere, nowhere = tap(1), tap(3), tap(5)
     others = [tap(5, "c002"), tap(5, None)]
-    placed = [here, elsewhere, nowhere, *others]
+    placed = [here, elsewhere, nowhere, *others, tap(5, "c009")]
     spans = [range(60), range(60, 120)]
-    kept = without_earlier(placed, "c001", range(60), spans, RATE)
+    kept = without_earlier(placed, "c001", range(60), spans, {"c001", "c002"}, RATE)
     assert kept == [elsewhere, *others]
+
+
+def test_no_taps_stay_in_an_entrance_that_shows_no_typing(
+    screen_clip, library_of_taps, monkeypatch
+):
+    def entrance_and_window(later):
+        window = screen_inset(later)
+        entrance = {**window, "to": window["from"]}
+        entrance["from"] = window["from"] - 0.6
+        return [entrance, window]
+
+    over_another_clip(screen_clip, monkeypatch, insets=entrance_and_window(1))
+    pmag("edit", "typing", 2, "--inset", "--taps", "bell")
+    pmag("build", json.dumps({"insets": entrance_and_window(2.6)}))
+    pmag("edit", "typing", 2, "--inset", "--taps", "bell", "--enter", "")
+    assert all(use.at > 2.6 for use in load_revision(screen_clip).sounds)
 
 
 @pytest.mark.parametrize("volume", [25, "nan"])

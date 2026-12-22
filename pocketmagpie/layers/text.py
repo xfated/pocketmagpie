@@ -4,20 +4,13 @@ import re
 import shutil
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from pocketmagpie import fonts as font_set
-from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
-from pocketmagpie.tools import (
-    frame_rate,
-    node_version,
-    required_tools,
-    run_program,
-    run_tool,
-)
+from pocketmagpie import text_engine
+from pocketmagpie.state import UserError, refuse_links, short_fingerprint
+from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
-VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
-NODE_FROM = (22, 19)
 PAGE = Path(__file__).with_name("text.html")
 TILT_PAGE = Path(__file__).with_name("tilt.js")
 TILTING = (
@@ -29,55 +22,11 @@ TILTING = (
     "to_tilt_y",
     "depth",
 )
-# Chrome itself calls Google while it runs, so only the headless shell is used.
-BROWSERS = ".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell"
 FONT_NAME = re.compile(r"^[\w .\-]{1,80}$")
 MOST_SECONDS_WITHOUT_WORK = 180
-OFF = {
-    "HYPERFRAMES_NO_TELEMETRY": "1",
-    "DO_NOT_TRACK": "1",
-    "HYPERFRAMES_NO_UPDATE_CHECK": "1",
-    "HYPERFRAMES_NO_AUTO_INSTALL": "1",
-}
 # Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 ANY_POINT_SIZE = 12
-
-
-class Tools(NamedTuple):
-    node: Path
-    launcher: Path
-    browser: Path
-
-
-def tools() -> Tools:
-    saved = config()
-    plugins = Path.home() / ".claude/plugins/cache/hyperframes/hyperframes"
-    which = shutil.which("node")
-    browsers = sorted(Path.home().glob(BROWSERS))
-    launcher = saved.graphics_launcher or (
-        plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs"
-    )
-    node = saved.graphics_node or (Path(which) if which else None)
-    browser = saved.graphics_browser or (browsers[-1] if browsers else None)
-    for key, path in [
-        ("graphics_launcher", launcher),
-        ("graphics_node", node),
-        ("graphics_browser", browser),
-    ]:
-        if path is None or not path.is_file():
-            raise UserError(
-                f"Drawing text needs {key.removeprefix('graphics_')}, which is "
-                f"missing. Fix: put its path as {key} in ~/.pocketmagpie/config.json"
-            )
-    assert node and browser
-    if (now := node_version(node)) < NODE_FROM:
-        raise UserError(
-            f"Node {now[0]}.{now[1]} is too old for drawing text, which needs "
-            f"{NODE_FROM[0]}.{NODE_FROM[1]} or newer. Fix: put a newer one as "
-            "graphics_node in ~/.pocketmagpie/config.json"
-        )
-    return Tools(node=node, launcher=launcher, browser=browser)
 
 
 def _appkit_font(name: str) -> Any:
@@ -186,7 +135,7 @@ def drawn_page(
     cache: Path,
     name: str,
 ) -> Path:
-    made = short_fingerprint([html, VERSION], 24)
+    made = short_fingerprint([html, text_engine.VERSION], 24)
     output = cache / f"{name}-{made}.mov"
     if output.exists():
         return output
@@ -210,13 +159,13 @@ def drawn_page(
 # Homebrew's keg-only ffmpeg-full, which is where just setup installs it.
 def _render(work: Path, fps: Fraction, engine: Path) -> None:
     media = required_tools("ffmpeg", "ffprobe")
-    node, launcher, browser = tools()
+    node, launcher, browser = text_engine.tools()
     engine.mkdir(exist_ok=True)
     command: list[str | Path] = [node, launcher, "render", work, "--format", "mov"]
     command += ["--fps", str(fps), "-o", work / "layer.mov", "--quiet", "--no-wait"]
     env = {
         **os.environ,
-        **OFF,
+        **text_engine.REPORTS_AND_UPDATES_OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
         "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],

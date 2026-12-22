@@ -74,7 +74,7 @@
 !/app/**/*.png
 
 # The README's screenshots and demo reel, made by `just screenshots` from free Pexels
-# clips. Xin Yi allowed these stills of licensed stock footage; no clip is committed
+# clips. Stills of licensed stock footage are allowed; no clip is committed
 !/docs/screenshots/*.png
 !/docs/screenshots/demo.webp
 

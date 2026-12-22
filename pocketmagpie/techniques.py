@@ -265,7 +265,10 @@ def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
                 for number, each in enumerate(kept, 1)
             ]
     if sounds := [each for each in plan.get("sounds", []) if span.holds(each["at"])]:
-        fragment["sounds"] = sounds
+        fragment["sounds"] = [
+            {key: value for key, value in each.items() if key != "typing_of"}
+            for each in sounds
+        ]
     from_zero = _moved(fragment, lambda time: round(max(0.0, time - span.start), 6))
     return _Cut(from_zero, holes.described(), left_out, span)
 

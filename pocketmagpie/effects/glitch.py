@@ -91,6 +91,7 @@ def _end(on: Canvas, strips: int) -> list[str]:
         {"rate": 30, "strips": 3, "amount": 0.2},
         {"rate": 8, "strips": 1, "amount": 0.4, "seed": 5},
     ],
+    version=2,
     by_reel_frame=True,
 )
 def glitch(

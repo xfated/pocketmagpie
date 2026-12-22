@@ -42,6 +42,7 @@ from pocketmagpie import (
     scopes,
     screens,
     techniques,
+    text_engine,
     transitions,
 )
 from pocketmagpie import captions as speech
@@ -5914,7 +5915,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "text", "watch", "whisper")
 
 
 @models.command()
@@ -5926,7 +5927,7 @@ def fetch(
         ),
     ] = None,
 ) -> None:
-    """Download the model weights once, so that everything else works offline."""
+    """Download the model weights and the parts that draw text once, so that everything else works offline."""
     if what is not None and what not in FETCHABLE:
         raise typer.BadParameter(f"choose from {', '.join(FETCHABLE)}")
     if what in (None, "beat"):
@@ -5938,6 +5939,9 @@ def fetch(
     if what == "whisper" or (what is None and config().whisper_model is None):
         speech.fetch_model(config())
         say("The captions model is ready.")
+    if what in (None, "text"):
+        text_engine.fetch()
+        say("The parts that draw text are ready.")
     if what is None and not localmodel.runs_here():
         say(
             "Skipped the video model and the cut-out model: they need a Mac with "

@@ -52,7 +52,10 @@ def edited(shared_template, tmp_path_factory):
             pmag("sounds", "make", "tick", "--name", "tick")
             laid = load_revision(folder)
             laid.effects = [fade(0, 0.3), fade(1.0, 2.1), fade(1.5, 2.1)]
-            laid.sounds = [Placed(sound="tick", at=0.25), Placed(sound="tick", at=1.5)]
+            laid.sounds = [
+                Placed(sound="tick", at=0.25),
+                Placed(sound="tick", at=1.5, typing_of="c001"),
+            ]
             laid.clips[1].then = Then(transition="mix", length=0.2)
             laid.save(revision_path(folder, laid))
             pmag("render")
@@ -91,7 +94,7 @@ def test_saving_shots_keeps_their_edit_from_zero_without_clips_and_an_example(fo
     assert made["holes"] == ["?1: shot 1", "?2: shot 2"]
     effects = made["fragment"]["effects"]
     assert [(e["from"], e["to"]) for e in effects] == [(0.5, 1.6), (1.0, 1.6)]
-    assert [s["at"] for s in made["fragment"]["sounds"]] == [1.0]
+    assert made["fragment"]["sounds"] == [{"sound": "tick", "at": 1.0}]
     assert made["left_out"] == []
     probed = probe(techniques.folder() / "slow_mix.mp4")
     video = next(s for s in probed["streams"] if s["codec_type"] == "video")
