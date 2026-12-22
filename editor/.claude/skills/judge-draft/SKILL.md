@@ -21,6 +21,11 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      has played out, with the action, its `start` and `end` in the clip, where the shot
      `ends`, and `missing`: the seconds of the reel the rest would take. Events from the
      notes are hints: when one has `sure: false`, check it on frames before you act on it;
+   - `song_parts`: the reel split where a listener hears the song change. For each part, the
+     `change` that starts it, `cut` (the nearest cut minus the change, in seconds),
+     `on_screen` (what else starts there), and how many `shots` start in it, the `shortest`
+     and the `longest`;
+   - `footage`: how many clips the draft uses, and the checked moments it leaves out;
    - the open comments, and `kept_comments`: the done ones that the user's sort says must
      hold in every draft;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
@@ -50,6 +55,13 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   repeated within four bars, every heavy transition has a sound near its cut and every sound
   has a picture change, and a hold follows each burst. Read these from the edit and the
   draft's stills.
+- Each change in `song_parts` is seen as well as heard: a cut on it, or something in
+  `on_screen`, and on the stills the picture turns there. A shot held through a change on
+  purpose is fine when the pitch says so.
+- The rhythm differs from part to part. When `shots` per second, `shortest` and `longest` are
+  much the same in all of them, recut (craft, "Pacing").
+- Each shot follows from the one before, as its `link` in the pitch says.
+- `footage`: a strong moment left out has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
   pace.

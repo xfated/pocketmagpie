@@ -18,8 +18,22 @@ footage and the user's comments, and the pitch says why.
   carry more than places and things.
 - **Setup and payoff.** Show a thing early and pay it off later: the cake, then the candles
   blown out.
-- **Leave out.** Use only clips that serve the idea. A clip can give several moments, in any
-  order.
+- **Find room, then leave out.** The user filmed these scenes to see them. First look for an
+  idea that holds most of the good moments: like ones fit together as a fast run or a
+  collage. Then leave out what weakens it, and say what and why. A clip can give several
+  moments, in any order.
+
+## Linking shots
+
+Each shot hands something to the next, so the reel reads as one thought and not a list:
+
+- the same action in other hands, or the same shape, colour or direction of movement;
+- a detail, then the whole it belongs to; a look, then what is seen; an action, then a face;
+- a place entered, then what is inside.
+
+Group like shots before you order them. A group can build and then open up: a collage of
+footsteps, then one shot that pans from feet to the full body. Break the chain only on
+purpose, best where the song changes.
 
 ## Shots
 
@@ -50,8 +64,17 @@ footage and the user's comments, and the pitch says why.
 ## Pacing
 
 - Contrast makes pace. Fast parts feel fast only next to slow ones.
-- Follow the energy of the song (`pmag song --json` gives `bands` per bar). Speed up into
-  a peak, and give the drop or the quiet part room.
+- People hear a song change when something enters, drops out or turns, not when a bar gets
+  a little louder. `changes` in `pmag song --json` lists those times and what changed: `high`
+  up is often drums or cymbals coming in, `low` down the bass dropping out, `notes` a new
+  chord pattern. A large `strength` is a clear change. `bands` only ranks each bar's loudness.
+- Let the picture turn where the song turns: a new place, group, shot size, speed or look,
+  or a held shot let go. The stronger the change, the bigger the turn. A cut that joins two
+  like shots there is not enough.
+- Give each part between changes its own rhythm, one that suits what came in or left. Cuts of
+  one length all the way through feel mechanical, even when each is on the beat. Try cuts
+  that get shorter into a change, a burst and then a hold, one shot that runs on while the
+  song builds, a stop just before the change, or cuts against the beat.
 - Speed, freeze and reverse are for a reason, not for decoration.
 
 ## Look

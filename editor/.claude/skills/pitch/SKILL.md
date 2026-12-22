@@ -9,7 +9,9 @@ description: Two or three ideas for the video that really differ, honest about t
 
 - The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
-- The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
+- The song: `pmag song --json` gives its `duration`, `bars`, the `changes` a listener hears, with
+  their reel times, and the loudness `bands` of each bar. Pick the part of the song by its
+  changes.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
   `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`,
   `pmag songs --json`.
@@ -20,7 +22,8 @@ description: Two or three ideas for the video that really differ, honest about t
 - One line: the idea, and its mode (craft).
 - How it opens and how it ends, and which clips carry it.
 - Which parts follow the reference, if there is one: `from_reference` in the pitch.
-- Pacing, and where it changes with the song.
+- Pacing: for each change of the song in the reel, its time and what the picture does there,
+  and how the rhythm of each part differs from the one before (`shape`).
 - The look, transitions and effects, by their names in the tools.
 - Motifs: two to five techniques that come back, each with its sound and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
@@ -60,12 +63,16 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
      "tools": ["fade"]},
     {"clip": "c021", "start": 96.0, "end": 100.0,
      "see": "Mia blows out the candles", "why": "The peak, on the drop",
+     "link": "The same candles, now lit and in front of her",
      "text": "Happy birthday", "tools": ["mix"]}
   ]
 }
 ```
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
+- `link` says what ties the shot to the one before (craft, "Linking shots"), or why the chain
+  breaks there. Every shot after the first needs one. If you can't name a link, change the
+  order or the shot.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a
@@ -89,7 +96,10 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   `pmag moments check <ids>`; `pmag moments list` marks the unchecked ones.
 - Shortlist with `pmag moments list --tag <tag> --json` (and `--person`). Name the moment id
   in the storyboard's Clip column, such as `m7 c021 96–100 s`.
-- Leave out clips that don't serve the idea. One clip may give several shots, anywhere.
+- The answer's `footage` counts the clips used and lists the checked moments left out. Go
+  through that list before you show the pitch: add each one that fits, with `pmag pitch
+  revise`, and put the rest in `left_out` with the reason. Tell the user how many of their
+  clips the pitch uses. One clip may give several shots, anywhere.
 - When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
   gives a sheet. Ask before making many: each one costs tokens.
 - The sheet that `pmag pitch add` makes has one still per shot, numbered, with its clip and

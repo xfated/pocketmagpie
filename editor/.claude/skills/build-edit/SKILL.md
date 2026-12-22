@@ -7,7 +7,9 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
-Read the chosen pitch first with `pmag pitch show <id> --json`.
+Read the chosen pitch first with `pmag pitch show <id> --json`, and the song's `changes` with
+`pmag song --json`. Set the cuts on the changes first, by their `beat`, or by `reel` when it is
+null, then fill the parts between them.
 
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
