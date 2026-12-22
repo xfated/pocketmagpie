@@ -65,11 +65,15 @@ class Flash(State):
 
 
 class Paint(State):
-    kind: Literal["oil", "marker", "pencil", "charcoal", "outline"] = Field(
+    kind: Literal[
+        "oil", "watercolour", "marker", "pencil", "ink", "charcoal", "outline"
+    ] = Field(
         default="oil",
-        description="What it is drawn with. oil: thick brush strokes. marker: flat bright colour under a "
-        "pen line. pencil: lines and hatching. charcoal: "
-        "broad soft lines and grainy tone. outline: only the subject's clean lines.",
+        description="What it is drawn with. oil: thick brush strokes. watercolour: "
+        "washes that spread, under a thin line. marker: flat bright colour under a "
+        "pen line. pencil: lines and hatching. ink: lines, with solid blacks in the "
+        "subject and hatching behind it. charcoal: broad soft lines and grainy tone. "
+        "outline: only the subject's clean lines.",
     )
     tier: Literal["quick", "medium", "full"] = Field(
         default="full",
@@ -94,7 +98,7 @@ class Paint(State):
     line: Colour | None = Field(
         default=None,
         description="The colour of the lines, for oil of the sketch. Left out: light "
-        "on a dark canvas, dark on a light one, and over a shot light for pencil, "
+        "on a dark canvas, dark on a light one, and over a shot light for pencil, ink, "
         "charcoal and outline.",
     )
     sketch: float = Field(
