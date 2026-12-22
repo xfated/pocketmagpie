@@ -332,7 +332,11 @@ def decode_rgba_frames(video: Path, size: tuple[int, int]) -> Iterator[bytes]:
     with (
         tempfile.TemporaryFile() as errors,
         subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=errors, env={}
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            env={},
         ) as process,
     ):
         assert process.stdout

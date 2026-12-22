@@ -632,3 +632,20 @@ def test_decoding_a_file_that_is_no_video_fails_with_the_reason(tmp_path):
     broken.write_bytes(b"not a video")
     with pytest.raises(tools.ToolError, match="ffmpeg failed"):
         list(tools.decode_rgba_frames(broken, (4, 3)))
+
+
+def test_decoding_frames_leaves_standard_input_alone(tmp_path):
+    made = tmp_path / "made.mkv"
+    tools.encode_frames([bytes(64 * 64 * 4)] * 60, (64, 64), 30, made, "rgba")
+    typed = tmp_path / "typed.txt"
+    typed.write_text("y\n" * 100)
+    kept = os.dup(0)
+    with typed.open("rb") as given:
+        os.dup2(given.fileno(), 0)
+        try:
+            list(tools.decode_rgba_frames(made, (64, 64)))
+            read = os.lseek(0, 0, os.SEEK_CUR)
+        finally:
+            os.dup2(kept, 0)
+            os.close(kept)
+    assert read == 0
