@@ -48,8 +48,10 @@ Stop when one of these is true:
 
 - **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails,
   and the cold story is the pitch's.
-- **It no longer gets better.** Two rounds in a row left the same entries, or a fix brought
-  back an older one. Go back to the best draft with `pmag edit restore <revision>`, and
+- **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
+  fix that you haven't tried. When one fix brings back an older failure, look for a third way
+  that settles both, such as another start in the clip, a shorter neighbour or another order,
+  and give it a round. A fix that you could offer the user is a round you still owe. Go back to the best draft with `pmag edit restore <revision>`, and
   render it if it has no draft.
 - **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,
   and start this part again.
