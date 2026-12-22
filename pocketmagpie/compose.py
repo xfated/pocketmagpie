@@ -269,9 +269,11 @@ def fitted(
 def converted_and_fitted(
     size: tuple[int, int], surround: Surround, mask: str = ""
 ) -> str:
+    if mask:
+        return f"{fitted(size, surround, mask=mask)},{RGB},{OUT}"
     width, height = size
     behind = surround.behind
-    if behind == "black" and not mask:
+    if behind == "black":
         return f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
     if behind == "blur":
         backdrop = f"{RGB},{_blurred_copy(size, surround.blur)},{OUT}"
@@ -279,7 +281,7 @@ def converted_and_fitted(
         backdrop = (
             f"scale={width}:{height},format=gbrp,{flat_colour(behind)},{RGB},{OUT}"
         )
-    return f"{_over(_cut_to(OUT, mask, ''), backdrop, '', 'yuv420')},{HOLD_LAST}"
+    return f"{_over(OUT, backdrop, '', 'yuv420')},{HOLD_LAST}"
 
 
 def pixels(file: File, part: Box) -> tuple[float, float]:
