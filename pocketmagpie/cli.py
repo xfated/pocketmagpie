@@ -1574,14 +1574,23 @@ def build(
     shows each inset's `out` in its clip.
     A collage is many clips at once in a grid, over the shots and insets and under the
     effects, silent: {from, to, columns, rows, area, gap, background, order, reverse,
-    seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column,
-    row, across, down, lands, speed, freeze, crops}, filled around its clip's subject,
-    at most 48 cells. A cell gives both column and row, or neither to take the next free
+    seed, x, y, sequence, together, spacing, cells, highlight, opens}. Each cell is
+    {clip, in, column, row, across, down, lands, speed, freeze, crops, picked}, filled
+    around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free
     place; one without `lands` lands by the order (as the `tiles` matte's), `together`
     at a time, `spacing` seconds apart from `from`. Without `collages` the ones there
     are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row,
     `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same
     x, y, width and height covers.
+    A collage's `highlight` is {at, spacing, fade, dim, line, colour}. From `at` the cells
+    without `picked` true dim over `fade` seconds (0.25) by `dim` (0.65, the share of the
+    background colour, or black, laid over them), and the picked ones get an outline of
+    `line` (part of the frame's height, 0.004, 0 for none) in `colour` (white), one
+    after another `spacing` seconds apart (0: together), in the order of cells.
+    A collage's `opens` is {cell, from}: from `from` that cell (its number in cells, from
+    1) grows over everything until it fills the frame on the collage's last frame. The
+    answer's `opens` gives {collage, clip, in}: start the next shot with that clip and
+    `in` and it carries on without a jump. It needs formats that fill the frame.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:

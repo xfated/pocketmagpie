@@ -43,7 +43,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
-from pocketmagpie.framing import Box, Crop, Mode, view
+from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
@@ -793,6 +793,8 @@ def _enlargements(
     for number, shown in enumerate(collages, 1):
         for place, cell in enumerate(shown.cells, 1):
             size = collage.even_size(collage.cell_pixels(shown, cell, frame))
+            if shown.opens and shown.opens.cell == place:
+                size = frame
             yield from enlarged(f"Collage {number} cell", place, cell, size, "fill")
 
 
@@ -1253,28 +1255,129 @@ class Shoot:
                 if effects.touches(on):
                     box = collage.cell_pixels(each, cell, self.size)
                     made = self.cell(each, cell)
-                    chains.append(collage.cell_chain(on, made, box, on.instance))
+                    emphasis = collage.emphasis(on, each, place)
+                    chains.append(
+                        collage.cell_chain(on, made, box, on.instance, emphasis)
+                    )
+            chains += self._opening(number, each, whole)
         return chains
 
+    def _opening(
+        self, number: int, shown: collage.Collage, whole: effects.Canvas
+    ) -> list[str]:
+        if not shown.opens:
+            return []
+        fps = self.style.fps
+        frames = collage.opening_frames(shown, fps)
+        on = whole._replace(start=frames.start / fps, instance=f"collage{number}opens")
+        if not effects.touches(on):
+            return []
+        cell = shown.cells[shown.opens.cell - 1]
+        made, grown = self.opened(shown, cell)
+        rest = frames.start - 1
+        return [collage.grown_chain(on, made, grown, rest, on.instance)]
+
     def cell(self, shown: collage.Collage, cell: collage.Cell) -> Path:
+        file = self.files[cell.file]
+        box = collage.cell_pixels(shown, cell, self.size)
+        size = collage.even_size(box)
+        part = self._cell_part(cell, size)
+        from_original = self._cell_reads_original(file, part, box)
+        fps = self.style.fps
+        frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
+        made, _ = self._cell_segment(
+            cell, part, size, (0, frames), from_original, padded=True
+        )
+        return made
+
+    def opened(
+        self, shown: collage.Collage, cell: collage.Cell
+    ) -> tuple[Path, collage.Grown]:
         file = self.files[cell.file]
         assert file.video
         fps = self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
-        size = collage.even_size(box)
+        padded = collage.even_size(box)
+        part = self._cell_part(cell, padded)
+        cell_source = self._source_size(
+            file, self._cell_reads_original(file, part, box)
+        )
+        box_seen = collage.seen_in(
+            collage.taken_by_crop(part, cell_source),
+            compose.inner_size(file, part, padded),
+            padded,
+            (box.width, box.height),
+        )
+        width, height = self.size
+        subject, crop = self._framing_after(shown, cell)
+        shot_part = view(file.video, width / height, subject, crop, "fill")
+        source = self._source_size(file, reads_original(file, self.final))
+        frame_seen = collage.seen_in(
+            collage.taken_by_crop(shot_part, source),
+            compose.inner_size(file, shot_part, self.size),
+            self.size,
+            self.size,
+        )
+        around = collage.around_both(box_seen, frame_seen, source)
+        wanted = (
+            round(around[2] / frame_seen[2] * width / 2) * 2,
+            round(around[3] / frame_seen[3] * height / 2) * 2,
+        )
+        frames = collage.opening_frames(shown, fps)
+        span = (frames.start - frame_at(cell.lands, fps), len(frames))
+        made, made_size = self._cell_segment(
+            cell, around, wanted, span, reads_original(file, self.final), padded=False
+        )
+        return made, collage.Grown(box, box_seen, frame_seen, around, made_size)
+
+    def _framing_after(
+        self, shown: collage.Collage, cell: collage.Cell
+    ) -> tuple[Box | None, Crop | None]:
+        fps = self.style.fps
+        end = frame_at(shown.to, fps)
+        for clip, start in reel_starts(self.cut.clips):
+            running = frame_at(start, fps) <= end < frame_at(start + clip.length, fps)
+            crop = clip.crops.get(self.name)
+            if running and clip.file == cell.file and not fits_whole(crop, self.mode):
+                return clip.subject, crop
+        return cell.subject, cell.crops.get(self.name)
+
+    def _cell_part(self, cell: collage.Cell, size: tuple[int, int]) -> Box:
+        video = self.files[cell.file].video
+        assert video
         crop = cell.crops.get(self.name)
-        part = view(file.video, size[0] / size[1], cell.subject, crop, "fill")
-        from_original = self.final and not collage.from_proxy(
+        return view(video, size[0] / size[1], cell.subject, crop, "fill")
+
+    def _cell_reads_original(self, file: File, part: Box, box: collage.Pixels) -> bool:
+        return self.final and not collage.from_proxy(
             compose.pixels(file, part), self._proxy(file), box
         )
-        frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
+
+    def _source_size(self, file: File, original: bool) -> tuple[int, int]:
+        assert file.video
+        if original:
+            return file.video.width, file.video.height
+        return proxy_size(self.folder, file)
+
+    def _cell_segment(
+        self,
+        cell: collage.Cell,
+        part: Box,
+        size: tuple[int, int],
+        span: tuple[int, int],
+        from_original: bool,
+        *,
+        padded: bool,
+    ) -> tuple[Path, tuple[int, int]]:
+        file = self.files[cell.file]
+        fps = self.style.fps
         playback = Playback(cell.speed, freeze=cell.freeze)
         grading = colour.grade_filter(
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
         framing = self.cut.settings.framing
-        surround = compose.box_surround(crop, "fill", framing)
-        filters, _ = compose.prepare(
+        surround = compose.box_surround(cell.crops.get(self.name), "fill", framing)
+        filters, inner = compose.prepare(
             self.folder,
             file,
             part,
@@ -1283,23 +1386,27 @@ class Shoot:
             self.cut.settings.look,
             from_original,
             playback,
-            (0, frames),
+            span,
             cell.gamma,
             grading=grading,
         )
+        frames = span[1]
+        made_size = size if padded else (inner[0], inner[1])
+        area = made_size[0] * made_size[1] / (self.size[0] * self.size[1])
         options = [
             *("-map", "0:V:0", "-an"),
-            *("-vf", filters + compose.converted_and_fitted(size, surround)),
-            *self._encode(),
+            *("-vf", filters + compose.converted_and_fitted(made_size, surround)),
+            *self._encode(max(1.0, area)),
             *("-frames:v", str(frames)),
         ]
-        later = compose.seek(playback, (0, frames), fps, cell.out - cell.in_)
+        later = compose.seek(playback, span, fps, cell.out - cell.in_)
         fed = [compose.Fed(cell.in_, file, later, cell.speed)]
         timeout = 60 + 60 * frames / fps
         versions = {"collage": collage.VERSION}
-        return _make_fed_segment(
+        made = _make_fed_segment(
             self.folder, fed, options, versions, from_original, timeout
         )
+        return made, made_size
 
     def _proxy(self, file: File) -> collage.Proxy:
         assert file.video
@@ -1311,10 +1418,11 @@ class Shoot:
             colour.is_hdr(self.folder, file),
         )
 
-    def _encode(self) -> list[str]:
+    def _encode(self, times_the_frame: float = 1) -> list[str]:
         # Without B-frames, so that joined segments keep even times.
         keyframes = round(self.style.fps * 2)
-        return [*h264(self.bitrate, keyframe_every=keyframes), "-bf", "0"]
+        bitrate = self.bitrate * times_the_frame
+        return [*h264(bitrate, keyframe_every=keyframes), "-bf", "0"]
 
     def _part(self, clip: Clip, file: File) -> Box:
         assert file.video
