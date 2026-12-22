@@ -8,7 +8,16 @@ import cv2
 import numpy as np
 import pytest
 from heic import needs_heic_grids, write_heic
-from helpers import a_video_file, fails, ffmpeg, pmag
+from helpers import (
+    PLAIN_HERTZ,
+    SPATIAL_HERTZ,
+    a_video_file,
+    fails,
+    ffmpeg,
+    loudest_hertz,
+    pmag,
+    spatial_clip,
+)
 
 from pocketmagpie import file_grades, tools, zones
 from pocketmagpie.machines import cancel_render
@@ -458,6 +467,19 @@ def test_sound_with_more_channels_than_aac_takes_comes_down_to_stereo(
         "csv=p=0",
     ]
     assert int(run_tool("ffprobe", *show, copy)) == kept
+
+
+@pytest.mark.parametrize(
+    ("hertz", "kept"),
+    [((SPATIAL_HERTZ, PLAIN_HERTZ), [PLAIN_HERTZ]), ((SPATIAL_HERTZ,), [])],
+)
+def test_a_copy_takes_the_sound_beside_spatial_audio(tmp_path, hertz, kept):
+    spatial_clip(tmp_path / "s.mov", hertz)
+    clip = scanned(tmp_path)["s.mov"]
+    graded({clip: {}})
+    copy = pmag("grades", "export")["made"][clip]
+    sound = [each for each in probed(copy)["streams"] if each["codec_type"] == "audio"]
+    assert [loudest_hertz(copy) for _ in sound] == pytest.approx(kept, abs=2)
 
 
 def test_any_error_of_one_file_is_reported_and_the_rest_are_made(

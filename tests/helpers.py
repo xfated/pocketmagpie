@@ -46,6 +46,44 @@ def disc_clip(folder):
     pmag("proxies")
 
 
+SPATIAL_HERTZ, PLAIN_HERTZ = 440, 1760
+
+
+def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ), seconds=2):
+    """An iPhone spatial audio clip: its first, default track is APAC, which ffmpeg
+    can't decode. ffmpeg can't write APAC, so an AAC track is renamed to it."""
+    inputs = ["-f", "lavfi", "-i", f"testsrc=s=160x90:r=30:d={seconds}"]
+    maps = ["-map", "0:v"]
+    for number, pitch in enumerate(hertz):
+        inputs += ["-f", "lavfi", "-i", f"sine={pitch}:r=48000:d={seconds}"]
+        maps += ["-map", f"{number + 1}:a"]
+        maps += [f"-disposition:a:{number}", "0" if number else "default"]
+    ffmpeg(*inputs, *maps, "-pix_fmt", "yuv420p", "-c:a", "aac", path)
+    _rename_first_sound_to_apac(path)
+
+
+def _rename_first_sound_to_apac(path):
+    data = bytearray(path.read_bytes())
+    for table in re.finditer(b"stsd", bytes(data)):
+        size_at, type_at = table.start() + 12, table.start() + 16
+        if data[type_at : type_at + 4] == b"mp4a":
+            end = size_at + int.from_bytes(data[size_at:type_at], "big")
+            config = data.index(b"esds", type_at, end)
+            data[config : config + 4] = b"dapa"
+            data[type_at : type_at + 4] = b"apac"
+            path.write_bytes(data)
+            return
+    raise ValueError(f"{path} has no AAC track")
+
+
+def loudest_hertz(path):
+    rate = 48000
+    decode = ["-map", "0:a:0", "-ac", "1", "-ar", rate, "-f", "f32le"]
+    raw = run_tool("ffmpeg", "-i", path, *map(str, decode))
+    spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)))
+    return float(np.fft.rfftfreq(len(raw) // 4, 1 / rate)[spectrum.argmax()])
+
+
 SOUND_HEAD_START_SECONDS = 0.5
 
 

@@ -22,6 +22,7 @@ from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import facts_of, read_sound, sounds
 from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
@@ -43,6 +44,7 @@ class Voice(NamedTuple):
     inputs: list[str | Path]
     chain: list[str]
     hash: str
+    track: int = 0
 
 
 class Voices(NamedTuple):
@@ -64,7 +66,9 @@ class Voices(NamedTuple):
         return [item for voice in self.each for item in voice.inputs]
 
     def output(self, first_input: int) -> str:
-        return "[out]" if self.mixed or self.tail else f"{first_input}:a:0"
+        return (
+            "[out]" if self.mixed or self.tail else f"{first_input}:a:{self.song.track}"
+        )
 
     def filters(
         self, length: Seconds, first_input: int, loudness: str = ""
@@ -74,12 +78,16 @@ class Voices(NamedTuple):
             chain = ",".join([*self.each[0].chain, *last])
             if not self.tail:
                 return ["-af", chain]
-            graph = self._followed_by_silence(f"[{first_input}:a:0]{chain}", length)
+            graph = self._followed_by_silence(
+                f"[{first_input}:a:{self.song.track}]{chain}", length
+            )
             return ["-filter_complex", graph]
         stereo = "aformat=channel_layouts=stereo"
         lines, names, number = [], [], first_input
         for voice in self.each:
-            lines.append(f"[{number}:a]{','.join(voice.chain)},{stereo}[v{number}]")
+            lines.append(
+                f"[{number}:a:{voice.track}]{','.join(voice.chain)},{stereo}[v{number}]"
+            )
             names.append(f"[v{number}]")
             number += voice.inputs.count("-i")
         keyed = [
@@ -359,14 +367,6 @@ def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
     return louder
 
 
-def sound_rate(path: Path) -> int | None:
-    found = run_tool(
-        *("ffprobe", "-select_streams", "a:0"),
-        *("-show_entries", "stream=sample_rate", "-of", "default=nw=1:nk=1", path),
-    )
-    return int(found.split()[0]) if found.strip() else None
-
-
 def _atempo(speed: float) -> list[str]:
     """`atempo` takes factors from 0.5 to 2."""
     steps = []
@@ -493,8 +493,8 @@ def footage_source(
 ) -> Voices:
     assert file.video
     source = original(folder, file)
-    rate = sound_rate(source)
-    if rate is None:
+    track = best_track(probe_sound(source))
+    if track is None:
         warnings.append(f"{label} has no sound of its own.")
         return Voices([])
     if isinstance(speed, list):
@@ -502,9 +502,9 @@ def footage_source(
         return Voices([])
     start = begin(in_, file.video) - earlier + file.video.start
     inputs, chain = clip_voice(
-        source, rate, start, speed, span, sound, clean, reverse, low_cut, fades
+        source, track.rate, start, speed, span, sound, clean, reverse, low_cut, fades
     )
-    voice = Voice(inputs, chain, file.id)
+    voice = Voice(inputs, chain, file.id, track.number)
     return Voices([voice], keys=(voice,))
 
 
