@@ -182,9 +182,12 @@ from pocketmagpie.taste import (
     TOPICS,
     add_taste,
     edit_taste,
+    newest_tastes,
     remove_tastes,
+    short_taste_row,
     taste_row,
     taste_rows,
+    topic_rows,
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
@@ -693,6 +696,11 @@ def _print_json(result: dict[str, Any]) -> None:
         )
         result = result | {name: kept, "left_out": left_out}
     say(text)
+
+
+def _print_every_row(result: dict[str, Any]) -> None:
+    line = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    say("".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line))
 
 
 def _print_steps_to_run(
@@ -4777,14 +4785,16 @@ def list_tastes(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Show the kept taste notes, grouped by topic, oldest first.
+    """Show the kept taste notes, newest first. The list for people is grouped by topic.
 
-    They apply to every folder. Read them before pitching.
+    They apply to every folder. Read them before pitching. Where two notes disagree, the
+    newer one holds. --json gives every note, however many there are.
     """
-    rows = taste_rows(kind or [], topic or [])
+    notes = newest_tastes(kind or [], topic or [])
     if as_json:
-        _print_json({"taste": rows})
+        _print_every_row({"taste": [short_taste_row(each) for each in notes]})
         return
+    rows = topic_rows(notes)
     shown = ""
     for row in rows:
         if row["topic"] != shown:

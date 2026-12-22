@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie import timing
 from pocketmagpie.assemble import Clip, Revision, begin, reel_starts
-from pocketmagpie.compose import shot_spans
+from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
     SavedCutouts,
     cut_out_hash,
@@ -128,9 +128,13 @@ def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:
 
 
 def in_frame(
-    anchors: Positions, shot: Shot, part: Box, frame: tuple[int, int]
+    anchors: Positions,
+    shot: Shot,
+    part: Box,
+    frame: tuple[int, int],
+    surround: Surround,
 ) -> Positions:
-    across, down = shot_spans(shot.file, part, frame)
+    across, down = shot_spans(shot.file, part, frame, surround)
     left, top, wide, high = part
     corner = np.array([across.start, down.start])
     size = np.array([across.stop - across.start, down.stop - down.start])
@@ -165,10 +169,11 @@ def object_in_shot(
     pointed: PointedObject,
     part: Box,
     frame: tuple[int, int],
+    surround: Surround,
     fps: float,
 ) -> ObjectInShot:
     saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed)
-    region = _region(shot, part, frame)
+    region = _region(shot, part, frame, surround)
 
     @cache
     def loaded() -> SavedCutouts:
@@ -192,6 +197,7 @@ def zone_in_shot(
     number: int,
     part: Box,
     frame: tuple[int, int],
+    surround: Surround,
     fps: float,
 ) -> ObjectInShot:
     zone = _outlined_zone(shot, number)
@@ -204,7 +210,7 @@ def zone_in_shot(
     shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
     thing = zone.object and zone.object.model_copy(update={"soft": 0})
     window = window_of(filmed, shape, thing, frames)
-    region = _region(shot, part, frame)
+    region = _region(shot, part, frame, surround)
     loaded = cache(window.load)
 
     def matte(reel_frame: int) -> NDArray[np.uint8] | None:
@@ -230,10 +236,11 @@ def _outlined_zone(shot: Shot, number: int) -> Zone:
     return zones[number - 1]
 
 
-def _region(shot: Shot, part: Box, frame: tuple[int, int]) -> Box:
+def _region(shot: Shot, part: Box, frame: tuple[int, int], surround: Surround) -> Box:
     left, top, wide, high = part
     corners = np.array([[left, top], [left + wide, top + high]])
-    (x, y), (right, bottom) = (in_frame(corners, shot, part, frame) * frame).tolist()
+    shown = in_frame(corners, shot, part, frame, surround) * frame
+    (x, y), (right, bottom) = shown.tolist()
     return x, y, right - x, bottom - y
 
 

@@ -59,7 +59,7 @@ from pocketmagpie.presets import (
     presets,
 )
 from pocketmagpie.project import (
-    BEHIND_BLUR,
+    Framing,
     Look,
     ProjectSettings,
     project_folder,
@@ -649,6 +649,18 @@ def _plan(
         )
     shown = _shown_parts(style, name, cut.clips, files, mode)
     width, height, upscale = frame_size(style, shown)
+    placed = _enlargements(
+        (width, height),
+        name,
+        style.fps,
+        mode,
+        files,
+        cut.clips,
+        [],
+        [],
+        cut.settings.framing,
+    )
+    upscale = min(upscale, max((each.before_moves for each in placed), default=0.0))
     return PlannedSize(
         format=name, width=width, height=height, mode=mode, upscale=upscale
     )
@@ -706,7 +718,15 @@ def soft_zooms(
             style, _shown_parts(style, name, here, files, mode)
         )
         for each in _enlargements(
-            (width, height), name, style.fps, mode, files, shots, over, collages
+            (width, height),
+            name,
+            style.fps,
+            mode,
+            files,
+            shots,
+            over,
+            collages,
+            settings.framing,
         ):
             excess = each.times / style.max_upscale
             place = each.kind, each.number
@@ -739,7 +759,11 @@ def _enlargements(
     shots: list[Clip],
     over: list[Inset],
     collages: list[collage.Collage],
+    framing: Framing,
 ) -> Iterator[_Enlarged]:
+    def fit_scale(shown: Clip | Inset) -> float:
+        return compose.surround_for(shown.crops.get(name), mode, framing).scale
+
     def enlarged(
         kind: str,
         number: int,
@@ -747,6 +771,7 @@ def _enlargements(
         size: tuple[int, int],
         framed: Mode,
         uses: Sequence[moves.Use] = (),
+        scale: float = 1,
     ) -> Iterator[_Enlarged]:
         file = files.get(shown.file)
         if not file or not file.video:
@@ -754,14 +779,17 @@ def _enlargements(
         crop = shown.crops.get(name)
         part = view(file.video, size[0] / size[1], shown.subject, crop, framed)
         zoom = moves.largest_zoom(uses, compose.pixels(file, part), fps)
-        yield _Enlarged(kind, number, _upscale(*size, [(file, part)]), zoom)
+        yield _Enlarged(kind, number, scale * _upscale(*size, [(file, part)]), zoom)
 
     for number, clip in enumerate(shots, 1):
-        yield from enlarged("Shot", number, clip, frame, mode, clip.moves)
+        yield from enlarged(
+            "Shot", number, clip, frame, mode, clip.moves, fit_scale(clip)
+        )
     for number, inset in enumerate(over, 1):
         box = box_pixels(inset, frame, inset.box.largest_scale())
         size, framed = (frame, mode) if inset.window else (box, "fill")
-        yield from enlarged("Inset", number, inset, size, framed, inset.moves)
+        scale = fit_scale(inset) if inset.window else 1
+        yield from enlarged("Inset", number, inset, size, framed, inset.moves, scale)
     for number, shown in enumerate(collages, 1):
         for place, cell in enumerate(shown.cells, 1):
             size = collage.even_size(collage.cell_pixels(shown, cell, frame))
@@ -827,6 +855,7 @@ def frame_options(
         partial(_frame_of_still, at, fps),
         show_mask=show_mask,
     )
+    surround = compose.surround_for(crop, planned.mode, cut.settings.framing)
     options = _filters(
         folder,
         file,
@@ -840,8 +869,7 @@ def frame_options(
         clip.gamma,
         grading=graded.grading,
         zoned=graded.zoned,
-        behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
-        blur=cut.settings.framing.behind_blur,
+        surround=compose.PLAIN if show_mask else surround,
     )
     return _with_long_filters_in_files(folder, options)
 
@@ -870,7 +898,7 @@ def frame_size(style: Format, shown: list[tuple[File, Box]]) -> tuple[int, int, 
     return width, height, upscale
 
 
-def _upscale(width: int, height: int, shown: list[tuple[File, Box]]) -> float:
+def _upscale(width: float, height: float, shown: list[tuple[File, Box]]) -> float:
     upscale = 0.0
     for file, part in shown:
         across, down = compose.pixels(file, part)
@@ -1015,15 +1043,14 @@ def _filters(
     grading: str = "",
     scene: compose.Scene | None = None,
     stabilising: Stabilising | None = None,
-    behind: str = "black",
-    blur: float = BEHIND_BLUR,
+    surround: compose.Surround = compose.PLAIN,
     zoned: zones.Zoned | None = None,
 ) -> list[str]:
-    filters, _ = compose.prepare(
+    filters, inner = compose.prepare(
         folder,
         file,
         part,
-        size,
+        surround.room(size),
         fps,
         look,
         final,
@@ -1035,18 +1062,19 @@ def _filters(
         stabilising=stabilising,
         zoned=zoned,
     )
+    mask = compose.corner_mask(surround, inner, size[1], fps, folder.state)
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = timed(before, under) if under else "null"
-        around = compose.fitted(size, behind, blur, label="base_")
+        around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if under:
-        around = compose.fitted(size, behind, blur)
+        around = compose.fitted(size, surround, mask=mask)
         filters += f"{around},{RGB},{timed(before, under)},{OUT}"
     else:
-        filters += compose.converted_and_fitted(size, behind, blur)
+        filters += compose.converted_and_fitted(size, surround, mask)
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
@@ -1154,9 +1182,12 @@ class Shoot:
         refuse_past_shot(shot, use.from_, use.to, fps)
         path = self._playback(shot.clip, shot.file).follow
         part = visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
+        surround = self._surround(shot.clip)
         if isinstance(around, ZoneOutline):
-            return zone_in_shot(self.folder, shot, around.zone, part, self.size, fps)
-        return object_in_shot(self.folder, shot, around, part, self.size, fps)
+            return zone_in_shot(
+                self.folder, shot, around.zone, part, self.size, surround, fps
+            )
+        return object_in_shot(self.folder, shot, around, part, self.size, surround, fps)
 
     def _under(
         self,
@@ -1242,8 +1273,7 @@ class Shoot:
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
         framing = self.cut.settings.framing
-        behind = compose.behind_for(crop, "fill", framing)
-        blur = framing.behind_blur
+        surround = compose.box_surround(crop, "fill", framing)
         filters, _ = compose.prepare(
             self.folder,
             file,
@@ -1259,7 +1289,7 @@ class Shoot:
         )
         options = [
             *("-map", "0:V:0", "-an"),
-            *("-vf", filters + compose.converted_and_fitted(size, behind, blur)),
+            *("-vf", filters + compose.converted_and_fitted(size, surround)),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
@@ -1292,13 +1322,9 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    @property
-    def _blur(self) -> float:
-        return self.cut.settings.framing.behind_blur
-
-    def _behind(self, clip: Clip) -> str:
+    def _surround(self, clip: Clip) -> compose.Surround:
         crop = clip.crops.get(self.name)
-        return compose.behind_for(crop, self.mode, self.cut.settings.framing)
+        return compose.surround_for(crop, self.mode, self.cut.settings.framing)
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
@@ -1323,7 +1349,7 @@ class Shoot:
             self.folder,
             file,
             self._part(clip, file),
-            self.size,
+            self._surround(clip).room(self.size),
             fps,
             self.final,
             playback,
@@ -1387,8 +1413,7 @@ class Shoot:
                 zoned=graded.zoned,
                 scene=self._scene(over),
                 stabilising=stabilising,
-                behind=self._behind(clip),
-                blur=self._blur,
+                surround=self._surround(clip),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -1467,11 +1492,12 @@ class Shoot:
                 label,
                 amounts=self._amounts(number + input_number, span),
             )
-            head, _ = compose.prepare(
+            surround = self._surround(each)
+            head, inner = compose.prepare(
                 self.folder,
                 file,
                 self._part(each, file),
-                self.size,
+                surround.room(self.size),
                 fps,
                 self.cut.settings.look,
                 self.final,
@@ -1485,9 +1511,11 @@ class Shoot:
             )
             fill = compose.fitted(
                 self.size,
-                self._behind(each),
-                self._blur,
+                surround,
                 label=f"shot{input_number}_",
+                mask=compose.corner_mask(
+                    surround, inner, height, fps, self.folder.state
+                ),
             )
             chains.append(
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"

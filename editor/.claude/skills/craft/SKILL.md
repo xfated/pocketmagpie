@@ -8,6 +8,25 @@ description: How a skilled director and editor thinks about story, shots, cuttin
 These are ways to think, not rules. Every choice comes from the brief, the reference, the
 footage and the user's comments, and the pitch says why.
 
+## The standard
+
+Whatever the mode, the user can post what you show them as it is, without checking it, and it
+looks like the work of a good creator today:
+
+- The footage carries it. An effect moves the footage or answers something in it. One that
+  would sit just as well on anyone's clips looks like a template: leave it out.
+- Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
+  clear of faces and of the app's own buttons and caption.
+- Colour looks meant: skin looks right, and the shots of one part match.
+- Every second has a job, and nothing is there to fill time.
+
+An old look is fine when it is the idea, such as home video, and wrong when it is a habit.
+
+What looks current changes, and what you learned has a date. Take it first from what this user
+shows you: their references, the techniques they saved, the drafts they picked and their newest
+taste notes. When nothing there tells you, keep it plain rather than guess at a trend, and ask
+for a video they like when you show the draft.
+
 ## Story
 
 - **A hook.** The first moments decide whether anyone keeps watching. Open on the
