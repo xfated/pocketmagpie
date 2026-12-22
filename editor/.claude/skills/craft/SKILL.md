@@ -17,7 +17,7 @@ looks like the work of a good creator today:
   would sit just as well on anyone's clips looks like a template: leave it out.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
-- Colour looks natural and the shots match.
+- Colour looks meant: skin looks right, and the shots of one part match.
 - Every second has a job, and nothing is there to fill time.
 
 An old look is fine when it is the idea, such as home video, and wrong when it is a habit.

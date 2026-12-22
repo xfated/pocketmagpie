@@ -699,7 +699,6 @@ def _print_json(result: dict[str, Any]) -> None:
 
 
 def _print_every_row(result: dict[str, Any]) -> None:
-    """Print one line as short as it goes, and never cut it."""
     line = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     say("".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line))
 

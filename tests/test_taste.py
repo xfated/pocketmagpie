@@ -489,3 +489,12 @@ def test_the_json_list_puts_the_latest_change_first_with_its_day_and_no_more():
     }
     assert second["id"] == "t2"
     assert pmag("taste").stdout.splitlines()[1].startswith("  t1 ")
+
+
+def test_a_note_becomes_newer_when_it_says_something_else_not_when_it_is_refiled():
+    for text in ("said first", "said second"):
+        add(text)
+    pmag("taste", "edit", "t1", "--topic", "look")
+    assert [each["id"] for each in listed()] == ["t2", "t1"]
+    pmag("taste", "edit", "t1", "said again")
+    assert [each["id"] for each in listed()] == ["t1", "t2"]

@@ -30,6 +30,7 @@ class Taste(State):
     at: AwareDatetime
     topic: Topic = "other"
     source: str | None = None
+    said_at: AwareDatetime | None = None
     changed_at: AwareDatetime | None = None
     changed_by: str | None = None
 
@@ -216,11 +217,16 @@ def edit_taste(
                 f"{same.id} already says that. Fix: pmag taste remove {id}, "
                 f"or pmag taste add --replaces {id} --replaces {same.id}"
             )
+        now = datetime.now().astimezone()
+        if changes_text or (checked_kind and checked_kind != note.kind):
+            note.said_at = now
+        elif not note.said_at:
+            note.said_at = _last_said(note)
         note.text = new_text
         note.kind = checked_kind or note.kind
         note.topic = checked_topic or note.topic
         note.source = note.source if checked_source is None else checked_source
-        note.changed_at = datetime.now().astimezone()
+        note.changed_at = now
         note.changed_by = actor()
         saved.save(_path())
     return note
@@ -263,7 +269,7 @@ def taste_row(each: Taste) -> dict[str, Any]:
 
 
 def _last_said(each: Taste) -> datetime:
-    return each.changed_at or each.at
+    return each.said_at or each.changed_at or each.at
 
 
 def _by_topic(notes: list[Taste]) -> list[Taste]:
