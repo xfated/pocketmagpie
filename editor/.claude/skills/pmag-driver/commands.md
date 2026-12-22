@@ -328,6 +328,16 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 - `--tolerance` (float range, default 0.004): Part of the frame a frame may be off by, so that fewer keys are given.
 - `--json` (bool): Print a short JSON result.
 
+### pmag typing
+
+Find what was typed in a screen recording, where and when. It reads the clip's proxy, so run pmag proxies first. typing lists the bursts of keys: from and to (the first and last key), sent (when the typed line was cleared or moved, such as after Enter, or null), box (the typed text) and keys, each {at, x, y} with x, y where the caret is. Times are seconds of the clip and places parts of its picture from 0 to 1. A burst has at least 5 keys and ends after 1.5 s without one. A blinking cursor, a spinner, scrolling and a reply that streams in words are left out, but a progress bar or a counter that grows a little at a time can look like typing: check on pmag frames. pmag edit typing zooms in on it and sounds the keys.
+
+- `<clip>` (str, required): A clip, such as c001.
+- `--start` (float range): Seconds of the clip.
+- `--end` (float range): Seconds of the clip. Left out: its end.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag motion
 
 Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle where it is first and last seen, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.

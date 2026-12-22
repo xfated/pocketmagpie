@@ -192,6 +192,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
 from pocketmagpie.vet import set_verdicts
@@ -3379,6 +3380,39 @@ def positions_(
         _print_json(found.model_dump(mode="json"))
         return
     _print_positions(found)
+
+
+@app.command("typing")
+def typing_(
+    clip: Annotated[str, typer.Argument(help="A clip, such as c001.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds of the clip.")] = 0,
+    end: Annotated[
+        float | None,
+        typer.Option(min=0, help="Seconds of the clip. Left out: its end."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Find what was typed in a screen recording, where and when.
+
+    It reads the clip's proxy, so run pmag proxies first. typing lists the bursts of
+    keys: from and to (the first and last key), sent (when the typed line was cleared or
+    moved, such as after Enter, or null), box (the typed text) and keys, each {at, x, y}
+    with x, y where the caret is. Times are seconds of the clip and places parts of its
+    picture from 0 to 1. A burst has at least 5 keys and ends after 1.5 s without one.
+    A blinking cursor, a spinner, scrolling and a reply that streams in words are left
+    out, but a progress bar or a counter that grows a little at a time can look like
+    typing: check on pmag frames. pmag edit typing zooms in on it and sounds the keys.
+    """
+    found = typed_in(announced_folder(), clip, start, end)
+    shown = found.model_dump(mode="json", by_alias=True)
+    if as_json:
+        _print_page(shown, "typing", page)
+        return
+    say(f"{found.clip}, {found.start:g}-{found.end:g} s: {len(found.typing)} bursts.")
+    for burst in found.typing:
+        sent = "not sent" if burst.sent is None else f"sent at {burst.sent:g} s"
+        say(f"{burst.from_:g}-{burst.to:g} s, {len(burst.keys)} keys, {sent}.")
 
 
 @app.command("motion")
