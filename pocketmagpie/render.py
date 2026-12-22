@@ -45,7 +45,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -72,6 +72,13 @@ from pocketmagpie.proxies import (
     ready_proxy,
 )
 from pocketmagpie.scan import File, original
+from pocketmagpie.shot_object import (
+    object_in_shot,
+    refuse_past_shot,
+    refuse_unfollowed,
+    shot_shown_at,
+    visible_part,
+)
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
@@ -130,6 +137,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
         **used_hashes(cut.sounds),
         **effects.used_hashes(cut.effects),
+        **effects.used_inputs(folder, cut.effects),
         **mattes.used_versions(insets.matte_names(cut.insets)),
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
@@ -1070,6 +1078,18 @@ class Shoot:
             over,
         )
 
+    def _object_in_shot(
+        self, use: effects.Use, pointed: PointedObject
+    ) -> effects.ObjectInShot:
+        fps = self.style.fps
+        unfollowed = "the line doesn't follow"
+        shot = shot_shown_at(self.folder, self.cut, use.from_, fps)
+        refuse_unfollowed(shot, unfollowed)
+        refuse_past_shot(shot, use.from_, use.to, fps)
+        path = self._playback(shot.clip, shot.file).follow
+        part = visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
+        return object_in_shot(self.folder, shot, pointed, part, self.size, fps)
+
     def _under(
         self,
         first: int,
@@ -1091,6 +1111,7 @@ class Shoot:
                     frames,
                     f"effect{number}",
                     matte_of,
+                    partial(self._object_in_shot, use),
                 ),
             )
             for number, use in enumerate(self.uses)
