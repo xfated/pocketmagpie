@@ -14,6 +14,7 @@ from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
+from pocketmagpie.sound import make
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
 from pocketmagpie.windows import plan
@@ -197,6 +198,12 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("collages", []):
             Gathered.model_validate(use, context=beats)
         Mix.model_validate(recipe.get("mix", {}))
+
+
+def test_the_effects_skill_names_every_sound_kind():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    section = text.split("## Sound kinds")[1].split("\n## ")[0]
+    assert set(make.KINDS) - set(re.findall(r"`(\w+)`", section)) == set()
 
 
 def test_the_recipes_with_shots_have_the_footage_their_transitions_need():

@@ -278,12 +278,13 @@ real clips, but how the movement looks has not been judged by eye, so watch the 
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
-with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no licence
-question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
-Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
-`pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
-`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes in
-your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no
+licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
+and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
+work with `pmag sounds add`; keep any pack on your own Mac, never in the repo. `pmag sounds
+find <words>` looks for sounds you may use on Openverse and, with a free key in
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes
+in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
 
 A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
