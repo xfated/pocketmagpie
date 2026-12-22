@@ -15,7 +15,7 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.keys import UNIT, expression
 
 Join = Literal["mix", "lighten", "darken"]
-# 1 second held is 60 frames of 2160x3840 gbrp at 60 fps, about 1.5 GB
+# 1 second held is 60 frames of 2160x3840 gbrp at 60 fps: measured 2.1 GB (mix) to 3.1 GB (lighten)
 MOST_HELD_SECONDS = 1.0
 FADED = {
     "lighten": "val*{share:.6f}",
