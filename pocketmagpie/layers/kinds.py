@@ -257,11 +257,9 @@ def _hatched_behind(on: Scene, calm: Scene) -> Drawn:
 
 
 def _flat_colours(on: Scene) -> Picture:
-    levels, vivid, lifted = 34, 1.55, 0.14
-    calm = cv2.pyrMeanShiftFiltering(
-        cv2.cvtColor(on.plan, cv2.COLOR_RGB2BGR), 12, levels
-    )
-    lab = cv2.cvtColor(cv2.medianBlur(calm, 9), cv2.COLOR_BGR2LAB).astype(np.float32)
+    alike, vivid, lifted = 34, 1.55, 0.14
+    calm = cv2.medianBlur(_in_flat_patches(on.plan, 12, alike), 9)
+    lab = cv2.cvtColor(calm, cv2.COLOR_RGB2LAB).astype(np.float32)
     lab[..., 1:] = 128 + (lab[..., 1:] - 128) * vivid
     lab[..., 0] = lab[..., 0] * (1 - lifted) + 255 * lifted
     whole = np.clip(lab, 0, 255).astype(np.uint8)
@@ -339,8 +337,8 @@ def _washed_colours(on: Scene, wash: Wash) -> tuple[Picture, Plane]:
 def _wet(on: Scene) -> tuple[Plane, Plane]:
     toned, mask = on.tier.toned, on.subject.mask
     if not 0 < toned < 1:
-        whole = np.ones_like(mask) if toned else mask
-        return whole, whole
+        everywhere = np.ones_like(mask)
+        return (everywhere if toned else mask), everywhere
     size = mask.shape[1::-1]
     ragged = 0.045 * noise(size, 170, on.chance) + 0.012 * noise(size, 22, on.chance)
     edge = smooth_step(toned + 0.012, toned - 0.012, on.subject.away + ragged)
