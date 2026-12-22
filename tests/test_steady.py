@@ -1,5 +1,6 @@
 import json
 import shutil
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -321,6 +322,23 @@ def test_measuring_stops_with_a_fix_before_running_when_vidstab_is_missing(
     with pytest.raises(UserError, match="vidstab"):
         render._measure(waiting, tmp_path / "in.mp4", "0")
     assert ran == []
+
+
+def test_measuring_may_be_slow(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(*args, **options):
+        calls.append(options)
+        return b""
+
+    monkeypatch.setattr(steady, "check_ready", lambda: None)
+    monkeypatch.setattr(steady, "writing", lambda trace: nullcontext(trace))
+    monkeypatch.setattr(render, "run_tool", fake)
+    waiting = Stabilising(
+        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "trace", 1, 30, ""
+    )
+    render._measure(waiting, tmp_path / "in.mp4", "0")
+    assert [options.get("while_working") for options in calls] == [True]
 
 
 @pytest.mark.parametrize(

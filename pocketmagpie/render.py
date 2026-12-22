@@ -403,6 +403,7 @@ def render_cut(
                 output=output,
                 folder=place,
                 timeout=60 + 10 * length,
+                while_working=True,
             )
         except ToolError as error:
             raise ToolError(
@@ -1193,7 +1194,12 @@ def _make_segment(
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     make = partial(
-        run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
+        run_tool,
+        "ffmpeg",
+        output=output,
+        folder=folder.state,
+        timeout=timeout,
+        while_working=True,
     )
     _play(make, sources, options)
     return output
@@ -1210,7 +1216,12 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
-            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
+            partial(
+                run_tool,
+                "ffmpeg",
+                timeout=stabilising.measuring_timeout,
+                while_working=True,
+            ),
             [(source, start, stabilising.speed)],
             options,
         )
