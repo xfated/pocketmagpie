@@ -34,6 +34,7 @@ from pocketmagpie import (
     recipe_apply,
     recommend,
     sam,
+    samples,
     techniques,
     transitions,
 )
@@ -1524,6 +1525,24 @@ def transitions_(
     _list_tools(
         {"transitions": transitions.TRANSITIONS, "mattes": mattes.MATTES}, name, as_json
     )
+
+
+@app.command("sample")
+def sample_(
+    name: Annotated[
+        str,
+        typer.Argument(
+            help="An effect or transition from pmag effects or pmag transitions."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Make, or find, a short example video of a built-in effect or transition on two drawn pictures, and print its path. The Taste page shows them to the user. Kept in ~/.pocketmagpie/samples."""
+    made = samples.sample(name)
+    if as_json:
+        _print_json({"sample": name, "file": str(made)})
+        return
+    say(made)
 
 
 TOOL_SECTIONS = [

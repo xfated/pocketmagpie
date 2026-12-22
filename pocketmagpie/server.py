@@ -26,7 +26,16 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import chat, colour, health, pipeline, proxies, techniques, tools
+from pocketmagpie import (
+    chat,
+    colour,
+    health,
+    pipeline,
+    proxies,
+    samples,
+    techniques,
+    tools,
+)
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -212,6 +221,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/song", _song),
             Route("/reference/{name}", _reference),
             Route("/technique/{name}", _technique_example),
+            Route("/sample/{name}", _sample),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -802,6 +812,7 @@ def _taste(request: Request) -> Response:
             "topics": TOPICS,
             "kept": kept,
             "techniques": _technique_rows(),
+            "samples": samples.listed(),
         }
     )
 
@@ -1138,6 +1149,13 @@ def _technique_example(request: Request) -> Response:
     if path is None:
         raise HTTPException(404)
     return FileResponse(path, media_type="video/mp4")
+
+
+def _sample(request: Request) -> Response:
+    name = request.path_params["name"]
+    if name not in samples.names():
+        raise HTTPException(404)
+    return FileResponse(samples.sample(name), media_type="video/mp4")
 
 
 def _sheet(request: Request) -> Response:

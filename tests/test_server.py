@@ -15,7 +15,7 @@ from helpers import look_at_every_clip, make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, server, techniques, tools
+from pocketmagpie import chat, edit, health, samples, server, techniques, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -1571,6 +1571,64 @@ def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
     assert post(address, "technique/remove", name="cells")[0] == 400
     commands = [line.command for line in activities(trip)]
     assert commands == ["<text>", "<text>", "<text> remove", "<text> remove"]
+
+
+@pytest.fixture
+def few_small_samples(monkeypatch):
+    kinds = {
+        "transition": {"cut": samples.KINDS["transition"]["cut"]},
+        "effect": {key: samples.KINDS["effect"][key] for key in ("blur", "overlay")},
+    }
+    monkeypatch.setattr(samples, "KINDS", kinds)
+    monkeypatch.setattr(samples, "HEIGHT", 64)
+    monkeypatch.setattr(samples, "WIDTH", 36)
+
+
+def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_says_the_fix(
+    address, few_small_samples
+):
+    _, _, body = ask(address, "/api/taste")
+    assert [(each["name"], each["kind"]) for each in json.loads(body)["samples"]] == [
+        ("cut", "transition"),
+        ("blur", "effect"),
+        ("overlay", "effect"),
+    ]
+    status, headers, video = ask(address, "/sample/cut")
+    assert (status, headers["content-type"], video[4:8]) == (200, "video/mp4", b"ftyp")
+    assert ask(address, "/sample/nothing")[0] == 404
+    assert ask(address, "/sample/..%2Fcut")[0] == 404
+    status, _, body = ask(address, "/sample/overlay")
+    assert status == 400 and "pmag pictures add" in json.loads(body)["error"]
+
+
+def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_in_chrome(
+    address, trip, chrome, few_small_samples
+):
+    page, errors = chrome
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    effects_section = page.locator("#taste details").filter(has_text="Built-in effects")
+    expect(page.locator("#taste details")).to_have_count(2)
+    page.wait_for_timeout(500)
+    assert not [url for url in asked if "/sample/" in url]
+    expect(page.locator("#taste video")).to_have_count(0)
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section.locator("video")).to_have_count(1)
+    expect(effects_section).to_contain_text("needs a picture")
+    expect(effects_section.locator("video")).to_have_js_property("loop", True)
+    expect(effects_section.locator("video")).to_have_js_property("muted", True)
+    page.evaluate("document.querySelector('#taste video').dataset.same = 'yes'")
+    page.wait_for_timeout(1500)
+    expect(effects_section).to_have_js_property("open", True)
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", False)
+    effects_section.get_by_text("Built-in effects").click()
+    expect(effects_section).to_have_js_property("open", True)
+    expect(effects_section.locator("video")).to_have_attribute("data-same", "yes")
+    assert not [url for url in asked if url.endswith("/sample/cut")]
+    assert errors == []
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

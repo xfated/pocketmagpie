@@ -160,6 +160,13 @@ List the transitions and mattes that an edit can use, or the settings of one.
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sample
+
+Make, or find, a short example video of a built-in effect or transition on two drawn pictures, and print its path. The Taste page shows them to the user. Kept in ~/.pocketmagpie/samples.
+
+- `<name>` (str, required): An effect or transition from pmag effects or pmag transitions.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag docs
 
 Make the command reference from the commands: print it, or write the kit's.

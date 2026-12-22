@@ -1,4 +1,4 @@
-import { $, ask, day, draw, el, seconds, shownFolder, who } from "./common.js";
+import { $, ask, day, draw, el, named, seconds, shownFolder, who } from "./common.js";
 
 const NOTE_LENGTH = 300;
 
@@ -16,7 +16,7 @@ async function load(force) {
   const found = await ask("/api/taste");
   if (!found) return false;
   if (!force && beingEdited()) return true;
-  const { taste, kinds, topics, kept, techniques } = found;
+  const { taste, kinds, topics, kept, techniques, samples } = found;
   draw($("taste"), found, () => {
     const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
     return [
@@ -34,6 +34,8 @@ async function load(force) {
         ),
       ),
       techniquesCard(techniques),
+      builtinCard("transition", "Built-in transitions", samples),
+      builtinCard("effect", "Built-in effects", samples),
       keptCard(kept),
     ];
   });
@@ -202,4 +204,39 @@ function techniqueRow({ name, about, shots, length, by, at }) {
     }),
     el("div", { className: "quiet" }, who(by), ` · ${shots} shots · ${seconds(length)} · ${day(at.slice(0, 10))}`),
   );
+}
+
+const builtin = {};
+
+function builtinCard(kind, title, samples) {
+  builtin[kind] ??= samplesCard(
+    title,
+    samples.filter((sample) => sample.kind === kind),
+  );
+  return builtin[kind];
+}
+
+function samplesCard(title, samples) {
+  const list = el("ul", { className: "tiles" });
+  const open = async () => {
+    const slots = samples.map(() => el("p", { className: "quiet" }, "Making the sample..."));
+    list.replaceChildren(...samples.map((sample, n) => sampleTile(sample, slots[n])));
+    for (const [n, { name }] of samples.entries()) await showSample(name, slots[n]);
+  };
+  const toggled = (event) => event.target.open && !list.children.length && open();
+  return el("section", { className: "card" }, el("details", { ontoggle: toggled }, el("summary", {}, title), list));
+}
+
+const sampleTile = ({ name, description }, slot) =>
+  el("li", {}, el("div", { className: "kind" }, named(name)), el("div", { className: "quiet" }, description), slot);
+
+async function showSample(name, slot) {
+  const answer = await fetch(`/sample/${encodeURIComponent(name)}`).catch(() => null);
+  if (answer?.ok) {
+    const src = URL.createObjectURL(await answer.blob());
+    slot.replaceWith(el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" }));
+    return;
+  }
+  const { error } = (await answer?.json().catch(() => null)) ?? {};
+  slot.textContent = error ?? "The sample could not be made. The terminal that runs pmag app says why.";
 }
