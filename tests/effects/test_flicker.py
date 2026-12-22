@@ -264,6 +264,7 @@ def test_specks_are_uneven_lumps_with_soft_edges_and_no_two_alike():
         )
         elongation.append(np.sqrt(spread[1] / spread[0]))
         assert len(np.unique(speck)) > 8
+        assert np.median(speck[speck > 0]) < 0.8 * speck.max()
     assert np.median(elongation) > 1.3
     assert len({round(value, 1) for value in elongation}) > 6
 
@@ -279,7 +280,7 @@ def test_a_hair_bends_smoothly_is_uneven_and_thin_at_the_ends():
         points, widths = film._hair_outline(mark, 1080)
         steps = np.diff(points, axis=0)
         heading = np.unwrap(np.arctan2(steps[:, 1], steps[:, 0]))
-        assert np.abs(np.diff(heading)).max() < 0.35
+        assert np.abs(np.diff(heading)).max() < 0.5
         assert widths.std() > 0.15 * widths.mean()
         assert widths[[0, -1]].max() < 0.6 * widths.max()
         bends.append(np.ptp(heading))

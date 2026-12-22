@@ -8,7 +8,7 @@ import numpy as np
 
 from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, unit
 
-VERSION = 3
+VERSION = 4
 SPECKS_PER_SQUARE_HEIGHT = 60
 HAIRS_PER_SQUARE_HEIGHT = 6
 SPECK_RADIUS = (0.0013, 0.0065)
@@ -16,22 +16,21 @@ SPECK_SIZE_SKEW = 4
 BUSY_SKEW = 2
 BLOTCH_CHANCE = 0.05
 BLOTCH_RADIUS = (0.008, 0.018)
+BLOTCH_LIGHTNESS = 0.7
 LUMP_PARTS = 12
 LUMP_LONGER = (1.2, 2.5)
 LUMP_BUMPS = 3
+LUMP_FADE = 1.3
 LUMP_BUMPINESS = 0.5
 EDGE_SOFTNESS = 0.0019
 HAIR_PARTS = 10
 HAIR_LENGTH = (0.015, 0.05)
 HAIR_BEND = 1.0
-HAIR_CURL_BEND = 4.0
-HAIR_CURL_CHANCE = 0.15
+HAIR_CURL = 4.0
 HAIR_WOBBLE = 0.8
 HAIR_WIDTH = 0.0008
 HAIR_END_SHARE = 0.3
 HAIR_UNEVEN = 0.3
-HAIR_UNEVEN_TURNS = 2
-HAIR_LEAST_STEPS = 8
 HAIR_STEP_PIXELS = 2.0
 HAIR_SAMPLING = 4
 MARK_STRENGTH = (0.25, 0.8)
@@ -102,7 +101,7 @@ def _draw_lump(
     grey: float,
 ) -> None:
     height = drawn.shape[0]
-    edge = EDGE_SOFTNESS * height
+    edge = max(EDGE_SOFTNESS * height, LUMP_FADE * radius)
     longer = math.sqrt(_between(LUMP_LONGER, shape[0]))
     turn = shape[1] * math.pi
     folds = np.arange(2, 2 + LUMP_BUMPS)
@@ -115,15 +114,16 @@ def _draw_lump(
     reach = radius * longer * (1 + np.abs(bumps).sum()) + edge
     x0, y0 = math.floor(centre[0] - reach), math.floor(centre[1] - reach)
     x1, y1 = math.ceil(centre[0] + reach) + 1, math.ceil(centre[1] + reach) + 1
-    across = (np.arange(x0, x1) + 0.5 - centre[0])[None, :]
-    down = (np.arange(y0, y1) + 0.5 - centre[1])[:, None]
+    across = (np.arange(x0, x1, dtype=np.float32) + (0.5 - centre[0]))[None, :]
+    down = (np.arange(y0, y1, dtype=np.float32) + (0.5 - centre[1]))[:, None]
     turned = (across + 1j * down) * np.exp(-1j * turn)
     u, v = turned.real / longer, turned.imag * longer
     distance = np.hypot(u, v)
     direction = (u + 1j * v) / np.maximum(distance, 1e-9)
     outline = radius * (1 + sum((b * direction**k).real for b, k in zip(bumps, folds)))
-    cover = np.clip((outline - distance) / edge + 0.5, 0, 1)
-    _lay_on(drawn, np.rint(grey * cover).astype(np.uint8), x0, y0)
+    ramp = np.clip((outline - distance) / edge + 0.5, 0, 1)
+    ramp *= ramp * (3 - 2 * ramp)
+    _lay_on(drawn, np.rint(grey * ramp).astype(np.uint8), x0, y0)
 
 
 def _draw_speck(drawn: np.ndarray, mark: np.ndarray) -> None:
@@ -139,17 +139,16 @@ def _draw_blotch(drawn: np.ndarray, seed: int, frame: int) -> None:
     x, y, size, strength = _marks(seed, 1, frame, BLOTCH_SALT)[0, :4]
     shape = _marks(seed, 1, frame, BLOTCH_SHAPE_SALT, LUMP_PARTS)[0]
     radius = _between(BLOTCH_RADIUS, size) * height
-    _draw_lump(drawn, (x * width, y * height), radius, shape[:8], _grey(strength))
+    grey = BLOTCH_LIGHTNESS * _grey(strength)
+    _draw_lump(drawn, (x * width, y * height), radius, shape[:8], grey)
 
 
 def _hair_outline(mark: np.ndarray, height: int) -> tuple[np.ndarray, np.ndarray]:
     turn, long, bend, _, curl, wobble, wobble_phase, width_phase = mark[2:10]
     length = _between(HAIR_LENGTH, long) * height
-    steps = max(HAIR_LEAST_STEPS, math.ceil(length / HAIR_STEP_PIXELS))
+    steps = math.ceil(length / HAIR_STEP_PIXELS)
     along = (np.arange(steps) + 0.5) / steps
-    sweep = (
-        (bend * 2 - 1) * HAIR_BEND * (HAIR_CURL_BEND if curl < HAIR_CURL_CHANCE else 1)
-    )
+    sweep = (bend * 2 - 1) * HAIR_BEND * (1 + HAIR_CURL * curl**6)
     heading = (
         turn * 2 * math.pi
         + sweep * (along - 0.5)
@@ -161,9 +160,7 @@ def _hair_outline(mark: np.ndarray, height: int) -> tuple[np.ndarray, np.ndarray
     points = np.vstack([[0.0, 0.0], np.cumsum(way, 0)])
     ends = np.linspace(0, 1, steps + 1)
     thin = HAIR_END_SHARE + (1 - HAIR_END_SHARE) * np.sin(math.pi * ends) ** 0.5
-    uneven = 1 + HAIR_UNEVEN * np.sin(
-        2 * math.pi * (HAIR_UNEVEN_TURNS * ends + width_phase)
-    )
+    uneven = 1 + HAIR_UNEVEN * np.sin(2 * math.pi * (2 * ends + width_phase))
     return points, HAIR_WIDTH * height * thin * uneven
 
 
