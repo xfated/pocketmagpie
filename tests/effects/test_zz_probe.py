@@ -2,57 +2,73 @@ import subprocess
 
 import numpy as np
 
-M = "'124 296 124 296 704 296 124 296 124'"
-NOISE = "noise=c0s=100:c0f=t+u:all_seed=5"
-ALL = "noise=alls=100:allf=t+u:all_seed=5"
-LUT = "lut=y='clip((val-128)*1.18+128,0,255)'"
+M = "'174 417 174 417 1000 417 174 417 174'"
+C0 = "noise=c0s=100:c0f=t+u:all_seed=0"
+ALL = "noise=alls=100:allf=t+u:all_seed=0"
 CONV = f"convolution=0m={M}"
-START = "color=c=gray:s={w}x{h}:r=30,format=yuvj444p"
-STAGES = {
-    "noise": f"{START},{NOISE}",
-    "noise_all": f"{START},{ALL}",
-    "conv_flat": f"{START},{CONV}",
-    "noise_conv": f"{START},{NOISE},{CONV}",
-    "noise_lut": f"{START},{NOISE},{LUT}",
-    "noise_conv_lut": f"{START},{NOISE},{CONV},{LUT}",
-    "all_conv_lut": f"{START},{ALL},{CONV},{LUT}",
-    "gbrp": f"{START},{NOISE},{CONV},{LUT},format=gbrp",
-    "gbrp_noise_only": f"{START},{NOISE},format=gbrp",
-    "gray_conv_lut_gbrp": f"{START},{ALL},extractplanes=y,{CONV},{LUT},format=gbrp",
-    "gray_conv_rdiv": f"{START},{ALL},extractplanes=y,{CONV}:0rdiv=0.000439,{LUT}",
-    "gblur": f"{START},{ALL},extractplanes=y,gblur=sigma=0.76,{LUT}",
+LUT = "lut=y='clip((val-128)*1.1729+128,0,255)'"
+YUV = "format=yuvj444p"
+GRAY = f"{YUV},{ALL},extractplanes=y"
+SCALE = "scale={w}:{h}:flags=bilinear"
+TIME = "settb=AVTB,setpts=(N+0)/30/TB,setpts=PTS-0.000333333/TB"
+BLEND = "blend=all_mode=overlay:all_opacity=0.9:shortest=1:eof_action=pass"
+WHEN = ":enable='gte(t,-0.016667)*lt(t,1.016667)'"
+NOW = f"{YUV},{C0},{CONV},{LUT},format=gbrp"
+CASES = {
+    "as_is": (f"{NOW},{TIME}", BLEND + WHEN, ()),
+    "as_is_again": (f"{NOW},{TIME}", BLEND + WHEN, ()),
+    "no_enable": (f"{NOW},{TIME}", BLEND, ()),
+    "one_thread": (f"{NOW},{TIME}", BLEND + WHEN, ("-filter_threads", "1")),
+    "no_simd": (f"{NOW},{TIME}", BLEND + WHEN, ("-cpuflags", "0")),
+    "no_time": (NOW, BLEND, ()),
+    "no_conv": (f"{YUV},{C0},{LUT},format=gbrp,{TIME}", BLEND + WHEN, ()),
+    "no_lut": (f"{YUV},{C0},{CONV},format=gbrp,{TIME}", BLEND + WHEN, ()),
+    "noise_only": (f"{YUV},{C0},format=gbrp,{TIME}", BLEND + WHEN, ()),
+    "noise_all": (f"{YUV},{ALL},{CONV},{LUT},format=gbrp,{TIME}", BLEND + WHEN, ()),
+    "scaled": (f"{NOW},{SCALE},{TIME}", BLEND + WHEN, ()),
+    "scale_first": (f"{YUV},{C0},{CONV},{LUT},{SCALE},format=gbrp,{TIME}", BLEND, ()),
+    "gray": (f"{GRAY},{CONV},{LUT},format=gbrp,{TIME}", BLEND + WHEN, ()),
+    "gray_scaled": (f"{GRAY},{CONV},{LUT},format=gbrp,{SCALE},{TIME}", BLEND, ()),
+    "gray_normal": (f"{GRAY},{CONV},{LUT},format=gbrp,{TIME}", "NORMAL", ()),
+    "normal": (f"{NOW},{TIME}", "NORMAL", ()),
+    "copied": (f"{NOW},copy,{TIME}", BLEND + WHEN, ()),
+    "yuv_tv": (f"format=yuv444p,{C0},{CONV},{LUT},format=gbrp,{TIME}", BLEND, ()),
 }
 
 
-def measured(chain, width, height, *flags):
+def measured(layer, mix, flags, width, height):
+    mix = mix.replace("NORMAL", "blend=all_mode=normal:all_opacity=0:shortest=1")
+    layer = layer.replace("{w}", str(width)).replace("{h}", str(height))
+    size = f"s={width}x{height}:r=30"
+    graph = (
+        f"format=gbrp,null,setpts=PTS+0/30/TB,null[shot];color=c=gray:{size},{layer}[g]"
+        f";[shot][g]{mix}"
+    )
     made = subprocess.run(
-        ["ffmpeg", "-v", "error", *flags, "-f", "lavfi", "-i"]
-        + [chain.format(w=width, h=height) + ",format=gray", "-frames:v", "1"]
-        + ["-f", "rawvideo", "-"],
+        ["ffmpeg", "-v", "error", *flags, "-f", "lavfi", "-i", f"color=gray:{size}:d=1"]
+        + ["-vf", graph, "-frames:v", "2", "-f", "rawvideo", "-pix_fmt", "gbrp", "-"],
         check=False,
         capture_output=True,
     )
     if made.returncode or made.stderr:
         return made.stderr.decode()[-200:]
-    picture = np.frombuffer(made.stdout, np.uint8).reshape(height, width).astype(float)
-    black = np.flatnonzero(picture.max(axis=1) < 5)
-    return f"mean={picture.mean():.1f} sd={picture.std():.1f} black={len(black)} first={black[:1]} last={black[-1:]}"
+    pictures = np.frombuffer(made.stdout, np.uint8).reshape(-1, 3, height, width)
+    said = []
+    for picture in pictures:
+        plane = picture[0].astype(float)
+        rows = np.flatnonzero(plane.max(axis=1) < 5)
+        columns = np.flatnonzero(plane.max(axis=0) < 5)
+        said.append(
+            f"mean={plane.mean():.0f} sd={plane.std():.1f} black rows {len(rows)}"
+            f" {rows[:1]}-{rows[-1:]} columns {len(columns)}"
+        )
+    return " | ".join(said)
 
 
 def test_probe():
     lines = [
-        subprocess.run(
-            ["ffmpeg", "-version"], check=False, capture_output=True
-        ).stdout.decode()[:80]
+        f"{name} {size} {measured(*case, *size)}"
+        for name, case in CASES.items()
+        for size in [(1080, 1080), (400, 100)]
     ]
-    for name, chain in STAGES.items():
-        for size in [(1080, 1080), (100, 400), (400, 100)]:
-            lines.append(f"{name} {size} {measured(chain, *size)}")
-    for flags in [
-        ("-filter_threads", "1"),
-        ("-cpuflags", "0"),
-        ("-filter_threads", "2"),
-    ]:
-        for name in ("noise_conv_lut", "gray_conv_lut_gbrp"):
-            lines.append(f"{name} {flags} {measured(STAGES[name], 1080, 1080, *flags)}")
     raise AssertionError("\n".join(["PROBE", *lines]))
