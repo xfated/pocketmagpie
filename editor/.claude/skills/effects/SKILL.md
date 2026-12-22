@@ -17,8 +17,7 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
 - Every big picture change gets a sound, and every sound goes with a picture change. Make
-  the sounds with `pmag sounds make` (kinds: whoosh, swish, riser, reverse_swell, hit,
-  thump, boom, whoomp, tick, click, pop, shutter, sparkle, ting, glitch, rain, thunder) and read
+  the sounds with `pmag sounds make` (see **Sound kinds**) and read
   `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
@@ -47,6 +46,29 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   one accent colour for flashes and lines.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
+
+## Sound kinds
+
+`pmag sounds kinds --json` lists every kind with what it is for, its own length, its longest
+and whether it loops. A kind that loops is a bed: make it once and place it back to back.
+
+| Group | For | Kinds |
+|---|---|---|
+| motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
+| cinematic | trailer weight: builds, big arrivals, falls, tension | `impact`, `braam`, `sub_drop`, `downer`, `drone`, `tonal_riser`, `reverse_cymbal`, `ping`, `sting`, `heartbeat`, `whip`, `ringing` |
+| vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer` |
+| nature and people | the sound of the place, weather, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause` |
+
+- Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
+  on it for the attack and a `sub_drop` under it for weight. Give each a job and turn the
+  lower layers down; two sounds in the same band only blur each other.
+- Use a `braam` or a `sting` at most once in a reel, and `buzzer`, `scratch` or
+  `cash_register` only when the footage makes the joke.
+- `beep` and `buzzer` are steady full tones, far louder than the other kinds at the same
+  `volume`: start near -14.
+- Made sounds are synthesised. For real voices, cheering, laughing, animals, engines or
+  city streets use a recording: `pmag sounds find crowd cheering`, `pmag sounds find city
+  street ambience`, `pmag sounds find dog bark`, `pmag sounds find motorbike engine`.
 
 ## Sounds from a reference
 
@@ -153,6 +175,8 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Falling sticker**, a picture from `pmag pictures` that drops in from the top and overshoots a little (the curve on `y`), then swings to rest, with a pop as it lands. Any picture works; stickers cut from footage are not built: `{"effects": [{"effect": "overlay", "from": 17.5, "to": 19.0, "settings": {"picture": "logo", "width": 0.2, "x": 0.7, "y": [{"at": 17.5, "value": 0}, {"at": 18.0, "value": 0.35, "ease": [0.3, 1.4, 0.6, 1]}], "rotation": [{"at": 18.0, "value": 0}, {"at": 18.3, "value": 12, "ease": "cubic-out"}, {"at": 18.6, "value": -8, "ease": "cubic-in-out"}, {"at": 19.0, "value": 0, "ease": "cubic-in-out"}]}}], "sounds": [{"sound": "pop", "at": 18.0, "volume": -6}]}`
 - **Rainy night**, the shot darkened and drained of colour with rain falling over it, a quiet rain bed under the song and a thunder that peaks on a big moment. A rain sound is made once (`pmag sounds make rain --name rain`, 20 s, looping with no seam), then placed back to back to run longer: here two placements make 30 s, with a fade in on the first and a fade out on the last. `density`, `opacity`, `angle` and `speed` shape the rain; the thunder's `align: peak` puts its crack on `at`: `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"exposure": -0.8, "saturation": -0.4, "contrast": 0.2}}, {"effect": "rain", "from": 0.0, "to": 30.0, "settings": {"density": 0.6, "opacity": 0.45, "colour": "#cfe0ff", "angle": 10}}], "sounds": [{"sound": "rain", "at": 0.0, "volume": -20, "fade_in": 2}, {"sound": "rain", "at": 20.0, "length": 10, "volume": -20, "fade_out": 3}, {"sound": "thunder", "at": 18.0, "align": "peak", "volume": -6}]}`
 - **Old film**, the shot in black and white with brightness flicker, dust, scratches and grain over all of it (`strength`, `dust` and `scratches` each run from 0 to 1 and can be keyed to build up): `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"saturation": -1, "contrast": 0.2}}, {"effect": "flicker", "from": 0.0, "to": 30.0, "settings": {"strength": 0.4, "dust": 0.5, "scratches": 0.4, "seed": 1}}, {"effect": "grain", "from": 0.0, "to": 30.0, "settings": {"amount": 0.5, "size": 0.004}}]}`
+- **Trailer hit**, a pitched build that ends on the cut, then a deep hit with a bass fall under it and a white frame: `{"effects": [{"effect": "flat", "from": 8.0, "to": 8.07, "settings": {"colour": "white"}}], "sounds": [{"sound": "tonal_riser", "at": 8.0, "align": "peak", "volume": -10}, {"sound": "impact", "at": 8.0, "volume": -4}, {"sound": "sub_drop", "at": 8.0, "volume": -8}]}`
+- **Beach bed**, surf and wind under the song for as long as the sea is on screen, each made once and looping with no seam (`length` cuts it to the shot): `{"sounds": [{"sound": "waves", "at": 0.0, "length": 12, "volume": -18, "fade_in": 1.5, "fade_out": 2}, {"sound": "wind", "at": 0.0, "length": 12, "volume": -24, "fade_in": 1.5, "fade_out": 2}]}`
 
 A `shape` matte works as an effect `mask` too, like `wipe` and `tiles`.
 

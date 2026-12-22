@@ -109,6 +109,9 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
 class ToolError(UserError): ...
 
 
+class Stalled(UserError): ...
+
+
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
@@ -187,6 +190,7 @@ def run_tool(
     folder: Path | None = None,
     timeout: float = 60,
     allow_stills: bool = False,
+    while_working: bool = False,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -222,7 +226,8 @@ def run_tool(
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
     if output is None:
-        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout, listed)
+        command += ["pipe:1"] * (name == "ffmpeg")
+        return _run(name, command, timeout, listed, while_working=while_working)
     # A link could lead out of the folder, to an original.
     if output.resolve() != output or folder not in output.parents:
         raise ValueError(f"{output} is not inside {folder}")
@@ -232,7 +237,8 @@ def run_tool(
         partial = Path(new, "out" + output.suffix)
         # Otherwise a video without any frames counts as a success.
         command += ["-abort_on", "empty_output_stream"]
-        printed = _run(name, [*command, partial], timeout, listed)
+        command.append(partial)
+        printed = _run(name, command, timeout, listed, while_working=while_working)
         partial.replace(output)
     return printed
 
@@ -301,6 +307,7 @@ def _run(
     timeout: float,
     stdin: bytes = b"",
     env: dict[str, str] | None = None,
+    while_working: bool = False,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
@@ -315,7 +322,10 @@ def _run(
         if stopped:
             threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
-            printed, errors = process.communicate(stdin, timeout)
+            if while_working:
+                printed, errors = _while_working(process, stdin, timeout)
+            else:
+                printed, errors = process.communicate(stdin, timeout)
         except BaseException as error:
             process.kill()
             if isinstance(error, subprocess.TimeoutExpired):
@@ -326,6 +336,42 @@ def _run(
     if process.returncode:
         raise _failed(name, errors)
     return printed
+
+
+# A stuck ffmpeg 6.1 with three inputs still used 0.4% of a processor.
+LEAST_WORKING_CPU_SHARE = 0.01
+
+
+def _while_working(
+    process: subprocess.Popen[bytes], stdin: bytes, stall_seconds: float
+) -> tuple[bytes, bytes]:
+    unsent: bytes | None = stdin
+    used_before = 0.0
+    while True:
+        try:
+            return process.communicate(unsent, stall_seconds)
+        except subprocess.TimeoutExpired:
+            used = _cpu_seconds(process.pid)
+            idle = used - used_before < LEAST_WORKING_CPU_SHARE * stall_seconds
+            if idle and process.poll() is None:
+                raise Stalled(
+                    f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
+                    "Fix: quit other heavy apps, then try again"
+                ) from None
+            # `communicate` takes its input only on the first call.
+            unsent, used_before = None, used
+
+
+def _cpu_seconds(pid: int) -> float:
+    command = ["/bin/ps", "-o", "time=", "-p", str(pid)]
+    try:
+        shown = _run("ps", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return 0
+    seconds = 0.0
+    for part in shown.decode().split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
 
 
 GH_SECONDS = 60
