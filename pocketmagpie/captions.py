@@ -1,8 +1,6 @@
 import json
 import re
-import shutil
 import tempfile
-import urllib.request
 from collections.abc import Callable
 from http.client import HTTPException
 from pathlib import Path
@@ -12,6 +10,7 @@ from pydantic import Field
 
 from pocketmagpie import timing
 from pocketmagpie.assemble import Clip, load_revision, reel_starts
+from pocketmagpie.download import download
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.state import (
@@ -27,7 +26,7 @@ from pocketmagpie.state import (
     config,
     file_sha256,
     fingerprint,
-    refuse_links,
+    refuse_own_link,
     tilde,
 )
 from pocketmagpie.timing import Speed
@@ -39,7 +38,6 @@ WHISPER_URL = (
     "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
 )
 WHISPER_SHA256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
-DOWNLOAD_TIMEOUT_SECONDS = 60
 FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_CENTISECOND = 1e-2
 TIMEOUT_BASE_SECONDS = 60
@@ -272,9 +270,7 @@ def fetch_model(settings: Config) -> None:
     # Not model_path, which resolves links: a fetch through a link would delete or replace
     # the file it points to.
     path = DEFAULT_MODEL.expanduser()
-    refuse_links(path)
-    if path.is_symlink():
-        raise UserError(f"{path} is a link. Fix: remove the link.")
+    refuse_own_link(path)
     try:
         if path.is_file() and file_sha256(path) == WHISPER_SHA256:
             return
@@ -282,13 +278,7 @@ def fetch_model(settings: Config) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
             part = Path(made) / path.name
-            with (
-                urllib.request.urlopen(
-                    WHISPER_URL, timeout=DOWNLOAD_TIMEOUT_SECONDS
-                ) as reply,
-                part.open("wb") as out,
-            ):
-                shutil.copyfileobj(reply, out)
+            download(WHISPER_URL, part)
             if file_sha256(part) != WHISPER_SHA256:
                 raise UserError(
                     "The downloaded captions model is not the pinned model, so it "

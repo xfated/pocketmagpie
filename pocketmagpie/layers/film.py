@@ -6,7 +6,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, line_width, unit
+from pocketmagpie.layers import SUBPIXEL_BITS, cached_layer, line_width, unit
 
 VERSION = 6
 SPECKS_PER_SQUARE_HEIGHT = 60
@@ -338,7 +338,7 @@ def layer(
     fps: float,
     cache: Path,
 ) -> Path:
-    return cached_gray_layer(
+    return cached_layer(
         name,
         [seed, amounts, first_frame, size, fps, VERSION],
         _frames(draw, seed, amounts, first_frame, size, fps),

@@ -497,6 +497,23 @@ def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8
     )
 
 
+# Measured on slanted edges, 640 px cut-outs enlarged 3 to 11 times for a 1080x1920 or 4K
+# reel: a quarter to a third of the steps is left, and more where an edge is nearly
+# upright or level. More blur loses parts that are 2 px thin.
+EDGE_SIGMA = 1
+EDGE_CONTRAST = 2
+
+
+def smooth_edged(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    blurred = cv2.GaussianBlur(
+        matte, (0, 0), EDGE_SIGMA, borderType=cv2.BORDER_REPLICATE
+    )
+    keeps_mid_grey = 255 * (1 - EDGE_CONTRAST) / 2
+    return np.asarray(
+        cv2.addWeighted(blurred, EDGE_CONTRAST, blurred, 0, keeps_mid_grey), np.uint8
+    )
+
+
 @cache
 def _hashed(path: Path, modified: int, size: int) -> str:
     return file_hash(path)

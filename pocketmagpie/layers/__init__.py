@@ -7,23 +7,24 @@ import cv2
 import numpy as np
 
 from pocketmagpie.state import refuse_links, short_fingerprint
-from pocketmagpie.tools import encode_gray_frames
+from pocketmagpie.tools import encode_frames
 
 
-def cached_gray_layer(
+def cached_layer(
     name: str,
     made_from: object,
     frames: Iterable[bytes],
     size: tuple[int, int],
     fps: float,
     cache: Path,
+    pixels: str = "gray",
 ) -> Path:
     output = cache / f"{name}-{short_fingerprint(made_from, 24)}.mkv"
     if output.exists():
         return output
     refuse_links(output)
     cache.mkdir(parents=True, exist_ok=True)
-    encode_gray_frames(frames, size, fps, output)
+    encode_frames(frames, size, fps, output, pixels)
     return output
 
 

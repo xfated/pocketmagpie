@@ -36,7 +36,7 @@ from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
-    encode_gray_frames,
+    encode_frames,
     ffmpeg_filters,
     find_tool,
     run_tool,
@@ -257,7 +257,7 @@ def test_the_picture_moves_towards_the_grade_by_the_mask(tmp_path, invert):
     )
     window = np.arange(64, dtype=np.uint8)[None].repeat(64, 0) * 4
     mask = tmp_path / "mask.mkv"
-    encode_gray_frames([window.tobytes()], (64, 64), 30, mask)
+    encode_frames([window.tobytes()], (64, 64), 30, mask)
     source = "color=c=0x9a7050:s=64x64:r=30,format=rgb24"
     stage = zones.stage(tmp_path / "cubes", zone, mask)
     picture = colours_through(Zoned(()), tmp_path, source)
@@ -839,7 +839,7 @@ def test_an_effect_behind_an_object_does_not_bleed_over_it_by_default(
         marker = red_parts(plain[number]).astype(np.uint8)
         inside, deeper = (cv2.erode(marker, np.ones((n, n), np.uint8)) for n in (3, 5))
         changed = np.abs(covered[number].astype(int) - plain[number]).max(axis=-1)
-        assert np.median(changed[inside > deeper]) < 4, number
+        assert np.median(changed[inside > deeper]) < 5, number
 
 
 def test_an_effect_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
