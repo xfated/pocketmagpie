@@ -1,9 +1,15 @@
+import math
 from collections.abc import Callable, Sequence
 from itertools import product
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from pocketmagpie import colour
 from pocketmagpie.colour import Gamma
@@ -13,6 +19,7 @@ from pocketmagpie.effects.base import (
     CellCount,
     Colour,
     Fraction,
+    colour_channels,
     covered_frames,
     enabled_on,
     just_before_each_frame,
@@ -22,6 +29,7 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.insets import ROUNDING_NOISE
+from pocketmagpie.keys import eased
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -79,6 +87,64 @@ class Cell(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     subject: Subject | None = None
     gamma: Gamma | None = None
+    picked: bool = False
+
+    @model_serializer(mode="wrap")
+    def _saved_as_before_when_not_picked(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        if not self.picked:
+            shown.pop("picked", None)
+        return shown
+
+
+class Emphasis(State):
+    spacing: Seconds = Field(
+        default=0,
+        ge=0,
+        description="Seconds from one picked cell's outline to the next, in the "
+        "order of cells. 0: together.",
+    )
+    fade: Seconds = Field(
+        default=0.25, ge=0, le=5, description="Seconds to dim and to outline."
+    )
+    dim: float = Field(
+        default=0.65,
+        ge=0,
+        le=1,
+        description="How much of the background colour, or black, is laid over the "
+        "cells not picked.",
+    )
+    line: float = Field(
+        default=0.004,
+        ge=0,
+        le=0.05,
+        description="Width of the outline of a picked cell, part of the frame's "
+        "height. 0: none.",
+    )
+    colour: Colour = "white"
+
+
+class Highlight(Emphasis):
+    at: Seconds
+
+
+class Highlighted(Emphasis):
+    at: Time = Field(description="When the picked cells stand out.")
+
+
+class Opens(State):
+    cell: int
+    from_: Seconds = Field(alias="from")
+
+
+class Opening(State):
+    cell: int = Field(ge=1, description="Its number in cells, from 1.")
+    from_: Time = Field(
+        alias="from",
+        description="It grows from here until it fills the frame at the collage's end.",
+    )
 
 
 class Collage(State):
@@ -90,6 +156,18 @@ class Collage(State):
     gap: float = 0.01
     background: Colour | None = "black"
     cells: list[Cell]
+    highlight: Highlight | None = None
+    opens: Opens | None = None
+
+    @model_serializer(mode="wrap")
+    def _saved_as_before_without_them(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        for name in ("highlight", "opens"):
+            if getattr(self, name) is None:
+                shown.pop(name, None)
+        return shown
 
 
 class Pixels(NamedTuple):
@@ -194,16 +272,190 @@ def background_chain(on: Canvas, background: str) -> str:
     )
 
 
-def cell_chain(on: Canvas, made: Path, box: Pixels, label: str) -> str:
+def cell_chain(
+    on: Canvas, made: Path, box: Pixels, label: str, emphasis: Sequence[str] = ()
+) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
         f"{colour.movie_filter(made)},{colour.FROM_709},{RGB},crop={box.width}:{box.height}:0:0,"
         f"trim=start_frame={start}:end_frame={stop},"
-        f"{on_reel_time(on, shown)},{just_before_each_frame(on)}"
+        f"{','.join([on_reel_time(on, shown), *emphasis, just_before_each_frame(on)])}"
     )
     mix = f"overlay=x={box.left}:y={box.top}:format=gbrp:eof_action=pass:repeatlast=0"
     return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
+
+
+def _fading_in(
+    on: Canvas, first: int, fade: Seconds, drawn: Callable[[float], str]
+) -> list[str]:
+    steps = max(1, round(fade * on.fps))
+    shown, end = shown_frames(on), covered_frames(on).stop
+    chains = []
+    for step in range(steps):
+        start = first + step
+        frames = range(start, end if step == steps - 1 else min(start + 1, end))
+        if max(frames.start, shown.start) < min(frames.stop, shown.stop):
+            share = (step + 1) / steps
+            chains.append(f"{drawn(share)}:{enabled_on(frames, on.fps)}")
+    return chains
+
+
+def _dimming(on: Canvas, highlight: Highlight, background: str | None) -> list[str]:
+    fill = colour_channels(background or "black")
+
+    def laid_over(share: float) -> str:
+        opacity = highlight.dim * share
+        levels = ":".join(
+            f"{name}='val*{1 - opacity:.6f}+{level * opacity:.6f}'"
+            for name, level in zip("rgb", fill, strict=True)
+        )
+        return f"lutrgb={levels}"
+
+    first = frame_at(highlight.at, on.fps)
+    return _fading_in(on, first, highlight.fade, laid_over)
+
+
+def _outline(on: Canvas, highlight: Highlight, number_among_picked: int) -> list[str]:
+    line = max(1, round(highlight.line * on.height))
+    fill = highlight.colour.replace("#", "0x")
+    at = highlight.at + number_among_picked * highlight.spacing
+    boxes = _fading_in(
+        on,
+        frame_at(at, on.fps),
+        highlight.fade,
+        lambda share: f"drawbox=w=iw:h=ih:color={fill}@{share:.6f}:t={line}",
+    )
+    # ffmpeg 6.1 can't `drawbox` on planar RGB, and may pick YUV for it unless told.
+    return ["format=rgb24", *boxes, "format=gbrp"] if boxes else []
+
+
+def emphasis(on: Canvas, collage: Collage, place: int) -> list[str]:
+    highlight = collage.highlight
+    if not highlight:
+        return []
+    if not collage.cells[place].picked:
+        if not highlight.dim:
+            return []
+        return _dimming(on, highlight, collage.background)
+    if not highlight.line:
+        return []
+    return _outline(on, highlight, sum(cell.picked for cell in collage.cells[:place]))
+
+
+def _even_down(pixels: float) -> int:
+    return math.floor(pixels / 2 + ROUNDING_NOISE) * 2
+
+
+def _even_up(pixels: float) -> int:
+    return math.ceil(pixels / 2 - ROUNDING_NOISE) * 2
+
+
+def taken_by_crop(part: Subject, source: tuple[int, int]) -> Subject:
+    # ffmpeg's `crop` rounds the parts of 4:2:0 video down to even pixels.
+    left, top, width, height = (
+        round(round(share, 6) * edge) // 2 * 2 / edge
+        for share, edge in zip(part, source * 2, strict=True)
+    )
+    return left, top, width, height
+
+
+def seen_in(
+    taken: Subject,
+    scaled: Sequence[int],
+    padded: tuple[int, int],
+    window: tuple[int, int],
+) -> Subject:
+    left, top, width, height = taken
+    across, down = width / scaled[0], height / scaled[1]
+    bar_left, bar_top = (
+        (room - edge) // 4 * 2 for room, edge in zip(padded, scaled, strict=True)
+    )
+    return (
+        left - bar_left * across,
+        top - bar_top * down,
+        window[0] * across,
+        window[1] * down,
+    )
+
+
+def around_both(one: Subject, other: Subject, source: tuple[int, int]) -> Subject:
+    edges = []
+    for axis, size in enumerate(source):
+        first = min(one[axis], other[axis])
+        stop = max(one[axis] + one[axis + 2], other[axis] + other[axis + 2])
+        start = max(0, _even_down(first * size))
+        end = min(_even_down(size), _even_up(stop * size))
+        edges.append((start / size, (end - start) / size))
+    (left, width), (top, height) = edges
+    return left, top, width, height
+
+
+class Grown(NamedTuple):
+    box: Pixels
+    box_seen: Subject
+    frame_seen: Subject
+    made_seen: Subject
+    made_size: tuple[int, int]
+
+
+def grown_chain(on: Canvas, made: Path, grown: Grown, rest: int, label: str) -> str:
+    shown, covered = shown_frames(on), covered_frames(on)
+    start, stop = shown.start - covered.start, shown.stop - covered.start
+    travel = covered.stop - 1 - rest
+
+    def share(frame: str) -> str:
+        progress = f"clip(({frame}-{rest})/{travel},0,1)"
+        return eased("cubic-in-out", progress)
+
+    box, frame = grown.box, (on.width, on.height)
+    # `in` of `perspective` counts from 1 (ffmpeg 6.1).
+    on_source = share(f"(in-1+{shown.start})")
+    on_shot = share(f"(t*{on.fps})")
+    sides = []
+    for axis in range(2):
+        start_at, length = (box.left, box.width) if axis == 0 else (box.top, box.height)
+        seen, size = grown.box_seen, grown.box_seen[axis + 2]
+        final, final_size = grown.frame_seen[axis], grown.frame_seen[axis + 2]
+        first_scale, last_scale = length / size, frame[axis] / final_size
+        made_left, made_width = grown.made_seen[axis], grown.made_seen[axis + 2]
+        per_share = grown.made_size[axis] / made_width
+        mixed = (
+            f"st(1,{on_source});st(2,ld(1)*{last_scale:.6f}/"
+            f"((1-ld(1))*{first_scale:.6f}+ld(1)*{last_scale:.6f}))"
+        )
+        length_there = f"(({size:.9f}+({final_size - size:.9f})*ld(2))*{per_share:.6f})"
+        # `perspective` takes the source of the first pixel's middle, not its edge.
+        first_there = (
+            f"(({seen[axis] - made_left:.9f}+({final - seen[axis]:.9f})*ld(2))"
+            f"*{per_share:.6f}-0.5+0.5*{length_there}/{grown.made_size[axis]})"
+        )
+        near = f"round({start_at}+({-start_at})*{on_shot})"
+        far = (
+            f"round({start_at + length}+({frame[axis] - start_at - length})*{on_shot})"
+        )
+        sides.append((mixed, first_there, length_there, near, f"{far}-{near}"))
+    (mix_x, left, width, x, w), (mix_y, top, height, y, h) = sides
+    corners = []
+    for number, (right, lower) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
+        across = f"{left}+{right}*{width}"
+        down = f"{top}+{lower}*{height}"
+        corners.append(f"x{number}='{mix_x};{across}':y{number}='{mix_y};{down}'")
+    source = (
+        f"{colour.movie_filter(made)},{colour.FROM_709},{RGB},"
+        f"trim=start_frame={start}:end_frame={stop},{on_reel_time(on, shown)},"
+        f"perspective={':'.join(corners)}:interpolation=cubic:eval=frame,"
+        f"scale=w='{w}':h='{h}':eval=frame:flags=bicubic,"
+        f"{just_before_each_frame(on)}"
+    )
+    mix = f"overlay=x='{x}':y='{y}':eval=frame:format=gbrp:eof_action=pass:repeatlast=0"
+    return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
+
+
+def opening_frames(collage: Collage, fps: float) -> range:
+    assert collage.opens
+    after_the_cell_as_it_was = frame_at(collage.opens.from_, fps) + 1
+    return range(after_the_cell_as_it_was, frame_at(collage.to, fps))
 
 
 class Celled(State):
@@ -225,6 +477,9 @@ class Celled(State):
     speed: float = Field(default=1, gt=0, le=4)
     freeze: bool = Field(default=False, strict=True)
     crops: dict[str, Crop] = Field(default_factory=dict)
+    picked: bool = Field(
+        default=False, strict=True, description="One that highlight makes stand out."
+    )
 
     @model_validator(mode="after")
     def _both_or_neither_place(self) -> "Celled":
@@ -268,6 +523,14 @@ class Gathered(State):
         default=0.5, gt=0, description="Seconds between one landing and the next."
     )
     cells: list[Celled] = Field(min_length=1, max_length=MOST_CELLS)
+    highlight: Highlighted | None = Field(
+        default=None,
+        description="The picked cells get an outline and the others dim.",
+    )
+    opens: Opening | None = Field(
+        default=None,
+        description="One cell grows to fill the frame, to carry on into a shot.",
+    )
 
 
 class Footage(NamedTuple):
@@ -304,10 +567,19 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
             problems.append(f"cell {number}: {made}")
         else:
             cells.append(made)
+    if not problems:
+        problems += _highlight_problems(given, cells, (first, last), fps)
+        problems += _opening_problems(given, cells, (first, last), fps)
     if problems:
         return None, problems
+    highlight = given.highlight
+    opens = given.opens
     collage = Collage.model_validate(
         {
+            "highlight": highlight
+            and highlight.model_dump() | {"at": frame_at(highlight.at, fps) / fps},
+            "opens": opens
+            and {"cell": opens.cell, "from": frame_at(opens.from_, fps) / fps},
             "from": start,
             "to": end,
             "columns": given.columns,
@@ -319,6 +591,75 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
         }
     )
     return collage, []
+
+
+def _highlight_problems(
+    given: Gathered, cells: list[Cell], span: tuple[int, int], fps: float
+) -> list[str]:
+    highlight = given.highlight
+    if not highlight:
+        return []
+    first, last = span
+    picked = [cell for cell in cells if cell.picked]
+    if not picked:
+        return ["highlight: no cell is picked. Fix: give some cells picked true"]
+    if len(picked) == len(cells) and highlight.dim:
+        return [
+            (
+                "highlight: every cell is picked, so none is left to dim. Fix: pick "
+                "fewer, or give dim 0"
+            )
+        ]
+    if not first <= frame_at(highlight.at, fps) < last:
+        return [
+            (
+                f"highlight: at {highlight.at:.2f} s is outside the collage, "
+                f"{first / fps:.2f} to {last / fps:.2f} s"
+            )
+        ]
+    final = highlight.at + (len(picked) - 1) * highlight.spacing
+    if highlight.line and frame_at(final, fps) >= last:
+        return [
+            (
+                "highlight: the last outline would come after the collage ends. Fix: an "
+                "earlier at or a smaller spacing"
+            )
+        ]
+    return []
+
+
+def _opening_problems(
+    given: Gathered, cells: list[Cell], span: tuple[int, int], fps: float
+) -> list[str]:
+    opens = given.opens
+    if not opens:
+        return []
+    first, last = span
+    if opens.cell > len(cells):
+        return [f"opens: there is no cell {opens.cell}, only {len(cells)}"]
+    cell, start = cells[opens.cell - 1], frame_at(opens.from_, fps)
+    if not first <= start < last - 1:
+        return [
+            (
+                f"opens: from {opens.from_:.2f} s leaves no time to grow inside the "
+                f"collage, {first / fps:.2f} to {last / fps:.2f} s"
+            )
+        ]
+    if start < frame_at(cell.lands, fps):
+        return [
+            (
+                f"opens: cell {opens.cell} lands at {cell.lands:.2f} s, after from. Fix: "
+                "a later from or an earlier lands"
+            )
+        ]
+    if given.highlight and given.highlight.dim and not cell.picked:
+        return [
+            (
+                f"opens: cell {opens.cell} is dimmed by the highlight. Fix: pick it, or "
+                "open a picked cell"
+            )
+        ]
+    return []
 
 
 def _placed(given: Gathered, problems: list[str]) -> list[Position]:
@@ -467,5 +808,6 @@ def _cell(
             "speed": each.speed,
             "freeze": each.freeze,
             "crops": each.crops,
+            "picked": each.picked,
         }
     )

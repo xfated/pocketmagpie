@@ -341,6 +341,12 @@ class CellFacts(State):
     boxes: dict[str, dict[str, float]]
 
 
+class OpensFacts(State):
+    collage: int
+    clip: str
+    in_: float = Field(alias="in")
+
+
 class Built(State):
     alternative: str
     revision: int | None
@@ -350,6 +356,7 @@ class Built(State):
     insets: int = 0
     collages: int = 0
     cells: list[CellFacts] = Field(default_factory=list)
+    opens: list[OpensFacts] = Field(default_factory=list)
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
@@ -496,6 +503,8 @@ def _printed_collage(
             "area": shown.area,
             "gap": shown.gap,
             "background": shown.background,
+            "highlight": shown.highlight and shown.highlight.model_dump(),
+            "opens": shown.opens and shown.opens.model_dump(by_alias=True),
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
@@ -508,6 +517,7 @@ def _printed_collage(
                     "speed": cell.speed,
                     "freeze": cell.freeze,
                     "crops": cell.crops,
+                    "picked": cell.picked,
                 }
                 for cell in shown.cells
             ],
@@ -659,6 +669,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
+            opens=_opens_facts(kept),
         )
         if dry_run:
             return built
@@ -815,6 +826,7 @@ def _collages(
         problems += [f"{label}: {text}" for text in wrong]
         if made:
             problems += _crowded_by_gaps(folder, made, label)
+            problems += _opens_into_bars(folder, made, label)
             found.append(made)
     return found
 
@@ -825,6 +837,36 @@ def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[
         "gap, fewer columns or rows, or a bigger area"
         for name, shape in _format_shapes(folder).items()
         if not collage.gaps_leave_room(made, shape)
+    ]
+
+
+def _opens_into_bars(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+    if not made.opens:
+        return []
+    cell = made.cells[made.opens.cell - 1]
+    styles, settings = presets(folder).formats, project_settings(folder)
+    return [
+        f"{label}: in {name} the clip fits the frame, and a cell can only open into "
+        "one that fills it. Fix: use a format or crop that fills, or leave out opens"
+        for name in _format_shapes(folder)
+        if fits_whole(
+            cell.crops.get(name),
+            styles[name].mode or settings.framing.default_mode,
+        )
+    ]
+
+
+def _opens_facts(found: list[collage.Collage]) -> list[OpensFacts]:
+    return [
+        OpensFacts.model_validate(
+            {
+                "collage": number,
+                "clip": each.cells[each.opens.cell - 1].shot,
+                "in": each.cells[each.opens.cell - 1].out,
+            }
+        )
+        for number, each in enumerate(found, 1)
+        if each.opens
     ]
 
 
