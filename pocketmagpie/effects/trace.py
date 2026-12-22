@@ -118,7 +118,7 @@ def trace(
             description="Rounds off steps and small detail of the outline, part of "
             "the height.",
         ),
-    ] = 0.004,
+    ] = 0.002,
     holes: Annotated[
         bool, Field(description="Also go round the holes in the object.")
     ] = False,
@@ -126,7 +126,7 @@ def trace(
         tracing.Begin,
         Field(description="The side the line starts drawing from."),
     ] = "bottom",
-    line: LineWidth = 0.006,
+    line: LineWidth = 0.003,
     colour: LineColour = "white",
     opacity: Opacity = 1,
     draw_from: DrawFrom = 0,
