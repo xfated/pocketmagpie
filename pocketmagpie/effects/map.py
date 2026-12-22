@@ -62,14 +62,14 @@ class ViewKey(State):
 
 class Highlight(State):
     region: Annotated[PlaceSetting, AfterValidator(_has_a_shape)]
-    colour: Colour = "#f2b134"
+    colour: Colour = "#ff8562"
     opacity: KeyedFraction = 0.85
 
 
 class Route(State):
     through: list[PointSetting] = Field(min_length=2, max_length=MOST_PLACES)
     bend: float = Field(default=0, ge=0, le=1)
-    colour: Colour = "#d9432f"
+    colour: Colour = "#f5f2ec"
     line: float = Field(default=0.005, gt=0, le=0.05)
     draw_from: DrawFrom = 0
     draw_to: DrawTo = 1
@@ -83,7 +83,7 @@ class Route(State):
 class Pin(State):
     place: PointSetting
     size: float = Field(default=0.016, gt=0, le=0.2)
-    colour: Colour = "#222222"
+    colour: Colour = "#f5f2ec"
     shape: Literal["dot", "ring"] = "dot"
     from_: Time | None = Field(default=None, alias="from")
 
@@ -195,6 +195,7 @@ def _states(
 
 
 @effect(
+    version=2,
     inputs=lambda folder: maps.version_in_use(),
     draws=True,
     examples=[
@@ -263,14 +264,14 @@ def map(
     water: Annotated[
         Paint,
         Field(description="black, white, #rrggbb, or none: clear, the shot shows."),
-    ] = "#a9c6d9",
+    ] = "#12171e",
     land: Annotated[Paint, Field(description="The same as water, for land.")] = (
-        "#f1ede3"
+        "#2b333d"
     ),
     border: Annotated[
         Paint,
         Field(description="Colour of coasts, lake shores and borders, or none."),
-    ] = "#8f897c",
+    ] = "#4d5866",
     border_line: Annotated[
         float,
         Field(ge=0, le=0.02, description="Width of the borders, part of the height."),

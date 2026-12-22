@@ -41,7 +41,7 @@ def save_cutouts(folder, clip, start, end, area):
 
 
 def settings(**more):
-    return {"around": {"at": AT}, "colour": RED, "smooth": 0, **more}
+    return {"around": {"at": AT}, "colour": RED, "line": 0.006, "smooth": 0, **more}
 
 
 def build(playing, *others, from_=0, to=None, effect=None):
