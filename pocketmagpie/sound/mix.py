@@ -421,10 +421,11 @@ def footage_source(
     return Voices([voice], keys=(voice,))
 
 
-def _panned(ends: tuple[float, float], head: Seconds, whole: Seconds) -> list[str]:
-    """Constant power, scaled so that both sides are 1 in the middle."""
+def _constant_power_pan(
+    ends: tuple[float, float], head: Seconds, whole: Seconds
+) -> list[str]:
     first, last = ends
-    position = f"({first:.6f}+{last - first:.6f}*min((t+{head:.6f})/{whole:.6f},1))"
+    position = f"({first:.6f}+{last - first:.6f}*(t+{head:.6f})/{whole:.6f})"
     angle = f"({position}+1)*PI/4"
     return [
         "aformat=channel_layouts=stereo",
@@ -442,6 +443,6 @@ def effect_voice(
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
     if use.pan_ends != (0, 0):
-        chain += _panned(use.pan_ends, head, head + heard)
+        chain += _constant_power_pan(use.pan_ends, head, head + heard)
     start = use.at if begins is None else begins
     return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

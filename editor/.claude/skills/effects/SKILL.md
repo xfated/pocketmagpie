@@ -66,7 +66,7 @@ and whether it loops. A kind that loops is a bed: make it once and place it back
 - Use a `braam` or a `sting` at most once in a reel, and `buzzer`, `scratch` or
   `cash_register` only when the footage makes the joke.
 - `pan` on a sound follows the picture: -1 is left, 0 (left out) the middle, 1 right, and
-  `[from, to]` moves it while it is heard. A whip or a car that crosses the frame goes the
+  `[from, to]` moves it over its whole length. A whip or a car that crosses the frame goes the
   way the picture moves; a small detail sits to its side of the frame at about 0.3 to 0.5.
   Never pan a deep hit or a bed. A phone in the hand plays nearly mono, so nothing may
   depend on it.

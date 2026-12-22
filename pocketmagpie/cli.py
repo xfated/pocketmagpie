@@ -1345,7 +1345,7 @@ def build(
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
-    middle: one number, or [from, to] to move evenly while the sound is heard. A clip's `then` is how
+    middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
     `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time

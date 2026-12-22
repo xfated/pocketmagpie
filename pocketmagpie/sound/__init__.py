@@ -54,7 +54,7 @@ class Placed(State):
     pan: Pan = Field(
         default=0.0,
         description="-1 is left, 0 the middle, 1 right. [from, to]: it moves evenly "
-        "from one to the other over the time the sound is heard.",
+        "from one to the other over the sound's whole length, also when the reel cuts it.",
     )
 
     @property
