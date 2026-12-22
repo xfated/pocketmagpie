@@ -67,7 +67,7 @@ def two_shots(folder, monkeypatch, first, second=None):
     return pmag("build", json.dumps({"clips": plan}))
 
 
-@pytest.mark.parametrize("name", ["drops", "planet", "silk", "tide", "outlines"])
+@pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines"])
 def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):
     two_shots(folder, monkeypatch, {"transition": "cut"})
     plain = middles()

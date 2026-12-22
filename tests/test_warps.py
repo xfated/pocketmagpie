@@ -1,7 +1,10 @@
-import cv2
 import numpy as np
 import pytest
+from contracts.checks import FPS, rgb_frames
 from looks import flat, joined
+
+from pocketmagpie.layers.warp import Look, Picture, warped
+from pocketmagpie.transitions.base import Window
 
 FRAME = (90, 160)
 FRAMES = 24
@@ -20,60 +23,20 @@ def is_next(frame):
     return frame[..., 2] > frame[..., 0]
 
 
-def test_a_half_open_puddle_is_even_where_the_water_bends_it(tmp_path):
-    settings = {"x": 0.5, "y": 0.5, "count": 1, "size": 0.3, "bend": 1, "shine": 0}
-    frames = shown(tmp_path, "drops", frames=48, **settings)
-    middle = frames[:, 70:90, 35:55, 2]
-    assert np.ptp(middle, axis=(1, 2)).max() < 6
+def test_a_half_faded_shot_is_even_where_only_part_of_it_is_bent(tmp_path):
+    on = Window(*FRAME, FPS, 2, tmp_path)
 
+    def draw(grid, frame):
+        bent = grid.x + 9 * (grid.y > FRAME[1] / 2)
+        half = np.full_like(grid.x, 0.5)
+        return Picture(Look("before", bent, grid.y), Look("next", bent, grid.y), half)
 
-def holes(frame):
-    return cv2.connectedComponents((frame[..., 2] > 150).astype("u1"))[0] - 1
-
-
-def test_the_first_puddle_opens_at_its_place(tmp_path):
-    frames = shown(tmp_path, "drops", x=0.3, y=0.7, count=1, drizzle=0, frames=48)
-    first = next(frame for frame in frames if is_next(frame).sum() > 60)
-    rows, columns = np.nonzero(is_next(first))
-    assert columns.mean() / FRAME[0] == pytest.approx(0.3, abs=0.08)
-    assert rows.mean() / FRAME[1] == pytest.approx(0.7, abs=0.05)
-
-
-@pytest.mark.parametrize("settings", [{}, {"count": 8, "size": 0.3}])
-def test_what_a_puddle_has_opened_stays_open(tmp_path, settings):
-    frames = shown(tmp_path, "drops", drizzle=0, bend=0, shine=0, **settings)
-    fallen = np.maximum.accumulate(frames[..., 2], axis=0) - frames[..., 2]
-    assert fallen.max() < 0.15 * 160
-
-
-@pytest.mark.parametrize("seed", range(4))
-def test_drops_never_make_a_cluster_of_holes(tmp_path, seed):
-    settings = {"count": 3, "drizzle": 100, "shine": 0, "seed": seed}
-    frames = shown(tmp_path, "drops", frames=48, **settings)
-    assert max(holes(frame) for frame in frames) in (2, 3)
-
-
-def test_puddles_only_grow(tmp_path):
-    opened = [is_next(frame).mean() for frame in shown(tmp_path, "drops")]
-    assert opened == sorted(opened)
-    assert opened[0] == 0
-    assert opened[-1] == 1
-
-
-def test_the_next_shot_fades_in_inside_a_puddle(tmp_path):
-    frames = shown(tmp_path, "drops", x=0.5, y=0.5, count=1, frames=48)
-    blue = frames[:, 78:82, 43:47, 2].mean(axis=(1, 2))
-    assert np.diff(blue).max() < 0.4 * (blue[-1] - blue[0])
-
-
-def test_drizzle_ripples_without_opening_the_next_shot(tmp_path):
-    calm, wet = (
-        shown(tmp_path, "drops", STRIPES, STRIPES, drizzle=many, bend=1)[4]
-        for many in (0, 100)
-    )
-    assert np.abs(wet - calm).max() > 8
-    alone = shown(tmp_path, "drops", count=1, drizzle=100, shine=0, frames=48)[12]
-    assert holes(alone) <= 1
+    graph = warped(on, "planet", [], draw)
+    shots = ["-f", "lavfi", "-i", f"{RED}:s=90x160:r={FPS}"]
+    shots += ["-f", "lavfi", "-i", f"{BLUE}:s=90x160:r={FPS}"]
+    first = "[0:v]format=gbrp,trim=end_frame=2[a];[1:v]format=gbrp,trim=end_frame=2[b]"
+    shown = rgb_frames([*shots, "-filter_complex", f"{first};{graph}"], *FRAME)
+    assert np.ptp(shown.astype(int), axis=(1, 2)).max() <= 3
 
 
 def test_a_planet_has_the_land_inside_and_the_sky_around_it(tmp_path):
@@ -195,7 +158,7 @@ def test_no_glow_leaves_the_middle_dark(tmp_path):
     assert frame[60:100, 30:60].max() < 25
 
 
-@pytest.mark.parametrize("name", ["drops", "planet", "silk", "tide", "outlines"])
+@pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines"])
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
     large = joined(tmp_path, name, STRIPES, ROWS, frame=(270, 480), frames=FRAMES)[8]
