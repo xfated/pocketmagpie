@@ -1,4 +1,5 @@
-from typing import NamedTuple
+from collections.abc import Callable
+from typing import NamedTuple, cast
 
 import cv2
 import numpy as np
@@ -7,10 +8,12 @@ from numpy.typing import NDArray
 from pocketmagpie.layers.drawing import (
     Drawn,
     Patchwork,
+    bloomed,
     kept_near,
     line_field,
     noise,
     outline_field,
+    patches_over,
     pen_arrives,
     resized,
     swept,
@@ -29,6 +32,7 @@ class Tier(NamedTuple):
 
 
 HAND_SHAKES = 2.2
+ALL_ONE_TONE = 12
 # Picked by eye on 1080x1920 travel footage.
 TIERS = {
     "quick": Tier(0.2, 0.0, 1.7, 0.03, 0.7, 1),
@@ -68,14 +72,35 @@ def _tier_lines(on: Scene, width: float, shortest: float = 1) -> Plane:
     )
 
 
-def _shaken(on: Scene, plane: Plane, by: float, blob: float) -> Plane:
-    height, width = plane.shape
+def _moved[Of: np.ndarray](plane: Of, across: Plane, down: Plane) -> Of:
+    height, width = plane.shape[:2]
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
-    across, down = (by * noise((width, height), blob, on.chance) for _ in range(2))
-    moved = cv2.remap(
-        plane, x + across, y + down, cv2.INTER_LINEAR, None, cv2.BORDER_REPLICATE
+    return cast(
+        Of,
+        cv2.remap(
+            plane, x + across, y + down, cv2.INTER_LINEAR, None, cv2.BORDER_REPLICATE
+        ),
     )
-    return np.asarray(moved, np.float32)
+
+
+def _shaken(on: Scene, plane: Plane, by: float, blob: float) -> Plane:
+    size = plane.shape[1::-1]
+    across, down = (by * noise(size, blob, on.chance) for _ in range(2))
+    return _moved(plane, across, down)
+
+
+def _calmer_lines_behind(
+    on: Scene, width: float, shortest: float, behind: float
+) -> Plane:
+    calm = on._replace(plan=np.asarray(cv2.bilateralFilter(on.plan, 9, 45, 9)))
+    height = on.plan.shape[0]
+    outside = np.asarray(on.subject.mask < 0.5, np.uint8)
+    beside = cv2.distanceTransform(outside, cv2.DIST_L2, 5) < 0.015 * height
+    return np.where(
+        beside,
+        _tier_lines(on, width, shortest),
+        _tier_lines(calm, 0.9 * width, behind * shortest),
+    ).astype(np.float32)
 
 
 def _lines(on: Scene, field: Plane, done: Share, firm: float, crisp: float) -> Drawn:
@@ -102,13 +127,19 @@ def _lighter_first_try(on: Scene, drawn: Drawn, by: float) -> Drawn:
     )
 
 
+def _tones(on: Scene, grey: Plane) -> tuple[float, float]:
+    inside = grey[on.subject.mask > 0.5]
+    measured = [np.percentile(each, (2, 96)) for each in (grey, inside) if each.size]
+    low = float(min(darkest for darkest, _ in measured))
+    high = float(max(lightest for _, lightest in measured))
+    return (low, high) if high - low > ALL_ONE_TONE else (0, 255)
+
+
 def _lightness(on: Scene, soft: float) -> Plane:
-    grey = cv2.cvtColor(on.plan, cv2.COLOR_RGB2LAB)[..., 0]
-    grey = cv2.GaussianBlur(grey, (0, 0), soft).astype(np.float32)
-    low, high = np.percentile(grey, (2, 96))
-    return np.asarray(
-        np.clip((grey - low) / max(float(high - low), 1), 0, 1), np.float32
-    )
+    grey = cv2.cvtColor(on.plan, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+    grey = np.asarray(cv2.GaussianBlur(grey, (0, 0), soft), np.float32)
+    low, high = _tones(on, grey)
+    return np.asarray(np.clip((grey - low) / (high - low), 0, 1), np.float32)
 
 
 def _left_empty(on: Scene, soft: float) -> Plane:
@@ -194,6 +225,37 @@ def charcoal(on: Scene) -> list[Drawn]:
     return [*found, lines]
 
 
+def _in_flat_patches(picture: Picture, reach: float, alike: float) -> Picture:
+    return np.asarray(cv2.pyrMeanShiftFiltering(picture, reach, alike), np.uint8)
+
+
+def ink(on: Scene) -> list[Drawn]:
+    tier = on.tier
+    inside = on.subject.mask > 0.5
+    calm = on._replace(plan=_in_flat_patches(on.plan, 10, 26))
+    arrives, across = swept(on.areas, 0.45, 0.97, 15, [0.35, -0.5, 1.2], on.chance)
+    dry = np.where(across < 0.12, 0.04, 0)
+    black = 0.17 + 0.02 * tier.tones - dry - _left_empty(calm, 1.6)
+    black = np.where(patches_over(inside & (black > 0), 0.0002), black, -0.3)
+    filled = on.placed(cv2.GaussianBlur(black, (0, 0), 1), cv2.INTER_CUBIC)
+    found = [
+        _lines(on, _calmer_lines_behind(on, 1, 1, 2.2), tier.lines_done, 1, 1.6),
+        Drawn(on.flat(), np.clip(filled * 22 + 0.3, 0, 1), on.placed(arrives), 0.01),
+    ]
+    return found if tier.toned == 0 else [*found, _hatched_behind(on, calm)]
+
+
+def _hatched_behind(on: Scene, calm: Scene) -> Drawn:
+    arrives, across = swept(on.areas, 0.5, 0.97, 7.5, [-0.8, -0.7, -0.9], on.chance)
+    dark = np.where(on.subject.mask > 0.5, 0, 0.42 - _left_empty(calm, 4))
+    dark = np.where(patches_over(dark > 0, 0.003), dark, 0)
+    fading = 1 - 0.6 * np.clip(on.subject.away / on.tier.toned, 0, 1)
+    thick = np.clip(dark, 0, 0.3) * fading * _near(on)
+    hatch = smooth_step(0, 0.12, thick - np.abs(across - 0.5)) * (thick > 0.02)
+    cover = np.clip(on.placed(hatch, cv2.INTER_CUBIC), 0, 1)
+    return Drawn(on.flat(), cover, on.placed(arrives), 0.01)
+
+
 def _flat_colours(on: Scene) -> Picture:
     levels, vivid, lifted = 34, 1.55, 0.14
     calm = cv2.pyrMeanShiftFiltering(
@@ -225,6 +287,96 @@ def marker(on: Scene) -> list[Drawn]:
     return [fill, _lines(on, field, tier.lines_done, 1, 1.4)]
 
 
+def _first_load(on: Scene, light: Plane) -> Plane:
+    size = light.shape[1::-1]
+    pools = 0.07 * noise(size, 60, on.chance) + 0.03 * noise(size, 16, on.chance)
+    return np.asarray(0.9 - 0.36 * smooth_step(0.7, 1, light) + pools, np.float32)
+
+
+def _shadow_load(on: Scene, light: Plane) -> Plane:
+    return np.asarray(0.85 * smooth_step(0.72, 0.45, light), np.float32)
+
+
+class Wash(NamedTuple):
+    patches: tuple[float, float]
+    smooth: int
+    soft: float
+    vivid: float
+    lifted: float
+    tones: int
+    bleeds: Share
+    load: Callable[[Scene, Plane], Plane]
+
+
+WASHES = (
+    Wash((16, 44), 11, 1.6, 1.5, 0.16, 4, 1, _first_load),
+    Wash((9, 30), 5, 0.9, 1.6, 0, 5, 0.4, _shadow_load),
+)
+
+
+def _in_steps(light: Plane, steps: int) -> Plane:
+    whole = np.floor(light * steps)
+    return np.asarray(
+        (whole + smooth_step(0.32, 0.68, light * steps - whole)) / steps, np.float32
+    )
+
+
+def _washed_colours(on: Scene, wash: Wash) -> tuple[Picture, Plane]:
+    flat = cv2.medianBlur(_in_flat_patches(on.plan, *wash.patches), wash.smooth)
+    lab = cv2.cvtColor(flat, cv2.COLOR_RGB2LAB).astype(np.float32)
+    low, high = _tones(on, lab[..., 0])
+    spread = high - low
+    light = _in_steps(np.clip((lab[..., 0] - low) / spread, 0, 1), wash.tones)
+    lab[..., 0] = (low + light * spread) * (1 - wash.lifted) + 255 * wash.lifted
+    lab[..., 1:] = 128 + (lab[..., 1:] - 128) * wash.vivid
+    whole = np.clip(lab, 0, 255).astype(np.uint8)
+    colours = cv2.GaussianBlur(
+        cv2.cvtColor(whole, cv2.COLOR_LAB2RGB), (0, 0), wash.soft
+    )
+    return np.asarray(colours, np.uint8), light
+
+
+def _wet(on: Scene) -> tuple[Plane, Plane]:
+    toned, mask = on.tier.toned, on.subject.mask
+    if not 0 < toned < 1:
+        whole = np.ones_like(mask) if toned else mask
+        return whole, whole
+    size = mask.shape[1::-1]
+    ragged = 0.045 * noise(size, 170, on.chance) + 0.012 * noise(size, 22, on.chance)
+    edge = smooth_step(toned + 0.012, toned - 0.012, on.subject.away + ragged)
+    thinned = 0.35 + 0.65 * smooth_step(1.1 * toned, 0.1 * toned, on.subject.away)
+    return np.maximum(edge, mask), np.maximum(thinned, mask)
+
+
+def watercolour(on: Scene) -> list[Drawn]:
+    size = on.plan.shape[1::-1]
+    bleed = [noise(size, 30, on.chance) * 3 * on.loose for _ in range(2)]
+    wet, strength = _wet(on)
+    wet = _moved(wet, bleed[1], bleed[0])
+    dried_edge = 0.8 * np.clip(wet - cv2.GaussianBlur(wet, (0, 0), 5), 0, 1)
+    found = []
+    for number, wash in enumerate(WASHES):
+        colours, light = _washed_colours(on, wash)
+        across, down = (wash.bleeds * each for each in bleed)
+        colours, light = _moved(colours, across, down), _moved(light, across, down)
+        load = wash.load(on, light)
+        settled = np.clip(cv2.GaussianBlur(light, (0, 0), 4) - light, 0, 0.2)
+        cover = np.clip(load + settled + dried_edge, 0, 0.97) * wet * strength
+        grain = 1 + 0.08 * _tooth(on, 1.6)
+        arrives = bloomed(on.areas, 0.12 + 0.34 * number, 0.92, on.chance)
+        painted = cv2.resize(colours, on.size, interpolation=cv2.INTER_CUBIC)
+        found.append(
+            Drawn(
+                np.asarray(painted, np.uint8),
+                np.clip(on.placed(cover) * grain, 0, 1),
+                on.placed(arrives),
+                0.07,
+            )
+        )
+    field = _calmer_lines_behind(on, 0.8, 1.5, 3)
+    return [*found, _lines(on, field, 0.6, 0.6, 0.5)]
+
+
 def outline(on: Scene) -> list[Drawn]:
     tier, width = on.tier, 4.5
     field = outline_field(on.subject, width)
@@ -234,6 +386,8 @@ def outline(on: Scene) -> list[Drawn]:
 
 
 KINDS = {
+    "ink": ink,
+    "watercolour": watercolour,
     "pencil": pencil,
     "charcoal": charcoal,
     "marker": marker,
