@@ -206,11 +206,12 @@ class Laid(State):
     )
     matte: Mask | None = Field(
         default=None,
-        description="{matte, settings, invert, soft}: the inset shows only where a matte "
-        "from `pmag transitions` is white, drawn in the inset's box over the inset's own "
-        "time, so a wipe matte wipes it on and a shape matte makes an iris. invert "
-        "shows it where the matte is black, and soft blurs the matte's edge (a part of "
-        "the box's height). Left out: the whole box is shown.",
+        description="{matte, settings, invert, soft, cells}: the inset shows only where "
+        "a matte from `pmag transitions` is white, drawn in the inset's box over the "
+        "inset's own time, so a wipe matte wipes it on and a shape matte makes an iris. "
+        "invert shows it where the matte is black, soft blurs the matte's edge (a part "
+        "of the box's height), and cells ({columns, rows, share}) rounds it to the cells "
+        "of a grid over the box. Left out: the whole box is shown.",
     )
     window: bool = Field(
         default=False,

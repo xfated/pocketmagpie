@@ -891,6 +891,22 @@ def test_a_filled_subject_inset_shows_the_colour_only_where_the_piece_is(folder)
     assert shown_at(frames, AFTER_THE_FIRST, inside, outside) == ["blue", "red"]
 
 
+def test_pieces_that_share_a_time_land_together_in_groups(folder):
+    pmag("set", "framing.default_mode=fit")
+    places = [0.05 + 0.1 * number for number in range(10)]
+    groups = [0.3] * 3 + [0.4] * 2 + [0.5] * 5
+    for x in places:
+        cached_cutout(folder, (x, 0.5), area_of(x - 0.04, 0.3, x + 0.04, 0.7))
+    pieces = [piece((x, 0.5), at) for x, at in zip(places, groups, strict=True)]
+    pmag("build", json.dumps(snapping(*pieces)))
+    frames = draft_frames()
+    landed = [
+        shown_at(frames, round(time * FPS), *((x, 0.5) for x in places)).count("green")
+        for time in (0.25, 0.35, 0.45, 0.55)
+    ]
+    assert landed == [0, 3, 5, 10]
+
+
 def test_a_piece_lands_where_the_framed_part_of_the_clip_is(folder):
     cached_cutout(folder, FIRST_PIECE, area_of(0.5, 0, 0.711, 1))
     cached_cutout(folder, SECOND_PIECE, area_of(0, 0, 0.2, 1))
