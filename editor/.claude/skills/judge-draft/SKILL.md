@@ -61,6 +61,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
+- A cut-out that snaps in shows the whole object and nothing else, and its edge does not
+  flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, **Cut-outs**).
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
 ## Then
