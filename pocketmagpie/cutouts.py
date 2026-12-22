@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import sam
+from pocketmagpie import cutout_checks, sam
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
@@ -34,9 +34,10 @@ from pocketmagpie.state import (
     replace_file,
     short_fingerprint,
 )
+from pocketmagpie.steadying import Matte, Packed, steadied, unpack
 from pocketmagpie.tools import run_tool
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 LAND_EARLIER_FIX = "land the piece earlier, move `in` earlier, or end the inset earlier"
 NO_SUBJECT_FIX = "try the other --of, or another range."
 NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
@@ -44,8 +45,6 @@ HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
 
-Matte = NDArray[np.bool_]
-Packed = NDArray[np.uint8]
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
 CHANNELS: dict[PixelFormat, int] = {"rgb24": 3, "gray": 1}
@@ -58,6 +57,14 @@ class NoSubject(UserError):
 class Of(StrEnum):
     people = "people"
     things = "things"
+
+
+class Target(NamedTuple):
+    of: Of
+    at: Point | None
+    guess: Guess = Guess.best
+    also: tuple[Point, ...] = ()
+    without: tuple[Point, ...] = ()
 
 
 class IouSpread(State):
@@ -80,19 +87,19 @@ class CutoutsReport(State):
     path: str
 
 
-def parse_point(text: str) -> Point:
+def parse_point(text: str, flag: str = "--at") -> Point:
     try:
         x, y = (float(part) for part in text.split(","))
     except ValueError:
-        raise _not_a_point(text) from None
+        raise _not_a_point(text, flag) from None
     if not (0 <= x <= 1 and 0 <= y <= 1):
-        raise _not_a_point(text)
+        raise _not_a_point(text, flag)
     return x, y
 
 
-def _not_a_point(text: str) -> UserError:
+def _not_a_point(text: str, flag: str) -> UserError:
     return UserError(
-        f"--at {text} is not a point in the frame. Fix: give two parts of the "
+        f"{flag} {text} is not a point in the frame. Fix: give two parts of the "
         "frame from 0 to 1, left to right and top to bottom, such as 0.5,0.4"
     )
 
@@ -196,11 +203,6 @@ def fill_gaps(
                 count += 1
         number = end
     return filled, count
-
-
-def unpack(packed: Packed, shape: tuple[int, int]) -> Matte:
-    size = shape[0] * shape[1]
-    return np.unpackbits(packed, count=size).reshape(shape).astype(bool)
 
 
 def report_of(
@@ -390,16 +392,20 @@ def pictures_of(
             return
 
 
-def sam_point(of: Of, at: Point | None, settings: CutoutsSettings) -> Point | None:
-    return at if of is Of.things and settings.engine == "sam" else None
+def sam_point(target: Target, settings: CutoutsSettings) -> Point | None:
+    if target.of is Of.things and settings.engine == "sam":
+        return target.at
+    return None
 
 
-def _engine_key(
-    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
-) -> list[str | float | int | None]:
-    if sam_point(of, at, settings) is None:
-        return ["vision", settings.quality, settings.follow, settings.fill]
-    return ["sam", sam.model_list().revision, settings.detail, guess.value]
+def _engine_key(target: Target, settings: CutoutsSettings) -> list[Any]:
+    if sam_point(target, settings) is None:
+        engine: list[Any] = ["vision", settings.quality, settings.follow, settings.fill]
+    else:
+        revision = sam.model_list().revision
+        engine = ["sam", revision, settings.detail, target.guess.value]
+        engine += [target.also, target.without]
+    return [*engine, settings.steady]
 
 
 def cache_path(
@@ -407,10 +413,8 @@ def cache_path(
     proxy: Path,
     start: Seconds,
     end: Seconds,
-    of: Of,
-    at: Point | None,
+    target: Target,
     settings: CutoutsSettings,
-    guess: Guess,
 ) -> Path:
     stat = proxy.stat()
     wanted = [
@@ -420,11 +424,12 @@ def cache_path(
         stat.st_mtime_ns,
         rounded(start),
         rounded(end),
-        of.value,
-        at,
-        _engine_key(of, at, settings, guess),
+        target.of.value,
+        target.at,
+        _engine_key(target, settings),
     ]
-    return folder.state / "cache/masks" / f"{short_fingerprint(wanted, 24)}.npz"
+    name = f"{short_fingerprint(wanted, 24)}.npz"
+    return cutout_checks.masks_folder(folder) / name
 
 
 def save(
@@ -506,20 +511,22 @@ def cutout_inputs(folder: Folder) -> str:
     return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
 
 
-def cutouts_command(
-    clip: str,
-    start: Seconds,
-    end: Seconds,
-    of: Of,
-    at: Point | None,
-    guess: Guess,
-) -> str:
-    where = f" --at {at[0]},{at[1]}" if at else ""
-    chosen = "" if guess is Guess.best else f" --guess {guess.value}"
-    return (
-        f"pmag cutouts {clip} --start {_plain(rounded(start))} "
-        f"--end {_plain(rounded(end))} --of {of.value}{where}{chosen}"
-    )
+def cutouts_command(clip: str, start: Seconds, end: Seconds, target: Target) -> str:
+    words = [
+        f"pmag cutouts {clip} --start {_plain(rounded(start))}",
+        f"--end {_plain(rounded(end))} --of {target.of.value}",
+    ]
+    if target.at:
+        words.append(f"--at {_point(target.at)}")
+    if target.guess is not Guess.best:
+        words.append(f"--guess {target.guess.value}")
+    words += [f"--also {_point(each)}" for each in target.also]
+    words += [f"--without {_point(each)}" for each in target.without]
+    return " ".join(words)
+
+
+def _point(point: Point) -> str:
+    return f"{point[0]},{point[1]}"
 
 
 def _plain(seconds: Seconds) -> str:
@@ -555,9 +562,7 @@ def _located(
     clip: str,
     start: Seconds,
     end: Seconds | None,
-    of: Of,
-    at: Point | None,
-    guess: Guess,
+    target: Target,
     shorter_fix: str,
 ) -> Located:
     file = _clip_file(folder, clip)
@@ -573,19 +578,24 @@ def _located(
         )
     proxy = ready_proxy(folder, file)
     settings = folder_settings(folder).cutouts
-    _refuse_unused_guess(of, at, settings, guess)
-    path = cache_path(folder, proxy, start, end, of, at, settings, guess)
+    _refuse_unread_by_sam(target, settings)
+    path = cache_path(folder, proxy, start, end, target, settings)
     return Located(video, start, end, proxy, rate, path)
 
 
-def _refuse_unused_guess(
-    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
-) -> None:
-    if guess is not Guess.best and sam_point(of, at, settings) is None:
+def _refuse_unread_by_sam(target: Target, settings: CutoutsSettings) -> None:
+    if sam_point(target, settings) is not None:
+        return
+    used = {
+        f"--guess {target.guess.value}": target.guess is not Guess.best,
+        "--also": bool(target.also),
+        "--without": bool(target.without),
+    }
+    if given := ", ".join(flag for flag, is_used in used.items() if is_used):
         raise UserError(
-            f"--guess {guess.value} chooses between the guesses of the SAM model, so it "
-            "needs --of things, --at and cutouts.engine sam. Fix: leave --guess out, "
-            f"or give those (pmag set-folder cutouts.engine=sam)"
+            f"Only the SAM model reads {given}, so it needs --of things, --at and "
+            f"cutouts.engine sam. Fix: leave {given} out, or give those "
+            "(pmag set-folder cutouts.engine=sam)"
         )
 
 
@@ -601,20 +611,20 @@ def saved_cutouts(
     clip: str,
     start: Seconds,
     end: Seconds,
-    of: Of,
-    at: Point | None,
-    guess: Guess,
+    target: Target,
     shorter_fix: str = LAND_EARLIER_FIX,
     afterwards: str = "render again",
 ) -> Path:
-    found = _located(folder, clip, start, end, of, at, guess, shorter_fix)
+    found = _located(folder, clip, start, end, target, shorter_fix)
+    named = f"{clip} {found.start:g}-{found.end:g} s"
+    command = cutouts_command(clip, found.start, found.end, target)
     if not found.path.exists():
         raise UserError(
-            f"{clip} {found.start:g}-{found.end:g} s has no saved cut-out. Fix: on a "
-            f"Mac, run {cutouts_command(clip, found.start, found.end, of, at, guess)}, "
+            f"{named} has no saved cut-out. Fix: on a Mac, run {command}, "
             f"then {afterwards}"
         )
     _saved_report(found.path)
+    cutout_checks.require_good(folder, found.path.stem, named, command, afterwards)
     return found.path
 
 
@@ -637,8 +647,7 @@ def _sam_mattes(
     pictures: Iterable[NDArray[np.uint8]],
     size: tuple[int, int],
     total: int,
-    at: Point,
-    guess: Guess,
+    target: Target,
     settings: CutoutsSettings,
 ) -> list[Packed | None]:
     with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
@@ -648,7 +657,34 @@ def _sam_mattes(
         if not count:
             return []
         limits = folder_settings(folder).health
-        return sam.cut_out(frames, count, at, guess, settings.detail, scratch, limits)
+        assert target.at
+        points = (target.at, *target.also, *target.without)
+        labels = (1,) * (1 + len(target.also)) + (0,) * len(target.without)
+        return sam.cut_out(
+            frames,
+            count,
+            points,
+            labels,
+            target.guess,
+            settings.detail,
+            scratch,
+            limits,
+        )
+
+
+def _steadied(
+    found: Located,
+    size: tuple[int, int],
+    first: int,
+    kept: list[Packed | None],
+    seconds: Seconds,
+) -> list[Packed | None]:
+    total, rate = len(kept), found.rate
+    pictures = pictures_of(found.proxy, size, first, total, rate, "gray")
+    reach = round(seconds * rate)
+    return steadied(
+        (each[..., 0] for each in pictures), kept, (size[1], size[0]), reach
+    )
 
 
 def clip_cutouts(
@@ -656,34 +692,30 @@ def clip_cutouts(
     clip: str,
     start: Seconds,
     end: Seconds | None,
-    of: Of,
-    at: Point | None,
-    guess: Guess = Guess.best,
+    target: Target,
 ) -> CutoutsReport:
     if sys.platform != "darwin":
         raise UserError("Cut-outs need a Mac (Apple Vision).")
-    found = _located(
-        folder, clip, start, end, of, at, guess, "change --start or --end."
-    )
+    found = _located(folder, clip, start, end, target, "change --start or --end.")
     if found.path.exists():
         return _saved_report(found.path)
     settings = folder_settings(folder).cutouts
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
     pictures = pictures_of(found.proxy, size, first, total, found.rate)
-    point = sam_point(of, at, settings)
+    point = sam_point(target, settings)
     if point is not None:
         sam.check_ready()
-        kept = _sam_mattes(folder, pictures, size, total, point, guess, settings)
-        filled, count = kept, 0
+        kept = _sam_mattes(folder, pictures, size, total, target, settings)
     else:
         kept = follow(
-            mattes_in(pictures, of, settings.quality),
-            at,
+            mattes_in(pictures, target.of, settings.quality),
+            target.at,
             settings.follow,
             settings.fill,
         )
-        filled, count = fill_gaps(kept, settings.fill)
+    kept = _steadied(found, size, first, kept, settings.steady)
+    filled, count = (kept, 0) if point else fill_gaps(kept, settings.fill)
     shape = (size[1], size[0])
     try:
         report = report_of(
@@ -695,7 +727,7 @@ def clip_cutouts(
             clip=clip,
             start=rounded(first / found.rate),
             end=found.end,
-            of=of,
+            of=target.of,
             path=str(found.path.relative_to(folder.root)),
             fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
         )

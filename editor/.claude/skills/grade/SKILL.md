@@ -80,8 +80,9 @@ else instead.
   many points as it needs, never a box, and go past the edge of the picture where the thing does.
 - `object`: a thing cut out with `pmag cutouts`. `at` is the point on it. Run
   `pmag cutouts <clip> --start <in> --end <out> --of <people or things> --at x,y` first, with
-  the shot's own in and out and the zone's `of`. Without the cut-out, the render stops and
-  prints the command. Best for a person, a car, a tree, and for anything small that moves,
+  the shot's own in and out and the zone's `of`, and judge its sheet with `pmag check-cutout`
+  (see the effects skill, **Cut-outs**; the zone takes `guess`, `also` and `without` too).
+  Without a cut-out judged good, the render stops and prints what to do. Best for a person, a car, a tree, and for anything small that moves,
   because `follow: inside` drifts on a shape under a twentieth of the picture's width.
 
 They run in the order of the list, after the clip's grade and before the reel's, and each

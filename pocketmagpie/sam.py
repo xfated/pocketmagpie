@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
 
@@ -59,7 +59,8 @@ def fetch_model(run: Callable[..., None] = run_program) -> None:
 def cut_out(
     frames: Path,
     count: int,
-    at: tuple[float, float],
+    points: Sequence[tuple[float, float]],
+    labels: Sequence[int],
     guess: Guess,
     detail: str,
     scratch: Path,
@@ -71,7 +72,8 @@ def cut_out(
         "model": str(model_path()),
         "frames": str(frames),
         "count": count,
-        "at": list(at),
+        "points": [list(each) for each in points],
+        "labels": list(labels),
         "guess": guess.value,
         "edge": EDGES[detail],
     }

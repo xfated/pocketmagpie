@@ -646,8 +646,9 @@ def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
 
 
 def fake_cutouts(monkeypatch, asked, box=(0.4, 0.3, 0.2, 0.5)):
-    def report(folder, clip, start, end, of, at):
-        asked.append((clip, start, end, of, at))
+    def report(folder, clip, start, end, target):
+        of = target.of
+        asked.append((clip, start, end, of, target.at))
         return CutoutsReport(
             clip=clip,
             start=start,
@@ -727,10 +728,10 @@ def refusing(monkeypatch, *refused):
     fake_cutouts(monkeypatch, asked)
     works = fits.clip_cutouts
 
-    def clip_cutouts(folder, clip, start, end, of, at):
-        if of in refused:
+    def clip_cutouts(folder, clip, start, end, target):
+        if target.of in refused:
             raise NoSubject("No clear subject in c001 2-4 s.")
-        return works(folder, clip, start, end, of, at)
+        return works(folder, clip, start, end, target)
 
     monkeypatch.setattr(fits, "clip_cutouts", clip_cutouts)
 

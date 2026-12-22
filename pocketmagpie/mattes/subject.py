@@ -8,7 +8,6 @@ from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.cutouts import (
-    Of,
     SavedCutouts,
     clip_video,
     cut_out_hash,
@@ -24,10 +23,9 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
-from pocketmagpie.sam import Guess
+from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
     Seconds,
-    State,
     UserError,
     frame_at,
     refuse_links,
@@ -39,23 +37,10 @@ from pocketmagpie.transitions.base import Source, Window
 MOST_PIECES = 24
 
 
-class Piece(State):
-    at: tuple[Fraction, Fraction] = Field(
-        description="A point on the object, as parts of the clip's picture: x from the left edge, y from the top. The same --at as `pmag cutouts`."
-    )
+class Piece(PointedObject):
     lands: Seconds = Field(
         ge=0,
         description="When the object snaps in, in seconds of the reel. A time before the inset starts counts as its start.",
-    )
-    of: Of = Field(
-        default=Of.things,
-        exclude_if=lambda of: of == Of.things,
-        description="people: a person. things: any object, such as a tree or a car.",
-    )
-    guess: Guess = Field(
-        default=Guess.best,
-        exclude_if=lambda guess: guess == Guess.best,
-        description="Only for things with cutouts.engine sam: which of the model's guesses of what is at `at` to keep. best: its top score. largest: the one that covers most of the picture, for a point that gives only a part. The same --guess as `pmag cutouts`.",
     )
 
 
@@ -124,9 +109,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
         start, end = _clip_range(on, source, each.lands, rate)
         try:
             found.append(
-                saved_cutouts(
-                    source.folder, source.clip, start, end, each.of, each.at, each.guess
-                )
+                saved_cutouts(source.folder, source.clip, start, end, each.target)
             )
         except UserError as refusal:
             refusals.append(f"Piece {number}: {refusal}")
@@ -219,7 +202,7 @@ def subject(
         Field(
             min_length=1,
             max_length=MOST_PIECES,
-            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
+            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
         ),
     ],
     dilate: Annotated[

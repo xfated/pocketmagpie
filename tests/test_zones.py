@@ -12,6 +12,7 @@ from helpers import (
     look_at_every_clip,
     make_trip,
     pmag,
+    save_fake_cutouts,
     song_and_lengths,
 )
 from typer.testing import CliRunner
@@ -22,20 +23,16 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import grade
 from pocketmagpie.compose import BACKWARDS, played, prepare, seek
 from pocketmagpie.cutouts import (
-    CutoutsReport,
     Of,
-    cache_path,
     cut_out_size,
-    save,
 )
 from pocketmagpie.framing import TrackPoint
 from pocketmagpie.project import Look
-from pocketmagpie.proxies import make_proxies, ready_proxy
+from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
-from pocketmagpie.sam import Guess
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.state import CutoutsSettings, FolderSettings, UserError, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
@@ -535,38 +532,10 @@ def test_a_zone_holds_through_the_mix_to_the_next_shot(project, monkeypatch):
     assert max(changes[12:]) < 2
 
 
-def saved_cut_out(folder, start, end, at, matte):
-    file = file_of(folder, "pan.mp4")
-    path = cache_path(
-        folder,
-        ready_proxy(folder, file),
-        start,
-        end,
-        Of.things,
-        at,
-        CutoutsSettings(),
-        Guess.best,
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    report = _report(file.clip, start, end, str(path))
-    frames = round((end - start) * RATE)
-    save(path, [np.packbits(matte)] * frames, matte.shape, report)
-
-
-def _report(clip, start, end, path):
-    return CutoutsReport(
-        clip=clip,
-        start=start,
-        end=end,
-        of=Of.things,
-        frames=round((end - start) * RATE),
-        fps=RATE,
-        empty_share=0,
-        filled=0,
-        jump=None,
-        cover=0.1,
-        box=(0, 0, 1, 1),
-        path=path,
+def saved_cut_out(folder, start, end, at, matte, good=True):
+    clip = file_of(folder, "pan.mp4").clip
+    save_fake_cutouts(
+        folder, clip, start, end, Of.things, at, matte.shape, lambda _: matte, good=good
     )
 
 
@@ -582,6 +551,8 @@ def test_an_object_zone_reads_its_cut_out_and_says_how_to_make_a_missing_one(
     size = cut_out_size(file_of(project, "pan.mp4").video)
     matte = np.zeros((size[1], size[0]), bool)
     matte[:, : size[0] // 2] = True
+    saved_cut_out(project, 0, 1.0, (0.6, 0.5), matte, good=False)
+    assert "was judged bad" in fails("render")
     saved_cut_out(project, 0, 1.0, (0.6, 0.5), matte)
     frame = rendered_frames(project, "landscape_1080")[5]
     coloured = np.ptp(frame, axis=-1)
