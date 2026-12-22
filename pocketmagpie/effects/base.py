@@ -27,12 +27,11 @@ from pocketmagpie.keys import (
     check_key_order,
     check_within,
     expression,
-    frame_at,
     on_frames,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats, Time
-from pocketmagpie.state import Seconds, State, UserError
+from pocketmagpie.state import Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 
 if TYPE_CHECKING:

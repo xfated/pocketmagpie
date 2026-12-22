@@ -24,7 +24,6 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import frame_at
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.sam import Guess
 from pocketmagpie.state import (
@@ -35,6 +34,7 @@ from pocketmagpie.state import (
     file_hash,
     fingerprint,
     folder_settings,
+    frame_at,
     refuse_links,
     short_fingerprint,
 )
@@ -238,6 +238,7 @@ def _cutout_inputs(folder: Folder) -> str:
 
 
 @matte(
+    version=2,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inputs=_cutout_inputs,
