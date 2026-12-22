@@ -135,13 +135,13 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   fails, `describe` and `recommend` still work.
 - `pmag songs lyrics <name>` saves a kept song's timed lyrics (Mac; if it fails, the rest
   works). `recommend` then matches the words and gives `lines` with times; `no_lyrics`
-  names the songs to run it on. `pmag song --json` gives `kept.lyrics`, each line with
+  names the songs to run it on. `pmag song --json` gives `lyrics`, each line with
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
   it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
   for a line before the song start; `beat` alone is null for a line before the first
-  beat. Each line has `words`, each with a `start` in song seconds; a word's reel time is
-  the line's `at` + word start - line start. Lyrics saved before words were timed have lines
-  at fixed 3 s blocks and no `words`: hear them again with `--again`, on the owner's yes. A
+  beat. Each line heard in the reel has `words`, each with a `start` in song seconds; a word's
+  reel time is the line's `at` + word start - line start. When no line in the reel has
+  `words`, the lyrics were saved before words were timed, in fixed 3 s blocks: hear them again with `--again`, on the owner's yes. A
   cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 

@@ -99,7 +99,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - The answer gives `clips_used` of `usable_clips`, and `unused_moments`: the checked moments
   left out. Go through that list before you show the pitch: add each one that fits, with
   `pmag pitch revise`, and say in `left_out` what you left and why, like ones together.
-  Tell the user how many of their clips the pitch uses. One clip may give several shots, anywhere.
+  Tell the user how many of their clips the pitch uses.
 - When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
   gives a sheet. Ask before making many: each one costs tokens.
 - The sheet that `pmag pitch add` makes has one still per shot, numbered, with its clip and

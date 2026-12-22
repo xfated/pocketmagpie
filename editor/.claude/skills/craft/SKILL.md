@@ -71,11 +71,11 @@ body. Break the chain only on purpose, best where the song changes.
   or a held shot let go. The stronger the change, the bigger the turn. A cut that joins two
   like shots there is not enough.
 - When people sing along, they hear the words. A turn can land on the word that carries the
-  line: on the start of that word (`words` in `kept.lyrics`), not on the word before it.
+  line: on the start of that word (`lyrics` in `pmag song --json`), not on the word before it.
 - Give each part between changes its own rhythm, one that suits what came in or left. Cuts of
-  one length all the way through feel mechanical, even when each is on the beat. Try cuts
-  that get shorter into a change, one shot that runs on while the song builds, a stop just
-  before the change, or cuts against the beat.
+  one length all the way through feel mechanical, even when each is on the beat, unless an
+  even pace is the idea. Try cuts that get shorter into a change, one shot that runs on while
+  the song builds, a stop just before the change, or cuts against the beat.
 - Speed, freeze and reverse are for a reason, not for decoration.
 
 ## Look
