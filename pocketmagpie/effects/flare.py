@@ -133,7 +133,8 @@ def _plane_light(
             "ghosts": 6,
             "seed": 4,
         },
-    ]
+    ],
+    draws=True,
 )
 def flare(
     on: Canvas,
