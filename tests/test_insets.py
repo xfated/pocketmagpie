@@ -891,6 +891,19 @@ def test_a_filled_subject_inset_shows_the_colour_only_where_the_piece_is(folder)
     assert shown_at(frames, AFTER_THE_FIRST, inside, outside) == ["blue", "red"]
 
 
+def test_an_inset_above_the_effects_still_fades_with_the_end_of_the_reel(folder):
+    left, right = (
+        {"clip": GREEN, "in": 0, "from": 0.2, "to": 1.1, "box": box(x, 0.5, 0.5, 1)}
+        for x in (0.25, 0.75)
+    )
+    plan = shots(left | {"above_effects": True}, right)
+    plan["clips"][-1]["then"] = {"transition": "dip", "length": 0.4}
+    pmag("build", json.dumps(plan))
+    ending = draft_frames()[-12:, 160].astype(int)
+    assert np.abs(ending[:, 45] - ending[:, 135]).max() <= 3
+    assert ending[-1, 45].max() < 20
+
+
 def test_pieces_that_share_a_time_land_together_in_groups(folder):
     pmag("set", "framing.default_mode=fit")
     places = [0.05 + 0.1 * number for number in range(10)]

@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
@@ -339,7 +339,7 @@ def render_cut(
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
-    uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    closing = _dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)
     readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
     shoot = Shoot(
         folder,
@@ -352,9 +352,10 @@ def render_cut(
         cache,
         files,
         bitrate,
-        uses,
+        cut.effects,
         layers,
         readings,
+        closing,
     )
     segments = []
     for number, clip in enumerate(cut.clips):
@@ -684,18 +685,32 @@ def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     )
 
 
-def _timed(before: int, under: list[str]) -> str:
+class Painted(NamedTuple):
+    effects: list[str]
+    closing: list[str]
+
+
+def _timed(before: int, chains: list[str]) -> str:
     # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
-    return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
+    return f"setpts=PTS+{before},{','.join(chains)},setpts=PTS-STARTPTS"
+
+
+def _timed_or_null(before: int, chains: list[str]) -> str:
+    return _timed(before, chains) if chains else "null"
 
 
 def _finished(
-    scene: compose.Scene, label: str, effects_chain: str, shot_first: int
+    scene: compose.Scene, label: str, painted: Painted, shot_first: int
 ) -> list[str]:
     above, top = compose.overlaid("effected", scene, shot_first, above_effects=True)
     if not above:
-        return [f"[{label}]{effects_chain},{OUT}[v]"]
-    return [f"[{label}]{effects_chain}[effected]", *above, f"[{top}]{OUT}[v]"]
+        whole = [*painted.effects, *painted.closing]
+        return [f"[{label}]{_timed_or_null(shot_first, whole)},{OUT}[v]"]
+    return [
+        f"[{label}]{_timed_or_null(shot_first, painted.effects)}[effected]",
+        *above,
+        f"[{top}]{_timed_or_null(shot_first, painted.closing)},{OUT}[v]",
+    ]
 
 
 def _filters(
@@ -710,7 +725,7 @@ def _filters(
     span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
-    under: list[str] | None = None,
+    painted: Painted | None = None,
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
     scene: compose.Scene | None = None,
@@ -733,16 +748,16 @@ def _filters(
         grading=grading,
         stabilising=stabilising,
     )
+    painted = painted or Painted([], [])
     if scene and scene.over:
         chains = compose.chains(scene, 1, before)
         below, label = compose.overlaid("base", scene, before, above_effects=False)
-        tail = _timed(before, under) if under else "null"
         around = compose.fitted(size, behind, blur, label="base_")
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
-        finished = _finished(scene, label, tail, before)
+        finished = _finished(scene, label, painted, before)
         graph = ";".join([base, *chains, *below, *finished])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
-    if under:
+    if under := [*painted.effects, *painted.closing]:
         around = compose.fitted(size, behind, blur)
         filters += f"{around},{RGB},{_timed(before, under)},{OUT}"
     else:
@@ -794,6 +809,7 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
+    closing: list[effects.Use] = field(default_factory=list)
 
     def _stabilising_of(self, number: int) -> Stabilising | None:
         clip = self.cut.clips[number]
@@ -825,7 +841,7 @@ class Shoot:
             over,
         )
 
-    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
+    def _painted(self, first: int, frames: int) -> tuple[Painted, dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -842,21 +858,25 @@ class Shoot:
                     f"effect{number}",
                 ),
             )
-            for number, use in enumerate(self.uses)
+            for number, use in enumerate([*self.uses, *self.closing])
         ]
-        touching = [(use, c) for use, c in canvases if effects.touches(c)]
+        own, closing = (
+            [(use, on) for use, on in part if effects.touches(on)]
+            for part in (canvases[: len(self.uses)], canvases[len(self.uses) :])
+        )
+        touching = [*own, *closing]
         gathered = self._collages(first, frames)
-        under = [
-            *gathered,
-            *(effects.filters(use, canvas) for use, canvas in touching),
-        ]
+        painted = Painted(
+            [*gathered, *(effects.filters(use, on) for use, on in own)],
+            [effects.filters(use, on) for use, on in closing],
+        )
         versions: dict[str, int | str] = {
             use.effect: effects.find(use.effect).version for use, _ in touching
         }
         if gathered:
             versions["collage"] = collage.VERSION
         used = [use for use, _ in touching]
-        return under, versions | effects.matte_versions(used)
+        return painted, versions | effects.matte_versions(used)
 
     def _collages(self, first: int, frames: int) -> list[str]:
         chains = []
@@ -971,7 +991,7 @@ class Shoot:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
-        under, versions = self._under(first, frames)
+        painted, versions = self._painted(first, frames)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over)
         options = [
@@ -987,7 +1007,7 @@ class Shoot:
                 (skip, frames),
                 clip.gamma,
                 first,
-                under,
+                painted,
                 clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
@@ -1085,7 +1105,7 @@ class Shoot:
             chains.append(
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
             )
-        under, versions = self._under(first, frames)
+        painted, versions = self._painted(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
@@ -1094,14 +1114,15 @@ class Shoot:
         inset_chains = compose.chains(scene, 2, first)
         below, label = compose.overlaid("window", scene, first, above_effects=False)
         sources += [compose.fed(each, fps) for each in over]
-        tail = f",{_timed(first, under)}" if under else ""
         if over:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",
                 *below,
-                *_finished(scene, label, f"null{tail}", first),
+                *_finished(scene, label, painted, first),
             ]
         else:
+            whole = [*painted.effects, *painted.closing]
+            tail = f",{_timed(first, whole)}" if whole else ""
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
         options = [
             *("-filter_complex", ";".join([*chains, *inset_chains, *last])),

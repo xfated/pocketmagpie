@@ -224,7 +224,7 @@ class Mask(State):
     )
 
     @model_validator(mode="after")
-    def _sharp_cells(self) -> Self:
+    def _refuse_soft_with_cells(self) -> Self:
         if self.cells and self.soft:
             raise ValueError(
                 "soft would be lost when the matte is rounded to cells. "
@@ -372,14 +372,16 @@ def soft_edge(soft: float, height: int) -> str:
 # swscale's area and neighbor scaling drift by levels and pixels at large ratios (ffmpeg
 # 6.1), so pixelize takes the means and both scales stay near 1:1. pixelize takes blocks
 # of at most 1024.
-WIDEST_BLOCK = 1024
+LARGEST_PIXELIZE_BLOCK = 1024
+# Rounding in ffmpeg leaves a tile that is fully open a few levels below 255.
+FULLY_OPEN_LEVEL = 250
 
 
 def rounded_to_cells(cells: Cells, size: tuple[int, int]) -> str:
     width, height = size
-    across = min(math.ceil(width / cells.columns), WIDEST_BLOCK)
-    down = min(math.ceil(height / cells.rows), WIDEST_BLOCK)
-    least_level = max(1, math.floor(cells.share * 255))
+    across = min(math.ceil(width / cells.columns), LARGEST_PIXELIZE_BLOCK)
+    down = min(math.ceil(height / cells.rows), LARGEST_PIXELIZE_BLOCK)
+    least_level = max(1, math.floor(cells.share * FULLY_OPEN_LEVEL))
     return (
         f",scale={cells.columns * across}:{cells.rows * down}:flags=neighbor"
         f",pixelize=w={across}:h={down}:mode=avg"

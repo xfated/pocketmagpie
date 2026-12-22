@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from contracts import checks
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
-from pocketmagpie.effects.base import Mask, finished_matte
+from pocketmagpie.effects.base import Mask, finished_matte, matte_frames
 from pocketmagpie.mattes.base import grey_frames, progress
 from pocketmagpie.transitions.base import Window
 
@@ -113,6 +113,14 @@ def test_a_cell_is_white_from_its_share_of_white_on(share, lit, library):
     cells = TWO_BY_TWO | {"share": share}
     frame = celled(QUARTER_OF_THE_TOP_LEFT_CELL, library, cells=cells)
     assert frame[0, 0] == lit
+
+
+def test_open_tiles_fill_every_cell_even_when_all_of_a_cell_is_asked_for(library):
+    tiles = {"columns": 4, "rows": 4, "order": "list", "together": 2}
+    cells = TWO_BY_TWO | {"share": 1}
+    mask = Mask(matte="tiles", settings=tiles, cells=cells)
+    drawn = matte_frames(mask, (EDGE, EDGE), 30, 12, library)
+    assert decode(["-filter_complex", drawn])[-1, ..., 0].min() == 255
 
 
 def test_inverting_turns_the_touched_cells_black(library):

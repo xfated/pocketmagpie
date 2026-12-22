@@ -1374,20 +1374,24 @@ def build(
     is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel
-    times, `in` is a number or "follow" (where the inset before it of the same clip
+    speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
+    above_effects}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip
     ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
     and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
-    effects. At most three insets can be on screen at once. An inset's `sound` is a level
+    effects; with `above_effects` true it is over the effects and collages too. `fill`
+    (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
+    `matte` it is a silhouette. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a
+    refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a
     matte from `pmag transitions` is white, drawn in its box over its own time, so a
-    `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height.
+    `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and
+    `cells` {columns, rows, share} rounds it to a grid over the box: a cell shows whole
+    once the matte covers `share` of it (0 to 1, default 0.15).
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
