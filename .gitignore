@@ -78,6 +78,9 @@
 !/docs/screenshots/*.png
 !/docs/screenshots/demo.webp
 
+# The website's own icon and sharing picture, drawn for it (docs/index.html)
+!/docs/site/*.png
+
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]
 

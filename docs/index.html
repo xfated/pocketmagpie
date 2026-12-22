@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket Magpie: an AI video editor for Mac that edits by chat</title>
+    <meta
+      name="description"
+      content="Pocket Magpie turns a folder of clips and a song into an edited video. Chat with Claude, and it picks the shots, cuts them to the beat and renders on your Mac. Free and open source."
+    />
+    <link rel="canonical" href="https://xfated.github.io/pocketmagpie/" />
+    <meta name="theme-color" content="#0d0e10" />
+    <meta name="color-scheme" content="dark" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pocket Magpie" />
+    <meta property="og:title" content="Pocket Magpie: your clips and a song in, a finished edit out" />
+    <meta
+      property="og:description"
+      content="An AI video editor for Mac that you talk to. Claude picks the shots, cuts them to the beat and renders on your Mac. Free and open source."
+    />
+    <meta property="og:url" content="https://xfated.github.io/pocketmagpie/" />
+    <meta property="og:image" content="https://xfated.github.io/pocketmagpie/site/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Pocket Magpie: a magpie logo beside a reel titled The Ridge" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="site/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="site/apple-touch-icon.png" />
+    <link rel="stylesheet" href="site/style.css" />
+    <script>document.documentElement.classList.add("js");</script>
+    <script src="site/site.js" defer></script>
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Pocket Magpie",
+        "alternateName": "PocketMagpie",
+        "description": "An AI video editor for Mac. Turn a folder of clips and a song into an edited video by chatting with Claude.",
+        "applicationCategory": "MultimediaApplication",
+        "applicationSubCategory": "Video editor",
+        "operatingSystem": "macOS 15 or later, Apple silicon",
+        "url": "https://xfated.github.io/pocketmagpie/",
+        "downloadUrl": "https://github.com/xfated/pocketmagpie",
+        "image": "https://xfated.github.io/pocketmagpie/site/og.png",
+        "screenshot": "https://xfated.github.io/pocketmagpie/screenshots/review-dark.png",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": { "@type": "Person", "name": "Kai Yang Tay" },
+        "sameAs": ["https://github.com/xfated/pocketmagpie"]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does Pocket Magpie change or move my videos?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Never. It reads your originals and writes only inside a hidden .pocketmagpie folder and an Exports folder in your project folder."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does my footage leave my Mac?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Everything is rendered on your Mac. Claude is sent small sheets of stills and text, never the video files and never their location data."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What does Pocket Magpie cost?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Pocket Magpie is free and open source. Editing with Claude uses your own paid Claude plan and counts towards its limits."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it run on Windows, Linux or an Intel Mac?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Not yet. It needs a Mac with Apple silicon (M1 or later) and macOS 15 or later."
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the page</a>
+
+    <header class="nav" id="top">
+      <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Pocket Magpie home">
+        <img src="site/icon.svg" alt="" width="32" height="32" />
+        <span>PocketMagpie</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#how">How it works</a>
+        <a href="#demo">Demo</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="button small" href="https://github.com/xfated/pocketmagpie">
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        GitHub
+      </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="hero-copy">
+          <p class="chip enter" style="--d: 0">Free and open source · for Mac</p>
+          <h1 class="enter" style="--d: 1">
+            Your clips and a song in.<br />
+            <span class="sheen">A finished edit out.</span>
+          </h1>
+          <p class="lede enter" style="--d: 2">
+            Pocket Magpie is an AI video editor you talk to. Tell Claude what you want, and it
+            picks the shots, cuts them to the beat and renders on your Mac.
+          </p>
+          <div class="actions enter" style="--d: 3">
+            <a class="button primary" href="#install">Get started</a>
+            <a class="button ghost" href="#demo">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>
+              Watch the demo
+            </a>
+          </div>
+          <p class="fine enter" style="--d: 4">Needs a Mac with Apple silicon and a paid Claude plan.</p>
+        </div>
+
+        <div class="stage enter" style="--d: 2">
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>The ridge · draft 3</span></div>
+            <img
+              src="screenshots/demo.webp"
+              alt="A reel made with Pocket Magpie: a title over a misty ridge, then hiking shots joined by wipes and mixes"
+              width="720"
+              height="405"
+              fetchpriority="high"
+            />
+            <div class="beat" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </figure>
+          <div class="bubble you" aria-hidden="true">Make a 30 second vertical video. Upbeat, and use song.mp3.</div>
+          <div class="bubble claude" aria-hidden="true">
+            <img src="site/icon.svg" alt="" width="20" height="20" />
+            Draft ready: 14 shots, cut on the beat.
+          </div>
+        </div>
+      </section>
+
+      <div class="ticker" aria-label="Things you can ask for">
+        <ul>
+          <li>“Colour grade every clip in this folder.”</li>
+          <li>“Give me a square version too.”</li>
+          <li>“Slow the jump down and put a whoosh on it.”</li>
+          <li>“Make it feel like a video I love.”</li>
+          <li>“Drop the car park shot.”</li>
+          <li>“Hold the lake a bit longer.”</li>
+        </ul>
+        <ul aria-hidden="true">
+          <li>“Colour grade every clip in this folder.”</li>
+          <li>“Give me a square version too.”</li>
+          <li>“Slow the jump down and put a whoosh on it.”</li>
+          <li>“Make it feel like a video I love.”</li>
+          <li>“Drop the car park shot.”</li>
+          <li>“Hold the lake a bit longer.”</li>
+        </ul>
+      </div>
+
+      <section class="section" id="how">
+        <header class="section-head reveal">
+          <p class="eyebrow">How it works</p>
+          <h2>Three steps, mostly talking.</h2>
+        </header>
+        <ol class="steps">
+          <li class="card reveal" style="--d: 0">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M10 12.5v3l2.6-1.5z"/></svg>
+            </span>
+            <h3>Gather</h3>
+            <p>Put your clips and a song in one folder.</p>
+          </li>
+          <li class="card reveal" style="--d: 1">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 10h.01M12 10h.01M15.5 10h.01"/></svg>
+            </span>
+            <h3>Chat</h3>
+            <p>Say what you want in your own words. Claude pitches ideas, then edits.</p>
+          </li>
+          <li class="card reveal" style="--d: 2">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10.5 8.5v5l4-2.5z"/><path d="M7 20h10"/></svg>
+            </span>
+            <h3>Review</h3>
+            <p>Watch the draft, click the picture to leave notes, and export when you love it.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="section" id="demo">
+        <header class="section-head reveal">
+          <p class="eyebrow">See it work</p>
+          <h2>A tutorial, then a tour.</h2>
+        </header>
+
+        <!-- TUTORIAL VIDEO: replace this placeholder <div> with the video embed when it exists. -->
+        <div class="tutorial reveal" role="img" aria-label="Tutorial video coming soon">
+          <div class="play" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>
+          </div>
+          <p class="tutorial-title">Tutorial video coming soon</p>
+          <p class="tutorial-sub">From a folder of clips to a finished reel, start to end.</p>
+        </div>
+
+        <div class="tour reveal">
+          <div class="tabs" role="tablist" aria-label="Screens in the app">
+            <button role="tab" id="tab-review" aria-controls="panel-review" aria-selected="true">Review</button>
+            <button role="tab" id="tab-project" aria-controls="panel-project" aria-selected="false" tabindex="-1">Project</button>
+            <button role="tab" id="tab-exports" aria-controls="panel-exports" aria-selected="false" tabindex="-1">Exports</button>
+            <button role="tab" id="tab-details" aria-controls="panel-details" aria-selected="false" tabindex="-1">Details</button>
+            <button role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1">Activity</button>
+          </div>
+          <div class="panels">
+            <figure role="tabpanel" id="panel-review" aria-labelledby="tab-review" class="panel is-on">
+              <img src="screenshots/review-dark.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" loading="lazy" width="2560" height="1892" />
+              <figcaption>Play the draft, see the song's energy, and click anywhere on the picture to comment.</figcaption>
+            </figure>
+            <figure role="tabpanel" id="panel-project" aria-labelledby="tab-project" class="panel" hidden>
+              <img src="screenshots/home-dark.png" alt="The Project screen: every step from playable copies to the final video, with its state" loading="lazy" width="2560" height="1720" />
+              <figcaption>Every step from playable copies to the final video, and what needs you.</figcaption>
+            </figure>
+            <figure role="tabpanel" id="panel-exports" aria-labelledby="tab-exports" class="panel" hidden>
+              <img src="screenshots/exports-dark.png" alt="The Exports screen: drafts of the reel in vertical and square formats" loading="lazy" width="2560" height="1720" />
+              <figcaption>Drafts and finals in every format, ready to play or show in Finder.</figcaption>
+            </figure>
+            <figure role="tabpanel" id="panel-details" aria-labelledby="tab-details" class="panel" hidden>
+              <img src="screenshots/details-dark.png" alt="The Details screen: footage, the project, and the folder's settings" loading="lazy" width="2560" height="1720" />
+              <figcaption>Your footage, settings and history, and how much space it all uses.</figcaption>
+            </figure>
+            <figure role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" class="panel" hidden>
+              <img src="screenshots/activity-dark.png" alt="The Activity screen: commands run by you and by Claude" loading="lazy" width="2560" height="1720" />
+              <figcaption>Every command that ran, who ran it, and what it changed.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="goals">
+        <blockquote class="quote reveal">
+          <p>“I had far too many videos and never the time to edit them, so I made this.”</p>
+          <footer>Kai Yang Tay, who makes Pocket Magpie</footer>
+        </blockquote>
+        <ul class="goals">
+          <li class="card reveal" style="--d: 0">
+            <h3>Claude directs, you decide</h3>
+            <p>Claude does the legwork. Nothing is final until you say so.</p>
+          </li>
+          <li class="card reveal" style="--d: 1">
+            <h3>Your originals stay put</h3>
+            <p>Your files are never moved, changed or deleted.</p>
+          </li>
+          <li class="card reveal" style="--d: 2">
+            <h3>Your footage stays home</h3>
+            <p>Videos are never uploaded. Claude sees small sheets of stills, never your location.</p>
+          </li>
+          <li class="card reveal" style="--d: 3">
+            <h3>Free and open</h3>
+            <p>MIT licence, no account and no tracking.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" id="install">
+        <header class="section-head reveal">
+          <p class="eyebrow">Install</p>
+          <h2>Set up once, then just chat.</h2>
+        </header>
+        <ul class="needs reveal" aria-label="What you need">
+          <li>Mac with Apple silicon</li>
+          <li>macOS 15 or later</li>
+          <li>Claude Pro, Max, Team or an API account</li>
+          <li><a href="https://brew.sh">Homebrew</a></li>
+          <li>About 10 GB free</li>
+        </ul>
+        <ol class="install">
+          <li class="reveal">
+            <h3>Get Claude Code and sign in</h3>
+            <div class="code"><pre><code>brew install --cask claude-code
+claude</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>Follow the sign-in steps, then type <code>/exit</code>.</p>
+          </li>
+          <li class="reveal">
+            <h3>Get Pocket Magpie</h3>
+            <div class="code"><pre><code>git clone https://github.com/xfated/pocketmagpie.git
+cd pocketmagpie
+(command -v just || HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just) &amp;&amp; just setup</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>The first run downloads tools and models, so it takes a while.</p>
+          </li>
+          <li class="reveal">
+            <h3>Make <code>pmag</code> work from any folder</h3>
+            <div class="code"><pre><code>echo "alias pmag='uv run --project \"$PWD\" pmag'" &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc</code></pre><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li class="reveal">
+            <h3>Make your first video</h3>
+            <div class="code"><pre><code>pmag chat ~/Movies/"My trip"</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>Then tell Claude what you want. The app opens beside the chat so you can watch.</p>
+          </li>
+        </ol>
+        <p class="more reveal"><a href="https://github.com/xfated/pocketmagpie#install">The full guide is on GitHub →</a></p>
+      </section>
+
+      <section class="section" id="faq">
+        <header class="section-head reveal">
+          <p class="eyebrow">Questions</p>
+          <h2>Good to know.</h2>
+        </header>
+        <div class="faq">
+          <details class="reveal">
+            <summary>Does it change or move my videos?</summary>
+            <p>Never. It reads your originals and writes only inside a hidden <code>.pocketmagpie</code> folder and an <code>Exports</code> folder in your project folder.</p>
+          </details>
+          <details class="reveal">
+            <summary>Does my footage leave my Mac?</summary>
+            <p>No. Everything is rendered on your Mac. Claude is sent small sheets of stills and text, never the video files and never their location data.</p>
+          </details>
+          <details class="reveal">
+            <summary>What does it cost?</summary>
+            <p>Pocket Magpie is free and open source. Editing with Claude uses your own paid Claude plan and counts towards its limits.</p>
+          </details>
+          <details class="reveal">
+            <summary>Does it run on Windows, Linux or an Intel Mac?</summary>
+            <p>Not yet. It needs a Mac with Apple silicon (M1 or later) and macOS 15 or later.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="closing reveal">
+        <img src="site/icon.svg" alt="" width="64" height="64" class="closing-mark" />
+        <h2>Give your camera roll a second life.</h2>
+        <a class="button primary" href="https://github.com/xfated/pocketmagpie">Get Pocket Magpie on GitHub</a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>
+        <a href="https://github.com/xfated/pocketmagpie">GitHub</a> ·
+        <a href="https://github.com/xfated/pocketmagpie/issues">Report a problem</a> ·
+        <a href="https://github.com/xfated/pocketmagpie/blob/main/LICENSE">MIT licence</a>
+      </p>
+      <p class="fine">Made by Kai Yang Tay. Not affiliated with or endorsed by DJI. Demo footage is free stock video from Pexels.</p>
+    </footer>
+  </body>
+</html>
