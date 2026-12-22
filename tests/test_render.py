@@ -1181,6 +1181,16 @@ def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
     assert rendered(chain) == rendered("negate".join(ends))
 
 
+def test_a_filter_script_that_fails_to_be_written_leaves_nothing(folder, monkeypatch):
+    def full(descriptor):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pocketmagpie.state.os.fsync", full)
+    with pytest.raises(OSError, match="disk full"):
+        render._filter_option(folder, "null," * render.LONGEST_INLINE_FILTERS)
+    assert not list((folder.state / "cache/filters").iterdir())
+
+
 def frame_means(folder):
     [video] = pmag("render", "--draft")["files"]
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")

@@ -1,23 +1,30 @@
-import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
-from contracts.checks import EDGE, FPS, WINDOW_FRAMES, shot_frames, transitioned
+from contracts.checks import (
+    EDGE,
+    FPS,
+    UNSEEN_STEP,
+    WINDOW_FRAMES,
+    along_a_down_right_angle,
+    biggest_jump,
+    shot_frames,
+    transitioned,
+    two_colour_frames,
+)
 from looks import look_frames
 from pydantic import ValidationError
 
 from pocketmagpie import transitions
-from pocketmagpie.tools import find_tool
+from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES
 from pocketmagpie.transitions.base import (
     TRANSITIONS,
     Window,
     cut_frame,
-    off_the_frame,
 )
 
 PUSHING = 3
-UNSEEN_STEP = 10
 
 
 def sharpness(frame):
@@ -54,16 +61,8 @@ def pushed_picture(width, height, frames, paint="", **settings):
     on = Window(width, height, FPS, frames, Path())
     tool = TRANSITIONS["push"]
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
     held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
-    command = [find_tool("ffmpeg"), "-v", "error"]
-    command += ["-f", "lavfi", "-i", f"color=red:{solid}"]
-    command += ["-f", "lavfi", "-i", f"color=blue:{solid}"]
-    command += ["-filter_complex_script", "/dev/stdin", "-frames:v", str(frames)]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    script = f"[0:v]{held}[a];[1:v]{paint}{held}[b];{graph}".encode()
-    raw = subprocess.run(command, input=script, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return two_colour_frames(graph, width, height, frames, chains=(held, paint + held))
 
 
 def pushed(width, height, frames, **settings):
@@ -108,10 +107,6 @@ def test_a_push_at_ninety_degrees_brings_the_next_shot_in_from_the_top():
     assert halfway[0].all() and not halfway[-1].any()
 
 
-def biggest_jump(frame):
-    return max(np.abs(np.diff(frame, axis=axis)).max() for axis in (0, 1))
-
-
 @pytest.mark.parametrize("angle", [0, 45, 90, 225])
 def test_a_blurred_push_shows_no_repeated_edges(angle):
     side = 640 if angle % 90 == 0 else 320
@@ -131,13 +126,25 @@ def test_a_blurred_push_over_a_colour_shows_no_repeated_edges(angle):
 def test_the_push_smear_is_as_wide_as_blur_says_and_travels_along_the_angle(angle):
     side = 320
     picture = pushed_picture(side, side, 11, angle=angle, blur=0.2, ease="linear")
-    centres = (np.arange(side) + 0.5) / side
-    moved = centres[None, :].repeat(side, axis=0)
-    down = off_the_frame(angle)[1]
-    if down:
-        moved = np.minimum(moved, centres[:, None] / down)
-    still_there = np.clip((moved - 0.4) / 0.2, 0, 1)
+    still_there = np.clip((along_a_down_right_angle(side, angle) - 0.4) / 0.2, 0, 1)
     assert np.abs(picture[5][..., 2] - 255 * (1 - still_there)).max() <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("fill", ["shots", "white"])
+def test_only_a_blurred_push_makes_and_mixes_copies_of_the_moving_shot(fill):
+    tool = TRANSITIONS["push"]
+    on = Window(64, 36, FPS, 11, Path())
+    sharp, blurred = (
+        tool.make(
+            on, **dict(tool.settings.model_validate({"blur": blur, "fill": fill}))
+        )
+        for blur in (0, 0.5)
+    )
+    moves = 1 if fill == "shots" else 2
+    assert sharp.count("crop=") == moves
+    assert "_s0]" not in sharp and "mix=" not in sharp
+    assert blurred.count("crop=") == moves * STRAIGHT_MOVE_SAMPLES
+    assert blurred.count(f"mix=inputs={STRAIGHT_MOVE_SAMPLES}") == moves
 
 
 def rows_run_on(shade, next_shot, rows):

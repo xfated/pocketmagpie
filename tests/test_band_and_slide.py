@@ -1,5 +1,4 @@
 import math
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -7,16 +6,19 @@ import pytest
 from contracts.checks import (
     EDGE,
     FPS,
+    UNSEEN_STEP,
     WINDOW_FRAMES,
+    along_a_down_right_angle,
+    biggest_jump,
     decode,
     shot_frames,
     transitioned,
+    two_colour_frames,
     window_of,
 )
 
 from pocketmagpie import mattes
 from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES
-from pocketmagpie.tools import find_tool
 from pocketmagpie.transitions.base import Window, off_the_frame
 from pocketmagpie.transitions.slide import _shifts, _travelled, slide
 
@@ -24,7 +26,6 @@ MIDDLE = WINDOW_FRAMES // 2
 DIFFERENT = 20
 FRAMES = 11
 HALFWAY = 5
-UNSEEN_STEP = 10
 
 
 def band(cache, **settings):
@@ -104,9 +105,11 @@ def test_a_shallow_angle_leaves_by_its_side_and_the_other_axis_goes_less_far():
 def test_a_sharp_slide_has_one_sample_and_a_blurred_one_has_many_spread_evenly():
     assert _shifts(0) == [0]
     shifts = _shifts(0.6)
-    assert len(shifts) == STRAIGHT_MOVE_SAMPLES == 64
+    assert len(shifts) == STRAIGHT_MOVE_SAMPLES
     assert shifts[0] == pytest.approx(-0.3) and shifts[-1] == pytest.approx(0.3)
-    assert np.diff(shifts) == pytest.approx([0.6 / 63] * 63)
+    assert np.diff(shifts) == pytest.approx(
+        [0.6 / (STRAIGHT_MOVE_SAMPLES - 1)] * (STRAIGHT_MOVE_SAMPLES - 1)
+    )
 
 
 @pytest.mark.parametrize(
@@ -147,26 +150,16 @@ def test_a_sharp_slide_is_one_overlay_by_the_size_of_the_frame_along_its_angle()
 
 def test_a_blurred_slide_averages_crops_of_the_moving_shot_and_overlays_once():
     graph = slide(WINDOW, angle=45, blur=0.6)
-    assert graph.count("crop=") == 64 and "mix=inputs=64" in graph
+    assert graph.count("crop=") == STRAIGHT_MOVE_SAMPLES
+    assert f"mix=inputs={STRAIGHT_MOVE_SAMPLES}" in graph
     assert graph.count("overlay=") == 1
 
 
 def slid(width, height, still="red", moving="blue", way="in", **settings):
     on = Window(width, height, FPS, FRAMES, Path())
-    solid = f"s={width}x{height}:r={FPS}:d={FRAMES / FPS:.6f}"
     shots = (still, moving) if way == "in" else (moving, still)
-    command = [find_tool("ffmpeg"), "-v", "error"]
-    for shot in shots:
-        command += ["-f", "lavfi", "-i", f"color={shot}:{solid}"]
-    graph = f"[0:v]format=gbrp[a];[1:v]format=gbrp[b];{slide(on, way=way, **settings)}"
-    command += ["-filter_complex", graph, "-frames:v", str(FRAMES)]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
-
-
-def biggest_jump(frame):
-    return max(np.abs(np.diff(frame, axis=axis)).max() for axis in (0, 1))
+    graph = slide(on, way=way, **settings)
+    return two_colour_frames(graph, width, height, FRAMES, shots)
 
 
 @pytest.mark.parametrize("way", ["in", "out"])
@@ -185,11 +178,7 @@ def shares(low, high, along):
 def test_the_smear_is_as_wide_as_blur_says_and_travels_along_the_angle(angle):
     side = 320
     frame = slid(side, side, angle=angle, blur=0.2, ease="linear")[HALFWAY]
-    centres = (np.arange(side) + 0.5) / side
-    inside = 1 - centres[None, :].repeat(side, axis=0)
-    down = off_the_frame(angle)[1]
-    if down:
-        inside = np.minimum(inside, (1 - centres[:, None]) / down)
+    inside = along_a_down_right_angle(side, angle)[::-1, ::-1]
     covered = 255 * shares(0.4, 0.6, inside)
     assert np.abs(frame[..., 2] - covered).max() <= UNSEEN_STEP
     assert np.abs(frame[..., 0] - (255 - covered)).max() <= UNSEEN_STEP

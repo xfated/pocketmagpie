@@ -4,7 +4,7 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.keys import NAMED_EASES
-from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES, smeared
+from pocketmagpie.layers.radial import smeared, straight_move_positions
 from pocketmagpie.transitions.base import Window, off_the_frame, transition
 
 type NamedEase = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"]
@@ -78,12 +78,7 @@ def _smeared_over(on: Window, still: str, moving: str, paths: list[list[str]]) -
 
 
 def _shifts(blur: float) -> list[float]:
-    if not blur:
-        return [0]
-    return [
-        blur * (number / (STRAIGHT_MOVE_SAMPLES - 1) - 0.5)
-        for number in range(STRAIGHT_MOVE_SAMPLES)
-    ]
+    return [blur * position for position in straight_move_positions(blur)]
 
 
 def _travelled(on: Window, ease: NamedEase, shift: float, way: str) -> str:

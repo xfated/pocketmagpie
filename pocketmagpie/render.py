@@ -76,6 +76,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
     refuse_links,
+    write_atomically,
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
@@ -749,9 +750,7 @@ def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list
         return ["-filter_complex" if whole else "-vf", filters]
     script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
     if not script.exists():
-        refuse_links(script)
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(filters)
+        write_atomically(script, lambda file: file.write(filters.encode()))
     if ffmpeg_reads_options_from_files():
         return ["-/filter_complex" if whole else "-/filter:v", str(script)]
     return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
