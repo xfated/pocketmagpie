@@ -116,7 +116,7 @@ def copy_to_mac_clipboard(text: str) -> None:
         subprocess.run(
             [pbcopy],
             input=text.encode(),
-            env=dict(os.environ) | {"LC_ALL": "en_US.UTF-8"},
+            env=os.environ | {"LC_ALL": "en_US.UTF-8"},
             check=True,
             capture_output=True,
             timeout=5,

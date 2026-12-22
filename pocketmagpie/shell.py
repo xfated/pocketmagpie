@@ -1,5 +1,6 @@
 import asyncio
 import itertools
+import math
 import os
 import re
 import shlex
@@ -24,11 +25,10 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Key, Resize
-from textual.geometry import Offset, Size
+from textual.events import Key, MouseDown, MouseEvent, MouseMove, Resize
+from textual.geometry import Size, clamp
 from textual.message import Message
 from textual.screen import Screen
-from textual.selection import Selection
 from textual.strip import Strip
 from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
@@ -613,7 +613,41 @@ def _spaces_dropped_at_the_wrap(above: Row, below: Row) -> str:
     return found[1] if found else ""
 
 
+def _characters_in_cells(text: str, first: int, last: float) -> str:
+    kept, inside, at = "", False, 0
+    for character in text:
+        width = cell_len(character)
+        if width:
+            inside = at <= last and at + width > first
+        kept += character if inside else ""
+        at += width
+    return kept
+
+
+class Cell(NamedTuple):
+    row: int
+    column: int
+
+
+class Dragged(NamedTuple):
+    start: Cell
+    end: Cell
+
+    def columns_in(self, row: int) -> tuple[int, float] | None:
+        start, end = sorted(self)
+        if not start.row <= row <= end.row:
+            return None
+        return (
+            start.column if row == start.row else 0,
+            end.column if row == end.row else math.inf,
+        )
+
+
 class Output(RichLog):
+    # Textual's own selection copies too much when a drag ends on the scrollbar or
+    # outside the output, and drops the last character when it ends in another widget.
+    ALLOW_SELECT = False
+
     def __init__(self) -> None:
         super().__init__(
             id="output",
@@ -624,6 +658,8 @@ class Output(RichLog):
             min_width=0,
         )
         self.line_numbers = itertools.count()
+        self.pressed: Cell | None = None
+        self.dragged: Dragged | None = None
 
     def write_text(self, text: str) -> None:
         for each in text.split("\n"):
@@ -637,52 +673,67 @@ class Output(RichLog):
     def top_row(self) -> int:
         return self._start_line + self.scroll_offset.y
 
-    def render_line(self, y: int) -> Strip:
-        scroll_x = self.scroll_offset.x
-        row = self.top_row + y
-        strip = super().render_line(y)
-        selection = self.text_selection
-        span = selection.get_span(row) if selection else None
-        if span:
-            start, end = span
-            stop = len(strip.text) if end == -1 else end - scroll_x
-            strip = self.highlighted(strip, start - scroll_x, stop)
-        return strip.apply_offsets(scroll_x, row)
+    def cell_under(self, event: MouseEvent) -> Cell:
+        bottom = self.scrollable_content_region.height - 1
+        return Cell(
+            self.top_row + clamp(event.y, 0, bottom),
+            self.scroll_offset.x + event.x,
+        )
 
-    def highlighted(self, strip: Strip, start: int, stop: int) -> Strip:
-        cuts = [cell_len(strip.text[: max(at, 0)]) for at in (start, stop)]
-        before, selected, after = strip.divide([*cuts, strip.cell_length])
+    def on_mouse_down(self, event: MouseDown) -> None:
+        self.pressed = self.cell_under(event)
+        self.auto_scroll = False
+        self.capture_mouse()
+
+    def on_mouse_move(self, event: MouseMove) -> None:
+        if self.pressed:
+            self.dragged = Dragged(self.pressed, self.cell_under(event))
+            self.refresh()
+
+    def on_mouse_up(self) -> None:
+        self.release_mouse()
+        self.auto_scroll = True
+        if self.dragged:
+            self.app.copy_to_clipboard(self.text_in(self.dragged))
+        self.pressed = self.dragged = None
+        self.refresh()
+
+    def render_line(self, y: int) -> Strip:
+        strip = super().render_line(y)
+        columns = self.dragged and self.dragged.columns_in(self.top_row + y)
+        if not columns:
+            return strip
+        first, last = (column - self.scroll_offset.x for column in columns)
+        return self.highlighted(strip, first, last + 1)
+
+    def highlighted(self, strip: Strip, start: float, stop: float) -> Strip:
+        width = strip.cell_length
+        cuts = [int(clamp(at, 0, width)) for at in (start, stop)]
+        before, selected, after = strip.divide([*cuts, width])
         style = self.screen.get_component_rich_style("screen--selection")
         marked = Strip(Segment.apply_style(selected, post_style=style))
         return Strip.join([before, marked, after])
 
-    def within_view(self, selection: Selection) -> Selection:
-        start, end = selection
-        bottom_row = self.top_row + self.scrollable_content_region.height
-        return Selection(start or Offset(0, self.top_row), end or Offset(0, bottom_row))
-
-    def get_selection(self, selection: Selection) -> tuple[str, str] | None:
-        shown = self.within_view(selection)
+    def text_in(self, dragged: Dragged) -> str:
         copied: list[str] = []
         above = Row()
-        for y, strip in enumerate(self.lines, self._start_line):
-            span = shown.get_span(y)
-            if span is None:
+        for number, strip in enumerate(self.lines, self._start_line):
+            columns = dragged.columns_in(number)
+            if columns is None:
                 continue
-            start, end = span
             row = _row(strip)
-            part = row.text[start : None if end == -1 else end]
+            part = _characters_in_cells(row.text, *columns)
             if row.line is not None and row.line == above.line:
                 copied[-1] += _spaces_dropped_at_the_wrap(above, row) + part
             else:
                 copied.append(part)
             above = row
-        return "\n".join(copied), "\n"
+        return "\n".join(copied)
 
 
 class ShellScreen(Screen[None]):
     def _select_all_in_widget(self, widget: Widget) -> None:
-        """Textual calls this on a double click, which would copy the whole output."""
+        """Textual calls this on a double click, which would copy the whole panel."""
 
 
 class CommandLine(Input):
@@ -692,8 +743,6 @@ class CommandLine(Input):
 
 
 class ShellApp(App[str | None]):
-    # Textual also scrolls while a drag moves away from an edge, so other lines get copied.
-    ENABLE_SELECT_AUTO_SCROLL = False
     CSS = """
     #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
     ShellApp.-beside #panel { max-height: 35%; }

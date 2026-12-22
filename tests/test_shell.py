@@ -2831,7 +2831,9 @@ def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
         x, y = output_cell(shown, ERROR)
         await drag(pilot, shown, (x, y), (x + len(ERROR) - 1, y))
         assert copied == [ERROR]
+        assert shown.clipboard == ERROR
         assert toasts(shown) == ["Copied."]
+        assert shown.mouse_captured is None
 
     drive(script, PORT)
 
@@ -2843,6 +2845,7 @@ def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
         "word " * 40 + "end",
         "{full_row} then the rest",
         "{full_row}      after several spaces",
+        "a       {after_a_tab} then the rest",
     ],
 )
 def test_a_line_wrapped_by_the_pane_is_copied_as_one_line(trip, copied, line):
@@ -2850,14 +2853,14 @@ def test_a_line_wrapped_by_the_pane_is_copied_as_one_line(trip, copied, line):
         await pilot.pause(0.2)
         output = shown.query_one("#output", RichLog)
         width = output.scrollable_content_region.width
-        whole = line.format(full_row="x" * width)
-        await written(pilot, shown, whole)
+        whole = line.format(full_row="x" * width, after_a_tab="x" * (width - 8))
+        await written(pilot, shown, whole.replace("a       ", "a\t"))
         rows = len(output.lines)
         assert rows > 1
         await drag(pilot, shown, (0, 0), (width - 1, rows - 1))
         assert copied == [whole]
 
-    drive(script, PORT)
+    drive(script, PORT, size=(60, 40))
 
 
 def test_a_long_error_wraps_inside_a_narrow_pane():
@@ -2883,6 +2886,7 @@ def test_dragging_over_the_status_panel_copies_it(trip, copied):
     async def script(pilot, shown):
         await until(pilot, lambda: "Next: /scan" in panel_text(shown))
         await drag(pilot, shown, (2, 1), (6, 1), selector="#panel")
+        await mouse(shown, pilot, MouseUp, 9, 20)
         assert copied == [str(trip.root)[:5]]
 
     drive(script, PORT)
@@ -2900,12 +2904,12 @@ def test_a_click_or_a_second_release_copies_nothing(trip, copied):
     drive(script, PORT)
 
 
-@pytest.mark.parametrize("clicks", [2, 3])
-def test_a_double_or_triple_click_copies_nothing(trip, copied, clicks):
+@pytest.mark.parametrize("selector", ["#output", "#panel"])
+def test_a_double_click_copies_nothing(trip, copied, selector):
     async def script(pilot, shown):
         await written(pilot, shown, ERROR)
-        for _ in range(clicks):
-            await drag(pilot, shown, (3, 0))
+        for _ in range(2):
+            await drag(pilot, shown, (3, 1), selector=selector)
         assert shown.screen.selections == {}
         assert copied == []
 
@@ -2933,12 +2937,57 @@ def test_a_drag_past_the_edge_copies_only_lines_that_are_shown(trip, copied):
         output.scroll_to(y=50, animate=False)
         await pilot.pause(0.1)
         height = output.region.height
-        await drag(pilot, shown, (8, 1), (3, 0), (3, -1))
-        await drag(pilot, shown, (0, height - 2), (3, height - 1), (3, height + 1))
-        assert LINES[50] in copied[0]
-        assert LINES[49] not in copied[0]
-        assert LINES[50 + height - 1] in copied[1]
-        assert LINES[50 + height] not in copied[1]
+        await drag(pilot, shown, (8, 1), (3, 0), (0, -2))
+        await drag(pilot, shown, (0, height - 2), (3, height - 1), (8, height + 1))
+        assert copied == [
+            "\n".join(LINES[50:52]),
+            "\n".join(LINES[48 + height : 50 + height]),
+        ]
+
+    drive(script, PORT)
+
+
+def test_a_drag_that_ends_on_the_scrollbar_copies_to_the_end_of_that_row(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, *LINES)
+        top = int(shown.query_one("#output").scroll_offset.y)
+        await drag(pilot, shown, (0, 3), (99, 3))
+        assert copied == [LINES[top + 3]]
+
+    drive(script, PORT)
+
+
+def test_output_that_arrives_during_a_drag_does_not_scroll_it_away(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, *LINES)
+        output = shown.query_one("#output", RichLog)
+        top, (x, y) = int(output.scroll_offset.y), output.region.offset
+        await mouse(shown, pilot, MouseDown, x, y)
+        await written(pilot, shown, "one more", "and another")
+        await mouse(shown, pilot, MouseMove, x + 8, y, 8)
+        await mouse(shown, pilot, MouseUp, x + 8, y)
+        await written(pilot, shown, "the last")
+        assert copied == [LINES[top]]
+        assert output.scroll_offset.y == output.max_scroll_y
+
+    drive(script, PORT)
+
+
+@pytest.mark.parametrize(
+    ("line", "first", "last", "wanted"),
+    [
+        ("Cafe\u0301 clip", 0, 3, "Cafe\u0301"),
+        ("日本語 clip", 2, 5, "本語"),
+        ("日本語 clip", 3, 4, "本語"),
+    ],
+)
+def test_accents_and_wide_characters_are_copied_whole(
+    trip, copied, line, first, last, wanted
+):
+    async def script(pilot, shown):
+        await written(pilot, shown, line)
+        await drag(pilot, shown, (first, 0), (last, 0))
+        assert copied == [wanted]
 
     drive(script, PORT)
 
@@ -2947,9 +2996,9 @@ def test_lines_dropped_from_a_full_output_do_not_move_the_selection(trip, copied
     async def script(pilot, shown):
         output = shown.query_one("#output", RichLog)
         output.max_lines = 50
-        await written(pilot, shown, *LINES[:50])
+        await written(pilot, shown, *LINES[:60])
         x, y = output.region.x, output.region.y + 5
-        wanted = LINES[int(output.scroll_offset.y) + 5]
+        wanted = LINES[10 + int(output.scroll_offset.y) + 5]
         await mouse(shown, pilot, MouseDown, x, y)
         await mouse(shown, pilot, MouseMove, x + 8, y, 8)
         await written(pilot, shown, "one more", "and another")
@@ -2991,6 +3040,19 @@ def test_the_selected_text_is_highlighted_during_the_drag(trip):
             at for at, colour in enumerate(backgrounds()) if colour != before[at]
         ]
         assert changed == [2, 3, 4, 5]
+
+    drive(script, PORT)
+
+
+def test_a_row_scrolled_sideways_copies_what_is_under_the_pointer(trip, copied):
+    async def script(pilot, shown):
+        await written(pilot, shown, "".join(LINES[:8]))
+        output = shown.query_one("#output", RichLog)
+        await pilot.resize_terminal(40, 40)
+        output.scroll_to(x=9, y=0, animate=False)
+        await pilot.pause(0.1)
+        await drag(pilot, shown, (0, 0), (8, 0))
+        assert copied == [LINES[1]]
 
     drive(script, PORT)
 
