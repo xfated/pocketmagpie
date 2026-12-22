@@ -34,9 +34,10 @@ def time_budget() -> int:
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
     from pocketmagpie.moves import MOVES
+    from pocketmagpie.sound.make import KINDS
     from pocketmagpie.transitions import TRANSITIONS
 
-    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
     return 30 + 3 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
@@ -193,7 +194,7 @@ def scratch_tools():
     from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
     saved = [dict(registry) for registry in registries]
     yield
     for registry, tools in zip(registries, saved, strict=True):

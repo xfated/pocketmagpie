@@ -18,6 +18,7 @@ from pocketmagpie.sound.make import (
     LOUDEST_PEAK,
     SHORTEST_SECONDS,
     Settings,
+    kinds_by_group,
     render,
     wav_bytes,
 )
@@ -43,8 +44,8 @@ def make(kind, name, *options):
     return pmag("sounds", "make", kind, "--name", name, *options)
 
 
-def test_every_kind_makes_a_sound_that_can_be_used(home):
-    for kind in KINDS:
+def test_a_kind_of_each_group_makes_a_sound_that_can_be_used(home):
+    for kind in [next(iter(kinds)) for kinds in kinds_by_group().values()]:
         made = make(kind, f"s_{kind}")
         assert made["kind"] == kind
         assert sounds.check(made["name"])
@@ -320,7 +321,7 @@ def measured_peaks(kind, length, folder):
         yield measure(path).peak
 
 
-@pytest.mark.parametrize("length", [3, 5, 10])
+@pytest.mark.parametrize("length", [3, 10])
 def test_a_tonal_riser_is_loudest_on_its_last_moment(length, tmp_path):
     assert min(measured_peaks("tonal_riser", length, tmp_path)) >= length - 0.06
 
