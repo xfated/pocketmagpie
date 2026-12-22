@@ -16,8 +16,8 @@ skill says how, and the other skills cover each part of the work.
   `pmag moments remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag comment` and `pmag comments --done`.
-  After each change, say in one line what changed. Choose or send back a pitch, and pick a
-  variant, only on the user's words, or in one pass. Revising a pitch needs none.
+  After each change, say in one line what changed. Choose a pitch only on the user's words, or in
+  one pass. Send one back, or pick a variant, only on the user's words. Revising a pitch needs none.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.

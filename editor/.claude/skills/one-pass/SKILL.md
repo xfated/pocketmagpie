@@ -7,12 +7,20 @@ description: How to direct a whole video alone and improve it until it holds. Us
 
 The user gives a brief, a vibe and a song, and sees nothing until the video is good. Their
 request is the yes to the brief and to your choice of pitch. The other skills still say how to
-do each step; this one says what changes.
+do each step; this one says what changes:
+
+- Where another skill asks the user to choose, choose yourself and say so when you show the
+  video. Make no variants.
+- Without the video model, study the clips from frames.
+- What only their yes allows stays undone, and goes in the last message if it matters: cutting
+  or joining a song, lyrics on screen, a sound download, clip readers, a final, cleaning.
 
 ## 1. The brief, without a stop
 
 - Write it from their message, their taste notes and the settings, and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
+  Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
+  their message doesn't support, with `""`.
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done.
@@ -47,12 +55,12 @@ Build and render a draft (build-edit). Then each round:
 Stop when one of these is true:
 
 - **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails,
-  and the cold story is the pitch's.
+  and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
-  fix that you haven't tried. When one fix brings back an older failure, look for a third way
-  that settles both, such as another start in the clip, a shorter neighbour or another order,
-  and give it a round. A fix that you could offer the user is a round you still owe. Go back to the best draft with `pmag edit restore <revision>`, and
-  render it if it has no draft.
+  fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
+  and render it if it has no draft. A fix that you could offer the user is a round you still
+  owe. When one fix brings back an older failure, look for a third way that settles both, such
+  as another start in the clip, a shorter neighbour or another order.
 - **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,
   and start this part again.
 
@@ -64,5 +72,5 @@ One message, in this order: that the draft is ready and what to look at first, w
 on the way, your choices (the idea, the transitions, what you left out), what still isn't right
 and why, and what you can't judge, such as how it sounds.
 
-Comments on it go through fix-comments, which keeps what they say about videos in general as
-taste notes. That is how the next pass starts ahead of this one.
+Then run `pmag brief set --no-one-pass`: the permission was for this video, and another pass needs
+a new request. Comments go through fix-comments, so that the next pass starts ahead of this one.
