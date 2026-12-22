@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.project import change_settings, project_folder
+from pocketmagpie.project import SongSettings, change_settings, project_folder
 from pocketmagpie.song import Bar, Beats, Song
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, song_hits
@@ -53,7 +53,7 @@ def test_a_beat_split_in_four_names_a_sixteenth_and_nothing_between_steps():
 
 def test_steps_in_the_first_beat_are_placed_when_the_song_starts_inside_it():
     song = Song.model_construct(beats=[0.5 * number for number in range(4)])
-    beats = Beats.of(song, 0.08, 30, 4)
+    beats = Beats.of(song, SongSettings(start=0.08), 30)
     assert [beats.name(0.045), beats.name(0.17)] == ["0.25b", "0.5b"]
 
 
@@ -91,6 +91,14 @@ def test_hits_are_listed_in_reel_seconds_with_their_step_names(folder, kicks):
         "low",
     )
     assert len(found["hits"]) == 5
+
+    change_settings(folder, {"song": {"delay": 1.5}})
+    later = json.loads(pmag("hits", "--json").stdout)
+    assert (later["song_delay"], len(later["hits"])) == (1.5, 5)
+    assert (later["hits"][0]["at"], later["hits"][0]["beat"]) == (
+        pytest.approx(1.626, abs=0.01),
+        "0.25b",
+    )
 
 
 def test_a_hit_off_every_step_has_no_beat_name_and_hits_can_be_limited(folder, kicks):

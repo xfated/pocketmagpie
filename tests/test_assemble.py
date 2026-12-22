@@ -40,6 +40,17 @@ def cuts(tune, longest=60, fps=30, **settings):
     return [*(slot.start for slot in slots), slots[-1].end]
 
 
+def test_the_silence_before_the_song_is_cut_where_the_song_comes_in():
+    tune = music(["low"] * 6)
+    assert cuts(tune, length=8, song={"delay": 3}) == [-3, 0, 4, 5]
+    assert cuts(tune, length=20, song={"delay": 12}) == [-12, -8, -4, 0, 4, 8]
+    assert cuts(tune, length=8, song={"delay": 0.1}) == [-0.1, 4, 7.9]
+    with pytest.raises(UserError, match=r"pmag set song\.delay"):
+        cuts(tune, length=5, song={"delay": 5})
+    with pytest.raises(UserError, match=r"pmag set song\.start=0"):
+        cuts(tune, length=5, song={"start": 99, "delay": 1})
+
+
 def test_louder_bars_have_more_cuts():
     tune = music(["low", "low", "low", "mid", "mid", "high"])
     assert cuts(tune) == [0, 4, 6, 8, 10, 11, 12]

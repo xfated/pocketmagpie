@@ -57,7 +57,7 @@ from pocketmagpie.pitches import (
     still_time,
 )
 from pocketmagpie.presets import FORMAT_NAME, presets
-from pocketmagpie.project import project_folder, project_settings
+from pocketmagpie.project import SongSettings, project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.reference import (
     is_reference_name,
@@ -478,7 +478,6 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     cut = load_revision(folder, head)
     length = sum(clip.length for clip in cut.clips)
     has_song = (project_folder(folder) / "beats.json").exists()
-    start = cut.settings.song.start
     return {
         "length": length,
         "graded": any(
@@ -489,31 +488,36 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
             for clip, at in reel_starts(cut.clips)
         ],
-        "song": has_song and _heard(folder, start, start + length),
+        "song": has_song and _heard(folder, cut.settings.song, length),
     }
 
 
-def _heard(folder: Folder, start: float, end: float) -> dict[str, Any]:
+def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, Any]:
     song = load_song(folder)
     wave = load_waveform(folder)
+    start, began = settings.start, settings.reel_start
+    end = max(start, began + length)
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
+    silent = round(min(settings.delay, length) * wave.peaks_per_second)
+    silence = {"band": "silence", "start": 0, "end": min(settings.delay, length)}
 
     def inside(times: list[float]) -> list[float]:
-        return [time - start for time in times if start <= time <= end]
+        return [time - began for time in times if start <= time <= end]
 
     return {
-        "peaks": wave.peaks[first:last],
+        "peaks": [0.0] * silent + wave.peaks[first:last],
         "peaks_per_second": wave.peaks_per_second,
         "beats": inside(song.beats),
         "downbeats": inside(song.downbeats),
-        "bands": [
+        "bands": ([silence] if settings.delay else [])
+        + [
             {
                 "band": bar.band,
-                "start": max(bar.start, start) - start,
-                "end": min(bar.end, end) - start,
+                "start": max(bar.start, start) - began,
+                "end": min(bar.end, end) - began,
             }
             for bar in song.bars
-            if bar.start < end and bar.end > start
+            if min(bar.end, end) > max(bar.start, start)
         ],
     }
 

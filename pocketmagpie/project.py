@@ -33,6 +33,11 @@ from pocketmagpie.state import (
 
 class SongSettings(State):
     start: float = Field(default=0.0, ge=0)
+    delay: Seconds = Field(
+        default=0.0,
+        ge=0,
+        description="Seconds of silence in the reel before the song comes in.",
+    )
     fade_out: Seconds = Field(default=1.5, ge=0)
     downbeat_offset: int = Field(default=0, ge=-16, le=16)
     steps_per_beat: int = Field(
@@ -42,6 +47,19 @@ class SongSettings(State):
         description="How many equal steps a beat is split into for beat names and "
         "the on-beat check: 4 is 16th notes in 4/4, 3 is triplets or swing.",
     )
+
+    @property
+    def reel_start(self) -> float:
+        return self.start - self.delay
+
+    @model_serializer(mode="wrap")
+    def _leave_out_no_delay(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        if not self.delay:
+            shown.pop("delay", None)
+        return shown
 
 
 Pace = Annotated[str, Field(pattern="^(1 beat|[23] beats|1 bar|[2-8] bars)$")]

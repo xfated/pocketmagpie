@@ -252,6 +252,7 @@ class Added(State):
 
 class Plan(State):
     song_start: float | None = Field(default=None, ge=0, strict=True)
+    song_delay: float | None = Field(default=None, ge=0, strict=True)
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
     insets: list[Any] | None = None
@@ -288,13 +289,8 @@ class Built(State):
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     cut = load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
-    start = cut.settings.song.start
     fps = presets(folder).defaults.fps
-    beats = (
-        None
-        if as_seconds
-        else Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
-    )
+    beats = None if as_seconds else Beats.of(load_song(folder), cut.settings.song, fps)
     spans = reel_spans(cut, fps)
     total = reel_length(cut)
     parts = []
@@ -339,7 +335,8 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
     plan = Plan(
-        song_start=start,
+        song_start=cut.settings.song.start,
+        song_delay=cut.settings.song.delay,
         clips=given,
         effects=added or None,
         insets=laid or None,
@@ -504,8 +501,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             analyse_song(folder, partial(known_beats, folder))
         song, fps = load_song(folder), presets(folder).defaults.fps
         settings = project_settings(folder)
-        plan, beats = _plan(text, settings.song, song, fps)
-        start = settings.song.start if plan.song_start is None else plan.song_start
+        plan, heard, beats = _plan(text, settings.song, song, fps)
         old = last_revision(folder)
         problems: list[str] = []
         if plan.clips is not None:
@@ -534,16 +530,20 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             raise UserError("; ".join(problems))
         if length < 1:
             raise UserError("The reel would be shorter than a second.")
-        if _outlasts_song(folder, clips, start):
-            raise UserError(
-                f"The reel is {length:.2f} s from {start:g} s, but the song ends at "
-                f"{song.duration:.2f} s. Fix: make it shorter, or start earlier"
+        if _outlasts_song(folder, clips, heard.reel_start):
+            silence = (
+                f", {heard.delay:g} s of it before the song," if heard.delay else ""
             )
-        counted = Beats.counted(song, start)
+            raise UserError(
+                f"The reel is {length:.2f} s{silence} from {heard.start:g} s, but the "
+                f"song ends at {song.duration:.2f} s. Fix: make it shorter, or start "
+                "earlier"
+            )
+        counted = Beats.counted(song, heard.start)
         bars = [
             number
             for number, beat in enumerate(counted)
-            if beat in song.downbeats and beat - start < length
+            if beat in song.downbeats and beat - heard.reel_start < length
         ]
         kept = gathered if gathered is not None else old.collages if old else []
         built = Built(
@@ -562,7 +562,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         )
         if dry_run:
             return built
-        changes: dict[str, Any] = {"song": {"start": start}}
+        changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}
         if plan.clips is not None:
             changes["length"] = length
         change_settings(folder, changes)
@@ -593,21 +593,22 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
 
 def _plan(
     text: str, settings: SongSettings, song: Song, fps: float
-) -> tuple[Plan, Beats]:
-    start = settings.start
+) -> tuple[Plan, SongSettings, Beats]:
     try:
         given = json.loads(text)
-        first = given.get("song_start")
-        if isinstance(first, (int, float)):
-            start = first
-        return Plan.model_validate(given), Beats.of(
-            song, start, fps, settings.steps_per_beat
+        if not isinstance(given, dict):
+            raise TypeError
+        plan = Plan.model_validate(given)
+        named = {"start": plan.song_start, "delay": plan.song_delay}
+        heard = settings.model_copy(
+            update={name: value for name, value in named.items() if value is not None}
         )
+        return plan, heard, Beats.of(song, heard, fps)
     except ValidationError as error:
         raise UserError(
             "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
         ) from None
-    except (ValueError, AttributeError):
+    except (ValueError, TypeError):
         raise UserError(
             "The edit isn't JSON that build can read. Fix: give one JSON object with a "
             '"clips" list'
@@ -1416,7 +1417,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
             )
         new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
         clips[number - 1] = old.model_copy(update=new)
-        first = project_settings(folder).song.start
+        first = project_settings(folder).song.reel_start
         longer = length > old.length + 1e-3
         if longer and _outlasts_song(folder, clips, first):
             raise UserError("The reel would be longer than the song. Fix: trim less")
@@ -1702,13 +1703,14 @@ def _go(
         place = {"alternative": alternative or here.alternative, "revision": number}
         head = Head.model_validate(place)
         new = load_revision(folder, head)
-        if _outlasts_song(folder, new.clips, new.settings.song.start):
+        if _outlasts_song(folder, new.clips, new.settings.song.reel_start):
             raise UserError(
                 f"Revision {number} is longer than the song is now. Fix: add its song "
                 f"again with: pmag song <file>"
             )
         note_edit(folder, new, command)
         old, wanted = here.settings.model_dump(), new.settings.model_dump()
+        wanted["song"]["delay"] = new.settings.song.delay
         change_settings(folder, _different(old, wanted))
         move_head(folder, new)
         return new

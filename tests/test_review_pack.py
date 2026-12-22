@@ -59,9 +59,13 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["moments_sheet"]["times"] == [0, 0.5, 0.733, 1.067]
     assert {
         "song_start": pack["song_start"],
+        "song_delay": pack["song_delay"],
         "clips": pack["shots"],
         "effects": pack["effects"],
-    } == {key: printed.get(key) for key in ("song_start", "clips", "effects")}
+    } == {
+        key: printed.get(key)
+        for key in ("song_start", "song_delay", "clips", "effects")
+    }
     assert pack["open_comments"] == [] and pack["kept_comments"] == []
     [cut] = pack["cuts"]
     assert cut["at"] == 0.5
@@ -184,6 +188,7 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         shots_sheet="s",
         moments_sheet=MomentsSheet(file="m", times=[0]),
         song_start=0,
+        song_delay=0,
         shots=[shot] * 40,
         cuts=[],
         cut_short=[],

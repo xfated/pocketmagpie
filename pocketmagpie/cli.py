@@ -1329,7 +1329,10 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's
+    Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
+    song_start is the song time that is heard first, and song_delay is the seconds of
+    silence in the reel before it: beats are counted from where the song is heard, and
+    all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
     `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
@@ -2538,7 +2541,7 @@ def hits_(
 ) -> None:
     """List the song's hits (drum hits and other sudden sounds) in reel seconds, the times an edit counts, so they can be copied into one.
 
-    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time the reel starts at. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
+    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time heard first, and song_delay, the reel seconds of silence before it. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
     """
     made = reel_hits(announced_folder(), start, end)
     if as_json:
