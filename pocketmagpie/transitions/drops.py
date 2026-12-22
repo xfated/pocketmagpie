@@ -13,14 +13,13 @@ from pocketmagpie.state import Seconds
 from pocketmagpie.transitions.base import Window, transition
 
 # Picked by eye on 720x1280 travel footage. Clusters of small holes made a viewer uneasy, so
-# only a few puddles open, far apart. Lengths are parts of the height, times are seconds,
-# except where a name says it is a part of the transition.
+# only a few puddles open, far apart. Lengths are parts of the height.
 FIRST_LANDS_AT, LAST_LANDS_AT = 0.02, 0.27
 DRIZZLE_UNTIL = 0.75
 SMALLEST_PUDDLE, LARGEST_OF_THE_OTHERS = 0.5, 0.75
 PLACES_TRIED = 40
-SPLASHES_OUT_FOR, SPLASH_SLOWS = 0.12, 0.8
-DRAWS_BACK_BY, DRAWS_BACK_FROM, DRAWN_BACK_AT = 0.1, 0.18, 0.4
+SPLASH_SECONDS, SPLASH_SLOWS = 0.12, 0.8
+DRAWS_BACK_BY, DRAWS_BACK_FROM_SECONDS, DRAWN_BACK_AT_SECONDS = 0.1, 0.18, 0.4
 FEEDS, FEEDS_FROM, FEEDS_UNTIL = 6, 0.17, 0.55
 SMALLEST_FEED, LARGEST_FEED = 0.55, 0.85
 FEEDS_AT_THE_EDGE = 0.72
@@ -28,9 +27,9 @@ FLOWS_FROM, FLOWS_UNTIL, FLOWS_FASTER = 0.03, 0.95, 2.1
 OTHERS_FLOW = 0.55
 PULLS_TOGETHER = 0.02
 WOBBLES = ((2, 0.07), (3, 0.04), (5, 0.018), (7, 0.01))
-WOBBLE_TURNS, WOBBLE_FADES = 9.0, 0.3
-ROUND_FOR = 0.4
-UNEVEN_GLASS, UNEVEN_OVER = 0.05, 0.13
+WOBBLE_TURNS, WOBBLE_FADES_SECONDS = 9.0, 0.3
+ROUND_SECONDS = 0.4
+UNEVEN_GLASS, UNEVEN_OVER = 0.05, 0.338
 EDGE = 0.005
 RIM = 0.02
 RIM_BEND = 0.02
@@ -40,7 +39,7 @@ DAMPING = 0.00006
 RIPPLE_HEIGHT = 0.0012
 RIPPLE_BEND = 0.15
 RIPPLE_LIGHT = 10
-RIPPLES_FROM, RIPPLES_LAST = 0.13, 0.75
+RIPPLES_CLEAR_SECONDS, RIPPLES_LAST_SECONDS = 0.13, 0.75
 LARGE_DROP, SMALL_DROPS = 0.017, (0.008, 0.013)
 SETTLES_FROM = 0.72
 FAR_OUTSIDE = -30
@@ -59,15 +58,15 @@ class Puddle(NamedTuple):
     radius: float
     lands_at: float
     turn: float
-    flows: float
+    flow_share: float
 
 
-def _far_from(
+def _farthest_place(
     others: list[Puddle], wide: float, chance: np.random.Generator
 ) -> tuple[float, float]:
     tried = chance.uniform((0.08 * wide, 0.06), (0.92 * wide, 0.94), (PLACES_TRIED, 2))
     away = [
-        min(math.hypot(x - drop.x, y - drop.y) - drop.radius for drop in others)
+        min(math.hypot(x - each.x, y - each.y) - each.radius for each in others)
         for x, y in tried
     ]
     x, y = tried[int(np.argmax(away))]
@@ -80,25 +79,25 @@ def _puddles(
     chance = np.random.default_rng(seed)
     found = [Puddle(*first, size, FIRST_LANDS_AT, chance.uniform(0, 2 * math.pi), 1)]
     for number in range(1, count):
-        later = number / max(1, count - 1)
+        later = number / (count - 1)
         share = (
             SMALLEST_PUDDLE
             + (LARGEST_OF_THE_OTHERS - SMALLEST_PUDDLE) * chance.random()
         )
         lands = FIRST_LANDS_AT + (LAST_LANDS_AT - FIRST_LANDS_AT) * later**0.8
-        place = _far_from(found, wide, chance)
+        place = _farthest_place(found, wide, chance)
         turn = chance.uniform(0, 2 * math.pi)
         found.append(Puddle(*place, size * share, lands, turn, OTHERS_FLOW))
     return found
 
 
-def _flowed(puddle: Puddle, at: float, far: float) -> float:
+def _flowed(puddle: Puddle, at: float, furthest: float) -> float:
     since = max(FLOWS_FROM, puddle.lands_at)
     along = min(1.0, max(0.0, (at - since) / (FLOWS_UNTIL - since)))
-    return puddle.flows * far * math.pow(along, FLOWS_FASTER)
+    return puddle.flow_share * furthest * math.pow(along, FLOWS_FASTER)
 
 
-def _drops_into(fed: Puddle, seed: int, far: float) -> list[Puddle]:
+def _feeds(fed: Puddle, seed: int, furthest: float) -> list[Puddle]:
     chance = np.random.default_rng([seed, 3])
     turn = fed.turn
     found = []
@@ -106,7 +105,7 @@ def _drops_into(fed: Puddle, seed: int, far: float) -> list[Puddle]:
         later = (number + 0.6 * chance.random()) / FEEDS
         lands = FEEDS_FROM + (FEEDS_UNTIL - FEEDS_FROM) * later
         turn += math.pi * (3 - math.sqrt(5)) + chance.uniform(-0.5, 0.5)
-        away = FEEDS_AT_THE_EDGE * (fed.radius + _flowed(fed, lands, far))
+        away = FEEDS_AT_THE_EDGE * (fed.radius + _flowed(fed, lands, furthest))
         size = fed.radius * chance.uniform(SMALLEST_FEED, LARGEST_FEED)
         x, y = fed.x + away * math.cos(turn), fed.y + away * math.sin(turn)
         found.append(Puddle(x, y, size, lands, turn, OTHERS_FLOW))
@@ -133,30 +132,35 @@ def _glass(x: Plane, y: Plane, seed: int) -> Plane:
         turn, phase = chance.uniform(0, 2 * math.pi, 2)
         fine = (0.5 + 0.35 * number) / UNEVEN_OVER
         along = fine * (x * math.cos(turn) + y * math.sin(turn))
-        bumps += np.sin(2 * math.pi * along / 2.6 + phase) / number**0.7
+        bumps += np.sin(2 * math.pi * along + phase) / number**0.7
     uneven: Plane = UNEVEN_GLASS * bumps / 3.6
     return uneven
 
 
 def _outline(turn: Plane, age: Seconds, puddle: Puddle) -> Plane:
     outline = np.ones(turn.shape)
-    settles = 0.5 + 0.5 * math.exp(-age / WOBBLE_FADES)
-    uneven = float(smooth(0, ROUND_FOR, age)) * settles
-    for lobes, far in WOBBLES:
+    settles = 0.5 + 0.5 * math.exp(-age / WOBBLE_FADES_SECONDS)
+    uneven = float(smooth(0, ROUND_SECONDS, age)) * settles
+    for lobes, height in WOBBLES:
         swing = 0.6 + 0.4 * math.cos(WOBBLE_TURNS * age * (lobes / 2) ** 1.5)
         lean = lobes * turn + lobes**2 * puddle.turn
-        outline += far * uneven * swing * np.sin(lean)
+        outline += height * uneven * swing * np.sin(lean)
     return outline
 
 
 def _splashed(age: Seconds) -> float:
-    out = 1 - math.exp(-math.pow(age / SPLASHES_OUT_FOR, SPLASH_SLOWS))
-    drawn_back = float(smooth(DRAWS_BACK_FROM, DRAWN_BACK_AT, age))
+    out = 1 - math.exp(-math.pow(age / SPLASH_SECONDS, SPLASH_SLOWS))
+    drawn_back = float(smooth(DRAWS_BACK_FROM_SECONDS, DRAWN_BACK_AT_SECONDS, age))
     return out * (1 - DRAWS_BACK_BY * drawn_back)
 
 
 def _depth(
-    x: Plane, y: Plane, puddles: list[Puddle], at: float, length: Seconds, far: float
+    x: Plane,
+    y: Plane,
+    puddles: list[Puddle],
+    at: float,
+    length: Seconds,
+    furthest: float,
 ) -> Plane:
     wet = np.full(x.shape, math.exp(FAR_OUTSIDE))
     for puddle in puddles:
@@ -165,7 +169,7 @@ def _depth(
             continue
         across, down = x - puddle.x, y - puddle.y
         outline = _outline(np.arctan2(down, across), age, puddle)
-        reach = puddle.radius * _splashed(age) * outline + _flowed(puddle, at, far)
+        reach = puddle.radius * _splashed(age) * outline + _flowed(puddle, at, furthest)
         depth = reach - np.hypot(across, down)
         wet += np.exp(np.clip(depth / PULLS_TOGETHER, FAR_OUTSIDE, 60))
     joined: Plane = PULLS_TOGETHER * np.log(wet)
@@ -180,14 +184,14 @@ def _ripples(
     height = np.zeros(x.shape)
     for drop in drops:
         age = (at - drop.lands_at) * length
-        if not 0 < age < RIPPLES_LAST:
+        if not 0 < age < RIPPLES_LAST_SECONDS:
             continue
         away = np.hypot(x - drop.x, y - drop.y)
         fineness = 4 * away**2 / (9 * TENSION * age**2)
         damped = 2 * DAMPING * fineness**2 * age + (fineness * drop.width) ** 2 / 2
-        begins = float(smooth(0, RIPPLES_FROM, age))
-        fades = begins * (1 - age / RIPPLES_LAST)
-        strength = fades * (drop.width / LARGE_DROP) * away / age / 0.5
+        begins = float(smooth(0, RIPPLES_CLEAR_SECONDS, age))
+        fades = begins * (1 - age / RIPPLES_LAST_SECONDS)
+        strength = 2 * fades * (drop.width / LARGE_DROP) * away / age
         height += strength * np.exp(-damped) * np.cos(fineness * away / 3)
     return RIPPLE_HEIGHT * height
 
@@ -251,7 +255,7 @@ def drops(
     puddles = _puddles(first, count, size, seed, wide)
     corner = math.hypot(max(x, 1 - x) * wide, max(y, 1 - y))
     furthest = corner + UNEVEN_GLASS + RIM
-    puddles += _drops_into(puddles[0], seed, furthest)
+    puddles += _feeds(puddles[0], seed, furthest)
     falling = [Drop(each.x, each.y, LARGE_DROP, each.lands_at) for each in puddles]
     falling += _drizzle(drizzle, seed, wide)
 
@@ -269,13 +273,15 @@ def drops(
         rim_down, rim_across = np.gradient(smooth_rim, cell)
         ripple = _ripples(across, down, falling, at, length)
         ripple_down, ripple_across = np.gradient(ripple, cell)
-        rims, ripples = (2 * bend * each * moving for each in (RIM_BEND, RIPPLE_BEND))
-        lit = -0.5 * (rim_across + RIPPLE_LIGHT * ripple_across) - 0.86 * (
-            rim_down + RIPPLE_LIGHT * ripple_down
+        rim_pull, ripple_pull = (
+            2 * bend * each * moving for each in (RIM_BEND, RIPPLE_BEND)
         )
+        slope_across = rim_across + RIPPLE_LIGHT * ripple_across
+        slope_down = rim_down + RIPPLE_LIGHT * ripple_down
+        lit = -0.5 * slope_across - 0.86 * slope_down
         looked = (
-            grid.x + (rims * rim_across + ripples * ripple_across) * on.height,
-            grid.y + (rims * rim_down + ripples * ripple_down) * on.height,
+            grid.x + (rim_pull * rim_across + ripple_pull * ripple_across) * on.height,
+            grid.y + (rim_pull * rim_down + ripple_pull * ripple_down) * on.height,
         )
         return Picture(
             under=Look("before", *looked),
