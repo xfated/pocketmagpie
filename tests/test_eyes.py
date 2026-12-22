@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, eyes, health, localmodel, sam
+from pocketmagpie import captions, eyes, health, localmodel, sam, text_engine
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher
 from pocketmagpie.localmodel import ModelList
@@ -14,9 +14,10 @@ from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 
 
 @pytest.fixture(autouse=True)
-def no_whisper_download(monkeypatch):
+def no_other_downloads(monkeypatch):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(text_engine, "fetch", lambda: None)
 
 
 def listing(**files):
@@ -140,6 +141,7 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
     assert result.stdout.splitlines() == [
         "The model weights are ready.",
         "The captions model is ready.",
+        "The parts that draw text are ready.",
         "The video model is ready.",
         "The cut-out model is ready.",
     ]

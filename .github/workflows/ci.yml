@@ -39,6 +39,9 @@ jobs:
         run: uv audit --script pocketmagpie/engines/watch_mlx.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
       - name: Check the packages of the cut-out model program for known vulnerabilities
         run: uv audit --script pocketmagpie/engines/sam_torch.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+      - name: Check the packages of the text engine for known vulnerabilities
+        run: npm audit --package-lock-only
+        working-directory: pocketmagpie/engines/text
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
       - name: Install ffmpeg and exiftool for the media tests
