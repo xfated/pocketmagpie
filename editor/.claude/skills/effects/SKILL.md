@@ -16,10 +16,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   trip". An effect with no job is noise.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
-- Put sounds only where they belong (see **When a sound belongs**). Take them from the kit or
-  make them (see **The kit** and **Sound kinds**) and read `pmag sounds list --json` for each
-  one's `peak`. Put `"align": "peak"` on a whoosh, a
-  riser or a whoomp so that its peak lands on the cut.
+- Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
+  a whoosh, a riser, a whoomp or any kit sound; the engine then lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
   `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
@@ -125,7 +123,7 @@ also lists the recordings (`recordings`).
   campfire`, then `pmag sounds get recorded:fireplace --name fire`. There are recordings of
   birds, a stream, a fireplace, crickets, wind, a boat, a coffee shop, rain, rain with
   thunder, thunder and waves; search online for cicadas. The made `rain` sounds
-  like static, so use it, like any made kind, only when offline or when no download is wanted.
+  like static, so use it only when offline or when no download is wanted.
   A recording does not loop with no seam as a made bed does, and a part cut from a longer
   one starts and ends abruptly: give it `fade_in` and `fade_out`.
 - Search shows only sounds that need no credit. Leave it so: `--licence any` brings sounds
