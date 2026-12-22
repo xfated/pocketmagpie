@@ -64,10 +64,11 @@ The values here are made up. Only the keys are fixed.
   and lowers the song by itself while the clips' own sound is loud. It follows loudness only, so wind
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
   under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
-  the dip that long before the sound, and the song stays low until the sound ends. Attack
-  0.05 with release 0.5 and no lead sounded abrupt: start near `attack` 1.5, `release` 1.5
-  and `lead` 0.5, and ask how it sounds. A steady lower `song_volume` also works: use a dip
-  for a line that must be heard.
+  the dip that long before the sound, and the song stays low until the sound ends. A lead
+  also makes the dip deeper, about 5 dB in one test: raise `threshold` by as much to keep the
+  depth. Attack 0.05 with release 0.5 and no lead sounded abrupt. `attack` 1.5, `release` 1.5
+  and `lead` 0.5 sounded great under one voice, so start near them. Where no line has to be
+  heard clearly, a steady lower `song_volume` is enough.
 - `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed

@@ -369,11 +369,11 @@ def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
     assert song_level(ducked, 0.8, 1.05) < 0.5 * song_level(ducked, 0.05, 0.4)
 
 
-def song_level_under_a_voice(tmp_path, at, lead):
+def song_level_under_a_voice(tmp_path, at, until, lead, shape="anull"):
     song, voice = tmp_path / "song.wav", tmp_path / "voice.wav"
     ffmpeg("-y", "-f", "lavfi", "-i", f"sine={SONG_HERTZ}:r={RATE}:d=5", song)
-    ffmpeg("-y", "-f", "lavfi", "-i", f"sine=3000:r={RATE}:d=1", voice)
-    over = mix.Voice(["-i", voice], [f"adelay={at * 1000}:all=1"], "voice")
+    ffmpeg("-y", "-f", "lavfi", "-i", f"sine=3000:r={RATE}:d={until - at}", voice)
+    over = mix.Voice(["-i", voice], [shape, f"adelay={at * 1000}:all=1"], "voice")
     duck = mix.Duck(threshold=-40, ratio=20, attack=0.2, release=0.5, lead=lead)
     under = mix.Voice(["-i", song], ["anull"], "song")
     voices = mix.Voices([under, over], duck, (over,))
@@ -384,17 +384,28 @@ def song_level_under_a_voice(tmp_path, at, lead):
     return lambda start, end: song_level(reel, start, end) / full
 
 
-def test_a_dip_with_a_lead_is_done_before_the_sound_and_holds_until_it_ends(tmp_path):
-    level = song_level_under_a_voice(tmp_path, at=2, lead=0.5)
-    assert level(1.2, 1.4) > 0.95
-    assert level(1.8, 1.95) < 0.35
-    assert level(2.85, 3) < 0.35
-    assert song_level_under_a_voice(tmp_path, at=2, lead=0)(1.8, 1.95) > 0.95
+@pytest.mark.parametrize("until", [2.3, 3])
+def test_a_dip_with_a_lead_starts_early_and_holds_until_the_sound_ends(until, tmp_path):
+    level = song_level_under_a_voice(tmp_path, 2, until, lead=0.5)
+    assert level(1.1, 1.3) > 0.95
+    for start in (1.75, 1.9, until - 0.1):
+        assert level(start, start + 0.1) < 0.35
+    assert level(until + 1, until + 1.2) > 0.9
 
 
-def test_a_sound_shorter_into_the_reel_than_the_lead_still_dips_the_song(tmp_path):
-    level = song_level_under_a_voice(tmp_path, at=0, lead=1.5)
-    assert level(0.3, 0.9) < 0.35
+def test_a_quiet_first_word_gets_the_whole_lead(tmp_path):
+    quiet_start = "volume='if(lt(t,0.2),0.2,1)':eval=frame"
+    level = song_level_under_a_voice(tmp_path, 2, 3, 0.5, quiet_start)
+    assert level(1.75, 1.85) < 0.5
+
+
+def test_a_dip_without_a_lead_starts_with_the_sound(tmp_path):
+    assert song_level_under_a_voice(tmp_path, 2, 3, lead=0)(1.8, 1.95) > 0.95
+
+
+def test_a_sound_that_starts_sooner_than_the_lead_still_dips_the_song(tmp_path):
+    level = song_level_under_a_voice(tmp_path, 0.6, 1, lead=1.5)
+    assert level(0.3, 0.5) < 0.35 and level(0.7, 0.9) < 0.35
 
 
 def test_the_song_keeps_playing_after_the_last_shot_with_sound(
