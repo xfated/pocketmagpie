@@ -10,6 +10,15 @@ from pocketmagpie.tools import find_tool, run_tool
 SECONDS = 1
 
 
+def rgb_frames(
+    arguments: list[str], width: int, height: int, frames: int
+) -> np.ndarray:
+    command = [find_tool("ffmpeg"), "-v", "error", *arguments]
+    command += ["-frames:v", str(frames), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(frames, height, width, 3)
+
+
 def look_frames(
     name: str,
     edge: int,
@@ -27,16 +36,9 @@ def look_frames(
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
     size = f"s={edge}x{tall}:r={FPS}:d={SECONDS}"
     picture = f"{source}={size}" if source else f"color={backdrop}:{size}"
-    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
-    command += [
-        "-vf",
-        f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
-        "-frames:v",
-        str(frames),
-    ]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(frames, tall, edge, 3).astype(float)
+    graph = f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}"
+    arguments = ["-f", "lavfi", "-i", picture, "-vf", graph]
+    return rgb_frames(arguments, edge, tall, frames).astype(float)
 
 
 def made_filter(name: str, width: int, height: int, **settings) -> str:
