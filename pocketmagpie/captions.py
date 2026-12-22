@@ -13,6 +13,7 @@ from pocketmagpie.assemble import Clip, heard_footage, load_revision, reel_start
 from pocketmagpie.download import download
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     AUTO_LANGUAGE,
     DEFAULT_TRANSCRIBER,
@@ -115,10 +116,8 @@ class WhisperCli:
         language: str | None,
         scratch: Path,
     ) -> list[Segment]:
-        if not self.run(
-            *("ffprobe", "-select_streams", "a:0", "-show_entries", "stream=index"),
-            *("-of", "csv=p=0", audio_source),
-        ).strip():
+        track = best_track(probe_sound(audio_source, self.run))
+        if track is None:
             return []
         length = end - start
         scratch = scratch.resolve()
@@ -128,7 +127,7 @@ class WhisperCli:
         # clips, which otherwise puts every time early by that gap.
         self.run(
             *("ffmpeg", "-ss", f"{start:.6f}", "-t", f"{length:.6f}"),
-            *("-i", audio_source, "-map", "0:a:0"),
+            *("-i", audio_source, "-map", f"0:a:{track.number}"),
             *("-af", "aresample=async=1:first_pts=0", "-ar", "16000", "-ac", "1"),
             output=wav,
             folder=scratch,

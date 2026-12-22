@@ -5,7 +5,18 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, prepare_two_shots
+from helpers import (
+    PLAIN_HERTZ,
+    SPATIAL_HERTZ,
+    build_two_shots,
+    cut,
+    ffmpeg,
+    loudest_hertz,
+    make_trip,
+    pmag,
+    prepare_two_shots,
+    spatial_clip,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import edit, render
@@ -19,6 +30,7 @@ from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
 from pocketmagpie.scan import scan
 from pocketmagpie.sound import Placed, library, loudness, mix
+from pocketmagpie.sound.tracks import probe_sound
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -189,6 +201,33 @@ def test_a_sound_is_added_only_when_ffmpeg_reads_it_as_sound(home, tmp_path):
     assert (row["name"], row["length"]) == ("good_hit", pytest.approx(0.2, abs=0.02))
     with pytest.raises(UserError, match="no sound called x"):
         library.sounds.check("x")
+
+
+def test_a_sound_with_spatial_audio_first_keeps_only_the_track_that_plays(
+    home, tmp_path
+):
+    spatial_clip(tmp_path / "memo.m4a", picture=False)
+    pmag("sounds", "add", tmp_path / "memo.m4a")
+    assert [row["name"] for row in pmag("sounds")["sounds"]] == ["memo"]
+    kept = home / ".pocketmagpie/sounds/memo.m4a"
+    assert len(probe_sound(kept)["streams"]) == 1
+    assert loudest_hertz(kept) == pytest.approx(PLAIN_HERTZ, abs=2)
+
+
+def test_a_sound_with_only_spatial_audio_is_refused_and_leaves_nothing(home, tmp_path):
+    memo = tmp_path / "memo.m4a"
+    spatial_clip(memo, (SPATIAL_HERTZ,), picture=False)
+    refused = CliRunner().invoke(app, ["sounds", "add", str(memo), "--json"])
+    assert "memo.m4a has no sound that can be used. Fix:" in refused.stderr
+    assert list((home / ".pocketmagpie/sounds").iterdir()) == []
+
+
+def test_a_sound_whose_tracks_all_play_is_kept_byte_for_byte(home, tmp_path):
+    source = tmp_path / "blip.m4a"
+    two_tracks = ["-map", "0:a", "-map", "0:a", "-c:a", "aac"]
+    ffmpeg("-f", "lavfi", "-i", "sine=d=0.2", *two_tracks, source)
+    pmag("sounds", "add", source)
+    assert (home / ".pocketmagpie/sounds/blip.m4a").read_bytes() == source.read_bytes()
 
 
 def beep_file(path, at=2, seconds=6):
@@ -1129,3 +1168,19 @@ def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch)
     built = pmag("build", json.dumps({"clips": clips}))
     assert built["cuts"][0] < beat
     assert built["cuts"][2] - built["cuts"][1] < beat
+
+
+@pytest.mark.parametrize(("others", "tail"), [(0, 0), (0, 0.5), (1, 0)])
+def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tail):
+    spatial_clip(tmp_path / "s.mov")
+    folder = open_folder(tmp_path)
+    scan(folder)
+    [file] = scanned(folder).files
+    clip = mix.footage_source("Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [])
+    silence = ["-f", "lavfi", "-t", "1.5", "-i", "anullsrc"]
+    song = [mix.Voice(silence, ["anull"], "song")] * others
+    voices = mix.Voices([*song, *clip.each], tail=tail)
+    heard = tmp_path / "heard.wav"
+    graph = voices.filters(1.5 + tail, 0)
+    ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
+    assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)

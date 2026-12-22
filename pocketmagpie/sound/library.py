@@ -22,6 +22,7 @@ from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import SoundFacts, measure
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.make import Settings, render, wav_bytes
+from pocketmagpie.sound.tracks import best_track, is_decodable, probe_sound
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
@@ -212,6 +213,26 @@ def make_sound(kind: str, name: str, settings: Settings) -> Path:
     )
 
 
+def _keep_readable_track(source: Path, target: Path) -> None:
+    probed = probe_sound(source)
+    track = best_track(probed)
+    if track is None:
+        raise UserError(
+            f"{source.name} has no sound that can be used. Fix: use another file"
+        )
+    if all(map(is_decodable, probed["streams"])):
+        add_own_file(source, target)
+        return
+    run_tool(
+        "ffmpeg",
+        "-i",
+        source,
+        *("-map", f"0:a:{track.number}", "-vn", "-c:a", "copy"),
+        output=target,
+        folder=target.parent,
+    )
+
+
 def add_sound(
     source: Path,
     name: str | None,
@@ -225,7 +246,7 @@ def add_sound(
     )
 
     def store(copied: Path, target: Path) -> None:
-        write_with_record(target, record, lambda to: add_own_file(copied, to))
+        write_with_record(target, record, partial(_keep_readable_track, copied))
 
     return replace(sounds, store=store).add(source, name)
 

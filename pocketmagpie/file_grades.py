@@ -30,6 +30,7 @@ from pocketmagpie.render import (
     with_long_filters_in_files,
 )
 from pocketmagpie.scan import File, Video, library, original
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
     State,
@@ -763,10 +764,13 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         when = file.taken.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         taken = ["-metadata", f"creation_time={when}"]
     sound = f"aresample=async=1:first_pts=0,apad,atrim=end={frames / fps:.6f}"
-    if (channels := _sound_channels(source)) > MOST_AAC_CHANNELS:
-        sound = f"{_stereo_mix(channels)},{sound}"
+    mapped = []
+    if track := best_track(probe_sound(source)):
+        mapped = ["-map", f"0:a:{track.number}"]
+        if track.channels > MOST_AAC_CHANNELS:
+            sound = f"{_stereo_mix(track.channels)},{sound}"
     options = [
-        *("-map", "0:V:0", "-map", "0:a:0?"),
+        *("-map", "0:V:0", *mapped),
         *("-vf", filters, "-frames:v", str(frames), "-r", str(fps)),
         *h264(round(bitrate, 3), keyframe_every=max(1, round(fps * 2))),
         *("-af", sound, "-c:a", "aac", "-b:a", f"{found.audio.bitrate_kbps}k"),
@@ -783,12 +787,6 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         timeout=120 + 60 * video.duration,
         while_working=True,
     )
-
-
-def _sound_channels(source: Path) -> int:
-    show = ["-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "json"]
-    streams = json.loads(run_tool("ffprobe", *show, source))["streams"]
-    return int(streams[0]["channels"]) if streams else 0
 
 
 def _stereo_mix(channels: int) -> str:

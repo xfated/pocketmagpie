@@ -17,6 +17,23 @@ description: Two or three ideas for the video that really differ, honest about t
   `pmag songs --json`.
 - For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver); it also matches song lyrics.
 
+## The usual edit, named first
+
+Before the first pitch, write down in two lines the edit that most editors would make from this
+brief, this kind of footage and this song: its opening, its order, its peak, its ending and
+its effects. That edit is the one viewers have already seen many times.
+
+Then take those five parts one by one. Keep a part when a fact from the notes, the song or the
+user asks for it. Move the others, each time from something that only these clips have: an odd
+detail, a gesture that comes back, two things that move alike, a sound. Say the reason for each
+move in one sentence with that fact in it. When no such fact turns up, keep the part: a move
+without a reason is as empty as the usual edit, and its plain opposite, such as slow for fast,
+is only the second most usual one.
+
+The brief, the taste notes and the standard (craft) still win. When the user asks for something
+plain or simple, the usual edit made well is the answer. In each pitch, `idea` says what this
+video has that another one of its kind could not.
+
 ## Each pitch
 
 - One line: the idea, and its mode (craft).
@@ -50,7 +67,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```json
 {
   "title": "Candlelight",
-  "idea": "Slow warm details, then the cake on the drop, ending on Mia laughing.",
+  "idea": "The candles carry it: lit in quiet, blown out by Mia on the drop, and her laugh in the dark after.",
   "shape": "slow build, peak on the cake, calm landing",
   "length": 45,
   "formats": ["reels_vertical"],
@@ -93,6 +110,19 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
+
+## Does a stranger get it
+
+Someone who scrolls onto this video knows nothing about the user or the pitch. Read each
+storyboard as that person, with only the pictures, the words on screen and the song:
+
+- By the end of the opening they can say what this video is about.
+- The idea comes back in the middle, so that part isn't a row of nice shots about nothing.
+- The ending gives them something for staying: an answer, a turn, the opening seen again with
+  a new meaning, or the strongest moment held.
+
+When the idea lives only in the pitch, show it more plainly in the shots themselves or in a few
+words on screen, or choose a simpler idea.
 
 ## The storyboard
 
