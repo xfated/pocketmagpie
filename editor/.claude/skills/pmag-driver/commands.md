@@ -1949,22 +1949,25 @@ Examples:
 
 ### drops
 
-Rain on glass: small drops land on the shot, the big ones run down and leave streaks, and the view behind the wet glass melts into the next shot, first inside the water. Place it with align.
+A raindrop falls and lands on the ground or water, and the next shot opens inside its spreading ring, rippling like a reflection. More drops land, their rings meet, and the water settles. Place it with align.
 
-`length` left out: 1.4 s.
+`length` left out: 1.6 s.
 
-- `count`: {"default": 420, "description": "How many drops land, few at first, then more.", "maximum": 600, "minimum": 1, "title": "Count", "type": "integer"}
-- `size`: {"default": 0.022, "description": "The radius of the largest drops, of the height. Most are much smaller.", "maximum": 0.1, "minimum": 0.01, "title": "Size", "type": "number"}
-- `running`: {"default": 0.6, "description": "How much water runs down the glass and leaves streaks. With 0 every drop stays where it lands.", "maximum": 1, "minimum": 0, "title": "Running", "type": "number"}
-- `bend`: {"default": 0.6, "description": "How strongly the water bends the view, like a lens.", "maximum": 1, "minimum": 0, "title": "Bend", "type": "number"}
-- `shine`: {"default": 0.6, "description": "How strong the light and shadow on the water are. 0 is none.", "maximum": 1, "minimum": 0, "title": "Shine", "type": "number"}
+- `x`: {"default": 0.45, "description": "Where the first drop lands, from the left. Put it on water or wet ground.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.72, "description": "Where the first drop lands, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `count`: {"default": 5, "description": "How many drops open the next shot.", "maximum": 12, "minimum": 1, "title": "Count", "type": "integer"}
+- `drizzle`: {"default": 16, "description": "How many small drops land around them and only make ripples.", "maximum": 80, "minimum": 0, "title": "Drizzle", "type": "integer"}
+- `ground`: {"default": 0.5, "description": "Where the water or ground starts, from the top edge. Drops land only below it.", "maximum": 0.95, "minimum": 0, "title": "Ground", "type": "number"}
+- `tilt`: {"default": 0.4, "description": "The height of a ring as a part of its width: 1 is ground seen from straight above, 0.3 ground seen from standing height.", "maximum": 1, "minimum": 0.15, "title": "Tilt", "type": "number"}
+- `ripples`: {"default": 0.5, "description": "How strongly the rings bend and light the picture.", "maximum": 1, "minimum": 0, "title": "Ripples", "type": "number"}
+- `splash`: {"default": 0.5, "description": "How much water jumps up where a drop lands.", "maximum": 1, "minimum": 0, "title": "Splash", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 
 Examples:
 
 - `{}`
-- `{"count": 60, "size": 0.05, "bend": 1}`
-- `{"count": 300, "running": 0, "seed": 4, "shine": 0}`
+- `{"count": 1, "drizzle": 0, "tilt": 1, "ground": 0, "splash": 0}`
+- `{"x": 0.3, "y": 0.6, "count": 8, "ripples": 1, "seed": 4}`
 
 ### mix
 
