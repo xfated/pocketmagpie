@@ -1562,7 +1562,7 @@ def test_a_clip_says_it_is_left_out_or_why_its_watch_failed(address, kept):
 
 
 def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
-    (project_folder(folder)).mkdir(parents=True, exist_ok=True)
+    project_folder(folder).mkdir(parents=True, exist_ok=True)
     bar = Bar(start=0, end=16, energy=0.1, band="high")
     Song(duration=16, beats=[1, 1.5, 2], downbeats=[1], bars=[bar]).save(
         project_folder(folder) / "beats.json"

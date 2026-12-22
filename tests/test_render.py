@@ -739,7 +739,7 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch, scratch_tools):
         {"effect": "blank", "to": 0.5, "settings": K}
     ]
     assert set(json.loads(text)) == {"song_start", "song_delay", "clips", "effects"}
-    assert pmag("build", text)["revision"] == result["revision"]  # Nothing changed.
+    assert pmag("build", text)["revision"] == result["revision"]
 
     def refused(*added):
         plan = json.dumps({"effects": list(added)})

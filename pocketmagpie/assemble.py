@@ -487,21 +487,21 @@ def assemble(
 def cut_points(
     song: Song, settings: ProjectSettings, fps: float, longest: float
 ) -> list[Slot]:
-    first, began = settings.song.start, settings.song.reel_start
-    last = min(began + settings.length, song.duration)
-    if song.duration - first < SHORTEST_SECONDS:
+    heard_from, reel_start = settings.song.start, settings.song.reel_start
+    last = min(reel_start + settings.length, song.duration)
+    if song.duration - heard_from <= SHORTEST_SECONDS:
         raise UserError(
             f"The song is {song.duration:.1f} s long, so a reel can't start at "
-            f"{first:g} s. Fix: pmag set song.start=0"
+            f"{heard_from:g} s. Fix: pmag set song.start=0"
         )
-    if last - first < SHORTEST_SECONDS:
+    if last - heard_from <= SHORTEST_SECONDS:
         raise UserError(
             f"The song comes in after {settings.song.delay:g} s, which a "
             f"{settings.length:g} s reel doesn't reach. Fix: pmag set "
             "song.delay=<less than the length>, or a longer length="
         )
     starts = [
-        (max(start, first), band)
+        (max(start, heard_from), band)
         for start, band in _starts(song, settings.pacing)
         if start < last - SHORTEST_SECONDS
     ]
@@ -514,17 +514,19 @@ def cut_points(
     wanted = settings.pacing.max_seconds + 0.1
     slots = []
     if settings.song.delay >= SHORTEST_SECONDS:
-        slots = _silence(began, first, min(longest - 1 / fps, wanted))
+        slots = _silence(reel_start, heard_from, min(longest - 1 / fps, wanted))
     elif settings.song.delay:
-        places[0] = (began, places[0][1])
+        places[0] = (reel_start, places[0][1])
     for (start, band), (end, _) in pairwise([*places, (last, "mid")]):
         edges = _split(start, end, song.beats, longest - 1 / fps, wanted)
         slots += [Slot(start=a, end=b, band=band) for a, b in pairwise(edges)]
 
-    frames = int((last - began) * fps + 0.001)
+    frames = int((last - reel_start) * fps + 0.001)
 
     def on_frame(time: float) -> float:
-        return round(began + min(frames, round((time - began) * fps)) / fps, 6)
+        return round(
+            reel_start + min(frames, round((time - reel_start) * fps)) / fps, 6
+        )
 
     return [
         Slot(start=on_frame(s.start), end=on_frame(s.end), band=s.band) for s in slots
@@ -814,23 +816,23 @@ def _strong_moments(
     slots: list[Slot], song: Song, heard_from: Seconds
 ) -> dict[str, list[int]]:
 
+    def middle(number: int) -> float:
+        return (slots[number].start + slots[number].end) / 2
+
     def energy(number: int) -> float:
-        middle = (slots[number].start + slots[number].end) / 2
-        if middle < heard_from:
-            return 0
         return max(
-            (b.energy for b in song.bars if b.start <= middle < b.end), default=0
+            (b.energy for b in song.bars if b.start <= middle(number) < b.end),
+            default=0,
         )
 
-    runs = [
-        [*run] for _, run in groupby(range(len(slots)), key=lambda n: slots[n].band)
-    ]
+    numbers = [*range(len(slots))]
+    numbers = [n for n in numbers if middle(n) >= heard_from] or numbers
+    runs = [[*run] for _, run in groupby(numbers, key=lambda n: slots[n].band)]
     found: dict[str, list[int]] = {}
     runs.sort(key=lambda run: max(map(energy, run)))
     for run in runs:
         band = slots[run[0]].band
         found[band] = run + found.get(band, [])
-    numbers = [*range(len(slots))]
     return found | {"end": numbers[::-1], "": [runs[-1][0], numbers[-1]]}
 
 

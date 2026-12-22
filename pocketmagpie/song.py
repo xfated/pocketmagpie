@@ -86,6 +86,7 @@ class Beats:
     times: list[Seconds]
     fps: float
     steps: int
+    heard_from: Seconds = 0
 
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
@@ -94,7 +95,7 @@ class Beats:
     @classmethod
     def of(cls, song: Song, settings: SongSettings, fps: float) -> "Beats":
         times = [b - settings.reel_start for b in cls.counted(song, settings.start)]
-        return cls(times, fps, settings.steps_per_beat)
+        return cls(times, fps, settings.steps_per_beat, settings.delay)
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:
@@ -107,7 +108,7 @@ class Beats:
         whole = int(number)
         after = self.times[min(whole + 1, len(self.times) - 1)]
         at = self.times[whole] + (number - whole) * (after - self.times[whole])
-        return max(0, at)
+        return max(self.heard_from, at)
 
     @cached_property
     def step_frames(self) -> list[int]:

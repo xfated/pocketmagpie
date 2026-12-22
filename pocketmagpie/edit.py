@@ -1417,9 +1417,9 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
             )
         new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
         clips[number - 1] = old.model_copy(update=new)
-        first = project_settings(folder).song.reel_start
+        reel_start = project_settings(folder).song.reel_start
         longer = length > old.length + 1e-3
-        if longer and _outlasts_song(folder, clips, first):
+        if longer and _outlasts_song(folder, clips, reel_start):
             raise UserError("The reel would be longer than the song. Fix: trim less")
         return clips
 
@@ -1565,10 +1565,10 @@ def grade(
     return _edit(folder, command, change)
 
 
-def _outlasts_song(folder: Folder, clips: list[Clip], start: float) -> bool:
+def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool:
     total = sum(clip.length for clip in clips)
     frame = 1 / presets(folder).defaults.fps
-    return start + total > load_song(folder).duration + frame
+    return reel_start + total > load_song(folder).duration + frame
 
 
 def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:

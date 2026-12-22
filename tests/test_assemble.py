@@ -46,9 +46,18 @@ def test_the_silence_before_the_song_is_cut_where_the_song_comes_in():
     assert cuts(tune, length=20, song={"delay": 12}) == [-12, -8, -4, 0, 4, 8]
     assert cuts(tune, length=8, song={"delay": 0.1}) == [-0.1, 4, 7.9]
     with pytest.raises(UserError, match=r"pmag set song\.delay"):
-        cuts(tune, length=5, song={"delay": 5})
+        cuts(tune, length=5, song={"delay": 4.75})
     with pytest.raises(UserError, match=r"pmag set song\.start=0"):
         cuts(tune, length=5, song={"start": 99, "delay": 1})
+
+
+def test_the_strong_moments_are_never_in_the_silence_before_the_song():
+    slots = [
+        Slot(start=a, end=a + 2, band=band)
+        for a, band in ((-2, "low"), (0, "low"), (2, "high"))
+    ]
+    strong = engine._strong_moments(slots, music(["low", "high"]), 0)
+    assert strong == {"low": [1], "high": [2], "end": [2, 1], "": [2, 2]}
 
 
 def test_louder_bars_have_more_cuts():

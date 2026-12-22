@@ -498,8 +498,9 @@ def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, A
     start, began = settings.start, settings.reel_start
     end = max(start, began + length)
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
-    silent = round(min(settings.delay, length) * wave.peaks_per_second)
-    silence = {"band": "silence", "start": 0, "end": min(settings.delay, length)}
+    quiet = min(settings.delay, length)
+    silent = round(quiet * wave.peaks_per_second)
+    silence = {"band": "silence", "start": 0, "end": quiet}
 
     def inside(times: list[float]) -> list[float]:
         return [time - began for time in times if start <= time <= end]

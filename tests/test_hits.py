@@ -57,6 +57,12 @@ def test_steps_in_the_first_beat_are_placed_when_the_song_starts_inside_it():
     assert [beats.name(0.045), beats.name(0.17)] == ["0.25b", "0.5b"]
 
 
+def test_a_beat_just_before_the_song_start_is_placed_where_the_song_comes_in():
+    song = Song.model_construct(beats=[0.5, 1.0])
+    beats = Beats.of(song, SongSettings(start=0.55, delay=2), 30)
+    assert (beats.time(0), beats.time(1)) == (2, pytest.approx(2.45))
+
+
 def test_hits_are_the_kicks_as_loud_as_the_median_and_are_kept_for_next_time(
     folder, monkeypatch
 ):
