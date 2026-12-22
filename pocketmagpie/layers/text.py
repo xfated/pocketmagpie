@@ -154,7 +154,7 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
     command += ["--fps", str(fps), "-o", work / "layer.mov", "--quiet", "--no-wait"]
     env = {
         **os.environ,
-        **text_engine.OFF,
+        **text_engine.REPORTS_AND_UPDATES_OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
         "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],

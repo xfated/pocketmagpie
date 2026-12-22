@@ -365,6 +365,7 @@ def _run(
     stdin: bytes = b"",
     env: dict[str, str] | None = None,
     while_working: bool = False,
+    fine_codes: Sequence[int] = (0,),
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
@@ -390,7 +391,7 @@ def _run(
             raise
     if stopped and stopped.is_set():
         raise KeyboardInterrupt
-    if process.returncode:
+    if process.returncode not in fine_codes:
         raise _failed(name, errors)
     return printed
 
@@ -648,9 +649,10 @@ def run_program(
     while_working: bool = False,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
-    # `online` is only for downloading a model that was asked for.
+    # `online` is only for a download that was asked for: a model, or the parts that draw
+    # text.
     # A launcher such as `npm exec` may reach a package registry once at the start, so
-    # a program that starts with `exempt_launcher` is not watched.
+    # a program below it that starts with `exempt_launcher` is not watched.
     log = cwd / "log.txt"
     with log.open("w") as out:
         process = subprocess.Popen(
@@ -728,23 +730,18 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _command_of(pid: int) -> str:
-    command = ["/bin/ps", "-o", "command=", "-p", str(pid)]
-    return _run("ps", command, LOOK_UP_SECONDS).decode().strip()
+LSOF = "/usr/sbin/lsof"
 
 
 def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
-    commands = _below(root) | {root: _command_of(root) if exempt_launcher else ""}
-    watched = [
+    watched = [root] + [
         pid
-        for pid, command in commands.items()
+        for pid, command in _below(root).items()
         if not (exempt_launcher and command.startswith(exempt_launcher))
     ]
-    if not watched:
-        return []
     pids = ",".join(map(str, sorted(watched)))
     command: list[str | Path] = [
-        "/usr/sbin/lsof",
+        LSOF,
         "-nP",
         "-a",
         "-i",
@@ -753,8 +750,8 @@ def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
         "-p",
         pids,
     ]
-    try:  # lsof ends with an error when none of them has a connection.
-        listed = _run("lsof", command, LOOK_UP_SECONDS)
+    try:  # lsof ends with 1 when any of them has no connection or has just ended.
+        listed = _run("lsof", command, LOOK_UP_SECONDS, fine_codes=(0, 1))
     except ToolError:
         return []
     return remote_addresses(listed.decode())

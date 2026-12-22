@@ -14,7 +14,7 @@ NODE_FROM = (22, 19)
 NODE_BIN = "/opt/homebrew/opt/node@24/bin"
 # Chrome itself calls Google while it runs, so only the headless shell is used.
 BROWSERS = ".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell"
-OFF = {
+REPORTS_AND_UPDATES_OFF = {
     "HYPERFRAMES_NO_TELEMETRY": "1",
     "DO_NOT_TRACK": "1",
     "HYPERFRAMES_NO_UPDATE_CHECK": "1",
@@ -22,7 +22,7 @@ OFF = {
 }
 # Any browser path makes `browser ensure` skip its download, even with `--force`, and a
 # named cache folder would take the download where it is not looked for.
-KEPT_FROM_FETCH = (
+HIDDEN_FROM_FETCH = (
     "HYPERFRAMES_BROWSER_PATH",
     "PRODUCER_HEADLESS_SHELL_PATH",
     "PUPPETEER_EXECUTABLE_PATH",
@@ -101,11 +101,12 @@ def usable_node() -> Path:
     configured = config().graphics_node
     found = configured or next(iter(_nodes_found()), None)
     node = _required_part("node", found, FIX_SETUP)
-    if configured:
-        fix = "correct or remove graphics_node in ~/.pocketmagpie/config.json"
-    else:
-        fix = f"{FIX_SETUP}, or put a newer one as graphics_node in "
-        fix += "~/.pocketmagpie/config.json"
+    fix = (
+        "correct or remove graphics_node in ~/.pocketmagpie/config.json"
+        if configured
+        else f"{FIX_SETUP}, or put a newer one as graphics_node in "
+        "~/.pocketmagpie/config.json"
+    )
     _check_version(node, fix)
     return node
 
@@ -175,10 +176,10 @@ def _download_browser(node: Path) -> None:
 
 
 def _run_online(command: list[str | Path], cwd: Path, step: str, failure: str) -> None:
-    kept = {k: v for k, v in os.environ.items() if k not in KEPT_FROM_FETCH}
+    env = {k: v for k, v in os.environ.items() if k not in HIDDEN_FROM_FETCH}
     run_program(
         command,
-        env=kept | OFF,
+        env=env | REPORTS_AND_UPDATES_OFF,
         cwd=cwd,
         timeout=SETUP_SECONDS,
         what=f"text {step}",

@@ -147,7 +147,7 @@ def test_an_outside_browser_is_not_named_to_the_engine_while_fetching(
     text_engine.fetch()
     words = seen.read_text().split("\n")
     assert not [word for word in words if word.endswith("=/opt/chrome")]
-    for name, value in text_engine.OFF.items():
+    for name, value in text_engine.REPORTS_AND_UPDATES_OFF.items():
         assert words.count(f"{name}={value}") == 2
 
 
@@ -258,8 +258,11 @@ def test_a_node_without_its_npm_is_named(tmp_path, seen):
 
 
 def test_the_fetched_version_is_the_locked_one():
-    locked = json.loads((text_engine.LOCKED / "package.json").read_text())
-    assert locked["dependencies"] == {"hyperframes": text_engine.VERSION}
+    asked = json.loads((text_engine.LOCKED / "package.json").read_text())
+    assert asked["dependencies"] == {"hyperframes": text_engine.VERSION}
+    locked = json.loads((text_engine.LOCKED / "package-lock.json").read_text())
+    engine = locked["packages"]["node_modules/hyperframes"]
+    assert engine["version"] == text_engine.VERSION
 
 
 @pytest.mark.parametrize("args", [["models", "fetch", "text"], ["models", "fetch"]])
