@@ -70,13 +70,13 @@ def _smear_pass(
 
     def fades(frame: int) -> dict[str, float]:
         kept = LEFT_AT_THE_END_OF_A_STREAK ** (step / (size_on(frame) * rows))
-        return {"rr": kept, "gg": kept, "bb": kept}
+        return {"romax": kept, "gomax": kept, "bomax": kept}
 
     def fade(side: str) -> str:
         return commanded(
             on,
             shown,
-            "colorchannelmixer",
+            "colorlevels",
             f"{name}_{side}",
             fades,
             isinstance(size, list),
