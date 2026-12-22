@@ -53,7 +53,7 @@ def layer_frames(path: Path, size: tuple[int, int]) -> np.ndarray:
 
 def box(edge: int, left: float, top: float, side: float, colour: str = "white") -> str:
     x, y, size = (round(edge * part) for part in (left, top, side))
-    return f"drawbox=x={x}:y={y}:w={size}:h={size}:color={colour}:t=fill"
+    return f"format=yuv444p,drawbox=x={x}:y={y}:w={size}:h={size}:color={colour}:t=fill,format=gbrp"
 
 
 def frames_match_plain_on_both_sides_of_a_step(
