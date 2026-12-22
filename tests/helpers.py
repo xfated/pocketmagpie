@@ -203,15 +203,19 @@ PRORES_4444 = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p1
 LAYER_START_LEVEL, LAYER_LEVEL_STEP = 100, 4
 
 
+def page_size_and_frames(work, fps):
+    page = (work / "index.html").read_text()
+    wide, high, length = (
+        re.search(rf'data-{name}="([\d.]+)"', page)[1]
+        for name in ["width", "height", "duration"]
+    )
+    return int(wide), int(high), round(float(length) * float(fps))
+
+
 def stand_in_layer(drawn):
     def draw(work, fps, engine):
-        page = (work / "index.html").read_text()
-        wide, high, length = (
-            re.search(rf'data-{name}="([\d.]+)"', page)[1]
-            for name in ["width", "height", "duration"]
-        )
-        frames = round(float(length) * float(fps))
-        drawn.append((int(wide), int(high), frames))
+        wide, high, frames = page_size_and_frames(work, fps)
+        drawn.append((wide, high, frames))
         look = f"color=s={wide}x{high}:r={fps},format=gray"
         look += f",geq=lum='{LAYER_START_LEVEL}+{LAYER_LEVEL_STEP}*N'"
         layer = work / "layer.mov"

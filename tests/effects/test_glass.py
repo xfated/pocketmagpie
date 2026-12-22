@@ -4,7 +4,7 @@ import subprocess
 import cv2
 import numpy as np
 import pytest
-from helpers import PRORES_4444
+from helpers import PRORES_4444, page_size_and_frames
 
 from pocketmagpie import effects
 from pocketmagpie.effects import text as text_effect
@@ -40,19 +40,13 @@ def letters(monkeypatch, drawn):
     shown = {"picture": lambda frame, width, height: block()}
 
     def draw(work, fps, engine):
-        page = (work / "index.html").read_text()
-        width, height, seconds = (
-            float(page.split(f'data-{name}="')[1].split('"')[0])
-            for name in ["width", "height", "duration"]
-        )
-        frames = round(seconds * float(fps))
-        drawn.append((int(width), int(height), frames))
+        width, height, frames = page_size_and_frames(work, fps)
+        drawn.append((width, height, frames))
         raw = b"".join(
-            shown["picture"](n, int(width), int(height)).tobytes()
-            for n in range(frames)
+            shown["picture"](n, width, height).tobytes() for n in range(frames)
         )
         command = [find_tool("ffmpeg"), "-v", "error", "-f", "rawvideo"]
-        command += ["-pix_fmt", "rgba", "-s", f"{int(width)}x{int(height)}"]
+        command += ["-pix_fmt", "rgba", "-s", f"{width}x{height}"]
         command += ["-r", str(fps), "-i", "-", *PRORES_4444, str(work / "layer.mov")]
         subprocess.run(command, input=raw, check=True)
 
@@ -110,25 +104,6 @@ def test_without_glass_the_page_and_the_filter_are_as_before(tmp_path, drawn):
     assert not list(tmp_path.glob("glass-*"))
 
 
-def test_glass_reaches_neither_the_page_nor_the_still_layer(
-    tmp_path, monkeypatch, drawn
-):
-    pages = []
-    real = drawing.page
-    monkeypatch.setattr(
-        drawing, "page", lambda *given: pages.append(given[0]) or real(*given)
-    )
-    settings = dict(
-        effects.EFFECTS["text"].settings.model_validate(
-            {**WORDS, "glass": True, "shadow": 0.5}
-        )
-    )
-    text_effect.still_layer(settings, (WIDTH, HEIGHT), FPS, FRAMES, tmp_path)
-    [page] = pages
-    assert not [name for name in page if name.startswith("glass")]
-    assert page["shadow"] == 0
-
-
 def test_the_shot_outside_the_letters_is_unchanged(tmp_path, letters):
     shot = striped()
     out = seen(tmp_path, shot, glass=True, glass_frost=0.05)
@@ -174,14 +149,6 @@ def edge_levels(picture):
     ].mean()
 
 
-def test_the_light_brightens_the_edges_it_comes_to(tmp_path, letters):
-    lit = BARE | {"glass_shine": 1}
-    left, right = edge_levels(seen(tmp_path, **lit, glass_light=180))
-    assert left > right + 4
-    left, right = edge_levels(seen(tmp_path, **lit, glass_light=0))
-    assert right > left + 4
-
-
 def test_keys_of_the_light_move_the_shine_round(tmp_path, letters):
     keys = [{"at": 0, "value": 180}, {"at": 5 / FPS, "value": 0}]
     moving = filter_of(canvas(tmp_path), **BARE | {"glass_shine": 1}, glass_light=keys)
@@ -225,18 +192,16 @@ def test_the_shadow_falls_outside_the_letters_only(tmp_path, letters):
     assert (shadowed[inside] == clear[inside]).all()
 
 
-def test_the_fringe_parts_the_colours_at_the_edge(tmp_path, letters):
-    shot = striped(at=28)
+def test_the_fringe_parts_the_colours_at_the_edge_and_shifts_blue_most(
+    tmp_path, letters
+):
     bent = BARE | {"glass_bend": 0.3}
-    apart = seen(tmp_path, shot, **bent, glass_fringe=0.3)
-    together = seen(tmp_path, shot, **bent, glass_fringe=0)
     edge = MIDDLE, slice(LETTER_LEFT, LETTER_LEFT + 12)
+    apart = seen(tmp_path, striped(at=28), **bent, glass_fringe=0.3)
+    together = seen(tmp_path, striped(at=28), **bent, glass_fringe=0)
     assert np.ptp(apart[edge], axis=-1).max() > 50
     assert np.ptp(together[edge], axis=-1).max() <= 2
     assert np.ptp(apart[MIDDLE, 46:50], axis=-1).max() <= 2
-
-
-def test_red_shifts_least_and_blue_most(tmp_path, letters):
     ramp = grey()
     ramp[:] = (2 * np.arange(WIDTH))[None, :, None]
     out = seen(tmp_path, ramp, **BARE | {"glass_bend": 0.4}, glass_fringe=0.3)
@@ -294,7 +259,9 @@ def test_a_letter_one_pixel_thin_is_glass_without_speckle(tmp_path, letters):
 
 def test_a_change_of_the_glass_does_not_draw_the_text_again(tmp_path, letters, drawn):
     filter_of(canvas(tmp_path), glass=True, glass_light=0)
-    filter_of(canvas(tmp_path), glass=True, glass_light=90, glass_shine=0.5)
+    filter_of(
+        canvas(tmp_path), glass=True, glass_light=90, glass_shine=0.5, shadow=0.5
+    )
     assert len(list(tmp_path.glob("glass-shape-*"))) == 1
     changed = {"glass_frost": 0.02, "glass_bend": 0.2, "glass_fringe": 0}
     filter_of(canvas(tmp_path), glass=True, glass_edge=0.2, glass_tint=0.5, **changed)

@@ -14,7 +14,7 @@ VERSION = 3
 SHOT_SCALE = 2
 LEAST_ALPHA_OF_A_NEARLY_GONE_LETTER = 4
 OUTLINE_SCALE = 2
-# Constants of the look, taken from a prototype on 1080x1920 frames; shares of the font size.
+# Constants of the look, taken from a prototype on 1080x1920 frames.
 REFRACTIVE_INDEX = 1.5
 SMOOTHING_SHARE = 0.014
 RIM_SHARE = 0.012
