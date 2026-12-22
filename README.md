@@ -417,6 +417,8 @@ but only to `~/Downloads`.
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
+| `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
+| `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |

@@ -105,6 +105,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
   Removing a kept song is the user's to do, with `/songs remove <name>`.
+- To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
+  the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
+  (`<song>:-<leave> <other>:<enter>-`), then `pmag song --kept <name>`. Ask them to listen
+  at each `joined[].at`. A joined song is only as cleared as its parts.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
