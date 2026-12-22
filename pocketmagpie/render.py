@@ -45,7 +45,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
-from pocketmagpie.pointed import PointedObject, SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -78,6 +78,7 @@ from pocketmagpie.shot_object import (
     refuse_unfollowed,
     shot_shown_at,
     visible_part,
+    zone_in_shot,
 )
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
@@ -1076,7 +1077,7 @@ class Shoot:
         )
 
     def _object_in_shot(
-        self, use: effects.Use, pointed: PointedObject
+        self, use: effects.Use, around: PointedObject | ZoneOutline
     ) -> effects.ObjectInShot:
         fps = self.style.fps
         unfollowed = "the line doesn't follow"
@@ -1085,7 +1086,9 @@ class Shoot:
         refuse_past_shot(shot, use.from_, use.to, fps)
         path = self._playback(shot.clip, shot.file).follow
         part = visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
-        return object_in_shot(self.folder, shot, pointed, part, self.size, fps)
+        if isinstance(around, ZoneOutline):
+            return zone_in_shot(self.folder, shot, around.zone, part, self.size, fps)
+        return object_in_shot(self.folder, shot, around, part, self.size, fps)
 
     def _under(
         self,

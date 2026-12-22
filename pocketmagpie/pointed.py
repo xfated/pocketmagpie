@@ -35,6 +35,13 @@ class PointedObject(State):
         return Target(self.of, self.at, self.guess, self.also, self.without)
 
 
+class ZoneOutline(State):
+    zone: int = Field(
+        ge=1,
+        description="The number of a zone of the shot that has a shape or an object.",
+    )
+
+
 class SoftObject(PointedObject):
     soft: Fraction = Field(
         default=0.01, description="The width of the edge, a part of the height."

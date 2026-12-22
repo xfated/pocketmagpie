@@ -24,7 +24,7 @@ from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import Folder, Seconds, UserError, frame_at
 from pocketmagpie.timing import FollowPath
-from pocketmagpie.zones import Filmed, cut_out_of_shot
+from pocketmagpie.zones import Filmed, Zone, cut_out_of_shot, window_of
 
 SAME_CORNER = 1e-6
 
@@ -116,13 +116,15 @@ def visible_part(
     return path[0].left, path[0].top, part[2], part[3]
 
 
-def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:
+def _shown_frame(shot: Shot, rate: float, slot: int, fps: float) -> int:
     seek = shot.first_picture
     if shot.clip.freeze:
-        shown = picture_frame(0, seek, cut.fps, fps)
-    else:
-        shown = frame_shown(seek, shot.due((slot + 0.5) / fps), cut.fps)
-    return cut.number_of(shown)
+        return picture_frame(0, seek, rate, fps)
+    return frame_shown(seek, shot.due((slot + 0.5) / fps), rate)
+
+
+def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:
+    return cut.number_of(_shown_frame(shot, cut.fps, slot, fps))
 
 
 def in_frame(
@@ -166,10 +168,7 @@ def object_in_shot(
     fps: float,
 ) -> ObjectInShot:
     saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed)
-    left, top, wide, high = part
-    corners = np.array([[left, top], [left + wide, top + high]])
-    (x, y), (right, bottom) = (in_frame(corners, shot, part, frame) * frame).tolist()
-    region = x, y, right - x, bottom - y
+    region = _region(shot, part, frame)
 
     @cache
     def loaded() -> SavedCutouts:
@@ -183,13 +182,68 @@ def object_in_shot(
             return None
         return _cropped(cuts.matte(number), part)
 
-    made_from = [
-        cut_out_hash(saved),
+    made_from = [cut_out_hash(saved), *_placed(shot, part, region, frame, fps)]
+    return ObjectInShot(made_from, region, matte)
+
+
+def zone_in_shot(
+    folder: Folder,
+    shot: Shot,
+    number: int,
+    part: Box,
+    frame: tuple[int, int],
+    fps: float,
+) -> ObjectInShot:
+    zone = _outlined_zone(shot, number)
+    filmed = Filmed.of(folder, shot.file, shot.clip)
+    first = frame_at(shot.starts, fps)
+    frames = [
+        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
+        for slot in range(frame_at(shot.ends, fps) - first)
+    ]
+    shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
+    thing = zone.object and zone.object.model_copy(update={"soft": 0})
+    window = window_of(filmed, shape, thing, frames)
+    region = _region(shot, part, frame)
+    loaded = cache(window.load)
+
+    def matte(reel_frame: int) -> NDArray[np.uint8] | None:
+        found = loaded().at(frames[reel_frame - first])
+        return _cropped(found, part) if found.any() else None
+
+    made_from = [*window.made_from, *_placed(shot, part, region, frame, fps)]
+    return ObjectInShot(made_from, region, matte)
+
+
+def _outlined_zone(shot: Shot, number: int) -> Zone:
+    zones = shot.clip.zones
+    if number > len(zones):
+        raise UserError(
+            f"Shot {shot.number} has {len(zones)} zones, so there is no zone {number}. "
+            "Fix: give the number of one of its zones, see pmag edit zones"
+        )
+    if not zones[number - 1].windowed:
+        raise UserError(
+            f"Zone {number} of shot {shot.number} picks by colour alone, which has no "
+            "outline. Fix: give it a shape or an object, or trace another zone"
+        )
+    return zones[number - 1]
+
+
+def _region(shot: Shot, part: Box, frame: tuple[int, int]) -> Box:
+    left, top, wide, high = part
+    corners = np.array([[left, top], [left + wide, top + high]])
+    (x, y), (right, bottom) = (in_frame(corners, shot, part, frame) * frame).tolist()
+    return x, y, right - x, bottom - y
+
+
+def _placed(
+    shot: Shot, part: Box, region: Box, frame: tuple[int, int], fps: float
+) -> list[object]:
+    footage = {"in_", "out", "speed", "reverse", "freeze"}
+    return [
         part,
         region,
-        shot.clip.model_dump(
-            mode="json", include={"in_", "out", "speed", "reverse", "freeze"}
-        ),
+        shot.clip.model_dump(mode="json", include=footage),
         (shot.first_picture, shot.starts, frame, fps),
     ]
-    return ObjectInShot(made_from, region, matte)
