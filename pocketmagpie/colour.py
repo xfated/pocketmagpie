@@ -2,7 +2,7 @@ import hashlib
 import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from math import log
 from pathlib import Path
 from statistics import median
@@ -37,6 +37,9 @@ type Kind = Literal["look", "conversion"]
 AS_709 = "pin=709:tin=709:min=709"
 AS_HLG = "pin=2020:tin=arib-std-b67:min=2020_ncl:rin=limited"
 RGB = "p=709:t=709:m=gbr:r=full"
+SAME_LEVELS_IN_RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none"
+WARMTH_STOPS = 0.4
+TINT_STOPS = 0.3
 FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 
 MOST_LIGHT = 0.08
@@ -90,11 +93,29 @@ class Grade(State):
         return self == Grade()
 
 
+class Balance(State):
+    warmth: float
+    tint: float
+    reaches: bool
+
+
 def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
-    balance = 2 ** np.array((0.4 * by.warmth, -0.3 * by.tint, -0.4 * by.warmth))
+    warmth = WARMTH_STOPS * by.warmth
+    balance = 2 ** np.array((warmth, -TINT_STOPS * by.tint, -warmth))
     balance /= LUMA @ balance
     keep_white = np.clip((x.min(axis=-1, keepdims=True) - 0.9) / 0.1, 0, 1)
     return np.minimum(1, x**DISPLAY_GAMMA * (balance + (1 - balance) * keep_white))
+
+
+def neutralising_balance(grey: NDArray[Any]) -> Balance:
+    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
+    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
+    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
+    return Balance(
+        warmth=round(max(-1.0, min(1.0, warmth)), 3),
+        tint=round(max(-1.0, min(1.0, tint)), 3),
+        reaches=max(abs(warmth), abs(tint)) <= 1,
+    )
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:
@@ -137,33 +158,44 @@ def grade_filter(cache: Path, clip: Grade, reel: Grade) -> str:
     wanted = f"{GRADE_MATHS_VERSION} {GRADE_LUT_POINTS} {clip.model_dump_json()}"
     wanted += reel.model_dump_json()
     name = hashlib.blake2b(wanted.encode(), digest_size=12).hexdigest()
-    path = cache / f"{name}.cube"
+    path = cube_file(
+        cache / f"{name}.cube", lambda grid: grade(grade(grid, clip), reel)
+    )
+    return f"format=gbrp16le,{lut_filter(path)},"
+
+
+def cube_file(path: Path, coloured: Callable[[NDArray[Any]], NDArray[Any]]) -> Path:
     if not path.exists():
         axis = np.linspace(0, 1, GRADE_LUT_POINTS)
         blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
         grid = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
-        rows = grade(grade(grid, clip), reel)
         text = f"LUT_3D_SIZE {GRADE_LUT_POINTS}\n"
-        text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows)
+        text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in coloured(grid))
         refuse_links(path)
         replace_file(path, text.encode())
-    return f"format=gbrp16le,{lut_filter(path)},"
+    return path
 
 
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
     rgb = picture.reshape(-1, 3) / 255
     light = rgb @ LUMA
-    grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
+    grey = near_greys(rgb)
     values = {
         "light": light.mean(),
         "black": np.percentile(light, 1),
         "white": np.percentile(light, 99),
     }
-    if len(grey) > len(rgb) / 20:
+    if grey is not None:
         values["grey"] = np.median(grey[:, 1])
         values["red"] = np.median(grey[:, 0] - grey[:, 1])
         values["blue"] = np.median(grey[:, 2] - grey[:, 1])
     return Tone(**{name: round(float(value), 3) for name, value in values.items()})
+
+
+def near_greys(rgb: NDArray[Any]) -> NDArray[Any] | None:
+    light = rgb @ LUMA
+    grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
+    return grey if len(grey) > len(rgb) / 20 else None
 
 
 def middle(tones: Iterable[Tone]) -> Tone | None:

@@ -241,7 +241,7 @@ def test_the_grade_sheet_shows_the_frozen_frame(folder, monkeypatch, second):
     [planned, *_] = sheets.planned_sizes(folder, final=False)
     files = {file.id: file for file in sheets.clips(folder)}
     clip = cut.clips[0]
-    sheets._frame(folder, cut, planned, clip, files[clip.file], (320, 180))
+    sheets.clip_frame(folder, cut, planned, clip, files[clip.file], (320, 180))
     assert times == [second]
 
 

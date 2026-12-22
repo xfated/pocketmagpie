@@ -647,7 +647,8 @@ def test_a_render_started_outside_the_app_can_be_stopped_in_chrome(
         assert status(address)["project"]["ours"] is False
         page.goto(f"http://{address}/#key=key")
         page.get_by_role("link", name="Exports", exact=True).click()
-        page.get_by_role("button", name="Stop", exact=True).click()
+        exports = page.locator("#exports")
+        exports.get_by_role("button", name="Stop", exact=True).click()
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
     code, answer = post(address, "stop", folder=str(trip.root))
