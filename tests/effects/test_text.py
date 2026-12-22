@@ -1732,8 +1732,8 @@ def test_the_sides_are_a_darker_shade_of_a_keyed_colour(chrome, drawn):
         {"at": START + 1, "value": "#00ff00", "ease": "hold"},
     ]
     page = opened(chrome, **{**DEEP, "depth_colour": None, "colour": colour}, tilt_y=35)
-    assert of_colour(screen(page, 0.5), 115, 0, 0).sum() > 500
-    assert of_colour(screen(page, 1.0), 0, 115, 0).sum() > 500
+    assert of_colour(screen(page, 0.5), 179, 0, 0).sum() > 500
+    assert of_colour(screen(page, 1.0), 0, 179, 0).sum() > 500
     page.close()
 
 
@@ -1929,7 +1929,7 @@ def test_a_scaled_up_tilted_letter_stays_sharp(chrome, drawn):
 @pytest.mark.parametrize(
     ("face", "side"),
     [
-        ({"fill": False, "outline": 0.05, "outline_colour": "#ff0000"}, (115, 0, 0)),
+        ({"fill": False, "outline": 0.05, "outline_colour": "#ff0000"}, (179, 0, 0)),
         ({"colour": "black"}, (89, 89, 89)),
         ({"colour": "#0a0a28"}, (96, 96, 115)),
     ],
