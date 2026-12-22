@@ -66,7 +66,7 @@ The values here are made up. Only the keys are fixed.
   or with things passing close by: there it can add shake.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
-  shot can only cut or dip.
+  shot can only cut or dip. `burn` needs no spare footage either.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -117,6 +117,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
+  The `noise` matte opens the inset through blotches like ink, or as a torn edge.
   The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first.
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
@@ -125,6 +126,12 @@ as text are over the insets. No layout is built in: these are all just boxes.
   Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
   `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
   and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
+- **Blend:** `blend` on an inset joins its picture with what is under it, within its box,
+  matte and opacity, by the names of an effect's `blend`: `screen` keeps the light of a clip
+  filmed on black (a light leak, dust or film burn clip of the user's), `multiply` the dark
+  of one on white, and either over the whole frame is a double exposure:
+  `{"clip": "c021", "in": 2.0, "from": "8b", "to": "12b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1, "opacity": 0.8}, "blend": "screen"}`.
+  The inset still fills its box, so a clip of another shape is cropped.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
