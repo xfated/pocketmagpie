@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie.colour import FROM_709, LUMA
 from pocketmagpie.compose import OUT
+from pocketmagpie.keys import eased_value
 from pocketmagpie.presets import CardBackground, CardLook, Signoff
 from pocketmagpie.state import Seconds
 from pocketmagpie.tools import encode_frames, run_tool
@@ -30,8 +31,7 @@ DARK_INK: Colour = (21, 24, 30)
 BLACK_PAPER: Colour = (9, 10, 13)
 LIGHTEST_FILM_ON_WARM_WHITE = 195
 
-# The lockup is laid out in the pixels of a frame 1080 wide.
-DESIGN_WIDTH = 1080
+LOCKUP_DESIGN_WIDTH = 1080
 WIDEST_LOCKUP_OF_HEIGHT = 0.62
 LOCKUP_MIDDLE_OF_HEIGHT = 0.45
 
@@ -49,7 +49,7 @@ MADE_ABOVE_NAME = 166.4
 MADE_DROP = 14
 MADE_OPACITY = 0.9
 
-SHRINK_FROM: Seconds = -0.03
+SHRINK_FROM: Seconds = 0
 SHRINK_TO: Seconds = 0.74
 MAGPIE_NAME_FROM: Seconds = 0.4
 SOFT_NAME_FROM: Seconds = 0.2
@@ -174,10 +174,6 @@ def _clear_radius() -> float:
     )
 
 
-def _slow_in_and_out(p: float) -> float:
-    return 4 * p**3 if p < 0.5 else 1 - (-2 * p + 2) ** 3 / 2
-
-
 class EndCard(ABC):
     bird_scale: float
     bird_above_name: float
@@ -188,7 +184,7 @@ class EndCard(ABC):
         self.last = last
         height, width = (int(side) for side in last.shape[:2])
         self.size = (width, height)
-        self.unit = min(width, WIDEST_LOCKUP_OF_HEIGHT * height) / DESIGN_WIDTH
+        self.unit = min(width, WIDEST_LOCKUP_OF_HEIGHT * height) / LOCKUP_DESIGN_WIDTH
         self.name_base = self._name_base()
 
     @abstractmethod
@@ -337,7 +333,7 @@ class SoftCard(EndCard):
         return np.asarray(large, np.uint8)
 
     def _melted_film(self, at: Seconds) -> Picture:
-        melted = _slow_in_and_out(_progress(at, 0, MELT_SECONDS))
+        melted = eased_value("cubic-in-out", _progress(at, 0, MELT_SECONDS))
         zoom = 1 + PUSH_ZOOM * _ease_out(_progress(at, 0, PUSH_SECONDS))
         middle = (self.size[0] / 2, self.size[1] / 2)
         push = cv2.getRotationMatrix2D(middle, 0, zoom)
@@ -364,20 +360,14 @@ class SoftCard(EndCard):
         return patch._replace(mask=np.rint(patch.mask * shown).astype(np.uint8))
 
 
-def end_card(last: Picture, look: CardLook, background: CardBackground) -> EndCard:
-    if look == CardLook.SOFT:
-        return SoftCard(last)
-    return MagpieCard(last, background)
-
-
 def card_frames(
     last: Picture,
     fps: float,
     count: int,
-    look: CardLook = CardLook.MAGPIE,
-    background: CardBackground = CardBackground.AUTO,
+    look: CardLook,
+    background: CardBackground,
 ) -> Iterator[bytes]:
-    card = end_card(last, look, background)
+    card = SoftCard(last) if look == CardLook.SOFT else MagpieCard(last, background)
     settled = card.settled_at
     drawn_at, drawn = None, b""
     for number in range(count):

@@ -325,8 +325,8 @@ choose it: `pmag effects text` lists every setting.
 
 **Made with PocketMagpie.** If you want to say what you edited with, `pmag signoff --end-card`
 adds a short card after your reel, in silence (1.8 seconds, or 1.2 to 5 with `--seconds`). It is
-off unless you say yes; `pmag chat` asks you once. It is for this folder's video; add
-`--every-video` for all of yours. Turn it off with `--no-end-card`, then render again.
+off unless you say yes; `pmag chat` asks you once. The command changes this folder's
+video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, then render again.
 
 - `--look magpie` (the default): the last picture shrinks into a magpie and "made with
   PocketMagpie" rises below it. `--background white` or `black` sets what is behind it; `auto`

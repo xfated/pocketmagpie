@@ -1407,7 +1407,7 @@ def signoff_(
         say("Not asked yet: the end card stays off until you say yes or no.")
     if kept_here:
         say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
-    if changes and not dry_run:
+    if changes and not dry_run and (used["end_card"] or "end_card" in changes):
         say("A new render shows it: pmag render")
 
 

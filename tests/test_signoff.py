@@ -71,10 +71,6 @@ def _film(width, height, light=0):
     return picture.astype(np.uint8)
 
 
-def _magpie(film, background=CardBackground.AUTO):
-    return signoff.MagpieCard(film, background)
-
-
 def test_it_is_off_and_adds_nothing(renders):
     folder = open_folder(renders)
     pmag("signoff", "--no-end-card")
@@ -90,7 +86,7 @@ def test_the_end_card_follows_an_unchanged_edit(renders):
     assert len(card) == len(plain) + added
     assert np.array_equal(card[: len(plain)], plain)
     assert np.abs(card[len(plain)] - plain[-1]).mean() < 4
-    drawn = _magpie(plain[-1].astype(np.uint8))
+    drawn = signoff.MagpieCard(plain[-1].astype(np.uint8), CardBackground.AUTO)
     assert np.abs(card[-1] - drawn.frame(CARD_SECONDS)).mean() < 3
     for corner in [card[-1][:8, :8], card[-1][-8:, -8:]]:
         assert np.abs(corner - drawn.paper).max() < 6
@@ -109,7 +105,9 @@ def test_the_card_starts_as_the_whole_last_frame_and_ends_as_the_bird(size):
     film = _film(*size)
     frames = [
         np.frombuffer(each, np.uint8).reshape(film.shape).astype(np.int16)
-        for each in signoff.card_frames(film, FPS, round(1.8 * FPS))
+        for each in signoff.card_frames(
+            film, FPS, 54, CardLook.MAGPIE, CardBackground.AUTO
+        )
     ]
     assert len(frames) == 54
     assert np.abs(frames[0] - film).mean() < 1
@@ -121,22 +119,21 @@ def test_the_card_starts_as_the_whole_last_frame_and_ends_as_the_bird(size):
     assert (np.abs(settled - signoff.DARK_INK).max(axis=2) < 10).sum() > 20
 
 
-def test_a_film_too_light_for_warm_white_gets_dark_paper():
-    settled = _magpie(_film(216, 384, light=225)).frame(2)
-    assert np.array_equal(settled[0, 0], signoff.BLACK_PAPER)
-    assert (np.abs(settled.astype(int) - signoff.WARM_WHITE).max(axis=2) < 10).any()
-
-
 @pytest.mark.parametrize(
-    ("light", "background", "paper"),
+    ("light", "background", "paper", "ink"),
     [
-        (225, CardBackground.WHITE, signoff.WARM_WHITE),
-        (0, CardBackground.BLACK, signoff.BLACK_PAPER),
+        (225, CardBackground.AUTO, signoff.BLACK_PAPER, signoff.WARM_WHITE),
+        (225, CardBackground.WHITE, signoff.WARM_WHITE, signoff.DARK_INK),
+        (0, CardBackground.BLACK, signoff.BLACK_PAPER, signoff.WARM_WHITE),
     ],
 )
-def test_a_chosen_background_is_followed_whatever_the_film(light, background, paper):
-    card = _magpie(_film(216, 384, light=light), background)
-    assert np.array_equal(card.frame(2)[0, 0], paper)
+def test_the_background_is_as_chosen_and_auto_keeps_a_light_film_visible(
+    light, background, paper, ink
+):
+    film = _film(216, 384, light=light)
+    settled = signoff.MagpieCard(film, background).frame(2)
+    assert np.array_equal(settled[0, 0], paper)
+    assert (np.abs(settled.astype(int) - ink).max(axis=2) < 10).any()
 
 
 @pytest.mark.parametrize("size", [(216, 384), (384, 216), (270, 270)])
@@ -144,7 +141,9 @@ def test_the_soft_card_starts_as_the_last_frame_and_ends_dark_with_white_words(s
     film = _film(*size, light=100)
     frames = [
         np.frombuffer(each, np.uint8).reshape(film.shape).astype(np.int16)
-        for each in signoff.card_frames(film, FPS, round(1.8 * FPS), CardLook.SOFT)
+        for each in signoff.card_frames(
+            film, FPS, 54, CardLook.SOFT, CardBackground.AUTO
+        )
     ]
     assert len(frames) == 54
     assert np.array_equal(frames[0], film)
@@ -167,7 +166,7 @@ def test_the_soft_bird_is_drawn_from_tail_to_beak():
 
 
 def test_the_bird_is_drawn_with_the_hole_in_its_wing():
-    card = _magpie(_film(1080, 1920))
+    card = signoff.MagpieCard(_film(1080, 1920), CardBackground.AUTO)
     body, wing = card._bird(1)
     x, y = wing.mean(0).astype(int)
     assert np.array_equal(card.frame(2)[y, x], card.paper)

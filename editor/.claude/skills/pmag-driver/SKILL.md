@@ -172,7 +172,7 @@ For example:
 - On a yes, if a video is already final, offer to render it again.
 - No is a full answer: don't ask again, don't persuade, and don't mention it again unless they
   raise it.
-- No answer means off. Don't repeat the question in this session.
+- If they move on without answering, save it as a no, so that they are asked only once.
 - Never turn it on without a yes.
 
 When they ask for it themselves, `pmag signoff --end-card` is for this video; add
