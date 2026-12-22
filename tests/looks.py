@@ -5,7 +5,7 @@ import numpy as np
 from contracts.checks import FPS
 
 from pocketmagpie import effects
-from pocketmagpie.tools import find_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 SECONDS = 1
 
@@ -43,3 +43,8 @@ def made_filter(name: str, width: int, height: int, **settings) -> str:
     tool = effects.EFFECTS[name]
     on = effects.Canvas(width, height, FPS, 0, SECONDS, None, 0, FPS, name)
     return tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+
+def layer_frames(path: Path, size: tuple[int, int]) -> np.ndarray:
+    raw = run_tool("ffmpeg", "-i", path, "-f", "rawvideo", "-pix_fmt", "gray")
+    return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0])

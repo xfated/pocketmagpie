@@ -179,7 +179,7 @@ def _not_a_still(path: Path) -> ToolError:
 
 
 def run_tool(
-    name: Literal["ffmpeg", "ffprobe", "exiftool"],
+    name: Literal["ffmpeg", "ffprobe", "exiftool", "whisper-cli"],
     *args: str | Path,
     join: Sequence[Path] = (),
     output: Path | None = None,
@@ -208,6 +208,8 @@ def run_tool(
     elif name == "exiftool":
         # Otherwise it runs the code in a config file it finds in the current folder.
         command += ["-config", "", *args]
+    elif name == "whisper-cli":
+        command += args
     else:
         command += ["-v", "error", "-n"]
         if join:

@@ -6,7 +6,7 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers.gray import cached_layer
+from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
 
 VERSION = 1
 SUPERSAMPLING = 4
@@ -380,11 +380,10 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
 def layer(
     form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
 ) -> Path:
-    return cached_layer(
+    return cached_gray_layer(
         "path",
         [form, poses, size, fps, VERSION],
-        poses,
-        lambda pose: alpha(form, pose, size),
+        drawn_once_while_held(poses, lambda pose: alpha(form, pose, size)),
         size,
         fps,
         cache,
