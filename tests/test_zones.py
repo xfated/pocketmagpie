@@ -635,14 +635,15 @@ def test_zones_that_can_do_nothing_are_refused_with_a_fix(tmp_path, monkeypatch)
     assert load_revision(folder).clips[0].zones == []
 
 
-def test_a_recipe_says_that_drawn_zones_stay_behind(tmp_path, monkeypatch):
+def test_a_recipe_names_every_zone_as_staying_behind(tmp_path, monkeypatch):
     folder = open_folder(make_trip(tmp_path, 192))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     build_two_shots(folder, monkeypatch)
     thing = {"name": "face", "grade": {"warmth": 0.2}, "object": {"at": [0.5, 0.5]}}
-    pmag("edit", "zones", 1, json.dumps([thing]))
+    greens = {"grade": {"saturation": -0.3}, "key": {"hue": [70, 160]}}
+    pmag("edit", "zones", 1, json.dumps([thing, greens]))
     rule = _clip_rule(1, load_revision(folder).clips[0])
-    assert rule.endswith("drawn on this footage and not carried over: face")
+    assert rule.endswith("zones not carried over: face, zone 2")
 
 
 def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_covers(

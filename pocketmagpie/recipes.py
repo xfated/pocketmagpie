@@ -335,13 +335,9 @@ def _cell_bound(number: int, cell: Cell) -> BoundPart:
 def _clip_rule(number: int, clip: Clip) -> str:
     why = clip.why or "no reason given"
     rule = f"clip {number}: {clip.shot} from {clip.in_:g} to {clip.out:g} s, {why}"
-    drawn = [
-        zone.name or f"zone {place}"
-        for place, zone in enumerate(clip.zones, 1)
-        if zone.windowed
-    ]
-    if drawn:
-        rule += f"; drawn on this footage and not carried over: {', '.join(drawn)}"
+    left = [zone.name or f"zone {place}" for place, zone in enumerate(clip.zones, 1)]
+    if left:
+        rule += f"; zones not carried over: {', '.join(left)}"
     return rule
 
 
