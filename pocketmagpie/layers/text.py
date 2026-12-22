@@ -114,14 +114,9 @@ def _filled(template: str, values: dict[str, str]) -> str:
 
 
 def font_face_source(font: str) -> str:
-    if file := font_set.kept(font):
+    if file := font_set.file_of(font):
         return f'url("{file.name}")'
-    try:
-        names = dict.fromkeys(installed_font(font))
-    except UserError:
-        if font_set.set_name(font):
-            raise UserError(font_set.not_downloaded(font)) from None
-        raise
+    names = dict.fromkeys(installed_font(font))
     return ", ".join(f'local("{_css_string(name)}")' for name in names)
 
 
@@ -136,7 +131,7 @@ def _fonts_of(settings: dict[str, Any]) -> list[str]:
 
 def _copy_set_fonts(settings: dict[str, Any], folder: Path) -> None:
     for font in _fonts_of(settings):
-        if file := font_set.kept(font):
+        if file := font_set.file_of(font):
             shutil.copyfile(file, folder / file.name)
 
 

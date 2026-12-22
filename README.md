@@ -96,7 +96,8 @@ copy in `~/.pocketmagpie/maps`.
 
 `just setup` runs `pmag fetch-fonts`, which downloads the font set. Fonts over 1.4 MB, mostly
 Chinese, Japanese and Korean ones, are left out; get them by name or language, such as
-`pmag fetch-fonts japanese`. All are under the SIL Open Font License or Apache 2.0, so they are
+`pmag fetch-fonts japanese`. A font of the set is always drawn from this download, also when
+your Mac has one with the same name. All are under the SIL Open Font License or Apache 2.0, so they are
 free to use in videos you post.
 
 The small video model that watches your clips runs only on a Mac with Apple
@@ -443,8 +444,8 @@ it. Run again with `--replace` to use the zip's file: the old one is first copie
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
 The small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip unless you
-add `--everything`, which needs `--project`. Models, map data and fonts never go in: `pmag models fetch`,
-`pmag maps fetch` and `pmag fetch-fonts` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
+add `--everything`, which needs `--project`. Models and fonts never go in: `pmag models fetch` and
+`pmag fetch-fonts` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
 but only to `~/Downloads`.
 

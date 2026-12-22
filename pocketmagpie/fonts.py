@@ -6,10 +6,9 @@ from http.client import HTTPException
 from pathlib import Path
 from typing import NamedTuple
 
-from pocketmagpie.download import download
+from pocketmagpie.download import download_pinned
 from pocketmagpie.state import (
     UserError,
-    file_sha256,
     refuse_devices,
     refuse_own_link,
 )
@@ -19,6 +18,7 @@ FETCH_COMMAND = "pmag fetch-fonts"
 # The fonts above this are mostly Chinese, Japanese and Korean ones of up to 15 MB:
 # without them the whole set is about 20 MB instead of 200.
 LARGE_BYTES = 1_400_000
+LARGE_LANGUAGES = ("Simplified Chinese", "Traditional Chinese", "Japanese", "Korean")
 DOWNLOADS_AT_ONCE = 8
 
 
@@ -66,7 +66,7 @@ def styles(families: dict[str, Family] | None = None) -> dict[str, Style]:
     }
 
 
-def set_name(name: str) -> str | None:
+def name_in_set(name: str) -> str | None:
     every = styles()
     if name in every:
         return name
@@ -87,37 +87,38 @@ def _is_there(style: Style) -> bool:
     return path.is_file()
 
 
-def kept(name: str) -> Path | None:
-    found = set_name(name)
+def file_of(name: str) -> Path | None:
+    found = name_in_set(name)
     if found is None:
         return None
     style = styles()[found]
-    return path_of(style) if _is_there(style) else None
+    if not _is_there(style):
+        large = f' "{found}"' if style.bytes > LARGE_BYTES else ""
+        raise UserError(
+            f"{name!r} is in the font set but not downloaded. "
+            f"Fix: {FETCH_COMMAND}{large}"
+        )
+    return path_of(style)
 
 
-def not_downloaded(name: str) -> str:
-    found = set_name(name)
-    assert found
-    family = next(
-        family
-        for family, facts in catalogue().items()
-        if found in styles({family: facts})
-    )
-    large = f' "{family}"' if styles()[found].bytes > LARGE_BYTES else ""
-    return (
-        f"{name!r} is in the font set but not downloaded. Fix: {FETCH_COMMAND}{large}"
-    )
+def not_fetched(family: str) -> list[str]:
+    every = styles({family: catalogue()[family]})
+    return [name for name, style in every.items() if not _is_there(style)]
+
+
+def _names(family: str, facts: Family) -> list[str]:
+    return [family, *styles({family: facts})]
 
 
 def matching(find: str) -> dict[str, Family]:
     wanted = find.lower()
     return {
-        name: facts
-        for name, facts in catalogue().items()
+        family: facts
+        for family, facts in catalogue().items()
         if any(
             wanted in each.lower()
             for each in (
-                name,
+                *_names(family, facts),
                 facts.kind,
                 *facts.moods,
                 *facts.languages,
@@ -127,13 +128,11 @@ def matching(find: str) -> dict[str, Family]:
     }
 
 
-def _named_or_in_language(find: str) -> dict[str, Family]:
+def _asked_for_by_name_or_language(find: str, family: str, facts: Family) -> bool:
     wanted = find.lower()
-    return {
-        name: facts
-        for name, facts in catalogue().items()
-        if any(wanted in each.lower() for each in (name, *facts.languages))
-    }
+    named = wanted in (each.lower() for each in _names(family, facts))
+    own_languages = (each for each in facts.languages if each in LARGE_LANGUAGES)
+    return named or bool(find) and any(wanted in each.lower() for each in own_languages)
 
 
 def _fetch_one(style: Style) -> None:
@@ -141,14 +140,23 @@ def _fetch_one(style: Style) -> None:
     refuse_devices(target)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".fetch-") as made:
         part = Path(made) / target.name
-        download(style.url, part, longest=style.bytes)
-        if part.stat().st_size != style.bytes or file_sha256(part) != style.sha256:
-            raise UserError(
-                f"{style.url} is not the pinned file, so it was not kept. Fix: run "
-                f"{FETCH_COMMAND} again, and if it keeps happening, ask the builder "
-                "to check the pin"
-            )
+        download_pinned(style.url, part, style.sha256, style.bytes, FETCH_COMMAND)
         part.replace(target)
+
+
+def _fetch_all(wanted: dict[str, Style]) -> dict[str, Exception]:
+    failed: dict[str, Exception] = {}
+    folder().mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
+        running = {
+            name: pool.submit(_fetch_one, style) for name, style in wanted.items()
+        }
+    for name, each in running.items():
+        try:
+            each.result()
+        except (OSError, HTTPException, UserError) as error:
+            failed[name] = error
+    return failed
 
 
 def fetch(find: str = "") -> Fetched:
@@ -158,23 +166,26 @@ def fetch(find: str = "") -> Fetched:
     missing = {
         name: style for name, style in styles(chosen).items() if not _is_there(style)
     }
-    asked_for = styles(_named_or_in_language(find)) if find else {}
+    asked_for = styles(
+        {
+            family: facts
+            for family, facts in chosen.items()
+            if _asked_for_by_name_or_language(find, family, facts)
+        }
+    )
     left_out = [
         name
         for name, style in missing.items()
         if style.bytes > LARGE_BYTES and name not in asked_for
     ]
-    wanted = {
-        name: style for name, style in missing.items() if name not in set(left_out)
-    }
-    try:
-        folder().mkdir(parents=True, exist_ok=True)
-        with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
-            list(pool.map(_fetch_one, wanted.values()))
-    except (OSError, HTTPException) as error:
+    wanted = {name: missing[name] for name in missing if name not in left_out}
+    failed = _fetch_all(wanted)
+    if failed:
+        again = f'{FETCH_COMMAND} "{find}"' if find else FETCH_COMMAND
         raise UserError(
-            f"The fonts could not be downloaded ({error}). The finished ones are "
+            f"{len(failed)} of {len(wanted)} fonts could not be downloaded: "
+            f"{', '.join(failed)} ({next(iter(failed.values()))}). The others are "
             "kept. Fix: check the internet connection and disk space, then run: "
-            f"{FETCH_COMMAND}"
-        ) from None
+            f"{again}"
+        )
     return Fetched(list(wanted), left_out)

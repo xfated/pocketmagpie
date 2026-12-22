@@ -2090,7 +2090,7 @@
    "retro",
    "friendly"
   ],
-  "use": "short summer titles",
+  "use": "only when asked for a retro summer look: short titles",
   "licence": "OFL 1.1",
   "languages": [
    "English",
@@ -2857,7 +2857,7 @@
    "cinema",
    "glamour"
   ],
-  "use": "cinema titles",
+  "use": "only when asked for an old cinema look: titles",
   "licence": "OFL 1.1",
   "languages": [
    "English",
@@ -2886,7 +2886,7 @@
    "eighties",
    "club"
   ],
-  "use": "one word, used huge",
+  "use": "only when asked for a neon look: one word, used huge",
   "licence": "OFL 1.1",
   "languages": [
    "English",

@@ -209,6 +209,7 @@ def drawn(monkeypatch):
     from pocketmagpie.layers import text
 
     found: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(text.font_set, "file_of", lambda name: None)
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
     monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))

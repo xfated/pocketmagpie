@@ -285,7 +285,7 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "closely, not the bytes."
         )
     if any(
-        font_set.set_name(font) is None
+        font_set.name_in_set(font) is None
         for use in cut.effects
         if use.effect == "text"
         for font in (use.settings["font"], *use.settings.get("fonts", ()))

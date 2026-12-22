@@ -48,6 +48,9 @@ The SAM 2.1 program is the same: its packages are locked in
 `pocketmagpie/engines/sam_torch.py.lock`, and its weights are downloaded only by
 `pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
 
+To change a pinned font in `pocketmagpie/fonts.json`, also raise the version of the `text`
+effect and the `text` matte, so that finished videos are drawn again.
+
 ## Automatic checks
 
 - `uv.lock` fixes every version and file hash. Actions are fixed to a commit.

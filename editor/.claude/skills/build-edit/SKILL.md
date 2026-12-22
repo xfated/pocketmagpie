@@ -187,22 +187,25 @@ name or date, with the `text` effect: `pmag effects text` lists its settings.
 
 `font` is a name from the font set, such as `Montserrat Black`, or an installed font. Run
 `pmag fonts <mood, kind, language or paid name> --json`, such as `pmag fonts cursive --json`.
+A search that finds many answers with names by kind and the moods to narrow it by.
 
 - Decide from the mood and the footage, not habit. At most two fonts in a video: one for
-  titles, and one for captions and small text from the title font's `pairs`. Another style of
-  the same family counts as the same font. Keep them for the whole video and note them.
+  titles, and one for captions and small text. `pairs` lists fonts that go together. Another
+  style of the same family counts as the same font. Keep them for the whole video and note
+  them. Leave a font whose `use` says "only when asked" unless the user asks for that look.
 - Cursive: one to three words, large, in mixed case. Never all capitals or letter-spaced (it
   breaks the joins), no `piece: letter`, and not for spoken captions.
-- Thin and hairline fonts vanish over busy footage or when small: use a heavier style or a
-  shadow.
+- Thin fonts, most cursive ones too, get lost over snow, leaves, rock and other busy or
+  bright footage. Put them over a dark or calm area, or pick a heavier one, such as
+  Yellowtail for cursive. Check in `pmag frames` that every word is readable at the size of a phone.
 - Captions: a `sans` or `rounded` font, or Barlow Condensed.
 - Other languages: pick a font whose `languages` lists it, or missing letters fall back to
   another font.
 - `thick` fonts suit glass, text mattes with footage inside, and hollow letters.
 - If the user names a paid font, find it by name and say in one line which free one you use
   instead. An installed copy can be used if the user's licence allows it.
-- For a font that isn't `fetched`, run `pmag fetch-fonts`. Large ones, mostly Chinese,
-  Japanese and Korean (up to 15 MB each), need `pmag fetch-fonts <name or language>`.
+- For a font in `not_fetched`, run `pmag fetch-fonts "<name>"`. Without a name it skips the
+  large ones, mostly Chinese, Japanese and Korean (up to 15 MB each).
 
 ## Text presets
 

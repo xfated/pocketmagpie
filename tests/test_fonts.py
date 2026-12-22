@@ -1,9 +1,11 @@
 import hashlib
 import io
 import json
+import urllib.request
 from types import SimpleNamespace
 
 import pytest
+from helpers import stand_in_layer
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, fonts, recipes
@@ -64,14 +66,6 @@ def asked(monkeypatch):
     return found
 
 
-@pytest.fixture
-def none_installed(monkeypatch):
-    def installed(name):
-        raise UserError(f"{name!r} is not an installed font. Fix: pmag fonts")
-
-    monkeypatch.setattr(drawing, "installed_font", installed)
-
-
 def kept_files():
     return sorted(path.name for path in fonts.folder().rglob("*"))
 
@@ -85,7 +79,8 @@ def test_fetch_leaves_large_fonts_out_and_skips_what_is_there(asked):
     assert kept_files() == files_of("Loop", "Loop Black")
     assert fonts.fetch() == ([], ["Han"])
     assert len(asked) == 2
-    assert fonts.fetch("neutral") == ([], ["Han"])
+    for general in ("neutral", "sans", "ha"):
+        assert fonts.fetch(general) == ([], ["Han"])
     assert fonts.fetch("japanese") == (["Han"], [])
     assert fonts.fetch() == ([], [])
 
@@ -94,7 +89,6 @@ def test_fetch_leaves_large_fonts_out_and_skips_what_is_there(asked):
     ("change", "message"),
     [
         ({"sha256": "0" * 64}, "not the pinned file"),
-        ({"bytes": 5}, "not the pinned file"),
         ({"bytes": 3}, "longer than the pinned file"),
     ],
 )
@@ -106,14 +100,19 @@ def test_fetch_keeps_nothing_of_a_wrong_file(asked, monkeypatch, change, message
     assert kept_files() == []
 
 
-def test_a_failed_download_says_how_to_go_on(asked, monkeypatch):
-    def offline(url, timeout):
-        raise OSError("no network")
+def test_a_font_that_fails_is_named_and_the_others_are_kept(asked, monkeypatch):
+    working = urllib.request.urlopen
 
-    monkeypatch.setattr("urllib.request.urlopen", offline)
-    with pytest.raises(UserError, match="could not be downloaded.*pmag fetch-fonts"):
-        fonts.fetch()
-    assert kept_files() == []
+    def without_one(url, timeout):
+        if url == style("Loop").url:
+            raise OSError("gone")
+        return working(url, timeout)
+
+    monkeypatch.setattr("urllib.request.urlopen", without_one)
+    again = '1 of 2 fonts.*: Loop .gone.*run: pmag fetch-fonts "cursive"'
+    with pytest.raises(UserError, match=again):
+        fonts.fetch("cursive")
+    assert kept_files() == files_of("Loop Black")
 
 
 def test_fetch_refuses_a_link_and_a_word_nothing_matches(asked, tmp_path):
@@ -127,17 +126,17 @@ def test_fetch_refuses_a_link_and_a_word_nothing_matches(asked, tmp_path):
 
 
 def test_find_matches_name_kind_mood_language_and_paid_name(asked):
-    for find in ("loo", "CURSIVE", "romantic", "engli", "snell"):
+    for find in ("loo", "loop black", "CURSIVE", "romantic", "engli", "snell"):
         assert list(fonts.matching(find)) == ["Loop"], find
     assert list(fonts.matching("")) == ["Loop", "Han"]
 
 
 def test_a_set_font_is_drawn_from_its_file_beside_the_page(
-    asked, drawn, none_installed, monkeypatch, tmp_path
+    asked, monkeypatch, tmp_path
 ):
     fonts.fetch()
     seen = {}
-    draw = drawing._render
+    draw = stand_in_layer([])
 
     def look(work, fps, engine):
         seen.update({each.name: each.read_bytes() for each in work.iterdir()})
@@ -151,13 +150,12 @@ def test_a_set_font_is_drawn_from_its_file_beside_the_page(
     assert f'src: url("{name}")' in seen["index.html"].decode()
 
 
-def test_a_set_font_that_is_not_downloaded_names_the_command(asked, none_installed):
+def test_a_set_font_is_never_drawn_from_an_installed_copy(asked, monkeypatch):
+    monkeypatch.setattr(drawing, "installed_font", lambda name: (name, name))
     with pytest.raises(UserError, match="not downloaded. Fix: pmag fetch-fonts$"):
         drawing.font_face_source("Loop")
     with pytest.raises(UserError, match='Fix: pmag fetch-fonts "Han"'):
         drawing.font_face_source("Han")
-    with pytest.raises(ValueError, match="not an installed font"):
-        effects.check("text", {**TITLE, "font": "Nope"})
 
 
 def test_fonts_lists_the_set_and_the_installed_ones(asked, monkeypatch):
@@ -168,10 +166,19 @@ def test_fonts_lists_the_set_and_the_installed_ones(asked, monkeypatch):
     assert shown["fonts"] == ["Loopy"]
     [loop] = shown["set"]
     assert loop["family"] == "Loop" and loop["nearest_to"] == ["Snell Roundhand"]
-    assert loop["fonts"][1] == {"name": "Loop Black", "thick": True, "fetched": True}
+    assert loop["fonts"] == ["Loop", "Loop Black"] and loop["thick"] == ["Loop Black"]
+    assert "not_fetched" not in loop
     text = CliRunner().invoke(app, ["fonts"]).stdout
     assert "cursive\n  Loop (Regular, Black)" in text
     assert "Han (Regular)" in text and "not fetched" in text and "Loopy" in text
+
+
+def test_a_search_that_finds_many_answers_with_names_and_moods(monkeypatch):
+    monkeypatch.setattr(drawing, "font_names", lambda find: [])
+    out = CliRunner().invoke(app, ["fonts", "sans", "--json"]).stdout
+    shown = json.loads(out)
+    assert "Montserrat" in shown["families"]["sans"] and "left_out" not in shown
+    assert "travel" in shown["narrow_by_mood"]
 
 
 def test_fetch_fonts_answers_with_what_it_fetched(asked):

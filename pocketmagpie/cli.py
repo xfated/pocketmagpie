@@ -1629,49 +1629,53 @@ def _list_tools(
 
 
 def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
-    return {
+    every = font_set.styles({family: facts})
+    entry = {
         "family": family,
         "kind": facts.kind,
         "moods": facts.moods,
         "use": facts.use,
-        "languages": facts.languages,
+        "fonts": list(every),
+        "thick": [name for name, style in every.items() if style.thick],
+        "not_fetched": font_set.not_fetched(family),
         "pairs": facts.pairs,
         "nearest_to": facts.nearest_to,
-        "fonts": [
-            {
-                "name": font_set.full_name(family, name),
-                "thick": style.thick,
-                "fetched": font_set.kept(font_set.full_name(family, name)) is not None,
-            }
-            for name, style in facts.styles.items()
-        ],
+        "languages": [each for each in facts.languages if each != "English"],
     }
+    return {key: value for key, value in entry.items() if value}
 
 
 def _set_line(family: str, facts: font_set.Family) -> str:
-    there = [
-        font_set.kept(font_set.full_name(family, name)) is not None
-        for name in facts.styles
-    ]
     line = f"  {family} ({', '.join(facts.styles)}): {', '.join(facts.moods)}"
     if facts.nearest_to:
         line += f"; like {', '.join(facts.nearest_to)}"
-    return line if all(there) else f"{line} [not fetched]"
+    return f"{line} [not fetched]" if font_set.not_fetched(family) else line
+
+
+def _by_kind(found: dict[str, font_set.Family]) -> dict[str, list[str]]:
+    kinds: dict[str, list[str]] = {}
+    for family, facts in found.items():
+        kinds.setdefault(facts.kind, []).append(family)
+    return kinds
+
+
+def _set_shown(found: dict[str, font_set.Family]) -> dict[str, Any]:
+    entries = [_set_entry(*each) for each in found.items()]
+    if len(json.dumps(entries)) <= LIMIT * 3 // 4:
+        return {"set": entries}
+    moods = sorted({mood for facts in found.values() for mood in facts.moods})
+    return {"families": _by_kind(found), "narrow_by_mood": moods}
 
 
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
     found = font_set.matching(find)
     installed = text_layer.font_names(find)
     lines = []
-    for kind in dict.fromkeys(facts.kind for facts in found.values()):
-        lines.append(kind)
-        lines += [_set_line(*each) for each in found.items() if each[1].kind == kind]
+    for kind, families in _by_kind(found).items():
+        lines += [kind, *(_set_line(each, found[each]) for each in families)]
     if installed:
         lines += ["installed on this Mac", *(f"  {name}" for name in installed)]
-    shown = {
-        "set": [_set_entry(*each) for each in found.items()],
-        "fonts": installed,
-    }
+    shown = {**_set_shown(found), "fonts": installed}
     return shown, lines or ["No font matches that."]
 
 
