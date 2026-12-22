@@ -207,6 +207,38 @@ def test_the_bright_parts_of_the_next_shot_melt_in_first(tmp_path):
     assert (128 - dark_side) / 108 < (bright_side - 128) / 112 - 0.2
 
 
+def test_the_next_shot_hangs_upside_down_from_the_waterline_first(tmp_path):
+    settings = {"waterline": 0.5, "ripples": 0}
+    frame = shown(tmp_path, "dive", flat("0x808080"), SKY_OVER_LAND, **settings)[7]
+    land, sky = (frame[..., at] > frame[..., 3 - at] + 60 for at in (1, 2))
+    rows = np.arange(FRAME[1])[:, None]
+    assert not (land | sky)[:60].any()
+    assert 60 < (rows * land).sum() / land.sum() < (rows * sky).sum() / sky.sum()
+
+
+def test_the_dive_lands_with_the_next_shot_upright(tmp_path):
+    last = shown(tmp_path, "dive", RED, SKY_OVER_LAND)[-1]
+    assert (last[:70, :, 2] > 150).all()
+    assert (last[90:, :, 1] > 150).all()
+
+
+def test_the_shore_in_front_shows_no_reflection_at_first(tmp_path):
+    def next_shot_at_the_bottom(shore):
+        frame = shown(tmp_path, "dive", RED, BLUE, shore=shore, ripples=0)[4]
+        return frame[150:, :, 2].mean()
+
+    assert next_shot_at_the_bottom(0.8) < next_shot_at_the_bottom(1) - 15
+
+
+def test_ripples_move_the_reflection_and_not_the_land(tmp_path):
+    def frame(ripples):
+        return shown(tmp_path, "dive", RED, STRIPES, ripples=ripples)[7]
+
+    moved = np.abs(frame(1) - frame(0)).max(axis=(1, 2))
+    assert moved[:60].max() <= 3
+    assert moved[90:].max() > 60
+
+
 @pytest.mark.parametrize(
     ("name", "settings"),
     [
@@ -215,6 +247,7 @@ def test_the_bright_parts_of_the_next_shot_melt_in_first(tmp_path):
         ("tide", {"waves": 1}),
         ("outlines", {}),
         ("pass_light", {}),
+        ("dive", {}),
     ],
 )
 def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
@@ -224,7 +257,9 @@ def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
     assert steps[-12:].max() < 25
 
 
-@pytest.mark.parametrize("name", ["planet", "silk", "tide", "outlines", "pass_light"])
+@pytest.mark.parametrize(
+    "name", ["planet", "silk", "tide", "outlines", "pass_light", "dive"]
+)
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
     large = joined(tmp_path, name, STRIPES, ROWS, frame=(270, 480), frames=FRAMES)[8]

@@ -2016,6 +2016,21 @@ Examples:
 - `{"angle": 0, "size": 0.5}`
 - `{"cover": 0.5, "seed": 3}`
 
+### dive
+
+The reflection in the water of this shot becomes the next shot, upside down, and the camera goes into it and rolls over until the next shot is upright.
+
+`length` left out: 1.6 s.
+
+- `waterline`: {"default": 0.5, "description": "How far down the shot the reflection begins: where the water meets the land.", "maximum": 0.9, "minimum": 0.1, "title": "Waterline", "type": "number"}
+- `shore`: {"default": 1.0, "description": "How far down the shot the water ends, such as at stones or a bank in front. 1 is water to the bottom edge.", "maximum": 1, "minimum": 0, "title": "Shore", "type": "number"}
+- `ripples`: {"default": 0.5, "description": "How much the water moves as the camera goes in. 0 is glass.", "maximum": 1, "minimum": 0, "title": "Ripples", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"waterline": 0.6, "shore": 0.9, "ripples": 1}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
