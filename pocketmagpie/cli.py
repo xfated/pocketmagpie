@@ -1028,7 +1028,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it; the owner tags that song when posting."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it."""
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
     cuts = [_read_span(text) for text in cut or []]

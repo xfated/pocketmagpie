@@ -104,6 +104,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+  Say whether a song is cleared only when the owner asks. Never remind them to clear it, or
+  to tag it when posting.
   Removing a kept song is the user's to do, with `/songs remove <name>`.
 - To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
   the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
@@ -121,11 +123,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `talking`, say talking was not checked.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
-  above. Remind them to tag the song when posting (TikTok: use song). Instagram may mute a song it
-  recognises; picking it in the app avoids that. A render warns about it.
+  above.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
-  sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
-  `cleared`, it is for drafts: say so. After you use a new song or sound, run
+  sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
+  is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
   `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
   fails, `describe` and `recommend` still work.
