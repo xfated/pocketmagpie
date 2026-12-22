@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import (
+    FLOAT_NOISE,
     UNIT,
     Ease,
     Key,
@@ -116,6 +118,25 @@ def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list
     return [
         "#" + "".join(f"{round(at(frame)):02x}" for at in channels) for frame in frames
     ]
+
+
+def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
+    red, green, blue = channel_expressions(colour, fps)
+    if isinstance(colour, list):
+        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
+    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
+
+
+MotionFps = Annotated[
+    int,
+    Field(
+        ge=0,
+        le=60,
+        description="Pictures a second that the motion shows, counted from the "
+        "effect's start, each held until the next, for stepped motion; the last frame "
+        "always shows its own. 0 moves on every frame. Colour keys are not held.",
+    ),
+]
 
 
 class Canvas(NamedTuple):
@@ -242,7 +263,7 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, text, overlay, grid): on effects that "
+                    "something new (flat, shape, path, text, overlay, grid): on effects that "
                     "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
                     "use normal: the others change little, or tint the shot grey.",
                 ),
@@ -282,7 +303,6 @@ def check(
     beats: Beats | None = None,
     within: tuple[Seconds, Seconds, float] | None = None,
 ) -> dict[str, Any]:
-    """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
     found = {k: v for k, v in found.items() if k not in DEFAULTS or DEFAULTS[k] != v}
@@ -419,6 +439,22 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
 
 def covered_frames(on: Canvas) -> range:
     return frames_between(on.start, on.end, on.fps)
+
+
+def held_frames(on: Canvas, motion_fps: int) -> list[int]:
+    covered = covered_frames(on)
+    if not 0 < motion_fps < on.fps or not covered:
+        return list(covered)
+    pictures_a_frame = motion_fps / on.fps
+    held = [
+        covered.start
+        + math.ceil(
+            math.floor(number * pictures_a_frame + FLOAT_NOISE) / pictures_a_frame
+            - FLOAT_NOISE
+        )
+        for number in range(len(covered))
+    ]
+    return [*held[:-1], covered[-1]]
 
 
 def touches(on: Canvas) -> bool:
