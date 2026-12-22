@@ -294,14 +294,14 @@ def _draw_route(
     points = points - (view.x - width / 2 / scale, view.y - view.height / 2)
     reach = route.line * (route.head + 1)
     for world in (-1, 0, 1):
-        on_screen = (points + (nearest + world, 0)) * scale
-        outside = (on_screen.max(axis=0) < -reach) | (
-            on_screen.min(axis=0) > (width + reach, height + reach)
+        placed = (points + (nearest + world, 0)) * scale
+        outside = (placed.max(axis=0) < -reach) | (
+            placed.min(axis=0) > (width + reach, height + reach)
         )
         if outside.any():
             continue
         form = drawing.Form(
-            points=tuple(map(tuple, on_screen.tolist())),
+            points=tuple(map(tuple, placed.tolist())),
             closing="open",
             smooth=False,
             start=route.start,

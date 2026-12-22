@@ -117,33 +117,6 @@ def resolve(typed: str) -> maps.Place:
     )
 
 
-def refuse_a_region_named_like_its_city(
-    place: "str | GivenPlace",
-) -> "str | GivenPlace":
-    if isinstance(place, GivenPlace):
-        return place
-    region = resolve(place)
-    if region.kind != "region":
-        return place
-    name, inside = (
-        folded(region.name),
-        [folded(part) for part in region.full.split(",")],
-    )
-    cities = [
-        entry.place.full
-        for entry in _entries(maps.land())
-        if entry.place.kind == "city"
-        and entry.name == name
-        and all(part in entry.inside for part in inside)
-    ]
-    if cities:
-        raise ValueError(
-            f"{place!r} is the whole region, and a pin or a route needs one point. "
-            f"Fix: use the city, {' or '.join(map(repr, cities))}"
-        )
-    return place
-
-
 def _full_name(typed: str) -> str:
     return resolve(typed).full
 
@@ -152,6 +125,30 @@ class GivenPlace(State):
     name: str = Field(min_length=1, max_length=100, description=PLACE_HELP)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+def refuse_a_region_named_like_its_city(
+    place: str | GivenPlace,
+) -> str | GivenPlace:
+    if isinstance(place, GivenPlace):
+        return place
+    region = resolve(place)
+    if region.kind != "region":
+        return place
+    inside = [folded(part) for part in region.full.split(",")]
+    cities = [
+        entry.place.full
+        for entry in _entries(maps.land())
+        if entry.place.kind == "city"
+        and entry.name == folded(region.name)
+        and all(part in entry.inside for part in inside)
+    ]
+    if cities:
+        raise ValueError(
+            f"{place!r} is the whole region, and a pin or a route needs one point. "
+            f"Fix: use the city, {' or '.join(map(repr, cities))}"
+        )
+    return place
 
 
 def _which_form(value: Any) -> str:

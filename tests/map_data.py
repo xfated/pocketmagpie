@@ -105,7 +105,6 @@ FILES = {
 
 
 def serve(monkeypatch):
-    """Answer the four downloads with these, pinned; return the addresses asked."""
     bodies, pins = {}, {}
     for layer, (name, *_) in maps.SOURCES.items():
         body = json.dumps({"features": FILES[layer]}).encode()
