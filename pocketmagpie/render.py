@@ -46,7 +46,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import job
+from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -197,9 +197,16 @@ def _place(folder: Folder, final: bool) -> Path:
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
-    health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
+    with cancellable(step.stamps):
+        health.wait_for_room("rendering", folder_settings(folder).health)
+        return _rendered_now(folder, step, final=final, confirmed=confirmed)
+
+
+def _rendered_now(
+    folder: Folder, step: Step, *, final: bool, confirmed: str | None
+) -> Rendered:
     started = None
 
     def check() -> None:
@@ -236,7 +243,9 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
     if not final:
         with job(step):
             return step.run(work)
-    with locked(step.stamps / "edit.lock"), locked(step.lock):
+    holder = render_holder(step.name)
+    edit_lock = step.stamps / "edit.lock"
+    with locked(edit_lock, holder=holder), locked(step.lock, holder=holder):
         started = fingerprint(step.inputs())
         if confirmed is not None and started != confirmed:
             raise UserError(

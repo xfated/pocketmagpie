@@ -159,6 +159,11 @@ The times must fit inside the effect's length, or the render says how long it ne
 - Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
 - A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
+- A masked title, the words rising from behind the edge of their own line: `{"piece": "line", "gap": 0.1, "in_time": 0.4, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false}`
+- A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`; keep it short or small enough to fit at its widest
+- A label on a plate: `{"plate": "black", "plate_opacity": 0.7, "plate_corner": 0.2, "plate_in": 0.3, "plate_out": 0.3}`
+- A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
+- A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
@@ -191,7 +196,7 @@ little, or tints the shot grey. Masks cost render time, so try them on a draft f
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.
 
-- A lower third, a bar that grows from the left with a name over it: `[{"effect": "shape", "from": 2.0, "to": 5.0, "settings": {"x": 0.06, "y": 0.82, "anchor": "left", "height": 0.06, "corner": 0.01, "colour": "white", "width": [{"at": 2.0, "value": 0}, {"at": 2.4, "value": 0.45, "ease": "cubic-out"}, {"at": 4.6, "value": 0.45}, {"at": 5.0, "value": 0, "ease": "cubic-in"}]}}, {"effect": "text", "from": 2.2, "to": 4.8, "settings": {"words": "Name", "font": "Helvetica", "size": 0.035, "colour": "black", "x": 0.3, "y": 0.82, "in_time": 0.3, "out_time": 0.3, "from_x": -0.05, "to_x": -0.05}}]`
+- A lower third, a name on a plate that fits it, wiped on with the words rising out of it. Keep a lower third on screen long enough to read it twice: `[{"effect": "text", "from": 2.0, "to": 5.5, "settings": {"words": "Name", "font": "Helvetica", "size": 0.035, "colour": "black", "x": 0.3, "y": 0.82, "plate": "white", "plate_corner": 0.2, "plate_in": 0.4, "plate_out": 0.4, "delay": 0.3, "in_time": 0.3, "out_time": 0.2, "reveal_in": "up", "reveal_out": "down", "fade": false}}]`
 - A logo sting, a ring that draws itself on and grows while the logo pops in: `[{"effect": "shape", "from": 0, "to": 1.5, "settings": {"shape": "ellipse", "fill": false, "line": 0.01, "colour": "white", "width": [{"at": 0, "value": 0.2}, {"at": 1.5, "value": 0.5, "ease": "cubic-out"}], "height": [{"at": 0, "value": 0.2}, {"at": 1.5, "value": 0.5, "ease": "cubic-out"}], "sweep": [{"at": 0, "value": 0}, {"at": 0.6, "value": 1, "ease": "cubic-in-out"}], "opacity": [{"at": 1.0, "value": 1}, {"at": 1.5, "value": 0}]}}, {"effect": "overlay", "from": 0.4, "to": 2.0, "settings": {"picture": "logo", "width": [{"at": 0.4, "value": 0.01}, {"at": 0.7, "value": 0.3, "ease": [0.3, 1.6, 0.6, 1]}], "fade_in": 0.2}}]`
 - A clock wipe to a colour scene with large type: `[{"effect": "shape", "from": 3.0, "to": 6.0, "settings": {"width": 2, "height": 2, "colour": "#111111", "sweep": [{"at": 3.0, "value": 0}, {"at": 3.5, "value": 1, "ease": "cubic-in-out"}]}}, {"effect": "text", "from": 3.5, "to": 6.0, "settings": {"words": "DAY TWO", "font": "Helvetica", "size": 0.12, "colour": "white", "piece": "letter", "gap": 0.04, "in_time": 0.2, "from_y": 0.05}}]`
 - A dot that beats in a corner: `[{"effect": "shape", "from": 8.0, "to": 10.0, "settings": {"shape": "ellipse", "x": 0.88, "y": 0.08, "colour": "#ff3000", "softness": 0.01, "width": [{"at": 8.0, "value": 0.03}, {"at": 8.5, "value": 0.05, "ease": "hold"}, {"at": 9.0, "value": 0.03, "ease": "hold"}, {"at": 9.5, "value": 0.05, "ease": "hold"}], "height": [{"at": 8.0, "value": 0.03}, {"at": 8.5, "value": 0.05, "ease": "hold"}, {"at": 9.0, "value": 0.03, "ease": "hold"}, {"at": 9.5, "value": 0.05, "ease": "hold"}]}}]`
@@ -213,7 +218,9 @@ times to fit the reel, or build something else from the same effects.
    that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
    `zoom`.
-2. `pmag render --draft --json`, then judge-draft.
+2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
+   runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
+   is still wanted.
 
 ## Make it again on new footage
 

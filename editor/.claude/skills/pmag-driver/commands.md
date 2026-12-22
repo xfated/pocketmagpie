@@ -197,9 +197,10 @@ Open the shell: the state of the folder and a line for commands. Only a person c
 
 ### pmag app
 
-Start the app and open it in Chrome. It runs until you press Ctrl+C.
+Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again.
 
 - `--port` (int range, default 4747)
+- `--restart` (bool): Stop the app that runs on the port, then start it.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag render
@@ -207,6 +208,7 @@ Start the app and open it in Chrome. It runs until you press Ctrl+C.
 Make the video of the reel: a quick draft, or the final one.
 
 - `--final, --draft` (bool): Full quality, into Exports.
+- `--cancel` (bool): Stop the render that is running or waiting.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -1300,7 +1302,7 @@ A line through any points over the video, straight, curved, closed or filled, wh
 - `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "title": "Wobble Length", "type": "number"}
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -1365,7 +1367,7 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `sweep_from`: {"default": 0, "description": "Where the sweep starts, degrees clockwise from the top: 90 is the right.", "maximum": 360, "minimum": -360, "title": "Sweep From", "type": "number"}
 - `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "title": "Clockwise", "type": "boolean"}
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -1394,7 +1396,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
 - `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
-- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size. While keyed, lines break only at \\n and the text stays centred as it spreads.", "keyed": true, "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
 - `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
 - `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
 - `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
@@ -1422,6 +1424,27 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. It leaves with the mirror. The old none and power1 to power4 still work.", "title": "Ease"}
+- `reveal_in`: {"default": "none", "description": "The way a piece moves as it comes out from behind the edge of its own box over in_time: up rises from below. fade false gives the clean masked look. Not with from_scale or from_turn.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal In", "type": "string"}
+- `reveal_out`: {"default": "none", "description": "The way a piece moves as it goes behind the edge of its own box over out_time. fade false gives the clean masked look. Not with to_scale or to_turn.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal Out", "type": "string"}
+- `fill`: {"default": true, "description": "false draws only the outline, outline wide in total, and the video shows through the letters.", "title": "Fill", "type": "boolean"}
+- `delay`: {"default": 0, "description": "Seconds after the effect starts before the first piece. With out_time the words are gone this long before the effect ends.", "maximum": 60, "minimum": 0, "title": "Delay", "type": "number"}
+- `plate`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A box of this colour behind the words that fits them. It moves and turns with x, y and angle, not with the pieces.", "title": "Plate"}
+- `plate_for`: {"default": "all", "description": "One plate, or one for each \\n line.", "enum": ["all", "line"], "title": "Plate For", "type": "string"}
+- `plate_opacity`: {"default": 1, "description": "1 is solid.", "maximum": 1, "minimum": 0, "title": "Plate Opacity", "type": "number"}
+- `plate_x`: {"default": 0.4, "description": "Room left and right of the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate X", "type": "number"}
+- `plate_y`: {"default": 0.2, "description": "Room above and below the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Y", "type": "number"}
+- `plate_corner`: {"default": 0, "description": "Radius of the corners, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Corner", "type": "number"}
+- `plate_height`: {"default": 1, "description": "The part of the plate that is drawn, from its bottom: 0.4 is a highlighter, 0.08 an underline.", "maximum": 1, "minimum": 0.01, "title": "Plate Height", "type": "number"}
+- `plate_delay`: {"default": 0, "description": "Seconds after the effect starts before the plate starts to wipe on, so it can come after the words are read.", "maximum": 60, "minimum": 0, "title": "Plate Delay", "type": "number"}
+- `plate_in`: {"default": 0, "description": "Seconds the plate takes to wipe on, with ease.", "maximum": 60, "minimum": 0, "title": "Plate In", "type": "number"}
+- `plate_out`: {"default": 0, "description": "Seconds the plate takes to wipe off at the effect's end.", "maximum": 60, "minimum": 0, "title": "Plate Out", "type": "number"}
+- `plate_from`: {"default": "left", "description": "Where the plate wipes on from: it leaves the same way it came. middle grows to the left and the right.", "enum": ["left", "right", "top", "bottom", "middle"], "title": "Plate From", "type": "string"}
+- `number`: {"default": null, "description": "Written in the place of {number} in the words.", "keyed": true, "maximum": 999999999999, "minimum": -999999999999, "title": "Number", "type": "number"}
+- `decimals`: {"default": 0, "description": "Of the number, rounded half up.", "maximum": 3, "minimum": 0, "title": "Decimals", "type": "integer"}
+- `thousands`: {"default": "", "description": "Between each three digits of the number.", "enum": ["", ",", ".", " "], "title": "Thousands", "type": "string"}
+- `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "title": "Digits", "type": "integer"}
+- `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "title": "Number As", "type": "string"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, path, text, overlay, grid, rain): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) use normal: the others change little, or tint the shot grey."}
 

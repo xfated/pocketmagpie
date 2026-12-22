@@ -28,7 +28,8 @@ RESAMPLED_EDGE_SHARE = 0.06
 # tests/test_overlay.py checks the keyed turn with a long bar instead.
 # A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
 # checks it over many frames instead.
-SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate")}
+# A text number is refused unless the words name it: tests/effects/test_text.py keys it.
+SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate"), ("text", "number")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
 # 64 test-seconds with ffmpeg's own threads and 49 with one thread each.
@@ -276,7 +277,11 @@ def check_keyed_constant_equals_the_plain_value(
 ) -> None:
     on = effect_canvas(cache)
     covered = list(effects.covered_frames(on))
-    ranges = keyed_numbers(tool)
+    ranges = {
+        name: span
+        for name, span in keyed_numbers(tool).items()
+        if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
+    }
     middles = {name: sum(span) / 2 for name, span in ranges.items()}
     changes = []
     for name, middle in middles.items():
