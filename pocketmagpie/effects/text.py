@@ -296,7 +296,7 @@ def _for_the_page(settings: dict[str, Any]) -> dict[str, Any]:
     page = {
         name: value for name, value in settings.items() if not name.startswith("glass")
     }
-    if settings.get("glass"):
+    if settings["glass"]:
         page["shadow"] = 0
     return page
 
@@ -685,6 +685,15 @@ def text(
             "Keys move the shine round the letters."
         ),
     ] = -150,
+    glass_saturation: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=2,
+            description="Strength of the colours seen through the glass: 1 leaves "
+            "them as they are, 0 is grey.",
+        ),
+    ] = 1.18,
     glass_tint: Annotated[
         float,
         Field(

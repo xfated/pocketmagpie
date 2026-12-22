@@ -724,13 +724,16 @@ def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
 
 
-def _layer_source(on: Canvas, made: Path, recolour: str, repeats: int) -> str:
+def layer_source(
+    on: Canvas, made: Path, recolour: str = "", repeats: int = 0, pixels: str = "gbrap"
+) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
     looped = f",loop=loop={repeats}:size=1" if repeats else ""
     return (
         f"{colours.movie_filter(made)}{looped},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
+        f",format={pixels},{on_reel_time(on, shown)}{recolour}"
+        f",{just_before_each_frame(on)}"
     )
 
 
@@ -738,7 +741,7 @@ def layers_over_shot(
     on: Canvas, layers: list[tuple[Path, str, str]], repeats: int = 0
 ) -> str:
     sources = [
-        f"{_layer_source(on, made, recolour, repeats)}[{label}]"
+        f"{layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
     overlays = []

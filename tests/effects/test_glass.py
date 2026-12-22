@@ -361,11 +361,23 @@ def test_glass_works_with_a_mask_and_an_object(tmp_path, letters):
 
 
 def test_two_glass_texts_work_in_one_reel(tmp_path, letters):
-    first = filter_of(canvas(tmp_path), **BARE | {"glass_tint": 1})
-    on = canvas(tmp_path)._replace(instance="effect2")
-    second = filter_of(on, **BARE | {"glass_tint": 0.5})
+    first = filter_of(canvas(tmp_path, frames=2), **BARE | {"glass_tint": 1})
+    on = canvas(tmp_path, start=4, frames=2)._replace(instance="effect2")
+    wipe = {"matte": "wipe", "settings": {"angle": 0}}
+    second = filter_of(on, **BARE | {"glass_tint": 0.5}, mask=wipe, blend="screen")
     out = rendered(f"{first},{second}", grey())
-    assert out[0][MIDDLE, 48, 0] > 250
+    levels = out[:, MIDDLE, 48, 0]
+    assert levels[0] > 250 and (levels[2:4] == 100).all() and levels[5] > 150
+
+
+def test_a_filter_that_needs_a_frame_rate_can_follow(tmp_path, letters):
+    on = canvas(tmp_path, start=2, frames=2)
+    graph = f"color=s={WIDTH}x{HEIGHT}:r={FPS},trim=end_frame={FRAMES},format=gbrp,"
+    graph += f"{filter_of(on, glass=True)},settb=AVTB[a];"
+    graph += f"color=s={WIDTH}x{HEIGHT}:r={FPS},trim=end_frame={FRAMES},format=gbrp,"
+    graph += "settb=AVTB[b];[a][b]xfade=duration=0.1:offset=0.05"
+    command = [find_tool("ffmpeg"), "-v", "error", "-filter_complex", graph]
+    subprocess.run([*command, "-f", "null", "-"], check=True)
 
 
 def test_a_fading_letter_that_touches_a_fuller_one_is_still_glass(tmp_path, letters):
