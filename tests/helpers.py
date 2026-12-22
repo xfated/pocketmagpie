@@ -49,13 +49,12 @@ def disc_clip(folder):
 SPATIAL_HERTZ, PLAIN_HERTZ = 440, 1760
 
 
-def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ), seconds=2):
-    """An iPhone spatial audio clip: its first, default track is APAC, which ffmpeg
-    can't decode. ffmpeg can't write APAC, so an AAC track is renamed to it."""
-    inputs = ["-f", "lavfi", "-i", f"testsrc=s=160x90:r=30:d={seconds}"]
+def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ)):
+    """ffmpeg can't write iPhone spatial audio (APAC), so an AAC track is renamed to it."""
+    inputs = ["-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=2"]
     maps = ["-map", "0:v"]
     for number, pitch in enumerate(hertz):
-        inputs += ["-f", "lavfi", "-i", f"sine={pitch}:r=48000:d={seconds}"]
+        inputs += ["-f", "lavfi", "-i", f"sine={pitch}:r=48000:d=2"]
         maps += ["-map", f"{number + 1}:a"]
         maps += [f"-disposition:a:{number}", "0" if number else "default"]
     ffmpeg(*inputs, *maps, "-pix_fmt", "yuv420p", "-c:a", "aac", path)
@@ -78,8 +77,8 @@ def _rename_first_sound_to_apac(path):
 
 def loudest_hertz(path):
     rate = 48000
-    decode = ["-map", "0:a:0", "-ac", "1", "-ar", rate, "-f", "f32le"]
-    raw = run_tool("ffmpeg", "-i", path, *map(str, decode))
+    decode = ["-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "f32le"]
+    raw = run_tool("ffmpeg", "-i", path, *decode)
     spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)))
     return float(np.fft.rfftfreq(len(raw) // 4, 1 / rate)[spectrum.argmax()])
 

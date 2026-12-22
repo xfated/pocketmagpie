@@ -479,7 +479,9 @@ def test_a_copy_takes_the_sound_beside_spatial_audio(tmp_path, hertz, kept):
     graded({clip: {}})
     copy = pmag("grades", "export")["made"][clip]
     sound = [each for each in probed(copy)["streams"] if each["codec_type"] == "audio"]
-    assert [loudest_hertz(copy) for _ in sound] == pytest.approx(kept, abs=2)
+    assert len(sound) == len(kept)
+    if kept:
+        assert loudest_hertz(copy) == pytest.approx(kept[0], abs=2)
 
 
 def test_any_error_of_one_file_is_reported_and_the_rest_are_made(

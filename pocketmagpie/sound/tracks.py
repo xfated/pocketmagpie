@@ -22,7 +22,7 @@ def probe_sound(source: Path, run: Callable[..., bytes] = run_tool) -> dict[str,
 
 
 def best_track(probed: dict[str, Any]) -> Track | None:
-    # iPhone spatial audio is a second, APAC track that ffmpeg can't decode, though
+    # iPhone spatial audio adds an APAC track that ffmpeg can't decode, though
     # ffmpeg 9 names it. ffprobe gives a sample_fmt only where it found a decoder.
     tracks = [
         (not track["disposition"]["default"], number, track)

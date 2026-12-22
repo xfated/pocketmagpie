@@ -46,6 +46,9 @@ class Voice(NamedTuple):
     hash: str
     track: int = 0
 
+    def stream(self, number: int) -> str:
+        return f"{number}:a:{self.track}"
+
 
 class Voices(NamedTuple):
     each: list[Voice]
@@ -66,9 +69,9 @@ class Voices(NamedTuple):
         return [item for voice in self.each for item in voice.inputs]
 
     def output(self, first_input: int) -> str:
-        return (
-            "[out]" if self.mixed or self.tail else f"{first_input}:a:{self.song.track}"
-        )
+        if self.mixed or self.tail:
+            return "[out]"
+        return self.song.stream(first_input)
 
     def filters(
         self, length: Seconds, first_input: int, loudness: str = ""
@@ -78,16 +81,14 @@ class Voices(NamedTuple):
             chain = ",".join([*self.each[0].chain, *last])
             if not self.tail:
                 return ["-af", chain]
-            graph = self._followed_by_silence(
-                f"[{first_input}:a:{self.song.track}]{chain}", length
-            )
+            stream = self.song.stream(first_input)
+            graph = self._followed_by_silence(f"[{stream}]{chain}", length)
             return ["-filter_complex", graph]
         stereo = "aformat=channel_layouts=stereo"
         lines, names, number = [], [], first_input
         for voice in self.each:
-            lines.append(
-                f"[{number}:a:{voice.track}]{','.join(voice.chain)},{stereo}[v{number}]"
-            )
+            stream = voice.stream(number)
+            lines.append(f"[{stream}]{','.join(voice.chain)},{stereo}[v{number}]")
             names.append(f"[v{number}]")
             number += voice.inputs.count("-i")
         keyed = [
