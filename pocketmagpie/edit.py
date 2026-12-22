@@ -23,6 +23,7 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST_SECONDS,
+    SOUND_EDGES,
     TOLERANCE,
     Clip,
     Head,
@@ -42,6 +43,7 @@ from pocketmagpie.assemble import (
     revision_path,
     same_cut,
     slowest,
+    sound_room,
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
@@ -174,6 +176,26 @@ class Part(State):
     low_cut: LowCut | None = Field(
         default=None,
         description="Cut the shot's own sound below this many Hz, for wind and rumble.",
+    )
+    sound_before: Length | None = Field(
+        default=None,
+        description="How long the shot's own sound starts before its picture (a J "
+        "cut), in seconds or beats. Left out: none.",
+    )
+    sound_after: Length | None = Field(
+        default=None,
+        description="How long the shot's own sound carries on after its picture (an "
+        "L cut), in seconds or beats. Left out: none.",
+    )
+    sound_fade_in: Length | None = Field(
+        default=None,
+        description="Fade in of the shot's own sound where it is first heard, in "
+        "seconds or beats. Left out: none.",
+    )
+    sound_fade_out: Length | None = Field(
+        default=None,
+        description="Fade out of the shot's own sound where it is last heard, in "
+        "seconds or beats. Left out: none.",
     )
     steady: Steady | None = Field(
         default=None,
@@ -357,6 +379,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "clean": clip.clean,
                     "low_cut": clip.low_cut,
                     "steady": clip.steady,
+                    **{name: getattr(clip, name) for name in SOUND_EDGES},
                 }
             )
         )
@@ -573,6 +596,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
+            problems += _out_of_reach(clips, cuts, load_shots(folder).lengths)
         warnings: list[str] = []
         if not problems:
             astray = _astray(folder, clips, cuts, kept_effects)
@@ -842,7 +866,7 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
-PHOTO_UNSET = ("sound", "clean", "low_cut", "steady")
+PHOTO_UNSET = ("sound", "clean", "low_cut", "steady", *SOUND_EDGES)
 
 
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
@@ -851,7 +875,7 @@ def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
     used = {
         "speed": given.speed != 1,
         "reverse": given.reverse,
-        **{name: getattr(given, name) is not None for name in PHOTO_UNSET},
+        **{name: getattr(given, name, None) is not None for name in PHOTO_UNSET},
         "in follow": given.in_ == "follow",
     }
     name = next((name for name, on in used.items() if on), None)
@@ -1084,7 +1108,15 @@ def moves_past_the_picture(
     return warnings
 
 
-KEPT_ONLY_IF_GIVEN = ("grade", "zones", "crops", "steady", "clean", "low_cut")
+KEPT_ONLY_IF_GIVEN = (
+    "grade",
+    "zones",
+    "crops",
+    "steady",
+    "clean",
+    "low_cut",
+    *SOUND_EDGES,
+)
 
 
 def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]:
@@ -1183,6 +1215,34 @@ def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[st
     refused = _joins(folder, clips, cuts).refused
     last = last_shot_problem(clips[-1]) if clips else None
     return [*refused, *([last] if last else [])]
+
+
+def _out_of_reach(
+    clips: list[Clip], cuts: list[float], lengths: dict[str, Seconds]
+) -> list[str]:
+    found = []
+    spans = pairwise([0.0, *cuts])
+    for number, (clip, (began, until)) in enumerate(zip(clips, spans, strict=True), 1):
+        if not (clip.sound_before or clip.sound_after):
+            continue
+        footage_before, footage_after = sound_room(clip, lengths[clip.file])
+        for name, footage, reel, reel_edge in (
+            ("sound_before", footage_before, began, "starts"),
+            ("sound_after", footage_after, cuts[-1] - until, "ends"),
+        ):
+            most = min(footage, reel)
+            if (getattr(clip, name) or 0) > most + ROUNDED_TIME_SECONDS:
+                why = (
+                    "the clip has no more footage"
+                    if footage < reel
+                    else f"the reel {reel_edge}"
+                )
+                found.append(
+                    f"Shot {number}: {name} can be at most "
+                    f"{math.floor(most * 100 + 1e-6) / 100:.2f} s, because {why} "
+                    f"there. Fix: a shorter {name}, or leave it out"
+                )
+    return found
 
 
 def _then(
@@ -1348,6 +1408,7 @@ def _clips(
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
+                        **{name: getattr(part, name) for name in SOUND_EDGES},
                         steady=part.steady,
                         then=then,
                         moves=moved,
@@ -1389,8 +1450,8 @@ def _moves(
 
 
 def _needs_sound(given: Part | Laid, label: str) -> str | None:
-    for name in ("clean", "low_cut"):
-        if getattr(given, name) is not None and given.sound is None:
+    for name in ("clean", "low_cut", *SOUND_EDGES):
+        if getattr(given, name, None) is not None and given.sound is None:
             return f"{label}: {name} needs sound. Fix: set sound, or leave out {name}"
     return None
 

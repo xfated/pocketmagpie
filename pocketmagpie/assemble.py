@@ -63,6 +63,7 @@ SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
 TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
 REACH_SLOTS = 30
+SOUND_EDGES = ("sound_before", "sound_after", "sound_fade_in", "sound_fade_out")
 
 type Letter = Literal["a", "b", "c"]
 LETTERS: tuple[Letter, ...] = get_args(Letter.__value__)
@@ -88,6 +89,10 @@ class Clip(State):
     sound: Decibels | None = None
     clean: Decibels | None = None
     low_cut: float | None = None
+    sound_before: Seconds | None = None
+    sound_after: Seconds | None = None
+    sound_fade_in: Seconds | None = None
+    sound_fade_out: Seconds | None = None
     steady: Steady | None = None
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
@@ -105,6 +110,23 @@ def footage_span(clip: Clip | Inset | Cell) -> tuple[float, float]:
     if clip.freeze:
         return clip.in_, clip.in_
     return clip.in_, clip.out
+
+
+def heard_footage(clip: Clip) -> tuple[float, float]:
+    start, end = footage_span(clip)
+    before = timing.clip_time(clip.speed, clip.sound_before or 0)
+    after = timing.clip_time(clip.speed, clip.sound_after or 0)
+    if clip.reverse:
+        before, after = after, before
+    return start - before, end + after
+
+
+def sound_room(clip: Clip, file_seconds: Seconds) -> tuple[Seconds, Seconds]:
+    start, end = footage_span(clip)
+    before, after = max(0, start), max(0, file_seconds - end)
+    if clip.reverse:
+        before, after = after, before
+    return timing.reel_time(clip.speed, before), timing.reel_time(clip.speed, after)
 
 
 def follow_from(clip: Clip | Inset) -> float:
@@ -182,7 +204,7 @@ class Revision(Head):
             for name in ("freeze", "reverse"):
                 if not shown[name]:
                     del shown[name]
-            for name in ("sound", "clean", "low_cut"):
+            for name in ("sound", "clean", "low_cut", *SOUND_EDGES):
                 if shown[name] is None:
                     del shown[name]
             if shown["steady"] is None:

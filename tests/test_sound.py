@@ -10,13 +10,14 @@ from typer.testing import CliRunner
 
 from pocketmagpie import edit, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
+from pocketmagpie.scan import scan
 from pocketmagpie.sound import Placed, library, loudness, mix
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
@@ -799,3 +800,283 @@ def test_measuring_the_loudness_of_the_mix_may_be_slow(tmp_path, monkeypatch):
     voices = mix.Voices([mix.Voice(["-i", tmp_path / "song.flac"], [], "song")])
     mix.loudness(voices, 8, -14)
     assert [options.get("while_working") for options in calls] == [True]
+
+
+def sound_shot(**fields):
+    return {"clip": "c002", "in": 0.5, "until": 1.1, "sound": 0} | fields
+
+
+def silent_shot(until, start=1):
+    return {"clip": "c001", "in": start, "until": until}
+
+
+def test_the_sound_of_a_shot_is_heard_before_and_after_its_picture(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    quiet_song(folder)
+    heard = sound_shot(sound_before=0.3, sound_after=0.2)
+    clips = [silent_shot(0.5), heard, silent_shot(1.6)]
+    pmag("build", json.dumps({"clips": clips}))
+    video = pmag("render", "--draft")["files"][0]
+    assert rms(video, 0.02, 0.15) < 0.002
+    assert rms(video, 0.25, 0.45) > 0.03
+    assert rms(video, 1.15, 1.27) > 0.03
+    assert rms(video, 1.38, 1.55) < 0.002
+
+
+def test_the_song_is_ducked_while_a_sound_leads_its_picture(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    sine_song(folder)
+    pmag("set", "song.fade_out=0")
+
+    def song_in_the_lead(**fields):
+        clips = [silent_shot(0.7), sound_shot(until=1.3, **fields)]
+        pmag("build", json.dumps({"clips": clips, "mix": {"duck": DUCK}}))
+        return song_level(pmag("render", "--draft")["files"][0], 0.45, 0.65)
+
+    assert song_in_the_lead(sound_before=0.4) < 0.5 * song_in_the_lead()
+
+
+BEEP_AT_2_SECONDS = "if(between(t,2,2.1),sin(2*PI*1000*t),0)"
+
+
+def footage_with_sound(folder, sound):
+    source = f"aevalsrc='{sound}':s=48000:d=4"
+    ffmpeg(
+        *("-f", "lavfi", "-i", "color=s=64x36:r=30:d=4", "-f", "lavfi", "-i", source),
+        *("-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", folder / "x.mov"),
+    )
+
+
+def heard_alone(folder, reel_span=(2, None), **facts):
+    facts = {"in": 1.5, "out": 2.8} | facts
+    folder = open_folder(folder)
+    scan(folder)
+    [file] = scanned(folder).files
+    clip = Clip(slot=3, shot="s", file=file.id, sound=0, why="", **facts)
+    start = reel_span[0]
+    end = reel_span[1] or start + clip.length
+    reel = mix.Reel(folder, folder.root, {file.id: file}, [(start, end)], 6, 30)
+    warnings = []
+    [voice] = mix.clip_voices(SimpleNamespace(clips=[clip]), reel, warnings).each
+    raw = run_tool(
+        "ffmpeg",
+        *voice.inputs,
+        *("-filter_complex", f"[0:a]{','.join(voice.chain)}[out]"),
+        *("-map", "[out]", "-ac", "1", "-ar", str(RATE), "-f", "f32le"),
+    )
+    return np.frombuffer(raw, np.float32).astype(np.float64), warnings
+
+
+def heard_centre(samples):
+    energy = samples**2
+    return float(np.sum(energy * np.arange(len(energy))) / np.sum(energy)) / RATE
+
+
+@pytest.mark.parametrize(
+    ("speed", "reverse", "beep_in_the_reel"),
+    [(1, False, 2.55), (0.5, False, 3.1), (1, True, 2.75), (0.5, True, 3.5)],
+)
+def test_a_sound_stays_in_sync_with_its_picture(
+    tmp_path, speed, reverse, beep_in_the_reel
+):
+    footage_with_sound(tmp_path, BEEP_AT_2_SECONDS)
+    facts = {"speed": speed, "reverse": reverse}
+    plain, _ = heard_alone(tmp_path, **facts)
+    wider, warnings = heard_alone(tmp_path, sound_before=0.4, sound_after=0.6, **facts)
+    assert warnings == []
+    assert heard_centre(plain) == pytest.approx(beep_in_the_reel, abs=0.02)
+    assert heard_centre(wider) == pytest.approx(heard_centre(plain), abs=0.005)
+    assert len(wider) - len(plain) == pytest.approx(0.6 * RATE, abs=0.02 * RATE)
+
+
+@pytest.mark.parametrize(
+    ("facts", "reel_span", "cut_short"),
+    [
+        pytest.param(
+            {"in": 0.2, "sound_before": 1},
+            (2, None),
+            ["sound_before is cut from 1 to 0.20 s"],
+            id="footage before",
+        ),
+        pytest.param(
+            {"out": 3.7, "sound_after": 1},
+            (2, None),
+            ["sound_after is cut from 1 to 0.30 s"],
+            id="footage after",
+        ),
+        pytest.param(
+            {"sound_before": 1},
+            (0.25, None),
+            ["sound_before is cut from 1 to 0.25 s"],
+            id="reel start",
+        ),
+        pytest.param(
+            {"sound_after": 1},
+            (4.5, 5.8),
+            ["sound_after is cut from 1 to 0.20 s"],
+            id="reel end",
+        ),
+        pytest.param({"sound_before": 0.53}, (0.5, None), [], id="within a frame"),
+        pytest.param(
+            {"sound_before": 0.55},
+            (0.5, None),
+            ["sound_before is cut from 0.55 to 0.50 s"],
+            id="just over a frame",
+        ),
+    ],
+)
+def test_a_sound_is_kept_within_its_file_and_the_reel(
+    tmp_path, facts, reel_span, cut_short
+):
+    footage_with_sound(tmp_path, BEEP_AT_2_SECONDS)
+    samples, warnings = heard_alone(tmp_path, reel_span, **facts)
+    assert [text.partition(",")[0] for text in warnings] == [
+        f"Clip 3: {each}" for each in cut_short
+    ]
+    start = facts.get("in", 1.5)
+    assert heard_centre(samples) == pytest.approx(reel_span[0] + 2.05 - start, abs=0.02)
+
+
+def test_the_sound_of_a_shot_fades_at_the_ends_of_what_is_heard(tmp_path):
+    footage_with_sound(tmp_path, "sin(2*PI*1000*t)")
+
+    def levels(**fades):
+        samples, _ = heard_alone(tmp_path, sound_before=0.5, sound_after=0.2, **fades)
+
+        def rms_at(start):
+            window = samples[int(start * RATE) : int((start + 0.05) * RATE)]
+            return float(np.sqrt(np.mean(window**2)))
+
+        return [rms_at(1.5), rms_at(2.4), rms_at(3.45)]
+
+    first, middle, last = levels()
+    faded_first, faded_middle, faded_last = levels(
+        sound_fade_in=0.4, sound_fade_out=0.4
+    )
+    assert faded_first < 0.2 * first
+    assert faded_middle == pytest.approx(middle, rel=0.05)
+    assert faded_last < 0.2 * last
+    longer_than_heard = levels(sound_fade_in=9)
+    assert longer_than_heard[1] == pytest.approx(middle * 0.925 / 2, rel=0.1)
+
+
+@pytest.mark.parametrize(
+    ("clips", "refused"),
+    [
+        pytest.param(
+            [silent_shot(0.5), {"clip": "c002", "in": 0.5, "until": 1.1, name: 0.1}],
+            f"Shot 2: {name} needs sound. Fix: set sound, or leave out {name}",
+            id=name,
+        )
+        for name in (
+            "sound_before",
+            "sound_after",
+            "sound_fade_in",
+            "sound_fade_out",
+        )
+    ]
+    + [
+        pytest.param(
+            [silent_shot(0.5), sound_shot(**{"in": 0.1}, sound_before=0.3)],
+            "Shot 2: sound_before can be at most 0.10 s, because the clip has no more "
+            "footage there. Fix: a shorter sound_before, or leave it out",
+            id="footage before",
+        ),
+        pytest.param(
+            [sound_shot(until=0.6, sound_before=0.3), silent_shot(1.1)],
+            "Shot 1: sound_before can be at most 0.00 s, because the reel starts there",
+            id="reel start",
+        ),
+        pytest.param(
+            [sound_shot(**{"in": 1.8}, until=0.6, sound_after=0.3), silent_shot(1.1)],
+            "Shot 1: sound_after can be at most 0.10 s, because the clip has no more "
+            "footage there",
+            id="footage after",
+        ),
+        pytest.param(
+            [silent_shot(0.5), sound_shot(sound_after=0.1)],
+            "Shot 2: sound_after can be at most 0.00 s, because the reel ends there",
+            id="reel end",
+        ),
+        pytest.param(
+            [sound_shot(**{"in": 0.1}, until=0.6, reverse=True, sound_after=0.3)]
+            + [silent_shot(1.1)],
+            "Shot 1: sound_after can be at most 0.10 s, because the clip has no more "
+            "footage there",
+            id="reversed, footage after",
+        ),
+        pytest.param(
+            [silent_shot(0.5)]
+            + [sound_shot(**{"in": 1.8}, reverse=True, sound_before=0.3)],
+            "Shot 2: sound_before can be at most 0.10 s",
+            id="reversed, footage before",
+        ),
+        pytest.param(
+            [silent_shot(0.5), sound_shot(**{"in": 0.1}, speed=0.5, sound_before=0.3)],
+            "Shot 2: sound_before can be at most 0.20 s",
+            id="slowed",
+        ),
+    ],
+)
+def test_build_refuses_a_sound_it_cannot_play(
+    folder, home, monkeypatch, clips, refused
+):
+    build_two_shots(folder, monkeypatch)
+    result = CliRunner().invoke(app, ["build", json.dumps({"clips": clips})])
+    assert refused in result.stderr
+
+
+def test_build_takes_a_sound_that_just_fits(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    fits = sound_shot(**{"in": 0.1}, sound_before=0.1)
+    pmag("build", json.dumps({"clips": [silent_shot(0.5), fits]}))
+
+
+def test_the_edges_of_a_shots_sound_are_printed_and_kept(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    assert not any(
+        name.startswith("sound")
+        for clip in load_revision(folder).fingerprinted()["clips"]
+        for name in clip
+    )
+    edges = {
+        "sound_before": 0.3,
+        "sound_after": 0.2,
+        "sound_fade_in": 0.1,
+        "sound_fade_out": 0.15,
+    }
+    clips = [silent_shot(0.5), sound_shot(**edges), silent_shot(1.6)]
+    built = pmag("build", json.dumps({"clips": clips}))
+    shown = pmag("build")
+    assert edges.items() <= shown["clips"][1].items()
+    assert not edges.keys() & shown["clips"][0].keys()
+    assert pmag("build", json.dumps(shown))["revision"] == built["revision"]
+    assert edges.items() <= load_revision(folder).fingerprinted()["clips"][1].items()
+    assert pmag("status")["sounds"] == [
+        "clip 2: 0 dB",
+        "clip 2: sound starts 0.3 s before the picture",
+        "clip 2: sound carries on 0.2 s after the picture",
+        "clip 2: sound fades in over 0.1 s",
+        "clip 2: sound fades out over 0.15 s",
+    ]
+    without = [silent_shot(0.5), sound_shot(), silent_shot(1.6)]
+    [warning] = pmag("build", json.dumps({"clips": without}))["warnings"]
+    assert warning.startswith(
+        "Shot 2 loses its sound_before, sound_after, sound_fade_in and sound_fade_out."
+    )
+
+
+def test_a_moved_shot_whose_sound_no_longer_fits_is_cut_short_with_a_warning(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    quiet_song(folder)
+    clips = [silent_shot(0.5), sound_shot(sound_before=0.3)]
+    pmag("build", json.dumps({"clips": clips}))
+    pmag("edit", "move", 2, "--to", 1)
+    [warning] = [
+        line for line in pmag("render", "--draft")["warnings"] if "sound_" in line
+    ]
+    assert warning.startswith("Clip 1: sound_before is cut from 0.3 to 0.00 s")

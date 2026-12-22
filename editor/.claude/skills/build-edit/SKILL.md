@@ -57,6 +57,17 @@ The values here are made up. Only the keys are fixed.
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
   the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
   `speed` can't have `sound`: give it a steady speed.
+- `sound_before` and `sound_after` (with `sound`, in seconds of the reel or beats such as
+  `"2 beats"`) make J and L cuts (craft): the shot's own sound starts that long before its
+  picture, or carries on that long after it, over the shots next to it and in sync with its
+  own picture. The clip needs that much more footage there, and `build` says how much it
+  has. Listen for what is in that footage with `pmag sound-timeline`, and take the times of
+  speech from `pmag captions`, so that no word is cut in half.
+- `sound_fade_in` and `sound_fade_out` (with `sound`, same units) fade the shot's own sound
+  at the ends of what is heard. A sound of a place that starts or stops with no cut in the
+  picture sounds like a mistake without one; speech needs only a very short one. When the
+  shot next to it has `sound` too, both are heard while they overlap: fade one out as the
+  other comes in, and never overlap two lines of speech.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears

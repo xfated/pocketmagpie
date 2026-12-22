@@ -6,11 +6,18 @@ from typing import NamedTuple
 
 import numpy as np
 
-from pocketmagpie.assemble import Revision, begin
+from pocketmagpie.assemble import (
+    Clip,
+    Revision,
+    begin,
+    footage_span,
+    heard_footage,
+    sound_room,
+)
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
-from pocketmagpie.scan import File, original
+from pocketmagpie.scan import File, Video, original
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
@@ -135,6 +142,9 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     for clip, span in zip(cut.clips, reel.spans, strict=True):
         if clip.sound is not None:
             file = reel.files[clip.file]
+            assert file.video
+            kept = _within_reach(clip, file.video, span, reel, warnings)
+            first, end = span
             found.append(
                 footage_source(
                     f"Clip {clip.slot}",
@@ -144,13 +154,41 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     clip.speed,
                     clip.sound,
                     clip.clean,
-                    span,
+                    (first - (kept.sound_before or 0), end + (kept.sound_after or 0)),
                     warnings,
                     clip.reverse,
                     clip.low_cut,
+                    earlier=footage_span(kept)[0] - heard_footage(kept)[0],
+                    fades=(kept.sound_fade_in or 0, kept.sound_fade_out or 0),
                 )
             )
     return join(*found)
+
+
+def _within_reach(
+    clip: Clip,
+    video: Video,
+    span: tuple[Seconds, Seconds],
+    reel: Reel,
+    warnings: list[str],
+) -> Clip:
+    if not (clip.sound_before or clip.sound_after):
+        return clip
+    first, end = span
+    footage_before, footage_after = sound_room(clip, video.duration)
+    kept = {}
+    for name, most in (
+        ("sound_before", min(footage_before, first)),
+        ("sound_after", min(footage_after, reel.length - end)),
+    ):
+        wanted = getattr(clip, name) or 0
+        kept[name] = max(0, min(wanted, most))
+        if wanted - kept[name] > 1 / reel.fps:
+            warnings.append(
+                f"Clip {clip.slot}: {name} is cut from {wanted:g} to "
+                f"{kept[name]:.2f} s, where the clip or the reel ends."
+            )
+    return clip.model_copy(update=kept)
 
 
 def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
@@ -404,6 +442,7 @@ def clip_voice(
     clean: Decibels | None = None,
     reverse: bool = False,
     low_cut: float | None = None,
+    fades: tuple[Seconds, Seconds] = (0, 0),
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
     start, reach = _window_read(start, (end - first) * speed, reverse)
@@ -421,6 +460,7 @@ def clip_voice(
         *low_cut_filters(low_cut),
         *clean_filters(clean),
         *play(speed, rate, end - first),
+        *_fades(*fades, end - first),
         f"volume={volume:g}dB",
         _delay(first),
     ]
@@ -439,6 +479,8 @@ def footage_source(
     warnings: list[str],
     reverse: bool = False,
     low_cut: float | None = None,
+    earlier: Seconds = 0,
+    fades: tuple[Seconds, Seconds] = (0, 0),
 ) -> Voices:
     assert file.video
     source = original(folder, file)
@@ -449,9 +491,9 @@ def footage_source(
     if isinstance(speed, list):
         warnings.append(f"{label} has keyed speed, so its sound is left out.")
         return Voices([])
-    start = begin(in_, file.video) + file.video.start
+    start = begin(in_, file.video) - earlier + file.video.start
     inputs, chain = clip_voice(
-        source, rate, start, speed, span, sound, clean, reverse, low_cut
+        source, rate, start, speed, span, sound, clean, reverse, low_cut, fades
     )
     voice = Voice(inputs, chain, file.id)
     return Voices([voice], keys=(voice,))
@@ -469,15 +511,21 @@ def _constant_power_pan(
     ]
 
 
+def _fades(fade_in: Seconds, fade_out: Seconds, heard: Seconds) -> list[str]:
+    chain = []
+    if fade_in:
+        chain.append(f"afade=t=in:d={min(fade_in, heard):.6f}")
+    if fade_out:
+        out = min(fade_out, heard)
+        chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
+    return chain
+
+
 def effect_voice(
     use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
     chain = [f"atrim=start={head:.6f}:duration={heard:.6f}", RESTART]
-    if use.fade_in:
-        chain.append(f"afade=t=in:d={min(use.fade_in, heard):.6f}")
-    if use.fade_out:
-        out = min(use.fade_out, heard)
-        chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
+    chain += _fades(use.fade_in, use.fade_out, heard)
     if use.pan_ends != (0, 0):
         chain += _constant_power_pan(use.pan_ends, head, head + heard)
     start = use.at if begins is None else begins
