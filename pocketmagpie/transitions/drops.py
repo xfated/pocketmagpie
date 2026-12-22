@@ -1,7 +1,7 @@
 import math
-from collections.abc import Iterator
 from typing import Annotated, NamedTuple
 
+import cv2
 import numpy as np
 from pydantic import Field
 
@@ -11,289 +11,204 @@ from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.order import Seed
 from pocketmagpie.transitions.base import Window, transition
 
-# Picked by eye on 720x1280 travel footage, until it read as rain on water. Lengths are parts
-# of the height, times are parts of the transition.
-FIRST_LANDS, LAST_LANDS = 0.14, 0.52
-DRIZZLE_FROM, DRIZZLE_UNTIL = 0.02, 0.75
-COVERED = 0.84
-SETTLES_FROM = 0.62
-SPREADS_LIKE = 1.25
-RIPPLE_SPEED = 0.55
-FALLS_FOR, FALLS_FROM = 0.13, 0.42
-DROP_RADIUS = 0.011
-RIPPLE_LENGTH, LENGTHENS = 0.026, 0.05
-RINGS_BEHIND, RINGS_AHEAD = 1.9, 0.45
-UNEVEN = 0.035
-FADES_OVER = 0.3
-DEEPEST_BEND = 0.02
-EDGE = 0.022
-SPLASH_LASTS = 0.24
-SPLASH_DROPS = 18
-FAR_SIZE = 0.45
+# Picked by eye on 720x1280 travel footage, until it read as rain landing on glass. Lengths
+# are parts of the height, times are parts of the transition.
+FIRST_LANDS, LAST_LANDS = 0.02, 0.74
+RAIN_PICKS_UP = 0.62
+SMALLEST, MOSTLY_SMALL = 0.07, 4.5
+LARGE = 0.35
+BITS_AROUND = 7
+HITS_FOR, CREEPS_FOR = 0.016, 0.22
+AT_THE_HIT = 0.72
+PULLS_TOGETHER = 0.0035
+SPREADS_FROM, SPREADS_UNTIL, SPREADS_LATE = 0.3, 0.92, 2.6
+SETTLES_FROM = 0.72
+RIM = 0.0075
+RIM_BEND = 0.016
+CLEAR_RIM, OPENS_BY = 0.001, 0.0065
+SHADOW = 0.003
+WAVE, WAVE_SPEED, WAVE_LASTS = 0.013, 0.5, 0.17
+WAVE_BEND = 0.0032
+NOWHERE = 1e-12
 
 
-class Drop(NamedTuple):
-    x: float
-    y: float
-    lands: float
-    size: float
-    opens: bool
-
-
-class Bead(NamedTuple):
+class Puddle(NamedTuple):
     x: float
     y: float
     radius: float
-    tall: float
+    lands: float
+    turn: float
 
 
-class Ground(NamedTuple):
-    wide: float
-    top: float
-    tilt: float
-
-    def size_at(self, y: float) -> float:
-        near = min(1.0, max(0.0, (y - self.top) / max(1 - self.top, 1e-6)))
-        return self.tilt + (1 - self.tilt) * (FAR_SIZE + (1 - FAR_SIZE) * near)
-
-    def away(self, x: Plane, y: Plane, drop: Drop) -> Plane:
-        across, down = x - drop.x, (y - drop.y) / self.tilt
-        # Water that already moves pushes a ring out of its circle.
-        turn, start = np.arctan2(down, across), 40 * drop.x
-        uneven = np.sin(3 * turn + start) + 0.6 * np.sin(5 * turn - 2 * start)
-        distance: Plane = np.hypot(across, down) * (1 + UNEVEN * uneven)
-        return distance
-
-
-def _spread_out(
-    chance: np.random.Generator, count: int, ground: Ground, taken: list[Drop]
-) -> list[tuple[float, float]]:
-    places = [(drop.x, drop.y) for drop in taken]
-    for _ in range(count):
-        tries = [
-            (chance.uniform(0.04, 0.96) * ground.wide, chance.uniform(ground.top, 0.97))
-            for _ in range(12)
-        ]
-        places.append(
-            max(tries, key=lambda at: min(math.dist(at, other) for other in places))
+def _bits_round(large: Puddle, chance: np.random.Generator) -> list[Puddle]:
+    return [
+        Puddle(
+            large.x + away * math.cos(turn),
+            large.y + away * math.sin(turn),
+            large.radius * chance.uniform(0.04, 0.13),
+            large.lands + 0.01,
+            turn,
         )
-    return places[len(taken) :]
+        for turn in chance.uniform(0, 2 * math.pi, chance.integers(3, BITS_AROUND + 1))
+        for away in [large.radius * chance.uniform(1.15, 1.9)]
+    ]
 
 
-def _rain(
-    first: Drop, count: int, drizzle: int, seed: int, ground: Ground
-) -> list[Drop]:
+def _rain(count: int, size: float, seed: int, wide: float) -> list[Puddle]:
     chance = np.random.default_rng(seed)
-    others = count - 1
-    gaps = np.sort(chance.uniform(FIRST_LANDS + 0.08, LAST_LANDS, others))
-    opening = [
-        Drop(x, y, float(lands), chance.uniform(0.55, 1.0), opens=True)
-        for (x, y), lands in zip(
-            _spread_out(chance, others, ground, [first]), gaps, strict=True
+    along = np.sort(chance.random(count)) ** RAIN_PICKS_UP
+    lands = FIRST_LANDS + (LAST_LANDS - FIRST_LANDS) * along
+    radii = size * (SMALLEST + (1 - SMALLEST) * chance.random(count) ** MOSTLY_SMALL)
+    rain = [
+        Puddle(
+            chance.uniform(0, wide),
+            chance.uniform(0, 1),
+            float(radius),
+            float(start),
+            chance.uniform(0, 2 * math.pi),
         )
+        for radius, start in zip(radii, lands, strict=True)
     ]
-    small = [
-        Drop(
-            chance.uniform(0, ground.wide),
-            chance.uniform(ground.top, 1),
-            chance.uniform(DRIZZLE_FROM, DRIZZLE_UNTIL),
-            chance.uniform(0.2, 0.5),
-            opens=False,
-        )
-        for _ in range(drizzle)
-    ]
-    return [first, *opening, *small]
+    large = [puddle for puddle in rain if puddle.radius > LARGE * size]
+    return rain + [bit for puddle in large for bit in _bits_round(puddle, chance)]
 
 
-def _speed_to_cover(rain: list[Drop], ground: Ground) -> float:
-    down, across = np.mgrid[0:1:33j, 0 : ground.wide : 19j]
-    needed = [
-        ground.away(across, down, drop) / (COVERED - drop.lands) ** SPREADS_LIKE
-        for drop in rain
-        if drop.opens
-    ]
-    return float(np.min(needed, axis=0).max()) + EDGE
+class _Glass:
+    def __init__(self, grid: Grid, on: Window) -> None:
+        self.x, self.y = grid.x / on.height, grid.y / on.height
+        self.cell = float(self.x[0, 1] - self.x[0, 0])
+        self.wet = np.full(grid.x.shape, NOWHERE)
+        self.waves = np.zeros(grid.x.shape)
 
+    def _near(self, puddle: Puddle, reach: float) -> tuple[slice, slice]:
+        def within(centre: float, start: float) -> slice:
+            first, last = centre - reach - start, centre + reach - start
+            return slice(
+                max(0, int(first / self.cell)), max(0, int(last / self.cell) + 2)
+            )
 
-def _ripples(away: Plane, reached: float, drop: Drop, size: float) -> Plane:
-    long = (RIPPLE_LENGTH + LENGTHENS * reached) * (0.5 + 0.5 * size)
-    behind = (away - reached) / long
-    around = np.where(behind > 0, behind / RINGS_AHEAD, behind / RINGS_BEHIND)
-    height = drop.size * size * long / (1 + reached / FADES_OVER)
-    ripples: Plane = height * np.exp(-(around**2)) * np.cos(2 * math.pi * behind)
-    return ripples
-
-
-def _falling(drop: Drop, at: float, size: float) -> Iterator[Bead]:
-    before = (drop.lands - at) / FALLS_FOR
-    if 0 < before <= 1:
-        above = FALLS_FROM * (1 - (1 - before) ** 2)
-        speed = 1 - before
-        yield Bead(
-            drop.x, drop.y - above, DROP_RADIUS * drop.size * size, 1.05 + 0.5 * speed
+        return (
+            within(puddle.y, float(self.y[0, 0])),
+            within(puddle.x, float(self.x[0, 0])),
         )
 
+    def add_puddle(self, puddle: Puddle, age: float) -> None:
+        hit, crept = 1 - math.exp(-age / HITS_FOR), 1 - math.exp(-age / CREEPS_FOR)
+        radius = puddle.radius * (AT_THE_HIT * hit + (1 - AT_THE_HIT) * crept)
+        near = self._near(puddle, 1.3 * radius + 8 * PULLS_TOGETHER)
+        across, down = self.x[near] - puddle.x, self.y[near] - puddle.y
+        turn = np.arctan2(down, across) + puddle.turn
+        outline = (
+            1
+            + 0.08 * np.sin(2 * turn)
+            + 0.06 * np.sin(3 * turn + 2 * puddle.turn)
+            + 0.035 * np.sin(7 * turn + 5 * puddle.turn)
+        )
+        depth = radius * outline - np.hypot(across, down)
+        self.wet[near] += np.exp(np.clip(depth / PULLS_TOGETHER, -30, 60))
 
-def _splash(drop: Drop, at: float, strength: float, size: float) -> Iterator[Bead]:
-    age = (at - drop.lands) / SPLASH_LASTS
-    if not 0 < age < 1:
-        return
-    chance = np.random.default_rng(round(drop.x * 9973 + drop.y * 7919))
-    for number in range(round(SPLASH_DROPS * strength) + 1):
-        straight_up = number == 0
-        turn = 2 * math.pi * (number + chance.uniform(-0.3, 0.3)) / SPLASH_DROPS
-        lands_after = chance.uniform(0.45, 0.95)
-        out = 0 if straight_up else chance.uniform(0.05, 0.13)
-        high = chance.uniform(0.07, 0.1) if straight_up else chance.uniform(0.02, 0.06)
-        along = age / lands_after
-        if along >= 1:
-            continue
-        scale = size * drop.size * (0.5 + strength)
-        yield Bead(
-            drop.x + scale * out * along * math.cos(turn),
-            drop.y
-            + scale
-            * (0.4 * out * along * math.sin(turn) - 4 * high * along * (1 - along)),
-            size * drop.size * chance.uniform(0.0018, 0.005),
-            1.1,
+    def add_wave(self, puddle: Puddle, age: float) -> None:
+        reached = WAVE_SPEED * age
+        near = self._near(puddle, reached + 2 * WAVE)
+        away = np.hypot(self.x[near] - puddle.x, self.y[near] - puddle.y)
+        behind = (away - reached) / WAVE
+        strength = min(1.0, puddle.radius / 0.02) * (1 - age / WAVE_LASTS) ** 2
+        self.waves[near] += (
+            strength * np.exp(-((behind / 0.9) ** 2)) * np.cos(2 * math.pi * behind)
         )
 
+    def depth(self) -> Plane:
+        inside = PULLS_TOGETHER * np.log(self.wet)
+        dry = (inside <= 0).astype(np.uint8)
+        cells = cv2.distanceTransform(dry, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        away = cv2.GaussianBlur(cells * self.cell, (0, 0), 1.5)
+        near = np.clip(1 + inside / (2 * PULLS_TOGETHER), 0, 1)
+        depth: Plane = near * inside + (1 - near) * -away
+        return depth
 
-class _Seen(NamedTuple):
-    x: Plane
-    y: Plane
-    shade: Plane
-    shine: Plane
 
-
-def _through(bead: Bead, seen: _Seen, x: Plane, y: Plane, cell: float) -> _Seen:
-    across, down = (x - bead.x) / bead.radius, (y - bead.y) / (bead.radius * bead.tall)
-    away = np.hypot(across, down)
-    inside = np.clip((1 - away) * bead.radius / cell + 0.5, 0, 1)
-    # A drop is a lens: it shows a wide view of the scene, upside down.
-    bent = 6 * bead.radius * away**2
-    lit = np.exp(-((across + 0.35) ** 2 + (down + 0.4) ** 2) / 0.09)
-
-    def mixed(outer: Plane, inner: Plane) -> Plane:
-        both: Plane = outer * (1 - inside) + inner * inside
-        return both
-
-    return _Seen(
-        mixed(seen.x, bead.x - across * bent),
-        mixed(seen.y, bead.y - down * bent),
-        mixed(seen.shade, 0.28 * np.clip(away, 0, 1) ** 3),
-        mixed(seen.shine, 0.85 * lit),
-    )
+def _on_the_glass(rain: list[Puddle], at: float, grid: Grid, on: Window) -> _Glass:
+    glass = _Glass(grid, on)
+    for puddle in rain:
+        age = at - puddle.lands
+        if age > 0:
+            glass.add_puddle(puddle, age)
+        if 0 < age < WAVE_LASTS:
+            glass.add_wave(puddle, age)
+    return glass
 
 
 @transition(
     examples=[
         {},
-        {"count": 1, "drizzle": 0, "tilt": 1, "ground": 0, "splash": 0},
-        {"x": 0.3, "y": 0.6, "count": 8, "ripples": 1, "seed": 4},
+        {"count": 40, "size": 0.12, "bend": 1},
+        {"count": 600, "size": 0.04, "seed": 4, "shine": 0},
     ],
-    length=1.6,
+    length=1.5,
 )
 def drops(
     on: Window,
-    x: Annotated[
-        Fraction,
-        Field(
-            description="Where the first drop lands, from the left. Put it on water or "
-            "wet ground."
-        ),
-    ] = 0.45,
-    y: Annotated[
-        Fraction, Field(description="Where the first drop lands, from the top.")
-    ] = 0.72,
     count: Annotated[
         int,
-        Field(ge=1, le=12, description="How many drops open the next shot."),
-    ] = 5,
-    drizzle: Annotated[
-        int,
         Field(
-            ge=0,
-            le=80,
-            description="How many small drops land around them and only make ripples.",
+            ge=1,
+            le=800,
+            description="How many drops land, few at first, then more. Most are small.",
         ),
-    ] = 16,
-    ground: Annotated[
+    ] = 320,
+    size: Annotated[
         float,
         Field(
-            ge=0,
-            le=0.95,
-            description="Where the water or ground starts, from the top edge. Drops "
-            "land only below it.",
+            ge=0.01,
+            le=0.2,
+            description="The radius of the largest puddles, of the height.",
         ),
-    ] = 0.5,
-    tilt: Annotated[
-        float,
-        Field(
-            ge=0.15,
-            le=1,
-            description="The height of a ring as a part of its width: 1 is ground seen "
-            "from straight above, 0.3 ground seen from standing height.",
-        ),
-    ] = 0.4,
-    ripples: Annotated[
+    ] = 0.075,
+    bend: Annotated[
         Fraction,
-        Field(description="How strongly the rings bend and light the picture."),
+        Field(
+            description="How strongly the rims and ripples of the water bend the picture."
+        ),
     ] = 0.5,
-    splash: Annotated[
-        Fraction, Field(description="How much water jumps up where a drop lands.")
+    shine: Annotated[
+        Fraction,
+        Field(description="How strong the light and shadow on the rims are."),
     ] = 0.5,
     seed: Seed = 0,
 ) -> str:
-    """A raindrop falls and lands on the ground or water, and the next shot opens inside its spreading ring, rippling like a reflection. More drops land, their rings meet, and the water settles. Place it with align."""
-    ground_seen = Ground(on.width / on.height, ground, tilt)
-    first = Drop(x * ground_seen.wide, y, FIRST_LANDS, 1, opens=True)
-    rain = _rain(first, count, drizzle, seed, ground_seen)
-    opening_speed = _speed_to_cover(rain, ground_seen)
+    """Rain lands on the picture as on a glass floor seen from below: puddles of all sizes open where the drops hit, each showing the next shot, and join until it fills the frame. Place it with align."""
+    rain = _rain(count, size, seed, on.width / on.height)
 
     def draw(grid: Grid, frame: int) -> Picture:
         at = progress(on, frame)
-        across, down = grid.x / on.height, grid.y / on.height
-        cell = float(down[1, 0] - down[0, 0])
-        height, opened = np.zeros_like(across), np.zeros_like(across)
-        beads: list[Bead] = []
-        for drop in rain:
-            size = ground_seen.size_at(drop.y)
-            age = at - drop.lands
-            if drop.opens:
-                beads += _falling(drop, at, size)
-                beads += _splash(drop, at, splash, size)
-            if age <= 0:
-                continue
-            speed = opening_speed if drop.opens else RIPPLE_SPEED * size
-            reached = speed * age**SPREADS_LIKE
-            away = ground_seen.away(across, down, drop)
-            height += _ripples(away, reached, drop, size)
-            if drop.opens:
-                opened = np.maximum(
-                    opened, smooth(-EDGE, EDGE, reached - away) * smooth(0, 0.02, age)
-                )
-        rough = 2 * ripples * (1 - float(smooth(SETTLES_FROM, 1, at)))
-        slope_down, slope_across = np.gradient(height, cell)
-        slope_down = slope_down * tilt
-        bent = DEEPEST_BEND * rough
-        lit = rough * (-0.5 * slope_across - 0.86 * slope_down)
-        seen = _Seen(
-            across + bent * slope_across,
-            down + bent * slope_down,
-            np.clip(-lit, 0, 1) * 0.3,
-            np.clip(lit, 0, 1) * 0.3,
+        glass = _on_the_glass(rain, at, grid, on)
+        dry_depth = glass.depth()
+        spread = float(smooth(SPREADS_FROM, SPREADS_UNTIL, at)) ** SPREADS_LATE
+        furthest = max(0.0, -float(dry_depth.min())) + 2 * RIM
+        depth = dry_depth + spread * furthest
+        inside = np.clip(depth * on.height / 2 + 0.5, 0, 1) if at > 0 else 0 * depth
+        moving = 1 - float(smooth(SETTLES_FROM, 1, at))
+        from_rim = 1 - np.clip(depth / RIM, 0, 1)
+        thick = RIM * np.sqrt(1 - from_rim**2)
+        thick = cv2.GaussianBlur(thick, (0, 0), 0.0016 / glass.cell)
+        rim_down, rim_across = np.gradient(thick, glass.cell)
+        wave_down, wave_across = np.gradient(glass.waves * WAVE, glass.cell)
+        rims, waves = 2 * bend * RIM_BEND * moving, 2 * bend * WAVE_BEND * moving
+        across = inside * (rims * np.clip(rim_across, -2, 2) + waves * wave_across)
+        down = inside * (rims * np.clip(rim_down, -2, 2) + waves * wave_down)
+        lit = -0.5 * (rim_across + 0.12 * wave_across) - 0.86 * (
+            rim_down + 0.12 * wave_down
         )
-        for bead in beads:
-            seen = _through(bead, seen, across, down, cell)
-        looked = seen.x * on.height, seen.y * on.height
+        light = 2 * shine * moving * inside
+        beside = 0.3 * shine * moving * (at > 0) * (1 - inside)
+        beside = beside * np.exp(np.minimum(depth, 0) / SHADOW)
+        looked = grid.x + across * on.height, grid.y + down * on.height
         return Picture(
             under=Look("before", *looked),
             over=Look("next", *looked),
-            over_share=opened,
-            shade=seen.shade,
-            shine=seen.shine,
+            over_share=smooth(CLEAR_RIM, OPENS_BY, depth),
+            shade=0.3 * light * np.clip(-lit, 0, 1) + beside,
+            shine=0.3 * light * np.clip(lit, 0, 1),
         )
 
-    made_from = [x, y, count, drizzle, ground, tilt, ripples, splash, seed]
-    return warped(on, "drops", made_from, draw)
+    return warped(on, "drops", [count, size, bend, shine, seed], draw)
