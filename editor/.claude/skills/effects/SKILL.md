@@ -187,7 +187,7 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Iris to a picture**, a circle that grows quickly to 40% of its full size and holds there, so a picture shows in a round window over the whole shot (a `shape` matte with `to: 0.4` and `ease: cubic-out`; `way: close` shuts it again): `{"insets": [{"clip": "c021", "in": 2.0, "from": 14.6, "to": 18.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "to": 0.4, "ease": "cubic-out"}}}]}`
 - **Block reveal**, rectangles of the next shot popping in at their own places on 8th notes (take the times from `pmag song`), each with a hit, then a cut to that clip at 2.0 s. Each is a `window` inset of the next clip, so it shows that clip's own picture in its place; give each `in` the next clip's time at its `from`: `{"insets": [{"clip": "c022", "in": 1.0, "from": 45.0, "to": 46.0, "window": true, "box": {"x": 0.25, "y": 0.3, "width": 0.5, "height": 0.4}}, {"clip": "c022", "in": 1.25, "from": 45.25, "to": 46.0, "window": true, "box": {"x": 0.7, "y": 0.65, "width": 0.6, "height": 0.5}}, {"clip": "c022", "in": 1.5, "from": 45.5, "to": 46.0, "window": true, "box": {"x": 0.3, "y": 0.8, "width": 0.4, "height": 0.4}}], "sounds": [{"sound": "hit", "at": 45.0, "volume": -8}, {"sound": "hit", "at": 45.25, "volume": -8}, {"sound": "hit", "at": 45.5, "volume": -8}]}`
 - **Window tiles**, one part of the next shot turning over tile by tile inside this one, with a tick: a `window` inset with a `tiles` matte: `{"insets": [{"clip": "c022", "in": 0.0, "from": 30.0, "to": 31.0, "window": true, "box": {"x": 0.5, "y": 0.5, "width": 0.6, "height": 0.6}, "matte": {"matte": "tiles", "settings": {"columns": 4, "rows": 4, "order": "random", "seed": 5, "stagger": 0.8}}}], "sounds": [{"sound": "tick", "at": 30.0}, {"sound": "tick", "at": 30.25}, {"sound": "tick", "at": 30.5}]}`
-- **Snap-in**, the next shot frozen over this one while objects of it snap in one by one on the beat, then a cut to that clip at the same clip time. It is a `window` inset of the next clip with a `subject` matte; each piece has a point `at` on an object, the reel time it `lands`, `of`: `things` (default) or `people`, and `guess` as in `pmag cutouts`. Build, then render: run the `pmag cutouts` commands the render prints, on a Mac, judge each one's sheet with `pmag check-cutout` (see **Cut-outs**), and render again. A piece takes `also` and `without` lists of points, as the command does. `freeze: true` holds one frame of the clip. On 120 or 240 fps slow-motion clips a cut-out can be a few ms off in finals; `dilate` hides it. Three pieces landing on beats at 20.0, 20.5 and 21.0, with the next clip at 22.0 (`in` 3.0): `{"insets": [{"clip": "c022", "in": 3.0, "freeze": true, "from": 20.0, "to": 22.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}, {"at": [0.61, 0.48], "lands": 20.5}, {"at": [0.83, 0.6], "lands": 21.0}]}}}], "sounds": [{"sound": "pop", "at": 20.0}, {"sound": "pop", "at": 20.5}, {"sound": "pop", "at": 21.0}]}`
+- **Snap-in**, the next shot frozen over this one while objects of it snap in one by one on the beat, then a cut to that clip at the same clip time. It is a `window` inset of the next clip with a `subject` matte; each piece has a point `at` on an object, the reel time it `lands`, `of`: `things` (default) or `people`, and `guess` as in `pmag cutouts`. Build, then render: run the `pmag cutouts` commands the render prints, on a Mac, judge each one's sheet with `pmag check-cutout` (see **Cut-outs**), and render again. Then look at `pmag frames --draft` where each piece lands: a good cut-out can still land on a face of the shot before, or slice across a person; move the landing or choose another piece. A piece takes `also` and `without` lists of points, as the command does. `freeze: true` holds one frame of the clip. On 120 or 240 fps slow-motion clips a cut-out can be a few ms off in finals; `dilate` hides it. Three pieces landing on beats at 20.0, 20.5 and 21.0, with the next clip at 22.0 (`in` 3.0): `{"insets": [{"clip": "c022", "in": 3.0, "freeze": true, "from": 20.0, "to": 22.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}, {"at": [0.61, 0.48], "lands": 20.5}, {"at": [0.83, 0.6], "lands": 21.0}]}}}], "sounds": [{"sound": "pop", "at": 20.0}, {"sound": "pop", "at": 20.5}, {"sound": "pop", "at": 21.0}]}`
 - **Falling sticker**, a picture from `pmag pictures` that drops in from the top and overshoots a little (the curve on `y`), then swings to rest, with a pop as it lands. Any picture works; stickers cut from footage are not built: `{"effects": [{"effect": "overlay", "from": 17.5, "to": 19.0, "settings": {"picture": "logo", "width": 0.2, "x": 0.7, "y": [{"at": 17.5, "value": 0}, {"at": 18.0, "value": 0.35, "ease": [0.3, 1.4, 0.6, 1]}], "rotation": [{"at": 18.0, "value": 0}, {"at": 18.3, "value": 12, "ease": "cubic-out"}, {"at": 18.6, "value": -8, "ease": "cubic-in-out"}, {"at": 19.0, "value": 0, "ease": "cubic-in-out"}]}}], "sounds": [{"sound": "pop", "at": 18.0, "volume": -6}]}`
 - **Rainy night**, the shot darkened and drained of colour with rain falling over it, a quiet rain bed under the song and a thunder that peaks on a big moment. A rain sound is made once (`pmag sounds make rain --name rain`, 20 s, looping with no seam), then placed back to back to run longer: here two placements make 30 s, with a fade in on the first and a fade out on the last. `density`, `opacity`, `angle` and `speed` shape the rain; the thunder's `align: peak` puts its crack on `at`: `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"exposure": -0.8, "saturation": -0.4, "contrast": 0.2}}, {"effect": "rain", "from": 0.0, "to": 30.0, "settings": {"density": 0.6, "opacity": 0.45, "colour": "#cfe0ff", "angle": 10}}], "sounds": [{"sound": "rain", "at": 0.0, "volume": -20, "fade_in": 2}, {"sound": "rain", "at": 20.0, "length": 10, "volume": -20, "fade_out": 3}, {"sound": "thunder", "at": 18.0, "align": "peak", "volume": -6}]}`
 - **Old film**, the shot in black and white with brightness flicker, dust, scratches and grain over all of it (`strength`, `dust` and `scratches` each run from 0 to 1 and can be keyed to build up): `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"saturation": -1, "contrast": 0.2}}, {"effect": "flicker", "from": 0.0, "to": 30.0, "settings": {"strength": 0.4, "dust": 0.5, "scratches": 0.4, "seed": 1}}, {"effect": "grain", "from": 0.0, "to": 30.0, "settings": {"amount": 0.5, "size": 0.004}}]}`
@@ -205,29 +205,42 @@ followed by the SAM model (needs `pmag models fetch cutouts`). Without `--at` Vi
 follows the biggest thing, and a crowd or a flash gives nothing: the command refuses with
 "No clear subject".
 
+- **First pick what the shot is about.** Look at stills of the clip and name the target in
+  words before you choose a point: who or what the shot shows, together with what they use or
+  hold (a man cooking: him and his pot, not the car behind him). Sharp, central, moving or
+  looked-at things are more likely to be it than the biggest thing. A target can be several
+  objects: give each its own piece with the same `lands`, and they snap in as one (`--of
+  people` for him, `--of things` at the pot). How much of the frame it may fill is your call
+  for each shot. If a shot has no clear target, let it come in whole.
+- For people start with `--of people`: it keeps a couple whole where `--of things` may keep
+  one person or lose a face. It cuts out every person, and can miss a small or crouching one:
+  then use `--of things --at` on them.
 - **Look at every cut-out before it is used.** Read its `sheet` once: up to 8 frames, cropped
-  around the cut-outs, each as the picture with the matte's outline and the cut-out on
+  around each frame's cut-out, each as the picture with the matte's outline and the cut-out on
   magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
   "what the sheet shows"`. The `subject` matte and `object-keys` refuse one that is not
   judged good. `check` in the answer is the verdict already given: don't look again.
-- Good means all of these, in every cell: the whole subject (head, hands, feet, things held),
-  nothing extra (another person, ground, sky, a wall), and no flicker between neighbouring
-  cells (an edge or a thin part that comes and goes). Look at the picture side too, for a
-  part the outline leaves out. When in doubt it is bad: a person half cut off is worse than
-  no effect.
-- Repair a bad one, then look at the new sheet. For a part that is missing, add `--also x,y`
-  on it; for something extra, `--without x,y` on it (both repeat, all points on the first
-  frame, `--of things --at` only). Else `--guess largest`, another `--at`, a later `--start`
-  or earlier `--end` past the bad frames, or `pmag set-folder cutouts.detail=careful`. A
-  person that `--of people` cuts in half: `--of things --at` on the person, with `--also` on
-  the missing part. After three tries, judge it bad, leave the effect out and tell the user.
+- Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
+  held), nothing extra (another person, its shadow, ground, sky, a wall, something else in
+  front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
+  that comes and goes). Only part of a building or mountain, or a flat or ragged lower edge,
+  is bad too. Look at the picture side too, for a part the outline leaves out. When in doubt
+  it is bad: a person half cut off is worse than no effect.
+- Repair a bad one, then look at the new sheet. Try `--also x,y` on a missing part,
+  `--without x,y` on something extra (both repeat, all points on the first frame, `--of
+  things --at` only), `--guess largest`, another `--at`, or the other `--of`. Or take another
+  moment of the clip (the inset's `in` or a piece's `lands`; for `object-keys` its `--from`
+  and `--to`), then run the command the render or `object-keys` prints. Put the same points
+  in the piece or in `object-keys`. An edge smeared by motion on the sheet: `pmag set-folder
+  cutouts.steady=0`. `cutouts.steady` and `cutouts.detail` (`careful`) are for the whole
+  folder, so changing one makes every cut-out need cutting and checking again. After three
+  tries, judge it bad, leave the effect out and tell the user.
 - `empty_share` (over 0.3 is poor: the subject was lost or swapped) and `jump` (how much a
   cut-out overlaps the one before; a median under 0.8 or a `p10` under 0.5 means a flicker)
   are hints only: good numbers don't say the right thing was cut out.
-- SAM never refuses a point, so look at the result. A point can give only a part of the
-  thing: try `--guess largest` or another point. Sky between bare branches stays in. A thing
-  that is covered or leaves the picture has empty frames, never filled. One covered by a
-  crowd is lost, and at `cutouts.detail` fast it may drift onto people: use careful.
+- With SAM, sky between bare branches stays in. A thing that is covered or leaves the
+  picture has empty frames, never filled. One covered by a crowd is lost, and at
+  `cutouts.detail` fast it may drift onto people: use careful.
 - Vision only: `--at` is refused, with the subjects it found, when the point is not on one
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`

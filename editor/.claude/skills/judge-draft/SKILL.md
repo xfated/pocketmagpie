@@ -63,6 +63,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
   flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, **Cut-outs**).
+  Look at `pmag frames --draft` where each piece lands: it does not land on a face of the
+  shot before or slice across a person. If it does, move the landing or choose another piece.
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
 ## Then
