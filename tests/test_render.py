@@ -1152,7 +1152,7 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
         laid.update(cells=cells, columns=columns, box=box)
         return np.zeros((1, 1, 3), np.uint8)
 
-    monkeypatch.setattr(sheets, "_frame", fake_frame)
+    monkeypatch.setattr(sheets, "clip_frame", fake_frame)
     monkeypatch.setattr(sheets, "_cells", fake_cells)
     cut = load_revision(folder)
     sheets._graded_cells(folder, cut)

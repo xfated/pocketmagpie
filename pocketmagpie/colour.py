@@ -90,11 +90,29 @@ class Grade(State):
         return self == Grade()
 
 
+class Balance(State):
+    warmth: float
+    tint: float
+    reaches: bool
+
+
 def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
     balance = 2 ** np.array((0.4 * by.warmth, -0.3 * by.tint, -0.4 * by.warmth))
     balance /= LUMA @ balance
     keep_white = np.clip((x.min(axis=-1, keepdims=True) - 0.9) / 0.1, 0, 1)
     return np.minimum(1, x**DISPLAY_GAMMA * (balance + (1 - balance) * keep_white))
+
+
+def neutralising_balance(grey: NDArray[Any]) -> Balance:
+    """The inverse of the gains in _balanced_light: the two change together."""
+    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
+    warmth = float(np.log2(blue / red)) / 0.8
+    tint = -float(np.log2(np.sqrt(red * blue) / green)) / 0.3
+    return Balance(
+        warmth=round(max(-1.0, min(1.0, warmth)), 3),
+        tint=round(max(-1.0, min(1.0, tint)), 3),
+        reaches=max(abs(warmth), abs(tint)) <= 1,
+    )
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:
@@ -158,17 +176,23 @@ def cube_file(path: Path, coloured: Callable[[NDArray[Any]], NDArray[Any]]) -> P
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
     rgb = picture.reshape(-1, 3) / 255
     light = rgb @ LUMA
-    grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
+    grey = near_greys(rgb)
     values = {
         "light": light.mean(),
         "black": np.percentile(light, 1),
         "white": np.percentile(light, 99),
     }
-    if len(grey) > len(rgb) / 20:
+    if grey is not None:
         values["grey"] = np.median(grey[:, 1])
         values["red"] = np.median(grey[:, 0] - grey[:, 1])
         values["blue"] = np.median(grey[:, 2] - grey[:, 1])
     return Tone(**{name: round(float(value), 3) for name, value in values.items()})
+
+
+def near_greys(rgb: NDArray[Any]) -> NDArray[Any] | None:
+    light = rgb @ LUMA
+    grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
+    return grey if len(grey) > len(rgb) / 20 else None
 
 
 def middle(tones: Iterable[Tone]) -> Tone | None:

@@ -34,6 +34,7 @@ from pocketmagpie import (
     recipe_apply,
     recommend,
     sam,
+    scopes,
     techniques,
     transitions,
 )
@@ -2632,6 +2633,66 @@ def hits_(
         return
     for each in made.hits:
         say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
+
+
+@app.command("scopes")
+def scopes_(
+    clip: Annotated[
+        int | None,
+        typer.Option(help="The number of the clip in the reel. Without it, all."),
+    ] = None,
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="With --clip: x,y, parts of the clip's whole picture, on something "
+            "that should be grey."
+        ),
+    ] = None,
+    time: Annotated[
+        float | None,
+        typer.Option(
+            help="With --at: the second of the clip. Default the middle of the shot."
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Measure the light and colour of the clips of the reel. It changes nothing.
+
+    For each clip, the median of 3 frames across the shot, of the whole picture: shot
+    is what the clip's grade receives (normal colours and the match to the other
+    clips) and graded is after its grade, its zones, the reel's grade and the look.
+    light is the mean, black and white the 1st and 99th percentile, all from 0 to 1.
+    crushed and blown are the shares of pixels that are black or clipped, saturation
+    the mean chroma, and red and blue how far the grey parts lean from green (null
+    without enough grey). balance gives the warmth and tint of pmag edit grade --clip
+    that would make a grey neutral, from the near-grey pixels (greys, null if too
+    few) and from an average of all (average); reaches is false when the controls
+    can't go that far. Neither knows what should be grey: with --at, point gives rgb,
+    warmth and tint for one spot of the shot.
+    """
+    if time is not None and at is None:
+        raise UserError("--time is the second to read --at. Fix: add --at x,y")
+    spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
+    made = scopes.scopes(announced_folder(), clip, spot)
+    if as_json:
+        unasked = None if at else {"clips": {"__all__": {"point"}}}
+        _print_json(made.model_dump(exclude=unasked))
+        return
+    for each in made.clips:
+        say(f"Clip {each.clip} ({each.footage})")
+        for name, scope in (("shot", each.shot), ("graded", each.graded)):
+            say(f"  {name}: {_listed(scope.model_dump())}")
+        for name, found in (
+            ("greys", each.balance.greys),
+            ("average", each.balance.average),
+            ("point", each.point),
+        ):
+            if found:
+                say(f"  {name}: {_listed(found.model_dump())}")
+
+
+def _listed(values: dict[str, Any]) -> str:
+    return ", ".join(f"{name} {value}" for name, value in values.items())
 
 
 @app.command("motion")

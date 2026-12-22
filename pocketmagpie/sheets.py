@@ -737,7 +737,7 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
     plain = cut.model_copy(
         update={
             "settings": cut.settings.model_copy(update={"grade": Grade()}),
-            "clips": [_ungraded(clip) for clip in cut.clips],
+            "clips": [ungraded(clip) for clip in cut.clips],
         }
     )
     blank = "", np.zeros((size[1], size[0], 3), np.uint8)
@@ -748,7 +748,7 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
             pictures = [
                 (
                     f"{number} {label}",
-                    _frame(folder, shown, planned, clip, files[clip.file], size),
+                    clip_frame(folder, shown, planned, clip, files[clip.file], size),
                 )
                 for number, clip in row
             ]
@@ -756,7 +756,7 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
     return _cells(cells, columns, size)
 
 
-def _ungraded(clip: Clip) -> Clip:
+def ungraded(clip: Clip) -> Clip:
     return clip.model_copy(update={"grade": Grade(), "zones": []})
 
 
@@ -773,23 +773,29 @@ class ClipGradeSheet(State):
     zones: list[ZoneSeen]
 
 
-def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
-    cut = load_revision(folder)
+def clip_of_reel(
+    cut: Revision, files: dict[str, File], number: int
+) -> tuple[Clip, File]:
     if not 1 <= number <= len(cut.clips):
         raise UserError(
             f"There is no clip {number}. Fix: choose from 1 to {len(cut.clips)}"
         )
     clip = cut.clips[number - 1]
-    files = {file.id: file for file in clips(folder)}
     if clip.file not in files:
         raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
-    file = files[clip.file]
+    return clip, files[clip.file]
+
+
+def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
+    cut = load_revision(folder)
+    files = {file.id: file for file in clips(folder)}
+    clip, file = clip_of_reel(cut, files, number)
     assert file.video
     [planned, *_] = planned_sizes(folder, final=False)
     width = SHEET_PIXELS // count - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
-    times = _times_across(clip, begin(clip.in_, file.video), count)
-    plain = _without_look(cut)
+    times = times_across(clip, begin(clip.in_, file.video), count)
+    plain = without_look(cut)
     before = plain.model_copy(
         update={"settings": plain.settings.model_copy(update={"grade": Grade()})}
     )
@@ -798,12 +804,12 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
         return [
             (
                 f"{label} {time:.2f}s",
-                _frame(folder, shown, planned, of, file, size, time),
+                clip_frame(folder, shown, planned, of, file, size, time),
             )
             for time in times
         ]
 
-    cells = row("before", before, _ungraded(clip))
+    cells = row("before", before, ungraded(clip))
     seen = []
     filmed = Filmed.of(folder, file, clip)
     for place, zone in enumerate(clip.zones, 1):
@@ -833,7 +839,7 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
     return ClipGradeSheet(file=str(share_sheet(folder, path)), times=times, zones=seen)
 
 
-def _times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
+def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
     """The clip's time at the middle of each part of the shot, as it plays."""
     reel = [(number + 0.5) * clip.length / count for number in range(count)]
     if clip.freeze:
@@ -846,7 +852,7 @@ def _times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
     return [round(max(0.0, time), 3) for time in found]
 
 
-def _without_look(cut: Revision) -> Revision:
+def without_look(cut: Revision) -> Revision:
     look = cut.settings.look.model_copy(update={"preset": None})
     settings = cut.settings.model_copy(update={"look": look})
     return cut.model_copy(update={"settings": settings})
@@ -881,7 +887,7 @@ def _mask(
     return MaskCell(framed, float(mask.mean()) / 255)
 
 
-def _frame(
+def clip_frame(
     folder: Folder,
     cut: Revision,
     planned: PlannedSize,

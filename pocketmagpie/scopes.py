@@ -1,0 +1,234 @@
+from collections.abc import Sequence
+from statistics import median
+from typing import NamedTuple
+
+import numpy as np
+from numpy.typing import NDArray
+
+from pocketmagpie import sheets
+from pocketmagpie.assemble import Clip, Revision, begin, footage_span, load_revision
+from pocketmagpie.colour import (
+    DISPLAY_GAMMA,
+    LUMA,
+    Balance,
+    Grade,
+    Tone,
+    measure_tone,
+    middle,
+    near_greys,
+    neutralising_balance,
+)
+from pocketmagpie.compose import inner_size
+from pocketmagpie.cutouts import Point
+from pocketmagpie.presets import fit
+from pocketmagpie.proxies import clips
+from pocketmagpie.render import PlannedSize, planned_sizes
+from pocketmagpie.scan import File
+from pocketmagpie.state import Folder, Seconds, State, UserError
+
+FRAMES_PER_SHOT = 3
+LONG_EDGE = 320
+CRUSHED_LIGHT = 0.02
+CLIPPED_LEVEL = 0.98
+TOO_DARK_TO_BALANCE = 0.05
+SHADES_OF_GREY_NORM = 6
+PATCH_RADIUS_PART_OF_HEIGHT = 0.02
+WHOLE = 0.0, 0.0, 1.0, 1.0
+
+Values = NDArray[np.float64]
+
+
+class Scope(State):
+    light: float
+    black: float
+    white: float
+    crushed: float
+    blown: float
+    saturation: float
+    red: float | None
+    blue: float | None
+
+
+class Balances(State):
+    greys: Balance | None
+    average: Balance | None
+
+
+class PointBalance(Balance):
+    rgb: tuple[float, float, float]
+
+
+class ClipScopes(State):
+    clip: int
+    footage: str
+    times: list[Seconds]
+    shot: Scope
+    graded: Scope
+    balance: Balances
+    point: PointBalance | None = None
+
+
+class Scopes(State):
+    clips: list[ClipScopes]
+
+
+class Spot(NamedTuple):
+    at: Point
+    time: Seconds | None
+
+
+class Camera(NamedTuple):
+    folder: Folder
+    cut: Revision
+    planned: PlannedSize
+    file: File
+    clip: Clip
+
+    def pictures(self, times: list[Seconds]) -> list[Values]:
+        assert self.file.video
+        size = fit(self.file.video.width, self.file.video.height, LONG_EDGE)
+        wide, high = inner_size(self.file, WHOLE, size)
+        left, top = (size[0] - wide) // 2, (size[1] - high) // 2
+        found = []
+        for time in times:
+            framed = sheets.clip_frame(
+                self.folder,
+                self.cut,
+                self.planned,
+                self.clip,
+                self.file,
+                size,
+                time,
+            )
+            found.append(framed[top : top + high, left : left + wide, ::-1] / 255)
+        return found
+
+
+def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
+    cut = load_revision(folder)
+    if number is None and spot:
+        raise UserError("--at is a point in one clip. Fix: add --clip <number>")
+    numbers = range(1, len(cut.clips) + 1) if number is None else [number]
+    files = {file.id: file for file in clips(folder)}
+    [planned, *_] = planned_sizes(folder, final=False)
+    whole = planned.model_copy(update={"mode": "fit"})
+    return Scopes(
+        clips=[_clip_scopes(folder, cut, whole, files, each, spot) for each in numbers]
+    )
+
+
+def _clip_scopes(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    files: dict[str, File],
+    number: int,
+    spot: Spot | None,
+) -> ClipScopes:
+    clip, file = sheets.clip_of_reel(cut, files, number)
+    assert file.video and file.clip
+    uncropped = clip.model_copy(update={"crops": {}, "subject": None})
+    plain = sheets.without_look(cut)
+    neutral = plain.settings.model_copy(update={"grade": Grade()})
+    before = Camera(
+        folder=folder,
+        cut=plain.model_copy(update={"settings": neutral}),
+        planned=planned,
+        file=file,
+        clip=sheets.ungraded(uncropped),
+    )
+    after = before._replace(cut=cut, clip=uncropped)
+    point = _point(before, spot) if spot else None
+    start = begin(clip.in_, file.video)
+    times = sheets.times_across(clip, start, FRAMES_PER_SHOT)
+    shot = before.pictures(times)
+    return ClipScopes(
+        clip=number,
+        footage=file.clip,
+        times=times,
+        shot=_scope(shot),
+        graded=_scope(after.pictures(times)),
+        balance=_balances(shot),
+        point=point,
+    )
+
+
+def _scope(pictures: list[Values]) -> Scope:
+    tone = middle(_tone(picture) for picture in pictures)
+    assert tone
+    crushed = [(picture @ LUMA < CRUSHED_LIGHT).mean() for picture in pictures]
+    blown = [(picture.max(axis=-1) > CLIPPED_LEVEL).mean() for picture in pictures]
+    chroma = [np.ptp(picture, axis=-1).mean() for picture in pictures]
+    return Scope(
+        light=tone.light,
+        black=tone.black,
+        white=tone.white,
+        crushed=_middle_of(crushed),
+        blown=_middle_of(blown),
+        saturation=_middle_of(chroma),
+        red=tone.red,
+        blue=tone.blue,
+    )
+
+
+def _tone(picture: Values) -> Tone:
+    return measure_tone(np.asarray(np.round(picture * 255), np.uint8))
+
+
+def _middle_of(values: Sequence[np.floating]) -> float:
+    return round(float(median(float(value) for value in values)), 3)
+
+
+def _balances(pictures: list[Values]) -> Balances:
+    pixels = np.concatenate([picture.reshape(-1, 3) for picture in pictures])
+    greys = near_greys(pixels)
+    unclipped = pixels[pixels.max(axis=-1) <= CLIPPED_LEVEL]
+    return Balances(
+        greys=None if greys is None else neutralising_balance(np.median(greys, 0)),
+        average=neutralising_balance(_shades_of_grey(unclipped))
+        if len(unclipped)
+        else None,
+    )
+
+
+def _shades_of_grey(rgb: Values) -> Values:
+    light = rgb**DISPLAY_GAMMA
+    found = np.mean(light**SHADES_OF_GREY_NORM, axis=0) ** (1 / SHADES_OF_GREY_NORM)
+    return np.asarray(found ** (1 / DISPLAY_GAMMA))
+
+
+def _point(camera: Camera, spot: Spot) -> PointBalance:
+    time = _time_of(camera, spot.time)
+    [picture] = camera.pictures([time])
+    rgb = np.median(_patch(picture, spot.at).reshape(-1, 3), axis=0)
+    where = f"{spot.at[0]:g},{spot.at[1]:g} at {time:g} s"
+    elsewhere = "Fix: give --at on something grey that is neither, or another --time"
+    if rgb.max() > CLIPPED_LEVEL:
+        raise UserError(f"The picture is clipped at {where}. {elsewhere}")
+    if rgb @ LUMA < TOO_DARK_TO_BALANCE:
+        raise UserError(f"The picture is nearly black at {where}. {elsewhere}")
+    found = neutralising_balance(rgb)
+    red, green, blue = (round(float(value), 3) for value in rgb)
+    return PointBalance(**found.model_dump(), rgb=(red, green, blue))
+
+
+def _time_of(camera: Camera, given: Seconds | None) -> Seconds:
+    if given is None:
+        return round(sum(footage_span(camera.clip)) / 2, 3)
+    assert camera.file.video
+    last = 0 if camera.file.kind == "photo" else camera.file.video.duration
+    if not 0 <= given <= last:
+        raise UserError(
+            f"--time {given:g} is not in the clip. Fix: give the second of the clip, "
+            f"from 0 to {last:.2f}"
+        )
+    return given
+
+
+def _patch(picture: Values, at: Point) -> Values:
+    height, width = picture.shape[:2]
+    radius = max(1, round(height * PATCH_RADIUS_PART_OF_HEIGHT))
+    x, y = round(at[0] * (width - 1)), round(at[1] * (height - 1))
+    return picture[
+        max(0, y - radius) : y + radius + 1, max(0, x - radius) : x + radius + 1
+    ]

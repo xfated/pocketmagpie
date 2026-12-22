@@ -292,6 +292,15 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 - `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
+### pmag scopes
+
+Measure the light and colour of the clips of the reel. It changes nothing. For each clip, the median of 3 frames across the shot, of the whole picture: shot is what the clip's grade receives (normal colours and the match to the other clips) and graded is after its grade, its zones, the reel's grade and the look. light is the mean, black and white the 1st and 99th percentile, all from 0 to 1. crushed and blown are the shares of pixels that are black or clipped, saturation the mean chroma, and red and blue how far the grey parts lean from green (null without enough grey). balance gives the warmth and tint of pmag edit grade --clip that would make a grey neutral, from the near-grey pixels (greys, null if too few) and from an average of all (average); reaches is false when the controls can't go that far. Neither knows what should be grey: with --at, point gives rgb, warmth and tint for one spot of the shot.
+
+- `--clip` (int): The number of the clip in the reel. Without it, all.
+- `--at` (str): With --clip: x,y, parts of the clip's whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the clip. Default the middle of the shot.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag motion
 
 Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
