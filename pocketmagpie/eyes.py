@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
@@ -20,7 +20,7 @@ DEFAULT_MODEL = Path("~/.pocketmagpie/models/watch/qwen3-vl-4b-instruct-4bit")
 FETCH_COMMAND = "pmag models fetch watch"
 ENGINE = Path(__file__).parent / "engines/watch_mlx.py"
 MODEL_LIST = Path(__file__).parent / "engines/watch_models.json"
-ENGINE_VERSION = "2"
+ENGINE_VERSION = "3"
 LOAD_SECONDS = 300
 SECONDS_PER_JOB = 180
 MODEL_NAME = "video model"
@@ -32,6 +32,7 @@ class Job(NamedTuple):
     prompt: str
     max_tokens: int
     temperature: float = 0
+    schema: dict[str, Any] | None = None
 
 
 class Watcher(Protocol):
@@ -88,10 +89,16 @@ class LocalWatcher:
                 "prompt": job.prompt,
                 "max_tokens": job.max_tokens,
                 "temperature": job.temperature,
+                "schema": job.schema,
             }
             for job in jobs
         ]
-        request.write_text(json.dumps({"model": str(self.model), "jobs": asked}))
+        whole = {
+            "model": str(self.model),
+            "at_once": self.health.parts_at_once,
+            "jobs": asked,
+        }
+        request.write_text(json.dumps(whole))
         localmodel.run_engine(
             self.run,
             ENGINE,

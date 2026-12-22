@@ -1184,6 +1184,13 @@ class HealthSettings(State):
         "wait. Critical is the level the system itself reports last; warn is not "
         "measured on a Mac yet.",
     )
+    parts_at_once: int = Field(
+        default=3,
+        ge=1,
+        le=12,
+        description="How many parts the video model watches at once. More is faster "
+        "and needs more memory.",
+    )
     stop_at_critical: bool = Field(
         default=True,
         description="End a local model's run (the video model or the cut-out model) when the Mac reports critical memory "
