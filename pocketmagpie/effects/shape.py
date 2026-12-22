@@ -4,23 +4,24 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
+    LINE,
     Canvas,
     KeyedColour,
     KeyedFraction,
+    MotionFps,
+    Moving,
     coloured_on_reel,
-    covered_frames,
     effect,
+    held_frames,
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import TURN, UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import TURN, UNIT, Keyed, on_frames
 from pocketmagpie.layers import shape as drawing
 from pocketmagpie.layers.shape import Anchor, Form, Pose
 
 POSITION = Keyed(-0.5, 1.5)
 SIZE = Keyed(0, 2)
-LINE = Keyed(0, 0.5)
-Moving = float | list[Key]
 
 
 BOUNDS = {
@@ -35,7 +36,7 @@ BOUNDS = {
 }
 
 
-def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
+def _poses(on: Canvas, moving: dict[str, Moving], frames: list[int]) -> list[Pose]:
     at = {
         name: on_frames(value, on.fps, BOUNDS[name]) for name, value in moving.items()
     }
@@ -50,7 +51,7 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
             sweep=at["sweep"](frame),
             opacity=at["opacity"](frame),
         )
-        for frame in covered_frames(on)
+        for frame in frames
     ]
 
 
@@ -172,6 +173,7 @@ def shape(
         float,
         Field(ge=0, le=0.2, description="Width of a soft edge, part of the height."),
     ] = 0,
+    motion_fps: MotionFps = 0,
 ) -> str:
     """A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes."""
     shown = shown_frames(on)
@@ -196,7 +198,6 @@ def shape(
         "sweep": sweep,
         "opacity": opacity,
     }
-    made = drawing.layer(
-        form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
-    )
+    poses = _poses(on, moving, held_frames(on, motion_fps))
+    made = drawing.layer(form, poses, (on.width, on.height), on.fps, on.cache)
     return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))

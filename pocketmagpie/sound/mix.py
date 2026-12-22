@@ -26,6 +26,8 @@ LEVEL_STEP_SAMPLES = 512
 # sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
 # 3 of 960 renders on ffmpeg 7.0 under load. The same frame size on both made 0 of 1920 fail.
 DUCK_FRAME_SAMPLES = 1024
+PLACING_RATE = 48000
+RESAMPLER_TAIL_SECONDS = 0.01
 
 
 class Voice(NamedTuple):
@@ -300,6 +302,18 @@ def _delay(seconds: Seconds) -> str:
     return f"adelay=delays={seconds * 1000:.3f}:all=1"
 
 
+def _placed_to_the_sample(at: Seconds) -> list[str]:
+    """`adelay` rounds fractional milliseconds its own way, which loses or doubles a sample
+    between back to back sounds. It counts samples at whatever rate ffmpeg picks for it, so
+    the rate is fixed on both sides."""
+    return [
+        f"apad=pad_dur={RESAMPLER_TAIL_SECONDS}",
+        f"aresample={PLACING_RATE}",
+        f"adelay=delays={round(at * PLACING_RATE)}S:all=1",
+        f"aformat=sample_rates={PLACING_RATE}",
+    ]
+
+
 def _shift(lag: Seconds) -> str:
     if lag >= 0:
         return _delay(lag)
@@ -417,4 +431,4 @@ def effect_voice(
         out = min(use.fade_out, heard)
         chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
     start = use.at if begins is None else begins
-    return [*chain, f"volume={use.volume:g}dB", _delay(start)]
+    return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]
