@@ -330,7 +330,7 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 
 ### pmag motion
 
-Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it or in only one picture (one is taken a second), when it can't be told apart from another, and always off a Mac), with from and to: its middle where it is first and last seen, x and y as parts of the frame from the top left. Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -392,6 +392,7 @@ Hear a clip: its loudness in each second, and when each kind of sound is in it, 
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag export
@@ -465,6 +466,7 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--progress` (bool): Show how far the clips being watched in the background are.
 - `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.
 - `--results` (bool): Show what was already watched, for one clip or as a short summary of every clip. The model is never started.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models
@@ -775,9 +777,10 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of the project with its length and note.
+Show each clip of the project with its length and note. With --json, a clip without a note has no note field.
 
 - `--missing` (bool): Only the clips without a note.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag notes set
@@ -794,11 +797,12 @@ Timed, tagged moments in clips, to find and use in an edit.
 
 ### pmag moments list
 
-Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them.
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them. movement is what moves over the moment, for match cuts, with only the parts that are known: subject (how the main subject moves on screen: left, right, up, down, closer, away or still), from and to (its middle where it is first and last seen, in one picture a second, x and y as parts of the frame from the top left; confirm a match on pmag frames) and camera (its first and last move, as pmag motion names them). A camera that follows a subject can make it still on screen. A moment has no movement when the clip has no saved measurements (pmag motion makes them). It has only camera when the subject's path can't be told, as pmag motion says, so always off a Mac. With --json, empty fields are left out.
 
 - `--tag` (list[str]): Only moments with this tag.
 - `--clip` (list[str]): Only moments of this clip.
 - `--person` (list[str]): Only moments with this person.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag moments add
@@ -899,6 +903,7 @@ Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch ad
 Show the whole pitch, its shots by number, and its storyboard sheet.
 
 - `<id>` (int, required): The pitch.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch choose
@@ -1057,6 +1062,52 @@ Delete a saved technique, its example and its sheet. Do it only when the user as
 - `<name>` (str, required): A technique from pmag technique list.
 - `--json` (bool): Print a short JSON result.
 
+### pmag grades
+
+Grade every photo and video of the folder, outside any cut.
+
+### pmag grades set
+
+Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at is a second of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
+
+- `<grades>` (str, required): JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades list
+
+List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades sheet
+
+Make pictures of each file before and after its grade, whole, in pages.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--before` (bool): Only the originals, more to a page.
+- `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times of a video.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades scopes
+
+Measure the light and colour of files, as pmag scopes does for clips. A file without a grade has no graded, and project is left out when the folder has no tones. A photo is measured once. With --at, each entry is only clip and point.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--at` (str): With one clip: x,y, parts of its whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the file. Default the middle.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades export
+
+Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
+
+- `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.
@@ -1154,6 +1205,14 @@ Grade parts of a clip, at most 8. The list replaces the clip's zones, which are 
 
 - `<clip>` (int, required): The number of the clip in the reel.
 - `<zones>` (str, required): A JSON list of zones. [] takes them all away.
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit making-of
+
+Show a clip's grade being built: its grade, then its zones one by one. Give {start, every, steps, fade, outlines, labels} with at least one of steps, outlines and labels, such as {"steps": true, "outlines": {}, "labels": {}}. start is the second of the shot when the grade lands (0.7; 0 is from the first frame) and every the seconds from there to each next zone (0.7), both also in beats such as "2 beats", counted in the shot's reel time, so that a cut on a beat and every of whole beats lands on beats. steps brings the grade and the zones in one at a time, each over fade seconds (0.15; 0 is at once); without it the grade is finished from the first frame. The reel's grade and the look are on throughout. outlines draws a line round each zone that has a shape or an object, {line, colour, opacity, lead}: it shows lead seconds (every at most) before its zone lands and goes when the next one comes, the last after every seconds. A shot with moves or steady can't have outlines. labels names each step, {original, graded, numbered, style}: "Original" (only with steps), "Whole picture graded", then "Mask 1: <zone name>", style being settings of the text effect. A clip with no clip grade keeps that step all the same, so the first zone still lands at start + every. A clip with making-of is pinned.
+
+- `<clip>` (int, required): The number of the clip in the reel.
+- `<settings>` (str, required): A JSON object. null takes it off the clip.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit pin
@@ -1889,7 +1948,7 @@ Examples:
 
 A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot.
 
-- `around` (required): {"$ref": "#/$defs/PointedObject", "description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command."}
+- `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}], "title": "Around"}
 - `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "title": "Offset", "type": "number"}
 - `smooth`: {"default": 0.004, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
 - `holes`: {"default": false, "description": "Also go round the holes in the object.", "title": "Holes", "type": "boolean"}
@@ -2213,7 +2272,7 @@ Examples:
 
 ### text
 
-The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
@@ -2229,11 +2288,13 @@ The shape of words, white where the letters are: a knockout. It is a fixed shape
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "title": "Margin", "type": "number"}
+- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "title": "Grow", "type": "boolean"}
 
 Examples:
 
 - `{"words": "ME", "font": "Helvetica", "size": 0.3}`
 - `{"words": "NO\nWAY", "font": "Helvetica", "size": 0.2, "x": 0.3, "y": 0.6, "angle": -8, "margin": 0.06}`
+- `{"words": "GO", "font": "Helvetica", "size": 0.3, "grow": true, "ease": "cubic-in"}`
 
 ### tiles
 

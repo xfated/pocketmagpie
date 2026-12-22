@@ -1141,13 +1141,13 @@ def test_a_long_filter_chain_of_a_shot_stays_text_until_ffmpeg_gets_it_in_a_file
     long = render._filters(*args, Playback(keys), (0, 2500))
     assert long[-2] == "-vf"
     assert len(long[-1]) > 100_000
-    given = render._with_long_filters_in_files(folder, long)
+    given = render.with_long_filters_in_files(folder, long)
     script = Path(given[-1])
     assert given[:-2] == long[:-2]
     assert given[-2] == option
     assert script.is_relative_to(folder.state / "cache")
     assert script.read_text() == long[-1]
-    assert render._with_long_filters_in_files(folder, long) == given
+    assert render.with_long_filters_in_files(folder, long) == given
 
 
 @pytest.mark.parametrize(
@@ -1161,7 +1161,7 @@ def test_a_long_whole_graph_goes_in_a_script(
         render, "ffmpeg_reads_options_from_files", lambda: reads_from_files
     )
     graph = long_chain("[0:v]", "[v]")
-    given, script = render._with_long_filters_in_files(
+    given, script = render.with_long_filters_in_files(
         open_folder(tmp_path), ["-filter_complex", graph]
     )
     assert given == option
@@ -1173,7 +1173,7 @@ def test_a_short_filter_chain_does_not_ask_for_the_version_of_ffmpeg(
 ):
     monkeypatch.setattr(render, "ffmpeg_reads_options_from_files", pytest.fail)
     options = ["-vf", "null", "-filter_complex", "null"]
-    assert render._with_long_filters_in_files(open_folder(tmp_path), options) == options
+    assert render.with_long_filters_in_files(open_folder(tmp_path), options) == options
 
 
 def long_chain(start="", end=""):
@@ -1193,7 +1193,7 @@ def test_the_installed_ffmpeg_renders_a_long_filter_chain(tmp_path, whole):
 
     def rendered(filters):
         inline = ["-filter_complex" if whole else "-vf", filters]
-        options = render._with_long_filters_in_files(open_folder(tmp_path), inline)
+        options = render.with_long_filters_in_files(open_folder(tmp_path), inline)
         mapped = ["-map", "[v]"] if whole else []
         raw = ["-frames:v", "3", "-pix_fmt", "gray", "-f", "rawvideo"]
         return run_tool("ffmpeg", "-i", clip, *mapped, *options, *raw)
