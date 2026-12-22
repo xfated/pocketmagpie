@@ -71,9 +71,9 @@ class Paint(State):
         default="oil",
         description="What it is drawn with. oil: thick brush strokes. watercolour: "
         "washes that spread, under a thin line. marker: flat bright colour under a "
-        "pen line. pencil: lines and hatching. ink: lines, with solid blacks in the "
-        "subject and hatching behind it. charcoal: broad soft lines and grainy tone. "
-        "outline: only the subject's clean lines.",
+        "pen line. pencil: a graphite sketch, fine lines and soft grey shading. ink: "
+        "lines, with solid blacks in the subject and hatching behind it. charcoal: "
+        "broad soft lines and grainy tone. outline: only the subject's clean lines.",
     )
     tier: Literal["quick", "medium", "full"] = Field(
         default="full",

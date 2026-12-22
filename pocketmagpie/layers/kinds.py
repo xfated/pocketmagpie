@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from typing import NamedTuple, cast
 
@@ -161,38 +162,61 @@ def _near(on: Scene) -> Plane:
     return kept_near(on.subject, on.tier.toned, rough, on.chance)
 
 
-def _pencil_lines(on: Scene, field: Plane, done: Share) -> list[Drawn]:
-    firm = _lines(on, field, done, 0.9, 0.45)
-    firm = firm._replace(cover=np.minimum(firm.cover * _paper(on), 1))
+def first_sketch(on: Scene) -> list[Drawn]:
+    field = line_field(on.plan, on.angles, on.subject, 1.9, 1, 0.045)
+    firm = _lines(on, field, 1, 0.9, 0.45)
+    paper = np.clip(0.8 + 0.3 * _tooth(on, 1), 0.15, 1.1)
+    firm = firm._replace(cover=np.minimum(firm.cover * paper, 1))
     return [_lighter_first_try(on, firm, 8 * on.loose), firm]
 
 
-def _paper(on: Scene) -> Plane:
-    return np.asarray(np.clip(0.8 + 0.3 * _tooth(on, 1), 0.15, 1.1), np.float32)
+def _streaks(on: Scene, slant: float) -> Plane:
+    scale = on.size[1] / PLAN_LINES
+    half = max(1, round(23 * scale))
+    offset = np.round([half * math.cos(slant), half * math.sin(slant)]).astype(int)
+    stroke = np.zeros((2 * half + 1, 2 * half + 1), np.float32)
+    cv2.line(stroke, (half - offset).tolist(), (half + offset).tolist(), 1, 1)
+    grain = on.chance.normal(0, 1, on.size[::-1]).astype(np.float32)
+    fine = cv2.GaussianBlur(grain, (0, 0), max(0.3, 0.75 * scale))
+    streaks = cv2.filter2D(fine, -1, stroke)
+    return np.asarray(streaks / float(streaks.std()), np.float32)
 
 
-def first_sketch(on: Scene) -> list[Drawn]:
-    return _pencil_lines(
-        on, line_field(on.plan, on.angles, on.subject, 1.9, 1, 0.045), 1
-    )
+def _trailing_off(on: Scene, streaks: Plane) -> Plane:
+    toned = on.tier.toned
+    if toned >= 1:
+        return np.ones_like(streaks)
+    subject = on.placed(on.subject.mask)
+    if toned <= 0:
+        return subject
+    uneven = 0.03 * noise(on.plan.shape[1::-1], 90, on.chance)
+    away = on.placed(on.subject.away + uneven) + 0.035 * streaks
+    return np.maximum(smooth_step(toned, 0.45 * toned, away), subject)
 
 
 def pencil(on: Scene) -> list[Drawn]:
     tier = on.tier
-    found = _pencil_lines(on, _tier_lines(on, 0.85), tier.lines_done)
-    paper = _paper(on)
-    light = _left_empty(on, 5)
-    near = _near(on)
-    width = 8.5
-    for number, darkest in enumerate((0.5, 0.34, 0.18)[: tier.tones]):
-        slant = (-0.95, -0.75, -1.2)[number]
-        arrives, across = swept(
-            on.areas, 0.3 + 0.08 * number, 0.97, width, [slant], on.chance
-        )
-        thick = np.clip(1.1 * (darkest + 0.1 - light) / 0.5, 0, 0.34)
-        hatch = smooth_step(0, 0.14, thick - np.abs(across - 0.5)) * (light < darkest)
-        cover = np.minimum(on.placed(hatch * near) * paper * 0.62, 1)
-        found.append(Drawn(on.flat(), cover, on.placed(arrives), 0.012))
+    tooth = _tooth(on, 0.8)
+    paper = np.clip(0.9 + 0.11 * tooth, 0.4, 1.1)
+    pressed = np.clip(0.8 + 0.2 * noise(on.plan.shape[1::-1], 70, on.chance), 0.4, 1)
+    field = _calmer_lines_behind(on, 0.6, 1, 1.7)
+    firm = _lines(on, field, tier.lines_done, 0.9, 0.5)
+    cover = np.minimum(firm.cover * paper * on.placed(pressed), 1)
+    firm = firm._replace(cover=cover)
+    found = [_lighter_first_try(on, firm, 8 * on.loose), firm]
+    light = _left_empty(on._replace(plan=_in_flat_patches(on.plan, 8, 16)), 1.4)
+    fainter_behind = 0.65 + 0.35 * on.placed(on.subject.mask)
+    shades = ((0.86, -0.95, 0.36), (0.54, -0.78, 0.42), (0.27, -1.15, 0.55))
+    for number, (lightest, slant, strength) in enumerate(shades[: max(2, tier.tones)]):
+        starts = 0.28 + 0.12 * number
+        arrives, _ = swept(on.areas, starts, 0.97, 7, [slant, slant + 0.1], on.chance)
+        streaks = _streaks(on, slant)
+        tone = on.placed(np.clip((lightest - light) / 0.42, 0, 1))
+        tone = tone * _trailing_off(on, streaks)
+        caught = 0.85 * streaks + 0.1 * tooth + 2.5 * (tone - 0.55)
+        laid = 0.35 + 0.75 * smooth_step(-0.9, 0.9, caught)
+        cover = np.clip(tone * strength * fainter_behind * laid * paper, 0, 1)
+        found.append(Drawn(on.flat(), cover, on.placed(arrives), 0.015))
     return found
 
 

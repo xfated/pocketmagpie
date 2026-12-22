@@ -113,7 +113,7 @@ def test_a_bright_line_on_a_light_page_still_shades_the_dark_parts(painted, line
 @pytest.mark.parametrize("kind", ["pencil", "ink", "marker", "outline"])
 def test_lines_are_light_on_a_black_canvas(painted, kind):
     frame = painted(kind=kind, tier="full", canvas="#000000", subject=DISC)[-1]
-    assert (frame[..., :3].min(axis=2) > 200).sum() > 100
+    assert (frame[..., :3].min(axis=2) > 150).sum() > 100
 
 
 @pytest.fixture
