@@ -9,7 +9,7 @@ from pocketmagpie.effects.base import (
     effect,
 )
 from pocketmagpie.keys import UNIT, expression
-from pocketmagpie.layers.radial import radial_zoom
+from pocketmagpie.layers.radial import Aim, aim_at, radial_zoom
 
 
 @effect(
@@ -22,7 +22,8 @@ from pocketmagpie.layers.radial import radial_zoom
             "depth": 2,
             "blur": 1,
         },
-    ]
+    ],
+    version=2,
 )
 def zoom_blur(
     on: Canvas,
@@ -51,14 +52,22 @@ def zoom_blur(
     """Punch in and blur outwards from a point, for a few frames on a hit."""
     covered = covered_frames(on)
     first, stop = ((edge - 0.5) / on.fps for edge in (covered.start, covered.stop))
-    inside = f"gte(t,{first:.6f})*lt(t,{stop:.6f})"
-    punch = f"({inside}*({expression(strength, on.fps, UNIT, variable='t')})*{depth - 1:.6f})"
+
+    def inside(seconds: str) -> str:
+        return f"gte({seconds},{first:.6f})*lt({seconds},{stop:.6f})"
+
+    def aimed(seconds: str) -> Aim:
+        amount = expression(strength, on.fps, UNIT, variable=seconds)
+        zoom = f"(1+({inside(seconds)}*({amount})*{depth - 1:.6f}))"
+        return aim_at(seconds, zoom, x, y, blur, on.fps)
+
     return radial_zoom(
         label=on.instance,
-        zoom=f"(1+{punch})",
+        motion=aimed,
         width=on.width,
         height=on.height,
-        x=f"({expression(x, on.fps, UNIT, variable='t')})",
-        y=f"({expression(y, on.fps, UNIT, variable='t')})",
-        spread=f"({expression(blur, on.fps, UNIT, variable='t')})",
+        fps=on.fps,
+        blur=blur,
+        first_frame=on.shot_first_frame,
+        enable=inside("t"),
     ).removeprefix(",")
