@@ -26,6 +26,7 @@ from pocketmagpie import (
     edit,
     effects,
     eyes,
+    file_grades,
     health,
     localmodel,
     maps,
@@ -593,6 +594,11 @@ technique = typer.Typer(
     "folder. Kept in ~/.pocketmagpie/techniques.",
 )
 app.add_typer(technique, name="technique")
+graded = typer.Typer(
+    cls=ListByDefault,
+    help="Grade every photo and video of the folder, outside any cut.",
+)
+app.add_typer(graded, name="grades")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -2891,6 +2897,159 @@ def hits_(
         say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
 
 
+Clips = Annotated[
+    list[str] | None,
+    typer.Argument(help="Clip names such as c001. Without any, every file."),
+]
+
+
+@graded.command("set")
+def set_file_grades(
+    grades: Annotated[
+        str,
+        typer.Argument(
+            help='JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.'
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Grade files. An entry replaces the grade of that file.
+
+    Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit
+    grade and the zones of pmag edit zones; shape.at is a second of the file. {}
+    means looked at and fine as it is, and null forgets the file. If any entry is
+    wrong, nothing changes. Only files with an entry are exported.
+    """
+    made = file_grades.set_grades(announced_folder(), grades)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(f"Graded: {len(made.set)}. Forgotten: {len(made.forgotten)}.")
+    say(f"Not decided yet: {', '.join(made.undecided) or 'none'}")
+
+
+@graded.command("list")
+def list_file_grades(clips: Clips = None, as_json: Json = False) -> None:
+    """List each photo and video with its grade, zones and graded copy.
+
+    copy is current, old (the grade changed since it was exported) or none. undecided
+    names the files without a grade, and unreadable the photos that can't be graded,
+    such as DNG.
+    """
+    found = file_grades.listing(announced_folder(), clips or [])
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for each in found.files:
+        state = "graded" if each.decided else "not decided"
+        say(f"{each.clip} {each.path} ({each.kind}): {state}, copy {each.copy_state}")
+    for path in found.unreadable:
+        say(f"Can't be graded: {path}")
+
+
+@graded.command("sheet")
+def sheet_of_files(
+    clips: Clips = None,
+    before: Annotated[
+        bool,
+        typer.Option("--before", help="Only the originals, more to a page."),
+    ] = False,
+    clip: Annotated[
+        str | None,
+        typer.Option(
+            help="One file, large: times across, and rows before, one for the mask "
+            "of each zone (white is graded) and after."
+        ),
+    ] = None,
+    count: Annotated[
+        int, typer.Option(min=1, max=6, help="With --clip: how many times of a video.")
+    ] = 4,
+    as_json: Json = False,
+) -> None:
+    """Make pictures of each file before and after its grade, whole, in pages."""
+    if clip and (clips or before):
+        raise UserError("--clip is for one file alone. Fix: leave out the others")
+    folder = announced_folder()
+    made = (
+        file_grades.clip_sheet(folder, clip, count)
+        if clip
+        else file_grades.sheet(folder, clips or [], before_only=before)
+    )
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+        return
+    for line in [*made.warnings, *made.files]:
+        say(line)
+
+
+@graded.command("scopes")
+def scopes_of_files(
+    clips: Clips = None,
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="With one clip: x,y, parts of its whole picture, on something that "
+            "should be grey."
+        ),
+    ] = None,
+    time: Annotated[
+        float | None,
+        typer.Option(help="With --at: the second of the file. Default the middle."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Measure the light and colour of files, as pmag scopes does for clips."""
+    if time is not None and at is None:
+        raise UserError("--time is the second to read --at. Fix: add --at x,y")
+    spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
+    made = file_grades.file_scopes(announced_folder(), clips or [], spot)
+    _print_scopes(made, at is not None, as_json)
+
+
+@graded.command("export")
+def export_graded_copies(
+    clips: Clips = None, dry_run: DryRun = False, as_json: Json = False
+) -> None:
+    """Write a graded copy of each graded file into Exports/Graded.
+
+    Videos become H.264 at their own size and frame rate with their sound, photos
+    JPEG at full size. Originals are not changed. Copies carry the capture time and,
+    for photos, the colour profile, and no location. A file at the place of a copy
+    that pmag didn't write, or that was changed since, is left alone. Stop it with
+    pmag render --cancel; the next run goes on.
+    """
+    folder = announced_folder()
+    if dry_run:
+        plan = file_grades.plan_export(folder, clips or [])
+        if as_json:
+            _print_json(plan.model_dump(mode="json"))
+            return
+        say(
+            f"It would make {len(plan.to_make)} copies, about {plan.estimated_mb:g} MB, "
+            f"with {plan.video_seconds:g} s of video, in {plan.place}."
+        )
+        _say_left_out(plan.current, plan.undecided, plan.not_ours | plan.failed)
+        return
+    done = file_grades.export(folder, clips or [])
+    if as_json:
+        _print_json(done.model_dump(mode="json"))
+        return
+    for path in done.made.values():
+        say(path)
+    _say_left_out(done.current, done.undecided, done.not_ours | done.failed)
+
+
+def _say_left_out(
+    current: list[str], undecided: list[str], refused: dict[str, str]
+) -> None:
+    if current:
+        say(f"Already there: {', '.join(current)}")
+    if undecided:
+        say(f"Not decided, so left out: {', '.join(undecided)}")
+    for name, reason in refused.items():
+        say(f"{name}: {reason}")
+
+
 @app.command("scopes")
 def scopes_(
     clip: Annotated[
@@ -2934,8 +3093,12 @@ def scopes_(
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
     made = scopes.scopes(announced_folder(), clip, spot)
+    _print_scopes(made, at is not None, as_json)
+
+
+def _print_scopes(made: scopes.Scopes, asked_at: bool, as_json: bool) -> None:
     if as_json:
-        unasked = None if at else {"clips": {"__all__": {"point"}}}
+        unasked = None if asked_at else {"clips": {"__all__": {"point"}}}
         _print_json(made.model_dump(exclude=unasked))
         return
     for each in made.clips:
