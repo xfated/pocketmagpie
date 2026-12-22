@@ -615,15 +615,22 @@ def _plan(
         )
     across, down = style.shape()
     shown = [
-        (file, view(file.video, across / down, c.subject, c.crops.get(name), mode))
+        (
+            file,
+            view(file.video, across / down, c.subject, c.crops.get(name), mode),
+            compose.surround_for(c.crops.get(name), mode, cut.settings.framing),
+        )
         for c in cut.clips
         if (file := files[c.file]).video
     ]
-    width, height, upscale = frame_size(style, shown)
-    if shown:
-        upscale = min(
-            upscale, _upscale_as_placed((width, height), name, mode, cut, files)
-        )
+    width, height, upscale = frame_size(
+        style, [(file, part) for file, part, _ in shown]
+    )
+    as_placed = (
+        _upscale(*surround.room((width, height)), [(file, part)])
+        for file, part, surround in shown
+    )
+    upscale = min(upscale, max(as_placed, default=0.0))
     return PlannedSize(
         format=name, width=width, height=height, mode=mode, upscale=upscale
     )
@@ -694,24 +701,6 @@ def frame_size(style: Format, shown: list[tuple[File, Box]]) -> tuple[int, int, 
         width, height = _size(style, long_edge * style.max_upscale / upscale)
         upscale = style.max_upscale
     return width, height, upscale
-
-
-def _upscale_as_placed(
-    size: tuple[int, int],
-    name: str,
-    mode: Mode,
-    cut: Revision,
-    files: dict[str, File],
-) -> float:
-    largest = 0.0
-    for clip in cut.clips:
-        file, crop = files[clip.file], clip.crops.get(name)
-        if not file.video:
-            continue
-        part = view(file.video, size[0] / size[1], clip.subject, crop, mode)
-        room = compose.surround_for(crop, mode, cut.settings.framing).room(size)
-        largest = max(largest, _upscale(*room, [(file, part)]))
-    return largest
 
 
 def _upscale(width: float, height: float, shown: list[tuple[File, Box]]) -> float:
