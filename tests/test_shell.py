@@ -2716,3 +2716,18 @@ def test_a_slow_check_for_the_app_does_not_leave_a_second_app_running_after_a_re
         assert time.monotonic() < deadline
         time.sleep(0.05)
     assert {id(each) for each in stops} == {id(each) for each in started}
+
+
+@pytest.mark.parametrize(
+    ("handler", "late"),
+    [("on_note", shell.Note("late")), ("on_command_output", shell.CommandOutput(0))],
+)
+def test_a_message_from_a_thread_that_arrives_after_closing_began_is_dropped(
+    handler, late
+):
+    async def script(pilot, shown):
+        pass
+
+    shown = drive(script, PORT)
+    assert not shown.is_running
+    getattr(shown, handler)(late)

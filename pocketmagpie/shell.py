@@ -9,11 +9,11 @@ import threading
 import time
 import traceback
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, Literal, NamedTuple
+from typing import Any, ClassVar, Literal, NamedTuple
 
 from rich.console import Console
 from rich.text import Text
@@ -590,6 +590,16 @@ class CommandLine(Input):
     ]
 
 
+def _while_open[M: Message](
+    handler: Callable[[Any, M], None],
+) -> Callable[[Any, M], None]:
+    def guarded(self: Any, message: M) -> None:
+        if self.is_running:
+            handler(self, message)
+
+    return guarded
+
+
 class ShellApp(App[str | None]):
     CSS = """
     #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
@@ -718,6 +728,7 @@ class ShellApp(App[str | None]):
         if not get_current_worker().is_cancelled:
             self.post_from_thread(Refreshed(panel, seen, fresh, finished))
 
+    @_while_open
     def on_refreshed(self, message: Refreshed) -> None:
         self.seen = message.seen
         self.parts = message.panel
@@ -895,6 +906,7 @@ class ShellApp(App[str | None]):
         elif answer and not answer.opened:
             self.note_from_thread(chat.no_browser_note(answer.url))
 
+    @_while_open
     def on_note(self, message: Note) -> None:
         self.write(message.text)
 
@@ -973,6 +985,7 @@ class ShellApp(App[str | None]):
         if self.waiting.add(lines):
             self.post_from_thread(CommandOutput())
 
+    @_while_open
     def on_command_output(self, message: CommandOutput) -> None:
         skipped, lines = self.waiting.take()
         if skipped:
