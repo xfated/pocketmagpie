@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -36,6 +37,7 @@ from pocketmagpie.scan import library, scan
 from pocketmagpie.state import CutoutsSettings, FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
+    ToolError,
     encode_gray_frames,
     ffmpeg_filters,
     find_tool,
@@ -337,6 +339,16 @@ def test_following_what_is_inside_does_not_lag_behind_it(tmp_path, step):
     assert found == pytest.approx((89 * step, 0), abs=0.5)
 
 
+def test_a_small_shape_is_followed_by_points_clear_of_its_edge():
+    fine = np.random.default_rng(1).integers(0, 255, (120, 120), np.uint8)
+    picture = cv2.GaussianBlur(fine, (0, 0), 1)
+    drawn = np.array([(40, 40), (68, 40), (68, 68), (40, 68)], float)
+    found = shape_follow._features(picture, drawn).reshape(-1, 2)
+    assert len(found) >= shape_follow.FEWEST_GOOD
+    clear = shape_follow.EDGE_PIXELS
+    assert found.min() >= 40 + clear and found.max() <= 68 - clear
+
+
 def test_a_wide_edge_is_drawn_small_and_looks_as_drawn_at_full_size(monkeypatch):
     size = (320, 180)
     points = np.array([(-30.0, 20), (200, 40), (330, 190), (90, 150)])
@@ -382,6 +394,8 @@ def test_a_shape_is_followed_to_every_frame_asked_for_far_outside_the_shot(proje
 def test_the_frame_a_shape_was_drawn_on_is_the_first_at_or_after_its_time(project):
     filmed = zones.Filmed(project, file_of(project, "pan.mp4"), 0, 1, False)
     assert [filmed.frame(n / RATE) for n in (10, 10.4, 10.6)] == [10, 11, 11]
+    as_printed = [round(n / RATE, 3) for n in range(20)]
+    assert [filmed.frame(time) for time in as_printed] == [*range(20)]
 
 
 @pytest.mark.parametrize(
@@ -475,6 +489,29 @@ def test_a_graph_too_long_for_one_argument_goes_in_a_file_for_a_transition_too(
     rendered_frames(project, "landscape_1080")
     assert any("-filter_complex_script" in options for options in given)
     assert not any("-filter_complex" in options for options in given)
+
+
+@pytest.mark.parametrize("longest", [60_000, 100])
+def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filters_are(
+    tmp_path, monkeypatch, longest
+):
+    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", longest)
+    state = open_folder(tmp_path)
+    filters = "fps=30:start_time=0," + "null," * 30 + "null"
+    options = render._filter_option(state, filters, whole=True)
+    given = []
+
+    def refusing_to_seek(*arguments):
+        given.append(arguments)
+        if "-ss" in arguments:
+            raise ToolError("Output file is empty")
+
+    render._play(refusing_to_seek, [(tmp_path / "a.mp4", "2.5", 1)], options)
+    [found] = [
+        each for each in map(str, given[-1]) if "null" in each or each.endswith("txt")
+    ]
+    text = found if "null" in found else Path(found).read_text()
+    assert "trim=start=2.500000" in text
 
 
 def test_a_zone_holds_through_the_mix_to_the_next_shot(project, monkeypatch):
@@ -688,11 +725,11 @@ def test_a_missing_cut_out_holds_back_only_its_own_clip(project, monkeypatch):
     made = pmag("contact-sheet", "--grade")
     [warned] = made["warnings"]
     assert "Clip 1" in warned and "pmag cutouts" in warned
+    incomplete = cv2.imread(made["file"]) * 1.0
     said = CliRunner().invoke(app, ["contact-sheet", "--grade"]).stdout
     assert "pmag cutouts" in said
     size = cut_out_size(file_of(project, "pan.mp4").video)
     saved_cut_out(project, 0, 0.6, (0.6, 0.5), np.ones((size[1], size[0]), bool))
     whole = pmag("contact-sheet", "--grade")
     assert whole["warnings"] == []
-    assert whole["file"] != made["file"]
-    assert np.abs(cv2.imread(whole["file"]) - cv2.imread(made["file"]) * 1.0).max() > 40
+    assert np.abs(cv2.imread(whole["file"]) - incomplete).max() > 40

@@ -22,7 +22,7 @@ from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size
-from pocketmagpie.edit import clip_numbered, show
+from pocketmagpie.edit import clip_and_file, show
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import view
 from pocketmagpie.insets import Inset
@@ -724,11 +724,10 @@ class GradeSheet(State):
 def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     cut = cut or load_revision(folder)
     drawable, warnings = _without_missing_cut_outs(folder, cut)
-    name = f"grade-{cut.alternative}-{cut.revision}"
-    if warnings:
-        name += "-incomplete"
-    path = project_folder(folder) / "sheets" / f"{name}.jpg"
-    if warnings or not path.exists():
+    name = f"grade-{cut.alternative}-{cut.revision}.jpg"
+    path = project_folder(folder) / "sheets" / name
+    cut_outs_can_change = any(clip.zones for clip in cut.clips)
+    if cut_outs_can_change or not path.exists():
         replace_file(path, _jpg(_graded_cells(folder, drawable)))
     return GradeSheet(file=str(share_sheet(folder, path)), warnings=warnings)
 
@@ -793,19 +792,10 @@ class ClipGradeSheet(State):
     zones: list[ZoneSeen]
 
 
-def clip_of_reel(
-    cut: Revision, files: dict[str, File], number: int
-) -> tuple[Clip, File]:
-    clip = clip_numbered(cut.clips, number)
-    if clip.file not in files:
-        raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
-    return clip, files[clip.file]
-
-
 def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
     cut = load_revision(folder)
     files = {file.id: file for file in clips(folder)}
-    clip, file = clip_of_reel(cut, files, number)
+    clip, file = clip_and_file(cut.clips, files, number)
     assert file.video
     [planned, *_] = planned_sizes(folder, final=False)
     width = SHEET_PIXELS // count - GAP_PIXELS

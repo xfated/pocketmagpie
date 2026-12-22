@@ -2,7 +2,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -1308,6 +1308,15 @@ def clip_numbered(clips: list[Clip], number: int) -> Clip:
     return clips[number - 1]
 
 
+def clip_and_file(
+    clips: list[Clip], files: Mapping[str, File], number: int
+) -> tuple[Clip, File]:
+    clip = clip_numbered(clips, number)
+    if clip.file not in files:
+        raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+    return clip, files[clip.file]
+
+
 def _plain_speed(clip: Clip, number: int) -> float:
     if isinstance(clip.speed, list):
         raise UserError(
@@ -1584,10 +1593,9 @@ def zones(folder: Folder, number: int, text: str) -> Revision:
     found = _parsed_zones(text)
 
     def change(clips: list[Clip]) -> list[Clip]:
-        old = clip_numbered(clips, number)
         files = {file.id: file for file in videos(folder)}
-        if not (file := files.get(old.file)) or not file.video:
-            raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+        old, file = clip_and_file(clips, files, number)
+        assert file.video
         if late := late_problem(found, file.video.duration, file.kind == "photo"):
             raise UserError(f"Clip {number}: {late}")
         clips[number - 1] = old.model_copy(update={"zones": found, "pinned": True})

@@ -19,6 +19,7 @@ from pocketmagpie.colour import (
 )
 from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
+from pocketmagpie.edit import clip_and_file
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips
 from pocketmagpie.render import PlannedSize, planned_sizes
@@ -125,7 +126,7 @@ def _clip_scopes(
     number: int,
     spot: Spot | None,
 ) -> ClipScopes:
-    clip, file = sheets.clip_of_reel(cut, files, number)
+    clip, file = clip_and_file(cut.clips, files, number)
     assert file.video and file.clip
     uncropped = clip.model_copy(update={"crops": {}, "subject": None})
     before = Camera(

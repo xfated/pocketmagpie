@@ -35,7 +35,6 @@ from pocketmagpie.assemble import (
     Clip,
     Revision,
     begin,
-    footage_span,
     load_revision,
     slowest,
 )
@@ -483,7 +482,7 @@ def _stabilising(
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
 
 
-def _followed(
+def followed(
     shown: Clip | Inset,
     file: File,
     shape: float,
@@ -521,9 +520,7 @@ def _with_follow(
         frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
     )
     mode = shot_mode if inset.window else "fill"
-    path = _followed(
-        inset, layer.file, width / height, inset.crops.get(name), mode, cut
-    )
+    path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
@@ -611,7 +608,7 @@ def frame_options(
     clip: Clip,
     file: File,
     size: tuple[int, int],
-    at: Seconds | None = None,
+    at: Seconds,
     show_mask: bool = False,
 ) -> list[str]:
     assert file.video
@@ -619,14 +616,13 @@ def frame_options(
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
     fps = presets(folder).formats[planned.format].fps
-    seen = sum(footage_span(clip)) / 2 if at is None else at
     graded = _clip_grading(
         folder,
         clip,
         file,
         cut,
         fps,
-        partial(_frame_of_still, seen, fps),
+        partial(_frame_of_still, at, fps),
         show_mask=show_mask,
     )
     return _filters(
@@ -817,17 +813,24 @@ def _filters(
 
 # One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
 LONGEST_INLINE_FILTERS = 60_000
+WHOLE_GRAPH_SCRIPT = "-filter_complex_script"
+FILTER_SCRIPT = "-filter_script:v"
 
 
 def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list[str]:
     if len(filters) <= LONGEST_INLINE_FILTERS:
         return ["-filter_complex" if whole else "-vf", filters]
-    script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
+    script = _filter_script(folder.state / "cache/filters", filters)
+    return [WHOLE_GRAPH_SCRIPT if whole else FILTER_SCRIPT, str(script)]
+
+
+def _filter_script(directory: Path, filters: str) -> Path:
+    script = directory / f"{fingerprint(filters)[3:27]}.txt"
     if not script.exists():
         refuse_links(script)
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(filters)
-    return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
+    return script
 
 
 def instance_names(uses: list[effects.Use]) -> list[str]:
@@ -1025,7 +1028,7 @@ class Shoot:
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
-        path = _followed(
+        path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)
@@ -1353,13 +1356,23 @@ def _play(
         # jump into that finds no frame, so play each file from its start.
         slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
-        make(*playing, *(_trimmed(option, slowed) for option in options))
+        make(*playing, *_played_from_the_start(options, slowed))
 
 
 def _plain(speed: Speed) -> float:
     if isinstance(speed, list):
         raise ToolError("A shot with keyed speed can't be played from the file's start")
     return speed
+
+
+def _played_from_the_start(options: list[str], starts: list[float]) -> list[str]:
+    trimmed = [_trimmed(option, starts) for option in options]
+    for place, option in enumerate(options):
+        if option in (WHOLE_GRAPH_SCRIPT, FILTER_SCRIPT):
+            script = Path(options[place + 1])
+            filters = _trimmed(script.read_text(), starts)
+            trimmed[place + 1] = str(_filter_script(script.parent, filters))
+    return trimmed
 
 
 def _trimmed(option: str, starts: list[float]) -> str:

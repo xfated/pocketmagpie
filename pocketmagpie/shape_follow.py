@@ -13,6 +13,7 @@ from pocketmagpie.state import State, refuse_links, short_fingerprint
 FOLLOW_VERSION = 2
 CHUNK_FRAMES = 60
 MOST_FEATURES = 400
+FEATURES_APART = 5, 3, 2
 FEWEST_GOOD = 8
 MOST_ROUND_TRIP_PIXELS = 1.0
 # OpenCV's own 3 takes a subject that moves 2 pixels a frame for the still background.
@@ -143,9 +144,11 @@ def _shrunk(mask: Picture) -> Picture:
     return np.asarray(cv2.erode(mask, np.ones((side, side), np.uint8)), np.uint8)
 
 
-def _corners(picture: Picture, where: Picture | None) -> Any:
+def _corners(
+    picture: Picture, where: Picture | None, apart: int = FEATURES_APART[0]
+) -> Any:
     return cv2.goodFeaturesToTrack(
-        picture, MOST_FEATURES, qualityLevel=0.01, minDistance=5, mask=where
+        picture, MOST_FEATURES, qualityLevel=0.01, minDistance=apart, mask=where
     )
 
 
@@ -157,8 +160,12 @@ def _features(picture: Picture, inside: Polygon | None) -> Any:
     if inside is None:
         return _corners(picture, None)
     filled = _filled(inside, picture.shape)
-    found = _corners(picture, _shrunk(filled))
-    return found if _enough(found) else _corners(picture, filled)
+    clear_of_the_edge = _shrunk(filled)
+    for apart in FEATURES_APART:
+        found = _corners(picture, clear_of_the_edge, apart)
+        if _enough(found):
+            return found
+    return _corners(picture, filled)
 
 
 def _flowed(before: Picture, after: Picture, points: Any) -> tuple[Any, Any, Any]:

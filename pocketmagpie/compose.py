@@ -356,7 +356,7 @@ class Span(NamedTuple):
     stop: int
 
 
-def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
+def shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
     inner = inner_size(file, shot, frame)
     starts = [
         math.trunc((edge - size) / 4) * 2
@@ -402,7 +402,7 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     shot = view(file.video, width / height, inset.subject, crop, scene.mode)
     behind = behind_for(crop, scene.mode, scene.framing)
     shot_x, shot_y = (
-        _shot_spans(file, shot, scene.frame)
+        shot_spans(file, shot, scene.frame)
         if behind == "black"
         else (Span(0, width), Span(0, height))
     )

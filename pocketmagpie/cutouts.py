@@ -102,11 +102,16 @@ def overlap(a: Matte, b: Matte) -> float:
 
 
 def box_of(matte: Matte) -> Box:
+    left, top, wide, high = exact_box(matte)
+    return round(left, 3), round(top, 3), round(wide, 3), round(high, 3)
+
+
+def exact_box(matte: Matte) -> Box:
     height, width = matte.shape
     rows, columns = np.flatnonzero(matte.any(axis=1)), np.flatnonzero(matte.any(axis=0))
     left, top = float(columns[0]) / width, float(rows[0]) / height
     right, bottom = float(columns[-1] + 1) / width, float(rows[-1] + 1) / height
-    return round(left, 3), round(top, 3), round(right - left, 3), round(bottom - top, 3)
+    return left, top, right - left, bottom - top
 
 
 def _under(candidates: Sequence[Matte], at: Point | None) -> Matte | None:
@@ -347,13 +352,12 @@ def frame_at_or_before(seconds: Seconds, rate: float) -> int:
 # After `-ss seek`, ffmpeg starts at the first proxy frame at or after the seek, and its
 # `fps` filter shows in each reel slot the latest frame whose time rounds to that slot or
 # before.
-def frame_shown(seek: Seconds, slot_middle: Seconds, rate: float) -> int:
-    latest = first_frame_from(seek + slot_middle, rate) - 1
-    return max(first_frame_from(seek, rate), latest)
-
-
 def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
-    return frame_shown(seek, (slot + 0.5) / fps, rate)
+    return frame_shown(seek, seek + (slot + 0.5) / fps, rate)
+
+
+def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:
+    return max(first_frame_from(seek, rate), first_frame_from(due, rate) - 1)
 
 
 def cut_out_size(video: Video) -> tuple[int, int]:
@@ -601,13 +605,14 @@ def saved_cutouts(
     at: Point | None,
     guess: Guess,
     shorter_fix: str = LAND_EARLIER_FIX,
+    afterwards: str = "render again",
 ) -> Path:
     found = _located(folder, clip, start, end, of, at, guess, shorter_fix)
     if not found.path.exists():
         raise UserError(
             f"{clip} {found.start:g}-{found.end:g} s has no saved cut-out. Fix: on a "
             f"Mac, run {cutouts_command(clip, found.start, found.end, of, at, guess)}, "
-            "then render again"
+            f"then {afterwards}"
         )
     _saved_report(found.path)
     return found.path

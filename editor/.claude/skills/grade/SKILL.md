@@ -65,8 +65,10 @@ else instead.
   camera, the default), `inside` (moves with what is in it) or `none`. Trace the thing with as
   many points as it needs, never a box, and go past the edge of the picture where the thing does.
 - `object`: a thing cut out with `pmag cutouts`. `at` is the point on it. Run
-  `pmag cutouts <clip> --start <in> --end <out> --of things --at x,y` first, with the shot's
-  own in and out. Without the cut-out, the render stops and prints the command. Best for a person, a car, a tree.
+  `pmag cutouts <clip> --start <in> --end <out> --of <people or things> --at x,y` first, with
+  the shot's own in and out and the zone's `of`. Without the cut-out, the render stops and
+  prints the command. Best for a person, a car, a tree, and for anything small that moves,
+  because `follow: inside` drifts on a shape under a twentieth of the picture's width.
 
 They run in the order of the list, after the clip's grade and before the reel's, and each
 sees what the one before left. Up to 8 a shot; one or two is usual.

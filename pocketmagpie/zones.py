@@ -50,6 +50,8 @@ SIGMAS_PER_EDGE = 3
 ANTIALIASING = 4
 SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
+# `pmag frames` prints times to 3 decimals, so a frame's time can read a little late.
+MOST_ROUNDED_UP = 0.0005
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
 GRAY_TO_RGB16 = f"format=gbrp,{colour.SAME_LEVELS_IN_RGB},format=gbrp16le"
 
@@ -320,7 +322,8 @@ def clip_frames(
         )
 
     return [
-        frame_shown(read_from, into_clip(slot), rate) for slot in range(max(1, frames))
+        frame_shown(read_from, read_from + into_clip(slot), rate)
+        for slot in range(max(1, frames))
     ]
 
 
@@ -417,7 +420,8 @@ class Filmed(NamedTuple):
         return max(0, first_frame_from(self.file.video.duration, self.rate) - 1)
 
     def frame(self, seconds: Seconds) -> int:
-        return min(max(0, first_frame_from(seconds, self.rate)), self.last_frame)
+        first = first_frame_from(seconds - MOST_ROUNDED_UP, self.rate)
+        return min(max(0, first), self.last_frame)
 
 
 def following(
