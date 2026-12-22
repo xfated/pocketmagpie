@@ -259,9 +259,7 @@ def test_a_letter_one_pixel_thin_is_glass_without_speckle(tmp_path, letters):
 
 def test_a_change_of_the_glass_does_not_draw_the_text_again(tmp_path, letters, drawn):
     filter_of(canvas(tmp_path), glass=True, glass_light=0)
-    filter_of(
-        canvas(tmp_path), glass=True, glass_light=90, glass_shine=0.5, shadow=0.5
-    )
+    filter_of(canvas(tmp_path), glass=True, glass_light=90, glass_shine=0.5, shadow=0.5)
     assert len(list(tmp_path.glob("glass-shape-*"))) == 1
     changed = {"glass_frost": 0.02, "glass_bend": 0.2, "glass_fringe": 0}
     filter_of(canvas(tmp_path), glass=True, glass_edge=0.2, glass_tint=0.5, **changed)

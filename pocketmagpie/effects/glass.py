@@ -7,7 +7,6 @@ from pocketmagpie.effects.base import (
     LAYER_MIX,
     Canvas,
     colour_channels,
-    covered_frames,
     held_frames,
     just_before_each_frame,
     layer_source,
@@ -109,9 +108,7 @@ def _bent(on: Canvas, shape: drawing.Shape) -> list[str]:
     return [split, *shifted, f"{merged}mergeplanes=0x001020:gbrp"]
 
 
-def _on_the_covered_part(
-    on: Canvas, text: Path, settings: dict[str, Any]
-) -> list[str]:
+def _on_the_covered_part(on: Canvas, text: Path, settings: dict[str, Any]) -> list[str]:
     shape = _shape(on, settings)
     layer, paint = _layers(on, text, shape, settings)
     name = f"{on.instance}_glass"
