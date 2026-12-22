@@ -144,5 +144,6 @@ user's yes.
 
 A saved request is only on the user's Mac. Say so, and never say that it was sent. To send it
 to the maker of PocketMagpie, the user types `/send-request <number>` in the `pmag` pane beside
-the chat (or runs `pmag send-request <number>` in their own terminal). It becomes a public
-GitHub issue, so keep file names, clip numbers, people and places out of both texts.
+the chat (or runs `pmag send-request <number>` in their own terminal), reads what it shows, and
+runs the `--yes` command it gives. It becomes a public GitHub issue, so keep file names, clip
+numbers, people and places out of both texts.

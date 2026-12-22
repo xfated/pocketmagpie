@@ -396,8 +396,8 @@ class ToolRequest(State):
     actor: str = "unknown"
     built: AwareDatetime | None = None
     skill: str | None = None
-    shown: AwareDatetime | None = None
-    opened: AwareDatetime | None = None
+    shown: str | None = None
+    started: AwareDatetime | None = None
     issue: str | None = None
 
 

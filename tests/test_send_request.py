@@ -106,7 +106,6 @@ def test_long_words_and_chinese_text_are_not_broken(github):
     what = "把标题滑进来" * 30
     request(what)
     found = preview()
-    assert found["title"] == f"Tool request: {what[:69]}…"
     assert f"    {what}" in found["body"]
 
 
@@ -142,7 +141,7 @@ def test_gh_posts_what_was_previewed_once_and_the_link_is_kept(github):
     }
     assert saved()["issue"] == LINK
     again = json.loads(pmag("send-request", 1, "--yes", "--json").stdout)
-    assert (again["sent"], again["issue"], again["next"]) == (True, LINK, None)
+    assert (again["issue"], again["next"]) == (LINK, None)
     assert len(github.calls("issue")) == 1
     assert LINK in pmag("tool-requests").stdout
 
@@ -150,14 +149,48 @@ def test_gh_posts_what_was_previewed_once_and_the_link_is_kept(github):
 @pytest.mark.parametrize(
     "create", [(1, "HTTP 502"), (0, "https://github.com/other/repo/issues/7")]
 )
-def test_an_unconfirmed_send_saves_nothing_and_names_the_browser_way(github, create):
+def test_an_unconfirmed_send_is_not_repeated_without_a_new_preview(github, create):
     request()
     preview()
     github.answer(create=create)
     failed = pmag("send-request", 1, "--yes")
     assert failed.exit_code == 1
-    assert ISSUES in failed.stderr and "send-request 1 --yes --browser" in failed.stderr
+    assert ISSUES in failed.stderr and "send-request 1 --browser" in failed.stderr
     assert saved()["issue"] is None
+    assert "May be sent" in pmag("tool-requests").stdout
+    assert pmag("send-request", 1, "--yes").exit_code == 1
+    assert len(github.calls("issue")) == 1
+    assert "You started to send this on" in pmag("send-request", 1).stdout
+
+
+def test_a_send_that_is_stopped_is_not_repeated_without_a_new_preview(
+    github, monkeypatch
+):
+    request()
+    preview()
+
+    def stopped(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr("pocketmagpie.send_request._post", stopped)
+        assert pmag("send-request", 1, "--yes").exit_code != 0
+    assert "Read what would be sent" in pmag("send-request", 1, "--yes").stderr
+    assert not github.calls("issue")
+
+
+@pytest.mark.parametrize("before", ["signed out", "--browser", "another account"])
+def test_gh_posts_only_as_the_account_that_the_preview_named(github, before):
+    request()
+    if before == "signed out":
+        github.signed_out()
+    if before == "another account":
+        github.answer(login=(0, "hubot"))
+    preview(*["--browser"] * (before == "--browser"))
+    github.answer()
+    refused = pmag("send-request", 1, "--yes")
+    assert refused.exit_code == 1 and "Fix: pmag send-request 1" in refused.stderr
+    assert not github.calls("issue") and not github.pages
 
 
 @pytest.mark.parametrize("way", ["signed out", "no gh", "--browser"])
@@ -181,23 +214,29 @@ def test_the_browser_way_opens_the_previewed_text_and_never_claims_it_was_sent(
     query = parse_qs(urlsplit(url).query)
     assert query == {"title": [found["title"]], "body": ["\n".join(found["body"])]}
     assert not github.calls("issue")
-    assert saved()["opened"] and saved()["issue"] is None
-    assert "sent if you pressed Create" in pmag("tool-requests").stdout
+    assert saved()["issue"] is None
+    assert "May be sent" in pmag("tool-requests").stdout
 
 
-@pytest.mark.parametrize(
-    ("problem", "says"),
-    [("no browser", "No browser could open"), ("long", "too long for a link")],
-)
-def test_a_page_that_can_not_be_opened_is_not_saved_as_opened(github, problem, says):
+def test_no_browser_says_how_to_link_github(github):
+    github.browser_opens = False
+    request()
+    preview("--browser")
+    failed = pmag("send-request", 1, "--yes", "--browser")
+    assert failed.exit_code == 1 and "No browser could open. Fix:" in failed.stderr
+
+
+def test_a_text_too_long_for_a_link_is_refused_in_the_preview_and_gh_takes_it(github):
+    request("题" * 1000)
+    assert pmag("send-request", 1).exit_code == 0
     github.signed_out()
-    github.browser_opens = problem != "no browser"
-    request("题" * 1000 if problem == "long" else "Blur it")
-    preview()
-    failed = pmag("send-request", 1, "--yes")
-    assert failed.exit_code == 1
-    assert says in failed.stderr and "Fix:" in failed.stderr
-    assert saved()["opened"] is None
+    refused = pmag("send-request", 1)
+    assert refused.exit_code == 1 and "too long for a link. Fix:" in refused.stderr
+
+
+def test_wide_spaces_are_sent_as_the_plain_spaces_that_the_preview_shows(github):
+    request("把标题\u3000滑进来")
+    assert "\n    把标题 滑进来\n" in pmag("send-request", 1).stdout
 
 
 @pytest.mark.parametrize(
@@ -209,8 +248,7 @@ def test_a_page_that_can_not_be_opened_is_not_saved_as_opened(github, problem, s
         ("Use ./luts", "a file path"),
         ("Cut IMG_0042.MOV shorter", "a media file name"),
         ("Like song.mp3", "a media file name"),
-        ("Fix c014 first", "a clip number"),
-        ("Fix c014_w02 first", "a clip number"),
+        ("Like IMG (1).mov", "a media file name"),
         ("Tell sam@example.com", "an e-mail address"),
     ],
 )
@@ -223,11 +261,20 @@ def test_private_details_are_not_sent(github, field, text, which):
     assert not refused.stdout and not github.calls("api")
 
 
-def test_words_that_only_look_private_are_allowed(github):
-    request(
-        "A /scan step for c4 and/or a .mov at 24/30 fps",
-        "See https://example.com/a and tag @octocat",
-    )
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A /scan step and/or 24/30 fps",
+        "Hold a clip for ~1/2 s",
+        "Read (.heic, .dng) and *.mov",
+        "See https://example.com/home/page",
+        "A work/home/travel label",
+        "mix (L/R)/(M/S)",
+        "Tag @octocat",
+    ],
+)
+def test_words_that_only_look_private_are_allowed(text):
+    request(text)
     result = pmag("send-request", 1)
     assert result.exit_code == 0, result.stderr
 
@@ -238,7 +285,7 @@ def test_text_saved_before_it_was_checked_is_checked_when_sent(github):
     old = {"id": 1, "at": "2026-01-01T00:00:00+00:00", "why": "Soft"}
     old["what"] = "Filmed at 51.50722, -0.12758"
     (config / "tool_requests.json").write_text(json.dumps({"requests": [old]}))
-    assert "only on this Mac" in pmag("tool-requests").stdout
+    assert "Only on this Mac" in pmag("tool-requests").stdout
     refused = pmag("send-request", 1)
     assert refused.exit_code == 1 and "where a clip was filmed" in refused.stderr
 

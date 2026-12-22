@@ -17,28 +17,32 @@ from pocketmagpie.state import (
     changed_requests,
     numbered_request,
     refuse_claude,
+    tool_requests,
 )
 from pocketmagpie.tools import ToolError, open_page, run_gh
 
 REPOSITORY = "github.com/xfated/pocketmagpie"
 ISSUES = f"https://{REPOSITORY}/issues"
-# GitHub answers 414 to long links.
-LINK_LENGTH = 8000
+# GitHub answers 414 to long links and doesn't publish the limit. Its sign-in page puts the
+# link inside another one, encoded again, which makes it up to 1.7 times as long.
+LINK_LENGTH = 4800
 TITLE_LENGTH = 70
 BODY_WIDTH = 88
 QUOTED_INDENT = "    "
 LINK_GITHUB = "brew install gh && gh auth login"
+# With spaces, which a GitHub name can't have.
+BROWSER = "the browser"
 
 _MEDIA = "|".join(sorted(suffix.removeprefix(".") for suffix in VIDEO | PHOTO | AUDIO))
 # An issue is public, so text that points at the user's files or names a person's address
-# is refused. A single `/word`, such as /scan, and `and/or` are not paths.
+# is refused.
 _PRIVATE = {
     "a file path": (
-        r"~[\w.-]*/|(?<![\w.:/])/[^\s/]+/[^\s]|/(?:Users|Volumes|home|private)/"
+        r"(?<!\w)~(?:[A-Za-z][\w.-]*)?/|(?<![\w.:/)])/[^\s/]+/[^\s]"
+        r"|(?<![A-Za-z0-9.])/(?:Users|Volumes|home|private)/"
         r"|(?<![\w.])\.\.?/\S|\b[A-Za-z]:\\|(?i:file:/)"
     ),
-    "a media file name": rf"(?i)[^\s/]\.(?:{_MEDIA})(?![a-z0-9])",
-    "a clip number": r"(?<![A-Za-z0-9])c\d{3,}(?:_w\d+)?(?![A-Za-z0-9])",
+    "a media file name": rf"(?i)[\w)\]]\.(?:{_MEDIA})(?![a-z0-9])",
     "an e-mail address": r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}",
 }
 
@@ -48,10 +52,9 @@ class Sending:
     request: int
     title: str
     body: list[str]
-    sent: bool
-    opened: bool
+    started: bool
     issue: str | None
-    next: str | None
+    next: str | None = None
 
 
 def saved_message(number: int) -> str:
@@ -65,10 +68,10 @@ def saved_message(number: int) -> str:
 
 def whereabouts(request: ToolRequest) -> str:
     if request.issue:
-        return request.issue
-    if request.opened:
-        return "opened on GitHub, sent if you pressed Create there"
-    return "only on this Mac"
+        return f"Sent: {request.issue}"
+    if request.started:
+        return f"May be sent. To see if it is there: {ISSUES}"
+    return "Only on this Mac"
 
 
 def send_request(
@@ -78,28 +81,44 @@ def send_request(
         "Only a person sends a tool request. "
         f"Fix: {ask_user_to(f'send-request {number}')}."
     )
-    with changed_requests() as requests:
-        request = numbered_request(requests, number)
-        if request.issue:
-            made = _sending(request)
-            return made, f"Tool request {number} is already sent: {request.issue}"
-        _refuse_private(request)
-        if not yes:
-            return _preview(request, browser=browser, plain=plain)
-        if not request.shown:
-            raise UserError(
-                "Read what would be sent first. "
-                f"Fix: {_command(number, browser=browser)}"
-            )
-        if not browser and _account():
-            request.issue = _post(number, _sending(request))
-            return _sending(request), f"Sent: {request.issue}"
-        _open_form(number, _sending(request))
-        request.opened = datetime.now().astimezone()
-        return _sending(request, opened=True), (
-            f"Opened tool request {number} on GitHub. Nothing is sent until you sign in "
+    request = numbered_request(tool_requests(), number)
+    if request.issue:
+        return _sending(
+            request
+        ), f"Tool request {number} is already sent: {request.issue}"
+    _refuse_private(request)
+    way = BROWSER if browser else _account() or BROWSER
+    if way == BROWSER:
+        _form_link(_sending(request))
+    if not yes:
+        if plain:
+            with changed_requests() as requests:
+                numbered_request(requests, number).shown = way
+        return _preview(request, way, browser=browser)
+    made = _sending(_started(number, way, browser=browser))
+    if way == BROWSER:
+        _open_form(made)
+        return made, (
+            f"Opened tool request {number} on GitHub. It is sent only when you sign in "
             "and press Create there."
         )
+    made.issue = _post(made)
+    with changed_requests() as requests:
+        numbered_request(requests, number).issue = made.issue
+    return made, f"Sent: {made.issue}"
+
+
+def _started(number: int, way: str, *, browser: bool) -> ToolRequest:
+    with changed_requests() as requests:
+        request = numbered_request(requests, number)
+        if request.shown != way:
+            raise UserError(
+                "Read what would be sent, and how, first. "
+                f"Fix: {_command(number, browser=browser)}"
+            )
+        request.shown = None
+        request.started = datetime.now().astimezone()
+    return request
 
 
 def _command(number: int, *, yes: bool = False, browser: bool = False) -> str:
@@ -118,11 +137,15 @@ def _refuse_private(request: ToolRequest) -> None:
                 )
 
 
-def _indented(text: str) -> list[str]:
+def _with_plain_spaces(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _quoted(text: str) -> list[str]:
     # A code block, so that a name, a number, a link or HTML in the text, which may come
     # from footage, does nothing on GitHub.
     return textwrap.wrap(
-        text.strip(),
+        text,
         BODY_WIDTH,
         initial_indent=QUOTED_INDENT,
         subsequent_indent=QUOTED_INDENT,
@@ -131,12 +154,11 @@ def _indented(text: str) -> list[str]:
     )
 
 
-def _sending(request: ToolRequest, *, opened: bool = False) -> Sending:
-    what = request.what.strip()
-    if len(what) > TITLE_LENGTH:
-        what = what[: TITLE_LENGTH - 1] + "…"
-    body = ["**What it must do**", "", *_indented(request.what), ""]
-    body += ["**Why**", "", *_indented(request.why), ""]
+def _sending(request: ToolRequest) -> Sending:
+    what, why = map(_with_plain_spaces, (request.what, request.why))
+    short = what if len(what) <= TITLE_LENGTH else what[: TITLE_LENGTH - 1] + "…"
+    body = ["**What it must do**", "", *_quoted(what), ""]
+    body += ["**Why**", "", *_quoted(why), ""]
     if request.skill:
         body += [f"A change to the `{request.skill}` editor skill.", ""]
     body += [
@@ -145,12 +167,10 @@ def _sending(request: ToolRequest, *, opened: bool = False) -> Sending:
     ]
     return Sending(
         request=request.id,
-        title=f"Tool request: {what}",
+        title=f"Tool request: {short}",
         body=body,
-        sent=request.issue is not None,
-        opened=opened,
+        started=request.started is not None,
         issue=request.issue,
-        next=None,
     )
 
 
@@ -161,48 +181,42 @@ def _account() -> str | None:
         return None
 
 
-def _preview(
-    request: ToolRequest, *, browser: bool, plain: bool
-) -> tuple[Sending, str]:
+def _preview(request: ToolRequest, way: str, *, browser: bool) -> tuple[Sending, str]:
     made = _sending(request)
     made.next = _command(request.id, yes=True, browser=browser)
-    account = None if browser else _account()
-    if account:
-        how = [f"pmag posts it with gh, signed in to GitHub as {account}."]
-    else:
-        opens = "Your browser opens GitHub with this filled in."
-        how = [f"{opens} Sign in there and press Create."]
-        if not browser:
-            how.append(
-                f"To let pmag post it for you, run {LINK_GITHUB} in your own terminal."
-            )
     lines = ["Title:", "", QUOTED_INDENT + made.title, "", *made.body, ""]
+    if request.started:
+        lines += [
+            (
+                f"You started to send this on {request.started:%-d %B at %H:%M}. Send it again "
+                f"only if it isn't there: {ISSUES}"
+            )
+        ]
     lines += [
-        "Nothing is sent yet. The issue will be public, under your GitHub name.",
-        *how,
-        f"To send it: {made.next}",
+        "This has sent nothing. The issue will be public, under your GitHub name."
     ]
-    if plain:
-        request.shown = datetime.now().astimezone()
-    return made, "\n".join(lines)
+    if way != BROWSER:
+        lines += [f"pmag posts it with gh, signed in to GitHub as {way}."]
+    else:
+        lines += [
+            "Your browser opens GitHub with this filled in. Sign in there and press Create."
+        ]
+        if not browser:
+            lines += [
+                f"To let pmag post it for you, run {LINK_GITHUB} in your own terminal."
+            ]
+    return made, "\n".join([*lines, f"To send it: {made.next}"])
 
 
-def _post(number: int, made: Sending) -> str:
+def _post(made: Sending) -> str:
     unconfirmed = (
         f"The issue may exist already. Fix: look at {ISSUES} first. If it isn't there: "
-        f"{_command(number, yes=True, browser=True)}"
+        f"{_command(made.request, browser=True)}"
     )
+    body = "\n".join(made.body)
+    fields = ["--repo", REPOSITORY, "--title", made.title, "--body", body]
     try:
-        printed = run_gh(
-            "issue",
-            "create",
-            "--repo",
-            REPOSITORY,
-            "--title",
-            made.title,
-            "--body",
-            "\n".join(made.body),
-        )
+        printed = run_gh("issue", "create", *fields)
     except (ToolError, OSError) as error:
         raise UserError(f"{error}. {unconfirmed}") from None
     if not re.fullmatch(rf"{re.escape(ISSUES)}/\d+", printed):
@@ -210,17 +224,21 @@ def _post(number: int, made: Sending) -> str:
     return printed
 
 
-def _open_form(number: int, made: Sending) -> None:
+def _form_link(made: Sending) -> str:
     fields = {"title": made.title, "body": "\n".join(made.body)}
-    url = f"{ISSUES}/new?{urlencode(fields, quote_via=quote)}"
-    again = _command(number, yes=True)
-    if len(url) > LINK_LENGTH:
-        raise UserError(
-            "The text is too long for a link. "
-            f"Fix: run {LINK_GITHUB} in your own terminal, then {again}"
-        )
-    if not open_page(url):
-        raise UserError(
-            "No browser could open. "
-            f"Fix: run {LINK_GITHUB} in your own terminal, then {again}"
-        )
+    link = f"{ISSUES}/new?{urlencode(fields, quote_via=quote)}"
+    if len(link) > LINK_LENGTH:
+        raise _needs_gh("The text is too long for a link", made)
+    return link
+
+
+def _open_form(made: Sending) -> None:
+    if not open_page(_form_link(made)):
+        raise _needs_gh("No browser could open", made)
+
+
+def _needs_gh(problem: str, made: Sending) -> UserError:
+    return UserError(
+        f"{problem}. Fix: run {LINK_GITHUB} in your own terminal, then "
+        f"{_command(made.request)}"
+    )
