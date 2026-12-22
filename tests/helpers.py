@@ -140,6 +140,12 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
+def fails(*args):
+    result = CliRunner().invoke(app, [*map(str, args), "--json"])
+    assert result.exit_code != 0, result.stdout
+    return " ".join(result.stderr.split())
+
+
 def song_and_lengths(folder):
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
