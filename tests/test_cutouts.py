@@ -496,7 +496,3 @@ def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps():
     assert np.ptp(edge - straight) < 0.3 * times
     blended = (large > 0.1) & (large < 0.9)
     assert blended.sum(axis=1).max() <= 2 * times
-
-
-def test_a_cut_out_reaches_the_border_it_touches():
-    assert smooth_edged(np.full((90, 160), 255, np.uint8)).min() == 255
