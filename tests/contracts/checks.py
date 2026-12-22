@@ -29,6 +29,8 @@ RESAMPLED_EDGE_SHARE = 0.06
 # A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
 # checks it over many frames instead.
 SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate")}
+# An echo has no older copy until its gap has passed, so its keys start later.
+FRAMES_BEFORE_A_CHANGE_SHOWS = {"echo": 3}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
 # 64 test-seconds with ffmpeg's own threads and 49 with one thread each.
@@ -177,7 +179,9 @@ def check_key_changes_the_picture_at_its_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
     on = effect_canvas(cache)
-    first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
+    wait = FRAMES_BEFORE_A_CHANGE_SHOWS.get(tool.settings.__name__, 0)
+    first = effects.covered_frames(on)[wait]
+    last = effects.covered_frames(on)[-1]
     names = [
         name
         for name in keyed_numbers(tool)
