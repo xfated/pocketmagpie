@@ -114,6 +114,52 @@ def test_swelling_notes_are_no_hits_but_soft_drums_and_a_slow_bass_drum_are():
     assert any(abs(each.at - slow_drum) < 0.05 for each in heard)
 
 
+def noise(seconds, fade_out, seed):
+    time = np.arange(round(seconds * RATE)) / RATE
+    fade = np.minimum(time / 0.001, 1) * np.exp(-time / fade_out)
+    return np.random.default_rng(seed).normal(size=len(time)) * fade
+
+
+def sung_note(pitch, seconds):
+    time = np.arange(round(seconds * RATE)) / RATE
+    phase = 2 * np.pi * pitch * (time + 0.004 * np.sin(2 * np.pi * 5.5 * time))
+    level = np.minimum(time / 0.05, 1) * np.minimum((seconds - time) / 0.08, 1)
+    tone = sum(np.sin(part * phase) / part**1.2 for part in range(1, 14))
+    return 0.25 * level * (1 + 0.15 * np.sin(2 * np.pi * 4 * time)) * tone
+
+
+def clap_of_bursts():
+    clap = np.zeros(round(0.4 * RATE))
+    bursts = [(0.003, 0.35), (0.003, 0.35), (0.003, 0.35), (0.05, 0.2)]
+    for number, (fade_out, loudness) in enumerate(bursts):
+        sound = loudness * noise(0.3, fade_out, number)
+        first = round(number * 0.011 * RATE)
+        clap[first : first + len(sound)] += sound[: len(clap) - first]
+    return np.diff(clap, prepend=0)
+
+
+def hit_times(pad, *sounds):
+    samples = np.random.default_rng(1).normal(size=3 * RATE) * 1e-4
+    time = np.arange(len(samples)) / RATE
+    for pitch in (110, 165, 220, 277, 330, 440):
+        samples += pad * np.sin(2 * np.pi * pitch * time + pitch)
+    for sound, at in sounds:
+        first = round(at * RATE)
+        samples[first : first + len(sound)] += sound
+    return [each.at for each in loud_hits(samples.astype(np.float32), -100)]
+
+
+def test_a_snare_on_a_sung_note_is_a_hit_and_the_note_alone_is_not():
+    note, snare = (sung_note(200, 0.6), 1), (0.2 * noise(0.25, 0.05, 2), 1.03)
+
+    assert not any(abs(at - 1) < 0.1 for at in hit_times(0.03, note))
+    assert any(abs(at - 1.02) < 0.03 for at in hit_times(0.03, note, snare))
+
+
+def test_a_clap_of_several_bursts_over_a_pad_is_a_hit():
+    assert any(abs(at - 1) < 0.03 for at in hit_times(0.06, (clap_of_bursts(), 1)))
+
+
 def test_hits_need_a_song(tmp_path):
     (tmp_path / "Bare").mkdir()
     with pytest.raises(UserError, match="pmag song"):

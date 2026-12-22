@@ -38,12 +38,23 @@ ONSET_BED_SAMPLES = round(0.05 * RATE)
 ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
 ONSET_BAND_MARGIN = 4096
 ONSET_PEAK_HOPS = 4
-# Chosen on made songs: drum and piano notes are at most 0.6 dB louder a moment after they
-# start, the middle sung note 2 dB.
+# Chosen on made songs: in its own band a single dry drum or piano note is mostly no louder a
+# moment after it starts, but claps of several bursts are up to 3.9 dB louder; the middle sung
+# note is 2 dB louder.
 HIT_MOST_GROWTH_DB = 1
 HIT_START_SECONDS = 0.04
 HIT_LATER_STARTS = (0.04, 0.06, 0.08)
 HIT_LATER_SECONDS = 0.02
+# Measured on made snares, hats and pianos on a sung note: the onset's strongest band is often
+# the voice's, so a jump in any band counts. 6, 10 and 15 dB kept nearly the same hits.
+HIT_BAND_JUMP_DB = 10
+BAND_JUMP_AFTER_SECONDS = 0.02
+BAND_JUMP_BEFORE_SECONDS = 0.05
+# Measured on made claps of several bursts and doubled drums: in the onset's own band their
+# first 10 ms mostly come within 4 dB of the loudest point of their first 100 ms.
+HIT_ATTACK_SECONDS = 0.01
+HIT_BODY_SECONDS = 0.1
+HIT_MOST_BELOW_PEAK_DB = 4
 # Chosen on made songs: a bass drum fading in over 30 ms out of silence grows like a sung
 # note but lifts the whole sound far more than 15 dB, and no made sung note lifts it 11 dB.
 HIT_CLEAR_JUMP_DB = 15
@@ -191,19 +202,26 @@ def loud_hits(samples: NDArray[np.float32], least_db: float) -> list[Onset]:
 
 
 def _struck(samples: NDArray[np.float32], onsets: list[Onset]) -> list[Onset]:
-    kept: list[Onset] = []
-    for band in {each.band for each in onsets}:
-        heard = _in_band(samples, band)
-        kept += [
-            each
-            for each in onsets
-            if each.band == band
-            and (
-                _growth_db(heard, each.at) <= HIT_MOST_GROWTH_DB
-                or _jump_db(samples, each.at) >= HIT_CLEAR_JUMP_DB
-            )
-        ]
-    return sorted(kept, key=lambda each: each.at)
+    bands = {band: _in_band(samples, band) for band in BANDS}
+    return [
+        each
+        for each in onsets
+        if _peaks_at_once(bands[each.band], each.at)
+        or any(_is_struck(heard, each.at) for heard in bands.values())
+        or _jump_db(samples, each.at, JUMP_AFTER_SECONDS, JUMP_BEFORE_SECONDS)
+        >= HIT_CLEAR_JUMP_DB
+    ]
+
+
+def _peaks_at_once(samples: NDArray[np.float32], at: Seconds) -> bool:
+    body = _envelope(_between(samples, at, at + HIT_BODY_SECONDS))
+    attack = body[: round(HIT_ATTACK_SECONDS * RATE)]
+    return bool(attack.max() >= body.max() * 10 ** (-HIT_MOST_BELOW_PEAK_DB / 20))
+
+
+def _is_struck(samples: NDArray[np.float32], at: Seconds) -> bool:
+    jump = _jump_db(samples, at, BAND_JUMP_AFTER_SECONDS, BAND_JUMP_BEFORE_SECONDS)
+    return jump >= HIT_BAND_JUMP_DB and _growth_db(samples, at) <= HIT_MOST_GROWTH_DB
 
 
 def _growth_db(samples: NDArray[np.float32], at: Seconds) -> float:
@@ -214,13 +232,21 @@ def _growth_db(samples: NDArray[np.float32], at: Seconds) -> float:
     return later - _level_db(samples, at, at + HIT_START_SECONDS)
 
 
-def _jump_db(samples: NDArray[np.float32], at: Seconds) -> float:
-    before = _level_db(samples, at - JUMP_BEFORE_SECONDS, at - JUMP_MARGIN_SECONDS)
-    return _level_db(samples, at, at + JUMP_AFTER_SECONDS) - before
+def _jump_db(
+    samples: NDArray[np.float32], at: Seconds, after: Seconds, before: Seconds
+) -> float:
+    quiet = _level_db(samples, at - before, at - JUMP_MARGIN_SECONDS)
+    return _level_db(samples, at, at + after) - quiet
+
+
+def _between(
+    samples: NDArray[np.float32], start: Seconds, end: Seconds
+) -> NDArray[np.float32]:
+    return samples[max(0, round(start * RATE)) : max(0, round(end * RATE))]
 
 
 def _level_db(samples: NDArray[np.float32], start: Seconds, end: Seconds) -> float:
-    part = samples[max(0, round(start * RATE)) : max(0, round(end * RATE))]
+    part = _between(samples, start, end)
     power = float(np.mean(part**2)) if len(part) else 0.0
     return 10 * math.log10(power + 1e-9)
 
