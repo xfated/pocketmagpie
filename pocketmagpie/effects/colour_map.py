@@ -115,6 +115,12 @@ def _lut(
     return f"sendcmd=c='{sendcmd_script(shown, on.fps, name, curves_on)}',{made}"
 
 
+def rest_of(share: float | list[Key]) -> float | list[Key]:
+    if isinstance(share, list):
+        return [key.model_copy(update={"value": 1 - key.value}) for key in share]
+    return 1 - share
+
+
 def blend_sends_and_filter(
     on: Canvas, mode: str, strength: float | list[Key], options: str = ""
 ) -> tuple[str, str]:
@@ -165,11 +171,9 @@ def colour_map(
     name = on.instance
     when = enabled_on(shown, on.fps)
     drawn = f"{luma_as_grey(when)},{_lut(on, way, shadows, highlights, balance)}"
-    mode = "grainmerge" if way == "tint" else "normal"
-    sent, mix = blend_sends_and_filter(on, mode, strength, f":{when}")
-    split = f"split=2[{name}_shot][{name}_grey];[{name}_grey]{drawn},{sent}null"
-    inputs = [f"[{name}_shot]", f"[{name}_map]"]
+    mode, opacity = "grainmerge", strength
     if way == "replace":
-        inputs.reverse()
-        mix = mix.removesuffix(f":{when}")
-    return f"{split}[{name}_map];{''.join(inputs)}{mix}"
+        mode, opacity = "normal", rest_of(strength)
+    sent, mix = blend_sends_and_filter(on, mode, opacity, f":{when}")
+    split = f"split=2[{name}_shot][{name}_grey];[{name}_grey]{drawn},{sent}null"
+    return f"{split}[{name}_map];[{name}_shot][{name}_map]{mix}"

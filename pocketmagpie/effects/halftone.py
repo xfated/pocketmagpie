@@ -16,7 +16,11 @@ from pocketmagpie.effects.base import (
     enabled_on,
     shown_frames,
 )
-from pocketmagpie.effects.colour_map import blend_sends_and_filter, luma_as_grey
+from pocketmagpie.effects.colour_map import (
+    blend_sends_and_filter,
+    luma_as_grey,
+    rest_of,
+)
 from pocketmagpie.state import write_atomically
 
 PitchSize = Annotated[float, Field(ge=0.004, le=0.1)]
@@ -118,7 +122,7 @@ def halftone(
     screen = _screen(on, pitch, angles, 128 / gain)
     tones = "null" if colour else luma_as_grey(when)
     dots = [0, 0, 0] if colour else colour_channels(ink)
-    sent, mix = blend_sends_and_filter(on, "normal", strength)
+    sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
     return (
         f"split=2[{name}_shot][{name}_tone];"
         f"{colours.movie_filter(screen)},format=gbrp,{FINE_TIME_BASE}"
@@ -127,5 +131,5 @@ def halftone(
         f"[{name}_grey][{name}_screen]blend=all_mode=grainextract:{when},"
         f"lutrgb={_inked(gain, dots, colour_channels(paper))}:{when},"
         f"{sent}null[{name}_print];"
-        f"[{name}_print][{name}_shot]{mix}"
+        f"[{name}_shot][{name}_print]{mix}"
     )

@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from looks import look_frames, made_filter
+from looks import look_frames, made_filter, through_effect
 
 RAMP = "geq=r='X':g='X':b='X'"
 LEVELS = 256
@@ -79,3 +79,14 @@ def test_keyed_colours_and_balance_move_on_their_frames():
     balance = [{"at": 0, "value": -1}, {"at": 2 / 30, "value": 1}]
     moved = ramp(3, way="replace", strength=1, balance=balance)
     assert moved[2, 128, 0] > moved[0, 128, 0] + 40
+
+
+@pytest.mark.parametrize("strength", [0.1, 0.8])
+@pytest.mark.parametrize("way", ["tint", "replace"])
+def test_the_frames_around_the_colours_are_the_shot_to_the_level(way, strength):
+    clip = np.random.default_rng(1).integers(0, 256, (30, 64, 64, 3), np.uint8)
+    out = through_effect(
+        "colour_map", clip, start=10, end=20, way=way, strength=strength
+    )
+    assert (out[:10] == clip[:10]).all() and (out[20:] == clip[20:]).all()
+    assert all((out[n] != clip[n]).mean() > 0.05 for n in range(10, 20))
