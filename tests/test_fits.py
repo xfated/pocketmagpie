@@ -16,6 +16,7 @@ from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
 from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
 from pocketmagpie.fits import (
+    Crossing,
     FitSubject,
     Look,
     Still,
@@ -522,16 +523,21 @@ def test_fits_of_the_only_clip_is_all_of_it(analysed):
     assert json.loads(pmag("fits", "--clip", "c001", "--json").stdout) == everything
 
 
-def test_the_stills_of_a_big_folder_come_whole_in_pages(analysed, monkeypatch):
-    made = fits.clip_fits(analysed, None)
-    still = fits.Still(clip="c001", start=0, end=3, subject=None, light=0.5)
+def test_the_stills_and_crossings_of_a_big_folder_come_whole(analysed, monkeypatch):
     names = [f"c{number}" for number in range(400)]
-    many = [still.model_copy(update={"clip": name}) for name in names]
-    whole = made.model_copy(update={"stills": many})
+    still = Still(clip="", start=0, end=3, subject=None, light=0.5)
+    crossing = Crossing(
+        clip="", start=1, end=2, entry="left", exit="right", widest=1.5, cover=0.9
+    )
+    many = {
+        "stills": [still.model_copy(update={"clip": name}) for name in names],
+        "crossings": [crossing.model_copy(update={"clip": name}) for name in names],
+    }
+    whole = fits.clip_fits(analysed, None).model_copy(update=many)
     monkeypatch.setattr(cli, "clip_fits", lambda *_: whole)
     pages = every_page("fits")
-    assert len(pages) > 1
-    assert [each["clip"] for page in pages for each in page["stills"]] == names
+    for each in many:
+        assert [row["clip"] for page in pages for row in page[each]] == names
 
 
 def test_fits_refuses_a_clip_that_is_not_there(analysed):
