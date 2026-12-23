@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     actor,
     clip_fix,
     locked,
+    said_by,
 )
 
 NOTE_LENGTH = 1500
@@ -26,10 +27,6 @@ BRIEF_NAME_LENGTH = 80
 def _notes(folder: Folder) -> Notes:
     path = folder.state / "notes.json"
     return Notes.load(path) if path.exists() else Notes()
-
-
-def noted_by(note: Note) -> str:
-    return "you" if note.actor in OWNER_ACTORS else "claude"
 
 
 def owner_notes(folder: Folder) -> dict[str, str]:
@@ -52,7 +49,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
             "clip": file.clip,
             "length": round(file.video.duration, 2),
             "note": notes[file.id].text if file.id in notes else None,
-            "by": noted_by(notes[file.id]) if file.id in notes else None,
+            "by": said_by(notes[file.id].actor) if file.id in notes else None,
         }
         for file in clips(folder)
         if file.video
@@ -84,11 +81,11 @@ def place_rule(text: str) -> str | None:
     return next((rule for rule, p in _PLACES.items() if re.search(p, text)), None)
 
 
+ZERO_WIDTH_JOINER = "\u200d"
+
+
 def is_invisible(char: str) -> bool:
     return unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp")
-
-
-EMOJI_JOINER = "\u200d"
 
 
 def _is_emoji_end(char: str) -> bool:
@@ -100,22 +97,30 @@ def _without_emoji_joiners(text: str) -> str:
         char
         for before, char, after in zip(f" {text}", text, f"{text[1:]} ", strict=False)
         if not (
-            char == EMOJI_JOINER
+            char == ZERO_WIDTH_JOINER
             and _is_emoji_end(before)
             and unicodedata.category(after) == "So"
         )
     )
 
 
-def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
+def checked_text(
+    text: str, limit: int, noun: str, minimum: int = 0, *, lines: bool = False
+) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
-    if any(is_invisible(char) for char in _without_emoji_joiners(text)):
-        raise UserError(
-            f"{noun} is one paragraph of visible text, without line breaks."
-        )
-    if rule := place_rule(text):
+    joined = text.replace(ZERO_WIDTH_JOINER, "")
+    seen = (
+        joined.translate(str.maketrans("", "", "\r\n\t"))
+        if lines
+        else _without_emoji_joiners(text)
+    )
+    if any(is_invisible(char) for char in seen):
+        kind = "visible text" if lines else "one paragraph of visible text"
+        ending = "." if lines else ", without line breaks."
+        raise UserError(f"{noun} is {kind}{ending}")
+    if rule := place_rule(joined if lines else text):
         raise UserError(
             "Saved text never says where a clip was filmed, "
             f"and this has {rule}. Fix: describe what is seen instead"
@@ -146,7 +151,11 @@ def set_note(folder: Folder, clip: str, text: str, asked: bool = False) -> Note:
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):
         notes = _notes(folder)
-        _refuse_over_the_owners_note(clip, notes.notes.get(file.id), asked)
+        old = notes.notes.get(file.id)
+        _refuse_over_the_owners_note(clip, old, asked)
+        if old and made.actor in OWNER_ACTORS:
+            by_owner = old.actor in OWNER_ACTORS
+            made.instead_of = old.instead_of if by_owner else old.text
         notes.notes[file.id] = made
         notes.save(folder.state / "notes.json")
     return made
@@ -158,6 +167,10 @@ def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
         notes = _notes(folder)
         old = notes.notes.pop(file.id, None)
         _refuse_over_the_owners_note(clip, old, asked)
+        if old and old.instead_of:
+            notes.notes[file.id] = Note(
+                text=old.instead_of, actor="claude", at=datetime.now().astimezone()
+            )
         if old:
             notes.save(folder.state / "notes.json")
     return old is not None

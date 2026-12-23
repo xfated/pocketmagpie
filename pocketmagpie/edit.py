@@ -39,6 +39,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    files_shown,
     follow_from,
     footage_span,
     framed_parts,
@@ -74,7 +75,7 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
-from pocketmagpie.render import LONGEST_TRIAL_SECONDS, soft_zooms
+from pocketmagpie.render import LONGEST_TRIAL_SECONDS, oversized_cells, soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     LONGEST_SECONDS,
@@ -368,9 +369,10 @@ class CellFacts(State):
     collage: int
     cell: int
     clip: str
-    column: int
-    row: int
+    column: int | None
+    row: int | None
     lands: Seconds
+    until: Seconds | None = Field(default=None, exclude_if=lambda until: until is None)
     boxes: dict[str, dict[str, float]]
 
 
@@ -394,7 +396,7 @@ class Built(State):
     cuts: list[Seconds]
     bars: list[int]
     warnings: list[str] = Field(default_factory=list)
-    picks: PickGaps | None = None
+    picks: PickGaps
 
 
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
@@ -553,6 +555,7 @@ def _printed_collage(
             "background": shown.background,
             "highlight": shown.highlight and shown.highlight.model_dump(),
             "opens": shown.opens and shown.opens.model_dump(by_alias=True),
+            "scale": shown.scale,
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
@@ -561,7 +564,11 @@ def _printed_collage(
                     "row": cell.row,
                     "across": cell.across,
                     "down": cell.down,
+                    "box": cell.box,
                     "lands": cell.lands,
+                    "until": cell.until,
+                    "border": cell.border,
+                    "flash": cell.flash,
                     "speed": cell.speed,
                     "freeze": cell.freeze,
                     "crops": cell.crops,
@@ -640,6 +647,7 @@ class Checked(NamedTuple):
     kept_effects: list[effects.Use]
     laid: list[insets.Inset] | None
     gathered: list[collage.Collage] | None
+    kept: list[collage.Collage]
     placed: list[Placed] | None
     mixed: Mix | None
     warnings: list[str]
@@ -681,6 +689,9 @@ def _checked(
     if plan.clips is not None and not problems:
         problems += _unjoinable(folder, settings, clips, cuts)
         problems += _out_of_reach(folder, settings, clips, cuts)
+    kept = gathered if gathered is not None else old.collages if old else []
+    if not problems:
+        problems += oversized_cells(folder, clips, kept, settings)
     warnings: list[str] = []
     if not problems:
         astray = _astray(folder, settings, clips, cuts, kept_effects)
@@ -708,6 +719,7 @@ def _checked(
         kept_effects,
         laid,
         gathered,
+        kept,
         placed,
         mixed,
         warnings,
@@ -731,6 +743,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             kept_effects,
             laid,
             gathered,
+            kept,
             placed,
             mixed,
             warnings,
@@ -742,14 +755,15 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - heard.reel_start < length
         ]
-        kept = gathered if gathered is not None else old.collages if old else []
+        kept_insets = laid if laid is not None else old.insets if old else []
         built = Built(
+            picks=pick_gaps(folder, files_shown(clips, kept_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
             clips=len(clips),
             length=length,
             effects=len(kept_effects),
-            insets=len(laid if laid is not None else old.insets if old else []),
+            insets=len(kept_insets),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
@@ -761,7 +775,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     for each in soft_zooms(
                         folder,
                         clips,
-                        laid if laid is not None else old.insets if old else [],
+                        kept_insets,
                         kept,
                         settings,
                     )
@@ -773,17 +787,6 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             cells=_cell_facts(folder, kept),
             opens=_opens_facts(kept),
         )
-        planned = Revision(
-            alternative=old.alternative if old else "a",
-            revision=old.revision if old else 1,
-            parent=None,
-            command=command,
-            settings=settings,
-            clips=clips,
-            insets=laid if laid is not None else old.insets if old else [],
-            collages=kept,
-        )
-        built.picks = pick_gaps(folder, planned)
         if dry_run:
             return built
         changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}
@@ -1064,6 +1067,7 @@ def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]
             column=cell.column,
             row=cell.row,
             lands=cell.lands,
+            until=cell.until,
             boxes={
                 name: collage.cell_share(each, cell, shape)
                 for name, shape in shapes.items()

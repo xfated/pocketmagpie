@@ -1,12 +1,11 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field
 
-from pocketmagpie.assemble import Revision, last_revision, used_files
+from pocketmagpie.assemble import last_revision, used_files
 from pocketmagpie.moments import moment_actions
 from pocketmagpie.notes import checked_text, clip_file
 from pocketmagpie.project import change_settings, project_settings
@@ -15,6 +14,7 @@ from pocketmagpie.scan import File
 from pocketmagpie.state import (
     OWNER_ACTORS,
     Folder,
+    Reading,
     Seconds,
     State,
     UserError,
@@ -22,6 +22,8 @@ from pocketmagpie.state import (
     and_joined,
     locked,
     refuse_claude,
+    said_by,
+    strictly,
 )
 
 WHY_LENGTH = 200
@@ -37,13 +39,18 @@ class Pick(State):
     part: Part | None = None
     why: str | None = None
     actor: str | None = None
-    at: AwareDatetime | None = None
     before: Was | None = None
     before_actor: str | None = None
     before_part: Part | None = None
+    before_part_by_claude: bool = False
+    before_ticked: bool = False
+    before_left_out: bool = False
+    part_by_claude: bool = False
 
     def forget_before(self) -> None:
         self.before = self.before_actor = self.before_part = None
+        self.before_ticked = self.before_left_out = False
+        self.before_part_by_claude = False
 
 
 class Picks(State):
@@ -108,20 +115,18 @@ def _changed(folder: Folder) -> Iterator[dict[str, Pick]]:
         saved.save(_path(folder))
 
 
-def _defaults(folder: Folder) -> Defaults:
+def _defaults(folder: Folder, read: Reading = strictly) -> Defaults:
     cut = last_revision(folder)
     return Defaults(
         in_cut=used_files(cut) if cut else set(),
-        good={moment.file for moment in moment_actions(folder)},
+        good=read(lambda: {moment.file for moment in moment_actions(folder)}, set()),
         has_cut=cut is not None,
         left_out=left_out_files(folder),
     )
 
 
 def _by(pick: Pick) -> Literal["you", "claude"] | None:
-    if pick.ticked is None:
-        return None
-    return "claude" if pick.actor == "claude" else "you"
+    return None if pick.ticked is None else said_by(pick.actor)
 
 
 def _change(pick: Pick) -> Literal["added", "taken_out"] | None:
@@ -130,8 +135,9 @@ def _change(pick: Pick) -> Literal["added", "taken_out"] | None:
     return "added" if pick.ticked else "taken_out"
 
 
-def pick_rows(folder: Folder) -> dict[str, PickRow]:
-    saved, defaults = _saved(folder).picks, _defaults(folder)
+def pick_rows(folder: Folder, read: Reading = strictly) -> dict[str, PickRow]:
+    saved = read(lambda: _saved(folder).picks, {})
+    defaults = _defaults(folder, read)
     rows = {}
     for file in clips(folder):
         assert file.clip
@@ -149,12 +155,16 @@ def pick_rows(folder: Folder) -> dict[str, PickRow]:
     return rows
 
 
+def _waiting(picks: dict[str, Pick]) -> list[str]:
+    return [id for id, pick in picks.items() if pick.before is not None]
+
+
 def waiting_changes(folder: Folder) -> int:
-    return sum(pick.before is not None for pick in _saved(folder).picks.values())
+    here = {file.id for file in clips(folder)}
+    return len(here.intersection(_waiting(_saved(folder).picks)))
 
 
-def pick_gaps(folder: Folder, revision: Revision) -> PickGaps:
-    used = used_files(revision)
+def pick_gaps(folder: Folder, used: set[str]) -> PickGaps:
     saved, left_out = _saved(folder).picks, left_out_files(folder)
     found = [
         (file, saved[file.id].ticked) for file in clips(folder) if file.id in saved
@@ -212,37 +222,78 @@ def _refuse_the_owners_ticks(
         )
 
 
-def _remember_before(pick: Pick, ticked: bool, default: bool) -> None:
-    if pick.before is None:
-        unchanged = pick.ticked == ticked or (pick.ticked is None and default == ticked)
-        if not unchanged:
-            names: dict[bool | None, Was] = {v: k for k, v in WAS_TICKED.items()}
-            pick.before = names[pick.ticked]
-            pick.before_actor, pick.before_part = pick.actor, pick.part
+def _owners_part(pick: Pick) -> Part | None:
+    if pick.actor in OWNER_ACTORS and pick.ticked and not pick.part_by_claude:
+        return pick.part
+    taken_out = pick.before_actor in OWNER_ACTORS and not pick.ticked
+    if taken_out and pick.before_ticked and not pick.before_part_by_claude:
+        return pick.before_part
+    return None
 
 
-def _is_back(pick: Pick, ticked: bool, default: bool) -> bool:
-    if pick.before == "unset":
-        return ticked == default
-    return pick.before is not None and ticked == WAS_TICKED[pick.before]
+def _refuse_the_owners_parts(
+    saved: dict[str, Pick], files: list[File], part: Part
+) -> None:
+    clashes = [
+        str(file.clip)
+        for file in files
+        if (pick := saved.get(file.id)) and _owners_part(pick) not in (None, part)
+    ]
+    if clashes:
+        raise UserError(
+            f"The user chose the part of {and_joined(clashes)}, so nothing changed. "
+            "Fix: leave that as it is, or add --asked only if the user asked for it "
+            "in words"
+        )
+
+
+def _remember_before(pick: Pick, ticked: bool, was: bool, left_out: bool) -> None:
+    if pick.before is None and was != ticked:
+        names: dict[bool | None, Was] = {v: k for k, v in WAS_TICKED.items()}
+        pick.before = names[pick.ticked]
+        pick.before_actor, pick.before_part = pick.actor, pick.part
+        pick.before_ticked, pick.before_left_out = was, left_out
+        pick.before_part_by_claude = pick.part_by_claude
+
+
+def _put_back(pick: Pick, default_now: bool) -> None:
+    saved = WAS_TICKED[pick.before or "unset"]
+    was = pick.before_ticked
+    if saved is None and not pick.before_left_out and was != default_now:
+        pick.ticked, pick.actor = was, actor()
+    else:
+        pick.ticked = saved
+        pick.actor = None if saved is None else pick.before_actor
+    pick.part, pick.why = pick.before_part, None
+    pick.part_by_claude = pick.before_part_by_claude
+    pick.forget_before()
 
 
 def _ticked_by_claude(
-    pick: Pick, ticked: bool, default: bool, part: Part | None, why: str | None
-) -> None:
-    if _is_back(pick, ticked, default):
-        pick.ticked = WAS_TICKED[pick.before or "unset"]
-        pick.actor, pick.part = pick.before_actor, pick.before_part
-        pick.why = None
-        pick.forget_before()
-        return
-    _remember_before(pick, ticked, default)
+    pick: Pick,
+    ticked: bool,
+    default_now: bool,
+    left_out: bool,
+    part: Part | None,
+    why: str | None,
+) -> bool:
+    leave_out = False
+    if pick.before is not None and ticked == pick.before_ticked:
+        leave_out = left_out = pick.before_left_out
+        _put_back(pick, default_now)
+        if not (part or why):
+            return leave_out
+    was = not left_out and (default_now if pick.ticked is None else pick.ticked)
+    _remember_before(pick, ticked, was, left_out)
     same = pick.ticked == ticked
     if not (same and pick.actor in OWNER_ACTORS):
-        pick.actor, pick.at = actor(), datetime.now().astimezone()
+        pick.actor = actor()
     pick.why = why or (pick.why if same else None)
     pick.ticked = ticked
+    if part and part != pick.part:
+        pick.part_by_claude = True
     pick.part = (part or pick.part) if ticked else None
+    return leave_out
 
 
 def _ticked_by_owner(
@@ -250,9 +301,18 @@ def _ticked_by_owner(
 ) -> None:
     pick.why = why or (pick.why if pick.ticked == ticked else None)
     pick.ticked = ticked
+    if part:
+        pick.part_by_claude = False
     pick.part = (part or pick.part) if ticked else None
-    pick.actor, pick.at = actor(), datetime.now().astimezone()
+    pick.actor = actor()
     pick.forget_before()
+
+
+def _leave_out(folder: Folder, names: list[str]) -> None:
+    if names:
+        left_out = project_settings(folder).exclude_clips
+        wanted = list(dict.fromkeys([*left_out, *names]))
+        change_settings(folder, {"exclude_clips": wanted})
 
 
 def _bring_back(folder: Folder, files: list[File]) -> None:
@@ -282,18 +342,26 @@ def tick(
         claude = actor() == "claude"
         if claude and not asked:
             _refuse_the_owners_ticks(saved, files, ticked)
+            if ticked and part:
+                _refuse_the_owners_parts(saved, files, part)
         defaults = _defaults(folder)
         if ticked:
             _bring_back(folder, files)
+        leave_out = []
         for file in files:
             pick = saved.setdefault(file.id, Pick())
-            if claude:
-                default = defaults.default_tick(file.id, pick)
-                if file.id in defaults.left_out:
-                    default = False
-                _ticked_by_claude(pick, ticked, default, part, why)
-            else:
+            if not claude:
                 _ticked_by_owner(pick, ticked, part, why)
+            elif _ticked_by_claude(
+                pick,
+                ticked,
+                defaults.default_tick(file.id, pick),
+                file.id in defaults.left_out,
+                part,
+                why,
+            ):
+                leave_out.append(str(file.clip))
+        _leave_out(folder, leave_out)
     return [str(file.clip) for file in files]
 
 
@@ -312,20 +380,19 @@ def _names_of(folder: Folder, ids: list[str]) -> list[str]:
 
 def undo_changes(folder: Folder) -> list[str]:
     with _changed(folder) as saved:
-        waiting = [id for id, pick in saved.items() if pick.before is not None]
+        waiting = _waiting(saved)
+        defaults = _defaults(folder)
+        left_out = [id for id in waiting if saved[id].before_left_out]
         for id in waiting:
-            pick = saved[id]
-            pick.ticked = WAS_TICKED[pick.before or "unset"]
-            pick.actor = None if pick.ticked is None else pick.before_actor
-            pick.part, pick.why = pick.before_part, None
-            pick.forget_before()
+            _put_back(saved[id], defaults.default_tick(id, saved[id]))
+        _leave_out(folder, _names_of(folder, left_out))
     return _names_of(folder, waiting)
 
 
 def see_changes(folder: Folder) -> list[str]:
     refuse_claude("Only the user marks your changes as seen. Fix: leave them.")
     with _changed(folder) as saved:
-        waiting = [id for id, pick in saved.items() if pick.before is not None]
+        waiting = _waiting(saved)
         for id in waiting:
             saved[id].forget_before()
     return _names_of(folder, waiting)

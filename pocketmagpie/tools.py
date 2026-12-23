@@ -890,6 +890,7 @@ def _split_lines(text: str) -> tuple[list[str], str]:
 def stop_process(
     process: Streaming,
     signals: Sequence[int] = (signal.SIGINT, signal.SIGTERM, signal.SIGKILL),
+    seconds: float = STOP_SECONDS,
 ) -> None:
     # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
     # group gets each signal, because a shell started with SIGINT ignored passes that on, and
@@ -899,7 +900,11 @@ def stop_process(
         if not _group_running(process):
             return
         _signal_group(process, number)
-        _wait_for_group(process, STOP_SECONDS)
+        _wait_for_group(process, seconds)
+
+
+def interrupt(process: Streaming) -> None:
+    _signal_group(process, signal.SIGINT)
 
 
 def _group_running(process: Streaming) -> bool:

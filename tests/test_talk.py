@@ -4,11 +4,11 @@ import time
 
 import pytest
 
-from pocketmagpie import chat, talk
+from pocketmagpie import chat, shell, talk, tools
 from pocketmagpie.state import UserError, open_folder
 
 FAKE = f"""#!{sys.executable}
-import json, os, sys, time
+import json, os, signal, sys, time
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -16,6 +16,9 @@ text = sys.stdin.read()
 args = sys.argv[1:]
 with (here / "calls.jsonl").open("a") as calls:
     facts = dict(args=args, text=text, actor=os.environ["PMAG_ACTOR"], cwd=os.getcwd())
+    facts["pid"] = os.getpid()
+    if text == "stubborn":
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     calls.write(json.dumps(facts) + "\\n")
 
 
@@ -35,7 +38,7 @@ if text == "crash":
     print("boom")
     sys.exit(2)
 say(type="system", subtype="init", session_id="s1")
-if text == "slow":
+if text in ("slow", "stubborn"):
     while not (here / "go").exists():
         time.sleep(0.02)
 say(type="assistant", parent_tool_use_id="t", message=dict(
@@ -158,3 +161,66 @@ def test_a_session_that_is_gone_starts_a_new_one_once(claude, folder, talking):
     assert said(talking, folder) == [("you", "hello"), ("claude", "Heard hello")]
     assert ["--resume" in call["args"] for call in claude()] == [True, False]
     assert talk.conversation(folder).session == "s1"
+
+
+def test_stop_does_not_wait_for_a_message_sent_after_it(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    until(claude)
+    stop_process = tools.stop_process
+
+    def send_then_stop(*args, **options):
+        monkeypatch.setattr(tools, "stop_process", stop_process)
+        talking.send(folder, "slow")
+        stop_process(*args, **options)
+
+    monkeypatch.setattr(tools, "stop_process", send_then_stop)
+    before = time.monotonic()
+    talking.stop()
+    assert time.monotonic() - before < 5
+    until(lambda: len(claude()) == 2)
+    claude.go()
+    assert said(talking, folder)[-1] == ("claude", "Heard slow")
+
+
+def test_a_terminal_is_told_that_claude_works_in_the_page(
+    claude, folder, talking, monkeypatch
+):
+    monkeypatch.setenv("TMUX", "socket")
+    monkeypatch.setenv("TMUX_PANE", "%7")
+    talking.send(folder, "slow")
+    words = "Claude is working in the PocketMagpie page"
+    with pytest.raises(UserError, match=words), chat.chat_lock():
+        pass
+    with pytest.raises(UserError, match=words):
+        shell.chat_to_join()
+    claude.go()
+    said(talking, folder)
+
+
+def test_a_waiting_message_that_cannot_be_saved_is_still_shown(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    real, failed = talk._add, []
+
+    def add(folder, line=None, session=None):
+        if line and line.text == "next" and not failed:
+            failed.append(True)
+            raise OSError("disk full")
+        real(folder, line, session)
+
+    monkeypatch.setattr(talk, "_add", add)
+    claude.go()
+    assert said(talking, folder)[-2:] == [
+        ("you", "next"),
+        ("pmag", "OSError: disk full"),
+    ]
+
+
+def test_a_message_can_hold_a_joined_emoji(claude, folder, talking):
+    family = "\U0001f468\u200d\U0001f469"
+    talking.send(folder, family)
+    assert said(talking, folder)[0] == ("you", family)

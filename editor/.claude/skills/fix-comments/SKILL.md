@@ -5,9 +5,7 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 # Fixing comments
 
-A comment about which shots are in is also about ticks (pmag-driver, **Ticks**): "remove
-this" unticks the clip, and "more animals" ticks more clips with that tag. The comment is
-their own ask, so `--asked` is right for the clips it names.
+A comment about which shots are in is their own ask to change ticks (pmag-driver, **Ticks**).
 
 ## Find the cause first
 

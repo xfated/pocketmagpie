@@ -4,6 +4,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import datetime
+from pathlib import Path
 
 import click
 import pytest
@@ -24,6 +25,7 @@ from pocketmagpie.state import (
     activities,
     file_hash,
     file_sha256,
+    for_page,
     locked,
     note_change,
     recorded,
@@ -574,3 +576,38 @@ def test_a_lock_says_who_holds_it_and_forgets_the_holder_before(tmp_path, monkey
                 pass
             assert str(refused.value) == (words or holder)
             other.submit(holding.__exit__, None, None, None).result()
+
+
+@pytest.mark.parametrize(
+    ("message", "shown"),
+    [
+        (
+            "Gone. Fix: connect the drive, or open it with: pmag open <path>",
+            "Gone. Fix: connect the drive",
+        ),
+        (
+            "Stray. Fix: move it out of the way, then run pmag chat again.",
+            "Stray. Fix: move it out of the way.",
+        ),
+        ("No beat. Fix: pmag song <file>", "No beat."),
+        (
+            "c1: a. Fix: pmag scan; c2: b. Fix: connect it",
+            "c1: a.; c2: b. Fix: connect it",
+        ),
+        ("A. Fix: see pmag status Fix: wait", "A. Fix: wait"),
+        (
+            "Unknown. Fix: choose from x, y (pmag technique list)",
+            "Unknown. Fix: choose from x, y",
+        ),
+    ],
+)
+def test_the_page_loses_only_the_advice_that_names_a_command(message, shown):
+    assert for_page(message) == shown
+
+
+def test_a_file_that_disappears_while_sizes_are_read_is_skipped(tmp_path, monkeypatch):
+    (tmp_path / "kept").write_bytes(b"12")
+    listed = [tmp_path / "kept", tmp_path / "gone"]
+    monkeypatch.setattr(Path, "rglob", lambda self, pattern: iter(listed))
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    assert state._bytes_in(tmp_path) == 2

@@ -3,29 +3,57 @@ from datetime import datetime
 from typing import Any
 
 from pocketmagpie import tags
-from pocketmagpie.assemble import HISTORY, Edit, last_revision
+from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_files
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
 from pocketmagpie.project import project_folder
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
-from pocketmagpie.state import OWNER_ACTORS, Folder
+from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
 NAME_CHARACTERS = 60
 SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
 
-Head = tuple[str, int]
+CutKey = tuple[str, int]
+
+AUTOMATIC_REASON = re.compile(
+    r"(?:(?P<first>hero shot|must be in the reel), )?"
+    r"(?:(?P<stars>[1-5]) of 5 stars, )?"
+    r"quality (?P<quality>\d+\.\d\d), "
+    r"(?P<fit>\d+)% fit for a (?P<band>low|mid|high)-energy part"
+    r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
+    r"(?P<slow>, slow motion)?"
+)
+FIRST_REASONS = {"hero shot": "A hero shot.", "must be in the reel": "It must be in."}
+QUALITY_WORDS = (
+    (0.7, "Sharp and steady"),
+    (0.5, "Fairly clear"),
+    (0, "Not the sharpest"),
+)
+GOOD_FIT_PERCENT = 70
+FITTING = {"high": "lively like", "mid": "in step with", "low": "calm like"}
+NOT_FITTING = {
+    "high": "calmer than",
+    "mid": "at another pace than",
+    "low": "livelier than",
+}
 
 
-def saved_tags(folder: Folder) -> dict[str, list[str]]:
-    return {
-        each.clip: [tag.tag for tag in each.tags] for each in tags.tagged_clips(folder)
-    }
-
-
-def set_tag(folder: Folder, clip: str, tag: str, on: bool) -> None:
-    change = tags.add_tags if on else tags.remove_tags
-    change(folder, tag, [clip])
+def plain_why(why: str) -> str:
+    found = AUTOMATIC_REASON.fullmatch(why)
+    if not found:
+        return why
+    quality = float(found["quality"])
+    looks = next(words for least, words in QUALITY_WORDS if quality >= least)
+    fits = FITTING if int(found["fit"]) >= GOOD_FIT_PERCENT else NOT_FITTING
+    said = [
+        FIRST_REASONS.get(found["first"]),
+        found["stars"] and f"{found['stars']} of 5 stars.",
+        f"{looks}, and {fits[found['band']]} this part of the song.",
+        found["shots"] and f"One of {found['shots']} shots from this clip.",
+        found["slow"] and "In slow motion.",
+    ]
+    return " ".join(filter(None, said))
 
 
 def short_name(text: str) -> str:
@@ -63,11 +91,14 @@ def _words(clip: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def scene_cards(folder: Folder, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows = pick_rows(folder)
+def scene_cards(
+    folder: Folder, facts: list[dict[str, Any]], read: Reading
+) -> list[dict[str, Any]]:
+    rows = pick_rows(folder, read)
     taken = {file.id: file.taken for file in library(folder).files}
     days = sorted({at.date() for clip in facts if (at := taken[clip["id"]])})
-    found_tags = saved_tags(folder)
+    tagged = read(lambda: tags.tagged_clips(folder), [])
+    found_tags = {each.clip: [tag.tag for tag in each.tags] for each in tagged}
     cards = []
     for clip in facts:
         at = taken[clip["id"]]
@@ -89,12 +120,12 @@ def scene_cards(folder: Folder, facts: list[dict[str, Any]]) -> list[dict[str, A
     return cards
 
 
-def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[Head, int]:
-    made: dict[Head, datetime] = {}
+def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
+    made: dict[CutKey, datetime] = {}
     for line in Edit.load_lines(project_folder(folder) / HISTORY):
-        saved: Head = (line.alternative, line.revision)
+        saved: CutKey = (line.alternative, line.revision)
         made[saved] = min(line.at, made.get(saved, line.at))
-    rendered_first: dict[Head, datetime] = {}
+    rendered_first: dict[CutKey, datetime] = {}
     for video in drafts:
         head = (video.alternative, video.revision)
         rendered_first[head] = min(video.at, rendered_first.get(head, video.at))
@@ -105,7 +136,7 @@ def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[Head, int]:
 
 
 def draft_changes(
-    numbers: dict[Head, int], head: Head, found: list[Comment]
+    numbers: dict[CutKey, int], head: CutKey, found: list[Comment]
 ) -> str | None:
     letter, revision = head
     before = max(
@@ -122,21 +153,21 @@ def draft_changes(
     return " ".join(dict.fromkeys(notes)) or None
 
 
-def open_notes(found: list[Comment], head: Head | None = None) -> int:
+def open_notes(found: list[Comment], head: CutKey | None = None) -> int:
     return sum(
         each.is_open and head in (None, (each.alternative, each.revision))
         for each in found
     )
 
 
-def scene_summary(folder: Folder, drafts: list[Made]) -> dict[str, Any]:
+def scene_summary(folder: Folder, drafts: list[Made], read: Reading) -> dict[str, Any]:
     cut = last_revision(folder)
-    gaps = pick_gaps(folder, cut) if cut else None
+    gaps = read(lambda: pick_gaps(folder, used_files(cut)), None) if cut else None
     return {
-        "waiting": waiting_changes(folder),
+        "waiting": read(lambda: waiting_changes(folder), 0),
         "added": len(gaps.missing) if gaps else 0,
         "taken_out": len(gaps.taken_out) if gaps else 0,
-        "open_notes": open_notes(comments(folder)),
+        "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
     }

@@ -455,13 +455,19 @@ def move_head(folder: Folder, new: Revision) -> None:
     )
 
 
-def used_files(revision: Revision) -> set[str]:
-    cells = (cell for collage in revision.collages for cell in collage.cells)
+def files_shown(
+    clips: list[Clip], insets: list[Inset], collages: list[Collage]
+) -> set[str]:
+    cells = (cell for collage in collages for cell in collage.cells)
     return (
-        {clip.file for clip in revision.clips}
-        | {inset.file for inset in revision.insets}
+        {clip.file for clip in clips}
+        | {inset.file for inset in insets}
         | {cell.file for cell in cells}
     )
+
+
+def used_files(revision: Revision) -> set[str]:
+    return files_shown(revision.clips, revision.insets, revision.collages)
 
 
 def uses_left_out(

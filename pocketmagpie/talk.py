@@ -2,6 +2,8 @@ import json
 import re
 import threading
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -9,12 +11,13 @@ from typing import Any, Literal, NamedTuple
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import chat, tools
-from pocketmagpie.notes import is_invisible, place_rule
+from pocketmagpie.notes import checked_text
 from pocketmagpie.state import (
     Folder,
     State,
     UserError,
     active_folder,
+    for_page,
     locked,
     one_line,
 )
@@ -22,15 +25,16 @@ from pocketmagpie.state import (
 MESSAGE_LENGTH = 4000
 PROBLEM_LENGTH = 300
 STOP_WAIT_SECONDS = 20
+# The app has 2 s to close its connections and `tools.stop_pid` kills it after 5 s.
+SHUTDOWN_STOP_SECONDS = 1
+NEXT_DRAFT_MESSAGE = "Make the next draft."
 PAGE_PROMPT = (
     "The user reads you on a web page, not in a terminal. Never ask them to type a "
     "command or to open a terminal: name the page's buttons instead, such as Make "
     "draft, Undo, Add a song, or the Yes and No of a request. Answer in one to three "
-    "short plain sentences. To put clips in or take them out, use `pmag picks`."
-)
-NEXT_DRAFT_MESSAGE = (
-    "Make the next draft. Follow `pmag picks list` and the open comments, render a "
-    "draft, and say in one or two sentences what changed."
+    "short plain sentences. To put clips in or take them out, use `pmag picks`. "
+    f"When they say “{NEXT_DRAFT_MESSAGE}”, follow `pmag picks list` and the open "
+    "comments, render a draft, and say in one or two sentences what changed."
 )
 BUSY_IN_A_TERMINAL = (
     "Claude is busy in a terminal window on this Mac, so this was not sent. Quit "
@@ -42,7 +46,7 @@ NOT_SIGNED_IN = (
 )
 ENDED_EARLY = "Claude stopped before it finished."
 ANOTHER_FOLDER = "Not sent, because another folder was opened."
-NEW_SESSION_ARGS = ["-p", "--output-format", "stream-json", "--verbose"]
+PRINT_ARGS = ["-p", "--output-format", "stream-json", "--verbose"]
 # The words Claude Code 2 prints when it has no sign-in, or no session to resume.
 SIGN_IN_WORDS = re.compile(r"(?i)/login|not logged in|invalid api key|authentication")
 SESSION_GONE_WORDS = "No conversation found"
@@ -75,33 +79,23 @@ def conversation(folder: Folder) -> Conversation:
     return Conversation.load(path) if path.exists() else Conversation()
 
 
-def _add(folder: Folder, line: Line | None = None, session: str | None = None) -> None:
+@contextmanager
+def _changed(folder: Folder) -> Iterator[Conversation]:
     with locked(folder.state / "stamps/talk.lock"):
         saved = conversation(folder)
+        yield saved
+        saved.save(_path(folder))
+
+
+def _add(folder: Folder, line: Line | None = None, session: str | None = None) -> None:
+    with _changed(folder) as saved:
         saved.lines += [line] if line else []
         saved.session = session or saved.session
-        saved.save(_path(folder))
 
 
 def _forget_session(folder: Folder) -> None:
-    with locked(folder.state / "stamps/talk.lock"):
-        saved = conversation(folder)
+    with _changed(folder) as saved:
         saved.session = None
-        saved.save(_path(folder))
-
-
-def _checked_message(text: str) -> str:
-    text = text.strip()
-    if not 1 <= len(text) <= MESSAGE_LENGTH:
-        raise UserError(f"A message has 1 to {MESSAGE_LENGTH:,} characters.")
-    if any(is_invisible(char) for char in text if char not in "\r\n\t"):
-        raise UserError("A message is visible text.")
-    if rule := place_rule(text):
-        raise UserError(
-            "Saved text never says where a clip was filmed, and this has "
-            f"{rule}. Fix: describe what is seen instead"
-        )
-    return text
 
 
 def _kit_permissions() -> list[str]:
@@ -118,7 +112,7 @@ def command(session: str | None) -> list[str]:
     return [
         *settings,
         *_kit_permissions(),
-        *NEW_SESSION_ARGS,
+        *PRINT_ARGS,
         "--append-system-prompt",
         PAGE_PROMPT,
         *resume,
@@ -128,6 +122,14 @@ def command(session: str | None) -> list[str]:
 class Outcome(NamedTuple):
     problem: str | None
     session_gone: bool
+
+
+def _is_from_a_subagent(event: dict[str, Any]) -> bool:
+    return bool(event.get("parent_tool_use_id"))
+
+
+def _is_claude_codes_own_error(event: dict[str, Any]) -> bool:
+    return bool(event.get("error"))
 
 
 class _Reader:
@@ -160,8 +162,7 @@ class _Reader:
                 _add(self.folder, session=event.get("session_id"))
 
     def _assistant(self, event: dict[str, Any]) -> None:
-        # A subagent's words, and Claude Code's own error messages, are not the answer.
-        if event.get("parent_tool_use_id") or event.get("error"):
+        if _is_from_a_subagent(event) or _is_claude_codes_own_error(event):
             return
         for block in event.get("message", {}).get("content", []):
             if block.get("type") == "text" and (words := block["text"].strip()):
@@ -197,6 +198,7 @@ class Talk:
         self._folder: Path | None = None
         self._process: tools.Streaming | None = None
         self._stopped = threading.Event()
+        self._turn_over = threading.Event()
 
     def state(self, folder: Folder) -> dict[str, Any]:
         with self._lock:
@@ -209,14 +211,14 @@ class Talk:
         return {"lines": said + waiting, "working": working, "waiting": bool(queued)}
 
     def send(self, folder: Folder, text: str) -> None:
-        text = _checked_message(text)
+        text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)
         chat.require_claude()
         item = Queued(folder, _line("you", text))
         with self._lock:
             if self._worker:
                 self._queue.append(item)
                 return
-            held = chat.chat_lock()
+            held = chat.chat_lock(page=True)
             try:
                 held.__enter__()
             except UserError:
@@ -224,7 +226,7 @@ class Talk:
             try:
                 chat.install_kit()
                 _add(folder, item.line)
-                self._folder, self._stopped = folder.root, threading.Event()
+                self._begin_turn(folder)
                 self._worker = threading.Thread(
                     target=self._work, args=[item, held], daemon=True
                 )
@@ -234,29 +236,42 @@ class Talk:
                 held.__exit__(None, None, None)
                 raise
 
+    def _begin_turn(self, folder: Folder) -> None:
+        self._folder = folder.root
+        self._stopped, self._turn_over = threading.Event(), threading.Event()
+
+    def _next_or_let_go(self, held: Any) -> Queued | None:
+        with self._lock:
+            over = self._turn_over
+            if self._queue:
+                item = self._queue.popleft()
+                self._begin_turn(item.folder)
+            else:
+                item = None
+                held.__exit__(None, None, None)
+                self._worker = None
+            over.set()
+            return item
+
     def _work(self, item: Queued, held: Any) -> None:
         try:
-            while True:
-                self._turn(item)
-                with self._lock:
-                    if not self._queue:
-                        # Released under the lock, so the next send can take it.
-                        held.__exit__(None, None, None)
-                        self._worker = None
-                        return
-                    item = self._queue.popleft()
-                    self._folder, self._stopped = item.folder.root, threading.Event()
-                _add(item.folder, item.line)
+            self._turn(item, unsaved=False)
+            while following := self._next_or_let_go(held):
+                self._turn(following, unsaved=True)
         except BaseException:
             with self._lock:
                 held.__exit__(None, None, None)
                 self._worker = None
                 self._queue.clear()
+                self._turn_over.set()
             raise
 
-    def _turn(self, item: Queued) -> None:
+    def _turn(self, item: Queued, *, unsaved: bool) -> None:
         folder, stopped = item.folder, self._stopped
         try:
+            if unsaved:
+                _add(folder, item.line)
+                unsaved = False
             if active_folder().root != folder.root:
                 _add(folder, _line("pmag", ANOTHER_FOLDER))
                 return
@@ -266,9 +281,11 @@ class Talk:
                 _forget_session(folder)
                 outcome = self._ask(folder, item.line.text, None, stopped)
             if outcome.problem and not stopped.is_set():
-                _add(folder, _line("pmag", outcome.problem))
+                _add(folder, _line("pmag", for_page(outcome.problem)))
         except Exception as error:  # noqa: BLE001
-            _add(folder, _line("pmag", one_line(error)))
+            if unsaved:
+                _add(folder, item.line)
+            _add(folder, _line("pmag", for_page(one_line(error))))
 
     def _ask(
         self, folder: Folder, text: str, session: str | None, stopped: threading.Event
@@ -288,15 +305,25 @@ class Talk:
                 self._process = None
         return reader.outcome()
 
-    def stop(self) -> None:
+    def interrupt(self) -> None:
+        # A signal handler calls this, where waiting for the lock could deadlock.
+        self._queue.clear()
+        self._stopped.set()
+        if process := self._process:
+            tools.interrupt(process)
+
+    def stop(self, step_seconds: float | None = None) -> list[str]:
         with self._lock:
+            dropped = [each.line.text for each in self._queue]
             self._queue.clear()
             self._stopped.set()
-            worker, process = self._worker, self._process
+            process = self._process
+            turn_over = self._turn_over if self._worker else None
         if process:
-            tools.stop_process(process)
-        if worker:
-            worker.join(STOP_WAIT_SECONDS)
+            tools.stop_process(process, seconds=step_seconds or tools.STOP_SECONDS)
+        if turn_over:
+            turn_over.wait(step_seconds or STOP_WAIT_SECONDS)
+        return dropped
 
     def stop_work_elsewhere(self, folder: Path) -> None:
         with self._lock:

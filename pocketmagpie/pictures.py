@@ -1,8 +1,9 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from pocketmagpie.library import Library, name_rule
-from pocketmagpie.state import UserError, refuse_links, tilde
+from pocketmagpie.state import UserError, locked, refuse_links, replace_file, tilde
 from pocketmagpie.tools import (
     main_picture,
     run_tool,
@@ -91,6 +92,14 @@ pictures = Library(
     store=store_as_png,
     stored_suffix=STORED_SUFFIX,
 )
+
+
+def keep_made(name: str, make: Callable[[], bytes]) -> Path:
+    target = pictures.folder / f"{name}{STORED_SUFFIX}"
+    with locked(pictures.lock):
+        pictures.check_free(name)
+        replace_file(target, make())
+    return target
 
 
 def list_pictures() -> list[dict[str, Any]]:

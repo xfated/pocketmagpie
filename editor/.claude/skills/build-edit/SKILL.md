@@ -8,10 +8,10 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 With a reference in the brief, read follow-reference first: it gives the cuts, the caption times, the
 words, the font and the style to build with.
 
-## Two ways in
-
 Read `pmag picks list --json` first, and keep to the user's ticks (pmag-driver, **Ticks**).
 Tick each clip you add, with why, and untick each you take out.
+
+## Two ways in
 
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
@@ -204,7 +204,11 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
 - For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
   filled around its subject, landing one by one or in groups (`order`, `together`,
   `spacing`, or a cell's own `lands`). Behind the cells it is black: `"background": null` shows
-  the shot there until they land. A collage is silent and holds at most 48 cells.
+  the shot there until they land. A collage is silent and shows at most 48 cells at once.
+  A cell with a `box` instead of a column and row goes anywhere, over others and past the
+  frame's edge. With `until` a cell ends early, so another clip can take its place. Cells
+  also take a `border` and a `flash`, and a keyed `scale` grows the whole collage slowly
+  from the middle (see the effects skill, **Clip windows**).
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.

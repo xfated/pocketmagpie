@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import AwareDatetime, ValidationError
+from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
@@ -71,6 +71,10 @@ MAX_LOCK_BYTES = 1000
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
     "Fix: go back to it, or quit it first."
+)
+PAGE_WORKING = (
+    "Claude is working in the PocketMagpie page. "
+    "Fix: wait until it is done, or press Stop there."
 )
 
 
@@ -369,6 +373,11 @@ class RunningChat(State):
     pid: int
     pane: str | None
     started: AwareDatetime | None = None
+    page: bool = Field(default=False, exclude_if=lambda page: not page)
+
+
+def busy_words(running: RunningChat) -> str:
+    return PAGE_WORKING if running.page else ALREADY_RUNNING
 
 
 def _lock_path() -> Path:
@@ -403,7 +412,7 @@ def _pane() -> str | None:
 
 
 @contextmanager
-def chat_lock() -> Iterator[None]:
+def chat_lock(*, page: bool = False) -> Iterator[None]:
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -411,9 +420,12 @@ def chat_lock() -> Iterator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise UserError(ALREADY_RUNNING) from None
+            raise UserError(busy_words(_written_by_holder(fd))) from None
         mine = RunningChat(
-            pid=os.getpid(), pane=_pane(), started=datetime.now().astimezone()
+            pid=os.getpid(),
+            pane=None if page else _pane(),
+            started=datetime.now().astimezone(),
+            page=page,
         )
         os.ftruncate(fd, 0)
         os.pwrite(fd, mine.model_dump_json().encode(), 0)
