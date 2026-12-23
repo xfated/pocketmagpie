@@ -76,8 +76,10 @@ export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "
 export const time = (at) =>
   new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-export const draftLabel = ({ revision, alternative, format, at }) =>
-  `Revision ${revision}${alternative === "a" ? "" : alternative}, ${format.replaceAll("_", " ")}, ${time(at)}`;
+export const cutName = ({ revision, alternative }) => `${revision}${alternative === "a" ? "" : alternative}`;
+
+export const draftLabel = (draft) =>
+  `Revision ${cutName(draft)}, ${draft.format.replaceAll("_", " ")}, ${time(draft.at)}`;
 
 const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
 export const who = (actor) => el("span", { className: `who ${actor}` }, WHO[actor] ?? actor);

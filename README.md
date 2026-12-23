@@ -149,7 +149,9 @@ words on why. Claude sees your choice and your words the next time it looks.
 Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
 says which part of which file it uses and why it was picked. Click or tap anywhere on the
 picture to comment on that spot, press **C** to comment on the moment that you are at, or
-drag along the timeline to comment on a part. Claude reads your comments, sees the spot
+drag along the timeline to comment on a part. **Escape** leaves the comment box. The list shows
+the comments on the draft that is open, and **Earlier draft** and **Newer draft** above it switch
+between drafts. Claude reads your comments, sees the spot
 you clicked, and says what it changed.
 
 <picture>
