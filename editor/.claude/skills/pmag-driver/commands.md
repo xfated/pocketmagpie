@@ -948,10 +948,10 @@ Check an idea and keep it with its storyboard sheet: one still per shot. The JSO
 
 ### pmag pitch revise
 
-Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`. The newest version stands for the pitch, a chosen pitch stays chosen, and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+Keep a new version of a pitch, from the keys of `pmag pitch add` that change. A key that is given replaces the old one whole, storyboard too; a key left out keeps its value; an empty string, an empty list or null clears one. The answer's kept names the keys left out that held something. The newest version stands for the pitch, a chosen pitch stays chosen, and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
 
 - `<id>` (int, required): The pitch to refine.
-- `<text>` (str, required): The whole pitch, as JSON.
+- `<text>` (str, required): The keys that change, as JSON.
 - `--changes` (str, required): What changed, in one line.
 - `--json` (bool): Print a short JSON result.
 

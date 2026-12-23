@@ -595,6 +595,34 @@ def test_pitching_says_how_many_watched_clips_are_still_unread(folder, monkeypat
     assert "Not read yet" not in run("pitch").stdout
 
 
+def test_a_revision_keeps_what_it_leaves_out_and_clears_what_it_gives_empty(folder):
+    first = pitch(
+        look="Warm",
+        accent="red",
+        unsure="The ending",
+        motifs=[{"name": "Flash", "tools": ["fade"]}],
+    )
+    added(first)
+    change = {"title": "Tide 2", "look": "", "motifs": [], "unsure": None}
+
+    result = run(
+        "pitch", "revise", 1, json.dumps(change), "--changes", "Plainer", "--json"
+    )
+
+    assert result.exit_code == 0, result.stderr
+    kept = json.loads(result.stdout)["kept"]
+    assert {"idea", "storyboard", "accent"} <= set(kept)
+    assert not set(change) & set(kept) and "mixes" not in kept
+    newest = json.loads(run("pitch", "show", 2, "--json").stdout)
+    assert (newest["title"], newest["accent"]) == ("Tide 2", "red")
+    assert (newest["look"], newest["motifs"], newest["unsure"]) == ("", [], "")
+    assert [shot["clip"] for shot in newest["storyboard"]] == ["c001", "c002", "c001"]
+    wrong = run("pitch", "revise", 2, '{"mood": ""}', "--changes", "x")
+    assert "The pitch has an unknown key" in wrong.stderr
+    listed = run("pitch", "revise", 2, "[]", "--changes", "x")
+    assert "The pitch is wrong at the pitch" in listed.stderr
+
+
 def test_a_revision_needs_words_on_what_changed(folder):
     added(pitch())
     empty = revised(1, "")

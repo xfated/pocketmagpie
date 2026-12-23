@@ -5685,19 +5685,21 @@ def add_a_pitch(
 @pitches.command("revise")
 def revise_a_pitch(
     id_: Annotated[int, typer.Argument(help="The pitch to refine.")],
-    text: Annotated[str, typer.Argument(help="The whole pitch, as JSON.")],
+    text: Annotated[str, typer.Argument(help="The keys that change, as JSON.")],
     changes: Annotated[
         str, typer.Option("--changes", help="What changed, in one line.")
     ],
     as_json: Json = False,
 ) -> None:
-    """Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`.
+    """Keep a new version of a pitch, from the keys of `pmag pitch add` that change.
 
-    The newest version stands for the pitch, a chosen pitch stays chosen, and the
+    A key that is given replaces the old one whole, storyboard too; a key left out keeps
+    its value; an empty string, an empty list or null clears one. The answer's kept names
+    the keys left out that held something. The newest version stands for the pitch, a chosen pitch stays chosen, and the
     earlier versions stay as history. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()
-    made, sheet = revise_pitch(folder, id_, text, changes)
+    made, sheet, kept = revise_pitch(folder, id_, text, changes)
     footage = pitch_footage(folder, made)
     if as_json:
         _print_json(
@@ -5708,6 +5710,7 @@ def revise_a_pitch(
                 "shots": len(made.storyboard),
                 "needs": [need.model_dump() for need in made.needs],
                 "state": made.state,
+                "kept": kept,
             }
             | footage.model_dump()
             | _watched_unread(folder)

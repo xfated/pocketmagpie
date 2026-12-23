@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -379,11 +380,38 @@ def add_pitch(
     return made, sheet
 
 
+def _cleared(value: Any) -> bool:
+    return value in (None, "", [])
+
+
+def _laid_over(old: Pitch, text: str) -> tuple[str, list[str]]:
+    try:
+        given = json.loads(text)
+    except ValueError:
+        return text, []
+    if not isinstance(given, dict):
+        return text, []
+    before = old.model_dump(mode="json", include=set(PitchDraft.model_fields))
+    kept = [
+        name
+        for name, value in before.items()
+        if name not in given and not _cleared(value)
+    ]
+    merged = {
+        name: value
+        for name, value in (before | given).items()
+        if not (name in before and _cleared(value))
+    }
+    return json.dumps(merged), kept
+
+
 def revise_pitch(
     folder: Folder, number: int, text: str, changes: str
-) -> tuple[Pitch, Path]:
+) -> tuple[Pitch, Path, list[str]]:
     said = checked_text(changes, LONGEST_TEXT, "What changed", minimum=1)
-    return add_pitch(folder, text, number, said)
+    merged, kept = _laid_over(_find(pitches(folder), number), text)
+    made, sheet = add_pitch(folder, merged, number, said)
+    return made, sheet, kept
 
 
 def _live(kept: list[Pitch], number: int, command: str) -> Pitch:
