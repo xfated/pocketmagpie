@@ -213,8 +213,6 @@ While it is on, place one per video, no more, with the `magpie` effect
   the seconds it needs.
 - It moves only as its perch moves: a camera that pulls back or turns doesn't shrink or tilt
   it.
-- Leave `from_y` and `to_y` unset unless the flight has to pass something. Close to the edge
-  it flies from or to, the render refuses them.
 - Keep the effect inside the shot, unless `follow` is `none`. With the default `here` the
   perch moves with the picture around it.
 - Vary the perch, `comes_from`, `sits` and `seed` from the earlier videos.

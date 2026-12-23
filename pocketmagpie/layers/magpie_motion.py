@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie.layers import smooth
 from pocketmagpie.layers.magpie_assets import TAIL_SEGMENTS
-from pocketmagpie.state import Seconds, UserError
+from pocketmagpie.state import Seconds
 
 Sits = Literal["looks", "pecks"]
 Series = NDArray[np.float64]
@@ -106,8 +106,7 @@ class Spline(NamedTuple):
 def spline(
     times: Sequence[float],
     values: Sequence[float],
-    start: float | None = None,
-    end: float | None = None,
+    start: float,
 ) -> Spline:
     count = len(times)
     gaps = np.diff(times)
@@ -117,14 +116,8 @@ def spline(
     for i in range(1, count - 1):
         left[i, i - 1 : i + 2] = gaps[i], 2 * (gaps[i - 1] + gaps[i]), gaps[i - 1]
         right[i] = 3 * (gaps[i] * rises[i - 1] + gaps[i - 1] * rises[i])
-    for row, near, given, rise in (
-        (0, 1, start, rises[0]),
-        (count - 1, count - 2, end, rises[-1]),
-    ):
-        if given is None:
-            left[row, row], left[row, near], right[row] = 2, 1, 3 * rise
-        else:
-            left[row, row], right[row] = 1, given
+    left[0, 0], right[0] = 1, start
+    left[-1, -1], left[-1, -2], right[-1] = 2, 1, 3 * rises[-1]
     slopes = np.linalg.solve(left, right)
     return Spline(tuple(times), tuple(values), tuple(float(n) for n in slopes))
 
@@ -221,23 +214,12 @@ def _kept_in_the_picture(height: float, room: Room) -> float:
     return min(max(height, lowest), highest)
 
 
-def _lifted(
-    leg: Leg,
-    room: Room,
-    wanted: float | None,
-    starts: Seconds,
-    setting: Literal["from_y", "to_y"],
-) -> Leg:
+def _crossing_in_the_picture(leg: Leg, room: Room, starts: Seconds) -> Leg:
     crosses = _reaches(leg.forward, room.side)
     if crosses <= starts + 0.05:
-        if wanted is None:
-            return leg
-        raise UserError(
-            f"The magpie can't cross the edge at {setting}: the perch is too close to "
-            f"that edge. Fix: leave {setting} unset, or use a perch farther from it"
-        )
+        return leg
     natural = float(along(leg.up, np.array(crosses)))
-    height = _kept_in_the_picture(natural, room) if wanted is None else wanted
+    height = _kept_in_the_picture(natural, room)
     return leg._replace(lift=height - natural, lift_starts=starts, lift_is_full=crosses)
 
 
@@ -245,24 +227,20 @@ def _under_the_top(leg: Leg, room: Room) -> Leg:
     return leg._replace(ceiling=max(room.above, LOWEST_CEILING))
 
 
-def approach(room: Room, from_height: float | None, variation: Varied) -> Leg:
+def approach(room: Room, variation: Varied) -> Leg:
     times, forward, up = _keys(APPROACH, variation.approach_heights[::-1])
     ahead = spline(times, forward, start=TOUCHDOWN_SPEED[0])
     height = spline(times, up, start=-TOUCHDOWN_SPEED[1])
     seconds = max(_reaches(ahead, room.side + OUTSIDE_WHEN_ENTERING), SHORTEST_APPROACH)
     leg = Leg(ahead, height, seconds, min(seconds, LONGEST_APPROACH), 0, 0, 1)
-    return _under_the_top(
-        _lifted(leg, room, from_height, APPROACH[-2][0], "from_y"), room
-    )
+    return _under_the_top(_crossing_in_the_picture(leg, room, APPROACH[-2][0]), room)
 
 
-def departure(room: Room, to_height: float | None, variation: Varied) -> Leg:
+def departure(room: Room, variation: Varied) -> Leg:
     times, forward, up = _keys(DEPARTURE, variation.departure_heights)
     ahead = spline(times, forward, start=TAKEOFF_SPEED[0])
     height = spline(times, up, start=TAKEOFF_SPEED[1])
     leg = Leg(ahead, height, 1, 1, 0, 0, 1)
-    if to_height is not None:
-        leg = _under_the_top(_lifted(leg, room, to_height, 0.05, "to_y"), room)
     past_the_side = _reaches(ahead, room.side + OUTSIDE_WHEN_LEFT)
     gone = _first_above(leg, room.above + ABOVE_WHEN_LEFT, past_the_side)
     return leg._replace(curve_seconds=gone, seconds=min(gone, LONGEST_DEPARTURE))
@@ -318,8 +296,8 @@ def events(sits: Sits, seed: int, lands: Seconds, until: Seconds) -> list[Event]
         yaw = side * float(random.uniform(25, 45))
         return Event("look", at, yaw, float(random.uniform(-10, 8)))
 
-    def soon(at: float, spread: float = 0.04) -> float:
-        return at + float(random.uniform(-spread, spread))
+    def soon(at: float) -> float:
+        return at + float(random.uniform(-0.04, 0.04))
 
     if sits == "pecks":
         found = [Event("peck", soon(lands + 0.24)), Event("peck", soon(lands + 0.56))]
@@ -338,6 +316,10 @@ def events(sits: Sits, seed: int, lands: Seconds, until: Seconds) -> list[Event]
         else:
             found.append(look(at))
     return found
+
+
+def _still_before_takeoff(e: Event) -> Seconds:
+    return PECKS_END_BEFORE_TAKEOFF if e.kind == "peck" else LOOKS_END_BEFORE_TAKEOFF
 
 
 def _spring(target: Series, hz: float, damping: float) -> Series:
@@ -434,12 +416,7 @@ def simulated(plan: Plan) -> Track:
     until = plan.seconds if plan.leaves_at is None else leaves
     happening = events(plan.sits, plan.seed, lands, until)
     if plan.leaves_at is not None:
-        margin = {
-            "peck": PECKS_END_BEFORE_TAKEOFF,
-            "look": LOOKS_END_BEFORE_TAKEOFF,
-            "flick": LOOKS_END_BEFORE_TAKEOFF,
-        }
-        happening = [e for e in happening if e.at <= leaves - margin[e.kind]]
+        happening = [e for e in happening if e.at <= leaves - _still_before_takeoff(e)]
         happening.append(Event("look", leaves - 0.22, 0, 4))
     for event in happening:
         if event.kind == "peck":

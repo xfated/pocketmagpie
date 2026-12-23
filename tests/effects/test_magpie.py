@@ -50,7 +50,6 @@ def plan_for(
     seed=0,
     sits="looks",
     leaves="auto",
-    heights=(None, None),
     perch_pixels_a_frame=0,
 ):
     width, height = frame
@@ -60,7 +59,7 @@ def plan_for(
     perches = [
         (at[0] + perch_pixels_a_frame * n, at[1]) for n in range(round(seconds * FPS))
     ]
-    plan = planned(flights, heights, leaves, sits, seed, seconds, FPS, perches)
+    plan = planned(flights, leaves, sits, seed, seconds, FPS, perches)
     return plan, drawing.Place(at, unit, comes_from == "right")
 
 
@@ -142,40 +141,31 @@ def times_in_the_picture(plan, place, frame):
 
 
 @pytest.mark.parametrize(
-    ("x", "y", "heights", "size"),
+    ("x", "y", "size"),
     [
-        (0.03, 0.05, (None, None), 0.03),
-        (0.3, 0.1, (None, None), 0.06),
-        (0.95, 0.05, (None, 0), 0.06),
-        (0.7, 0.02, (None, 0), 0.03),
-        (0.3, 0.05, (0.3, None), 0.06),
+        (0.03, 0.05, 0.03),
+        (0.3, 0.1, 0.06),
+        (0.95, 0.05, 0.06),
+        (0.7, 0.02, 0.03),
+        (0.3, 0.05, 0.06),
     ],
 )
-def test_once_in_or_out_of_the_picture_at_the_top_it_stays_so(x, y, heights, size):
+def test_once_in_or_out_of_the_picture_at_the_top_it_stays_so(x, y, size):
     frame = SHAPES["9:16"]
-    plan, place = plan_for(frame, size, (x, y), seconds=3, heights=heights)
+    plan, place = plan_for(frame, size, (x, y), seconds=3)
     assert plan.departure is not None
     assert times_in_the_picture(plan, place, frame) == 1
 
 
-@pytest.mark.parametrize(
-    ("comes_from", "across", "heights", "named"),
-    [("right", 0.8, (0.2, None), "from_y"), ("left", 0.97, (None, 0.2), "to_y")],
-)
-def test_a_height_that_cannot_be_met_near_the_edge_is_refused(
-    comes_from, across, heights, named
-):
-    with pytest.raises(UserError, match=f"leave {named} unset"):
-        spot = ((1080, 1920), 0.12, (across, 0.7), comes_from, "right")
-        plan_for(*spot, heights=heights)
+def seconds_named(refusal):
+    return float(str(refusal.value).split("at least ")[1].split(" s")[0])
 
 
 def test_the_time_named_for_a_panning_shot_then_works():
     spot = {"perch": (0.05, 0.7), "leaves": "yes", "perch_pixels_a_frame": 6}
     with pytest.raises(UserError) as refusal:
         plan_for(seconds=1.4, **spot)
-    enough = float(str(refusal.value).split("at least ")[1].split(" s")[0])
-    plan_for(seconds=enough, **spot)
+    plan_for(seconds=seconds_named(refusal), **spot)
 
 
 def test_a_camera_pulling_back_neither_shrinks_the_flight_nor_keeps_it_in_view(
@@ -234,8 +224,7 @@ def test_it_stays_in_a_short_effect_and_flies_out_of_a_long_one():
 def test_too_short_is_refused_with_a_time_that_then_works(seconds, leaves):
     with pytest.raises(UserError) as refusal:
         plan_for(seconds=seconds, leaves=leaves)
-    enough = float(str(refusal.value).split("at least ")[1].split(" s")[0])
-    plan_for(seconds=enough, leaves=leaves)
+    plan_for(seconds=seconds_named(refusal), leaves=leaves)
 
 
 def layer_frames(cache, settings, fps=FPS, seconds=SECONDS, scenery=None):

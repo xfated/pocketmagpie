@@ -74,11 +74,6 @@ class Flights(NamedTuple):
             (height - min(ys)) / self.unit + stand,
         )
 
-    def height_at(self, share: float | None) -> float | None:
-        if share is None:
-            return None
-        return (self.perch[1] - share * self.size[1]) / self.unit - bird().legs.stand
-
 
 def _refuse(
     seconds: Seconds, needed: Seconds, fps: float, what: str, then: str
@@ -92,7 +87,6 @@ def _refuse(
 
 def planned(
     flights: Flights,
-    heights: tuple[float | None, float | None],
     leaves: Leaves,
     sits: motion.Sits,
     seed: int,
@@ -101,11 +95,8 @@ def planned(
     perches: Sequence[tuple[float, float]] = (),
 ) -> motion.Plan:
     variation = motion.varied(seed)
-    from_height, to_height = (flights.height_at(share) for share in heights)
-    comes = motion.approach(flights.room(flights.comes_from), from_height, variation)
-    goes = motion.departure(
-        flights.room(flights.leaves_to, perches), to_height, variation
-    )
+    comes = motion.approach(flights.room(flights.comes_from), variation)
+    goes = motion.departure(flights.room(flights.leaves_to, perches), variation)
     needed = motion.seconds_to_leave(comes, goes)
     if leaves == "yes" and seconds < needed:
         longest = motion.longest_to_leave(comes)
@@ -194,27 +185,6 @@ def magpie(
             "facing."
         ),
     ] = None,
-    from_y: Annotated[
-        float | None,
-        Field(
-            ge=0,
-            le=1,
-            description="The height where it crosses the edge coming in, part of the "
-            "height. Unset: a natural slope from above. Refused where the perch is "
-            "too close to that edge.",
-        ),
-    ] = None,
-    to_y: Annotated[
-        float | None,
-        Field(
-            ge=0,
-            le=1,
-            description="The height where it crosses the edge going out. Unset: a "
-            "natural climb, out of the top from a high perch. Set, it stays under the "
-            "top edge until it crosses the side. Refused where the perch is too "
-            "close to that edge.",
-        ),
-    ] = None,
     leaves: Annotated[
         Leaves,
         Field(
@@ -278,7 +248,6 @@ def magpie(
     moves = _perch_moves(on, follow, _patch(on, perch, length), perch)
     plan = planned(
         flights,
-        (from_y, to_y),
         leaves,
         sits,
         seed,

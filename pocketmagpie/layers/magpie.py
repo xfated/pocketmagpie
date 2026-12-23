@@ -242,8 +242,10 @@ def beak_to_tail_tip_units() -> float:
 
 
 def on_screen(pose: Pose, place: Place, perch_moved: Shift) -> list[Points]:
-    across = -place.pixels_per_unit if place.faces_left_on_arrival else None
-    scale = np.array([across or place.pixels_per_unit, place.pixels_per_unit])
+    across = place.pixels_per_unit
+    if place.faces_left_on_arrival:
+        across = -across
+    scale = np.array([across, place.pixels_per_unit])
     perch = np.array(place.perch) + perch_moved
     rests = perch - [0, bird().legs.stand * place.pixels_per_unit]
     return [np.asarray(shape * scale + rests) for shape in outlines(pose)]
