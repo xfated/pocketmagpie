@@ -127,7 +127,11 @@ def set_note(folder: Folder, clip: str, text: str, asked: bool = False) -> Note:
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):
         notes = _notes(folder)
-        _refuse_over_the_owners_note(clip, notes.notes.get(file.id), asked)
+        old = notes.notes.get(file.id)
+        _refuse_over_the_owners_note(clip, old, asked)
+        if old and made.actor in OWNER_ACTORS:
+            by_owner = old.actor in OWNER_ACTORS
+            made.instead_of = old.instead_of if by_owner else old.text
         notes.notes[file.id] = made
         notes.save(folder.state / "notes.json")
     return made
@@ -139,6 +143,10 @@ def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
         notes = _notes(folder)
         old = notes.notes.pop(file.id, None)
         _refuse_over_the_owners_note(clip, old, asked)
+        if old and old.instead_of:
+            notes.notes[file.id] = Note(
+                text=old.instead_of, actor="claude", at=datetime.now().astimezone()
+            )
         if old:
             notes.save(folder.state / "notes.json")
     return old is not None

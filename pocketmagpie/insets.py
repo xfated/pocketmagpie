@@ -90,6 +90,9 @@ class Flash(State):
     colour: Colour = "white"
     seconds: float = Field(default=0.04, gt=0, le=1)
 
+    def frames(self, fps: float) -> int:
+        return max(1, round(self.seconds * fps))
+
 
 class Shadow(State):
     size: float = Field(

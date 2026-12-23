@@ -73,7 +73,7 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
-from pocketmagpie.render import soft_zooms
+from pocketmagpie.render import oversized_cells, soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     LONGEST_TIME_SECONDS,
@@ -364,9 +364,10 @@ class CellFacts(State):
     collage: int
     cell: int
     clip: str
-    column: int
-    row: int
+    column: int | None
+    row: int | None
     lands: Seconds
+    until: Seconds | None = Field(default=None, exclude_if=lambda until: until is None)
     boxes: dict[str, dict[str, float]]
 
 
@@ -549,6 +550,7 @@ def _printed_collage(
             "background": shown.background,
             "highlight": shown.highlight and shown.highlight.model_dump(),
             "opens": shown.opens and shown.opens.model_dump(by_alias=True),
+            "scale": shown.scale,
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
@@ -557,7 +559,11 @@ def _printed_collage(
                     "row": cell.row,
                     "across": cell.across,
                     "down": cell.down,
+                    "box": cell.box,
                     "lands": cell.lands,
+                    "until": cell.until,
+                    "border": cell.border,
+                    "flash": cell.flash,
                     "speed": cell.speed,
                     "freeze": cell.freeze,
                     "crops": cell.crops,
@@ -658,9 +664,12 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         )
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
+        kept = gathered if gathered is not None else old.collages if old else []
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
             problems += _out_of_reach(folder, clips, cuts)
+        if not problems:
+            problems += oversized_cells(folder, clips, kept, settings)
         warnings: list[str] = []
         if not problems:
             astray = _astray(folder, clips, cuts, kept_effects)
@@ -687,16 +696,15 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - heard.reel_start < length
         ]
-        kept = gathered if gathered is not None else old.collages if old else []
-        planned_insets = laid if laid is not None else old.insets if old else []
+        kept_insets = laid if laid is not None else old.insets if old else []
         built = Built(
-            picks=pick_gaps(folder, files_shown(clips, planned_insets, kept)),
+            picks=pick_gaps(folder, files_shown(clips, kept_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
             clips=len(clips),
             length=length,
             effects=len(kept_effects),
-            insets=len(laid if laid is not None else old.insets if old else []),
+            insets=len(kept_insets),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
@@ -708,7 +716,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     for each in soft_zooms(
                         folder,
                         clips,
-                        laid if laid is not None else old.insets if old else [],
+                        kept_insets,
                         kept,
                         settings,
                     )
@@ -935,6 +943,7 @@ def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]
             column=cell.column,
             row=cell.row,
             lands=cell.lands,
+            until=cell.until,
             boxes={
                 name: collage.cell_share(each, cell, shape)
                 for name, shape in shapes.items()

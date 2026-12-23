@@ -519,6 +519,7 @@ class Note(State):
     text: str
     actor: str
     at: AwareDatetime
+    instead_of: str | None = None
 
 
 class Notes(State):
