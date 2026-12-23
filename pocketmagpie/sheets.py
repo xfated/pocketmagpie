@@ -71,7 +71,7 @@ from pocketmagpie.render import (
     rendered,
     soft_zooms,
 )
-from pocketmagpie.scan import File, moving_video, read_video
+from pocketmagpie.scan import File, Video, moving_video, read_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
@@ -376,16 +376,19 @@ def draft_sheet(
     folder: Folder, *, start: float, end: float | None, count: int
 ) -> FrameSheet:
     video, size, fps, total = newest_draft(folder)
-    end = total if end is None else min(end, total)
-    first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
-    if start > end or first > last:
-        raise UserError(
-            f"There is no picture from {start:g} to {end:g} s. The draft is {total:.2f} s "
-            "long. Fix: change --start or --end."
-        )
-    frames = np.linspace(first, last, min(count, last - first + 1)).round()
-    file, times = _draft_stills(
-        folder, Path(video), size, fps, [int(frame) for frame in frames], "draft"
+    frames, _, _ = _stills("The draft", fps, total, start, end, count)
+    file, times = _video_stills(folder, Path(video), size, fps, frames, "draft")
+    return FrameSheet(file=file, length=total, times=times, seconds=[])
+
+
+def reference_frames(
+    folder: Folder, name: str, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    path, video = reference_path(folder, name)
+    total = video.duration
+    frames, _, _ = _stills(name, video.fps, total, start, end, count)
+    file, times = _video_stills(
+        folder, path, video, video.fps, frames, f"reference-{name}"
     )
     return FrameSheet(file=file, length=total, times=times, seconds=[])
 
@@ -399,18 +402,18 @@ def _reel_length(cut: Revision, fps: float) -> Seconds:
     return frame_at(sum(clip.length for clip in cut.clips), fps) / fps
 
 
-def _draft_stills(
+def _video_stills(
     folder: Folder,
     video: Path,
-    size: PlannedSize,
+    size: PlannedSize | Video,
     fps: float,
-    frames: list[int],
+    frames: Sequence[float],
     name: str,
 ) -> tuple[str, list[float]]:
     times = [round(frame / fps, 3) for frame in frames]
     columns, box = _grid(len(times), size.width, size.height)
     moments = [
-        (video, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        (video, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
@@ -836,7 +839,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     shown = cut.model_copy(
         update={"effects": magpie.shown_uses(cut.effects, presets(folder))}
     )
-    file, times = _draft_stills(
+    file, times = _video_stills(
         folder,
         Path(rendered.files[0]),
         size,
@@ -993,15 +996,19 @@ def _draw_sheets(
             path = _still_sheet(folder, draft, group)
             sheet_of |= {each.place.id: path for each in group}
     paired = [each for each in wanted if each.place.removable]
-    if paired:
+    undrawn = [each for each in paired if not _drawn_pair_sheet(folder, each)]
+    if undrawn:
         with partial_drafts(folder, "vet") as cache:
-            for each in paired:
+            for each in undrawn:
                 draft = drafts[each.place.format]
                 without = _draft_without(folder, cut, each.place, cache)
-                path, shows = _pair_sheet(folder, without, draft, each)
-                sheet_of[each.place.id] = path
-                if not shows:
-                    shows_nothing.add(each.place.id)
+                _draw_pair_sheet(folder, without, draft, each)
+    for each in paired:
+        drawn = _drawn_pair_sheet(folder, each)
+        assert drawn
+        sheet_of[each.place.id] = str(share_sheet(folder, drawn))
+        if drawn == _pair_sheet_path(folder, each, shows=False):
+            shows_nothing.add(each.place.id)
     return sheet_of, shows_nothing
 
 
@@ -1104,9 +1111,20 @@ def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]
     return columns, (max(1, int(wide * scale)), max(1, int(high * scale)))
 
 
-def _pair_sheet(
+def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
+    key = short_fingerprint([each.fingerprint, each.place.frames])
+    ending = "" if shows else "-nothing"
+    return project_folder(folder) / "sheets" / f"vet-{each.place.id}-{key}{ending}.jpg"
+
+
+def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
+    paths = [_pair_sheet_path(folder, each, shows=shows) for shows in (True, False)]
+    return next((path for path in paths if path.exists()), None)
+
+
+def _draw_pair_sheet(
     folder: Folder, without: Path, draft: DraftVideo, each: Vetted
-) -> tuple[str, bool]:
+) -> None:
     video, size, fps, _ = draft
     whole = size.width, size.height
     pictures = [
@@ -1137,14 +1155,9 @@ def _pair_sheet(
             caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
             without_it, with_it = panes
             cells.append((caption, _side_by_side(without_it, with_it, VET_GREY)))
-    path = (
-        project_folder(folder)
-        / "sheets"
-        / f"vet-{each.place.id}-{short_fingerprint(each.fingerprint)}.jpg"
-    )
+    path = _pair_sheet_path(folder, each, shows=bool(boxes))
     both = 2 * pane[0] + GAP_PIXELS, pane[1]
     replace_file(path, _jpg(_cells(cells, columns, both, VET_GREY)))
-    return str(share_sheet(folder, path)), bool(boxes)
 
 
 def contact_sheet(

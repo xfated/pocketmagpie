@@ -1,0 +1,2 @@
+**White flash cut**, the picture jumps to white on the cut and the next shot comes out of it fast: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white", "fade_out": 0, "ease": "cubic-out"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
+**Look for:** white that starts on the cut, not before it, and is gone within about three frames; no washed-out frames after that.

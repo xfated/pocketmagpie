@@ -1,0 +1,3 @@
+**Tide**, water rises from the bottom with the next shot under its surface, then turns calm and clear: `{"then": {"transition": "tide", "length": 1.4, "settings": {"water": "#0a5a78", "murk": 0.25, "waves": 0.5}}}`
+**Suits:** the sea, lakes, rivers, pools, boats; arriving at water. **Needs:** water in the next shot, or a story reason for it; the first shot may be dry. Take the colour of `water` from that shot, and keep it dark: a pale one hardly shows. **Not:** two dry places with no link to water, or a next shot whose main thing is a face low in the frame, which the waves bend.
+**Look for:** a surface line that you can see against both shots, and no tint left when the next shot is clear.

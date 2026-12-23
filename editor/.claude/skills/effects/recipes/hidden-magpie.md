@@ -1,0 +1,1 @@
+**Hidden magpie**, only while the user has it on (pmag-driver, **The hidden magpie**): a black magpie flies into one shot and lands on a perch: `{"effects": [{"effect": "magpie", "from": 6.0, "to": 8.0, "settings": {"x": 0.55, "y": 0.72, "comes_from": "left", "seed": 7}}]}`

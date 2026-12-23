@@ -1,0 +1,1 @@
+**Flash that turns red**, white, then snapping to red: `{"effects": [{"effect": "flat", "from": 12.0, "to": 12.2, "settings": {"colour": [{"at": 12.0, "value": "white"}, {"at": 12.1, "value": "#ff3000", "ease": "hold"}]}}], "sounds": [{"sound": "pop", "at": 12.0}]}`

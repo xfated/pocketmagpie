@@ -34,8 +34,8 @@ do each step; this one says what changes:
   study-clips says.
 - Write two pitches that really differ, compare each with the brief and every taste note, and
   choose with `pmag pitch choose <id>`. The other one stays for the user.
-- Choose the few kinds of transition for this vibe now, each with its job, and write them as
-  motifs. The same job gets the same transition with the same settings through the whole video.
+- Choose the thread first (craft), then the links that carry it, and write them as motifs. Joins
+  that do the same plain job get the same transition with the same settings.
 - The vibe sets the pace. A calm vibe holds its shots and a punchy one cuts fast, and both
   still turn with the song.
 - Say in one line which you chose and why, and go on.
@@ -49,12 +49,13 @@ Then each round:
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening
-   makes someone stay. Think of the notes a demanding viewer would give, and find the cause
+   makes someone stay. Rework both even when nothing in them is wrong. Think of the notes a demanding viewer would give, and find the cause
    behind each as fix-comments says.
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
    note. "It is only small" is no reason. Something no edit can change, such as a soft
    clip, is a reason once you have looked for another shot.
-4. Change the edit, render, and run the review pack again.
+4. Send all the fixes of the round together with `pmag draft --changes` (build-edit), which gives
+   the next round's draft and sheets.
 
 When `pmag magpie --json` says `hidden_in_videos` is true, place its one magpie once the shots
 are settled, as pmag-driver says (**The hidden magpie**), before the final check.

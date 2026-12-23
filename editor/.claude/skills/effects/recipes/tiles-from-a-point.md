@@ -1,0 +1,1 @@
+**Tiles from a point**, the next shot spreading from where something happens: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 8, "rows": 5, "order": "from", "x": 0.7, "y": 0.4, "stagger": 0.8}}}}}`

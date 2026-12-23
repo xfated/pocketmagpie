@@ -378,6 +378,7 @@ def test_the_drafts_that_vet_compares_need_memory_and_are_not_kept(folder, monke
     add_effects(white_box(0.6, 1.0))
     pmag("vet")
     assert not list((folder.state / "cache/vet").iterdir())
+    add_effects(white_box(0.6, 0.9))
     asked = []
 
     def short_after_the_draft(settings):
@@ -467,3 +468,26 @@ def test_a_render_says_what_is_not_checked_yet_and_what_was_judged_bad(
     pmag("vet", "start,c1,end", "good", "--seen", "whole")
     said = CliRunner().invoke(app, ["render"]).stdout
     assert "Not checked" not in said and "Judged bad" not in said
+
+
+def test_a_second_vet_draws_only_the_places_that_changed(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    hidden = white_box(0.1, 0.3, opacity=0.0)
+    add_effects(hidden, white_box(0.6, 1.0))
+    first = pmag("vet")
+    drawn = []
+    draw = sheets._draw_pair_sheet
+    monkeypatch.setattr(
+        sheets,
+        "_draw_pair_sheet",
+        lambda *given: drawn.append(given[-1].place.id) or draw(*given),
+    )
+
+    again = pmag("vet")
+    unchanged = list(drawn)
+    add_effects(hidden, white_box(0.6, 1.0, height=0.4))
+    pmag("vet")
+
+    assert again == first
+    assert unchanged == []
+    assert drawn == ["e2"]

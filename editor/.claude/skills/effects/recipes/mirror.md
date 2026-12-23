@@ -1,0 +1,1 @@
+**Mirror**, one half reflected over the other, or `corners` for four ways: `{"effects": [{"effect": "mirror", "from": 8.0, "to": 9.0, "settings": {"side": "left"}}], "sounds": [{"sound": "swish", "at": 8.0, "volume": -12}]}`

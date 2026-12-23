@@ -406,6 +406,46 @@ def test_a_skyline_starts_at_the_foot_of_the_wall_on_every_frame(tmp_path, matte
         assert lit[485:, 65:95].any() and lit[485:, 265:295].any()
 
 
+def leaning_wall_sliding_off_the_left(frame):
+    matte = np.zeros(GRID[::-1], np.uint8)
+    corners = np.array([(30, 200), (230, 200), (200, 500), (60, 500)])
+    cv2.fillPoly(matte, [corners - (6 * frame, 0)], 255)
+    return matte
+
+
+def test_a_skyline_keeps_a_wall_whose_top_is_past_the_border(tmp_path):
+    frames, _ = drawn(
+        tmp_path,
+        leaning_wall_sliding_off_the_left,
+        frames=9,
+        skyline=True,
+        runs_off=True,
+        glow=0.1,
+    )
+    for frame, picture in enumerate(frames):
+        foot = 60 - 6 * frame
+        assert picture[490:, max(foot - 5, 0) : foot + 5].max() > 200, frame
+
+
+def test_a_wide_glow_does_not_move_the_start_of_an_object_at_the_border(tmp_path):
+    def leaving(frame):
+        return rectangle(max(0, 40 - 6 * frame), 200, 200 - 6 * frame, 360)
+
+    starts = []
+    for glow in (0, 0.2):
+        frames, _ = drawn(
+            tmp_path / str(glow),
+            leaving,
+            frames=14,
+            runs_off=True,
+            begin="top",
+            draw_to=0.03,
+            glow=glow,
+        )
+        starts.append([np.nonzero(each > 200)[1].mean() for each in frames])
+    assert starts[1] == pytest.approx(starts[0], abs=8)
+
+
 def test_a_skyline_leaves_out_what_stands_far_inside_the_widest_part(tmp_path):
     def tree(frame):
         return np.maximum(rectangle(60, 100, 300, 300), rectangle(170, 300, 190, 500))

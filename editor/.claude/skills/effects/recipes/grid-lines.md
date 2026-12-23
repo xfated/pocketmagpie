@@ -1,0 +1,1 @@
+**Grid lines** that draw themselves over a still shot and stay: `{"effects": [{"effect": "grid", "from": 4.0, "to": 9.0, "settings": {"columns": 3, "rows": 3, "line": 0.004, "colour": "white", "opacity": 0.9, "draw": [{"at": 4.0, "value": 0}, {"at": 4.5, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "tick", "at": 4.0}]}`

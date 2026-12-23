@@ -186,6 +186,7 @@ from pocketmagpie.sheets import (
     draft_sheet,
     frame_sheet,
     moments_to_check,
+    reference_frames,
     scene_sheet,
     vet_sheets,
 )
@@ -3500,7 +3501,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. The cut_short entries come last. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -4374,7 +4375,7 @@ def cutouts_(
     following the picture's motion, so that an edge stops flickering and a part missed
     on a few frames comes back.
 
-    Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
+    Settings (pmag set-folder): cutouts.engine, cutouts.model, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
     yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
     the saved cut-outs.
@@ -4556,7 +4557,8 @@ def draft_(
 @app.command()
 def frames(
     clip: Annotated[
-        str | None, typer.Argument(help="Such as c014. Left out with --draft.")
+        str | None,
+        typer.Argument(help="Such as c014. Left out with --draft or --reference."),
     ] = None,
     draft: Annotated[
         bool,
@@ -4565,8 +4567,13 @@ def frames(
             help="Show the newest draft of the current revision, in seconds of the reel.",
         ),
     ] = False,
+    reference: Annotated[
+        str | None,
+        typer.Option(help="Show this reference video, in seconds of its own."),
+    ] = None,
     start: Annotated[
-        float, typer.Option(min=0, help="Seconds into the clip, or the reel.")
+        float,
+        typer.Option(min=0, help="Seconds into the clip, the reel or the reference."),
     ] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -4576,19 +4583,21 @@ def frames(
     ] = 12,
     as_json: Json = False,
 ) -> None:
-    """Make one picture of stills of a clip or of the draft, each with its time.
+    """Make one picture of stills of a clip, the draft or a reference, each with its time.
 
     For a clip, `taken` is its own date and time where it was filmed, left out when the
     file doesn't state its local time. With --draft, the stills are of the reel, so that a
-    transition can be checked.
+    transition can be checked. With --reference, they show how that video joins two shots.
     """
     folder = announced_folder()
-    if draft == (clip is not None):
-        raise typer.BadParameter("give a clip, or --draft without one")
-    if clip is None:
-        made = draft_sheet(folder, start=start, end=end, count=count)
-    else:
+    if [clip is not None, draft, reference is not None].count(True) != 1:
+        raise typer.BadParameter("give one of a clip, --draft and --reference")
+    if clip is not None:
         made = frame_sheet(folder, clip, start=start, end=end, count=count)
+    elif reference is not None:
+        made = reference_frames(folder, reference, start=start, end=end, count=count)
+    else:
+        made = draft_sheet(folder, start=start, end=end, count=count)
     if as_json:
         _print_json(made.model_dump())
         return
@@ -7425,7 +7434,14 @@ def comments_(
 
 
 FETCHABLE = (
-    *("beat", "cutouts", "sounds", "subjects", "text", "voice", "watch"),
+    "beat",
+    "cutouts",
+    "cutouts-large",
+    "sounds",
+    "subjects",
+    "text",
+    "voice",
+    "watch",
     "whisper",
 )
 
@@ -7442,7 +7458,8 @@ def fetch(
     what: Annotated[
         str | None,
         typer.Argument(
-            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned."
+            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned, "
+            "without voice and cutouts-large."
         ),
     ] = None,
 ) -> None:
@@ -7464,6 +7481,10 @@ def fetch(
     if what == "voice":
         voiceover.fetch_model()
         say("The voice model is ready.")
+        return
+    if what == "cutouts-large":
+        sam.fetch_model(model="large")
+        say("The large cut-out model is ready.")
         return
     skip_watch = what is None and not localmodel.on_apple_silicon()
     if sys.platform == "linux" and what in (None, "watch"):

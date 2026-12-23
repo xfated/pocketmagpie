@@ -1,0 +1,1 @@
+**Tracking hit**, a torn band of noise on a hit that dies away in 0.3 s (the band's place follows the reel's time and `seed`: change the seed if it sits badly): `{"effects": [{"effect": "tape", "from": 8.0, "to": 8.3, "settings": {"tracking": [{"at": 8.0, "value": 1}, {"at": 8.3, "value": 0}], "seed": 1}}], "sounds": [{"sound": "glitch", "at": 8.0, "volume": -6}]}`

@@ -1,0 +1,1 @@
+**Step print**, 6 pictures a second, each the blur of all its frames; it needs movement to show (not on reversed shots; restarts at a cut or transition): `{"effects": [{"effect": "step", "from": 4.0, "to": 8.0, "settings": {"rate": 6, "smear": 1}}]}`

@@ -305,10 +305,10 @@ class Follower:
         view: View,
         height: int,
         bend: float,
-        skyline: bool = False,
+        skyline_within: View | None = None,
     ) -> None:
         self.begin: Begin = begin
-        self.skyline = skyline
+        self.skyline_within = skyline_within
         self.view = view
         self.height = height
         self.bend = bend
@@ -348,7 +348,7 @@ class Follower:
 
     def lines(self, shape: Shape) -> list[Line]:
         rings = shape.rings
-        if self.skyline:
+        if self.skyline_within:
             rings = [_turned_to_go_over_the_top(ring, self.begin) for ring in rings]
         continued = self._continued(rings, _least_movement(shape.middles, self.middles))
         lines, tracks, hidden_rings = [], [], []
@@ -361,8 +361,9 @@ class Follower:
             bends, counted_at = self._counted(before, length)
             hidden = _hidden_at_border(ring, self.view, self.height, self.seen)
             hidden_rings.append(hidden)
-            if self.skyline:
-                start, below = _skyline_of(ring, self.begin)
+            if self.skyline_within:
+                in_picture = self.skyline_within.clipped(ring)
+                start, below = _skyline_of(in_picture, self.begin)
                 hidden = hidden | below
             age = before.age + 1 if before else 0
             tracks.append(Track(ring[start], length, bends, counted_at, age))
@@ -428,19 +429,27 @@ def layer(
 ) -> Path:
     height = size[1]
     run_off = RUN_OFF_HEIGHTS + glow / height
-    view = (
-        view_past_the_border(region, size, run_off)
-        if runs_off
-        else view_of(region, size)
+    picture = view_of(region, size)
+    measured_within, drawn_within = (
+        view_past_the_border(region, size, past) if runs_off else picture
+        for past in (RUN_OFF_HEIGHTS, run_off)
     )
-    follower = Follower(traced.begin, view, height, form.wobble_length, traced.skyline)
+    follower = Follower(
+        traced.begin,
+        drawn_within,
+        height,
+        form.wobble_length,
+        picture if traced.skyline else None,
+    )
 
     def draw(step: Step) -> np.ndarray:
         found = matte(step.frame)
         shape = (
             None
             if found is None
-            else shape_of(found, region, view, height, step.offset, traced, run_off)
+            else shape_of(
+                found, region, measured_within, height, step.offset, traced, run_off
+            )
         )
         if shape is None:
             return np.zeros((height, size[0]), np.uint8)

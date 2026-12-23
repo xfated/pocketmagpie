@@ -123,7 +123,9 @@ One paragraph, at most 1,500 characters:
   middle, a third of the height" or "road leading to the centre from below"), the skyline or
   horizon and its height, a level line that crosses four or more colours, a clear reflection and where it begins, and the light (its colour,
   its side, the time of day). Heights and places are parts of the frame, by eye. Leave out
-  what the clip doesn't have.
+  what the clip doesn't have. Always note, with place and seconds, each source of light in the
+  picture (sun, lamp, flame, glint), its strongest colour, and anything that fills or crosses the
+  frame, even in a blurred pan: it can hide a cut, so look there a few frames apart.
 - Sound worth keeping, with its times. `wind_noise` is noise, not sound to keep.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.

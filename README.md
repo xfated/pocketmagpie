@@ -549,7 +549,8 @@ but only to `~/Downloads`.
 `just setup` installs only what is missing and never upgrades tools you already have. Models are
 downloaded once and then work offline. Run the check of your Mac again at any time with
 `just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing,
-except the voice model: get that one with `pmag models fetch voice`.
+except the voice model (`pmag models fetch voice`) and the larger cut-out model
+(`pmag models fetch cutouts-large`).
 
 <details>
 <summary>What gets installed, and why</summary>
@@ -569,6 +570,7 @@ except the voice model: get that one with `pmag models fetch voice`.
 | Speech model | Turns speech into text, for captions |
 | Video model | Watches your clips and writes down what happens (about 3 GB; run by llama.cpp on Linux) |
 | Cut-out model | Cuts out and follows things in a shot |
+| Larger cut-out model (only with `pmag models fetch cutouts-large`) | Can find more of an object from one point, and is slower (about 320 MB). Turn it on with `pmag set-folder cutouts.model=large` |
 | Subject finder and sound model (Linux only) | Find people and things, and name sounds; a Mac has Apple's own |
 | Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |

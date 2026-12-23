@@ -1,0 +1,1 @@
+**Newsprint**, the shot printed as dots in ink on paper. Smaller dots keep more of the picture: `{"effects": [{"effect": "halftone", "from": 8.0, "to": 10.0, "settings": {"size": 0.009, "ink": "#1b1b3a", "paper": "#f4ecd8"}}]}`

@@ -1,0 +1,1 @@
+**Motion blur**, a streak along one line that dies away as a shot lands (`angle` 0 is level, 90 upright): `{"effects": [{"effect": "blur", "from": 8.0, "to": 8.3, "settings": {"amount": [{"at": 8.0, "value": 0.05}, {"at": 8.3, "value": 0, "ease": "cubic-out"}], "angle": 90}}], "sounds": [{"sound": "whoosh", "at": 8.0, "volume": -12}]}`

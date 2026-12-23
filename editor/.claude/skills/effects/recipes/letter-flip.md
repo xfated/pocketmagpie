@@ -1,0 +1,1 @@
+**Letter flip**, each letter tipping up into place round its own middle (`from_tilt_y` swings them like doors): `{"effects": [{"effect": "text", "from": 2.0, "to": 5.0, "settings": {"words": "SUMMER", "font": "Helvetica", "size": 0.11, "colour": "white", "piece": "letter", "gap": 0.07, "in_time": 0.4, "from_tilt_x": -90}}], "sounds": [{"sound": "tick", "at": 2.0}]}`

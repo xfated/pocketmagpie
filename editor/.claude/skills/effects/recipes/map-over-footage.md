@@ -1,0 +1,1 @@
+**Map over footage**, the shot blurred and showing through the water: `{"effects": [{"effect": "blur", "from": 6.0, "to": 9.0, "settings": {"amount": 0.02}}, {"effect": "map", "from": 6.0, "to": 9.0, "settings": {"show": ["Canada"], "water": "none", "opacity": 0.85, "highlight": [{"region": "Alberta, Canada"}]}}]}`

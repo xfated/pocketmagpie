@@ -1,0 +1,3 @@
+**Silk threads**, one line of the shot is drawn out into long swaying threads that shrink back into the next shot: `{"then": {"transition": "silk", "length": 1.1, "settings": {"row": 0.36, "next_row": 0.18}}}`
+**Suits:** colourful, dreamy or fashion moments; gardens, markets, sunsets. **Needs:** in each shot one level line, from the left edge to the right, that crosses at least four clearly different colours (rows of one colour each are not that); put `row` and `next_row` on them. **Not:** grey or one-colour shots (the threads turn into a flat wash), documentary or tense parts, a cut on a face.
+**Look for:** at least four or five clear colours in the threads at the middle. Fewer: move `row` or `next_row`.

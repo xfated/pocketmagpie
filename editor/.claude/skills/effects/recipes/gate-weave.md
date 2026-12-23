@@ -1,0 +1,1 @@
+**Gate weave**, the picture drifting a little, as film in a projector: a small `shake` with a slight `frame` zoom so that no edge shows: `{"clips": [{"clip": "c001", "in": 0.0, "until": 4.0, "moves": [{"move": "shake", "settings": {"amount": 0.002, "speed": 3}}, {"move": "frame", "settings": {"zoom": 1.01}}]}]}`

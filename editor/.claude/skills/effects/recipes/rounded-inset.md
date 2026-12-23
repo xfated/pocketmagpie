@@ -1,0 +1,1 @@
+**Rounded inset**, a picture in a picture with round corners: an inset whose `matte` is `gate` with only `round`, so the box keeps the shape of the inset's `box`: `{"insets": [{"clip": "c021", "in": 2.0, "from": 4.0, "to": 8.0, "box": {"x": 0.7, "y": 0.2, "width": 0.5, "height": 0.2}, "matte": {"matte": "gate", "settings": {"round": 0.16}, "soft": 0.004}}]}`
