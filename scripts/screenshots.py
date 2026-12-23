@@ -18,7 +18,14 @@ from pocketmagpie.tools import find_tool
 
 OUT = Path(__file__).parents[1] / "docs/screenshots"
 CACHE = Path.home() / ".cache/pocketmagpie-screenshots"
-TABS = ["home", "review", "exports", "details", "activity"]
+DRAFT_VIDEO = "video[aria-label^='Your draft']"
+SHOWN_WHEN_READY = {
+    "home": "#home h1",
+    "scenes": "#scenes li img",
+    "watch": DRAFT_VIDEO,
+    "finished": "#finished li img",
+    "style": "#style h1",
+}
 VIEWPORT: ViewportSize = {"width": 1280, "height": 860}
 CLIP_SECONDS = 8
 DOWNLOAD_SECONDS = 300
@@ -88,8 +95,7 @@ PICTURES = {
     ),
     "bar": '<div style="width: 1920px; height: 138px; background: black"></div>',
 }
-SEEK = """async seconds => {
-    const video = document.querySelector('#draft');
+SEEK = """async (video, seconds) => {
     while (video.readyState < 1) await new Promise(wait => setTimeout(wait, 50));
     await new Promise(done => {
         video.addEventListener('seeked', () => requestAnimationFrame(done), { once: true });
@@ -312,12 +318,13 @@ def reel_to_webp(reel: Path) -> None:
 
 def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
     page.goto(f"http://{address}/#key=key")
-    for tab in TABS:
-        page.goto(f"http://{address}/#{tab}")
+    for name, shown in SHOWN_WHEN_READY.items():
+        page.goto(f"http://{address}/#{name}")
+        page.locator(shown).first.wait_for()
         page.wait_for_timeout(SETTLE_MS)
-        if tab == "review":
-            page.evaluate(SEEK, 1.6)
-        page.screenshot(path=OUT / f"{tab}-{scheme}.png", full_page=tab == "review")
+        if name == "watch":
+            page.locator(DRAFT_VIDEO).evaluate(SEEK, 1.6)
+        page.screenshot(path=OUT / f"{name}-{scheme}.png", full_page=name == "watch")
 
 
 def screenshot_app(address: str) -> None:
