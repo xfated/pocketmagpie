@@ -74,6 +74,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.cutout_checks import check_command, check_of, set_check
 from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
+from pocketmagpie.draft import build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
@@ -176,6 +177,7 @@ from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
     ReviewPack,
+    VetSheets,
     check_sheet,
     clip_grade_sheet,
     comment_view,
@@ -653,8 +655,6 @@ def _unrecorded(args: list[str]) -> bool:
 
 
 class Commands(TyperGroup):
-    """Logs each command, and prints a problem that the user can fix as one line."""
-
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         ctx.obj = list(args)
         try:
@@ -872,6 +872,14 @@ DEFAULT_PORT = 4747
 DryRun = Annotated[
     bool, typer.Option("--dry-run", help="Show what it would do, and change nothing.")
 ]
+Changes = Annotated[
+    str | None,
+    typer.Option(
+        metavar="JSON",
+        help="A list of changes to the current edit, instead of the whole edit. See "
+        "the help of pmag build.",
+    ),
+]
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
 PAGE_LIMIT = 28_000  # Claude Code shows about 30,000 characters of a command's output.
@@ -890,7 +898,6 @@ def say(text: object = "", err: bool = False) -> None:
 
 
 def _print_json(result: dict[str, Any]) -> None:
-    """Print one line. Long lists are cut, and `left_out` says by how many."""
     for name, value in result.items():
         if isinstance(value, str) and len(value) > LIMIT // 8:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
@@ -1761,7 +1768,6 @@ def save_vibe_(name: str, as_json: Json = False) -> None:
 
 
 def parse_changes(changes: list[str]) -> dict[str, Any]:
-    """Turn `song.start=5` into `{"song": {"start": "5"}}`."""
     found: dict[str, Any] = {}
     for change in changes:
         key, equals, text = change.partition("=")
@@ -1874,10 +1880,21 @@ def build(
     edit_: Annotated[
         str | None, typer.Argument(metavar="[JSON]", help="The whole edit.")
     ] = None,
+    changes: Changes = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
+
+    With --changes, send only what differs from that printed edit, as a JSON list whose
+    changes are made together: {"set": "clips/3/in", "to": 2.1} sets a value, and may
+    add one, with the objects on the way (clips/3/grade/exposure); {"remove":
+    "effects/2"} removes a list item or a key; {"insert": "effects", "to": {...}} adds
+    at the end of a list, and {"insert": "clips/4", "to": {...}} puts it before item 4.
+    Numbers count from 1 and always mean the edit as printed, whatever else the list
+    removes or inserts. Removing effects, insets, collages, sounds or mix empties it;
+    song_start, song_delay and clips can't be removed. Two set or remove changes may
+    not be one inside the other. Give the whole edit or --changes, not both.
 
     The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
     lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses.
@@ -2042,15 +2059,19 @@ def build(
     `in` and it carries on without a jump. It needs formats that fill the frame, and is
     refused with `scale` or for a cell with `until` or `border`.
     """
-    folder = announced_folder(announce=edit_ is not None)
-    if edit_ is None:
+    folder = announced_folder(announce=edit_ is not None or changes is not None)
+    if edit_ is None and changes is None:
         # Never cut short: building from half a list would lose shots.
         say(json.dumps(edit.show(folder)))
         return
-    built = edit.build(folder, edit_, dry_run)
+    built = build_given(folder, edit_, changes, dry_run=dry_run)
     if as_json:
         _print_json(built.model_dump())
         return
+    _say_built(built, dry_run)
+
+
+def _say_built(built: edit.Built, dry_run: bool) -> None:
     done = "It would be" if dry_run else f"Revision {built.revision}:"
     say(f"{done} {built.clips} clips, {built.length:.1f} s.")
     for warning in built.warnings:
@@ -2326,7 +2347,6 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
 
 
 def _param_line(param: Any, ctx: Any) -> str:
-    """One argument or option of a command, with its type and default."""
     if param.param_type_name == "argument":
         names = f"<{param.name.rstrip('_').replace('_', '-')}>"
     else:
@@ -2359,7 +2379,6 @@ def _command_lines(command: Any, path: str, ctx: Any) -> list[str]:
 
 
 def command_reference() -> str:
-    """The editor kit's command reference, made from the commands themselves."""
     root = command_tree()
     lines = [
         "# Command reference",
@@ -3434,8 +3453,35 @@ REVIEW_PACK_LISTS = (
 )
 
 
+DRAFT_LISTS = (
+    "cutouts",
+    "build.warnings",
+    "build.cells",
+    "review.to_fix",
+    "vet.places",
+    *(f"review.{name}" for name in REVIEW_PACK_LISTS if name != "to_fix"),
+)
+
+
 def _print_review_pack(pack: ReviewPack, page: int) -> None:
     _print_page(pack.model_dump(mode="json"), page, *REVIEW_PACK_LISTS)
+
+
+def _say_review_pack(pack: ReviewPack) -> None:
+    say(f"Revision {pack.revision}, {pack.length:.2f} s")
+    say(pack.shots_sheet)
+    say(pack.moments_sheet.file)
+    say(pack.video)
+    for sheet in pack.reference.sheets if pack.reference else []:
+        say(sheet)
+    for warning in dict.fromkeys(pack.warnings):
+        say(f"warning: {warning}")
+    for entry in pack.to_fix:
+        if entry.what != "warning":
+            say(entry.line())
+    say(f"Open comments: {len(pack.open_comments)}")
+    if line := pack.picks.line():
+        say(line)
 
 
 @app.command("review-pack")
@@ -3461,20 +3507,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
     if as_json:
         _print_review_pack(pack, page)
         return
-    say(f"Revision {pack.revision}, {pack.length:.2f} s")
-    say(pack.shots_sheet)
-    say(pack.moments_sheet.file)
-    say(pack.video)
-    for sheet in pack.reference.sheets if pack.reference else []:
-        say(sheet)
-    for warning in dict.fromkeys(pack.warnings):
-        say(f"warning: {warning}")
-    for entry in pack.to_fix:
-        if entry.what != "warning":
-            say(entry.line())
-    say(f"Open comments: {len(pack.open_comments)}")
-    if line := pack.picks.line():
-        say(line)
+    _say_review_pack(pack)
 
 
 @app.command("request-tool")
@@ -4461,12 +4494,59 @@ def vet_(
     if as_json:
         _print_json(shown.model_dump(mode="json", exclude_unset=True))
         return
+    _say_vet_sheets(shown)
+
+
+def _say_vet_sheets(shown: VetSheets) -> None:
     for place in shown.places:
         say(f"{place.id} {place.at:.2f} s: {place.what}")
     for sheet in shown.sheets:
         say(sheet)
     if not shown.places:
         say("Every place has a verdict. See them again with pmag vet --all.")
+
+
+@app.command("draft")
+def draft_(
+    edit_: Annotated[
+        str | None, typer.Argument(metavar="[JSON]", help="The whole edit.")
+    ] = None,
+    changes: Changes = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Build the edit that is given, if any, then render the draft and give everything to judge it by.
+
+    It is pmag build, pmag review-pack and pmag vet in one call, and it makes the
+    cut-outs the draft needs and doesn't have yet. Without an edit or --changes it
+    builds nothing.
+
+    build is the revision, warnings, cells and opens of pmag build, null when nothing
+    was built. cutouts lists each cut-out the draft uses that nobody has judged, with
+    id, clip, start, end, of, at, sheet, empty_share and jump: look at its sheet, then
+    judge it with pmag check-cutout. Until then pmag render, --final too, refuses it.
+    review is the answer of pmag review-pack and vet that of pmag vet; see the help of
+    build, review-pack and vet for their fields.
+
+    Ask for another page without the edit, so that it isn't built again.
+    """
+    if page > 1 and (edit_ is not None or changes is not None):
+        raise UserError(
+            f"--page {page} would build the edit again. Fix: give --page {page} "
+            "without the edit and without --changes"
+        )
+    folder = announced_folder()
+    made = make_draft(folder, edit_, changes, watching.event_actions(folder), page=page)
+    if as_json:
+        _print_page(made.answer(), page, *DRAFT_LISTS)
+        return
+    if made.build:
+        _say_built(made.build, dry_run=False)
+    for each in made.cutouts:
+        say(f"Cut-out of {each.clip}  {each.start:g}-{each.end:g} s: {each.sheet}")
+        say(f"  Not checked yet: {check_command(each.id)}")
+    _say_review_pack(made.review)
+    _say_vet_sheets(made.vet)
 
 
 @app.command()

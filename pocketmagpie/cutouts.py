@@ -2,6 +2,8 @@ import io
 import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import StrEnum
 from functools import cache
 from math import ceil, floor
@@ -701,6 +703,26 @@ def _saved_report(path: Path) -> CutoutsReport:
         return CutoutsReport.model_validate_json(str(saved["report"]))
 
 
+class Unjudged(NamedTuple):
+    report: CutoutsReport
+    at: Point | None
+
+
+_unjudged: ContextVar[dict[str, Unjudged] | None] = ContextVar(
+    "unjudged_cutouts", default=None
+)
+
+
+@contextmanager
+def made_when_missing() -> Iterator[dict[str, Unjudged]]:
+    found: dict[str, Unjudged] = {}
+    token = _unjudged.set(found)
+    try:
+        yield found
+    finally:
+        _unjudged.reset(token)
+
+
 def saved_cutouts(
     folder: Folder,
     clip: str,
@@ -713,6 +735,9 @@ def saved_cutouts(
     found = _located(folder, clip, start, end, target, shorter_fix)
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
+    unjudged = _unjudged.get()
+    if not found.path.exists() and unjudged is not None:
+        clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
         point = sam_point(target, folder_settings(folder).cutouts)
         first = ""
@@ -724,8 +749,12 @@ def saved_cutouts(
             f"{named} has no saved cut-out. Fix: {first}run {command}, "
             f"then {afterwards}"
         )
-    _saved_report(found.path)
-    cutout_checks.require_good(folder, found.path.stem, named, command, afterwards)
+    report = _saved_report(found.path)
+    cutout = found.path.stem
+    if unjudged is not None and cutout_checks.check_of(folder, cutout) is None:
+        unjudged[cutout] = Unjudged(report, target.at)
+    else:
+        cutout_checks.require_good(folder, cutout, named, command, afterwards)
     return found.path
 
 
