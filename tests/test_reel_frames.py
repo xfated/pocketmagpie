@@ -2,8 +2,8 @@ import json
 from functools import cache
 from pathlib import Path
 
-import numpy as np
 import map_data
+import numpy as np
 import pytest
 import test_transitions
 from helpers import build_two_shots, pmag, save_fake_cutouts
@@ -11,8 +11,8 @@ from helpers import build_two_shots, pmag, save_fake_cutouts
 from pocketmagpie import effects
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of
-from pocketmagpie.render import reel_frames
 from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.render import reel_frames
 from pocketmagpie.scan import read_video
 from pocketmagpie.sheets import changed_box
 from pocketmagpie.tools import run_tool

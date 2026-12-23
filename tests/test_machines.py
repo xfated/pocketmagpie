@@ -553,3 +553,16 @@ def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
         both_asked.set()
         assert first.result(5).cancelled
         assert second.result(5).cancelled
+
+
+def test_a_refused_render_leaves_the_last_job_as_the_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    step = state.Step("draft", tmp_path / "stamps", dict)
+    step.stamps.mkdir()
+    with machines.job(step):
+        pass
+
+    with ThreadPoolExecutor(1) as pool, locked(step.lock), pytest.raises(Busy):
+        pool.submit(machines.job(step).__enter__).result()
+
+    assert machines.last_job(step).state == "done"

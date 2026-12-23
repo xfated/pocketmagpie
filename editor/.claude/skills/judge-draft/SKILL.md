@@ -15,6 +15,8 @@ all the others in one call (`pmag draft --json --page 2; pmag draft --json --pag
 edit. Each cut-out in `cutouts` was just made and nobody has looked at it: read its sheet and judge
 it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refuses it until then.
 Then read all the sheets in one go.
+When `vet` has `left` above 0, the call ran out of time before every place had a sheet: judge what
+it gave, then `pmag vet --json` for the rest, until `left` is 0.
 
 1. `review` is what `pmag review-pack --json` gives:
    - the draft and its warnings (a transition that fell back to a cut is named there);

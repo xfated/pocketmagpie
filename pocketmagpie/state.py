@@ -1351,6 +1351,14 @@ class CheckSettings(State):
         description="The most time between stills for a part of a clip to count as "
         "checked.",
     )
+    vet_seconds: int = Field(
+        default=200,
+        ge=10,
+        le=3600,
+        description="After this many seconds, pmag vet and pmag draft start no new "
+        "place, so that a call ends in time. Each call draws at least one, so calling "
+        "again gets further. pmag draft counts from its own start.",
+    )
     cut_short: Seconds = Field(
         default=0.3,
         ge=0,

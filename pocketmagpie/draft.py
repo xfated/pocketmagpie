@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from time import monotonic
 from typing import Any
 
 from pocketmagpie import edit
@@ -70,13 +71,14 @@ def make_draft(
     *,
     page: int = 1,
 ) -> Draft:
+    started = monotonic()
     built = None
     if whole is not None or changes is not None:
         built = build_given(folder, whole, changes, dry_run=False)
     try:
         with made_when_missing() as unjudged:
             review = review_pack(folder, events)
-            vet = vet_sheets(folder, show_all=False)
+            vet = _same_vet_on_every_page(folder, page, review.revision, started)
         cutouts = [_unchecked(folder, id, each) for id, each in unjudged.items()]
     except UserError as error:
         if built is None:
@@ -102,6 +104,26 @@ def _same_build_on_every_page(
     else:
         path.unlink(missing_ok=True)
     return built
+
+
+class KeptVet(State):
+    revision: str
+    vet: dict[str, Any]
+
+
+def _same_vet_on_every_page(
+    folder: Folder, page: int, reviewed: str, started: float
+) -> VetSheets:
+    path = project_folder(folder) / "draft-vet.json"
+    if page > 1:
+        kept = KeptVet.load(path) if path.exists() else None
+        if kept and kept.revision == reviewed:
+            return VetSheets.model_validate(kept.vet)
+        return vet_sheets(folder, show_all=False, draw=False)
+    vet = vet_sheets(folder, show_all=False, since=started)
+    given = vet.model_dump(mode="json", exclude_unset=True)
+    KeptVet(revision=reviewed, vet=given).save(path)
+    return vet
 
 
 def _unchecked(folder: Folder, id: str, cutout: Unjudged) -> UncheckedCutout:
