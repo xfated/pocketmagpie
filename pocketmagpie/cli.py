@@ -7333,7 +7333,10 @@ def fetch(
         say("The voice model is ready.")
         return
     skip_watch = what is None and not localmodel.on_apple_silicon()
-    if skip_watch:
+    if sys.platform == "linux" and what in (None, "watch"):
+        eyes.fetch_llama_model(config())
+        say("The video model is ready.")
+    elif skip_watch:
         say("Skipped the video model: it needs a Mac with Apple silicon.")
     elif what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())

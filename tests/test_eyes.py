@@ -23,6 +23,7 @@ def no_other_downloads(monkeypatch):
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
     monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(subjects, "fetch_model", lambda: None)
+    monkeypatch.setattr(eyes, "fetch_llama_model", lambda settings: None)
     monkeypatch.setattr(text_engine, "fetch", lambda: None)
 
 
@@ -107,6 +108,7 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
 def test_fetch_without_an_argument_skips_a_model_that_is_not_pinned(mac, monkeypatch):
     from pocketmagpie import models
 
+    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
     pinned(monkeypatch, {}, revision=None)
     result = CliRunner().invoke(app, ["models", "fetch"])
@@ -118,13 +120,14 @@ def test_fetch_without_an_argument_skips_a_model_that_is_not_pinned(mac, monkeyp
     assert CliRunner().invoke(app, ["models", "fetch", "other"]).exit_code != 0
 
 
-def test_fetch_off_apple_silicon_skips_only_the_video_model_unless_it_is_named(
+def test_an_intel_mac_skips_only_the_video_model_unless_it_is_named(
     monkeypatch,
 ):
     from pocketmagpie import models
 
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
     monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
+    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(eyes, "pinned", lambda: True)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
     result = CliRunner().invoke(app, ["models", "fetch"])

@@ -162,17 +162,40 @@ def run_engine(
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
+    run_model(
+        run,
+        [packages_python(engine), engine, *arguments],
+        what=what,
+        failure=failure,
+        timeout=timeout,
+        scratch=scratch,
+        settings=settings,
+    )
+
+
+def run_model(
+    run: Callable[..., None],
+    command: list[str | Path],
+    *,
+    what: str,
+    failure: str,
+    timeout: float,
+    scratch: Path,
+    settings: HealthSettings,
+    **options: Path,
+) -> None:
     health.wait_for_room(f"the {what}", settings)
     with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
-            [packages_python(engine), engine, *arguments],
+            command,
             env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
             what=what,
             failure=failure,
             guard=health.critical_guard(settings),
+            **options,
         )
 
 

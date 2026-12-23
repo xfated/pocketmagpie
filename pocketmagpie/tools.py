@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from fractions import Fraction
 from functools import cache
@@ -690,6 +691,7 @@ def run_program(
     online: bool = False,
     guard: Callable[[], UserError | None] | None = None,
     while_working: bool = False,
+    printed_to: Path | None = None,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
     # `online` is only for a download that was asked for: a model, or the parts that draw
@@ -697,9 +699,10 @@ def run_program(
     # A launcher such as `npm exec` may reach a package registry once at the start, so
     # a program below it that starts with `exempt_launcher` is not watched.
     log = cwd / "log.txt"
-    with log.open("w") as out:
+    said = printed_to.open("w") if printed_to else nullcontext()
+    with log.open("w") as out, said as apart:
         process = subprocess.Popen(
-            command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
+            command, cwd=cwd, env=env, stdout=apart or out, stderr=out
         )
         started, stopped = time.monotonic(), stop.get()
         work = _TreeWork(process.pid, timeout)

@@ -498,9 +498,18 @@ def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
     ]
 
 
-def _cache_path(folder: Folder, part: Part, source: str) -> Path:
-    name = f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
-    return folder.state / "cache/watch" / name
+# The watcher's own name in the cache first, then those whose notes also count.
+Sources = tuple[str, ...]
+
+
+def _cache_path(folder: Folder, part: Part, sources: Sources) -> Path:
+    own, *others = [
+        folder.state
+        / "cache/watch"
+        / f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
+        for source in sources
+    ]
+    return next((path for path in others if path.exists()), own)
 
 
 def _small_copy(
@@ -686,18 +695,20 @@ STORY_VIEWING = Viewing(
 )
 
 
-def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
-    return short_fingerprint(
-        [
-            watcher.name,
-            watcher.version,
-            watcher.model.name,
-            eyes.model_fingerprint(),
-            settings.fps,
-            settings.long_edge,
-            settings.max_seconds,
-            viewing.version,
-        ]
+def _cache_sources(
+    watcher: Watcher, settings: WatchSettings, viewing: Viewing
+) -> Sources:
+    return tuple(
+        short_fingerprint(
+            [
+                *identity,
+                settings.fps,
+                settings.long_edge,
+                settings.max_seconds,
+                viewing.version,
+            ]
+        )
+        for identity in eyes.counted_identities(watcher)
     )
 
 
@@ -839,8 +850,8 @@ def watch_parts(
 ) -> list[ClipResult]:
     watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
     settings = folder_settings(folder).watch
-    source = _source(watcher, settings, viewing)
-    paths = [_cache_path(folder, part, source) for part in parts]
+    sources = _cache_sources(watcher, settings, viewing)
+    paths = [_cache_path(folder, part, sources) for part in parts]
     todo = {
         path: part for path, part in zip(paths, parts, strict=True) if not path.exists()
     }
@@ -994,8 +1005,8 @@ def _merged_windows(
     ]
 
 
-def _saved(folder: Folder, part: Part, source: str) -> bool:
-    return _cache_path(folder, part, source).exists()
+def _saved(folder: Folder, part: Part, sources: Sources) -> bool:
+    return _cache_path(folder, part, sources).exists()
 
 
 def _clip_all_parts(
@@ -1004,7 +1015,7 @@ def _clip_all_parts(
     shots: list[Shot],
     settings: WatchSettings,
     proxy_of: ProxyOf,
-    source: str,
+    sources: Sources,
 ) -> list[Part]:
     length = clip_video(file).duration
     whole = _clip_parts(
@@ -1013,12 +1024,12 @@ def _clip_all_parts(
     windows = _merged_windows(file, shots, settings)
     parts = _clip_parts(folder, file, windows, settings, proxy_of)
     watched_whole = len(whole) <= MAX_PARTS and any(
-        _saved(folder, part, source) for part in whole if part not in parts
+        _saved(folder, part, sources) for part in whole if part not in parts
     )
     if (
         not shots
         or len(windows) > MAX_PARTS
-        or (watched_whole and not all(_saved(folder, part, source) for part in parts))
+        or (watched_whole and not all(_saved(folder, part, sources) for part in parts))
     ):
         return _checked_parts(whole)
     return parts
@@ -1096,16 +1107,18 @@ def _queued_clip(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    source: str,
+    sources: Sources,
 ) -> QueuedClip:
     assert file.clip
     own = [shot for shot in shots if shot.file == file.id]
     queued = QueuedClip(file.clip)
     try:
-        queued.parts = _clip_all_parts(folder, file, own, settings, ready_proxy, source)
+        queued.parts = _clip_all_parts(
+            folder, file, own, settings, ready_proxy, sources
+        )
         queued.best = _best_part(queued.parts, own)
         for part in queued.parts:
-            path = _cache_path(folder, part, source)
+            path = _cache_path(folder, part, sources)
             if path.exists():
                 _take(queue, queued, part, _kept(part, path))
     except UserError as error:
@@ -1177,9 +1190,9 @@ def _watch_added(
 ) -> None:
     settings = folder_settings(folder).watch
     shots = _known_shots(folder)
-    source = _source(watcher, settings, CLIP_VIEWING)
+    sources = _cache_sources(watcher, settings, CLIP_VIEWING)
     added = [
-        _queued_clip(folder, queue, file, shots, settings, source) for file in files
+        _queued_clip(folder, queue, file, shots, settings, sources) for file in files
     ]
     every_clip += added
     _count(folder, queue, every_clip)
@@ -1309,8 +1322,10 @@ def progress_line(found: Progress) -> str:
     return line
 
 
-def _kept_parts(folder: Folder, parts: list[Part], source: str) -> list[ClipResult]:
-    paths = [_cache_path(folder, part, source) for part in parts]
+def _kept_parts(
+    folder: Folder, parts: list[Part], sources: Sources
+) -> list[ClipResult]:
+    paths = [_cache_path(folder, part, sources) for part in parts]
     return [_kept(part, path) for part, path in zip(parts, paths) if path.exists()]
 
 
@@ -1319,12 +1334,12 @@ def _kept_results(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    source: str,
+    sources: Sources,
     proxy_of: ProxyOf,
 ) -> KeptResults:
     own = [shot for shot in shots if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
-    kept = _kept_parts(folder, parts, source)
+    parts = _clip_all_parts(folder, file, own, settings, proxy_of, sources)
+    kept = _kept_parts(folder, parts, sources)
     return KeptResults(kept, len(parts) - len(kept))
 
 
@@ -1333,30 +1348,30 @@ def _unwatched(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    source: str,
+    sources: Sources,
     proxy_of: ProxyOf,
 ) -> bool:
     own = [shot for shot in shots if shot.file == file.id]
     try:
-        parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
+        parts = _clip_all_parts(folder, file, own, settings, proxy_of, sources)
     except UserError:
         return True
-    return not all(_saved(folder, part, source) for part in parts)
+    return not all(_saved(folder, part, sources) for part in parts)
 
 
 class SavedView(NamedTuple):
     shots: list[Shot]
     settings: WatchSettings
-    source: str
+    sources: Sources
     proxy_of: ProxyOf
 
 
 def _saved_view(folder: Folder) -> SavedView:
     setup = proxy_setup(folder)
     settings = setup.settings.watch
-    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
+    sources = _cache_sources(eyes.chosen_watcher(), settings, CLIP_VIEWING)
     proxy_of = partial(proxy_path, setup=setup)
-    return SavedView(_known_shots(folder), settings, source, proxy_of)
+    return SavedView(_known_shots(folder), settings, sources, proxy_of)
 
 
 def unwatched_clips(folder: Folder) -> list[str]:

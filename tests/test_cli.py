@@ -43,6 +43,7 @@ def offline(tmp_path, monkeypatch):
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
     monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(subjects, "fetch_model", lambda: None)
+    monkeypatch.setattr(eyes, "fetch_llama_model", lambda settings: None)
     monkeypatch.setattr(text_engine, "fetch", lambda: None)
     return tmp_path
 
