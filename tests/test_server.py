@@ -1165,7 +1165,7 @@ def test_the_review_says_whether_a_current_draft_was_checked_in_chrome(
             raise UserError("The proxies are gone.")
         return Vetting(places=3, **found)
 
-    monkeypatch.setattr(server, "vetting", counted)
+    monkeypatch.setattr("pocketmagpie.vet.vetting", counted)
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#review")

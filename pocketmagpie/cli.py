@@ -212,7 +212,7 @@ from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
-from pocketmagpie.vet import Vetting, set_verdicts, vetting
+from pocketmagpie.vet import Vetting, set_verdicts, vetting_if_readable
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -2942,11 +2942,13 @@ def _unchecked_lines(found: Vetting) -> Iterator[str]:
 
 
 def _print_videos(folder: Folder, result: Rendered, as_json: bool) -> None:
-    found = vetting(folder)
+    found = vetting_if_readable(folder)
     if as_json:
-        _print_json(result.model_dump() | {"vetting": found.model_dump()})
+        vetting = None if found is None else found.model_dump()
+        _print_json(result.model_dump() | {"vetting": vetting})
         return
-    for line in [*result.warnings, *result.files, *_unchecked_lines(found)]:
+    unchecked = _unchecked_lines(found) if found else []
+    for line in [*result.warnings, *result.files, *unchecked]:
         say(line)
     say(f"Cut: revision {result.revision}")
     if result.credits:

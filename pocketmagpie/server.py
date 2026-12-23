@@ -109,7 +109,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
-from pocketmagpie.vet import vetting
+from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -500,10 +500,8 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
 
 
 def _vetting(folder: Folder) -> dict[str, Any] | None:
-    try:
-        return vetting(folder).model_dump()
-    except (UserError, OSError, ValidationError):
-        return None
+    found = vetting_if_readable(folder)
+    return None if found is None else found.model_dump()
 
 
 def _timeline(folder: Folder, video: Made) -> dict[str, Any]:

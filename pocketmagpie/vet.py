@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 import numpy as np
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie import collage, effects, mattes, moves, shape_follow, zones
 from pocketmagpie.assemble import Clip, Revision, load_revision
@@ -459,6 +459,13 @@ def vetting(folder: Folder) -> Vetting:
         not_vetted=verdicts.count(None),
         bad=sum(1 for each in verdicts if each and not each.good),
     )
+
+
+def vetting_if_readable(folder: Folder) -> Vetting | None:
+    try:
+        return vetting(folder)
+    except (UserError, OSError, ValidationError):
+        return None
 
 
 @contextmanager
