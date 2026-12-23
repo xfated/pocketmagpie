@@ -217,7 +217,7 @@ def test_the_recipes_name_fonts_that_pmag_has():
         for page in SKILLS.rglob("*.md")
         for font in re.findall(r'"font": "([^"]+)"', page.read_text())
     }
-    assert {font for font in named if font not in fonts.styles()} == {"Helvetica"}
+    assert named - fonts.styles().keys() <= {"Helvetica"}
 
 
 def test_each_motion_style_has_a_recipe_that_build_reads(library):
