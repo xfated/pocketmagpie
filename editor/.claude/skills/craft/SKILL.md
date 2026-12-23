@@ -16,7 +16,7 @@ looks like the work of a good creator today:
 - The footage carries it, and the edit does something with it that the viewer hasn't seen a
   hundred times. The best effects come out of what is in the shot: its light, its edge, the way
   it moves. When an effect would sit just as well on anyone's clips, don't drop it: find what in
-  these clips it could start from.
+  these clips it could start from. If nothing is there, choose one that does start from them.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
 - Colour and light look meant: skin looks right, and the shots of one part match. Footage that
@@ -31,7 +31,7 @@ taste notes. When nothing there tells you, ask for a video they like when you sh
 
 **Playing safe is a fault too.** Clean and forgettable is not what they asked for. In a creative
 reel, build the bold version first, look at the draft, and tone down only what fails there. In a
-simple or cinematic video, be as bold with the choice and the length of the shots.
+simple or cinematic video, put that boldness into which shots you choose and how long they run.
 
 ## Story
 

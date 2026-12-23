@@ -132,8 +132,8 @@ Then read all the sheets in one go.
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
   template, dated, unfinished or too safe, and fix it. Plain cuts are too safe where nothing links
   them and neither the mode nor the reference asks for them.
-- A line, grid or caption leaves when its job is done and never covers the best picture. Read a
-  caption that stays on the busiest shot under it.
+- A line, grid or caption leaves when its job is done and never covers the best picture. Check
+  that a caption which stays can be read over its busiest shot.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
   used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.

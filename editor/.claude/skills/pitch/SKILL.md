@@ -31,10 +31,10 @@ get-creative skill before you pitch.
 - How it opens and how it ends, and which clips carry it.
 - How it follows the reference, if there is one: `from_reference` in the pitch. Every pitch
   follows it closely (follow-reference), and they differ in story and shots.
-- The thread (craft): what it is, where it returns and how it ends, in `idea`. When an effect or a
-  transition carries it, make it the first motif too. The `link` of each shot that carries it says
-  what is seen on both sides of the cut. Let the pitches differ in it. In a creative reel, name the
-  shots that a chain joins and what each move leaves for the next.
+- The thread (craft): what it is, where it returns and how it ends, in `idea` (up to 600
+  characters). When an effect or a transition carries it, make it the first motif too. Let the
+  pitches differ in it. In a creative reel, the `link` (up to 120 characters) of each shot in a
+  chain says what the move before leaves for it.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
@@ -93,8 +93,8 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
-- `link` says what ties the shot to the one before (craft, "Linking shots"), or why the chain
-  breaks there, and where the eye goes across the cut. Every shot after the first needs one. If
+- `link` says what ties the shot to the one before (craft, "Linking shots"), or why nothing
+  ties them, and where the eye goes across the cut. Every shot after the first needs one. If
   you can't name a link, change the order or the shot.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
