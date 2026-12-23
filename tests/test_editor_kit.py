@@ -16,6 +16,7 @@ from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.pitches import PitchDraft
+from pocketmagpie.question_media import checked_draft
 from pocketmagpie.song import Beats
 from pocketmagpie.sound import make
 from pocketmagpie.sound.levels import Mix
@@ -117,7 +118,25 @@ def test_the_session_can_start_only_the_kit_subagents():
         "Agent(claude-code-guide)",
         "Agent(statusline-setup)",
     } <= set(permissions["deny"])
-    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert permissions["allow"] == ["Bash(pmag *)", "WebSearch"]
+
+
+SEARCH_LIMIT = (
+    "Apart from song and artist names, a search never holds a person's name, a file name, "
+    "or words quoted from the notes or the brief. It names a place, such as a country, city "
+    "or landmark, only when the user named it in this chat, never one read from a clip or note."
+)
+
+
+def test_a_session_can_search_for_songs_but_not_open_pages():
+    tools = chat.COMMAND[chat.COMMAND.index("--tools") + 1].split(",")
+    assert "WebSearch" in tools
+    assert "WebFetch" not in tools
+
+
+@pytest.mark.parametrize("path", ["CLAUDE.md", ".claude/skills/suggest-songs/SKILL.md"])
+def test_the_kit_says_what_a_search_may_hold(path):
+    assert SEARCH_LIMIT in kit_text(path)
 
 
 def test_the_driver_names_every_other_skill():
@@ -301,10 +320,10 @@ def test_the_inset_examples_are_ones_that_build_reads():
         InsetBox.model_validate(json.loads(each))
 
 
-def test_the_session_may_run_only_pmag_and_may_not_approve():
+def test_the_session_may_run_only_pmag_and_search_and_may_not_approve():
     permissions = json.loads(SETTINGS.read_text())["permissions"]
     assert permissions["defaultMode"] == "dontAsk"
-    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert permissions["allow"] == ["Bash(pmag *)", "WebSearch"]
     assert permissions["deny"] == [
         "Bash(pmag approve *)",
         "Bash(pmag -* approve *)",
@@ -319,7 +338,6 @@ def test_the_session_may_run_only_pmag_and_may_not_approve():
         "Write",
         "NotebookEdit",
         "WebFetch",
-        "WebSearch",
     ]
     assert permissions["blockReadsOutsideWorkingDirectories"] is True
     assert permissions["blockWritesOutsideWorkingDirectories"] is True
@@ -437,3 +455,19 @@ def test_the_folder_grading_example_is_one_that_grades_set_reads():
     assert {} in entries.values()
     for entry in entries.values():
         FileGrade.model_validate(entry)
+
+
+def test_the_example_questions_are_ones_that_ask_reads(drawn):
+    text = (SKILLS / "ask/SKILL.md").read_text()
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
+    fonts, open_question = [
+        checked_draft(found)
+        for found in re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
+    ]
+    for option in fonts.options:
+        Plan.model_validate(fonts.edit | option.show[0].edit)
+        for use in option.show[0].edit["effects"]:
+            added = Added.model_validate(use, context=beats)
+            effects.check(added.effect, added.settings)
+    assert len(fonts.options) == 3
+    assert open_question.options == []

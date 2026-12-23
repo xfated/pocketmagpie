@@ -32,6 +32,7 @@ NAME_LENGTH = 40
 ID_LENGTH = 30
 COPIED_FILES = (
     "brief.json",
+    "picks.json",
     *(
         f"project/{name}"
         for name in (

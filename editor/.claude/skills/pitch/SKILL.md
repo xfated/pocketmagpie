@@ -5,6 +5,9 @@ description: Two or three ideas for the video that really differ, honest about t
 
 # Pitching
 
+Plan from `pmag picks list --json`: a storyboard uses the clips the user ticked and none
+that they unticked (pmag-driver, **Ticks**).
+
 ## Read first
 
 - The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.

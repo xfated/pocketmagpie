@@ -1,0 +1,140 @@
+import fcntl
+import json
+import threading
+
+import pytest
+from helpers import add_question_of
+from test_server import address, ask, post
+from test_talk import claude
+
+from pocketmagpie import questions, server, talk
+from pocketmagpie.state import UserError, activities, open_folder
+
+__all__ = ["address", "claude"]
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    return open_folder(tmp_path / "Trip")
+
+
+COLOURS = {"ask": "Which colours?", "options": [{"label": "Warm"}, {"label": "Cool"}]}
+
+
+def listed(address):
+    status, _, body = ask(address, "/api/questions")
+    assert status == 200, body
+    return json.loads(body)
+
+
+def post_answer(address, folder, key=None, words=None):
+    return post(
+        address,
+        "question/answer",
+        folder=str(folder.root),
+        id=1,
+        key=key or questions.question(folder, 1).media.folder,
+        picked=[1],
+        words=words,
+    )
+
+
+def answer(address, folder, words=None):
+    status, found = post_answer(address, folder, words=words)
+    assert status == 200, found
+    return found
+
+
+def test_only_the_saved_files_of_a_question_are_served(address, folder):
+    media = add_question_of(folder, COLOURS, ["1.jpg"]).media
+    questions.media_path(folder, media, "2.jpg").write_bytes(b"not named")
+    [card] = listed(address)["open"]
+    assert card["key"] == media.folder
+    place = f"/question/{media.folder}"
+    assert card["show"][0]["src"] == f"{place}/1.jpg"
+    assert ask(address, f"{place}/1.jpg")[2] == b"picture"
+    for path in (f"{place}/2.jpg", "/question/1/1.jpg", f"{place}/..%2F1.jpg"):
+        assert ask(address, path)[0] == 404
+    questions.media_path(folder, media, "1.jpg").unlink()
+    [card] = listed(address)["open"]
+    assert card["show"][0]["src"] is None
+    assert ask(address, f"{place}/1.jpg")[0] == 404
+
+
+def test_a_waiting_claude_is_told_nothing_more(address, folder, claude):
+    add_question_of(folder, COLOURS)
+    with questions.locked(questions.wait_lock(folder, 1)):
+        assert answer(address, folder) == {"claude": "waiting"}
+    assert not claude()
+    assert activities(folder)[-1].command == "questions answer 1 --pick 1"
+
+
+def test_a_claude_that_is_not_waiting_is_told(address, folder, claude):
+    add_question_of(folder, COLOURS)
+    assert answer(address, folder, words="warmer") == {"claude": "told"}
+    [card] = listed(address)["answered"]
+    assert (card["answer"]["picked"], card["answer"]["words"]) == ([1], "warmer")
+
+
+def test_an_answer_is_saved_when_claude_can_not_be_told(address, folder, monkeypatch):
+    def busy(self, folder, text):
+        raise UserError(talk.BUSY_IN_A_TERMINAL)
+
+    monkeypatch.setattr(talk.Talk, "send", busy)
+    add_question_of(folder, COLOURS)
+    found = answer(address, folder)
+    assert found["claude"] == "later"
+    assert "saved" in found["why"]
+    assert questions.question(folder, 1).state == "answered"
+
+
+def test_an_answer_for_another_projects_question_is_refused(address, folder):
+    add_question_of(folder, COLOURS)
+    status, found = post_answer(address, folder, key="000000000000")
+    assert status == 400
+    assert "Fix:" in found["error"]
+    assert questions.question(folder, 1).state == "open"
+
+
+def test_the_page_learns_that_claude_has_the_answer_or_why_not(
+    address, folder, claude, monkeypatch
+):
+    monkeypatch.setattr(talk.Talk, "send", lambda *args: None)
+    add_question_of(folder, COLOURS)
+    answer(address, folder)
+    [card] = listed(address)["answered"]
+    assert (card["read"], card["problem"]) == (False, server.NOT_READ)
+    busy = {"working": True, "waiting": False}
+    with monkeypatch.context() as patched:
+        patched.setattr(talk.Talk, "state", lambda *args: busy)
+        assert listed(address)["answered"][0]["problem"] is None
+    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
+    talk._add(folder, talk._line("claude", "One moment."))
+    talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
+    [card] = listed(address)["answered"]
+    assert card["problem"] == talk.ENDED_EARLY
+
+
+def test_a_waiter_that_just_left_is_not_told_twice(
+    address, folder, claude, monkeypatch
+):
+    add_question_of(folder, COLOURS)
+    waiter = questions.locked(
+        questions.wait_lock(folder, 1), kind=fcntl.LOCK_SH, patience=0
+    )
+    waiter.__enter__()
+    save = server.answer_question
+
+    def mark_read_once_printed():
+        with questions._changed(folder) as kept:
+            kept[0].read = True
+
+    def seen_by_the_waiter(*args):
+        save(*args)
+        waiter.__exit__(None, None, None)
+        threading.Timer(0.2, mark_read_once_printed).start()
+
+    monkeypatch.setattr(server, "answer_question", seen_by_the_waiter)
+    assert answer(address, folder) == {"claude": "waiting"}
+    assert not claude()

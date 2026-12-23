@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 from pocketmagpie.cli import app
 from pocketmagpie.notes import checked_text
 from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.state import activities, open_folder
+from pocketmagpie.state import UserError, activities, open_folder
 
 
 @pytest.fixture
@@ -286,3 +286,16 @@ def test_missing_says_every_clip_has_a_note_only_when_it_is_so(folder):
         pmag("notes", "set", clip, "Waves.")
     assert "Every clip has a note." in pmag("notes", "--missing").stdout
     assert listed("--missing") == []
+
+
+@pytest.mark.parametrize("family", ["👨\u200d👩\u200d👧", "👩🏽\u200d💻", "🏳️\u200d🌈"])
+def test_a_joined_emoji_is_visible_text(family):
+    assert checked_text(family, 100, "A note") == family
+
+
+@pytest.mark.parametrize(
+    "hidden", ["a\u200db", "51.50\u200d722, -0.12\u200d758", "a\u200bb", "👨\u200d"]
+)
+def test_a_joiner_that_could_hide_something_is_refused(hidden):
+    with pytest.raises(UserError):
+        checked_text(hidden, 100, "A note")

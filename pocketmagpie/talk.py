@@ -1,0 +1,337 @@
+import json
+import re
+import threading
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal, NamedTuple
+
+from pydantic import AwareDatetime, Field
+
+from pocketmagpie import chat, tools
+from pocketmagpie.notes import checked_text
+from pocketmagpie.state import (
+    Folder,
+    State,
+    UserError,
+    active_folder,
+    for_page,
+    locked,
+    one_line,
+)
+
+MESSAGE_LENGTH = 4000
+PROBLEM_LENGTH = 300
+STOP_WAIT_SECONDS = 20
+# The app has 2 s to close its connections and `tools.stop_pid` kills it after 5 s.
+SHUTDOWN_STOP_SECONDS = 1
+NEXT_DRAFT_MESSAGE = "Make the next draft."
+PAGE_PROMPT = (
+    "The user reads you on a web page, not in a terminal. Never ask them to type a "
+    "command or to open a terminal: name the page's buttons instead, such as Make "
+    "draft, Undo, Add a song, or the Yes and No of a request. Answer in one to three "
+    "short plain sentences. To put clips in or take them out, use `pmag picks`. "
+    f"When they say “{NEXT_DRAFT_MESSAGE}”, follow `pmag picks list` and the open "
+    "comments, render a draft, and say in one or two sentences what changed."
+)
+BUSY_IN_A_TERMINAL = (
+    "Claude is busy in a terminal window on this Mac, so this was not sent. Quit "
+    "Claude there, then send it again."
+)
+NOT_SIGNED_IN = (
+    "Claude Code isn't signed in on this Mac. Open Claude Code once, sign in, then "
+    "send this again."
+)
+ENDED_EARLY = "Claude stopped before it finished."
+ANOTHER_FOLDER = "Not sent, because another folder was opened."
+PRINT_ARGS = ["-p", "--output-format", "stream-json", "--verbose"]
+# The words Claude Code 2 prints when it has no sign-in, or no session to resume.
+SIGN_IN_WORDS = re.compile(r"(?i)/login|not logged in|invalid api key|authentication")
+SESSION_GONE_WORDS = "No conversation found"
+
+Speaker = Literal["you", "claude", "pmag"]
+
+
+class Line(State):
+    from_: Speaker = Field(alias="from")
+    text: str
+    at: AwareDatetime
+
+
+class Conversation(State):
+    session: str | None = None
+    lines: list[Line] = Field(default_factory=list)
+
+
+def _line(speaker: Speaker, text: str) -> Line:
+    facts = {"from": speaker, "text": text, "at": datetime.now().astimezone()}
+    return Line.model_validate(facts)
+
+
+def _path(folder: Folder) -> Path:
+    return folder.own / "talk.json"
+
+
+def conversation(folder: Folder) -> Conversation:
+    path = _path(folder)
+    return Conversation.load(path) if path.exists() else Conversation()
+
+
+@contextmanager
+def _changed(folder: Folder) -> Iterator[Conversation]:
+    with locked(folder.own / "stamps/talk.lock"):
+        saved = conversation(folder)
+        yield saved
+        saved.save(_path(folder))
+
+
+def _add(folder: Folder, line: Line | None = None, session: str | None = None) -> None:
+    with _changed(folder) as saved:
+        saved.lines += [line] if line else []
+        saved.session = session or saved.session
+
+
+def _forget_session(folder: Folder) -> None:
+    with _changed(folder) as saved:
+        saved.session = None
+
+
+def _kit_permissions() -> list[str]:
+    # Claude Code 2.1.357 ignores the allow rules and the default mode of a project's
+    # settings with -p until someone has trusted the folder in a terminal.
+    saved = json.loads((chat.KIT / ".claude/settings.json").read_text())["permissions"]
+    allowed = ",".join(saved["allow"])
+    return ["--permission-mode", saved["defaultMode"], "--allowedTools", allowed]
+
+
+def command(session: str | None) -> list[str]:
+    settings = chat.COMMAND[: chat.COMMAND.index("--")]
+    resume = ["--resume", session] if session else []
+    return [
+        *settings,
+        *_kit_permissions(),
+        *PRINT_ARGS,
+        "--append-system-prompt",
+        PAGE_PROMPT,
+        *resume,
+    ]
+
+
+def _env(folder: Folder) -> dict[str, str]:
+    return chat.session_env() | {"PMAG_TRACK": folder.track}
+
+
+class Outcome(NamedTuple):
+    problem: str | None
+    session_gone: bool
+
+
+def _is_from_a_subagent(event: dict[str, Any]) -> bool:
+    return bool(event.get("parent_tool_use_id"))
+
+
+def _is_claude_codes_own_error(event: dict[str, Any]) -> bool:
+    return bool(event.get("error"))
+
+
+class _Reader:
+    def __init__(self, folder: Folder) -> None:
+        self.folder = folder
+        self.plain: list[str] = []
+        self.said = False
+        self.result: dict[str, Any] | None = None
+
+    def read(self, lines: list[str]) -> None:
+        for text in lines:
+            try:
+                event = json.loads(text)
+            except ValueError:
+                event = None
+            if isinstance(event, dict):
+                self._event(event)
+            elif text.strip():
+                self.plain.append(text.strip())
+
+    def _event(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            _add(self.folder, session=event.get("session_id"))
+        elif kind == "assistant":
+            self._assistant(event)
+        elif kind == "result":
+            self.result = event
+            if not event.get("is_error"):
+                _add(self.folder, session=event.get("session_id"))
+
+    def _assistant(self, event: dict[str, Any]) -> None:
+        if _is_from_a_subagent(event) or _is_claude_codes_own_error(event):
+            return
+        for block in event.get("message", {}).get("content", []):
+            if block.get("type") == "text" and (words := block["text"].strip()):
+                _add(self.folder, _line("claude", words))
+                self.said = True
+
+    def outcome(self) -> Outcome:
+        result = self.result
+        if result and not result.get("is_error"):
+            return Outcome(None, False)
+        errors = [str(each) for each in (result or {}).get("errors", [])]
+        words = [str((result or {}).get("result") or ""), *errors, *self.plain]
+        everything = " ".join(filter(None, words))
+        gone = not self.said and SESSION_GONE_WORDS in everything
+        if SIGN_IN_WORDS.search(everything):
+            return Outcome(NOT_SIGNED_IN, False)
+        told = [each for each in (words[0], *errors) if each]
+        last = next(iter(told or self.plain[::-1]), "")
+        problem = f"{ENDED_EARLY} {last}".strip()
+        return Outcome(problem[:PROBLEM_LENGTH], gone)
+
+
+class Queued(NamedTuple):
+    folder: Folder
+    line: Line
+
+
+class Talk:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._queue: deque[Queued] = deque()
+        self._worker: threading.Thread | None = None
+        self._folder: Path | None = None
+        self._own: Path | None = None
+        self._process: tools.Streaming | None = None
+        self._stopped = threading.Event()
+        self._turn_over = threading.Event()
+
+    def state(self, folder: Folder) -> dict[str, Any]:
+        with self._lock:
+            queued = [
+                each.line for each in self._queue if each.folder.own == folder.own
+            ]
+            working = self._worker is not None and self._own == folder.own
+        said = [each.model_dump(mode="json") for each in conversation(folder).lines]
+        waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
+        return {"lines": said + waiting, "working": working, "waiting": bool(queued)}
+
+    def send(self, folder: Folder, text: str) -> None:
+        text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)
+        chat.require_claude()
+        item = Queued(folder, _line("you", text))
+        with self._lock:
+            if self._worker:
+                self._queue.append(item)
+                return
+            held = chat.chat_lock(page=True)
+            try:
+                held.__enter__()
+            except UserError:
+                raise UserError(BUSY_IN_A_TERMINAL) from None
+            try:
+                chat.install_kit()
+                _add(folder, item.line)
+                self._begin_turn(folder)
+                self._worker = threading.Thread(
+                    target=self._work, args=[item, held], daemon=True
+                )
+                self._worker.start()
+            except BaseException:
+                self._worker = None
+                held.__exit__(None, None, None)
+                raise
+
+    def _begin_turn(self, folder: Folder) -> None:
+        self._folder, self._own = folder.root, folder.own
+        self._stopped, self._turn_over = threading.Event(), threading.Event()
+
+    def _next_or_let_go(self, held: Any) -> Queued | None:
+        with self._lock:
+            over = self._turn_over
+            if self._queue:
+                item = self._queue.popleft()
+                self._begin_turn(item.folder)
+            else:
+                item = None
+                held.__exit__(None, None, None)
+                self._worker = None
+            over.set()
+            return item
+
+    def _work(self, item: Queued, held: Any) -> None:
+        try:
+            self._turn(item, unsaved=False)
+            while following := self._next_or_let_go(held):
+                self._turn(following, unsaved=True)
+        except BaseException:
+            with self._lock:
+                held.__exit__(None, None, None)
+                self._worker = None
+                self._queue.clear()
+                self._turn_over.set()
+            raise
+
+    def _turn(self, item: Queued, *, unsaved: bool) -> None:
+        folder, stopped = item.folder, self._stopped
+        try:
+            if unsaved:
+                _add(folder, item.line)
+                unsaved = False
+            if active_folder().root != folder.root:
+                _add(folder, _line("pmag", ANOTHER_FOLDER))
+                return
+            session = conversation(folder).session
+            outcome = self._ask(folder, item.line.text, session, stopped)
+            if outcome.session_gone and session and not stopped.is_set():
+                _forget_session(folder)
+                outcome = self._ask(folder, item.line.text, None, stopped)
+            if outcome.problem and not stopped.is_set():
+                _add(folder, _line("pmag", for_page(outcome.problem)))
+        except Exception as error:  # noqa: BLE001
+            if unsaved:
+                _add(folder, item.line)
+            _add(folder, _line("pmag", for_page(one_line(error))))
+
+    def _ask(
+        self, folder: Folder, text: str, session: str | None, stopped: threading.Event
+    ) -> Outcome:
+        reader = _Reader(folder)
+        with self._lock:
+            if stopped.is_set():
+                return Outcome(None, False)
+            self._process = tools.start_streaming(
+                command(session), _env(folder), chat.installed_kit(), text
+            )
+        try:
+            tools.stream_lines(self._process, reader.read)
+        finally:
+            tools.stop_process(self._process)
+            with self._lock:
+                self._process = None
+        return reader.outcome()
+
+    def interrupt(self) -> None:
+        # A signal handler calls this, where waiting for the lock could deadlock.
+        self._queue.clear()
+        self._stopped.set()
+        if process := self._process:
+            tools.interrupt(process)
+
+    def stop(self, step_seconds: float | None = None) -> list[str]:
+        with self._lock:
+            dropped = [each.line.text for each in self._queue]
+            self._queue.clear()
+            self._stopped.set()
+            process = self._process
+            turn_over = self._turn_over if self._worker else None
+        if process:
+            tools.stop_process(process, seconds=step_seconds or tools.STOP_SECONDS)
+        if turn_over:
+            turn_over.wait(step_seconds or STOP_WAIT_SECONDS)
+        return dropped
+
+    def stop_work_elsewhere(self, folder: Path) -> None:
+        with self._lock:
+            elsewhere = self._worker is not None and self._folder != folder
+        if elsewhere:
+            self.stop()

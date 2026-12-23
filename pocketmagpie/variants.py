@@ -57,7 +57,7 @@ def _changed(folder: Folder) -> Iterator[list[Variant]]:
         Variants(variants=kept).save(_path(folder))
 
 
-def _draft(folder: Folder, label: str) -> Revision:
+def draft_revision(folder: Folder, label: str) -> Revision:
     found = DRAFT_LABEL.fullmatch(label)
     if not found:
         raise UserError(
@@ -85,7 +85,7 @@ def add_variant(
 ) -> Variant:
     differs = checked_text(differs, LONGEST_DIFFERS, "What differs", minimum=1)
     labels = (first, second)
-    drafts = [_draft(folder, label) for label in labels]
+    drafts = [draft_revision(folder, label) for label in labels]
     if (drafts[0].alternative, drafts[0].revision) == (
         drafts[1].alternative,
         drafts[1].revision,

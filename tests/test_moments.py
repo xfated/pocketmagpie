@@ -257,8 +257,8 @@ def test_long_lists_of_moments_and_notes_come_whole_in_pages(folder):
     assert "people" not in pages[0]["moments"][0]
     [notes] = every_page("notes", "list")
     assert [sorted(row) for row in notes["clips"]] == [
-        ["clip", "length", "note"],
-        ["clip", "length", "note"],
+        ["by", "clip", "length", "note"],
+        ["by", "clip", "length", "note"],
         ["clip", "length"],
     ]
     refused = pmag("moments", "list", "--page", "9", "--json")

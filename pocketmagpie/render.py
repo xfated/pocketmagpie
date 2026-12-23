@@ -2,9 +2,10 @@ import hashlib
 import json
 import math
 import re
+import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -12,7 +13,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from pocketmagpie import (
     collage,
@@ -94,7 +95,7 @@ from pocketmagpie.shot_object import (
     visible_part,
     zone_in_shot,
 )
-from pocketmagpie.song import load_song, song_path
+from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
@@ -104,6 +105,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     and_joined,
+    empty_place,
     file_hash,
     fingerprint,
     folder_settings,
@@ -233,7 +235,24 @@ class Made(State):
     alternative: str
     final: bool
     at: datetime
-    current: bool  # It shows the cut as it is now.
+    current: bool
+
+
+def recipe_fingerprints(folder: Folder, video: Path) -> dict[str, str] | None:
+    path = recipes.recipes_folder(folder) / f"{video.stem}.json"
+    if not path.exists():
+        return None
+    try:
+        return recipes.Recipe.load(path).render_fingerprints
+    except (UserError, OSError, ValidationError):
+        return None
+
+
+def _was_made_from(folder: Folder, video: Path, cut: str | None) -> bool:
+    if not cut:
+        return False
+    made_from = recipe_fingerprints(folder, video)
+    return made_from is not None and fingerprint(made_from) == cut
 
 
 def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
@@ -263,13 +282,55 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
                     alternative=parts[3] or "a",
                     final=not kind,
                     at=datetime.fromtimestamp(path.stat().st_mtime).astimezone(),
-                    current=path.resolve() in current,
+                    current=path.resolve() in current
+                    or _was_made_from(folder, path, cut),
                 )
     return dict(sorted(found.items(), key=lambda item: item[1].at, reverse=True))
 
 
 def _place(folder: Folder, final: bool) -> Path:
     return folder.root / "Exports" if final else folder.state / "renders"
+
+
+LONGEST_TRIAL_SECONDS = 15
+
+
+def _silence(into: Path) -> Path:
+    path = into / "silence.wav"
+    if not path.exists():
+        refuse_links(path)
+        with wave.open(str(path), "wb") as silent:
+            silent.setnchannels(2)
+            silent.setsampwidth(2)
+            silent.setframerate(mix.PLACING_RATE)
+            silent.writeframes(
+                bytes(4 * mix.PLACING_RATE * (LONGEST_TRIAL_SECONDS + 1))
+            )
+    return path
+
+
+def _from_the_start(cut: Revision) -> Revision:
+    heard = cut.settings.song.model_copy(update={"start": 0})
+    settings = cut.settings.model_copy(update={"song": heard})
+    return cut.model_copy(update={"settings": settings})
+
+
+@contextmanager
+def partial_drafts(folder: Folder, place: str) -> Iterator[Path]:
+    """Never `renders`, where the app and pmag would list them as drafts."""
+    step = render_step(folder, final=False)
+    settings = folder_settings(folder).health
+    with cancellable(step.stamps):
+        health.wait_for_room("rendering", settings)
+        with locked(step.lock):
+            health.require_room(settings)
+            empty_place(folder, "cache", place)
+            cache = folder.state / "cache" / place
+            cache.mkdir(parents=True, exist_ok=True)
+            try:
+                yield cache
+            finally:
+                empty_place(folder, "cache", place)
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
@@ -362,13 +423,18 @@ def render_cut(
     *,
     final: bool,
     into: Path | None = None,
+    trial: bool = False,
 ) -> tuple[Path, list[str]]:
     required_tools("ffmpeg", "ffprobe")
     if making_of.draws_text(cut):
         text_engine.tools()
     song = song_path(folder)
+    if trial and not song.is_file():
+        assert into
+        cut, song = _from_the_start(cut), _silence(into)
     start = cut.settings.song.start
-    if start >= load_song(folder).duration:
+    analysed = not trial or analysis_path(folder).exists()
+    if analysed and start >= load_song(folder).duration:
         raise UserError(f"The song ends before {start} s. Fix: choose an earlier start")
     files = _files_of_cut(folder, cut)
     found = presets(folder)
@@ -476,7 +542,7 @@ def render_cut(
         finished += pieces[len(pieces) // 2 :][:1]
 
     card_frames = 0
-    if found.signoff.end_card:
+    if found.signoff.end_card and not trial:
         card_frames = round(found.signoff.seconds * style.fps)
         card = _end_card(
             folder,

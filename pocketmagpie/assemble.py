@@ -329,25 +329,14 @@ def revision_numbers(folder: Folder, alternative: str) -> list[int]:
     return sorted(int(path.stem[1:]) for path in paths)
 
 
-def add_revision(
+def framed_parts(
     folder: Folder,
-    old: Revision | None,
-    command: str,
+    settings: ProjectSettings,
     clips: list[Clip],
-    alternative: Letter = "a",
-    current: bool = True,
-    effects: list[Use] | None = None,
-    sounds: list[Placed] | None = None,
-    mix: Mix | None = None,
-    insets: list[Inset] | None = None,
-    collages: list[Collage] | None = None,
-) -> Revision:
-    settings = project_settings(folder)
-    if insets is None:
-        insets = old.insets if old else []
+    insets: list[Inset],
+    collages: list[Collage],
+) -> tuple[list[Clip], list[Inset], list[Collage]]:
     insets = [each.model_copy() for each in insets]
-    if collages is None:
-        collages = old.collages if old else []
     collages = [each.model_copy(deep=True) for each in collages]
     cells = [cell for collage in collages for cell in collage.cells]
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
@@ -369,6 +358,28 @@ def add_revision(
             clip.gamma = (
                 match(mine, goal, settings.colour_match) if mine and goal else None
             )
+    return clips, insets, collages
+
+
+def add_revision(
+    folder: Folder,
+    old: Revision | None,
+    command: str,
+    clips: list[Clip],
+    alternative: Letter = "a",
+    current: bool = True,
+    effects: list[Use] | None = None,
+    sounds: list[Placed] | None = None,
+    mix: Mix | None = None,
+    insets: list[Inset] | None = None,
+    collages: list[Collage] | None = None,
+) -> Revision:
+    settings = project_settings(folder)
+    if insets is None:
+        insets = old.insets if old else []
+    if collages is None:
+        collages = old.collages if old else []
+    clips, insets, collages = framed_parts(folder, settings, clips, insets, collages)
     if effects is None:
         effects = old.effects if old else []
     if sounds is None:
@@ -444,6 +455,21 @@ def move_head(folder: Folder, new: Revision) -> None:
         _setting_inputs(new.settings),
         [revision_path(folder, new), edits / "head.json"],
     )
+
+
+def files_shown(
+    clips: list[Clip], insets: list[Inset], collages: list[Collage]
+) -> set[str]:
+    cells = (cell for collage in collages for cell in collage.cells)
+    return (
+        {clip.file for clip in clips}
+        | {inset.file for inset in insets}
+        | {cell.file for cell in cells}
+    )
+
+
+def used_files(revision: Revision) -> set[str]:
+    return files_shown(revision.clips, revision.insets, revision.collages)
 
 
 def uses_left_out(

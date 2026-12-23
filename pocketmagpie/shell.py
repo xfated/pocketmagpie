@@ -39,6 +39,7 @@ from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
+from pocketmagpie.questions import questions
 from pocketmagpie.send_request import QUOTED_INDENT
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
@@ -447,12 +448,17 @@ def _brief_line(found: Brief) -> str:
     return "Brief: " + "; ".join(parts)
 
 
-def _waiting_lines(found: pipeline.Status) -> list[str]:
+def _waiting_lines(folder: Folder, found: pipeline.Status) -> list[str]:
     return [
         f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
-    ]
+    ] + [_question_line(each.ask) for each in questions(folder) if each.state == "open"]
+
+
+def _question_line(ask: str) -> str:
+    stop = "" if ask.endswith((".", "?", "!")) else "."
+    return f"Claude asks: {ask}{stop} Answer in the app."
 
 
 def _watching_lines(folder: Folder) -> list[str]:
@@ -489,7 +495,7 @@ def _status_lines(folder: Folder, port: int) -> list[Text | str]:
         f"Next: {found.next.replace('pmag ', '/', 1)}"
         if found.next
         else "Everything is up to date.",
-        *_waiting_lines(found),
+        *_waiting_lines(folder, found),
         *_watching_lines(folder),
         *_health_lines(folder),
         _app_line(port),
@@ -1292,7 +1298,7 @@ def _refuse_a_chat_that_cannot_start() -> None:
 def chat_to_join() -> chat.RunningChat | None:
     running = chat.running_chat()
     if running and not running.pane:
-        raise UserError(chat.ALREADY_RUNNING)
+        raise UserError(chat.busy_words(running))
     if not running:
         _refuse_a_chat_that_cannot_start()
     return running
@@ -1310,7 +1316,8 @@ def _join(running: chat.RunningChat) -> int:
 
 
 def _left_in_tmux() -> str | None:
-    if _inside_tmux() or not chat.running_chat():
+    running = chat.running_chat()
+    if _inside_tmux() or not running or running.page:
         return None
     return STILL_IN_TMUX
 
@@ -1379,6 +1386,8 @@ def _chat_is_running_on(given: Path | None) -> bool:
     running = chat.running_chat()
     if not running:
         return False
+    if running.page:
+        raise UserError(chat.PAGE_WORKING)
     active = config().active_folder
     if given and given.expanduser().resolve() != active:
         where = tilde(active) if active else "another folder"

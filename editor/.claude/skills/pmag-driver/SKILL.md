@@ -25,7 +25,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
-   and which one is chosen.
+   and which one is chosen. `questions.answers_to_read` in the status means the user answered
+   in the app while you were away: read them with `pmag questions --json` first.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`. When `pmag proxies` names clips in
@@ -68,6 +69,8 @@ A folder can hold several videos from the same clips, one track each. A track ha
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
+| Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
+| Which song would suit the video, or there is no song yet | suggest-songs |
 | Make the chosen idea | build-edit |
 | Colour, in an edit | grade |
 | Grade every photo and video of a folder, with no video to make | grade-folder |
@@ -102,6 +105,21 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.
+
+## Ticks
+
+The user sees every clip on the page, ticked when it goes in the video. `pmag picks list --json`
+gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
+
+- Tick what you mean to use, with a reason: `pmag picks tick c014 --why "the best wave"
+  [--part 1.2-4.5]`. Untick what you take out. The user sees your changes and can undo them.
+- Read the list before every pitch and build. `by` "you" is the user's own choice: use their
+  ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
+  `picks.taken_out` say where the edit differs: fix it, or say why in one line.
+- `--asked` changes a tick or a part they saved. Use it only when they asked for that change in
+  words. A comment that names the clip is such an ask.
+- "More animals" means ticking more clips with that tag, then building with them.
+- `pmag picks good` marks a good moment. It doesn't put the clip in.
 
 ## Times and numbers
 
@@ -173,7 +191,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
   above.
-- Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
+- Check `pmag recommend "<words>" --json` before looking online (suggest-songs for songs, `pmag sounds find` for sounds). It ranks kept songs and
   sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
   is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
