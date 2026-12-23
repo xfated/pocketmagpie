@@ -936,9 +936,23 @@ def layered(
     if blend == "normal":
         return f"[{under}][inset{number}]{overlay}[{after}]"
     name = f"blend{number}"
-    on_backdrop = f"null[{name}_back];[{name}_back][inset{number}]{overlay}"
-    joined = blended(name, on_backdrop, blend, f"{name}_keep", enabled)
-    return f"[{under}]split=2[{name}_keep][{name}_draw];{joined}[{after}]"
+
+    def on_backdrop(inset: str) -> str:
+        return f"null[{name}_back];[{name}_back][{inset}]{overlay}"
+
+    inset, again, copied = f"inset{number}", "", ""
+    if blend == "difference":
+        inset, again = f"{name}_inset", f"{name}_inset_again"
+        copied = f"[inset{number}]split=2[{inset}][{again}];"
+    joined = blended(
+        name,
+        on_backdrop(inset),
+        blend,
+        f"{name}_keep",
+        enabled,
+        chain_on_white=on_backdrop(again) if again else "",
+    )
+    return f"{copied}[{under}]split=2[{name}_keep][{name}_draw];{joined}[{after}]"
 
 
 def stack(

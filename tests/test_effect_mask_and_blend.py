@@ -96,6 +96,15 @@ def test_a_blend_leaves_the_shot_where_nothing_is_drawn_and_changes_it_where_som
     assert inside.max(axis=2).mean() > 20
 
 
+@pytest.mark.parametrize("masked", [{}, {"mask": {"matte": "wipe"}}])
+def test_a_half_covered_pixel_in_difference_is_half_inverted_not_dark(canvas, masked):
+    before = run_effect("null")
+    frames = drawn(canvas, colour="#808080", opacity=0.5, blend="difference", **masked)
+    last = effects.covered_frames(canvas)[-1]
+    expected = (before[last] + np.abs(before[last] - 128)) / 2
+    assert np.abs(frames[last] - expected).max() <= 3
+
+
 def wipe_edge_levels(canvas, **mask) -> np.ndarray:
     frames = drawn(canvas, colour="black", mask={"matte": "wipe"} | mask)
     _, middle, _ = first_middle_last_frames(canvas)
