@@ -417,15 +417,15 @@ def _stops_short(
 def _stroke_tapered(
     brush: Brush,
     course: Course,
-    drawn: Point,
+    trimmed: Point,
     part: Point,
     line: float,
     taper: float,
 ) -> None:
-    first, last = drawn
+    first, last = trimmed
     start, stop = part
-    bends = course.along[(course.along > first) & (course.along < last)]
-    cuts = np.union1d(np.arange(first, last, SAMPLE_PIXELS), np.append(bends, last))
+    bends = np.clip(course.along, first, last)
+    cuts = np.union1d(np.arange(first, last, SAMPLE_PIXELS), bends)
     for low, high in pairwise(cuts):
         towards_the_start = (stop - (low + high) / 2) / (stop - start)
         width = line * (1 - taper * towards_the_start)

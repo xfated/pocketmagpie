@@ -42,12 +42,12 @@ def _flash_frames(seconds: Seconds, on: Window) -> int:
     return min(max(1, round(seconds * on.fps)), on.frames // 2)
 
 
-def _flashing(on: Window, flash: Flash, matte: str, ahead: int) -> str:
+def _flashing(on: Window, flash: Flash, matte: str, flash_frames: int) -> str:
     named = f"{on.label}_flash"
     return (
         f"{matte},split[{named}_early][{named}_late];"
-        f"[{named}_early]tpad=stop={ahead}:stop_mode=clone[{named}_colour];"
-        f"[{named}_late]tpad=start={ahead}:color=black[{named}_next];"
+        f"[{named}_early]tpad=stop={flash_frames}:stop_mode=clone[{named}_colour];"
+        f"[{named}_late]tpad=start={flash_frames}:color=black[{named}_next];"
         f"[a]split[{named}_under][{named}_painted];"
         f"[{named}_painted]{flat_colour(flash.colour)}[{named}_flat];"
         f"[{named}_under][{named}_flat][{named}_colour]maskedmerge[{named}_shot];"
@@ -89,10 +89,12 @@ def reveal(
 ) -> str:
     """Shows the next shot where a matte is white, over spare footage of both. Place it with align."""
     found = mattes.find(matte.matte)
-    ahead = _flash_frames(flash.seconds, on) if flash else 0
-    shown = on._replace(frames=on.frames - ahead)
-    drawn = found.make(shown, **dict(found.settings.model_validate(matte.settings)))
+    flash_frames = _flash_frames(flash.seconds, on) if flash else 0
+    matte_window = on._replace(frames=on.frames - flash_frames)
+    drawn = found.make(
+        matte_window, **dict(found.settings.model_validate(matte.settings))
+    )
     finished = f"{drawn}{soft_edge(soft, on.height)},format=gbrp"
     if flash:
-        return _flashing(on, flash, finished, ahead)
+        return _flashing(on, flash, finished, flash_frames)
     return f"{finished}[m];[a][b][m]maskedmerge"

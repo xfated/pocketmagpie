@@ -41,6 +41,7 @@ SEEN_LEVEL = 128
 WHITE = 255
 
 Side = Literal["left", "right", "up", "down"]
+QUARTER_TURNS_TO_THE_LEFT: dict[Side, int] = {"left": 0, "up": 1, "right": 2, "down": 3}
 
 
 class Piece(PointedObject):
@@ -99,12 +100,13 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         return _unsupported("moves", False)
     if inset.freeze:
         return None
+    freezable = not settings.get("ahead")
     if inset.speed != 1:
-        return _unsupported(f"speed {inset.speed}", True)
+        return _unsupported(f"speed {inset.speed}", freezable)
     if inset.reverse:
-        return _unsupported("reverse", True)
+        return _unsupported("reverse", freezable)
     if inset.steady is not None:
-        return _unsupported("steady", True)
+        return _unsupported("steady", freezable)
     return None
 
 
@@ -154,21 +156,15 @@ def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) ->
     return cut.number_of(shown)
 
 
-def _union(
-    mattes: Iterable[NDArray[np.uint8]], size: tuple[int, int]
+def _grown_union(
+    mattes: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    kernel: NDArray[np.uint8] | None,
 ) -> NDArray[np.uint8]:
     union = np.zeros((size[1], size[0]), np.uint8)
     for each in mattes:
         union = np.maximum(union, resized(each, size))
-    return union
-
-
-def _dilated(
-    union: NDArray[np.uint8], grown: NDArray[np.uint8] | None
-) -> NDArray[np.uint8]:
-    if grown is None:
-        return union
-    return np.asarray(cv2.dilate(union, grown), np.uint8)
+    return union if kernel is None else np.asarray(cv2.dilate(union, kernel), np.uint8)
 
 
 def _reached_from_the_left(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -184,40 +180,33 @@ def _reached_from_the_left(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
 
 
 def _reaching(matte: NDArray[np.uint8], side: Side) -> NDArray[np.uint8]:
-    if side == "left":
-        return _reached_from_the_left(matte)
-    if side == "right":
-        return _reached_from_the_left(matte[:, ::-1])[:, ::-1]
-    if side == "up":
-        return _reached_from_the_left(matte.T).T
-    return _reached_from_the_left(matte[::-1].T).T[::-1]
+    turns = QUARTER_TURNS_TO_THE_LEFT[side]
+    return np.rot90(_reached_from_the_left(np.rot90(matte, turns)), -turns)
 
 
-def _frames_since_seen(cut: SavedCutouts, number: int) -> int | None:
+def _last_seen(cut: SavedCutouts, number: int) -> int | None:
     seen = np.flatnonzero(cut.present[: number + 1])
-    return number - int(seen[-1]) if len(seen) else None
+    return int(seen[-1]) if len(seen) else None
 
 
 def _ahead_of(
     cuts: list[SavedCutouts],
     numbers: list[int],
     size: tuple[int, int],
-    grown: NDArray[np.uint8] | None,
+    kernel: NDArray[np.uint8] | None,
     side: Side,
 ) -> NDArray[np.uint8]:
-    ages = [_frames_since_seen(*each) for each in zip(cuts, numbers, strict=True)]
-    freshest = min((age for age in ages if age is not None), default=None)
-    if freshest is None:
+    entered = [
+        (cut, number, last)
+        for cut, number in zip(cuts, numbers, strict=True)
+        if (last := _last_seen(cut, number)) is not None
+    ]
+    if not entered:
         return np.full((size[1], size[0]), WHITE, np.uint8)
-    later = (cut.present[n:].any() for cut, n in zip(cuts, numbers, strict=True))
-    if freshest and not any(later):
-        return np.zeros((size[1], size[0]), np.uint8)
-    last_seen = (
-        cut.matte(number - freshest)
-        for cut, number, age in zip(cuts, numbers, ages, strict=True)
-        if age == freshest
+    still_crossing = (
+        cut.matte(last) for cut, number, last in entered if cut.present[number:].any()
     )
-    return _reaching(_dilated(_union(last_seen, size), grown), side)
+    return _reaching(_grown_union(still_crossing, size, kernel), side)
 
 
 def _frames(
@@ -230,17 +219,17 @@ def _frames(
     size: tuple[int, int],
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
-    grown = None
+    kernel = None
     if dilate:
         edge = 2 * max(1, round(dilate * on.height)) + 1
-        grown = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge)).astype(
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge)).astype(
             np.uint8
         )
     begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
         numbers = [_cut_out_number(on, source, cut, slot) for cut in cuts]
         if ahead:
-            whole = _ahead_of(cuts, numbers, size, grown, ahead)
+            whole = _ahead_of(cuts, numbers, size, kernel, ahead)
         else:
             landed = (
                 cut.matte(number)
@@ -251,7 +240,7 @@ def _frames(
                     source.flash,
                 )
             )
-            whole = _dilated(_union(landed, size), grown)
+            whole = _grown_union(landed, size, kernel)
         yield smooth_edged(whole).tobytes()
 
 

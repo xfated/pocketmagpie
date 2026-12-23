@@ -1570,11 +1570,9 @@ def passer_by(spans=PASSING):
     return area
 
 
-def ahead_frames(folder, ahead, skipped=0):
-    mask = Mask(
-        matte="subject",
-        settings={"pieces": [piece(FIRST_PIECE, 0.2)], "ahead": ahead},
-    )
+def ahead_frames(folder, ahead, skipped=0, points=(FIRST_PIECE,)):
+    pieces = [piece(each, 0.2) for each in points]
+    mask = Mask(matte="subject", settings={"pieces": pieces, "ahead": ahead})
     source = Source(open_folder(folder.root), GREEN, 0, False, 0.2, OWN_FRAMES, skipped)
     frames = OWN_FRAMES - skipped
     graph = drawn_matte(mask, (320, 240), FPS, frames, folder.state, source)
@@ -1607,6 +1605,15 @@ def test_ahead_shows_everything_before_the_passer_by_is_seen_and_nothing_after(f
 
 def test_ahead_holds_the_last_edge_while_the_passer_by_is_missed(folder):
     frames = passing_frames(folder)
+    assert (frames[6:9] == frames[5]).all()
+
+
+def test_ahead_holds_the_edge_of_the_last_of_two_while_only_it_is_missed(folder):
+    leader = {number: (0.2, 0.4) for number in range(3, 12)}
+    end = OWN_FRAMES / FPS
+    cached_cutout(folder, FIRST_PIECE, passer_by(leader), end=end)
+    cached_cutout(folder, SECOND_PIECE, passer_by(), end=end)
+    frames = ahead_frames(folder, "left", points=(FIRST_PIECE, SECOND_PIECE))
     assert (frames[6:9] == frames[5]).all()
 
 
