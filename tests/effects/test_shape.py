@@ -212,3 +212,42 @@ def test_a_box_that_grows_fast_is_blurred_at_its_edges(tmp_path):
 def test_motion_blur_with_motion_fps_is_refused(tmp_path):
     with pytest.raises(UserError, match="held pictures have no movement to blur"):
         moving_box(tmp_path, motion_blur=0.5, motion_fps=12)
+
+
+@pytest.mark.parametrize(
+    "moving",
+    [
+        {"x": [{"at": 0, "value": -0.5}, {"at": 9 / 30, "value": 1.5}], "width": 1},
+        {
+            "x": 0.1,
+            "anchor": "left",
+            "width": [{"at": 0, "value": 0}, {"at": 9 / 30, "value": 2}],
+        },
+    ],
+    ids=["moving along its length", "growing along its length"],
+)
+def test_a_thin_fast_bar_keeps_its_thickness_and_strength(tmp_path, moving):
+    wide, high = 640, 360
+    sharp, blurred = (
+        look_frames(
+            "shape",
+            wide,
+            frame_height=high,
+            frames=10,
+            cache=tmp_path,
+            colour="#ff0000",
+            height=0.011,
+            motion_blur=motion_blur,
+            **moving,
+        )[5, :, :, 0]
+        for motion_blur in (0, 1)
+    )
+    column = 300
+    across, along = (
+        [(picture[:, column] - GREY) / (255 - GREY) for picture in (sharp, blurred)],
+        np.diff(blurred[high // 2, 100:]),
+    )
+    assert across[1].max() == pytest.approx(1, abs=0.02)
+    assert (across[1] > 0.5).sum() == (across[0] > 0.5).sum()
+    assert across[1].sum() == pytest.approx(across[0].sum(), rel=0.05)
+    assert np.abs(along).max() < 8

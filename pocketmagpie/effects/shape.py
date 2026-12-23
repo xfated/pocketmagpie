@@ -210,8 +210,5 @@ def shape(
     }
     poses = _poses(on, moving, held_frames(on, motion_fps))
     size = (on.width, on.height)
-    if motion_blur:
-        made = drawing.blurred_layer(form, poses, motion_blur, size, on.fps, on.cache)
-    else:
-        made = drawing.layer(form, poses, size, on.fps, on.cache)
+    made = drawing.layer(form, poses, motion_blur, size, on.fps, on.cache)
     return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))

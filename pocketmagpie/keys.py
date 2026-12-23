@@ -249,18 +249,17 @@ NAMED_EASES: dict[str, tuple[Callable[[float], float], str]] = {
 }
 
 
-def _spring(ease: Settle) -> tuple[float, float]:
+def _swing(ease: Settle) -> float:
     logarithm = math.log(ease.settle)
     damping = -logarithm / math.hypot(math.pi, logarithm)
-    swing = SETTLE_DECAY / damping * math.sqrt(1 - damping**2)
-    return SETTLE_DECAY, swing
+    return SETTLE_DECAY / damping * math.sqrt(1 - damping**2)
 
 
 def _sprung(ease: Settle, progress: float) -> float:
-    decay, swing = _spring(ease)
+    swing = _swing(ease)
     turned = swing * progress
-    left = math.cos(turned) + decay / swing * math.sin(turned)
-    return 1 - math.exp(-decay * progress) * left
+    left = math.cos(turned) + SETTLE_DECAY / swing * math.sin(turned)
+    return 1 - math.exp(-SETTLE_DECAY * progress) * left
 
 
 def _settle_value(ease: Settle, progress: float) -> float:
@@ -268,10 +267,10 @@ def _settle_value(ease: Settle, progress: float) -> float:
 
 
 def _settle_ease(ease: Settle, progress: str) -> str:
-    decay, swing = _spring(ease)
+    swing = _swing(ease)
     turned = f"{swing:.12f}*ld(0)"
-    left = f"(cos({turned})+{decay / swing:.12f}*sin({turned}))"
-    sprung = f"(1-exp(-{decay:.12f}*ld(0))*{left})"
+    left = f"(cos({turned})+{SETTLE_DECAY / swing:.12f}*sin({turned}))"
+    sprung = f"(1-exp(-{SETTLE_DECAY:.12f}*ld(0))*{left})"
     return f"(st(0,{progress});{sprung}/{_sprung(ease, 1):.12f})"
 
 
@@ -400,6 +399,23 @@ def value_at(keys: list[Key], at: Seconds) -> float:
         low, high = sorted((before.value, after.value))
         return _move(before, after, progress, low, high)
     return keys[-1].value
+
+
+def _gentler(before: float | None, after: float | None) -> float:
+    if before is None or after is None:
+        return before or after or 0
+    if before * after <= 0:
+        return 0
+    return min(before, after, key=abs)
+
+
+def moved_in_a_frame(values: Sequence[float], number: int) -> float:
+    def step(to: int) -> float | None:
+        if 0 < to < len(values):
+            return values[to] - values[to - 1]
+        return None
+
+    return _gentler(step(number), step(number + 1))
 
 
 def command_time(frame: int, fps: float) -> Seconds:
