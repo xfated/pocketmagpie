@@ -16,7 +16,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, an even pace, a reel
      with no look of its own, actions cut short, a clip that keeps coming back (put another
-     clip there), repeated footage, unused moments, more kinds of transition than
+     clip there; in a loop that the reference has too, only when the user minds repeats),
+     repeated footage, unused moments, more kinds of transition than
      `checks.transition_kinds`, one kind used with different lengths or angles, and sound
      effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or

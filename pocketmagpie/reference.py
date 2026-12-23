@@ -960,6 +960,7 @@ def shots_between(
         for start, end in zip(starts, ends, strict=True)
     ]
     clips = clip_numbers(measures.grey[:, *measures.box], spans)
+    black = black_box(pictures)
     shots = []
     for number, (start, end, then, clip, (first, last)) in enumerate(
         zip(starts, ends, thens, clips, spans, strict=True), 1
@@ -973,7 +974,7 @@ def shots_between(
                 clip=clip,
                 look=look(pictures, first, last),
                 then=then,
-                cut_out=cut_out(pictures, first, last, fps, black_box(pictures)),
+                cut_out=cut_out(pictures, first, last, fps, black),
             )
         )
     return shots
@@ -1339,7 +1340,8 @@ class Parts:
         place = nearest_the_reel(kept.places, reel_start, length)
         return SameSong(**place.model_dump(), reel=round(place.at - reel_start, 3))
 
-    def shots(self, video: Video, settings: ReferenceSettings) -> list[ReferenceShot]:
+    def shots(self, video: Video) -> list[ReferenceShot]:
+        settings = self.settings
         found = [
             settings.cut,
             settings.dark,

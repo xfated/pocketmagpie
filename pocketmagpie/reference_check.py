@@ -164,7 +164,7 @@ def check_reference(
     parts = Parts(folder, path)
     song = parts.song(folder, cut.settings.song.reel_start, length)
     reference_reel = starts_at if starts_at is not None else song.reel if song else 0
-    shots = parts.shots(video, settings.reference)
+    shots = parts.shots(video)
     missing: dict[str, str] = {}
     if not shots:
         missing["shots"] = parts.missing["shots"]
@@ -188,7 +188,12 @@ def check_reference(
     words = None
     if lined_up:
         read = _words_of_both(
-            parts, video, Parts(folder, draft), drafted, settings.reference.text_every
+            parts,
+            video,
+            shots,
+            Parts(folder, draft),
+            drafted,
+            settings.reference.text_every,
         )
         if isinstance(read, str):
             missing["words"] = read
@@ -238,15 +243,19 @@ def check_reference(
 
 
 def _words_of_both(
-    parts: Parts, video: Video, draft_parts: Parts, drafted: Video, every: Seconds
+    parts: Parts,
+    video: Video,
+    shots: Sequence[ReferenceShot],
+    draft_parts: Parts,
+    drafted: Video,
+    every: Seconds,
 ) -> tuple[list[OnScreenText], list[OnScreenText]] | str:
-    read = parts.text(video, every, parts.shots(video, parts.settings))
-    ours = None
-    if read is not None:
-        cut_at = draft_parts.shots(drafted, draft_parts.settings)
-        ours = draft_parts.text(drafted, every, cut_at)
-    if read is None or ours is None:
-        return parts.missing.get("text") or draft_parts.missing["text"]
+    read = parts.text(video, every, shots)
+    if read is None:
+        return parts.missing["text"]
+    ours = draft_parts.text(drafted, every, draft_parts.shots(drafted))
+    if ours is None:
+        return draft_parts.missing["text"]
     return read, ours
 
 
