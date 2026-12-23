@@ -103,6 +103,21 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.
 
+## Ticks
+
+The user sees every clip on the page, ticked when it goes in the video. `pmag picks list --json`
+gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
+
+- Tick what you mean to use, with a reason: `pmag picks tick c014 --why "the best wave"
+  [--part 1.2-4.5]`. Untick what you take out. The user sees your changes and can undo them.
+- Read the list before every pitch and build. `by` "you" is the user's own choice: use their
+  ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
+  `picks.taken_out` say where the edit differs: fix it, or say why in one line.
+- `--asked` changes a tick or a part they saved. Use it only when they asked for that change in
+  words. A comment that names the clip is such an ask.
+- "More animals" means ticking more clips with that tag, then building with them.
+- `pmag picks good` marks a good moment. It doesn't put the clip in.
+
 ## Times and numbers
 
 - A time in an edit is seconds, or a beat of the reel such as `8b`. A length can be

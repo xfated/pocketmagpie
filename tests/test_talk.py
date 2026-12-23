@@ -1,0 +1,244 @@
+import json
+import sys
+import time
+
+import pytest
+
+from pocketmagpie import chat, shell, talk, tools, tracks
+from pocketmagpie.state import UserError, active_folder, open_folder
+
+FAKE = f"""#!{sys.executable}
+import json, os, signal, sys, time
+from pathlib import Path
+
+here = Path(__file__).parent
+text = sys.stdin.read()
+args = sys.argv[1:]
+with (here / "calls.jsonl").open("a") as calls:
+    facts = dict(args=args, text=text, actor=os.environ["PMAG_ACTOR"], cwd=os.getcwd())
+    facts["track"] = os.environ["PMAG_TRACK"]
+    facts["pid"] = os.getpid()
+    if text == "stubborn":
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    calls.write(json.dumps(facts) + "\\n")
+
+
+def say(**event):
+    print(json.dumps(event), flush=True)
+
+
+if "--resume" in args and args[args.index("--resume") + 1] == "gone":
+    print("No conversation found with session ID: gone")
+    sys.exit(1)
+if text == "sign in":
+    say(type="assistant", error="authentication_failed",
+        message=dict(content=[dict(type="text", text="Please run /login")]))
+    say(type="result", is_error=True, result="Not logged in. Please run /login")
+    sys.exit(1)
+if text == "crash":
+    print("boom")
+    sys.exit(2)
+say(type="system", subtype="init", session_id="s1")
+if text in ("slow", "stubborn"):
+    while not (here / "go").exists():
+        time.sleep(0.02)
+say(type="assistant", parent_tool_use_id="t", message=dict(
+    content=[dict(type="text", text="a helper's words")]))
+say(type="assistant", message=dict(content=[dict(type="text", text="Heard " + text)]))
+say(type="result", is_error=False, session_id="s1")
+"""
+
+
+@pytest.fixture
+def claude(tmp_path, monkeypatch):
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    (programs / "claude").write_text(FAKE)
+    (programs / "claude").chmod(0o755)
+    monkeypatch.setenv("PATH", str(programs), prepend=":")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    monkeypatch.setattr(chat, "STRAY_SEARCH_STOP", tmp_path)
+
+    def calls():
+        path = programs / "calls.jsonl"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line) for line in lines]
+
+    calls.go = lambda: (programs / "go").touch()
+    return calls
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    return open_folder(tmp_path / "Trip")
+
+
+@pytest.fixture
+def talking():
+    made = talk.Talk()
+    yield made
+    made.stop()
+
+
+def until(true):
+    deadline = time.monotonic() + 10
+    while not true():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def said(talking, folder):
+    until(lambda: not talking.state(folder)["working"])
+    return [(line["from"], line["text"]) for line in talking.state(folder)["lines"]]
+
+
+def test_a_message_goes_on_stdin_to_claude_in_the_kit_and_the_answer_is_kept(
+    claude, folder, talking
+):
+    talking.send(folder, "hello")
+    assert said(talking, folder) == [("you", "hello"), ("claude", "Heard hello")]
+    talking.send(folder, "again")
+    said(talking, folder)
+    first, second = claude()
+    assert first["text"] == "hello" and "hello" not in first["args"]
+    assert first["actor"] == "claude" and first["cwd"] == str(chat.installed_kit())
+    for flag in chat.COMMAND[1 : chat.COMMAND.index("--")]:
+        assert flag in first["args"]
+    assert "Bash(pmag *)" in first["args"] and "dontAsk" in first["args"]
+    assert "--resume" not in first["args"]
+    assert second["args"][-2:] == ["--resume", "s1"]
+
+
+def test_a_second_message_waits_and_stop_drops_it(claude, folder, talking):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    state = talking.state(folder)
+    assert state["working"] and state["waiting"]
+    assert state["lines"][-1]["waiting"] is True
+    until(claude)
+    talking.stop()
+    assert said(talking, folder) == [("you", "slow")]
+    assert [call["text"] for call in claude()] == ["slow"]
+
+
+def test_a_waiting_message_is_sent_after_the_first(claude, folder, talking):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    claude.go()
+    assert said(talking, folder) == [
+        ("you", "slow"),
+        ("claude", "Heard slow"),
+        ("you", "next"),
+        ("claude", "Heard next"),
+    ]
+
+
+def test_a_terminal_chat_and_the_page_never_run_claude_at_once(claude, folder, talking):
+    with chat.chat_lock(), pytest.raises(UserError, match="terminal window"):
+        talking.send(folder, "hello")
+    assert talking.state(folder)["lines"] == [] and claude() == []
+    talking.send(folder, "slow")
+    with pytest.raises(UserError), chat.chat_lock():
+        pass
+    claude.go()
+    said(talking, folder)
+    with chat.chat_lock():
+        pass
+
+
+@pytest.mark.parametrize(
+    ("message", "problem"),
+    [("sign in", talk.NOT_SIGNED_IN), ("crash", f"{talk.ENDED_EARLY} boom")],
+)
+def test_a_problem_is_said_in_plain_words(claude, folder, talking, message, problem):
+    talking.send(folder, message)
+    assert said(talking, folder) == [("you", message), ("pmag", problem)]
+
+
+def test_a_session_that_is_gone_starts_a_new_one_once(claude, folder, talking):
+    talk.Conversation(session="gone").save(folder.state / "talk.json")
+    talking.send(folder, "hello")
+    assert said(talking, folder) == [("you", "hello"), ("claude", "Heard hello")]
+    assert ["--resume" in call["args"] for call in claude()] == [True, False]
+    assert talk.conversation(folder).session == "s1"
+
+
+def test_stop_does_not_wait_for_a_message_sent_after_it(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    until(claude)
+    stop_process = tools.stop_process
+
+    def send_then_stop(*args, **options):
+        monkeypatch.setattr(tools, "stop_process", stop_process)
+        talking.send(folder, "slow")
+        stop_process(*args, **options)
+
+    monkeypatch.setattr(tools, "stop_process", send_then_stop)
+    before = time.monotonic()
+    talking.stop()
+    assert time.monotonic() - before < 5
+    until(lambda: len(claude()) == 2)
+    claude.go()
+    assert said(talking, folder)[-1] == ("claude", "Heard slow")
+
+
+def test_a_terminal_is_told_that_claude_works_in_the_page(
+    claude, folder, talking, monkeypatch
+):
+    monkeypatch.setenv("TMUX", "socket")
+    monkeypatch.setenv("TMUX_PANE", "%7")
+    talking.send(folder, "slow")
+    words = "Claude is working in the PocketMagpie page"
+    with pytest.raises(UserError, match=words), chat.chat_lock():
+        pass
+    with pytest.raises(UserError, match=words):
+        shell.chat_to_join()
+    claude.go()
+    said(talking, folder)
+
+
+def test_a_waiting_message_that_cannot_be_saved_is_still_shown(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    real, failed = talk._add, []
+
+    def add(folder, line=None, session=None):
+        if line and line.text == "next" and not failed:
+            failed.append(True)
+            raise OSError("disk full")
+        real(folder, line, session)
+
+    monkeypatch.setattr(talk, "_add", add)
+    claude.go()
+    assert said(talking, folder)[-2:] == [
+        ("you", "next"),
+        ("pmag", "OSError: disk full"),
+    ]
+
+
+def test_a_message_can_hold_a_joined_emoji(claude, folder, talking):
+    family = "\U0001f468\u200d\U0001f469"
+    talking.send(folder, family)
+    assert said(talking, folder)[0] == ("you", family)
+
+
+def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
+    claude, folder, talking
+):
+    talking.send(folder, "slow")
+    until(claude)
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    assert talking.state(reel) == {"lines": [], "working": False, "waiting": False}
+    talking.send(reel, "hello")
+    claude.go()
+    until(lambda: not talking.state(reel)["waiting"])
+    until(lambda: not talking.state(reel)["working"])
+    assert said(talking, folder) == [("you", "slow"), ("claude", "Heard slow")]
+    assert said(talking, reel) == [("you", "hello"), ("claude", "Heard hello")]
+    assert [call["track"] for call in claude()] == [folder.track, reel.track]

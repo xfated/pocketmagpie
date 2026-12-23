@@ -21,10 +21,14 @@ skill says how, and the other skills cover each part of the work.
   `pmag moments remove`, `pmag tags add`, `pmag tags remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,
-  `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`, `pmag track new`,
+  `pmag picks tick`, `pmag picks untick`, `pmag picks good`, `pmag picks not-good`, `pmag picks undo`,
+  `pmag notes remove`, `pmag taste about`, `pmag taste unsure add`, `pmag taste unsure remove`,
+  `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`, `pmag track new`,
   `pmag track switch`, `pmag track rename`, `pmag track remove` and `pmag track restore`.
   After each change, say in one line what changed. Choose a pitch only on the user's words, or in
-  one pass. Send one back, or pick a variant, only on the user's words. Revising a pitch needs none.
+  one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
+  user's words. Revising a pitch needs none.
+- Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.

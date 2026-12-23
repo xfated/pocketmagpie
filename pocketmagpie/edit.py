@@ -39,6 +39,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    files_shown,
     follow_from,
     footage_span,
     last_revision,
@@ -61,6 +62,7 @@ from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
+from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
 from pocketmagpie.project import (
@@ -389,6 +391,7 @@ class Built(State):
     cuts: list[Seconds]
     bars: list[int]
     warnings: list[str] = Field(default_factory=list)
+    picks: PickGaps
 
 
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
@@ -693,13 +696,15 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - heard.reel_start < length
         ]
+        kept_insets = laid if laid is not None else old.insets if old else []
         built = Built(
+            picks=pick_gaps(folder, files_shown(clips, kept_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
             clips=len(clips),
             length=length,
             effects=len(kept_effects),
-            insets=len(laid if laid is not None else old.insets if old else []),
+            insets=len(kept_insets),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
@@ -711,7 +716,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     for each in soft_zooms(
                         folder,
                         clips,
-                        laid if laid is not None else old.insets if old else [],
+                        kept_insets,
                         kept,
                         settings,
                     )

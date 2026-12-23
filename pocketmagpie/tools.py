@@ -524,8 +524,21 @@ def ffmpeg_filters() -> str:
 
 
 def choose_folder() -> Path | None:
+    return _chosen_in_a_dialog(
+        'choose folder with prompt "Choose your folder of videos"'
+    )
+
+
+def choose_file(prompt: str, types: Sequence[str]) -> Path | None:
+    listed = ", ".join(f'"{each}"' for each in types)
+    return _chosen_in_a_dialog(
+        f'choose file with prompt "{prompt}" of type {{{listed}}}'
+    )
+
+
+def _chosen_in_a_dialog(choice: str) -> Path | None:
     # Without `activate`, which keeps the dialog off the screen.
-    script = 'POSIX path of (choose folder with prompt "Choose your folder of videos")'
+    script = f"POSIX path of ({choice})"
     try:
         chosen = _run("osascript", ["osascript", "-e", script], timeout=600)
     except ToolError as error:
@@ -533,6 +546,11 @@ def choose_folder() -> Path | None:
             return None
         raise
     return Path(chosen.decode().removesuffix("\n"))
+
+
+def open_in_finder(folder: Path) -> None:
+    # `-a Finder`, so a folder named like an app is shown rather than started.
+    _run("open", ["open", "-a", "Finder", folder], timeout=30)
 
 
 def show_in_finder(path: Path) -> None:
@@ -790,17 +808,29 @@ Streaming = subprocess.Popen[bytes]
 OUTPUT_ENCODING = "utf-8"
 
 
-def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
-    return subprocess.Popen(
+def start_streaming(
+    command: list[str],
+    env: dict[str, str],
+    cwd: Path | None = None,
+    text: str | None = None,
+) -> Streaming:
+    process = subprocess.Popen(
         command,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=env,
+        cwd=cwd,
         # A new session has no terminal, so a command that reads /dev/tty fails at once
         # instead of being stopped by SIGTTIN and hanging the shell.
         start_new_session=True,
     )
+    if text is not None:
+        assert process.stdin
+        with contextlib.suppress(BrokenPipeError):
+            process.stdin.write(text.encode())
+            process.stdin.close()
+    return process
 
 
 def stream_lines(process: Streaming, on_lines: Callable[[list[str]], None]) -> int:
@@ -860,6 +890,7 @@ def _split_lines(text: str) -> tuple[list[str], str]:
 def stop_process(
     process: Streaming,
     signals: Sequence[int] = (signal.SIGINT, signal.SIGTERM, signal.SIGKILL),
+    seconds: float = STOP_SECONDS,
 ) -> None:
     # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
     # group gets each signal, because a shell started with SIGINT ignored passes that on, and
@@ -869,7 +900,11 @@ def stop_process(
         if not _group_running(process):
             return
         _signal_group(process, number)
-        _wait_for_group(process, STOP_SECONDS)
+        _wait_for_group(process, seconds)
+
+
+def interrupt(process: Streaming) -> None:
+    _signal_group(process, signal.SIGINT)
 
 
 def _group_running(process: Streaming) -> bool:

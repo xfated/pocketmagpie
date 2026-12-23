@@ -446,6 +446,21 @@ def move_head(folder: Folder, new: Revision) -> None:
     )
 
 
+def files_shown(
+    clips: list[Clip], insets: list[Inset], collages: list[Collage]
+) -> set[str]:
+    cells = (cell for collage in collages for cell in collage.cells)
+    return (
+        {clip.file for clip in clips}
+        | {inset.file for inset in insets}
+        | {cell.file for cell in cells}
+    )
+
+
+def used_files(revision: Revision) -> set[str]:
+    return files_shown(revision.clips, revision.insets, revision.collages)
+
+
 def uses_left_out(
     insets: list[Inset], collages: list[Collage], left_out: set[str]
 ) -> tuple[list[int], list[int]]:
