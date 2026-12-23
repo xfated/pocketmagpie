@@ -12,6 +12,7 @@ from pocketmagpie.render import rendered
 from pocketmagpie.song import load_source, song_path
 from pocketmagpie.state import (
     FIRST_TRACK,
+    FIRST_TRACK_NAME,
     SCRATCH_PREFIXES,
     Folder,
     Track,
@@ -138,13 +139,26 @@ def checked_track_name(name: str) -> str:
     return checked_text(name, NAME_LENGTH, "A track name", minimum=1)
 
 
+def _words_taken(others: list[Track]) -> set[str]:
+    return {word for each in others for word in (each.name.casefold(), each.id)}
+
+
 def _checked_name(kept: Tracks, name: str, renamed: str | None = None) -> str:
     name = checked_track_name(name)
     others = [track for track in kept.open() if track.id != renamed]
-    taken = {word for each in others for word in (each.name.casefold(), each.id)}
-    if name.casefold() in taken:
+    if name.casefold() in _words_taken(others):
         raise UserError("Another track has that name already. Fix: choose another name")
     return name
+
+
+def _free_name(kept: Tracks, name: str) -> str:
+    taken = _words_taken(kept.open())
+    found, number = name, 1
+    while found.casefold() in taken:
+        number += 1
+        ending = f" {number}"
+        found = name[: NAME_LENGTH - len(ending)] + ending
+    return found
 
 
 def _new_id(folder: Folder, kept: Tracks, name: str) -> str:
@@ -294,12 +308,13 @@ def holds_work(folder: Folder) -> bool:
 
 
 def adds_tracks(root: Path, theirs: Tracks) -> bool:
-    if not tracks_path(root).exists():
+    if _tracks_only_in(theirs, saved_tracks(root)):
         return True
-    return bool(tracks_only_in(theirs, saved_tracks(root)))
+    named = theirs.named(FIRST_TRACK).name != FIRST_TRACK_NAME
+    return named and not tracks_path(root).exists()
 
 
-def tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
+def _tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
     known = {track.id for track in mine.tracks}
     return [track for track in theirs.tracks if track.id not in known]
 
@@ -309,9 +324,6 @@ def add_tracks(root: Path, theirs: Tracks) -> None:
     with changed_tracks(root) as kept:
         if list_lost and FIRST_TRACK in theirs.open_ids():
             kept.named(FIRST_TRACK).name = theirs.named(FIRST_TRACK).name
-        for track in tracks_only_in(theirs, kept):
-            try:
-                track.name = _checked_name(kept, track.name)
-            except UserError:
-                track.name = track.id
+        for track in _tracks_only_in(theirs, kept):
+            track.name = _free_name(kept, track.name)
             kept.tracks.append(track)

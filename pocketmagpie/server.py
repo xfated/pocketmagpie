@@ -696,9 +696,9 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
 _stops: dict[Path, threading.Event] = {}
 
 
-def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
+def _stoppable[T](root: Path, work: Callable[[], T]) -> T:
     stop = threading.Event()
-    if _stops.setdefault(place, stop) is not stop:
+    if _stops.setdefault(root, stop) is not stop:
         raise Busy("The app is already working on this project.")
     tools.stop.set(stop)
     try:
@@ -706,7 +706,7 @@ def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
     except KeyboardInterrupt:
         raise UserError("Stopped.") from None
     finally:
-        del _stops[place]
+        del _stops[root]
 
 
 def _make_proxies(asked: InFolder) -> dict[str, Any]:

@@ -407,3 +407,23 @@ def test_a_zip_with_a_track_name_that_could_fool_the_terminal_is_refused(
     tracks_path(old_project.root).unlink()
     result = pmag("import", zip_path, "--project")
     assert "list of tracks is broken" in result.stderr
+
+
+def test_an_imported_track_never_shares_a_name(pmag, old_project, tmp_path):
+    pmag("track", "new", "Grand")
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    pmag("track", "rename", "first", "Grand")
+    assert pmag("import", zip_path, "--project").exit_code == 0
+    names = [track.name for track in saved_tracks(old_project.root).tracks]
+    assert names == ["Grand", "Grand 2"]
+
+
+def test_an_import_reports_no_list_that_it_did_not_write(pmag, old_project, tmp_path):
+    pmag("track", "rename", "first", "Couple")
+    pmag("track", "rename", "Couple", "First track")
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    assert answered(pmag, "import", zip_path, "--project")["added"] == []
