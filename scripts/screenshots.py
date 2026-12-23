@@ -316,7 +316,7 @@ def reel_to_webp(reel: Path) -> None:
     )
 
 
-def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
+def screenshot_tabs(page: Page, address: str) -> None:
     page.goto(f"http://{address}/#key=key")
     for name, shown in SHOWN_WHEN_READY.items():
         page.goto(f"http://{address}/#{name}")
@@ -324,18 +324,15 @@ def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
         page.wait_for_timeout(SETTLE_MS)
         if name == "watch":
             page.locator(DRAFT_VIDEO).evaluate(SEEK, 1.6)
-        page.screenshot(path=OUT / f"{name}-{scheme}.png", full_page=name == "watch")
+        page.screenshot(path=OUT / f"{name}.png", full_page=name == "watch")
 
 
 def screenshot_app(address: str) -> None:
     with sync_playwright() as playwright:
         chrome = playwright.chromium.launch(channel="chrome")
-        for scheme in ("light", "dark"):
-            context = chrome.new_context(
-                viewport=VIEWPORT, device_scale_factor=2, color_scheme=scheme
-            )
-            screenshot_tabs(context.new_page(), address, scheme)
-            context.close()
+        context = chrome.new_context(viewport=VIEWPORT, device_scale_factor=2)
+        screenshot_tabs(context.new_page(), address)
+        context.close()
         chrome.close()
 
 
