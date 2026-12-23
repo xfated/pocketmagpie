@@ -109,6 +109,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
+from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -484,6 +485,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         remarks = [each.model_dump(mode="json") for each in comments(folder)]
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
+    found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
@@ -493,6 +495,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
+        "vetting": found and found.model_dump(),
         **({"error": " ".join(errors)} if errors else {}),
     }
 

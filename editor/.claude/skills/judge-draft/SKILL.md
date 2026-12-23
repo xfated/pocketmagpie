@@ -9,15 +9,16 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`. It gives:
+1. Run `pmag review-pack --json`. When it has `pages`, read each one
+   (`pmag review-pack --json --page 2`, and so on). Together they give:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, a song change with nothing on it, an even pace,
-     actions cut short, repeated footage, unused moments, more kinds of transition than
-     `checks.transition_kinds`, one kind used with different lengths or angles, and sound
-     effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
-     `pmag sound-levels --json` measures every effect again with no render). Fix each
-     one or have a reason for it, such as the pitch's own choice;
+     actions cut short, a clip that keeps coming back (put another clip there), repeated
+     footage, unused moments, more kinds of transition than `checks.transition_kinds`, one kind
+     used with different lengths or angles, and sound effects lost under the rest or far louder
+     than it (`sound_buried`, `sound_loud`; `pmag sound-levels --json` measures every effect
+     again with no render). Fix each one or have a reason for it, such as the pitch's own choice;
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in
