@@ -126,6 +126,9 @@ def _found(candidates: Iterable[Track], asked: str) -> Track:
     wanted = asked.strip().casefold()
     by_id = [track for track in candidates if track.id == asked]
     by_name = [track for track in candidates if track.name.casefold() == wanted]
+    as_shown = [track for track in by_name if track.name == asked]
+    if len(as_shown) == 1:
+        return as_shown[0]
     if by_id and by_name and by_id[0] not in by_name:
         raise UserError(
             f"{asked} is the name of one track and the id of another. "

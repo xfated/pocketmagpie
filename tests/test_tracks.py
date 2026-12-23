@@ -430,3 +430,16 @@ def test_an_import_reports_no_list_that_it_did_not_write(pmag, old_project, tmp_
     assert pmag("export", zip_path, "--project").exit_code == 0
     tracks_path(old_project.root).unlink()
     assert answered(pmag, "import", zip_path, "--project")["added"] == []
+
+
+def test_tracks_with_swapped_names_and_ids_can_still_be_restored(pmag, old_project):
+    pmag("track", "new", "2024")
+    pmag("track", "new", "2025")
+    pmag("track", "remove", "2024")
+    pmag("track", "rename", "2025", "2024")
+    pmag("track", "remove", "2024")
+    pmag("track", "restore", "2024", "--as", "2025")
+    pmag("track", "remove", "2025")
+    for name in ("2024", "2025"):
+        assert answered(pmag, "track", "restore", name)["track"]["name"] == name
+        pmag("track", "remove", name)
