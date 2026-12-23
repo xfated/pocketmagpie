@@ -2,6 +2,7 @@ import math
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -114,6 +115,11 @@ class FrameSheet(State):
     length: float
     times: list[float]
     seconds: list[dict[str, float]]
+    taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
+
+
+def _local_wall_time(taken: datetime | None) -> str | None:
+    return taken and taken.replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
@@ -202,7 +208,11 @@ def frame_sheet(
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(
-        file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
+        file=str(share_sheet(folder, path)),
+        length=length,
+        times=times,
+        seconds=seconds,
+        taken=_local_wall_time(file.taken),
     )
 
 
