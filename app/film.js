@@ -1,0 +1,151 @@
+import { el } from "./common.js";
+
+const MARGIN_FRAMES = 30;
+
+export const frameAt = (seconds, fps) => Math.floor(seconds * fps + 1e-6);
+export const middleOfFrame = (frame, fps) => (frame + 0.5) / fps;
+export const firstFrameFrom = (seconds, fps) => Math.ceil(seconds * fps - 0.5 - 1e-6);
+
+const sheetOf = (film, frame) => Math.floor(frame / (film.across * film.down));
+
+export function paintFrame(node, { film, name, inspo }, frame, width, height) {
+  const sheet = sheetOf(film, frame);
+  const place = frame % (film.across * film.down);
+  const source = `/film/${encodeURIComponent(name)}/${sheet}${inspo ? "?kind=inspo" : ""}`;
+  Object.assign(node.style, {
+    backgroundImage: `url("${source}")`,
+    backgroundSize: `${film.across * width}px ${film.down * height}px`,
+    backgroundPosition: `${-(place % film.across) * width}px ${-Math.floor(place / film.across) * height}px`,
+  });
+}
+
+export function filmStrip({ onFrame, onGrab }) {
+  const rows = el("div", { className: "rows" });
+  const scroller = el("div", { className: "film" }, rows);
+  const tab = el("span", { className: "tab" }, "Your inspo");
+  const node = el("div", { className: "film-box" }, scroller, tab);
+  let shown = null;
+  let built = "";
+  let held = false;
+  let middle = 0;
+  let dragged = null;
+
+  const cellWidth = () => rows.querySelector("i")?.offsetWidth ?? 0;
+
+  function load() {
+    const width = cellWidth();
+    if (!width) return;
+    const reach = Math.ceil(scroller.clientWidth / width / 2) + MARGIN_FRAMES;
+    for (const row of rows.children) {
+      for (let n = Math.max(0, middle - reach); n <= middle + reach; n++) {
+        const cell = row.children[n];
+        if (!cell || cell.painted || cell.frame === null) continue;
+        paintFrame(cell, row.source, cell.frame, width, cell.offsetHeight);
+        cell.painted = true;
+      }
+    }
+  }
+
+  function row(source, frames, frameOfColumn, cuts) {
+    const cells = Array.from({ length: frames }, (_, n) => {
+      const frame = frameOfColumn(n);
+      const cell = el("i", { className: [cuts.has(n) && "cut", frame === null && "gone"].filter(Boolean).join(" ") });
+      cell.frame = frame;
+      cell.column = n;
+      return cell;
+    });
+    const made = el("div", { className: source.inspo ? "inspo-row" : "draft-row" }, ...cells);
+    made.source = source;
+    return made;
+  }
+
+  const grab = () => {
+    onGrab();
+    held = true;
+  };
+
+  scroller.addEventListener("touchstart", grab, { passive: true });
+  scroller.addEventListener(
+    "wheel",
+    (event) => {
+      grab();
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      scroller.scrollLeft += event.deltaY;
+    },
+    { passive: false },
+  );
+  scroller.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "mouse" || event.button) return;
+    grab();
+    dragged = { from: event.clientX, scrolled: scroller.scrollLeft, moved: false };
+    scroller.setPointerCapture(event.pointerId);
+  });
+  scroller.addEventListener("pointermove", (event) => {
+    if (!dragged) return;
+    dragged.moved ||= Math.abs(event.clientX - dragged.from) > 3;
+    if (dragged.moved) scroller.scrollLeft = dragged.scrolled + dragged.from - event.clientX;
+  });
+  scroller.addEventListener("pointerup", (event) => {
+    const clicked = dragged && !dragged.moved;
+    dragged = null;
+    if (!clicked) return;
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    if (under?.column === undefined) return;
+    held = false;
+    onFrame(under.column);
+  });
+  scroller.addEventListener("pointercancel", () => (dragged = null));
+  scroller.addEventListener("click", ({ target, pointerType }) => {
+    if (pointerType === "mouse" || target.column === undefined) return;
+    held = false;
+    onFrame(target.column);
+  });
+  scroller.addEventListener("scroll", () => {
+    const width = cellWidth();
+    if (!width) return;
+    const under = Math.max(0, Math.min(Math.floor(scroller.scrollLeft / width), shown.frames - 1));
+    if (held && under !== middle) {
+      middle = under;
+      onFrame(under);
+    }
+    load();
+  });
+
+  return {
+    node,
+    release: () => (held = false),
+    show(draft, inspo, cuts) {
+      const key = JSON.stringify([draft, inspo, cuts]);
+      if (key === built) return;
+      built = key;
+      held = false;
+      shown = draft;
+      const marks = new Set(cuts);
+      const mine = row(draft, draft.frames, (n) => n, marks);
+      const theirs =
+        inspo &&
+        row(
+          inspo,
+          draft.frames,
+          (n) => {
+            const frame = frameAt(middleOfFrame(n, draft.fps), inspo.fps);
+            return frame < inspo.frames ? frame : null;
+          },
+          new Set(),
+        );
+      rows.replaceChildren(...[mine, theirs].filter(Boolean));
+      tab.hidden = !theirs;
+    },
+    centre(frame) {
+      const width = cellWidth();
+      if (!width) return;
+      if (!held) {
+        middle = frame;
+        const to = frame * width + width / 2;
+        if (Math.abs(scroller.scrollLeft - to) >= 1) scroller.scrollLeft = to;
+      }
+      load();
+    },
+  };
+}
