@@ -71,8 +71,6 @@ SNAPS_IN_A_PIXEL = 256
 PAD_SPARE_PIXELS = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
-SOLID_ERODE_OF_HEIGHT = 1 / 1280
-SOLID_SOFTEN_OF_HEIGHT = 0.7 / 1280
 SPREAD_BLUR_OF_HEIGHT = 3 / 1280
 SOLID_ABOVE = 250
 SPREAD_WEIGHT_GAIN = 32
@@ -1167,8 +1165,6 @@ def solid_colour_spread(
     picture: str, matte: str, height: float, fps: float, label: str
 ) -> str:
     counted = f"settb=1/{fps},setpts=N"
-    erosion = _spread("erosion", max(1, round(SOLID_ERODE_OF_HEIGHT * height)))
-    soften = f"gblur=sigma={SOLID_SOFTEN_OF_HEIGHT * height:.4f}"
     blur = f"gblur=sigma={SPREAD_BLUR_OF_HEIGHT * height:.4f}"
     levels = colour.SAME_LEVELS_IN_RGB
     gain = f"lut=c0='clip(val*{SPREAD_WEIGHT_GAIN},0,65535)'"
@@ -1182,10 +1178,8 @@ def solid_colour_spread(
             (
                 f"{matte},format=gray,{counted},"
                 f"lut=c0='if(gt(val,{SOLID_ABOVE}),255,0)',"
-                f"{erosion},split{at('hard')}{at('to_soften')}"
+                f"split{at('solid')}{at('outside')}"
             ),
-            f"{at('to_soften')}{soften}{at('softened')}",
-            f"{at('softened')}{at('hard')}blend=all_mode=darken,split{at('solid')}{at('outside')}",
             f"{at('solid')}format=gray16,split{at('weight')}{at('alpha')}",
             f"{at('own')}{levels},format=gbrp16{at('wide')}",
             f"{at('wide')}{at('weight')}premultiply,{blur}{at('sum')}",

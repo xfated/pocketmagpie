@@ -93,7 +93,15 @@ def test_a_short_spike_is_trimmed_with_the_rest_of_the_edge():
     spiked[TOP : TOP + BOX_HIGH, LEFT : LEFT + BOX_WIDE] = 255
     spike = (slice(TOP + 100, TOP + 103), slice(LEFT - 8, LEFT))
     spiked[spike] = 255
-    assert trimmed_and_soft(spiked)[spike].max() < 100
+    assert trimmed_and_soft(spiked)[spike][:, :-2].max() < 50
+
+
+def test_a_small_object_keeps_its_thin_parts_and_loses_less_than_a_large_one():
+    small = np.zeros((HIGH, WIDE), np.uint8)
+    small[600:640, 300:400] = 255
+    feather = (slice(618, 621), slice(400, 412))
+    small[feather] = 255
+    assert trimmed_and_soft(small)[feather][1].min() > 200
 
 
 def test_an_object_cut_off_by_the_picture_stays_solid_there():
