@@ -552,7 +552,10 @@ def _without_names(text: str) -> str:
             kept[-1] += word[len(word.rstrip(NAME_PUNCTUATION)) :]
         else:
             kept.append(word)
-        starts_sentence = word.endswith((".", "!", "?")) and word not in TITLES
+        starts_sentence = (
+            word.endswith((".", "!", "?"))
+            and word.lstrip(NAME_PUNCTUATION) not in TITLES
+        )
     return " ".join(kept)
 
 
@@ -561,9 +564,9 @@ class Cleaner:
         self.dropped = 0
 
     def text(self, text: str) -> str:
-        return _without_names(self.words(text))
+        return _without_names(self.text_keeping_names(text))
 
-    def words(self, text: str) -> str:
+    def text_keeping_names(self, text: str) -> str:
         text = " ".join(text.split())[:MAX_TEXT_CHARACTERS]
         if place_rule(text):
             self.dropped += 1
@@ -648,14 +651,14 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
             awkward.append(Awkward(at=at, why=why))
     return ClipNotes(
         action_arc=cleaner.text(notes.action_arc),
-        camera=cleaner.words(notes.camera),
-        mood=cleaner.words(notes.mood),
+        camera=cleaner.text_keeping_names(notes.camera),
+        mood=cleaner.text_keeping_names(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
         camera_in=_one_of(CAMERA_PLACES, notes.camera_in),
         sound_sources=_sources(notes.sound_sources),
         shapes=_clean_shapes(notes.shapes, cleaner),
-        light=cleaner.words(notes.light),
+        light=cleaner.text_keeping_names(notes.light),
     )
 
 
@@ -664,7 +667,7 @@ def _clean_story_notes(notes: Any, part: Part, cleaner: Cleaner) -> StoryNotes:
     return StoryNotes(
         what_happens=cleaner.text(notes.what_happens),
         who=cleaner.text(notes.who),
-        mood=cleaner.words(notes.mood),
+        mood=cleaner.text_keeping_names(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
     )
 

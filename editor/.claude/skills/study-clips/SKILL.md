@@ -47,8 +47,8 @@ those moments, not for everything.
    4. Write each clip's note from that text with `pmag notes set`. Save each moment that
       fits the brief with `pmag moments add`, and check it (the hard rule above).
    5. Look at frames where the model failed, an event has `sure` false or two events could
-      be mixed up. `camera` is measured from the picture, with seconds of the clip, but a
-      `push in` can be a zoom or a step closer. `[name]` stands for a name the model gave,
+      be mixed up. `camera` with seconds in it is measured from the picture, but a `push in`
+      can be a zoom or a step closer. Without seconds it is the model's guess. `[name]` stands for a name the model gave,
       which may be wrong: look at a frame or ask the user. A name at the start of a sentence
       can slip through, so never copy a name into a note.
    If `pmag watch` stops because the model, or the parts that run it, are missing or
@@ -62,11 +62,11 @@ those moments, not for everything.
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can
    take a while on many clips. Run it once step 2's queue has finished
-   (`finished` is set): each kind is checked against what it saw. The classifier often mistakes the
+   (`finished` is set), or at once if no queue can run: each kind is checked against what it saw. The classifier often mistakes the
    car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
    use a sound when `seen` is true, or null once you have checked it on stills. Kinds in
    `unseen` were heard where nothing that makes them was seen: never use them. If nothing
-   is seen, check that step 2's queue has finished: it also watches again clips watched
+   is seen, run step 2's queue again: it also watches again clips watched
    before this check. For a clip with a kind worth keeping,
    `pmag sound-timeline <clip> --json` gives the spans with their `seen`. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind

@@ -1,4 +1,3 @@
-import math
 from collections.abc import Iterator, Sequence
 from itertools import count, pairwise
 from math import ceil
@@ -325,7 +324,7 @@ def _steps_around(
     seconds = _seconds(proxy, file, step, fps, first)
     return [
         each
-        for second, frames in zip(range(first, math.ceil(end)), seconds)
+        for second, frames in zip(range(first, ceil(end)), seconds)
         for each in _second_moves(frames, track(frames), fps, second)
     ]
 

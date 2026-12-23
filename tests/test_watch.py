@@ -1705,6 +1705,7 @@ def test_moves_of_a_part_match_those_of_the_whole_clip(folder):
         ),
         ("A TV shows a game.", "A TV shows a game."),
         ("A view of Mt. Fuji at dawn", "A view of [name]. [name] at dawn"),
+        ("A sign (St. Pancras) glows", "A sign [name]. [name]) glows"),
         ("A sign says “Paris” on a wall", "A sign says [name]” on a wall"),
         ("A sign reads 48.8584 North, 2.2945 East", ""),
     ],
