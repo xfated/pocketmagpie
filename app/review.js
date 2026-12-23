@@ -1,4 +1,4 @@
-import { $, ask, draftLabel, draw, el, seconds, shownFolder } from "./common.js";
+import { $, ask, count, cutName, draftLabel, draw, el, seconds, shownFolder } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
@@ -8,7 +8,6 @@ let part = null;
 let spot = null;
 let remarks = [];
 let drafts = [];
-let newest = null;
 
 function decoded(text) {
   try {
@@ -28,12 +27,15 @@ linkedDraft();
 
 export async function refresh() {
   const asked = location.hash;
+  const askedDraft = wanted;
   const query = new URLSearchParams(wanted && { video: wanted });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
-  if (location.hash !== asked) return true;
+  if (location.hash !== asked || wanted !== askedDraft) return true;
   if (wanted === found.newest) wanted = null;
-  draw($("review-which"), [found.drafts, found.shown, found.newest], () => which(found));
+  const choices = (found.drafts ?? []).map((draft) => [draft.name, choice(draft, found.comments)]);
+  draw($("review-which"), choices, () => which(choices));
+  if (choices.length) $("review-which").firstChild.value = found.shown;
   now = found.timeline ?? null;
   $("cut").hidden = !now;
   draw($("review-empty"), [found.error, found.shown, found.clips?.working], () => empty(found));
@@ -44,9 +46,10 @@ export async function refresh() {
   }
   const { shown, jobs, clips, ours } = found;
   drafts = found.drafts;
-  newest = found.newest;
   show(shown);
-  const current = drafts.find(({ name }) => name === shown).current;
+  const place = drafts.findIndex(({ name }) => name === shown);
+  const draft = drafts[place];
+  const { current } = draft;
   draw($("draft-work"), [jobs, clips, ours, current], () => [
     clips.working && work(found),
     !current && el("p", { className: "quiet" }, "This draft is of an earlier cut."),
@@ -54,24 +57,39 @@ export async function refresh() {
   $("export").hidden = !current;
   draw($("clips"), now.clips, () => now.clips.map(card));
   draw($("song"), now.song, () => (now.song ? [bands(now.song), wave(now.song)] : []));
-  remarks = found.comments;
-  draw($("comments"), found.comments, () => found.comments.map(remark));
+  remarks = found.comments.filter(sameCut(draft));
+  $("comments-on").textContent = `Comments on revision ${cutName(draft)}`;
+  $("earlier").disabled = place === drafts.length - 1;
+  $("newer").disabled = place === 0;
+  draw($("comments"), remarks, () => remarks.map(remark));
   follow();
   return true;
 }
 
-function which({ drafts, shown, newest }) {
-  if (!drafts?.length) return [];
-  const earlier = el(
-    "select",
-    { ariaLabel: "Draft" },
-    ...drafts.map((draft) => el("option", { value: draft.name }, draftLabel(draft))),
-  );
-  earlier.value = shown;
-  earlier.addEventListener("change", () => {
-    wanted = earlier.value === newest ? null : earlier.value;
-  });
-  return [earlier];
+const sameCut = (one) => (other) => one.revision === other.revision && one.alternative === other.alternative;
+
+function openDraft(name) {
+  wanted = name;
+  refresh();
+}
+
+function stepDraft(by) {
+  const from = drafts.find(({ name }) => name === wanted) ?? onScreen();
+  const next = drafts[drafts.indexOf(from) + by];
+  if (next) openDraft(next.name);
+}
+
+function choice(draft, comments) {
+  const open = comments.filter(sameCut(draft)).filter(({ done }) => !done).length;
+  return [draftLabel(draft), open && count(open, "open comment")].filter(Boolean).join(", ");
+}
+
+function which(choices) {
+  if (!choices.length) return [];
+  const options = choices.map(([value, text]) => el("option", { value }, text));
+  const picker = el("select", { ariaLabel: "Draft" }, ...options);
+  picker.addEventListener("change", () => openDraft(picker.value));
+  return [picker];
 }
 
 function empty({ error, shown, clips }) {
@@ -155,13 +173,8 @@ function point({ clientX, clientY }) {
 function markers(at) {
   const draft = onScreen();
   if (!draft || !video.videoWidth) return [];
-  const here = ({ done, x, start, revision, alternative, format }) =>
-    !done &&
-    x !== null &&
-    revision === draft.revision &&
-    alternative === draft.alternative &&
-    format === draft.format &&
-    Math.abs(start - at) < 0.5;
+  const here = ({ done, x, start, format }) =>
+    !done && x !== null && format === draft.format && Math.abs(start - at) < 0.5;
   return [...remarks.filter(here), ...(spot ? [spot] : [])];
 }
 
@@ -182,15 +195,15 @@ function choose(chosen, pointed = null) {
   $("part").style.width = `${(100 * (end - start)) / now.length}%`;
 }
 
-function remark({ id, start, end, revision, alternative, text, x, format, done }) {
+function remark(comment) {
+  const { id, start, end, text, x, format, done } = comment;
   const moments = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
   const about = x === null ? moments : `${moments}, on a spot`;
   const go = () => {
-    const same = drafts.filter((each) => each.revision === revision && each.alternative === alternative);
-    const draft = same.find((each) => each.format === format) ?? same[0];
-    if (draft) {
-      wanted = draft.name === newest ? null : draft.name;
-      show(draft.name);
+    const pointedOn = drafts.find((draft) => sameCut(comment)(draft) && draft.format === format);
+    if (pointedOn) {
+      wanted = pointedOn.name;
+      show(pointedOn.name);
     }
     video.pause();
     video.currentTime = start;
@@ -201,7 +214,6 @@ function remark({ id, start, end, revision, alternative, text, x, format, done }
     "li",
     { className: done ? "done" : "" },
     el("button", { className: "link", onclick: go }, about),
-    el("span", { className: "quiet" }, `Revision ${revision}${alternative === "a" ? "" : alternative}`),
     el("span", { className: "words" }, text),
     done ? el("span", { className: "quiet" }, `Done: ${done.note}`) : el("b", {}, "Open"),
     done && el("button", { onclick: reopen }, "Open again"),
@@ -273,6 +285,8 @@ async function finish() {
 video.addEventListener("click", point);
 $("play").addEventListener("click", toggle);
 $("export").addEventListener("click", finish);
+$("earlier").addEventListener("click", () => stepDraft(1));
+$("newer").addEventListener("click", () => stepDraft(-1));
 video.addEventListener("play", () => {
   spot = null;
   $("play").textContent = "Pause";
@@ -288,12 +302,18 @@ window.addEventListener("resize", follow);
 document.addEventListener("keydown", (event) => {
   const { key, target, ctrlKey, metaKey, altKey } = event;
   if ($("review").hidden || !now || ctrlKey || metaKey || altKey) return;
-  if (target.closest("input, select, textarea, dialog")) return;
+  const leaving = key === "Escape" && target === $("words") && !event.isComposing;
+  if (!leaving && target.closest("input, select, textarea, dialog")) return;
   const write = () => {
     video.pause();
     $("words").focus();
   };
-  const act = { " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write, C: write }[key];
+  const leave = () => {
+    choose(null);
+    $("words").blur();
+    follow();
+  };
+  const act = { Escape: leave, " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write, C: write }[key];
   if (!act) return;
   event.preventDefault(); // Space would also press the button that has the focus.
   act();
