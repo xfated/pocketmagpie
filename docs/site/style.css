@@ -39,6 +39,7 @@
 }
 
 html {
+  overflow-x: clip;
   scroll-behavior: smooth;
   scroll-padding-top: 88px;
 }
@@ -386,7 +387,7 @@ p {
   padding-right: 57px;
 }
 
-.window > img {
+.window img {
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
@@ -643,53 +644,6 @@ p {
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* Tutorial */
-.tutorial {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  max-width: 920px;
-  margin: 0 auto 40px;
-  border-radius: var(--radius-l);
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 10px;
-  text-align: center;
-  overflow: hidden;
-  background:
-    radial-gradient(60% 80% at 30% 20%, rgb(91 108 255 / 22%), transparent),
-    radial-gradient(60% 80% at 80% 90%, rgb(63 209 198 / 16%), transparent),
-    var(--surface);
-  border: 1px dashed var(--line-strong);
-}
-
-.play {
-  display: grid;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  border-radius: 50%;
-  background: var(--text);
-  color: var(--back);
-  margin-bottom: 10px;
-  animation: breathe 2.6s ease-in-out infinite;
-}
-
-@keyframes breathe {
-  50% {
-    box-shadow: 0 0 0 16px rgb(245 240 232 / 8%);
-  }
-}
-
-.tutorial-title {
-  font-weight: 650;
-  font-size: 1.25rem;
-}
-
-.tutorial-sub {
-  color: var(--quiet);
 }
 
 /* Tour */

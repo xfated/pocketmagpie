@@ -78,8 +78,10 @@
 !/docs/screenshots/*.png
 !/docs/screenshots/demo.webp
 
-# The website's own icon and sharing picture, drawn for it (docs/index.html)
+# The website's own icon, sharing picture and demo reel (docs/index.html). The reel is made
+# from the owner's clips, with no people and no location
 !/docs/site/*.png
+!/docs/site/demo.webp
 
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]
