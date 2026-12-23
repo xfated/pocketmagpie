@@ -25,6 +25,7 @@ from pocketmagpie.effects.path import (
     DrawFrom,
     DrawTo,
     Gap,
+    Glow,
     LineColour,
     LineWidth,
     Opacity,
@@ -128,6 +129,15 @@ def trace(
         tracing.Begin,
         Field(description="The side the line starts drawing from."),
     ] = "bottom",
+    skyline: Annotated[
+        bool,
+        Field(
+            exclude_if=lambda skyline: not skyline,
+            description="Draw only the outline from the object's left end over its "
+            "top to its right end, without its bottom edge. It starts on the left, "
+            "or on the right with begin right.",
+        ),
+    ] = False,
     line: LineWidth = 0.003,
     colour: LineColour = "white",
     opacity: Opacity = 1,
@@ -135,13 +145,14 @@ def trace(
     draw_to: DrawTo = 1,
     dash: Dash = 0,
     gap: Gap = 0,
+    glow: Glow = 0,
     wobble: Wobble = 0,
     wobble_length: WobbleLength = 0.05,
     wobble_every: WobbleEvery = 0,
     seed: Seed = 0,
     motion_fps: MotionFps = 0,
 ) -> str:
-    """A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot."""
+    """A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed, glow and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot."""
     if not shown_frames(on):
         return "null"
     found = on.objects(around) if on.objects else _ellipse_at(on, around)
@@ -182,11 +193,12 @@ def trace(
         found.made_from,
         found.region,
         found.runs_off_the_frame,
-        tracing.Traced(smooth, holes, begin),
+        tracing.Traced(smooth, holes, begin, skyline),
         form,
         steps,
         (on.width, on.height),
         on.fps,
         on.cache,
+        glow * on.height,
     )
     return layer_over_shot(on, made, "trace", coloured_on_reel(colour, on.fps))

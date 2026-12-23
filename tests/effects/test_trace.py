@@ -352,6 +352,64 @@ def test_a_start_behind_the_border_draws_over_the_roof_from_one_side(tmp_path):
     assert not lit[195:205, 110].any() and not lit[600, 75:85].any()
 
 
+def stepped_building(frame):
+    return np.maximum(rectangle(80, 300, 280, 500), rectangle(140, 200, 220, 300))
+
+
+def test_a_skyline_goes_over_the_top_and_not_along_the_bottom(tmp_path):
+    [picture], _ = drawn(tmp_path, stepped_building, skyline=True)
+    lit = picture > 127
+    for wall_or_roof in ((400, 80), (300, 110), (250, 140), (200, 180), (400, 280)):
+        row, column = wall_or_roof
+        assert lit[row - 5 : row + 5, column - 5 : column + 5].any(), wall_or_roof
+    assert not lit[490:, 90:270].any()
+
+
+@pytest.mark.parametrize(
+    ("begin", "column"),
+    [("bottom", 80), ("left", 80), ("top", 80), ("right", 280)],
+)
+def test_a_skyline_draws_up_from_its_lower_left_or_right_end(tmp_path, begin, column):
+    [picture], _ = drawn(
+        tmp_path, stepped_building, skyline=True, begin=begin, draw_to=0.2
+    )
+    rows, columns = np.nonzero(picture > 127)
+    assert columns.mean() == pytest.approx(column, abs=4)
+    assert rows.max() > 480 and rows.min() > 330
+
+
+def test_the_end_of_a_skyline_holds_still_on_an_uneven_wall(tmp_path):
+    def uneven(frame):
+        return with_noisy_edges(rectangle(80, 200, 280, 500), frame)
+
+    frames, _ = drawn(tmp_path, uneven, frames=8, skyline=True)
+    for picture in frames:
+        lit = picture > 127
+        assert lit[480:, 70:90].any() and lit[480:, 270:290].any()
+
+
+def test_glow_lights_the_shot_beside_the_line_within_its_reach(tmp_path):
+    [plain], _ = drawn(tmp_path / "plain", box)
+    [glowing], _ = drawn(tmp_path / "glow", box, glow=0.05)
+    beside, reach = slice(300, 301), round(0.05 * HEIGHT)
+    assert plain[beside, 268] == 0
+    assert 0 < glowing[beside, 280] < glowing[beside, 268] < 255
+    assert glowing[beside, 260 + reach + 8 :].max() == 0
+    assert (glowing >= plain).all()
+
+
+def test_light_from_the_line_past_the_border_reaches_into_the_shot(tmp_path):
+    [picture], _ = drawn(tmp_path, building, runs_off=True, glow=0.03)
+    beside = picture[:, 288].astype(int)
+    assert beside[500] > 0
+    assert beside[HEIGHT - 1] > 0.65 * beside[500]
+
+
+def test_without_glow_or_skyline_neither_is_saved():
+    saved = effects.check("trace", settings(glow=0, skyline=False))
+    assert not {"glow", "skyline"} & saved.keys()
+
+
 def holed(frame):
     matte = rectangle(60, 100, 300, 500)
     matte[200:400, 120:240] = 0
