@@ -9,7 +9,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`. It gives:
+1. Run `pmag review-pack --json`. When it has `pages`, read each one
+   (`pmag review-pack --json --page 2`, and so on). Together they give:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, a song change with nothing on it, an even pace,

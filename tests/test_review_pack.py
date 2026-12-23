@@ -33,7 +33,7 @@ from pocketmagpie.sheets import (
 )
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
-from pocketmagpie.state import CheckSettings
+from pocketmagpie.state import CheckSettings, UserError
 from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
@@ -198,8 +198,8 @@ def test_a_transition_that_falls_back_to_a_cut_adds_no_moment():
     assert moment_frames(cut, FPS, {"f": 0.5}) == [0, 44]
 
 
-def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
-    shot = {"clip": "a", "until": 1, "why": "x" * 300, "then": CUT}
+def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
+    shot = {"clip": "a", "until": 1, "why": "x" * 1000, "then": CUT}
     pack = ReviewPack(
         revision="1a",
         length=40,
@@ -224,12 +224,21 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         open_comments=[],
         kept_comments=[],
     )
-    cli._print_json(pack.model_dump(mode="json"))
-    shown = json.loads(capsys.readouterr().out)
-    assert "Hello there" in json.dumps(shown["effects"])
-    assert 0 < len(shown["shots"]) < 40
-    assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
-    assert len(shown["to_fix"]) == 20
+
+    def page(number):
+        cli._print_review_pack(pack, number)
+        return json.loads(capsys.readouterr().out)
+
+    first = page(1)
+    pages = [first, *map(page, range(2, first["pages"] + 1))]
+
+    assert first["pages"] > 1 and len(first["to_fix"]) == 20
+    assert not any("left_out" in each for each in pages)
+    assert sum(len(each["shots"]) for each in pages) == 40
+    assert "Hello there" in json.dumps([each["effects"] for each in pages])
+    assert max(len(json.dumps(each, separators=(",", ":"))) for each in pages) <= 30_000
+    with pytest.raises(UserError, match=f"The last page is {len(pages)}"):
+        page(len(pages) + 1)
 
 
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):

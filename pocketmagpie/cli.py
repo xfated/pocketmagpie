@@ -143,6 +143,7 @@ from pocketmagpie.scan import scanned_videos
 from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    ReviewPack,
     check_sheet,
     clip_grade_sheet,
     comment_view,
@@ -3053,15 +3054,35 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
         say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
+REVIEW_PACK_LISTS = (
+    "to_fix",
+    "open_comments",
+    "warnings",
+    "cut_short",
+    "song_parts",
+    "unused_moments",
+    "kept_comments",
+    "shots",
+    "cuts",
+    "effects",
+    "insets",
+    "sounds",
+)
+
+
+def _print_review_pack(pack: ReviewPack, page: int) -> None:
+    _print_page(pack.model_dump(mode="json"), page, *REVIEW_PACK_LISTS)
+
+
 @app.command("review-pack")
-def review_pack_(as_json: Json = False) -> None:
+def review_pack_(page: Page = 1, as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
     moments_sheet shows the first and last frame and the middle of each transition, effect and inset, and for a dip also the frames just before and after it.
 
     song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest, longest and average (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
-    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits.
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
@@ -3070,7 +3091,7 @@ def review_pack_(as_json: Json = False) -> None:
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
-        _print_json(pack.model_dump(mode="json"))
+        _print_review_pack(pack, page)
         return
     say(f"Revision {pack.revision}, {pack.length:.2f} s")
     say(pack.shots_sheet)
