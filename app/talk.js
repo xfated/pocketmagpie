@@ -1,4 +1,4 @@
-import { $, ask, button, change, el, keepTyping, post, refreshNow } from "./common.js";
+import { $, ask, button, change, el, keepTyping, post, refreshNow, whileBusy } from "./common.js";
 import { openAdd } from "./add.js";
 import { readScenes } from "./changes.js";
 import { tagCounts } from "./scene-tags.js";
@@ -7,9 +7,11 @@ const NEAR_END_PIXELS = 40;
 const WIDE = window.matchMedia("(min-width: 1001px)");
 const KEYBOARD = window.matchMedia("(pointer: fine)");
 
-let state = { lines: [], working: false };
+let state = { lines: [], working: false, in_terminal: false };
 let view = null;
 let suggestedFor = null;
+let afterBringing = null;
+let bringing = false;
 
 export const talkIsWorking = () => state.working;
 export const lastWords = () => {
@@ -21,10 +23,41 @@ export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
   state = found;
+  if (!found.in_terminal && !bringing) afterBringing = null;
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
   $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
   if (isOpen()) render();
   return true;
+}
+
+export function askClaude(action) {
+  if (!state.in_terminal) {
+    afterBringing = null;
+    return action();
+  }
+  afterBringing = action;
+  openTalk();
+  view.bring.focus({ preventScroll: true });
+}
+
+export function openWithProblem() {
+  openTalk();
+  view.problem.textContent = $("message").textContent;
+}
+
+async function bringClaude({ target }) {
+  view.problem.textContent = "";
+  await whileBusy([target], async () => {
+    bringing = true;
+    const brought = await post("/api/talk/bring");
+    bringing = false;
+    if (!brought) return openWithProblem();
+    state.in_terminal = false;
+    const action = afterBringing;
+    afterBringing = null;
+    await action?.();
+    await refreshNow();
+  });
 }
 
 const isOpen = () => !$("talk").hidden;
@@ -53,6 +86,7 @@ async function stopClaude() {
 }
 
 function closeTalk() {
+  afterBringing = null;
   $("talk").hidden = true;
   document.body.classList.remove("chatting");
   $("open-talk").ariaExpanded = "false";
@@ -67,6 +101,13 @@ function build() {
     { className: "talk-working", role: "status" },
     el("p", {}, "Claude is working…"),
     button("plain", "Stop", stopClaude),
+  );
+  const bring = button("go", "Bring Claude here", bringClaude);
+  const elsewhere = el(
+    "div",
+    { className: "talk-elsewhere", role: "status" },
+    el("p", {}, "Claude is open in Terminal. Bring it here to carry on: your conversation comes along, and Claude stops there."),
+    bring,
   );
   const ideas = el("div", { className: "row talk-ideas" });
   const problem = el("p", { className: "talk-problem warning", role: "alert" });
@@ -100,14 +141,17 @@ function build() {
     el("div", { className: "head" }, el("h2", {}, "Claude"), close),
     lines,
     working,
+    elsewhere,
     ideas,
     problem,
     form,
   );
-  return { close, lines, working, ideas, problem, box, typing };
+  return { close, lines, working, elsewhere, bring, ideas, problem, box, typing };
 }
 
-async function send(text, fromBox) {
+const send = (text, fromBox) => text.trim() && askClaude(() => sendNow(fromBox ? view.box.value : text, fromBox));
+
+async function sendNow(text, fromBox) {
   if (!text.trim()) return;
   view.problem.textContent = "";
   if (fromBox) view.box.value = "";
@@ -148,6 +192,7 @@ function render() {
   });
   while (lines.children.length > shown.length) lines.lastChild.remove();
   view.working.hidden = !state.working;
+  view.elsewhere.hidden = !state.in_terminal;
   if (changed && atEnd) lines.scrollTop = lines.scrollHeight;
   suggest();
 }

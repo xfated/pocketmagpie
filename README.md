@@ -161,15 +161,16 @@ folder and ask: "color grade everything in this folder". `pmag claude-skill --re
 ## A tour of the app
 
 The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app`. Everything
-you need while making a video is on it. When you use `pmag chat`, talk to Claude there, or quit
-it and ask on the page.
+you need while making a video is on it. When you use `pmag chat`, talk to Claude there, or bring
+the conversation to the page.
 
 **The little planet** is where you start. It says what is happening now and what to do next.
 Press the name of your trip on any page to come back here. **Your trips** opens another folder.
 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
 it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
-This uses your own Claude Code, so sign in to it once first.
+This uses your own Claude Code, so sign in to it once first. If Claude is open in `pmag chat`,
+press **Bring Claude here**: the conversation moves to the page, and Claude stops in Terminal.
 
 ### Scenes: choose what goes in
 

@@ -297,6 +297,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/talk", _talk_state),
             _post("/api/talk", Said, _say),
             _post("/api/talk/stop", InFolder, _stop_talk),
+            _post("/api/talk/bring", InFolder, _bring_talk),
             _post("/api/draft/make", InFolder, _make_draft),
             _post("/api/draft/restore", Restored, _restore),
             _post("/api/song/add", InFolder, _add_song),
@@ -1570,6 +1571,13 @@ def _stop_talk(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     with recorded("Stopped Claude"):
         return {"dropped": _talk.stop(folder)}
+
+
+def _bring_talk(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("Brought Claude from the terminal to the page"):
+        _talk.bring_from_terminal(folder)
+    return {}
 
 
 def _make_draft(asked: InFolder) -> dict[str, Any]:
