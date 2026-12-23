@@ -1702,7 +1702,7 @@ One black magpie flies into a shot from outside the picture, lands on a perch, l
 
 Examples:
 
-- `{"size": 0.3, "x": 0.7}`
+- `{"size": 0.3, "x": 0.6, "y": 0.6}`
 - `{"size": 0.3, "x": 0.3, "comes_from": "left", "sits": "pecks", "seed": 3}`
 - `{"size": 0.3, "x": 0.7, "follow": "none", "colour": "white"}`
 
