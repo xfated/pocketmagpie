@@ -65,15 +65,13 @@ def turned(pitch: float, roll: float, yaw: float) -> Points:
     return np.asarray(heading @ nose @ bank)
 
 
-def _seen(points: Points) -> Points:
-    """Screen offsets, y down, of points that are x forward, y up, z to the viewer."""
+def _on_the_picture_plane(points: Points) -> Points:
     tilt = math.radians(SEEN_FROM_ABOVE_DEGREES)
     down = -(points[..., 1] * math.cos(tilt) + points[..., 2] * math.sin(tilt))
     return np.stack([points[..., 0], down], axis=-1)
 
 
 def _rounded(corners: Points) -> Points:
-    """A closed curve that passes near the corners, so feathers have no points."""
     middles = (corners + np.roll(corners, -1, 0)) / 2
     starts = np.roll(middles, 1, 0)
     s = np.linspace(0, 1, CURVE_STEPS, endpoint=False)[None, :, None]
@@ -166,7 +164,7 @@ def _tail(made: Bird, pose: Pose, body: Points) -> list[Points]:
         ]
         edge = [p + r for p, r in zip(spine, reach, strict=True)]
         other = [p - r for p, r in zip(spine, reach, strict=True)]
-        strips.append(_rounded(_seen(np.array(edge + other[::-1]))))
+        strips.append(_rounded(_on_the_picture_plane(np.array(edge + other[::-1]))))
     return strips
 
 
@@ -176,7 +174,7 @@ def _head(made: Bird, pose: Pose, neck_base: Points) -> tuple[Points, Points]:
     at = neck_base + turned(pose.pitch * 0.55 + 30, 0, pose.yaw) @ reach
     aimed = turned(pose.head_pitch, 0, pose.yaw + pose.head_yaw)
     beak = np.array([[*point, 0] for point in head.beak]) @ aimed.T + at
-    return at, _seen(beak)
+    return at, _on_the_picture_plane(beak)
 
 
 class Legs(NamedTuple):
@@ -185,14 +183,13 @@ class Legs(NamedTuple):
 
 
 def legs_of(made: Bird, pose: Pose, body: Points) -> Legs:
-    """Offsets from where the body rests; a planted foot stays on the perch."""
     legs = made.legs
     moved = np.array([pose.x, -pose.y])
     facing = math.cos(math.radians(pose.yaw))
-    dangle = _seen(body @ np.array([*legs.dangle, 0])) * pose.legs
+    dangle = _on_the_picture_plane(body @ np.array([*legs.dangle, 0])) * pose.legs
     feet, shapes = [], []
     for side in (-1, 1):
-        hip = _seen(body @ (np.array(legs.hip) * (1, 1, side))) + moved
+        hip = _on_the_picture_plane(body @ (np.array(legs.hip) * (1, 1, side))) + moved
         planted = np.array([side * legs.apart, legs.stand])
         foot = (hip + dangle) * (1 - pose.grip) + planted * pose.grip
         feet.append(foot)
@@ -213,13 +210,12 @@ def legs_of(made: Bird, pose: Pose, body: Points) -> Legs:
 
 
 def outlines(pose: Pose) -> list[Points]:
-    """The bird's filled shapes, in units from where the body rests, y down."""
     made = bird()
     body = turned(pose.pitch, pose.roll, pose.yaw)
     moved = np.array([pose.x, -pose.y])
 
     def placed(points: Points) -> Points:
-        return np.asarray(_seen(points) + moved)
+        return np.asarray(_on_the_picture_plane(points) + moved)
 
     shapes = [_rounded(placed(_wing(made, side, pose) @ body.T)) for side in (-1, 1)]
     shapes += [strip + moved for strip in _tail(made, pose, body)]
@@ -234,8 +230,7 @@ def outlines(pose: Pose) -> list[Points]:
     return shapes
 
 
-def length_units() -> float:
-    """Beak to tail tip of the bird held level."""
+def beak_to_tail_tip_units() -> float:
     made = bird()
     still_tail = (0.0,) * TAIL_SEGMENTS
     level = Pose._make([0.0] * 9 + [still_tail] * 2 + [0.0] * 6)

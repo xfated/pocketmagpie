@@ -51,7 +51,7 @@ def plan_for(
 ):
     width, height = frame
     at = (perch[0] * width, perch[1] * height)
-    unit = size * height / drawing.length_units()
+    unit = size * height / drawing.beak_to_tail_tip_units()
     flights = Flights(at, unit, frame, comes_from, leaves_to)
     plan = planned(flights, (None, None), leaves, sits, seed, seconds, FPS)
     return plan, drawing.Place(at, unit, comes_from == "right")

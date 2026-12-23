@@ -63,7 +63,6 @@ class Flights(NamedTuple):
     def room(
         self, side: Side, perches: Sequence[tuple[float, float]] = ()
     ) -> motion.Room:
-        """The most room there is from any of the places the perch moves to."""
         width, height = self.size
         xs, ys = zip(*(perches or [self.perch]), strict=True)
         stand = bird().legs.stand
@@ -266,7 +265,7 @@ def magpie(
     covered = covered_frames(on)
     perch = (x * on.width, y * on.height)
     length = size * on.height
-    unit = length / drawing.length_units()
+    unit = length / drawing.beak_to_tail_tip_units()
     onward: Side = "left" if comes_from == "right" else "right"
     flights = Flights(
         perch, unit, (on.width, on.height), comes_from, leaves_to or onward

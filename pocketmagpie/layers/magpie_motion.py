@@ -1,6 +1,3 @@
-"""Lengths are the bird's own units, about 100 to a bird; x runs the way it arrives, y is
-up, and both are 0 where its body rests once it has landed."""
-
 import math
 from collections.abc import Sequence
 from functools import lru_cache
@@ -15,6 +12,7 @@ from pocketmagpie.state import Seconds
 
 Sits = Literal["looks", "pecks"]
 Series = NDArray[np.float64]
+BirdUnits = float
 
 STEPS_A_SECOND = 960
 RUN_UP: Seconds = 0.25
@@ -39,7 +37,8 @@ BEATS_A_SECOND = 6.2
 TAIL_LIMIT_PITCH = 7.0
 TAIL_LIMIT_YAW = 9.0
 
-# Seconds before touch-down, units behind the perch, units above it.
+# Seconds before touch-down, units behind and above the perch, in the flight of the
+# mock-up that was approved, at 100 units to the bird.
 APPROACH = (
     (1.1, 900, 370),
     (0.8, 640, 290),
@@ -49,7 +48,7 @@ APPROACH = (
     (0.0, 0, 0),
 )
 TOUCHDOWN_SPEED = (60.0, 70.0)
-# Seconds after push-off, units ahead of the perch, units above it.
+# Seconds after push-off, units ahead of and above the perch, from the same mock-up.
 DEPARTURE = (
     (0.0, 0, 0),
     (0.22, 120, 145),
@@ -104,7 +103,6 @@ def spline(
     start: float | None = None,
     end: float | None = None,
 ) -> Spline:
-    """A cubic spline; a given start or end slope clamps it, else that end is natural."""
     count = len(times)
     gaps = np.diff(times)
     rises = np.diff(values) / gaps
@@ -147,9 +145,6 @@ def smooth_step(at: Series, start: float, end: float) -> Series:
 
 
 class Leg(NamedTuple):
-    """One flight to or from the perch. Its times count away from the perch: seconds
-    before touch-down, or after push-off."""
-
     forward: Spline
     up: Spline
     curve_seconds: Seconds
@@ -165,9 +160,8 @@ def _curve_time(leg: Leg, away: Series) -> Series:
     return np.asarray(away + hurry * np.maximum(away - STEADY_AT_THE_PERCH, 0) ** 2)
 
 
-def flown(leg: Leg, away: Series) -> tuple[Series, Series]:
-    """How far from the perch, along and up, the given seconds away from it."""
-    at = _curve_time(leg, away)
+def flown(leg: Leg, seconds_from_perch: Series) -> tuple[Series, Series]:
+    at = _curve_time(leg, seconds_from_perch)
     lift = leg.lift * smooth_step(at, leg.lift_starts, leg.lift_is_full)
     return along(leg.forward, at), along(leg.up, at) + lift
 
@@ -199,11 +193,9 @@ def _keys(
 
 
 class Room(NamedTuple):
-    """How far the picture's edges are from where the body rests."""
-
-    side: float
-    above: float
-    below: float
+    side: BirdUnits
+    above: BirdUnits
+    below: BirdUnits
 
 
 def _kept_in_the_picture(height: float, room: Room) -> float:
@@ -378,7 +370,6 @@ def pose_at(plan: Plan, at: Seconds) -> Pose:
 
 @lru_cache(maxsize=4)
 def simulated(plan: Plan) -> Track:
-    """Simulated at a fixed step whatever the frame rate, so the movement is the same."""
     variation = varied(plan.seed)
     steps = round((plan.seconds + RUN_UP) * STEPS_A_SECOND) + 2
     t = np.arange(steps) / STEPS_A_SECOND - RUN_UP
@@ -492,7 +483,6 @@ def simulated(plan: Plan) -> Track:
     lift = np.gradient(_spring(beat, 6, 0.8), t) * in_the_air
     flying = 1 - rises(lands - 0.03, lands) * falls(leaves, leaves + 0.08)
     push = np.clip(-np.gradient(y, t), -500, 500) * flying
-    # Feathers carry on after the body stops: each part follows the one before it.
     root = _spring(
         pitch + _spring(tail, 4.6, 0.45) - 0.05 * lift,
         5.2,
