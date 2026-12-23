@@ -8,11 +8,11 @@ from pocketmagpie.cutouts import SavedCutouts
 from pocketmagpie.state import Seconds
 
 SPECK_WINDOW = 5
-ROW_SIGMA_PART = 0.004
+ROW_SIGMA_HEIGHT_PART = 0.004
 NARROWEST_SIGMA_FRAMES = 0.5
-# Parts of the width. A cut-out's edge was measured to shake by up to 8 px of 540 between
+# A cut-out's edge was measured to shake by up to 8 px of 540 between
 # frames, so a larger step back is another part of the object, as when a head leaves first.
-MOST_SHAKE_BACK = 0.04
+MOST_SHAKE_BACK_WIDTH_PART = 0.04
 NEARLY_OUT = 0.2
 CURVE_TERMS = 3
 FULL_WIDTH = 0.99
@@ -47,14 +47,18 @@ def _over_the_gaps(numbers: NDArray[np.intp], edges: Edges) -> Edges:
     return np.stack(filled, axis=1).astype(np.float32)
 
 
+def _still_filled(edges: Edges) -> NDArray[np.bool_]:
+    filled = edges >= FULL_WIDTH
+    return np.logical_or.accumulate(filled[::-1], axis=0)[::-1]
+
+
 def _without_leaps_back(edges: Edges) -> Edges:
     least = np.minimum.accumulate(edges, axis=0)
-    leapt = edges > least + MOST_SHAKE_BACK
-    left_the_frame = leapt & (least < NEARLY_OUT)
-    return np.where(left_the_frame, 0, np.where(leapt, least, edges))
+    leapt = edges > least + MOST_SHAKE_BACK_WIDTH_PART
+    return np.where(leapt, np.where(least < NEARLY_OUT, 0, least), edges)
 
 
-def _curve_fit(frames: int, sigma: float) -> NDArray[np.float64]:
+def _local_curve_weights(frames: int, sigma: float) -> NDArray[np.float64]:
     times = np.arange(frames, dtype=float)
     fits = []
     for now in times:
@@ -66,16 +70,23 @@ def _curve_fit(frames: int, sigma: float) -> NDArray[np.float64]:
 
 
 def _steadied(edges: Edges, sigma: float) -> Edges:
-    if not sigma:
+    leaving = edges < FULL_WIDTH
+    if not sigma or not leaving.any():
         return edges
-    steady = _curve_fit(len(edges), max(sigma, NARROWEST_SIGMA_FRAMES)) @ edges
-    overshoot = max(0, np.percentile(steady - edges, OVERSHOOT_PERCENTILE))
-    fills_the_frame = edges >= FULL_WIDTH
-    return np.where(fills_the_frame, 1, steady - overshoot).astype(np.float32)
+    steady = edges.copy()
+    starts = (~leaving).sum(axis=0)
+    for start in np.unique(starts[starts < len(edges)]):
+        rows = starts == start
+        weights = _local_curve_weights(
+            len(edges) - start, max(sigma, NARROWEST_SIGMA_FRAMES)
+        )
+        steady[start:, rows] = weights @ edges[start:, rows]
+    overshoot = np.percentile((steady - edges)[leaving], OVERSHOOT_PERCENTILE)
+    return np.where(leaving, steady - max(0, overshoot), 1).astype(np.float32)
 
 
 def _even_over_rows(edges: Edges) -> Edges:
-    sigma = ROW_SIGMA_PART * edges.shape[1]
+    sigma = ROW_SIGMA_HEIGHT_PART * edges.shape[1]
     window = 2 * int(np.ceil(3 * sigma)) + 1
     blurred = cv2.GaussianBlur(
         edges, (window, 1), sigma, borderType=cv2.BORDER_REPLICATE
@@ -93,15 +104,15 @@ def crossing(cut: SavedCutouts, turns: int, smooth: Seconds) -> Crossing | None:
         return None
     numbers = np.array(list(found))
     raw = _without_specks(np.stack(list(found.values())))
-    filled = _without_leaps_back(_over_the_gaps(numbers, raw))
-    steady = _steadied(filled, smooth / 2 * cut.fps)
+    whole = _over_the_gaps(numbers, raw)
+    entered = np.where(_still_filled(whole), 1, whole).astype(np.float32)
+    steady = _steadied(_without_leaps_back(entered), smooth / 2 * cut.fps)
     never_back = np.minimum.accumulate(steady, axis=0)
     return Crossing(int(numbers[0]), _even_over_rows(never_back))
 
 
 def _at_rows(edge: Edges, rows: int) -> Edges:
-    centres = (np.arange(rows) + 0.5) * len(edge) / rows - 0.5
-    return np.interp(centres, np.arange(len(edge)), edge).astype(np.float32)
+    return np.asarray(cv2.resize(edge[:, None], (1, rows)), np.float32).ravel()
 
 
 def shown_up_to(
@@ -125,6 +136,7 @@ def shown_up_to(
     ]
     if not still_crossing:
         return np.zeros(shape, np.uint8)
-    reach = np.max(still_crossing, axis=0) * columns + grown_pixels
+    edge = np.max(still_crossing, axis=0)
+    reach = np.where(edge > 0, edge * columns + grown_pixels, 0)
     covered = np.clip(reach[:, None] - np.arange(columns, dtype=np.float32), 0, 1)
     return np.rint(covered * WHITE).astype(np.uint8)

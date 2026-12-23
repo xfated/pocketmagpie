@@ -318,7 +318,7 @@ def subject(
         Side | None,
         Field(
             exclude_if=lambda side: side is None,
-            description="Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. The edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.",
+            description="Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.",
         ),
     ] = None,
     smooth: Annotated[

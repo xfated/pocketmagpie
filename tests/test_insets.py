@@ -1639,9 +1639,14 @@ def test_ahead_draws_the_edge_of_a_jittery_walk_on_the_inside(folder):
     assert ((EVEN_WALK - 10 <= edges) & (edges <= EVEN_WALK)).all()
 
 
-def test_ahead_keeps_the_place_of_an_even_walk(folder):
-    edges = walk_edges(folder, list(EVEN_WALK))
-    assert np.abs(edges - EVEN_WALK).max() <= 1
+def test_ahead_walks_evenly_from_the_frame_it_leaves_the_edge(folder):
+    walk = np.minimum(320, 380 - 12 * np.arange(20))
+    assert np.abs(walk_edges(folder, list(walk)) - walk).max() <= 1
+
+
+def test_ahead_stays_open_where_a_foot_enters_before_the_leg_behind_it(folder):
+    foot, leg = [250, 238, 226], [320] * 4 + list(308 - 12 * np.arange(12))
+    assert list(walk_edges(folder, foot + leg)[:7]) == [320] * 7
 
 
 @pytest.mark.parametrize("smooth", [0, 0.2])
