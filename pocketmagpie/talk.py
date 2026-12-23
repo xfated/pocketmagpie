@@ -10,7 +10,7 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import AwareDatetime, Field
 
-from pocketmagpie import chat, tools
+from pocketmagpie import chat, inbox, tools
 from pocketmagpie.notes import checked_text
 from pocketmagpie.state import (
     Folder,
@@ -46,6 +46,7 @@ NOT_SIGNED_IN = (
     "send this again."
 )
 ENDED_EARLY = "Claude stopped before it finished."
+CLOSED_IN_TERMINAL = "Claude in Terminal closed before it read this. Send it again."
 ANOTHER_FOLDER = "Not sent, because another folder was opened."
 PRINT_ARGS = ["-p", "--output-format", "stream-json", "--verbose"]
 # The words Claude Code 2 prints when it has no sign-in, or no session to resume.
@@ -66,8 +67,8 @@ class Conversation(State):
     lines: list[Line] = Field(default_factory=list)
 
 
-def _line(speaker: Speaker, text: str) -> Line:
-    facts = {"from": speaker, "text": text, "at": datetime.now().astimezone()}
+def _line(speaker: Speaker, text: str, at: datetime | None = None) -> Line:
+    facts = {"from": speaker, "text": text, "at": at or datetime.now().astimezone()}
     return Line.model_validate(facts)
 
 
@@ -92,6 +93,29 @@ def _add(folder: Folder, line: Line | None = None, session: str | None = None) -
     with _changed(folder) as saved:
         saved.lines += [line] if line else []
         saved.session = session or saved.session
+
+
+def read_from_page() -> list[inbox.Message]:
+    read = []
+    for message in inbox.take():
+        with suppress(UserError, OSError):
+            folder = Folder(message.folder, message.track)
+            _add(folder, _line("you", message.text, message.at))
+            if active_folder().root == message.folder:
+                read.append(message)
+            else:
+                _add(folder, _line("pmag", ANOTHER_FOLDER))
+    return read
+
+
+def say_what_was_not_read() -> None:
+    if chat.is_running_in_a_terminal():
+        return
+    for message in inbox.take():
+        with suppress(UserError, OSError):
+            folder = Folder(message.folder, message.track)
+            _add(folder, _line("you", message.text, message.at))
+            _add(folder, _line("pmag", CLOSED_IN_TERMINAL))
 
 
 def _forget_session(folder: Folder) -> None:
@@ -211,6 +235,11 @@ class Talk:
             queued = [
                 each.line for each in self._queue if each.folder.own == folder.own
             ]
+            queued += [
+                _line("you", each.text, each.at)
+                for each in inbox.unread()
+                if each.is_in(folder)
+            ]
             working = self._worker is not None and self._own == folder.own
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
@@ -218,17 +247,29 @@ class Talk:
             "lines": said + waiting,
             "working": working,
             "in_terminal": chat.is_running_in_a_terminal(),
+            "terminal_listens": inbox.terminal_listens(),
         }
 
     def bring_from_terminal(self, folder: Folder) -> None:
         where = Folder(folder.root, saved_tracks(folder.root).claude_is_on())
-        if session := chat.end_in_terminal_and_give_session():
+        unread = inbox.take()
+        try:
+            session = chat.end_in_terminal_and_give_session()
+        except UserError:
+            inbox.put_back(unread)
+            raise
+        if session:
             _add(where, session=session)
+        for each in unread:
+            self.send(Folder(each.folder, each.track), each.text)
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)
         chat.require_claude()
         item = Queued(folder, _line("you", text))
+        if inbox.terminal_listens():
+            inbox.add(folder, text, item.line.at)
+            return
         with self._lock:
             if self._worker:
                 self._queue.append(item)

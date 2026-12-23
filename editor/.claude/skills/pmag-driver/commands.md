@@ -490,6 +490,12 @@ Ask the owner a question in the app, with pictures, and options to pick from. Th
 - `--wait` (int range): Seconds to wait for the answer.
 - `--json` (bool): Print a short JSON result.
 
+### pmag inbox
+
+Show what the user pressed or wrote on the page for the Claude that is open in a terminal. Claude reads each message once.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag comment
 
 Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.

@@ -34,7 +34,7 @@ from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
-from pocketmagpie import chat, cli, health, pipeline, tools, tracks
+from pocketmagpie import chat, cli, health, pipeline, talk, tools, tracks
 from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
@@ -1358,7 +1358,10 @@ def _run_claude_in_place(plan: AiPlan, port: int, here: bool, wait: str | None) 
         )
     if not here and plan.where == "here":
         chat.say(NO_TMUX_NOTE)
-    return chat.start(port, wait)
+    try:
+        return chat.start(port, wait)
+    finally:
+        talk.say_what_was_not_read()
 
 
 class AiRun(NamedTuple):
