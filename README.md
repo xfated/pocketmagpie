@@ -181,6 +181,9 @@ press the time in the note box to choose a longer part. **Keep this bit** tells 
 something as it is. The menu on the draft's name holds every earlier draft, and your ideas for
 other videos.
 
+The button on the picture's corner shows the draft on the full screen. There, a press on the
+picture plays or pauses. **Cancel** drops a note that you started by accident.
+
 **Frame by frame** lays out the real frames of the draft, with your inspiration video at the same
 moment beside it.
 
@@ -190,12 +193,13 @@ moment beside it.
 | ← → | The beat before or after |
 | , . | One frame back or forward |
 | [ ] | The shot before or after |
+| L | Full screen |
 | F | Frame by frame |
 | C | Write a note |
 | X | Take this shot out |
 | K | Keep this bit |
 | R (hold) | Your inspiration video over the draft |
-| Esc | Leave the note box, or frame by frame |
+| Esc | Leave the note box, full screen, or frame by frame |
 | ? | Show this list |
 
 **Save this one** makes the finished video in full quality.
