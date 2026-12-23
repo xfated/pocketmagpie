@@ -21,7 +21,8 @@ export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
   state = found;
-  $("open-talk").textContent = found.working ? "Claude is working…" : "Ask Claude";
+  $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
+  $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
   if (isOpen()) render();
   return true;
 }

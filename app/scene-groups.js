@@ -4,7 +4,7 @@ import { showStill, stillOf } from "./still.js";
 
 const NARROWEST_TILE_PIXELS = 172;
 const FEWEST_COLUMNS = 2;
-const UNTAGGED = "Everything else";
+const UNTAGGED = "The rest";
 
 const foldKey = () => `folded:${shownFolder()}`;
 
@@ -86,7 +86,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     group.count = el("span", { className: "soft small" });
     group.arrow = button("arrow", icon("fold"), toggle, { id: `fold-${name}` });
     group.list = el("ul", { className: "tiles" });
-    const head = el("div", { className: "group-head" }, group.box, el("h3", { onclick: toggle }, name), group.count, group.arrow);
+    const head = el("div", { className: "group-head" }, group.box, el("h3", { onclick: toggle, title: name }, name), group.count, group.arrow);
     group.section = el("section", { className: "group" }, head, group.list);
     group.section.dataset.name = name;
     return group;

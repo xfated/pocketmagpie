@@ -179,7 +179,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
           ? `${clock(spot.at)}, this spot`
           : `${clock(at)} of ${clock(length)}`;
       if (when.textContent !== label) when.textContent = label;
-      words.placeholder = marked ? "Slide to where it ends" : "What would you change here?";
+      words.placeholder = marked ? "Slide to where it ends" : "Leave a note";
     },
     get typing() {
       return document.activeElement === words;

@@ -138,6 +138,4 @@ progress::-webkit-progress-value { background: var(--pop); }
   .told { font-size: 15px; padding: 6px 6px 6px 16px; }
   .told p { flex-basis: 150px; }
   .told .plain { padding: 0 16px; }
-  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .facts dd { margin-bottom: 10px; }
 }
