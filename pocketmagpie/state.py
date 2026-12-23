@@ -49,6 +49,9 @@ class Busy(UserError):
     code = 3
 
 
+class CutoutNotReady(UserError): ...
+
+
 def _few(names: list[str]) -> str:
     more = f" and {len(names) - 5:,} more" if len(names) > 5 else ""
     return ", ".join(names[:5]) + more
@@ -71,7 +74,14 @@ def one_line(error: BaseException) -> str:
     return _squeezed(f"{type(error).__name__}: {error}")
 
 
-USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
+USER_ERROR_NAMES = (
+    "UserError",
+    "ToolError",
+    "Busy",
+    "NeedsApproval",
+    "Misuse",
+    "CutoutNotReady",
+)
 CLASS_NAMES_IN_OLD_RESULTS = (
     "Exit",
     "Abort",
@@ -1350,6 +1360,14 @@ class CheckSettings(State):
         gt=0,
         description="The most time between stills for a part of a clip to count as "
         "checked.",
+    )
+    vet_seconds: int = Field(
+        default=200,
+        ge=10,
+        le=3600,
+        description="After this many seconds, pmag vet and pmag draft compare no "
+        "more drawn effects and insets, so that a call ends in time. Calling again "
+        "gets further. pmag draft counts from its own start.",
     )
     cut_short: Seconds = Field(
         default=0.3,

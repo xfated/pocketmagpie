@@ -1,11 +1,14 @@
 import hashlib
 import json
 import math
+import os
 import re
 import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -99,7 +102,9 @@ from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
+    CutoutNotReady,
     Folder,
+    HealthSettings,
     Seconds,
     State,
     Step,
@@ -135,6 +140,10 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
+
+type SegmentMaker = Callable[
+    [Folder, str, list[tuple[Path, str, Speed]], list[str], float], Path
+]
 
 
 class Rendered(State):
@@ -316,21 +325,27 @@ def _from_the_start(cut: Revision) -> Revision:
 
 
 @contextmanager
-def partial_drafts(folder: Folder, place: str) -> Iterator[Path]:
-    """Never `renders`, where the app and pmag would list them as drafts."""
+def render_lock(
+    step: Step, settings: HealthSettings, holder: str = ""
+) -> Iterator[None]:
+    health.wait_for_room("rendering", settings)
+    with locked(step.lock, holder=holder):
+        health.require_room(settings)
+        yield
+
+
+@contextmanager
+def partial_drafts(folder: Folder) -> Iterator[Path]:
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
-    with cancellable(step.stamps):
-        health.wait_for_room("rendering", settings)
-        with locked(step.lock):
-            health.require_room(settings)
-            empty_place(folder, "cache", place)
-            cache = folder.state / "cache" / place
-            cache.mkdir(parents=True, exist_ok=True)
-            try:
-                yield cache
-            finally:
-                empty_place(folder, "cache", place)
+    with cancellable(step.stamps), render_lock(step, settings):
+        empty_place(folder, "cache", "trials")
+        cache = folder.state / "cache/trials"
+        cache.mkdir(parents=True, exist_ok=True)
+        try:
+            yield cache
+        finally:
+            empty_place(folder, "cache", "trials")
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
@@ -425,9 +440,7 @@ def render_cut(
     into: Path | None = None,
     trial: bool = False,
 ) -> tuple[Path, list[str]]:
-    required_tools("ffmpeg", "ffprobe")
-    if making_of.draws_text(cut):
-        text_engine.tools()
+    _require_render_tools(cut)
     song = song_path(folder)
     if trial and not song.is_file():
         assert into
@@ -436,111 +449,14 @@ def render_cut(
     analysed = not trial or analysis_path(folder).exists()
     if analysed and start >= load_song(folder).duration:
         raise UserError(f"The song ends before {start} s. Fix: choose an earlier start")
-    files = _files_of_cut(folder, cut)
-    found = presets(folder)
-    style = found.formats[name]
-    planned = _plan(found, name, cut, files, final=final)
-    width, height, mode = planned.width, planned.height, planned.mode
-    warnings = []
-    if planned.upscale and planned.upscale > 1:
-        warnings.append(
-            f"{name} is {planned.upscale:.1f} times larger than the part of the clips "
-            "that it shows, so it looks softer than they do."
-        )
-    bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
-
-    counts, borders = shot_frames(cut.clips, style.fps)
-    cache = folder.state / "cache/effects"
-    total_frames = sum(counts)
-    for number, use in enumerate(cut.effects, 1):
-        if magpie.left_out(use, found):
-            continue
-        covered = effects.frames_between(use.from_, use.to, style.fps)
-        if covered.start >= total_frames:
-            warnings.append(
-                f"Effect {number}, {use.effect} is left out: it starts after the reel "
-                "ends."
-            )
-        elif covered.stop > total_frames:
-            warnings.append(
-                f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
-            )
-    layers = [
-        _with_stabilising(
-            folder,
-            final,
-            _with_follow(layer, cut, (width, height), name, mode),
-            style.fps,
-        )
-        for layer in compose.layers_of(
-            cut.insets, files, style.fps, total_frames, warnings
-        )
-    ]
+    reel_plan = _reel_plan(folder, cut, name, final=final)
+    shoot, warnings = reel_plan.shoot, reel_plan.warnings
+    found, style, files = presets(folder), shoot.style, shoot.files
+    width, height = shoot.size
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
-    for clip in cut.clips:
-        file = files[clip.file]
-        assert file.video
-        # The format can have been chosen after the cut.
-        if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
-            warnings.append(
-                f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
-                f"of {name}, so some are shown twice."
-            )
-    footage = {id: each.video.duration for id, each in files.items() if each.video}
-    windows, refused = plan(cut.clips, counts, style.fps, footage)
-    warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    drawn = _drawn_effects(cut, found, style.fps)
-    if astray := object_problems(drawn, counts, windows, style.fps):
-        raise UserError("; ".join(astray))
-    if problem := last_shot_problem(cut.clips[-1]):
-        warnings.append(f"{problem}. A cut is used instead.")
-    uses = [*drawn, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
-    readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
-    shoot = Shoot(
-        folder,
-        cut,
-        name,
-        style,
-        (width, height),
-        mode,
-        final,
-        cache,
-        files,
-        bitrate,
-        uses,
-        layers,
-        readings,
-    )
-    segments = []
-    finished: list[transitions.Finished] = []
-    for number, clip in enumerate(cut.clips):
-        skip = windows[number - 1].after if number - 1 in windows else 0
-        tail = windows[number].before if number in windows else 0
-        shown = counts[number] - skip - tail
-        in_pieces = clip.reverse or _reversed_inset_over(
-            layers, borders[number] + skip, shown
-        )
-        pieces = []
-        for done, frames in _pieces_of_shot(shown, in_pieces):
-            first = borders[number] + skip + done
-            video = shoot.shot(number, first, frames, skip + done)
-            segments.append(video)
-            pieces.append(transitions.Finished(video, frames))
-        if number in windows:
-            first = borders[number] + counts[number] - tail
-            segments.append(
-                shoot.window(
-                    number,
-                    windows[number],
-                    first,
-                    counts[number],
-                    (*finished, *pieces[-1:]),
-                )
-            )
-        finished += pieces[len(pieces) // 2 :][:1]
-
+    segments = _segments_of_the_reel(reel_plan)
     card_frames = 0
     if found.signoff.end_card and not trial:
         card_frames = round(found.signoff.seconds * style.fps)
@@ -556,7 +472,7 @@ def render_cut(
         segments.append(card)
     card_seconds = card_frames / style.fps
 
-    audio = presets(folder).audio
+    audio = found.audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
     sounded = voices._replace(tail=card_seconds)
     options = [
@@ -655,6 +571,288 @@ def _stabilising(
         search,
     )
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
+
+
+def _require_render_tools(cut: Revision) -> None:
+    required_tools("ffmpeg", "ffprobe")
+    if making_of.draws_text(cut):
+        text_engine.tools()
+
+
+class _Piece(NamedTuple):
+    first: int
+    frames: int
+    skip: int
+
+
+class _ReelPlan(NamedTuple):
+    shoot: "Shoot"
+    counts: list[int]
+    borders: list[int]
+    windows: dict[int, Joined]
+    warnings: list[str]
+
+    def shot_span(self, number: int) -> _Piece:
+        before = self.windows.get(number - 1)
+        after = self.windows.get(number)
+        skip = before.after if before else 0
+        shown = self.counts[number] - skip - (after.before if after else 0)
+        return _Piece(self.borders[number] + skip, shown, skip)
+
+    def pieces_of_shot(self, number: int) -> list[_Piece]:
+        first, shown, skip = self.shot_span(number)
+        return [
+            _Piece(first + done, frames, skip + done)
+            for done, frames in _pieces_of_shot(shown, self.in_pieces(number))
+        ]
+
+    def in_pieces(self, number: int) -> bool:
+        first, shown, _ = self.shot_span(number)
+        return self.shoot.cut.clips[number].reverse or _reversed_inset_over(
+            self.shoot.layers, first, shown
+        )
+
+    def piece(self, number: int, piece: _Piece) -> transitions.Finished:
+        video = self.shoot.shot(number, piece.first, piece.frames, piece.skip)
+        return transitions.Finished(video, piece.frames)
+
+    def window_frames(self, number: int) -> range:
+        first = self.borders[number] + self.counts[number] - self.windows[number].before
+        return range(first, first + self.windows[number].frames)
+
+    def warm_up_frames(self, number: int, frame: int) -> int:
+        shoot = self.shoot
+        insets_on = (on.layer.inset for on in compose.placed(shoot.layers, frame, 1))
+        shown: list[Clip | Inset] = [shoot.cut.clips[number], *insets_on]
+        return max(
+            _frames_to_pick_the_same_picture(
+                each, shoot.files[each.file], shoot.style.fps
+            )
+            for each in shown
+        )
+
+    def shots_up_to(self, number: int) -> tuple[transitions.Finished, ...]:
+        finished = []
+        for earlier in range(number):
+            pieces = self.pieces_of_shot(earlier)
+            finished += [self.piece(earlier, e) for e in pieces[len(pieces) // 2 :][:1]]
+        own = self.pieces_of_shot(number)
+        return (*finished, *(self.piece(number, each) for each in own[-1:]))
+
+    def window_segment(self, number: int, make: SegmentMaker | None = None) -> Path:
+        name = self.shoot.cut.clips[number].then.transition
+        read = transitions.reads_earlier_shots(name)
+        return self.shoot.window(
+            number,
+            self.windows[number],
+            self.window_frames(number).start,
+            self.counts[number],
+            self.shots_up_to(number) if read else (),
+            make,
+        )
+
+
+def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _ReelPlan:
+    files = _files_of_cut(folder, cut)
+    found = presets(folder)
+    style = found.formats[name]
+    planned = _plan(found, name, cut, files, final=final)
+    width, height, mode = planned.width, planned.height, planned.mode
+    warnings = []
+    if planned.upscale and planned.upscale > 1:
+        warnings.append(
+            f"{name} is {planned.upscale:.1f} times larger than the part of the clips "
+            "that it shows, so it looks softer than they do."
+        )
+    bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
+
+    counts, borders = shot_frames(cut.clips, style.fps)
+    cache = folder.state / "cache/effects"
+    total_frames = sum(counts)
+    for number, use in enumerate(cut.effects, 1):
+        if magpie.left_out(use, found):
+            continue
+        covered = effects.frames_between(use.from_, use.to, style.fps)
+        if covered.start >= total_frames:
+            warnings.append(
+                f"Effect {number}, {use.effect} is left out: it starts after the reel "
+                "ends."
+            )
+        elif covered.stop > total_frames:
+            warnings.append(
+                f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
+            )
+    layers = [
+        _with_stabilising(
+            folder,
+            final,
+            _with_follow(layer, cut, (width, height), name, mode),
+            style.fps,
+        )
+        for layer in compose.layers_of(
+            cut.insets, files, style.fps, total_frames, warnings
+        )
+    ]
+    for clip in cut.clips:
+        file = files[clip.file]
+        assert file.video
+        if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
+            warnings.append(
+                f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
+                f"of {name}, so some are shown twice."
+            )
+    footage = {id: each.video.duration for id, each in files.items() if each.video}
+    windows, refused = plan(cut.clips, counts, style.fps, footage)
+    warnings += [f"{problem}. A cut is used instead." for problem in refused]
+    drawn = _drawn_effects(cut, found, style.fps)
+    if astray := object_problems(drawn, counts, windows, style.fps):
+        raise UserError("; ".join(astray))
+    if problem := last_shot_problem(cut.clips[-1]):
+        warnings.append(f"{problem}. A cut is used instead.")
+    uses = [*drawn, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
+    shoot = Shoot(
+        folder,
+        cut,
+        name,
+        style,
+        (width, height),
+        mode,
+        final,
+        cache,
+        files,
+        bitrate,
+        uses,
+        layers,
+        readings,
+    )
+    return _ReelPlan(shoot, counts, borders, windows, warnings)
+
+
+def _segments_of_the_reel(reel_plan: _ReelPlan) -> list[Path]:
+    segments: list[Path] = []
+    not_ready: dict[str, None] = {}
+
+    @contextmanager
+    def going_on_past_cut_outs() -> Iterator[None]:
+        try:
+            yield
+        except CutoutNotReady as error:
+            not_ready.update(dict.fromkeys(str(error).splitlines()))
+
+    for number in range(len(reel_plan.shoot.cut.clips)):
+        with going_on_past_cut_outs():
+            segments += [
+                reel_plan.piece(number, each).video
+                for each in reel_plan.pieces_of_shot(number)
+            ]
+        if number in reel_plan.windows:
+            with going_on_past_cut_outs():
+                segments.append(reel_plan.window_segment(number))
+    if not_ready:
+        by_itself = "pmag draft makes the missing cut-outs by itself."
+        raise CutoutNotReady("\n".join([*not_ready, by_itself]))
+    return segments
+
+
+class Still(NamedTuple):
+    video: Path
+    frame: int
+
+
+def reel_frames(
+    folder: Folder, cut: Revision, name: str, frames: Sequence[int]
+) -> dict[int, Still]:
+    _require_render_tools(cut)
+    reel_plan = _reel_plan(folder, cut, name, final=False)
+    wanted = sorted(set(frames))
+    found: dict[int, Still] = {}
+    with _segments_in_parallel(folder) as make:
+        for number in range(len(cut.clips)):
+            for piece in reel_plan.pieces_of_shot(number):
+                span = range(piece.first, piece.first + piece.frames)
+                if here := [frame for frame in wanted if frame in span]:
+                    found |= _stills_of_piece(reel_plan, number, piece, here, make)
+            if number in reel_plan.windows:
+                span = reel_plan.window_frames(number)
+                if here := [frame for frame in wanted if frame in span]:
+                    video = reel_plan.window_segment(number, make)
+                    found |= {f: Still(video, f - span.start) for f in here}
+    return found
+
+
+def _stills_of_piece(
+    reel_plan: _ReelPlan,
+    number: int,
+    piece: _Piece,
+    wanted: list[int],
+    make: SegmentMaker,
+) -> dict[int, Still]:
+    shoot = reel_plan.shoot
+    if reel_plan.in_pieces(number):
+        video = shoot.shot(number, *piece, make)
+        return {frame: Still(video, frame - piece.first) for frame in wanted}
+    found = {}
+    from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
+    if from_the_start:
+        length = from_the_start[-1] - piece.first + 1
+        video = shoot.shot(number, piece.first, length, piece.skip, make)
+        found = {f: Still(video, f - piece.first) for f in from_the_start}
+    for frame in wanted:
+        if frame not in found:
+            done = frame - piece.first
+            warm_up = min(done, reel_plan.warm_up_frames(number, frame))
+            skip = piece.skip + done - warm_up
+            video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
+            found[frame] = Still(video, warm_up)
+    return found
+
+
+def _frames_to_pick_the_same_picture(
+    shown: Clip | Inset, file: File, fps: float
+) -> int:
+    # ffmpeg's fps filter gives each frame the source picture nearest in time, which
+    # can be up to half a frame early. A jump straight to the frame starts after it,
+    # so the render starts one source picture, less that half, before the frame.
+    assert file.video
+    source_picture_frames = fps / (file.video.fps * timing.slowest(shown.speed))
+    return max(1, math.ceil(source_picture_frames - 0.5))
+
+
+@contextmanager
+def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
+    settings = folder_settings(folder).health
+    started: dict[Path, Future[Path]] = {}
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) // 2)) as threads:
+
+        def make(
+            folder: Folder,
+            made: str,
+            sources: list[tuple[Path, str, Speed]],
+            options: list[str],
+            timeout: float,
+        ) -> Path:
+            output = _segment_file(folder, made)
+            if output not in started:
+                health.require_room(settings)
+                started[output] = threads.submit(
+                    copy_context().run,
+                    _make_segment,
+                    folder,
+                    made,
+                    sources,
+                    options,
+                    timeout,
+                )
+            return output
+
+        try:
+            yield make
+            for each in started.values():
+                each.result()
+        except BaseException:
+            threads.shutdown(cancel_futures=True)
+            raise
 
 
 def followed(
@@ -1282,18 +1480,22 @@ def _filters(
         soft,
         stabilising=stabilising,
     )
+    stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = timed(before, under) if under else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
-        base = f"[0:V:0]{filters}{around},{RGB}[base]"
+        base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if under:
         around = compose.fitted(size, surround, mask=mask)
-        filters += f"{around},{RGB},{timed(before, under)},{OUT}"
+        filters += (
+            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, under)},{OUT}"
+        )
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
+        filters += stop_at_the_last_frame
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
@@ -1351,6 +1553,13 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
+
+    def looks_back(self, frame: int) -> bool:
+        return any(
+            effects.find(use.effect).extra.get("reads_earlier_frames")
+            and frame in effects.frames_between(use.from_, use.to, self.style.fps)
+            for use in self.uses
+        )
 
     def _stabilising_of(self, number: int) -> Stabilising | None:
         clip = self.cut.clips[number]
@@ -1831,7 +2040,14 @@ class Shoot:
         around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
         return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
 
-    def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
+    def shot(
+        self,
+        number: int,
+        first: int,
+        frames: int,
+        skip: int,
+        make: SegmentMaker | None = None,
+    ) -> Path:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
@@ -1902,6 +2118,7 @@ class Shoot:
             later,
             [compose.fed(each, self.style.fps) for each in over],
             stabilising,
+            make,
         )
 
     def window(
@@ -1911,6 +2128,7 @@ class Shoot:
         first: int,
         shot_frames: int,
         shots_up_to_here: tuple[transitions.Finished, ...],
+        make: SegmentMaker | None = None,
     ) -> Path:
         clip, after = self.cut.clips[number], self.cut.clips[number + 1]
         name, frames = clip.then.transition, joined.frames
@@ -2030,6 +2248,7 @@ class Shoot:
             versions | used_versions([clip]) | _zone_versions(clip, after),
             self.final,
             60 + 10 * frames,
+            make,
         )
 
 
@@ -2073,10 +2292,11 @@ def _segment(
     skip_seconds: float = 0,
     over: Sequence[compose.Fed] = (),
     stabilising: Stabilising | None = None,
+    make: SegmentMaker | None = None,
 ) -> Path:
     fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising), *over]
     timeout = 60 + 60 * (clip.out - clip.in_)
-    return _make_fed_segment(folder, fed, options, versions, final, timeout)
+    return _make_fed_segment(folder, fed, options, versions, final, timeout, make)
 
 
 class _Source(NamedTuple):
@@ -2114,6 +2334,7 @@ def _make_fed_segment(
     versions: Mapping[str, int | str],
     final: bool,
     timeout: float,
+    make: SegmentMaker | None = None,
 ) -> Path:
     seeking: list[tuple[Path, str, Speed]] = []
     named: list[object] = []
@@ -2134,7 +2355,7 @@ def _make_fed_segment(
     if not _segment_file(folder, made).exists():
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
-    return _make_segment(folder, made, seeking, options, timeout)
+    return (make or _make_segment)(folder, made, seeking, options, timeout)
 
 
 def _end_card(

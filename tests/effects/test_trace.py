@@ -4,7 +4,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from helpers import pmag, save_fake_cutouts
+from helpers import fails, pmag, save_fake_cutouts
 from test_object_keys import (
     LONG_EDGE,
     SHAPE,
@@ -676,3 +676,19 @@ def test_a_start_on_the_part_that_comes_loose_for_one_frame_stays_on_it(tmp_path
     right_part = [bounds(picture[:, 180:] > 127) for picture in frames]
     for after in (4, 5):
         assert right_part[after] == pytest.approx(right_part[2], abs=12)
+
+
+def test_a_render_names_every_missing_cut_out_at_once(folder):
+    build(
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1},
+        effect=settings(),
+    )
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    second = edit["effects"][0] | {"from": 0.6, "to": 1.0}
+    pmag("build", json.dumps(edit | {"effects": [*edit["effects"], second]}))
+
+    said = fails("render", "--draft")
+
+    assert said.count("has no saved cut-out") == 2
+    assert "pmag draft makes the missing cut-outs by itself." in said

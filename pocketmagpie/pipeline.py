@@ -37,6 +37,7 @@ from pocketmagpie.machines import (
     approvals,
     cancel_render,
     cancellable,
+    is_vetting,
     last_job,
 )
 from pocketmagpie.notes import clip_notes
@@ -107,6 +108,7 @@ class Status(State):
     questions: Waiting | None = Field(
         default=None, exclude_if=lambda found: found is None
     )
+    vetting: bool = Field(default=False, exclude_if=lambda vetting: not vetting)
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -408,6 +410,7 @@ def status(folder: Folder) -> Status:
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
         questions=waiting_questions(questions(folder)),
+        vetting=is_vetting(_steps(folder)["draft"].stamps),
     )
 
 

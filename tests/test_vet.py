@@ -1,19 +1,26 @@
+import contextlib
 import json
+from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 
 import cv2
 import map_data
 import numpy as np
 import pytest
 import test_transitions
-from helpers import build_two_shots, pmag
+from helpers import build_two_shots, fails, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import beat_cuts, effects, health, sheets
+from pocketmagpie import beat_cuts, effects, health, sheets, state
+from pocketmagpie import draft as drafting
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.draft import make_draft
 from pocketmagpie.presets import change_folder
+from pocketmagpie.render import render, render_step
 from pocketmagpie.sheets import changed_box, parts_to_show
 from pocketmagpie.song import load_song
+from pocketmagpie.state import locked
 from pocketmagpie.vet import vetted
 
 CUT = {"transition": "cut"}
@@ -373,11 +380,10 @@ def test_the_stills_of_a_sheet_stand_on_grey(folder, monkeypatch):
     assert picture[-1, -1] == pytest.approx([128] * 3, abs=4)
 
 
-def test_the_drafts_that_vet_compares_need_memory_and_are_not_kept(folder, monkeypatch):
+def test_the_stills_that_vet_compares_need_memory(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     add_effects(white_box(0.6, 1.0))
     pmag("vet")
-    assert not list((folder.state / "cache/vet").iterdir())
     add_effects(white_box(0.6, 0.9))
     asked = []
 
@@ -475,13 +481,7 @@ def test_a_second_vet_draws_only_the_places_that_changed(folder, monkeypatch):
     hidden = white_box(0.1, 0.3, opacity=0.0)
     add_effects(hidden, white_box(0.6, 1.0))
     first = pmag("vet")
-    drawn = []
-    draw = sheets._draw_pair_sheet
-    monkeypatch.setattr(
-        sheets,
-        "_draw_pair_sheet",
-        lambda *given: drawn.append(given[-1].place.id) or draw(*given),
-    )
+    drawn = drawn_places(monkeypatch)
 
     again = pmag("vet")
     unchanged = list(drawn)
@@ -491,3 +491,100 @@ def test_a_second_vet_draws_only_the_places_that_changed(folder, monkeypatch):
     assert again == first
     assert unchanged == []
     assert drawn == ["e2"]
+
+
+def two_boxes(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    add_effects(white_box(0.1, 0.4), white_box(0.6, 1.0))
+
+
+def no_time_left(monkeypatch):
+    later_every_time = count(step=10_000).__next__
+    monkeypatch.setattr(sheets, "monotonic", later_every_time)
+    monkeypatch.setattr(drafting, "monotonic", later_every_time)
+
+
+def drawn_places(monkeypatch):
+    drawn = []
+    draw = sheets._draw_pair_sheet
+    monkeypatch.setattr(
+        sheets,
+        "_draw_pair_sheet",
+        lambda *given: drawn.append(given[-1].place.id) or draw(*given),
+    )
+    return drawn
+
+
+def test_vet_out_of_time_says_what_is_left_and_gets_further_each_call(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    boxes = [(0.1, 0.3), (0.3, 0.5), (0.6, 1.0)]
+    add_effects(*(white_box(*box) for box in boxes))
+    no_time_left(monkeypatch)
+
+    first = pmag("vet")
+    refused = fails("vet", "e3", "good", "--seen", "whole")
+    second = CliRunner().invoke(app, ["vet"]).stdout
+    third = pmag("vet")
+
+    assert [each["id"] for each in first["places"]] == ["start", "e1", "c1", "end"]
+    assert first["left"] == 2 and "e3" in refused
+    assert "1 place is left. Run pmag vet again." in second
+    assert third["left"] == 0 and len(third["places"]) == 6
+
+
+def test_later_pages_of_a_draft_draw_no_more_places(folder, monkeypatch):
+    two_boxes(folder, monkeypatch)
+    no_time_left(monkeypatch)
+    drawn = drawn_places(monkeypatch)
+
+    first = pmag("draft")
+    second = make_draft(folder, None, None, [], page=2).vet
+
+    assert drawn == ["e1"]
+    assert first["vet"]["left"] == second.left == 1
+
+
+def test_a_render_gets_its_turn_while_vet_is_between_places(folder, monkeypatch):
+    two_boxes(folder, monkeypatch)
+    pmag("render")
+    meanwhile = []
+    draw = sheets._draw_pair_sheet
+
+    def render_meanwhile(*given):
+        with ThreadPoolExecutor(1) as another:
+            another.submit(render, folder, final=False).result()
+        meanwhile.append(pmag("status"))
+        draw(*given)
+
+    monkeypatch.setattr(sheets, "_draw_pair_sheet", render_meanwhile)
+
+    pmag("vet")
+
+    assert [status["vetting"] for status in meanwhile] == [True, True]
+    assert "vetting" not in pmag("status")
+
+
+def test_vet_gives_what_it_drew_when_another_render_takes_over(folder, monkeypatch):
+    two_boxes(folder, monkeypatch)
+    pmag("render")
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    step = render_step(folder, final=False)
+    draw = sheets._draw_pair_sheet
+
+    with ThreadPoolExecutor(1) as another, contextlib.ExitStack() as held:
+
+        def draw_then_lose_the_lock(*given):
+            draw(*given)
+            lock = locked(step.lock)
+            another.submit(lock.__enter__).result()
+            held.callback(
+                lambda: another.submit(lock.__exit__, None, None, None).result()
+            )
+
+        monkeypatch.setattr(sheets, "_draw_pair_sheet", draw_then_lose_the_lock)
+        shown = pmag("vet")
+
+    assert shown["left"] == 1
+    assert "e1" in [each["id"] for each in shown["places"]]

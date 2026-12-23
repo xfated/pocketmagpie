@@ -1,7 +1,10 @@
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
+from time import monotonic
 from typing import Any, NamedTuple
 
 import cv2
@@ -36,6 +39,7 @@ from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
+from pocketmagpie.machines import cancellable, vetting
 from pocketmagpie.moments import (
     Action,
     UnusedMoment,
@@ -63,11 +67,13 @@ from pocketmagpie.reference_check import (
 )
 from pocketmagpie.render import (
     PlannedSize,
+    Still,
     frame_options,
-    partial_drafts,
     planned_sizes,
+    reel_frames,
     render,
-    render_cut,
+    render_lock,
+    render_step,
     rendered,
     soft_zooms,
 )
@@ -77,6 +83,7 @@ from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
+    Busy,
     Folder,
     Seconds,
     State,
@@ -947,17 +954,34 @@ class VetPlace(State):
 class VetSheets(State):
     places: list[VetPlace]
     sheets: list[str]
+    left: int
 
 
-def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
+def places_left(left: int) -> str:
+    named = "1 place is" if left == 1 else f"{left} places are"
+    return f"{named} left. Run pmag vet again."
+
+
+def vet_sheets(
+    folder: Folder,
+    *,
+    show_all: bool,
+    since: float | None = None,
+    draw_pairs: bool = True,
+) -> VetSheets:
+    seconds = folder_settings(folder).checks.vet_seconds
+    deadline = (monotonic() if since is None else since) + seconds
     drafts = _newest_drafts(folder)
     cut = load_revision(folder)
     every = vetted(folder)
     wanted = [each for each in every if show_all or each.verdict is None]
-    sheet_of, shows_nothing = _draw_sheets(folder, cut, drafts, wanted)
+    sheet_of, shows_nothing = _draw_sheets(
+        folder, cut, drafts, wanted, deadline if draw_pairs else None
+    )
+    given = [each for each in wanted if each.place.id in sheet_of]
     several = len({each.place.format for each in every}) > 1
     places = []
-    for each in wanted:
+    for each in given:
         place = each.place
         beats: dict[str, Any] = {"format": place.format} if several else {}
         if place.off_by is not None:
@@ -974,8 +998,12 @@ def vet_sheets(folder: Folder, *, show_all: bool) -> VetSheets:
                 **beats,
             )
         )
-    note_shown(folder, [each.fingerprint for each in wanted])
-    return VetSheets(places=places, sheets=list(dict.fromkeys(sheet_of.values())))
+    note_shown(folder, [each.fingerprint for each in given])
+    return VetSheets(
+        places=places,
+        sheets=list(dict.fromkeys(sheet_of[each.place.id] for each in given)),
+        left=len(wanted) - len(given),
+    )
 
 
 def _draw_sheets(
@@ -983,6 +1011,7 @@ def _draw_sheets(
     cut: Revision,
     drafts: Mapping[str, DraftVideo],
     wanted: list[Vetted],
+    deadline: float | None,
 ) -> tuple[dict[str, str], set[str]]:
     sheet_of: dict[str, str] = {}
     shows_nothing: set[str] = set()
@@ -997,15 +1026,12 @@ def _draw_sheets(
             sheet_of |= {each.place.id: path for each in group}
     paired = [each for each in wanted if each.place.removable]
     undrawn = [each for each in paired if not _drawn_pair_sheet(folder, each)]
-    if undrawn:
-        with partial_drafts(folder, "vet") as cache:
-            for each in undrawn:
-                draft = drafts[each.place.format]
-                without = _draft_without(folder, cut, each.place, cache)
-                _draw_pair_sheet(folder, without, draft, each)
+    if undrawn and deadline is not None:
+        _draw_pair_sheets(folder, cut, drafts, undrawn, deadline)
     for each in paired:
         drawn = _drawn_pair_sheet(folder, each)
-        assert drawn
+        if not drawn:
+            continue
         sheet_of[each.place.id] = str(share_sheet(folder, drawn))
         if drawn == _pair_sheet_path(folder, each, shows=False):
             shows_nothing.add(each.place.id)
@@ -1055,14 +1081,45 @@ def _still_sheet(folder: Folder, draft: DraftVideo, group: list[Vetted]) -> str:
     return str(share_sheet(folder, path))
 
 
-def _draft_without(folder: Folder, cut: Revision, place: Place, into: Path) -> Path:
+VET_HOLDS_THE_RENDER_LOCK = (
+    "pmag vet is drawing a place of the draft. Fix: try again in a moment"
+)
+
+
+def _draw_pair_sheets(
+    folder: Folder,
+    cut: Revision,
+    drafts: Mapping[str, DraftVideo],
+    undrawn: list[Vetted],
+    deadline: float,
+) -> None:
+    step = render_step(folder, final=False)
+    settings = folder_settings(folder).health
+    in_turn = partial(render_lock, step, settings, VET_HOLDS_THE_RENDER_LOCK)
+    with cancellable(step.stamps), vetting(step.stamps):
+        for number, each in enumerate(undrawn):
+            if number and monotonic() >= deadline:
+                return
+            place = each.place
+            try:
+                with in_turn():
+                    without = _stills_without(folder, cut, place)
+                with in_turn():
+                    alike = reel_frames(folder, cut, place.format, place.frames)
+            except Busy:
+                if not number:
+                    raise
+                return
+            _draw_pair_sheet(folder, without, alike, drafts[place.format], each)
+
+
+def _stills_without(folder: Folder, cut: Revision, place: Place) -> dict[int, Still]:
     assert place.removable
     kind, number = place.removable
     uses = getattr(cut, kind)
     fewer = uses[:number] + uses[number + 1 :]
-    changed = cut.model_copy(update={kind: fewer, "sounds": []})
-    video, _ = render_cut(folder, changed, place.format, final=False, into=into)
-    return video
+    changed = cut.model_copy(update={kind: fewer})
+    return reel_frames(folder, changed, place.format, place.frames)
 
 
 def changed_box(one: Picture, other: Picture) -> Crop | None:
@@ -1123,18 +1180,30 @@ def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
 
 
 def _draw_pair_sheet(
-    folder: Folder, without: Path, draft: DraftVideo, each: Vetted
+    folder: Folder,
+    without: Mapping[int, Still],
+    alike: Mapping[int, Still],
+    draft: DraftVideo,
+    each: Vetted,
 ) -> None:
     video, size, fps, _ = draft
     whole = size.width, size.height
-    pictures = [
-        [
-            first_frame(source, _moment(frame, fps), [], whole)
-            for source in (without, video)
-        ]
-        for frame in each.place.frames
+
+    def picture(still: Still) -> Picture:
+        return first_frame(still.video, _moment(still.frame, fps), [], whole)
+
+    frames = each.place.frames
+    with ThreadPoolExecutor() as threads:
+        plain = threads.map(picture, [without[frame] for frame in frames])
+        drafted = threads.map(picture, [Still(video, frame) for frame in frames])
+        redrawn = threads.map(picture, [alike[frame] for frame in frames])
+    pictures = list(zip(plain, drafted, strict=True))
+    # The draft is encoded in longer pieces, so its own noise would count as a change.
+    changes = [
+        changed_box(without_it, with_it)
+        for (without_it, _), with_it in zip(pictures, redrawn, strict=True)
     ]
-    boxes = [box for before, after in pictures if (box := changed_box(before, after))]
+    boxes = [box for box in changes if box]
     parts = parts_to_show(boxes, *whole)
     left, top, right, bottom = parts[0]
     columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))

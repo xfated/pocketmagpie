@@ -22,6 +22,7 @@ from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import (
+    CutoutNotReady,
     CutoutsSettings,
     Folder,
     Fraction,
@@ -756,7 +757,7 @@ def saved_cutouts(
             first = "on a Mac, "
         elif point is None and not subjects.installed():
             first = f"run {subjects.FETCH_COMMAND}, "
-        raise UserError(
+        raise CutoutNotReady(
             f"{named} has no saved cut-out. Fix: {first}run {command}, "
             f"then {afterwards}"
         )

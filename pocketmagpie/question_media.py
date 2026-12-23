@@ -434,9 +434,7 @@ def ask(folder: Folder, text: str) -> tuple[Question, Path | None]:
     place = media_folder(folder)
     refuse_links(place / "new")
     place.mkdir(parents=True, exist_ok=True)
-    guard = (
-        partial_drafts(folder, "trials") if _shows_an_edit(draft) else nullcontext(None)
-    )
+    guard = partial_drafts(folder) if _shows_an_edit(draft) else nullcontext(None)
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=place) as partial:
         made = Path(partial).resolve() / "made"
         made.mkdir()

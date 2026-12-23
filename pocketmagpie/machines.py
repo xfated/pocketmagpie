@@ -35,7 +35,7 @@ APPROVAL: Moves = {
     "approved": {"used", "declined"},
 }
 JOB: Moves = {
-    "queued": {"running", "failed", "cancelled"},
+    "queued": {"running", "failed", "cancelled", "refused"},
     "running": {"done", "failed", "cancelled"},
     "done": {"stale"},
 }
@@ -210,7 +210,9 @@ def job(step: Step) -> Iterator[None]:
         save(now.move(JOB, "cancelled"))
         raise
     except BaseException as error:
-        save(now.move(JOB, "failed", one_line(error)))
+        never_ran = isinstance(error, Busy) and now.state == "queued"
+        ending = "refused" if never_ran else "failed"
+        save(now.move(JOB, ending, one_line(error)))
         raise
 
 
@@ -220,7 +222,10 @@ def last_job(step: Step) -> Job | None:
     holder = _lock_holder(lines) if is_locked(running) else None
     if holder and holder.step == step.name:
         return holder
-    found = [line for line in lines if line.step == step.name]
+    refused = {line.id for line in lines if line.state == "refused"}
+    found = [
+        line for line in lines if line.step == step.name and line.id not in refused
+    ]
     if not found:
         return None
     last = found[-1]
@@ -229,6 +234,20 @@ def last_job(step: Step) -> Job | None:
         last.state == "queued" and waited >= PATIENCE * 2
     )
     return last.move(JOB, "failed", "interrupted") if ended else last
+
+
+def _vet_lock(stamps: Path) -> Path:
+    return stamps / "vet.lock"
+
+
+@contextmanager
+def vetting(stamps: Path) -> Iterator[None]:
+    with locked(_vet_lock(stamps), kind=fcntl.LOCK_SH):
+        yield
+
+
+def is_vetting(stamps: Path) -> bool:
+    return is_locked(_vet_lock(stamps), fcntl.LOCK_EX)
 
 
 def _lock_holder(lines: list[Job]) -> Job | None:

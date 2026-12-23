@@ -29,6 +29,7 @@ from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
+    CutoutNotReady,
     Seconds,
     UserError,
     frame_at,
@@ -149,7 +150,7 @@ def _clip_range(
 
 def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     found = []
-    refusals = []
+    refusals: list[UserError] = []
     rate = proxy_rate(source.folder, source.clip)
     for number, each in enumerate(pieces, 1):
         start, end = _clip_range(on, source, each.lands, rate)
@@ -158,9 +159,11 @@ def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
                 saved_cutouts(source.folder, source.clip, start, end, each.target)
             )
         except UserError as refusal:
-            refusals.append(f"Piece {number}: {refusal}")
+            refusals.append(type(refusal)(f"Piece {number}: {refusal}"))
     if refusals:
-        raise UserError("\n".join(refusals))
+        not_ready = all(isinstance(each, CutoutNotReady) for each in refusals)
+        joined = CutoutNotReady if not_ready else UserError
+        raise joined("\n".join(map(str, refusals)))
     return found
 
 

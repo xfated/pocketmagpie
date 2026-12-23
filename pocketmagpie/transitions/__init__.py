@@ -11,6 +11,7 @@ from pocketmagpie.transitions.base import (
     find,
     graph,
     needs_overlap,
+    reads_earlier_shots,
     shots_needed,
     transition,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "find",
     "graph",
     "needs_overlap",
+    "reads_earlier_shots",
     "shots_needed",
     "transition",
 ]
