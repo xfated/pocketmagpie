@@ -9,8 +9,7 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.assemble import Revision, last_revision, used_files
 from pocketmagpie.moments import moment_actions
 from pocketmagpie.notes import checked_text, clip_file
-from pocketmagpie.pipeline import set_settings
-from pocketmagpie.project import project_settings
+from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, left_out_files
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
@@ -261,7 +260,7 @@ def _bring_back(folder: Folder, files: list[File]) -> None:
     back = {file.clip for file in files}
     if back & set(left_out):
         kept = [clip for clip in left_out if clip not in back]
-        set_settings(folder, {"exclude_clips": kept}, "picks tick")
+        change_settings(folder, {"exclude_clips": kept})
 
 
 def tick(

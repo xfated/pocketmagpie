@@ -102,36 +102,11 @@ def test_the_page_corrects_a_description_and_takes_the_correction_back(address, 
     assert scenes(address)["c001"]["description"] is None
 
 
-def test_without_the_tags_module_a_tag_can_not_be_changed(address, folder, monkeypatch):
-    monkeypatch.setattr(cards, "_tags_module", lambda: None)
-    status, answer = post(
-        address, "tag", folder=str(folder.root), clip="c001", tag="car", on=True
-    )
-    assert status == 400 and "can't change tags" in answer["error"]
-
-
-def test_with_the_tags_module_its_tags_are_shown_and_changed(
-    address, folder, monkeypatch
-):
-    changed = []
-
-    class Tags:
-        def tagged_clips(self, folder):
-            class Tag:
-                tag = "train"
-
-            class Clip:
-                clip, tags = "c001", [Tag]
-
-            return [Clip]
-
-        def add_tags(self, folder, tags, clips):
-            changed.append((tags, clips))
-
-    monkeypatch.setattr(cards, "_tags_module", Tags)
-    assert scenes(address)["c001"]["tags"] == ["train"]
-    sent(address, folder, "tag", clip="c001", tag="car", on=True)
-    assert changed == [(["car"], ["c001"])]
+def test_the_page_adds_a_tag_and_takes_it_off(address, folder):
+    sent(address, folder, "tag", clip="c001", tag="Red car", on=True)
+    assert "red car" in scenes(address)["c001"]["tags"]
+    sent(address, folder, "tag", clip="c001", tag="red car", on=False)
+    assert "red car" not in scenes(address)["c001"]["tags"]
 
 
 def test_the_page_talks_to_claude_and_asks_for_a_draft(address, empty, claude):

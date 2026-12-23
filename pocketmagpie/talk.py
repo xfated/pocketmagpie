@@ -104,11 +104,20 @@ def _checked_message(text: str) -> str:
     return text
 
 
+def _kit_permissions() -> list[str]:
+    # Claude Code 2.1.357 ignores the allow rules and the default mode of a project's
+    # settings with -p until someone has trusted the folder in a terminal.
+    saved = json.loads((chat.KIT / ".claude/settings.json").read_text())["permissions"]
+    allowed = ",".join(saved["allow"])
+    return ["--permission-mode", saved["defaultMode"], "--allowedTools", allowed]
+
+
 def command(session: str | None) -> list[str]:
     settings = chat.COMMAND[: chat.COMMAND.index("--")]
     resume = ["--resume", session] if session else []
     return [
         *settings,
+        *_kit_permissions(),
         *NEW_SESSION_ARGS,
         "--append-system-prompt",
         PAGE_PROMPT,
