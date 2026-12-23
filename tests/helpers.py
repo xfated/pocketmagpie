@@ -324,7 +324,8 @@ def add_question_of(folder, question, pictures=()):
     for name in pictures:
         (made / name).write_bytes(b"picture")
     media = questions.QuestionMedia(
-        show=[questions.Media(kind="picture", file=name) for name in pictures]
+        show=[questions.Media(kind="picture", file=name) for name in pictures],
+        options=[[] for _ in question.get("options", [])],
     )
     questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
     draft = questions.QuestionDraft.model_validate(question)

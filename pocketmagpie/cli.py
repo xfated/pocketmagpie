@@ -6687,9 +6687,10 @@ def ask_(
     Look at the answer's sheet before saying that the question is there. A JSON that
     starts with `-` goes after `--`.
     """
+    parent = os.getppid()
     folder = announced_folder()
     made, sheet = ask_question(folder, text)
-    found = wait_for_answer(folder, made.id, wait)
+    found = wait_for_answer(folder, made.id, wait, parent)
     extra = {"sheet": str(sheet) if sheet else None}
     _print_question(found, extra, as_json)
     _mark_read_once_shown(folder, [found])
@@ -6707,9 +6708,7 @@ def list_questions(
     found = [
         each
         for each in kept_questions(folder)
-        if everything
-        or each.state == "open"
-        or (each.state == "answered" and not each.read)
+        if everything or each.state == "open" or each.unread
     ]
     rows = [question_row(each) for each in found]
     if as_json:
@@ -6732,7 +6731,7 @@ def wait_for_a_question(
 ) -> None:
     """Wait for the answer to a question. Its state stays open if none comes."""
     folder = announced_folder()
-    found = wait_for_answer(folder, id_, seconds)
+    found = wait_for_answer(folder, id_, seconds, os.getppid())
     _print_question(found, {}, as_json)
     _mark_read_once_shown(folder, [found])
 

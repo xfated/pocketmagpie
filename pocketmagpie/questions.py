@@ -171,6 +171,10 @@ class Question(QuestionDraft):
     read: bool = False
     media: QuestionMedia
 
+    @property
+    def unread(self) -> bool:
+        return self.state == "answered" and not self.read
+
 
 class Questions(State):
     questions: list[Question] = Field([])
@@ -304,7 +308,7 @@ def withdraw_question(folder: Folder, id_: int) -> Question:
 
 
 def mark_read(folder: Folder, found: list[Question]) -> None:
-    unread = {each.id for each in found if each.state == "answered" and not each.read}
+    unread = {each.id for each in found if each.unread}
     if actor() != "claude" or not unread:
         return
     with _changed(folder) as kept:
@@ -316,9 +320,7 @@ def mark_read(folder: Folder, found: list[Question]) -> None:
 def waiting(kept: list[Question]) -> Waiting | None:
     found = Waiting(
         open=[each.id for each in kept if each.state == "open"],
-        answers_to_read=[
-            each.id for each in kept if each.state == "answered" and not each.read
-        ],
+        answers_to_read=[each.id for each in kept if each.unread],
     )
     return found if found.open or found.answers_to_read else None
 
@@ -335,9 +337,8 @@ def _telling_that_claude_waits(
     return locked(wait_lock(folder, id_), kind=fcntl.LOCK_SH)
 
 
-def wait_for(folder: Folder, id_: int, seconds: float) -> Question:
+def wait_for(folder: Folder, id_: int, seconds: float, parent: int) -> Question:
     end = time.monotonic() + seconds
-    parent = os.getppid()
     found = question(folder, id_)
     if found.state == "open" and seconds > 0:
         with _telling_that_claude_waits(folder, id_):

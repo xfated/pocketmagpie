@@ -707,10 +707,12 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
 
 
 ANSWERS_SHOWN = 5
+NOT_READ = "it stopped before reading. It reads your answer when you next write to it."
 
 
 def _questions(request: Request) -> Response:
     folder = active_folder()
+    telling = _is_telling(folder)
     kept = asked_questions(folder)
     answered = sorted(
         (each for each in kept if each.answer),
@@ -722,16 +724,27 @@ def _questions(request: Request) -> Response:
             "open": [
                 _question_card(folder, each) for each in kept if each.state == "open"
             ],
-            "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN]),
+            "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN], telling),
         }
     )
 
 
-def _answered_cards(folder: Folder, answered: list[Question]) -> list[dict[str, Any]]:
+def _is_telling(folder: Folder) -> bool:
+    now = _talk.state(folder)
+    return bool(now["working"] or now["waiting"])
+
+
+def _answered_cards(
+    folder: Folder, answered: list[Question], telling: bool
+) -> list[dict[str, Any]]:
     said = talk.conversation(folder).lines
     return [
         _question_card(folder, each)
-        | {"read": each.read, "problem": _telling_problem(said, each)}
+        | {
+            "read": each.read,
+            "problem": _telling_problem(said, each)
+            or (NOT_READ if each.unread and not telling else None),
+        }
         for each in answered
     ]
 
@@ -752,7 +765,6 @@ def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
     def shown(media: list[Media]) -> list[dict[str, Any]]:
         return [_question_picture(folder, found.media, each) for each in media]
 
-    pictures = found.media.options
     card: dict[str, Any] = {
         "id": found.id,
         "key": found.media.folder,
@@ -765,9 +777,11 @@ def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
                 "number": number,
                 "label": option.label,
                 "detail": option.detail,
-                "show": shown(pictures[number - 1] if number <= len(pictures) else []),
+                "show": shown(media),
             }
-            for number, option in enumerate(found.options, 1)
+            for number, (option, media) in enumerate(
+                zip(found.options, found.media.options, strict=True), 1
+            )
         ],
     }
     if found.answer:

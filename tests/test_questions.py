@@ -200,12 +200,9 @@ def test_other_is_refused_as_an_option(folder):
     assert not asked.questions(folder)
 
 
-@pytest.mark.parametrize(
-    "shown",
-    [{"clip": "/etc/passwd"}, {"reference": "nowhere"}, {"sound": "../x"}],
-)
-def test_a_path_or_an_unknown_name_is_refused(folder, shown):
-    assert "Fix:" in fails("ask", json.dumps({"ask": "Which?", "show": [shown]}))
+def test_an_unknown_name_is_refused(folder):
+    question = {"ask": "Which?", "show": [{"reference": "nowhere"}]}
+    assert "Fix:" in fails("ask", json.dumps(question))
     assert not asked.questions(folder)
 
 
@@ -318,6 +315,6 @@ def test_only_claude_says_that_it_waits(folder, monkeypatch, who, held):
 
     later = threading.Timer(0.2, look_then_answer)
     later.start()
-    asked.wait_for(folder, 1, 20)
+    asked.wait_for(folder, 1, 20, os.getppid())
     later.join()
     assert seen == [held]

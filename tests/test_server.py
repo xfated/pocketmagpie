@@ -2079,13 +2079,13 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome
     box.fill("")
     page.get_by_text("Cool").click()
     page.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Saved.").wait_for()
+    page.locator(".ask-next").wait_for()
     assert questions.question(folder, 1).answer.picked == [2]
 
     add_question_of(folder, TWO_COLOURS)
     page.get_by_placeholder("Type your own answer").fill("Something greener")
     page.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Saved.").nth(1).wait_for()
+    page.locator(".ask-next").nth(1).wait_for()
     assert questions.question(folder, 2).answer.words == "Something greener"
     assert not errors
 
@@ -2111,6 +2111,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chro
         card.get_by_text("Cool").click()
         card.get_by_role("button", name="Send answer").click()
 
+    monkeypatch.setattr(server, "_is_telling", lambda folder: True)
     pick_on(cards.nth(0))
     expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
     with questions._changed(folder) as kept:
@@ -2124,6 +2125,9 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chro
     expect(cards.nth(1)).to_contain_text(
         f"Your answer is saved, but Claude didn't get it: {talk.ENDED_EARLY}"
     )
+    with questions._changed(folder) as kept:
+        kept[1].read = True
+    expect(cards.nth(1)).to_contain_text("Claude has your answer.")
 
     pick_on(cards.nth(2))
     expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")

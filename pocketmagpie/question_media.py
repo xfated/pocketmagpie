@@ -49,6 +49,7 @@ from pocketmagpie.state import (
     Folder,
     Seconds,
     UserError,
+    clip_fix,
     refuse_links,
     replace_file,
 )
@@ -275,8 +276,7 @@ class _Maker:
         files = {file.clip: file for file in clips(self.folder)}
         file = files.get(shown.clip)
         if file is None or file.video is None:
-            names = ", ".join(map(str, files)) or "none yet, after pmag scan"
-            raise UserError(f"That isn't a clip. Fix: pick one of {names}")
+            raise UserError(f"That isn't a clip. Fix: {clip_fix(files)}")
         if file.kind == "photo" and shown.from_ is not None:
             raise UserError(f"{file.clip} is a photo. Fix: leave out from and to")
         path = ready_proxy(self.folder, file)

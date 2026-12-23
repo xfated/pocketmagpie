@@ -71,7 +71,7 @@ function followUp(answered) {
     if (!line) continue;
     if (read) line.textContent = "Claude has your answer.";
     else if (problem) line.textContent = `Your answer is saved, but Claude didn't get it: ${problem}`;
-    if (read || problem) telling.delete(key);
+    if (read) telling.delete(key);
   }
 }
 
@@ -132,10 +132,12 @@ function questionNode(question) {
     node.scrollIntoView({ block: "nearest" });
   };
   node.append(
-    title(question),
-    ...[question.detail && el("p", { className: "ask-detail" }, question.detail)].filter(Boolean),
-    ...[shared(question.show)].filter(Boolean),
-    form,
+    ...[
+      title(question),
+      question.detail && el("p", { className: "ask-detail" }, question.detail),
+      shared(question.show),
+      form,
+    ].filter(Boolean),
   );
   return node;
 }

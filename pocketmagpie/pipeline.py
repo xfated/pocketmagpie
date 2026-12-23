@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pydantic import SerializerFunctionWrapHandler, model_serializer
+from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.analyse import Shot, Shots, analyse, analyse_step, load_shots
@@ -90,16 +90,9 @@ class Status(State):
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
-    questions: Waiting | None = None
-
-    @model_serializer(mode="wrap")
-    def _leave_out_no_questions(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        shown: dict[str, Any] = handler(self)
-        if self.questions is None:
-            shown.pop("questions", None)
-        return shown
+    questions: Waiting | None = Field(
+        default=None, exclude_if=lambda found: found is None
+    )
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
