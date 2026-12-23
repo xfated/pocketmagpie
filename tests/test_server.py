@@ -1144,6 +1144,20 @@ def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
     assert errors == []
 
 
+def test_the_review_says_why_nothing_can_be_read_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    def fail(_):
+        raise UserError("The state is broken. Fix: ask for help")
+
+    monkeypatch.setattr(server.pipeline, "status", fail)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    expect(page.locator("#review-empty")).to_contain_text("The state is broken")
+    assert errors == []
+
+
 def test_escape_leaves_the_comment_box_and_keeps_the_words_in_chrome(
     address, trip, chrome
 ):

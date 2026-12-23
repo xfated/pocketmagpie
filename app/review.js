@@ -33,8 +33,9 @@ export async function refresh() {
   if (!found) return false;
   if (location.hash !== asked || wanted !== askedDraft) return true;
   if (wanted === found.newest) wanted = null;
-  const choices = found.drafts.map((draft) => [draft.name, choice(draft, found.comments)]);
-  draw($("review-which"), [choices, found.shown], () => which(choices, found.shown));
+  const choices = (found.drafts ?? []).map((draft) => [draft.name, choice(draft, found.comments)]);
+  draw($("review-which"), choices, () => which(choices));
+  if (choices.length) $("review-which").firstChild.value = found.shown;
   now = found.timeline ?? null;
   $("cut").hidden = !now;
   draw($("review-empty"), [found.error, found.shown, found.clips?.working], () => empty(found));
@@ -83,11 +84,10 @@ function choice(draft, comments) {
   return [draftLabel(draft), open && count(open, "open comment")].filter(Boolean).join(", ");
 }
 
-function which(choices, shown) {
+function which(choices) {
   if (!choices.length) return [];
   const options = choices.map(([value, text]) => el("option", { value }, text));
   const picker = el("select", { ariaLabel: "Draft" }, ...options);
-  picker.value = shown;
   picker.addEventListener("change", () => openDraft(picker.value));
   return [picker];
 }
