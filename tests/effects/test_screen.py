@@ -270,6 +270,75 @@ def test_parts_are_drawn_in_order(tmp_path):
     assert drawn(tmp_path, red, white)[0][160, 90, 1] > 240
 
 
+@pytest.mark.parametrize(("wide", "tall"), SIZES)
+def test_a_row_of_copies_is_the_same_as_separate_boxes(wide, tall, tmp_path):
+    one = {"part": "box", "x": 0.2, "y": 0.2, "width": 0.05, "height": 0.05}
+    row = {**one, "copies": 3, "step_x": 0.25, "step_y": 0.3}
+    apart = [{**one, "x": 0.2 + 0.25 * n, "y": 0.2 + 0.3 * n} for n in range(3)]
+    made = drawn(tmp_path, row, size=(wide, tall))
+    assert (made == drawn(tmp_path, *apart, size=(wide, tall))).all()
+
+
+def test_copies_move_together_and_may_run_out_of_the_frame(tmp_path):
+    part = {
+        **DOT,
+        "x": keys((0, 0.2), (0.5, 0.5)),
+        "copies": 64,
+        "step_x": 0.4,
+    }
+    frames = drawn(tmp_path, part, frames=20)
+    first, last = (np.where(lit(frames[n])[160])[0] for n in (0, 19))
+    assert first.min() + 0.3 * 180 == pytest.approx(last.min(), abs=1)
+    assert len(first) and len(last)
+
+
+def test_corners_without_round_are_drawn_as_before(tmp_path):
+    part = {"part": "corners", "width": 0.4, "height": 0.4, "arm": 0.05, "line": 0.01}
+    plain = drawn(tmp_path, part)
+    assert (plain == drawn(tmp_path, {**part, "round": 0})).all()
+
+
+def test_round_corners_curve_and_keep_their_arms(tmp_path):
+    part = {"part": "corners", "width": 0.4, "height": 0.4, "arm": 0.1, "line": 0.015}
+    square = drawn(tmp_path, part)[0]
+    curved = drawn(tmp_path, {**part, "round": 1})[0]
+    left, top, right, bottom = bounds(square)
+    assert bounds(curved) == pytest.approx((left, top, right, bottom), abs=1)
+    for x, y in ((left, top), (right - 1, top), (left, bottom - 1)):
+        assert lit(square)[y, x] and not lit(curved)[y, x]
+    assert lit(curved)[top + 1, left + 31] and lit(curved)[top + 31, left + 1]
+    bend = curved[top : top + 16, left : left + 16]
+    assert lit(bend).any()
+
+
+@pytest.mark.parametrize(
+    ("part", "new"),
+    [
+        ({"part": "box"}, {"copies", "step_x", "step_y"}),
+        ({"part": "corners"}, {"round"}),
+        ({"part": "histogram"}, {"of_x", "of_y", "of_width", "of_height"}),
+    ],
+)
+def test_new_settings_left_out_stay_out_of_what_is_saved(part, new):
+    saved = effects.check("screen", {"parts": [part]})["parts"][0]
+    dumped = saved if isinstance(saved, dict) else saved.model_dump()
+    assert not new & set(dumped)
+
+
+def test_a_histogram_can_measure_one_part_of_the_shot(tmp_path):
+    part = {"part": "histogram", "x": 0.5, "y": 0.1, "width": 0.5, "height": 0.1}
+    shot = np.zeros((1, 320, 180, 3), np.uint8)
+    shot[:, 160:] = 230
+
+    def middle_of_the_bars(**of) -> float:
+        made = through_effect("screen", shot, cache=tmp_path, parts=[{**part, **of}])
+        changed = (made.astype(int) != shot).any(axis=3)[0, 16:48]
+        return np.where(changed.any(axis=0))[0].mean()
+
+    assert middle_of_the_bars(of_y=0.25, of_height=0.5) < 70
+    assert middle_of_the_bars(of_y=0.75, of_height=0.5) > 120
+
+
 def test_the_histogram_follows_the_shot(tmp_path):
     part = {"part": "histogram", "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.2}
     shot = np.zeros((4, 320, 180, 3), np.uint8)

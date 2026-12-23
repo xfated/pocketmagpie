@@ -1966,7 +1966,8 @@ def build(
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
     needs a matte, without soft.
-    At most three insets can be on screen at once. An inset's `sound` is a level
+    At most three insets that play can be on screen at once, and five with frozen ones.
+    An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a

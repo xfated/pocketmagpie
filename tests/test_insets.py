@@ -401,6 +401,25 @@ def test_a_fourth_inset_at_the_same_time_is_refused(folder):
     pmag("build", json.dumps(shots(*each[:3])))
 
 
+def test_frozen_insets_stand_beside_three_that_play_up_to_five_in_all(folder):
+    def inset(n: int, **given) -> dict:
+        return {
+            "clip": GREEN,
+            "in": 0,
+            "from": 0,
+            "to": 0.5,
+            "box": box(0.1 + 0.15 * n, 0.5, 0.1, 0.1),
+            **given,
+        }
+
+    three = [inset(n) for n in range(3)]
+    frozen = [inset(n, freeze=True) for n in range(3, 6)]
+    pmag("build", json.dumps(shots(*three, *frozen[:2])))
+    result = CliRunner().invoke(app, ["build", json.dumps(shots(*three, *frozen))])
+    assert result.exit_code != 0
+    assert "only 5 can be on screen" in result.output + result.stderr
+
+
 def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
     folder, monkeypatch
 ):

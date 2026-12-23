@@ -198,7 +198,8 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
-- At most three insets can be on screen at the same time, a clip that is too short is refused
+- At most three insets that play can be on screen at the same time, and five in all when the
+  others are frozen (`freeze`). A clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
 - For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
