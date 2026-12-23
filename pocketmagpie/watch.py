@@ -964,23 +964,29 @@ def _queue_running(folder: Folder) -> bool:
     return is_locked(_lock_path(folder))
 
 
+def merged_spans(
+    spans: Iterable[tuple[Seconds, Seconds]],
+) -> list[tuple[Seconds, Seconds]]:
+    merged: list[tuple[Seconds, Seconds]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def _merged_windows(
     file: File, shots: list[Shot], settings: WatchSettings
 ) -> list[tuple[Seconds, Seconds]]:
     assert file.video
-    around = sorted(
+    spans = merged_spans(
         (
             max(0, shot.in_ - settings.margin),
             min(shot.out + settings.margin, file.video.duration),
         )
         for shot in shots
     )
-    spans: list[tuple[Seconds, Seconds]] = []
-    for start, end in around:
-        if spans and start <= spans[-1][1]:
-            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
-        else:
-            spans.append((start, end))
     return [
         piece
         for start, end in spans
@@ -1385,46 +1391,48 @@ def note_read(folder: Folder, parts: Iterable[ClipResult]) -> None:
         read.save(_read_path(folder))
 
 
-def unread_results(folder: Folder) -> list[str]:
+def saved_parts(folder: Folder, files: list[File]) -> dict[str, list[ClipResult]]:
     try:
         view = _saved_view(folder)
     except UserError:
-        return []
-    read = set(_read_results(folder).parts)
-    unread = []
-    for file in kept_clips(folder):
+        return {}
+    found: dict[str, list[ClipResult]] = {}
+    for file in files:
         assert file.clip
         try:
-            kept = _kept_results(folder, file, *view)
+            found[file.clip] = _kept_results(folder, file, *view).parts
         except UserError:
             continue
-        if any(_part_fingerprint(part) not in read for part in kept.parts):
-            unread.append(file.clip)
-    return unread
+    return found
+
+
+def unread_results(folder: Folder) -> list[str]:
+    read = set(_read_results(folder).parts)
+    return [
+        clip
+        for clip, parts in saved_parts(folder, kept_clips(folder)).items()
+        if any(_part_fingerprint(part) not in read for part in parts)
+    ]
 
 
 def event_actions(folder: Folder) -> list[Action]:
-    found: list[Action] = []
-    for file in clips(folder):
-        assert file.clip
-        try:
-            kept = saved_results(folder, file.clip)
-        except UserError:
-            continue
-        found += [
-            Action(
-                file=file.id,
-                start=event.start,
-                end=event.end,
-                what=event.what,
-                source="notes",
-                sure=event.sure,
-            )
-            for result in kept.parts
-            if result.notes
-            for event in result.notes.events
-            if event.start is not None and event.end is not None and event.what
-        ]
+    files = clips(folder)
+    parts = saved_parts(folder, files)
+    found = [
+        Action(
+            file=file.id,
+            start=event.start,
+            end=event.end,
+            what=event.what,
+            source="notes",
+            sure=event.sure,
+        )
+        for file in files
+        for result in parts.get(file.clip or "", [])
+        if result.notes
+        for event in result.notes.events
+        if event.start is not None and event.end is not None and event.what
+    ]
     return list(dict.fromkeys(found))
 
 

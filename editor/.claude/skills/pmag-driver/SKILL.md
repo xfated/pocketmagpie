@@ -73,6 +73,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `left_out` appears, rows are missing: narrow with more filters.
 - An answer with `pages` is not whole: run the same command with `--page 2`, and on to the
   last page, before you plan from it.
+- `pmag tags groups --json` is a cheap overview of what the clips show, and
+  `pmag tags find <words> --json` shortlists clips before you read them one by one. Fix a tag
+  that stills show is wrong with `pmag tags add` or `pmag tags remove` (study-clips).
 - `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
   The answer's `excluded` says whether that clip is left out.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
