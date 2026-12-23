@@ -37,6 +37,9 @@ do each step; this one says what changes:
 - Choose the thread first (craft), then the few links that carry it, each for the two shots it
   joins, and write them as motifs. Different links are fine while they carry the same thread. The
   same job gets the same transition with the same settings through the whole video.
+- Before you choose, find the longest run of plain cuts and the weakest third of each pitch, and
+  give them an idea as good as the best one. Then ask what a bolder editor would have done with
+  these clips, and take it when the tools can do it. A calm brief is no reason for a dull edit.
 - The vibe sets the pace. A calm vibe holds its shots and a punchy one cuts fast, and both
   still turn with the song.
 - Say in one line which you chose and why, and go on.
@@ -49,8 +52,9 @@ Then each round:
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
-   dull video good, so also ask what the weakest five seconds are and whether the opening
-   makes someone stay. Think of the notes a demanding viewer would give, and find the cause
+   dull video good, so also ask what the weakest five seconds are, whether the opening
+   makes someone stay, and whether the last third has an idea of its own. Rework that part, even
+   when nothing in it is wrong. Think of the notes a demanding viewer would give, and find the cause
    behind each as fix-comments says.
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
    note. "It is only small" is no reason. Something no edit can change, such as a soft
@@ -66,8 +70,9 @@ Stop when one of these is true:
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
-  render it if it has no draft, and give any place still bad in `pmag vet` a plain cut or leave
-  that effect out. A fix that you could offer the user is a round you still
+  render it if it has no draft, and look for another way to do the same job at any place still bad in
+  `pmag vet`: another recipe, another shot, another moment. Only when that fails too does it get
+  a plain cut. A fix that you could offer the user is a round you still
   owe. When one fix brings back an older failure, look for a third way that settles both, such
   as another start in the clip, a shorter neighbour or another order.
 - **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,

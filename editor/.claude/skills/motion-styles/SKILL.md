@@ -31,7 +31,7 @@ When two fit:
 - A soft or mid-tempo song decides nothing by itself: go by the material and the story.
 - Still two? Take the one that needs less on screen.
 
-**No style** is often right. A video with no text or graphics needs none, and one small caption
+**No style** can be right. A video with no text or graphics needs none, and one small caption
 or a name needs only a plain fade. A title is worth a style when the video opens, turns or ends
 on it. A full sentence, such as something a person said, fades in whole or line by line,
 also in Quiet. A look that the user showed or saved in taste comes before
@@ -45,7 +45,8 @@ and when the user's last video had the same style, check that this one really as
   the next, look like two templates. A big change of part can go calmer or stronger inside the
   same style.
 - The style is for the few places where something has to move: the opening, a change of part,
-  the end, or the same label on each place. Other shots get plain cuts, and a set of 25 pictures
+  the end, or the same label on each place. It covers words and graphics and says nothing against
+  transitions between the other shots. A set of 25 pictures
   still lands only a few at a time in one or two places.
 - One font, or two that build-edit allows, one accent colour and one set of times for the whole video. The fonts in the
   recipes only show the kind of letter that suits the style: choose from `pmag fonts`.

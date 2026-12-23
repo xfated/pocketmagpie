@@ -13,8 +13,10 @@ footage and the user's comments, and the pitch says why.
 Whatever the mode, the user can post what you show them as it is, without checking it, and it
 looks like the work of a good creator today:
 
-- The footage carries it. An effect moves the footage or answers something in it. One that
-  would sit just as well on anyone's clips looks like a template: leave it out.
+- The footage carries it, and the edit does something with it that the viewer hasn't seen a
+  hundred times. The best effects come out of what is in the shot: its light, its edge, the way
+  it moves. When an effect would sit just as well on anyone's clips, don't drop it: find what in
+  these clips it could start from.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
 - Colour and light look meant: skin looks right, and the shots of one part match. Footage that
@@ -25,8 +27,12 @@ An old look is fine when it is the idea, such as home video, and wrong when it i
 
 What looks current changes, and what you learned has a date. Take it first from what this user
 shows you: their references, the techniques they saved, the drafts they picked and their newest
-taste notes. When nothing there tells you, keep it plain rather than guess at a trend, and ask
-for a video they like when you show the draft.
+taste notes. When nothing there tells you, choose the stronger idea of the two you have, and
+ask for a video they like when you show the draft.
+
+**Playing safe is a fault too.** Clean and forgettable is not what they asked for. In a creative
+reel, try the bold version first, look at the draft, and tone down only what fails there. In a
+simple or a cinematic one, be as bold with the choice and the length of the shots.
 
 ## Story
 
@@ -70,10 +76,20 @@ light, a colour, a shape, a line, a movement, a person, an object or the title i
   again, with nothing new, is a repeat and not a return.
 - Everything else belongs to the same family: words in one type and place, frames and lines of
   one weight, one light and one pair of colours, sounds of one kind.
-- The ending answers the opening: the same words come back smaller, the shape closes, the light
-  goes out where it came from.
-- Between those links are plain cuts and shots that hold. When every cut carries something, none
-  of them counts.
+- It runs to the last shot. Most edits spend their ideas in the first half and end as a row of
+  nice shots: plan the last third with as much invention as the first, and bring the thread back
+  there at its strongest.
+- The ending answers the opening in the picture and not only in words: the shape closes, the
+  light goes back to where it came from, and it gets the time to be seen.
+
+**Chain the moves.** The strongest stretches have no loose cut in them: each move leaves something
+on the screen that the next one picks up. A camera swing goes on as the next shot's pan, a light
+runs along an edge there, the edge stays as a line, the line divides the frame, and new places come
+in on both sides of it. To plan one, ask after every move what is left on the screen (a line, a shape, a
+direction, an empty area, a cut-out, a word) and what could start from it. One idea then carries
+several shots, where a new trick at each cut would only show several tricks. Build one or two
+such chains where the song asks for them, three to six shots each, and let a held shot stand
+before or after.
 
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
@@ -173,7 +189,7 @@ body. Break the chain only on purpose, best where the song changes.
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with
   several, along the light that is already there.
 - A change of look marks a change of part, such as night after day, or the past.
-- Ask what each effect does for the idea. One that does nothing makes the reel look
+- Ask what each effect does for the idea. Give one that does nothing a job, or it makes the reel look
   cheaper.
 
 ### What makes it look filmed

@@ -89,8 +89,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
-  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) is not
-  repeated within four bars, every heavy transition has a sound near its cut unless it was
+  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) that comes
+  back soon is part of a chain or has a reason, every heavy transition has a sound near its cut unless it was
   left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
   draft's stills.
 - Each change in `song_parts` is seen as well as heard: a cut on it, or something in
@@ -126,7 +126,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   meant, and no shot is too dark or falls out of it. When the video still looks like it came
   from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated or unfinished, and fix it.
+  template, dated, unfinished or too safe, and fix it. A run of plain cuts that nothing holds
+  together is the most common one, and it sits mostly in the last third.
+- A drawn thing, such as a line, a grid or a caption, leaves when its job is done. It doesn't
+  lie over the best picture, and a small caption that stays is read on the busiest shot under it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
   used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.

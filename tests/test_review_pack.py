@@ -618,7 +618,7 @@ TWO_FILES = separate_files(CUT, CUT)
                 then("reveal", matte=BOX),
                 CUT,
             ),
-            {},
+            {"checks": CheckSettings(transition_kinds=3)},
             [("transitions", None, [1, 2, 3, 4])],
         ),
         (

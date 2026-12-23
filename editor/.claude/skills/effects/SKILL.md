@@ -14,7 +14,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 
 - Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
   carries motion across a cut, a flash marks a beat, a tile change says "another place, same
-  trip". An effect with no job is noise.
+  trip". Give each effect a job, and combine them: two or three recipes that hand something to
+  each other make a moment that no single one does (craft, "Chain the moves").
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
 - Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
@@ -55,8 +56,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   owner which word or moment it should hit.
 - To carry something from one shot into the next (craft, "One thread through the whole video"), see
   **Recipes that link two shots**.
-- Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
-  one accent colour for flashes and lines.
+- One accent colour for flashes and lines. Heavy transitions (zoom, push, tiles) may follow
+  each other in a chain; scattered over the reel with nothing between them, they wear out.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
@@ -510,12 +511,12 @@ shots and never from the list:
    matters: a new place, a change of mood, the start of a chorus. Leave ordinary cuts as cuts.
    A note without that line: look at a still of each shot instead.
 2. Check the **Needs** of a transition against both shots. If one is missing, or the **Not**
-   line fits the video, leave it out. No showpiece at all is a good answer.
+   line fits the video, look for another one, or for a chain of simpler recipes.
 3. Look at one still of each side of the cut (`pmag frames`) and set the numbers from what
    you see: where the horizon, the subject or the colourful line sits. The numbers below are
    examples.
-4. Use one or two kinds in a video, each once, far apart. More fit only when all of them carry
-   the video's thread (craft). Give it its full length on the
+4. Use as many as carry the video's thread or a chain of moves (craft), and each kind once
+   unless it returns on purpose. Give it its full length on the
    song: most last 1 to 2 seconds, and the memory wall nearly 3, so each shot needs about half that
    much spare footage past the cut, and the song needs a phrase that carries it, not a run of
    fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.
