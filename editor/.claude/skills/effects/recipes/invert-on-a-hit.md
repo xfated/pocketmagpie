@@ -1,0 +1,1 @@
+**Invert on a hit**, the shot turned to its negative for a split second (`difference` with white): `{"effects": [{"effect": "flat", "from": 30.0, "to": 30.07, "settings": {"colour": "white", "blend": "difference"}}], "sounds": [{"sound": "hit", "at": 30.0, "volume": -4}]}`

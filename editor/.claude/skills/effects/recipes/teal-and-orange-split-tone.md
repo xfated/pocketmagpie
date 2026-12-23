@@ -1,0 +1,1 @@
+**Teal and orange split tone**, teal in the shadows and orange in the highlights with the brightness unchanged (`balance` above 0 gives more of the picture to the orange): `{"effects": [{"effect": "colour_map", "from": 4.0, "to": 12.0, "settings": {"shadows": "#00485c", "highlights": "#ff9a3c", "strength": 0.7}}]}`

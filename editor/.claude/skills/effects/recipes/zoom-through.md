@@ -1,0 +1,1 @@
+**Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -12}]}`

@@ -1,0 +1,1 @@
+**Bar opening**, the first shot showing through a thin bar across the middle of black that opens to the whole frame (a black `flat` that shows where the band is not yet open): `{"effects": [{"effect": "flat", "from": 0.0, "to": 0.4, "settings": {"colour": "black", "mask": {"matte": "band", "settings": {"angle": 90}, "invert": true}}}]}`

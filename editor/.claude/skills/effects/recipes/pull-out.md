@@ -1,0 +1,1 @@
+**Pull-out**, the mirror of a zoom-through: the shot shrinks away from a point and the next one lands from far, growing to fill the frame, at one speed through the cut (`ease` takes the key eases): `{"then": {"transition": "zoom", "length": 0.6, "settings": {"way": "out", "ease": "linear"}}, "sounds": [{"sound": "whoosh", "at": "16b", "align": "peak", "volume": -12}]}`

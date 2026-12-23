@@ -28,7 +28,13 @@ number of seconds.
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
   `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.
 - **Give the exact edit.** `pmag build` alone prints the current edit. Change it and send it
-  back whole with `pmag build '<json>' --json`.
+  back whole with `pmag build '<json>' --json`, or with `pmag draft '<json>' --json` to see
+  the draft too.
+- **Change parts of a built edit.** Send only what changes, all of it in one list:
+  `pmag draft --changes '[{"set": "clips/3/until", "to": "9b"}, {"remove": "effects/2"},
+  {"insert": "sounds", "to": {"sound": "whoosh", "at": "8b"}}]' --json`. Numbers count from 1 and mean the edit as it was
+  printed, also after a removal in the same list. `pmag build --changes` does the same with
+  no draft.
 
 ## The edit
 
@@ -123,8 +129,8 @@ The values here are made up. Only the keys are fixed.
   cut, and `build` says how much is missing. The last shot can only cut
   or dip.
   `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
-  peak recipe suit only some pairs of shots: read "Transitions that need the right two shots"
-  in the effects skill before you use one.
+  peak recipe suit only some pairs of shots: read `joins.md` in the effects skill
+  before you use one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -194,7 +200,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   Such a box can move by `x` and `y` keys and reach outside the frame: the matte stays put on the
   frame while the box slides under it (see the effects skill, **Balloon lifts the scene**). It can't
   scale or turn by keys, and takes no `rotation` or `motion_blur`.
-  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
+  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, `cut-outs.md`).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
@@ -362,7 +368,7 @@ times to fit the reel, or build something else from the same effects.
    round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
    edge (see the effects skill, **Rounded frame**).
 2. Grade every shot and give the reel its look (grade), if that isn't done.
-3. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
+3. `pmag draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.
 

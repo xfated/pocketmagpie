@@ -1,0 +1,1 @@
+**Dividers only**, lines between clips or panels side by side with no outer edge: `{"effects": [{"effect": "grid", "from": 4.0, "to": 12.0, "settings": {"columns": 3, "rows": 1, "line": 0.004, "colour": "white", "outer": false}}]}`

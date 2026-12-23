@@ -1,0 +1,1 @@
+**Fisheye**, the shot bulging like a wide action camera, with a trace of colour at the edges; the corners stay covered, so the shot is zoomed in a little: `{"effects": [{"effect": "lens", "from": 4.0, "to": 6.0, "settings": {"bulge": 1, "fringe": 0.004}}]}`

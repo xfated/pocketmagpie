@@ -1,0 +1,1 @@
+**Mist filter**, a lens diffusion filter: highlights lifted and soft over a wide area: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"threshold": 0.3, "size": 0.12, "strength": 0.5}}]}`

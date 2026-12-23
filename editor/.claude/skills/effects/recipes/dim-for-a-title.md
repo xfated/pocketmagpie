@@ -1,0 +1,1 @@
+**Dim for a title**, the shot dims to half in 0.4 s and stays dim under the words (a fade with `amount`, then a `flat` at the same opacity): `{"effects": [{"effect": "fade", "from": 20.0, "to": 20.4, "settings": {"way": "out", "amount": 0.5, "ease": "cubic-out"}}, {"effect": "flat", "from": 20.4, "to": 23.0, "settings": {"opacity": 0.5}}]}`

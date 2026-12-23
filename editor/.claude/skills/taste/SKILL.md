@@ -31,7 +31,7 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
   sound, where it returns>"`.
 - When the user likes a part of a draft and wants it again, or asks you to keep it by a
-  name, save it as a technique (effects skill, "Saved techniques"). A technique keeps the
+  name, save it as a technique (effects skill, `saved-techniques.md`). A technique keeps the
   edit itself; a taste note keeps only words.
 - Sort every comment on a draft as the fix-comments skill says: what it says about videos
   in general becomes a taste note, and what is about one shot or caption stays with the video.

@@ -1,0 +1,1 @@
+**Drop-out before a hit**, the song falls away for half a second and then returns on the downbeat: `{"mix": {"song_volume": [{"at": 9.0, "value": 0}, {"at": 9.05, "value": -30}, {"at": 9.5, "value": -30}, {"at": 9.55, "value": 0}]}, "sounds": [{"sound": "hit", "at": 9.5, "volume": -4}]}`

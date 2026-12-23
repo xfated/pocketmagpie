@@ -1,0 +1,1 @@
+**Tiles in your own order**, tiles turning two at a time, a chosen tile first: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 3, "rows": 3, "order": "list", "sequence": [[2, 2]], "together": 2, "stagger": 0.9}}}}}`

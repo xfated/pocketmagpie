@@ -1,0 +1,2 @@
+**Glint on an object**, a soft bar of light that crosses only the object (`blend: add` makes it light): `{"effects": [{"effect": "shape", "from": 6.0, "to": 6.6, "settings": {"shape": "box", "colour": "white", "width": 0.4, "height": 2, "rotation": 20, "softness": 0.15, "opacity": 0.6, "x": [{"at": 6.0, "value": -0.3}, {"at": 6.6, "value": 1.3, "ease": "cubic-out"}], "blend": "add", "object": {"at": [0.5, 0.6]}}}]}`
+**Look for:** light that stops at the object's edge and doesn't spill onto what is behind it.

@@ -1,0 +1,1 @@
+**Bulge on a hit**, the picture swelling on the hit and settling flat: `{"effects": [{"effect": "lens", "from": 8.0, "to": 8.6, "settings": {"bulge": [{"at": 8.0, "value": 0.6}, {"at": 8.6, "value": 0, "ease": "cubic-out"}]}}], "sounds": [{"sound": "thump", "at": 8.0, "volume": -4}]}`

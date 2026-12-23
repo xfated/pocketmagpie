@@ -1,0 +1,1 @@
+**Punch on a hit**, a quick zoom that blurs outwards: `{"effects": [{"effect": "zoom_blur", "from": 8.0, "to": 8.4, "settings": {"strength": [{"at": 8.0, "value": 1}, {"at": 8.4, "value": 0, "ease": "cubic-out"}], "depth": 1.6, "blur": 0.7}}], "sounds": [{"sound": "hit", "at": 8.0, "volume": -4}]}`
