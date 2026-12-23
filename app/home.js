@@ -1,5 +1,7 @@
-import { $, ask, askAndWait, button, change, count, draw, el, icon, named, post, refreshNow, say, shownFolder } from "./common.js";
+import { $, ask, askAndWait, button, change, count, draw, el, facts, icon, named, post, refreshNow, say, shownFolder } from "./common.js";
+import { changesWaiting } from "./changes.js";
 import { openSheet } from "./sheet.js";
+import { stillAddress } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -54,11 +56,10 @@ export async function refresh({ folder, recent }) {
 
 const draftNumber = () => scenes.next_draft - 1;
 
-function changesSince() {
-  const { added, taken_out: out, open_notes: notes, waiting } = scenes;
-  if (waiting) return `Claude changed ${count(waiting, "tick")}. Have a look in Scenes.`;
-  const picks = [added && `${added} added`, out && `${out} taken out`, notes && count(notes, "note")].filter(Boolean);
-  if (picks.length) return `${picks.join(", ")} since then.`;
+function sinceTheDraft() {
+  const changes = changesWaiting(scenes);
+  if (changes) return `${changes} since then.`;
+  if (scenes.waiting) return `Claude changed ${count(scenes.waiting, "tick")}. Have a look in Scenes.`;
   return "Have a look, then tell Claude what to change.";
 }
 
@@ -70,7 +71,7 @@ function happening(status, pitches, videos) {
       title: "Getting your clips ready",
       text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : [],
-      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop"), "link"]] : [])] : [],
+      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop"), "plain"]] : [])] : [],
     };
   }
   if (talkIsWorking() || status.claude) {
@@ -87,7 +88,7 @@ function happening(status, pitches, videos) {
       text: "Put your videos and photos in this folder, then look again.",
       buttons: [
         ["Open the folder", () => change("/api/clips/show")],
-        ["Look for new clips", () => change("/api/prepare"), "link"],
+        ["Look for new clips", () => change("/api/prepare"), "plain"],
       ],
     };
   }
@@ -95,30 +96,31 @@ function happening(status, pitches, videos) {
     return {
       title: "Some clips aren't ready",
       text: `${clips.ready} of ${clips.total} are ready.`,
-      buttons: [["Get the rest ready", () => change("/api/prepare")], [...toScenes, "link"]],
+      buttons: [["Get the rest ready", () => change("/api/prepare")], [...toScenes, "plain"]],
     };
   }
-  const open = pitches.filter((pitch) => pitch.state === "open");
   const newest = videos[0];
-  if (open.length && (!newest || open.some((pitch) => Date.parse(pitch.at) > Date.parse(newest.at)))) {
-    return {
-      title: `Claude has ${count(open.length, "idea")} for you`,
-      text: "Pick the one you like, or say what would make it better.",
-      buttons: [["See the ideas", () => (location.hash = "#ideas")]],
-    };
-  }
-  if (newest?.final) {
+  const hasDraft = videos.some((video) => !video.final);
+  const open = pitches.filter((pitch) => pitch.state === "open");
+  if (newest?.final && !changesWaiting(scenes)) {
     return {
       title: "Your video is saved",
       text: "It's on the shelf with your finished videos.",
       buttons: [["Watch it", () => (location.hash = "#finished")]],
     };
   }
-  if (newest) {
+  if (hasDraft) {
     return {
-      title: `Draft ${draftNumber()} is ready to watch`,
-      text: changesSince(),
+      title: `Draft ${draftNumber()} is ready`,
+      text: sinceTheDraft(),
       buttons: [["Watch it", () => (location.hash = "#watch")]],
+    };
+  }
+  if (open.length) {
+    return {
+      title: `Claude has ${count(open.length, "idea")} for you`,
+      text: "Pick the one you like, or say what would make it better.",
+      buttons: [["See the ideas", () => (location.hash = "#ideas")]],
     };
   }
   return {
@@ -133,7 +135,7 @@ const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_
 function build() {
   const hello = el("div", { className: "hello" });
   const planet = el("div", { className: "planet" });
-  const trips = button("plain trips", "Your trips", showTrips);
+  const trips = button("plain trips", "Your trips", showTrips, { id: "home-trips" });
   $("home").replaceChildren(hello, planet, trips);
   new ResizeObserver(drawPlanet).observe(planet);
   return { hello, planet, trips };
@@ -168,15 +170,11 @@ async function choose() {
   }
 }
 
-const goodStills = () => {
-  const usable = scenes.scenes.filter((scene) => scene.proxy);
-  const best = [...usable].sort((one, two) => two.good - one.good || two.ticked - one.ticked);
-  return best.map((scene) => {
-    const moment = scene.moments[0];
-    const [start, end] = scene.part ?? (moment ? [moment.start, moment.end] : [0, scene.length ?? 0]);
-    return `/still/${scene.id}?at=${((start + end) / 2).toFixed(1)}`;
-  });
-};
+const goodStills = () =>
+  scenes.scenes
+    .filter((scene) => scene.proxy)
+    .sort((one, two) => two.good - one.good || two.ticked - one.ticked)
+    .map(stillAddress);
 
 function stopsFor(draft, final) {
   const [first, second = first] = goodStills();
@@ -253,13 +251,6 @@ function drawPlanet() {
   box.replaceChildren(land, ...links);
   if (focused) links.find((link) => link.hash === focused)?.focus({ preventScroll: true });
 }
-
-const facts = (pairs) =>
-  el(
-    "dl",
-    { className: "facts" },
-    ...pairs.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]),
-  );
 
 async function showTrips() {
   const [folders, project, found] = await Promise.all([ask("/api/folder"), ask("/api/project"), ask("/api/scenes")]);

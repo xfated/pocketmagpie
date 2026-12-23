@@ -1,14 +1,17 @@
-import { $, button, draw, el } from "./common.js";
+import { $, button, draw, el, say } from "./common.js";
 
 const sheet = $("sheet");
 let shown = null;
 let pressedOutside = false;
+let opener = "";
 
 export function openSheet(name, title, data, make) {
+  if (!sheet.open) opener = document.activeElement?.id;
   if (!sheet.open || shown !== name) {
     sheet.replaceChildren(
       el("div", { className: "head" }, el("h2", {}, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
       el("div", { className: "more" }),
+      el("p", { id: "sheet-said", role: "status" }),
     );
     shown = name;
   }
@@ -28,8 +31,20 @@ const isOutside = ({ target, clientX, clientY }) => {
 
 sheet.addEventListener("pointerdown", (event) => (pressedOutside = isOutside(event)));
 sheet.addEventListener("click", (event) => pressedOutside && isOutside(event) && closeSheet());
+function forgetWhatTheSheetSaid() {
+  const said = $("sheet-said");
+  if (said?.textContent && !said.classList.contains("failed") && $("message").textContent === said.textContent) say("");
+}
+
+function returnFocus() {
+  if (document.activeElement === document.body && opener) $(opener)?.focus({ preventScroll: true });
+}
+
 sheet.addEventListener("close", () => {
+  if (sheet.open) return;
+  forgetWhatTheSheetSaid();
   shown = null;
   sheet.replaceChildren();
+  returnFocus();
 });
 window.addEventListener("hashchange", closeSheet);

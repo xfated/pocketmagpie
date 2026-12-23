@@ -1,6 +1,8 @@
 import { el } from "./common.js";
 
 const MARGIN_FRAMES = 30;
+const CELL_HEIGHT = 54;
+const UPRIGHT_CELL_HEIGHT = 80;
 
 export const frameAt = (seconds, fps) => Math.floor(seconds * fps + 1e-6);
 export const middleOfFrame = (frame, fps) => (frame + 0.5) / fps;
@@ -9,13 +11,14 @@ export const firstFrameFrom = (seconds, fps) => Math.ceil(seconds * fps - 0.5 - 
 const sheetOf = (film, frame) => Math.floor(frame / (film.across * film.down));
 
 export function paintFrame(node, { film, name, inspo }, frame, width, height) {
+  const boxWidth = (height * film.width) / film.height;
   const sheet = sheetOf(film, frame);
   const place = frame % (film.across * film.down);
   const source = `/film/${encodeURIComponent(name)}/${sheet}${inspo ? "?kind=inspo" : ""}`;
   Object.assign(node.style, {
     backgroundImage: `url("${source}")`,
-    backgroundSize: `${film.across * width}px ${film.down * height}px`,
-    backgroundPosition: `${-(place % film.across) * width}px ${-Math.floor(place / film.across) * height}px`,
+    backgroundSize: `${film.across * boxWidth}px ${film.down * height}px`,
+    backgroundPosition: `${-(place % film.across) * boxWidth - (boxWidth - width) / 2}px ${-Math.floor(place / film.across) * height}px`,
   });
 }
 
@@ -115,8 +118,12 @@ export function filmStrip({ onFrame, onGrab }) {
   return {
     node,
     release: () => (held = false),
-    show(draft, inspo, cuts) {
-      const key = JSON.stringify([draft, inspo, cuts]);
+    show(draft, inspo, cuts, ratio) {
+      const upright = ratio < 1;
+      const height = upright ? UPRIGHT_CELL_HEIGHT : CELL_HEIGHT;
+      node.style.setProperty("--cell-height", `${height}px`);
+      node.style.setProperty("--cell-width", `${upright ? Math.round(height * ratio) : (height * 16) / 9}px`);
+      const key = JSON.stringify([draft, inspo, cuts, upright]);
       if (key === built) return;
       built = key;
       held = false;

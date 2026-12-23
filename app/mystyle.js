@@ -1,5 +1,5 @@
-import { $, APP_STOPPED, ask, button, clock, draw, el, icon, named, refreshNow, say, shownFolder, UNEXPECTED } from "./common.js";
-import { longDate, sheetProblem } from "./finished.js";
+import { $, APP_STOPPED, ask, button, clock, draw, el, icon, named, prefersStillness, refreshNow, say, shownFolder, UNEXPECTED } from "./common.js";
+import { longDate } from "./finished.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 
 const NOTE_LENGTH = 300;
@@ -173,11 +173,9 @@ function drawNote(note) {
       const text = words.value.trim();
       if (!text) return words.focus();
       if (await send("/api/taste/edit", { id, kind, topic, text })) closeSheet();
-      else sheetProblem();
     };
     const forget = async () => {
       if (await send("/api/taste/remove", { id: note.id })) closeSheet();
-      else sheetProblem();
     };
     return [
       el("p", { className: "soft" }, `${GROUPS.find(([kind]) => kind === note.kind)[1]}. ${learned(note)}`),
@@ -243,7 +241,7 @@ function openLook(look) {
   const video = el("video", {
     src: `/technique/${encodeURIComponent(look.name)}`,
     controls: true,
-    autoplay: true,
+    autoplay: !prefersStillness(),
     loop: true,
     playsInline: true,
     className: "example",
@@ -261,7 +259,6 @@ function drawLook(look) {
   };
   const remove = async () => {
     if (await send("/api/technique/remove", { name: look.name })) closeSheet();
-    else sheetProblem();
   };
   openSheet(opened.name, named(look.name), [look, asking], () => [
     video,

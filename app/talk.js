@@ -1,4 +1,4 @@
-import { $, ask, askAndWait, button, change, el, named, post, refreshNow, shownFolder } from "./common.js";
+import { $, ask, askAndWait, button, change, el, named, post, refreshNow, say, shownFolder } from "./common.js";
 import { openSheet } from "./sheet.js";
 
 const NEAR_END_PIXELS = 40;
@@ -165,27 +165,24 @@ const CHOOSE = "Choose it in the window on your Mac.";
 async function openAdd() {
   const project = await ask("/api/project");
   if (!project) return;
-  const status = el("p", { className: "soft", role: "status" });
   const rows = el("div", { className: "more" });
   const run = async (path, busy, what = {}) => {
-    status.textContent = busy;
-    const done = await askAndWait(path, { folder: shownFolder(), ...what });
-    status.textContent = done ? "Done." : $("message").textContent;
-    if (!done) return;
+    say(busy);
+    if (!(await askAndWait(path, { folder: shownFolder(), ...what }))) return;
+    say("Done.");
     const now = await ask("/api/project");
     if (now) fill(now);
     refreshNow();
   };
   const showClips = async () => {
-    if (!(await post("/api/clips/show"))) return (status.textContent = $("message").textContent);
-    status.textContent = "Put the new clips in the folder that opened, then look for them.";
+    if (!(await post("/api/clips/show"))) return;
+    say("Put the new clips in the folder that opened, then look for them.");
     look.hidden = false;
   };
   const look = button("go", "Look for new clips", async () => {
     look.disabled = true;
-    status.textContent = "Looking. This can take a few minutes, and you can close this.";
-    const done = await post("/api/prepare");
-    status.textContent = done ? "Your new clips are in Scenes." : $("message").textContent;
+    say("Looking. This can take a few minutes, and you can close this.");
+    if (await post("/api/prepare")) say("Your new clips are in Scenes.");
     look.disabled = false;
     refreshNow();
   });
@@ -202,7 +199,7 @@ async function openAdd() {
         entry("A song", song?.kept ? `${named(song.kept)} is in use` : "Any music file", () =>
           run("/api/song/add", CHOOSE),
         ),
-        entry("A video you love", names.length ? `In use: ${names.join(", ")}` : "Claude follows its pace, text and cuts", () =>
+        entry("An inspo video", names.length ? `In use: ${names.join(", ")}` : "Claude follows its pace, text and cuts", () =>
           run("/api/inspo/add", CHOOSE),
         ),
         ...inspo.map((each, at) =>
@@ -215,7 +212,7 @@ async function openAdd() {
     );
   }
   fill(project);
-  openSheet("add", "Add to this trip", null, () => [rows, status, look]);
+  openSheet("add", "Add to this trip", null, () => [rows, look]);
 }
 
 $("open-talk").onclick = () => (isOpen() ? closeTalk() : openTalk());

@@ -1,0 +1,166 @@
+import { button, el, icon, shownFolder } from "./common.js";
+import { tagCounts } from "./scene-tags.js";
+import { showStill, stillOf } from "./still.js";
+
+const NARROWEST_TILE_PIXELS = 172;
+const FEWEST_COLUMNS = 2;
+const UNTAGGED = "Everything else";
+
+const foldKey = () => `folded:${shownFolder()}`;
+
+function savedFolds() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(foldKey()) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+const mostShared = (counts) => (scene) =>
+  scene.tags.reduce((best, tag) => (counts.get(tag) > counts.get(best) ? tag : best), scene.tags[0]) ?? UNTAGGED;
+
+const dayOf = (scene) => (scene.day ? `Day ${scene.day}` : "No date");
+const dayNumber = (name) => Number(name.slice("Day ".length)) || Infinity;
+
+function ordered(names, byDay) {
+  const sizes = new Map();
+  for (const name of names) sizes.set(name, (sizes.get(name) ?? 0) + 1);
+  return [...sizes.keys()].sort((one, two) => {
+    if (byDay) return dayNumber(one) - dayNumber(two);
+    return (one === UNTAGGED) - (two === UNTAGGED) || sizes.get(two) - sizes.get(one) || one.localeCompare(two);
+  });
+}
+
+function arrange(parent, wanted) {
+  const focused = document.activeElement;
+  wanted.forEach((node, at) => {
+    if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] ?? null);
+  });
+  while (parent.children.length > wanted.length) parent.lastChild.remove();
+  if (focused !== document.activeElement && parent.contains(focused)) focused.focus({ preventScroll: true });
+}
+
+export function sceneGroups({ choose, sceneOf, open, changed }) {
+  const list = el("div", { className: "groups" });
+  const tiles = new Map();
+  const groups = new Map();
+  let folded = null;
+  const folds = () => (folded ??= savedFolds());
+
+  function fold(names, closed) {
+    for (const name of names) folds()[closed ? "add" : "delete"](name);
+    localStorage.setItem(foldKey(), JSON.stringify([...folds()]));
+    changed();
+  }
+
+  function fillRows() {
+    if (!list.clientWidth) return;
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    const fitting = Math.floor((list.clientWidth + gap) / (NARROWEST_TILE_PIXELS + gap));
+    const columns = Math.max(FEWEST_COLUMNS, fitting);
+    list.style.setProperty("--columns", columns);
+    for (const section of list.children) {
+      const group = groups.get(section.dataset.name);
+      section.style.setProperty("--span", folds().has(section.dataset.name) ? 1 : Math.min(group.scenes.length, columns));
+    }
+  }
+
+  new ResizeObserver(() => requestAnimationFrame(fillRows)).observe(list);
+  list.addEventListener("load", shapeTiles, true);
+
+  function shapeTiles() {
+    const loaded = [...tiles.values()].map(({ picture }) => picture).filter((picture) => picture.naturalWidth);
+    const upright = loaded.filter((picture) => picture.naturalHeight > picture.naturalWidth);
+    list.classList.toggle("upright", upright.length * 2 > loaded.length);
+  }
+
+  function newGroup(name) {
+    const group = { scenes: [] };
+    group.box = el("input", {
+      type: "checkbox",
+      id: `all-${name}`,
+      ariaLabel: `All of ${name} in the video`,
+      onchange: () => choose(group.scenes, group.box.checked),
+    });
+    const toggle = () => fold([name], !folds().has(name));
+    group.count = el("span", { className: "soft small" });
+    group.arrow = button("arrow", icon("fold"), toggle, { id: `fold-${name}` });
+    group.list = el("ul", { className: "tiles" });
+    const head = el("div", { className: "group-head" }, group.box, el("h3", { onclick: toggle }, name), group.count, group.arrow);
+    group.section = el("section", { className: "group" }, head, group.list);
+    group.section.dataset.name = name;
+    return group;
+  }
+
+  function updateGroup(name, mine) {
+    if (!groups.has(name)) groups.set(name, newGroup(name));
+    const group = groups.get(name);
+    group.scenes = mine;
+    const on = mine.filter((scene) => scene.ticked).length;
+    group.box.checked = on === mine.length;
+    group.box.indeterminate = on > 0 && on < mine.length;
+    group.count.textContent = `${on} of ${mine.length} in the video`;
+    const closed = folds().has(name);
+    group.section.classList.toggle("folded", closed);
+    group.arrow.ariaExpanded = String(!closed);
+    group.arrow.ariaLabel = `${closed ? "Open" : "Fold"} ${name}`;
+    group.list.hidden = closed;
+    if (!closed) arrange(group.list, mine.map(updateTile));
+    return group.section;
+  }
+
+  function newTile(id) {
+    const tile = {};
+    tile.picture = el("img", { alt: "", loading: "lazy", draggable: false });
+    tile.changed = el("b", { className: "new" });
+    tile.star = el("b", { className: "star", title: "Good moment" }, "★");
+    tile.name = el("span", {});
+    tile.see = button("see", "", () => open(id), { id: `see-${id}` });
+    tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.name);
+    tile.box = el("input", { type: "checkbox", id: `in-${id}`, onchange: () => choose([sceneOf(id)], tile.box.checked) });
+    tile.word = el("span", { ariaHidden: "true" }, "In video");
+    tile.item = el("li", { className: "scene" }, tile.see, el("label", { className: "tick" }, tile.box, tile.word));
+    return tile;
+  }
+
+  function updateTile(scene) {
+    if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
+    const tile = tiles.get(scene.id);
+    const stamp = JSON.stringify([scene.name, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
+    if (tile.stamp === stamp) return tile.item;
+    tile.stamp = stamp;
+    showStill(tile.picture, scene);
+    tile.item.classList.toggle("on", scene.ticked);
+    tile.changed.hidden = !scene.changed;
+    tile.changed.textContent = scene.changed === "added" ? "Claude added" : "Claude took out";
+    tile.changed.classList.toggle("gone", scene.changed === "taken_out");
+    tile.star.hidden = !scene.good;
+    tile.name.textContent = scene.name;
+    tile.see.title = scene.name;
+    tile.see.ariaLabel = `Look at ${scene.name}${scene.good ? ", a good moment" : ""}`;
+    tile.box.checked = scene.ticked;
+    tile.box.ariaLabel = `${scene.name} is in the video`;
+    tile.word.hidden = !scene.ticked;
+    return tile.item;
+  }
+
+  return {
+    list,
+    anyOpen: () => [...list.children].some((section) => !folds().has(section.dataset.name)),
+    foldAll() {
+      const names = [...list.children].map((section) => section.dataset.name);
+      fold(names, names.some((name) => !folds().has(name)));
+    },
+    show(all, matching, byDay) {
+      const groupOf = byDay ? dayOf : mostShared(tagCounts(all));
+      const found = new Map();
+      for (const scene of matching) {
+        if (!found.has(groupOf(scene))) found.set(groupOf(scene), []);
+        found.get(groupOf(scene)).push(scene);
+      }
+      const names = ordered(all.map(groupOf), byDay).filter((name) => found.has(name));
+      arrange(list, names.map((name) => updateGroup(name, found.get(name))));
+      fillRows();
+    },
+  };
+}

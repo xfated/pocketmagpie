@@ -1,15 +1,16 @@
 #ideas:not([hidden]), #finished:not([hidden]), #style:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 #ideas h1, #finished h1, #style h1 { font-size: clamp(25px, 3vw, 32px); line-height: 1.15; }
-#ideas .problem, #finished .problem, #sheet .problem { padding: 12px 20px; border-radius: 22px; background: var(--deep); overflow-wrap: anywhere; }
-#ideas .nothing, #finished .nothing { display: grid; justify-items: start; gap: 14px; padding: 22px; border-radius: 26px; background: var(--card); }
+#ideas .problem, #finished .problem { padding: 12px 20px; border-radius: var(--round); background: var(--deep); overflow-wrap: anywhere; }
+#ideas .nothing, #finished .nothing { display: grid; justify-items: start; gap: 14px; padding: 22px; border-radius: var(--round); background: var(--card); }
 
 #finished .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; }
 #finished .shelf button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; text-align: left; line-height: 1.3; }
 #finished .shelf b { font-size: 19px; }
 #finished .frame { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; margin-bottom: 6px; overflow: hidden; border: 7px solid var(--card); border-radius: 22px; background: var(--ink); box-shadow: 0 10px 24px var(--shade); }
+#finished .frame.upright { aspect-ratio: 3 / 4; }
 #finished .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #finished .frame .icon { position: relative; width: 46px; height: 46px; color: var(--card); filter: drop-shadow(0 2px 8px #0008); }
-#finished .making { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-radius: 24px; background: var(--band); }
+#finished .making { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-radius: var(--round); background: var(--band); }
 
 #sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: 58vh; border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
@@ -17,7 +18,7 @@
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }
 #style .guesses { display: grid; gap: 8px; }
-#style .guess, #sheet .guess { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; border-radius: 24px; background: var(--band); }
+#style .guess, #sheet .guess { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; border-radius: var(--round); background: var(--band); }
 #style .guess p, #sheet .guess p { flex: 1 1 260px; overflow-wrap: anywhere; }
 #style .likes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px 20px; }
 #style .likes section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
@@ -55,13 +56,9 @@
 #sheet .ideas-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
 #sheet .ideas-board li { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; line-height: 1.3; overflow-wrap: anywhere; }
 #sheet .ideas-board img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: var(--line); }
-#sheet .facts dd { overflow-wrap: anywhere; }
 @media (max-width: 500px) {
   #sheet .say { flex-wrap: wrap; border-radius: 24px; }
   #sheet .say input { flex: 1 1 100%; }
   #sheet .say button { flex: 1; background: var(--bg); }
-  #sheet .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  #sheet .facts dd { margin-bottom: 10px; }
 }
 #sheet .say .plain { background: var(--bg); }
-#sheet .facts dd { margin: 0; }

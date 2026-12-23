@@ -128,6 +128,7 @@ export function timeline({ onSeek, onDrag }) {
     follow(at, marked) {
       if (!shown) return;
       bird.style.left = share(at);
+      bird.style.setProperty("--at", at / shown.length);
       node.ariaValueNow = at.toFixed(1);
       node.ariaValueText = clock(at);
       part.hidden = !marked;

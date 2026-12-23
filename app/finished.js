@@ -18,13 +18,6 @@ export function shapeOf(ratio) {
   return ratio < 0.87 ? "Tall" : "Square";
 }
 
-export function sheetProblem() {
-  const place = $("sheet").querySelector(".more");
-  if (!place) return;
-  place.querySelector(".problem")?.remove();
-  place.append(el("p", { className: "problem", role: "alert" }, $("message").textContent));
-}
-
 export async function refresh() {
   const mine = ++latest;
   const [project, status] = await Promise.all([ask("/api/project"), ask("/api/status")]);
@@ -87,7 +80,7 @@ const shelved = (film) =>
     el(
       "button",
       { type: "button", id: `film-${film.name}`, onclick: () => play(film) },
-      el("span", { className: "frame" }, picture(`/poster/${encodeURIComponent(film.name)}`), icon("play")),
+      el("span", { className: film.ratio < 1 ? "frame upright" : "frame" }, picture(`/poster/${encodeURIComponent(film.name)}`), icon("play")),
       el("b", {}, film.title),
       el("span", { className: "soft small" }, FITS[film.shape]),
     ),
@@ -108,8 +101,7 @@ function play(film) {
       video.style.width = `min(100%, ${film.ratio * 58}vh)`;
     }
     const reveal = async () => {
-      if (await ask("/api/reveal", { name: film.name })) say("");
-      else sheetProblem();
+      if (await ask("/api/reveal", { name: film.name })) say("Shown in Finder.");
     };
     return [
       video,

@@ -1,5 +1,5 @@
-import { $, ask, button, change, draw, el, named, picture } from "./common.js";
-import { shapeOf, sheetProblem } from "./finished.js";
+import { $, ask, button, change, draw, el, facts, named, picture } from "./common.js";
+import { shapeOf } from "./finished.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { openTalk } from "./talk.js";
 
@@ -108,7 +108,7 @@ const shot = (each) =>
 
 const shotsNamed = (shots) => (shots.length ? ` (shot${shots.length === 1 ? "" : "s"} ${shots.join(", ")})` : "");
 
-function facts({ length, formats: names, shape, song, look, needs, unsure }) {
+function ideaFacts({ length, formats: names, shape, song, look, needs, unsure }) {
   const rows = [
     ["Length", `${length} seconds`],
     ["Shape", [...new Set(names.map(shapeNamed))].join(" and ")],
@@ -118,7 +118,7 @@ function facts({ length, formats: names, shape, song, look, needs, unsure }) {
     ["It needs", needs.map(({ what, shots }) => `${what}${shotsNamed(shots)}`).join(". ") || "Nothing more"],
     ["Claude isn’t sure", unsure || "Nothing"],
   ];
-  return el("dl", { className: "facts" }, ...rows.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]));
+  return facts(rows);
 }
 
 function show(idea) {
@@ -127,23 +127,20 @@ function show(idea) {
   openSheet(`idea:${id}`, title, [idea, formats], () => {
     const choose = async ({ target }) => {
       target.disabled = true;
-      if (!(await change("/api/pitch/choose", { id }))) {
-        target.disabled = false;
-        return sheetProblem();
-      }
+      if (!(await change("/api/pitch/choose", { id }))) return (target.disabled = false);
       closeSheet();
       openTalk(`Make a first draft of the idea “${title}”.`);
     };
     const sendBack = async (event) => {
       event.preventDefault();
-      if (!(await change("/api/pitch/back", { id, why: words.value.trim() }))) return sheetProblem();
+      if (!(await change("/api/pitch/back", { id, why: words.value.trim() }))) return;
       words.value = "";
       closeSheet();
     };
     return [
       el("p", {}, idea.idea),
       earlier.length > 0 && changes && el("p", { className: "soft" }, `New this time: ${changes}`),
-      facts(idea),
+      ideaFacts(idea),
       el("ol", { className: "ideas-board" }, ...storyboard.map(shot)),
       state === "chosen" && el("p", { className: "picked" }, "You picked this one"),
       state === "sent_back" &&

@@ -1,27 +1,28 @@
 #watch { display: flex; flex-direction: column; gap: 12px; }
-#watch > .bar, #watch > .warnings { display: contents; }
 #watch .stage, #watch .empty { display: flex; flex-direction: column; gap: 12px; }
-#watch .warning { background: var(--deep); border-radius: 22px; padding: 12px 20px; overflow-wrap: anywhere; }
+#watch .warning { background: var(--deep); border-radius: var(--round); padding: 12px 20px; overflow-wrap: anywhere; }
 #watch .empty { align-items: center; text-align: center; padding: 6vh 0; }
 #watch .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 #watch .pick { font-size: 28px; }
 #watch .pick small { font-size: 18px; }
 #watch .work-place:empty { display: none; }
-#watch .work { display: flex; align-items: center; gap: 12px; background: var(--band); border-radius: 24px; padding: 8px 8px 8px 20px; width: 100%; text-align: left; }
+#watch .work { display: flex; align-items: center; gap: 12px; background: var(--band); border-radius: var(--round); padding: 8px 8px 8px 20px; width: 100%; text-align: left; }
 #watch .work label { flex: 1; display: grid; gap: 4px; font-weight: 600; }
 
 #watch .duo { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 900px; margin-inline: auto; }
 #watch .duo.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
-#watch .screen { position: relative; background: var(--card); padding: 8px; border-radius: 24px; box-shadow: 0 14px 34px var(--shade); }
-#watch .screen video { width: 100%; aspect-ratio: 16 / 9; max-height: max(220px, min(52vh, 100vh - 440px)); border-radius: 17px; background: #222; object-fit: contain; }
+#watch .screen { position: relative; justify-self: center; width: 100%; max-width: calc(var(--picture, 50vh) * var(--ratio, 16 / 9) + 16px); background: var(--card); padding: 8px; border-radius: 24px; box-shadow: 0 14px 34px var(--shade); }
+#watch .screen video { width: 100%; aspect-ratio: var(--ratio, 16 / 9); border-radius: 17px; background: #222; object-fit: contain; }
 #watch .mine video { cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-#watch .duo.peek .theirs { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-#watch .duo.peek .theirs video { height: 100%; max-height: none; aspect-ratio: auto; }
+#watch .duo.two .mine { justify-self: end; }
+#watch .duo.two .theirs { justify-self: start; }
+#watch .duo.peek .theirs { position: absolute; top: 0; bottom: 0; z-index: 2; max-width: none; pointer-events: none; }
+#watch .duo.peek .theirs video { height: 100%; aspect-ratio: auto; }
 #watch .label { display: none; position: absolute; left: 16px; top: 16px; background: #2b2a33cc; color: var(--card); border-radius: 99px; padding: 2px 12px; font-size: 14px; font-weight: 650; pointer-events: none; }
 #watch .duo.two .label, #watch .duo.peek .theirs .label { display: block; }
 #watch .pin { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; border: 4px solid var(--on-pop); background: var(--pop); box-shadow: 0 2px 8px #0006; pointer-events: none; }
 
-#watch .road { display: flex; gap: 14px; align-items: center; padding-top: 24px; }
+#watch .road { display: flex; gap: 14px; align-items: center; padding-top: 22px; }
 #watch .playpause { flex: none; width: 60px; height: 60px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; }
 #watch .strip { position: relative; flex: 1; height: 84px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #watch .strip ol { position: relative; display: flex; height: 58px; border-radius: 14px; overflow: hidden; background: var(--line); }
@@ -37,9 +38,12 @@
 #watch .dot.kept { background: var(--good); }
 #watch .strip .part { position: absolute; top: 0; bottom: 0; background: #fffaf066; border: 4px solid var(--pop); border-radius: 12px; pointer-events: none; }
 #watch .bird { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; background: var(--ink); border-radius: 4px; pointer-events: none; }
-#watch .bird .icon { position: absolute; width: 30px; height: 29px; left: -13px; top: -27px; }
+#watch .bird .icon { position: absolute; width: 30px; height: 29px; left: calc(var(--at, 0) * -26px); top: -23px; }
 #watch .glance { position: absolute; z-index: 4; bottom: calc(100% + 30px); width: 118px; height: 69px; margin-left: -59px; border: 3px solid var(--card); border-radius: 12px; background-color: #222; background-clip: padding-box; box-shadow: 0 8px 20px #0005; pointer-events: none; }
 
+#watch .under-road { display: flex; align-items: baseline; gap: 12px; }
+#watch .under-road .shot { flex: 1; }
+#watch .under-road .link { flex: none; }
 #watch .shot { line-height: 1.35; min-height: 2.7em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #watch .shot b { font-weight: 700; margin-right: 4px; }
 
@@ -52,7 +56,7 @@
 #watch .film::-webkit-scrollbar { display: none; }
 #watch .rows { display: grid; gap: 4px; width: max-content; padding: 0 50%; }
 #watch .rows > div { display: flex; }
-#watch .rows i { flex: none; width: 96px; height: 54px; background-color: var(--line); background-repeat: no-repeat; }
+#watch .rows i { flex: none; width: var(--cell-width); height: var(--cell-height); background-color: var(--line); background-repeat: no-repeat; }
 #watch .rows i.gone { background: var(--bg); }
 #watch .rows i.cut { box-shadow: inset 5px 0 var(--card); }
 #watch .tab { position: absolute; left: 6px; bottom: 6px; background: #2b2a33cc; color: var(--card); border-radius: 99px; padding: 1px 9px; font-size: 13px; font-weight: 650; pointer-events: none; }
@@ -67,12 +71,12 @@
 #watch .say .go { flex: none; }
 #watch .notes { display: grid; }
 #watch .notes:empty { display: none; }
-#watch .notes li { display: flex; align-items: center; gap: 4px 12px; padding: 2px 4px; border-bottom: 2px solid var(--line); }
-#watch .notes p { flex: 1; overflow-wrap: anywhere; line-height: 1.35; padding: 6px 0; }
-#watch .notes .moment { flex: none; color: var(--pop); font-weight: 650; font-variant-numeric: tabular-nums; }
-#watch .notes .link { flex: none; }
+#watch .notes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 44px; align-items: start; gap: 0 12px; padding: 4px; border-bottom: 2px solid var(--line); }
+#watch .note-words { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+#watch .note-words p { flex: 1 1 200px; overflow-wrap: anywhere; line-height: 1.35; padding: 10px 0; }
+#watch .notes .moment { text-align: left; line-height: 1.3; color: var(--pop); font-weight: 650; font-variant-numeric: tabular-nums; }
 #watch .notes .staying { color: var(--good); font-size: 15px; }
-#watch .notes .x { flex: none; width: 44px; font-size: 24px; color: var(--soft); }
+#watch .notes .x { width: 44px; font-size: 24px; color: var(--soft); }
 
 #sheet .watch-shapes { justify-self: start; flex-wrap: wrap; }
 #sheet .watch-shapes [aria-pressed="true"] { background: var(--ink); color: var(--card); }
@@ -90,7 +94,8 @@
 
 @media (max-width: 700px) {
   #watch .screen { padding: 5px; border-radius: 18px; }
-  #watch .screen video { border-radius: 13px; max-height: max(200px, min(46vh, 100vh - 580px)); }
+  #watch .screen video { border-radius: 13px; }
+  #watch .stage { gap: 8px; }
   #watch .duo.two { gap: 6px; }
   #watch .duo.two .screen { padding: 3px; border-radius: 13px; }
   #watch .duo.two video { border-radius: 10px; }
@@ -110,7 +115,6 @@
   #watch .quick .chip { flex: none; }
   #watch .say .when { padding: 0 10px; }
   #watch .say .go { padding: 0 16px; }
-  #watch .notes li { flex-wrap: wrap; }
-  #watch .notes p { flex: 1 1 140px; }
+  #watch .notes li { grid-template-columns: 4.5em minmax(0, 1fr) 44px; gap: 0 10px; }
   #watch .keys-link { display: none; }
 }

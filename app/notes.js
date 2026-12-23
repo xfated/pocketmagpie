@@ -111,15 +111,17 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   function row(note) {
     const { id, start, end, text, x, done, liked, sort } = note;
     const moments = end === null ? clock(start) : `${clock(start)} to ${clock(end)}`;
+    const words = done
+      ? el("p", {}, el("span", { className: "soft" }, text), el("br"), el("b", {}, "Done. "), done.note)
+      : el("p", {}, text);
+    const staying = liked && sort?.keep && el("b", { className: "staying" }, "Staying");
+    const reopen =
+      done && button("link", "Open again", () => change("/api/reopen", { id }), { id: `watch-reopen-${id}` });
     return el(
       "li",
       {},
       button("moment", x === null ? moments : `${moments}, a spot`, () => onGo(note), { id: `watch-note-${id}` }),
-      done
-        ? el("p", {}, el("span", { className: "soft" }, text), el("br"), el("b", {}, "Done. "), done.note)
-        : el("p", {}, text),
-      liked && sort?.keep && el("b", { className: "staying" }, "Staying"),
-      done && button("link", "Open again", () => change("/api/reopen", { id }), { id: `watch-reopen-${id}` }),
+      el("div", { className: "note-words" }, words, staying, reopen),
       button("x", "×", () => change("/api/comment/remove", { id }), {
         id: `watch-remove-${id}`,
         ariaLabel: `Remove the note: ${text}`,

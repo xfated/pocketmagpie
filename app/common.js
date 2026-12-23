@@ -31,14 +31,32 @@ export function icon(name) {
 export const picture = (src) => el("img", { src, alt: "", loading: "lazy", draggable: false });
 
 export function say(text, failed = false) {
-  $("message").textContent = text;
-  $("message").classList.toggle("failed", failed);
+  for (const place of [$("message"), $("sheet").open && $("sheet-said")]) {
+    if (!place) continue;
+    place.textContent = text;
+    place.classList.toggle("failed", failed);
+  }
 }
+
+function forgetSheetProblem() {
+  const place = $("sheet-said");
+  if (place?.classList.contains("failed")) place.textContent = "";
+}
+
+export const prefersStillness = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export const facts = (pairs) =>
+  el(
+    "dl",
+    { className: "facts" },
+    ...pairs.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]),
+  );
 
 export const APP_STOPPED = "PocketMagpie isn't running. Start it again, then use the page that it opens.";
 export const UNEXPECTED = "Something went wrong in PocketMagpie. Try again, or ask Claude about it.";
 
 export async function ask(path, change) {
+  if (change) forgetSheetProblem();
   try {
     const headers = { "Pmag-Key": localStorage.getItem("key") ?? "" };
     const options = change && { method: "POST", headers, body: JSON.stringify(change) };
@@ -78,13 +96,6 @@ export function draw(place, data, make) {
   return true;
 }
 
-export const day = (date) =>
-  new Date(date.length === 10 ? `${date}T12:00` : date).toLocaleDateString("en", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 export const clock = (seconds) => {

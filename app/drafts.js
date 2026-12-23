@@ -1,4 +1,4 @@
-import { ask, button, clock, count, el, named, picture, post, refreshNow } from "./common.js";
+import { ask, button, clock, count, el, facts, named, picture, post, refreshNow } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 let listed = null;
@@ -157,7 +157,7 @@ export async function openSave(onSave) {
   const finished = status.project.videos.filter(({ final }) => final).length;
   const song = project.song?.kept ?? project.song?.from_reference;
   const stale = status.project.steps.assemble.status === "stale";
-  const facts = [
+  const summary = [
     ["Video", `${count(cut.shots.length, "shot")}, ${clock(cut.length)}`],
     ["Shape", shapeNames(cut.formats).join(", ")],
     ["Look", cut.look ? named(cut.look) : "None"],
@@ -174,7 +174,7 @@ export async function openSave(onSave) {
       "Your computer makes it in full quality, which takes a few minutes. You can't edit until it is done.",
       finished ? ` It joins your ${count(finished, "other finished video")}.` : "",
     ),
-    el("dl", { className: "facts" }, ...facts.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])),
+    facts(summary),
     el(
       "ol",
       { className: "watch-shots" },

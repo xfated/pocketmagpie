@@ -1,11 +1,12 @@
-import { $, ask, button, change, draw, el, icon, post, refreshNow, say } from "./common.js";
-import { changesBar, makeDraft } from "./changes.js";
-import { draftTitle, loadVersions, openDrafts, openKeys, openSave, refreshDrafts } from "./drafts.js";
+import { $, ask, button, draw, el, icon } from "./common.js";
+import { drawChanges } from "./changes.js";
+import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
 import { noteBox } from "./notes.js";
 import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
+import { drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
   [1, "Normal speed"],
@@ -13,6 +14,9 @@ const SPEEDS = [
   [0.25, "Quarter speed"],
 ];
 const NEAR_A_NOTE = 0.5;
+const SMALLEST_PICTURE_PIXELS = 220;
+const WIDE_RATIO = 16 / 9;
+const BELOW_THE_NOTE_BOX_PIXELS = 8;
 const DRIFT_WHILE_PLAYING = 0.3;
 
 const page = $("watch");
@@ -31,7 +35,6 @@ let speed = 0;
 let framing = false;
 let beside = true;
 let peeking = null;
-let saving = false;
 let frameRequest = 0;
 let asks = 0;
 
@@ -41,9 +44,9 @@ const empty = el("div", { className: "empty" });
 const topRow = el("div", { className: "top" });
 const work = el("div", { className: "work-place" });
 const spots = el("div", { className: "spots", ariaHidden: "true" });
-const mine = el("div", { className: "screen mine" }, draftVideo, spots, el("span", { className: "label" }));
+const draftScreen = el("div", { className: "screen mine" }, draftVideo, spots, el("span", { className: "label" }));
 const theirs = el("div", { className: "screen theirs", hidden: true }, inspoVideo, el("span", { className: "label" }, "Your inspo"));
-const duo = el("div", { className: "duo" }, mine, theirs);
+const duo = el("div", { className: "duo" }, draftScreen, theirs);
 const playButton = button("playpause", "", toggle);
 const strip = timeline({ onSeek: seek, onDrag: halt });
 const road = el("div", { className: "road" }, playButton, strip.node);
@@ -79,9 +82,8 @@ const stage = el(
   work,
   duo,
   road,
-  line,
+  el("div", { className: "under-road" }, line, framesLink),
   frames,
-  framesLink,
   notes.quick,
   notes.form,
   notes.list,
@@ -118,11 +120,9 @@ export async function refresh() {
   const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
   await offer(found.reference);
   if (stale()) return true;
-  draw(bar, [scenes.added, scenes.taken_out, scenes.open_notes, scenes.next_draft, scenes.has_cut], () => [
-    changesBar(scenes),
-  ]);
-  warn(found, shown);
-  showEmpty(found, ideas);
+  drawChanges(bar, scenes);
+  drawWarnings(told, found, shown);
+  drawNoDraft(empty, found, ideas);
   stage.hidden = !data || !shown;
   if (stage.hidden) {
     unload();
@@ -133,8 +133,9 @@ export async function refresh() {
   state = { found, shown, data: { ...data, name: shown.name }, names, scenes, ofNewestCut };
   showNotes();
   load(shown, data);
-  showTop();
-  showWork();
+  drawTop(topRow, state, chooseDraft);
+  draftScreen.lastChild.textContent = draftTitle(shown);
+  drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
   return true;
@@ -146,89 +147,18 @@ async function isTheCut({ alternative, revision }) {
   return cut?.alternative === alternative && cut?.revision === revision;
 }
 
-async function offer(name) {
+async function offer(found) {
+  const given = typeof found === "string" ? { name: found } : found;
+  const name = given?.name ?? null;
   if (name === (reference?.name ?? null)) return;
   uncover();
-  reference = name ? { name } : null;
+  reference = name ? { ...given } : null;
   inspo.load(name && `/reference/${encodeURIComponent(name)}`);
   if (!name) return;
+  if (reference.fps && reference.duration) return;
   const project = await ask("/api/project");
-  const facts = Array.isArray(project?.references) && project.references.find((each) => each.name === name);
-  if (facts && reference?.name === name) reference = { name, ...facts };
-}
-
-function warn({ error, vetting }, shown) {
-  const bad = shown?.current && vetting?.bad;
-  draw(told, [error, bad], () => [
-    error && el("p", { className: "warning" }, error),
-    bad &&
-      el(
-        "p",
-        { className: "warning" },
-        `Claude checked this draft and ${bad === 1 ? "one place doesn't" : `${bad} places don't`} look right. Ask Claude to fix it.`,
-      ),
-  ]);
-}
-
-function showEmpty(found, ideas) {
-  const none = !found.shown && !found.error;
-  const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
-  const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
-  empty.hidden = !none;
-  draw(empty, [none, working, toPick, found.clips, found.ours], () => {
-    if (!none) return [];
-    return [
-      el("h2", {}, "No draft yet"),
-      working && el("p", {}, "Something is being made. It shows up here when it's ready."),
-      working && progress(found),
-      !working && el("p", {}, toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now."),
-      !working &&
-        (toPick
-          ? el("a", { className: "go", href: "#ideas" }, "See the ideas")
-          : button("go", "Make the first draft", makeDraft, { id: "watch-first" })),
-    ];
-  });
-}
-
-function progress({ jobs, clips, ours }) {
-  const job = jobs.find(({ state }) => state === "running");
-  const copying = !job && clips.ready < clips.total;
-  const text = job
-    ? job.step === "final"
-      ? "Saving your video"
-      : "Making a draft"
-    : copying
-      ? `Getting your clips ready: ${clips.ready} of ${clips.total}`
-      : "Looking at your clips";
-  const stop = () => post("/api/stop");
-  return el(
-    "div",
-    { className: "work" },
-    el("label", {}, text, el("progress", copying ? { value: clips.ready, max: clips.total } : {})),
-    job || ours ? button("plain", "Stop", stop, { id: "watch-stop" }) : el("span", { className: "soft" }, "Started somewhere else"),
-  );
-}
-
-function showWork() {
-  const { jobs, clips, ours } = state.found;
-  const busy = clips.working || jobs.some(({ state }) => state === "running");
-  draw(work, [busy && jobs, busy && clips, ours], () => [busy && progress(state.found)]);
-}
-
-function showTop() {
-  const { shown, ofNewestCut, scenes } = state;
-  const changed = scenes.has_cut && (scenes.added || scenes.taken_out || scenes.open_notes);
-  draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving], () => {
-    const pick = button("pick", draftTitle(shown), chooseDraft, { id: "watch-pick", ariaHasPopup: "dialog" });
-    pick.append(el("small", { ariaHidden: "true" }, " ▾"));
-    return [
-      el("h2", {}, pick),
-      ofNewestCut
-        ? button(changed ? "plain" : "go", "Save this one", () => openSave(saveFinal), { id: "watch-save", disabled: saving })
-        : button("plain", "Go back to this one", goBack, { id: "watch-restore" }),
-    ];
-  });
-  mine.lastChild.textContent = draftTitle(shown);
+  const listed = Array.isArray(project?.references) && project.references.find((each) => each.name === name);
+  if (listed && reference?.name === name) reference = { ...listed, ...reference };
 }
 
 const sheetState = () => ({ drafts: state.found.drafts, shown: state.shown, versions, onOpen: openDraft });
@@ -237,22 +167,6 @@ async function chooseDraft() {
   halt();
   versions = await loadVersions();
   if (state) openDrafts(sheetState());
-}
-
-async function goBack() {
-  const { alternative, revision } = state.shown;
-  const title = draftTitle(state.shown).toLowerCase();
-  if (await change("/api/draft/restore", { alternative, revision })) say(`Your video is back to ${title}.`);
-}
-
-async function saveFinal(confirmed) {
-  say("");
-  saving = true;
-  showTop();
-  const result = await post("/api/render", { confirmed });
-  saving = false;
-  if (result) say(["Saved. You'll find it under Finished.", ...(result.warnings ?? [])].join(" "));
-  refreshNow();
 }
 
 function load(shown, data) {
@@ -297,22 +211,53 @@ function layout() {
   duo.classList.toggle("two", two);
   duo.classList.toggle("peek", Boolean(peeking) && inspoShown);
   theirs.hidden = !two && !(peeking && inspoShown);
+  theirs.style.left = peeking ? `${draftScreen.offsetLeft}px` : "";
+  theirs.style.width = peeking ? `${draftScreen.offsetWidth}px` : "";
   if (framing && state) {
     const { data, shown } = state;
-    const theirsFrames = two && reference.fps && {
-      film: reference.film,
+    const seconds = reference.duration ?? reference.length;
+    const theirsFrames = two && reference.fps && seconds && {
+      film: reference.film ?? data.film,
       name: reference.name,
       inspo: true,
       fps: reference.fps,
-      frames: Math.round(reference.length * reference.fps),
+      frames: Math.round(seconds * reference.fps),
     };
     film.show(
       { film: data.film, name: shown.name, fps: data.fps, frames: data.frames },
       theirsFrames || null,
       data.clips.slice(1).map(({ start }) => firstFrameFrom(start, data.fps)),
+      Math.max(ratioOf(draftVideo), two ? ratioOf(inspoVideo) : 0) || WIDE_RATIO,
     );
   }
+  fitPicture();
   follow();
+}
+
+function fitPicture() {
+  if (page.hidden || stage.hidden || notes.typing || peeking) return;
+  const gap = parseFloat(getComputedStyle(stage).rowGap) || 0;
+  const quickNotes = notes.quick.hidden ? 0 : notes.quick.offsetHeight + gap;
+  const noteBoxEnd = notes.form.getBoundingClientRect().bottom + scrollY - quickNotes;
+  const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
+  const everythingElse = noteBoxEnd - duo.offsetHeight + framePadding;
+  const spare = Math.floor(innerHeight - everythingElse - BELOW_THE_NOTE_BOX_PIXELS);
+  page.style.setProperty("--picture", `${Math.max(SMALLEST_PICTURE_PIXELS, spare)}px`);
+}
+
+function refit() {
+  requestAnimationFrame(() => {
+    fitPicture();
+    follow();
+  });
+}
+
+const ratioOf = (video) => video.videoWidth / video.videoHeight || 0;
+
+function shapeScreen(video) {
+  video.parentElement.style.setProperty("--ratio", ratioOf(video) || "");
+  if (framing) layout();
+  refit();
 }
 
 function clamped(time) {
@@ -479,9 +424,9 @@ function showSpots() {
 function point({ clientX, clientY }) {
   if (!state || !draftVideo.videoWidth || draft.waking) return;
   const box = picture();
-  const outer = mine.getBoundingClientRect();
-  const x = (clientX - outer.left - mine.clientLeft - box.left) / box.width;
-  const y = (clientY - outer.top - mine.clientTop - box.top) / box.height;
+  const outer = draftScreen.getBoundingClientRect();
+  const x = (clientX - outer.left - draftScreen.clientLeft - box.left) / box.width;
+  const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   halt();
   notes.point({ x, y, at });
@@ -511,12 +456,12 @@ draftVideo.addEventListener("timeupdate", () => {
   follow();
 });
 draftVideo.addEventListener("ended", () => state && seek(state.data.length));
-draftVideo.addEventListener("loadedmetadata", () => {
-  draftVideo.style.aspectRatio = `${draftVideo.videoWidth} / ${draftVideo.videoHeight}`;
-  follow();
-});
+draftVideo.addEventListener("loadedmetadata", () => shapeScreen(draftVideo));
 draftVideo.addEventListener("loadeddata", follow);
-inspoVideo.addEventListener("loadedmetadata", () => inspo.seek(at));
+inspoVideo.addEventListener("loadedmetadata", () => {
+  shapeScreen(inspoVideo);
+  inspo.seek(at);
+});
 page.addEventListener("pointerdown", ({ pointerType }) => pointerType !== "mouse" && wake(), true);
 
 for (const released of ["blur", "pagehide", "hashchange", "visibilitychange"]) window.addEventListener(released, uncover);
@@ -528,7 +473,9 @@ window.addEventListener("hashchange", () => {
   halt();
   notes.leave();
 });
-window.addEventListener("resize", follow);
+window.addEventListener("resize", refit);
+const resized = new ResizeObserver(refit);
+for (const each of [page, $("notices"), $("message")]) resized.observe(each);
 
 const KEYS = {
   " ": toggle,
