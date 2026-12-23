@@ -442,9 +442,7 @@ def why(folder: Folder, step: str) -> Why:
     )
 
 
-def _cause(
-    log: list[Activity], input: str, since: datetime, own: str = PROJECT
-) -> Cause:
+def _cause(log: list[Activity], input: str, since: datetime, own: str) -> Cause:
     logged = {
         "files": "library.json",
         "revision": "edits/head.json",
@@ -464,10 +462,8 @@ def _cause(
 
 
 def cancel_renders(folder: Folder) -> Cancel:
-    others = [
-        each for each in saved_tracks(folder.root).open_ids() if each != folder.track
-    ]
-    for track in (folder.track, *others):
+    every = [track.id for track in saved_tracks(folder.root).tracks]
+    for track in dict.fromkeys([folder.track, *every]):
         stamps = project_folder(replace(folder, track=track)) / "stamps"
         found = cancel_render(stamps)
         if found.words != NOTHING_RENDERS:

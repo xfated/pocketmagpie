@@ -29,18 +29,22 @@ from pocketmagpie.state import (
     Appeared,
     Config,
     State,
+    Tracks,
     UserError,
     active_folder,
+    active_root,
     add_own_file,
     config,
     config_path,
     file_sha256,
     locked,
     refuse_devices,
+    saved_tracks,
     tilde,
     write_atomically,
     write_new,
 )
+from pocketmagpie.tracks import add_tracks, tracks_only_in
 
 MANIFEST_NAME = "pocketmagpie-export.json"
 CONFIG_NAME = "home/config.json"
@@ -60,6 +64,7 @@ NEVER_EXPORTED = (
 PROJECT_NEVER_EXPORTED = ("activity.jsonl", APPROVALS_FILE)
 CHAT_SUFFIX = ".jsonl"
 STATE_FOLDER = ".pocketmagpie"
+TRACKS_NAME = "project/tracks.json"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
 CHUNK_BYTES = 1 << 20
 FILE_MODE = 0o644
@@ -491,6 +496,24 @@ def write_member(
     write(target, lambda file: verified_copy(archive, name, entry, file), root_of(name))
 
 
+def _more_tracks(
+    archive: zipfile.ZipFile, manifest: Manifest, statuses: dict[str, Status]
+) -> Tracks | None:
+    if statuses.get(TRACKS_NAME) != "differs":
+        return None
+    if manifest.files[TRACKS_NAME].bytes > MAX_STATE_FILE_BYTES:
+        raise refuse_zip("The zip's list of tracks is too big")
+    try:
+        theirs = Tracks.model_validate_json(archive.read(TRACKS_NAME))
+    except ValidationError:
+        raise refuse_zip("The zip's list of tracks is broken") from None
+    if not tracks_only_in(theirs, saved_tracks(active_root())):
+        statuses[TRACKS_NAME] = "same"
+        return None
+    del statuses[TRACKS_NAME]
+    return theirs
+
+
 def import_all(
     zip_path: Path, *, with_project: bool, replace: bool, dry_run: bool
 ) -> Imported:
@@ -513,6 +536,7 @@ def import_all(
             for lock in locks_of(manifest, with_project):
                 stack.enter_context(locked(lock))
         statuses, targets, left_out = planned(archive, manifest, with_project)
+        more_tracks = _more_tracks(archive, manifest, statuses)
         result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")
@@ -533,7 +557,9 @@ def import_all(
             [(root_of(name), manifest.files[name].bytes) for name in writing]
             + [(home_root(), targets[name].stat().st_size) for name in result.replaced]
         )
-        if dry_run or not writing:
+        if more_tracks:
+            result.added.append(TRACKS_NAME)
+        if dry_run:
             return result
         backup = home_root() / "backups" / f"import-{stamp()}"
         if result.replaced:
@@ -560,4 +586,6 @@ def import_all(
                 f"{backed_up(result.backup)} "
                 "Fix: deal with that, then run pmag import again."
             ) from error
+        if more_tracks:
+            add_tracks(active_root(), more_tracks)
         return result

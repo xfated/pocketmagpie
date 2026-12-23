@@ -373,7 +373,7 @@ def test_why_blames_a_command_for_clips_only_if_it_changed_the_library(
     since = datetime.now().astimezone()
 
     def cause(name):
-        return pipeline._cause(activities(folder), name, since).command
+        return pipeline._cause(activities(folder), name, since, "project").command
 
     pmag("set", "length=5")
     assert (cause("c001"), cause("clips")) == (None, None)

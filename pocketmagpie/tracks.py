@@ -99,7 +99,6 @@ def header(folder: Folder) -> dict[str, Any]:
 
 
 def shown_tracks(folder: Folder) -> dict[str, Any]:
-    """The track of a command and the one the user looks at, when there are several."""
     kept = saved_tracks(folder.root)
     if len(kept.open()) < 2:
         return {"track": None}
@@ -121,20 +120,21 @@ def folder_line_end(folder: Folder) -> str:
 def _found(candidates: Iterable[Track], asked: str) -> Track:
     candidates = list(candidates)
     wanted = asked.strip().casefold()
-    named = [track for track in candidates if track.name.casefold() == wanted]
+    by_id = [track for track in candidates if track.id == asked]
+    named = by_id or [each for each in candidates if each.name.casefold() == wanted]
     if len(named) > 1:
         raise UserError(
             "More than one track had that name. Fix: give its id, from pmag track"
         )
-    found = named or [track for track in candidates if track.id == asked]
-    if not found:
+    if not named:
         raise UserError("There is no such track. Fix: pmag track")
-    return found[0]
+    return named[0]
 
 
 def _checked_name(kept: Tracks, name: str, renamed: str | None = None) -> str:
     name = checked_text(name, NAME_LENGTH, "A track name", minimum=1)
-    taken = {track.name.casefold() for track in kept.open() if track.id != renamed}
+    others = [track for track in kept.open() if track.id != renamed]
+    taken = {word for each in others for word in (each.name.casefold(), each.id)}
     if name.casefold() in taken:
         raise UserError("Another track has that name already. Fix: choose another name")
     return name
@@ -161,15 +161,17 @@ def _open_track(kept: Tracks, track_id: str, chat_running: bool) -> None:
     kept.current = track_id
 
 
-def _answer(kept: Tracks, track: Track) -> dict[str, Any]:
-    note = None
+def _who_stays_behind(kept: Tracks) -> str | None:
     if asked := os.environ.get("PMAG_TRACK"):
-        if asked != kept.current:
-            note = (
-                "This conversation stays on its track. The user carries on in the page."
-            )
-    elif actor() != "claude" and kept.claude_is_on() != kept.current:
-        note = f"Claude carries on in {kept.named(kept.claude_is_on()).name}."
+        if asked == kept.current:
+            return None
+        return "This conversation stays on its track. The user carries on in the page."
+    if actor() == "claude" or kept.claude_is_on() == kept.current:
+        return None
+    return f"Claude carries on in {kept.named(kept.claude_is_on()).name}."
+
+
+def _answer(kept: Tracks, track: Track, note: str | None = None) -> dict[str, Any]:
     return {
         "track": _short(track),
         "current": _short(kept.named(kept.current)),
@@ -186,10 +188,7 @@ def _files_to_copy(source: Folder) -> list[Path]:
     return [
         path
         for path in found
-        if path.is_file()
-        and not path.is_symlink()
-        and not path.name.startswith(".")
-        and path.suffix != ".lock"
+        if path.is_file() and not path.is_symlink() and not path.name.startswith(".")
     ]
 
 
@@ -202,7 +201,6 @@ def _copy_track(source: Folder, target: Folder) -> None:
 
 def _make_copy(source: Folder, track_id: str) -> None:
     target = Folder(source.root, track_id)
-    refuse_links(target.own)
     target.own.mkdir(parents=True)
     try:
         _copy_track(source, target)
@@ -227,14 +225,14 @@ def new_track(
             _make_copy(source, made.id)
         kept.tracks.append(made)
         _open_track(kept, made.id, chat_running)
-    return _answer(kept, made)
+    return _answer(kept, made, _who_stays_behind(kept))
 
 
 def switch_track(root: Path, asked: str, *, chat_running: bool) -> dict[str, Any]:
     with changed_tracks(Folder(root).root) as kept:
         track = _found(kept.open(), asked)
         _open_track(kept, track.id, chat_running)
-    return _answer(kept, track)
+    return _answer(kept, track, _who_stays_behind(kept))
 
 
 def rename_track(root: Path, asked: str, name: str) -> dict[str, Any]:
@@ -244,14 +242,15 @@ def rename_track(root: Path, asked: str, name: str) -> dict[str, Any]:
     return _answer(kept, track)
 
 
-def remove_track(root: Path, asked: str) -> dict[str, Any]:
+def remove_track(root: Path, asked: str, *, chat_running: bool) -> dict[str, Any]:
     with changed_tracks(Folder(root).root) as kept:
         track = _found(kept.open(), asked)
         if len(kept.open()) == 1:
             raise UserError("The last track stays. Fix: make another one first")
+        user_took_it_from_claude = actor() != "claude" and chat_running
+        if kept.claude_is_on() == track.id:
+            kept.claude = track.id if user_took_it_from_claude else None
         track.removed = datetime.now().astimezone()
-        if kept.claude == track.id:
-            kept.claude = None
         if kept.current == track.id:
             kept.current = kept.open_ids()[-1]
     return _answer(kept, track)
@@ -271,3 +270,18 @@ def restore_track(root: Path, asked: str, name: str | None) -> dict[str, Any]:
             ) from error
         track.removed = None
     return _answer(kept, track)
+
+
+def tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
+    known = {track.id for track in mine.tracks}
+    return [track for track in theirs.tracks if track.id not in known]
+
+
+def add_tracks(root: Path, theirs: Tracks) -> None:
+    with changed_tracks(root) as kept:
+        for track in tracks_only_in(theirs, kept):
+            try:
+                track.name = _checked_name(kept, track.name)
+            except UserError:
+                track.name = track.id
+            kept.tracks.append(track)

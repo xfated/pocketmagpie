@@ -5789,7 +5789,7 @@ def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
 @track_group.command("remove")
 def remove_track(name: TrackName, as_json: Json = False) -> None:
     """Take a track off the list. Nothing on disk is deleted."""
-    done = tracks.remove_track(active_root(), name)
+    done = tracks.remove_track(active_root(), name, chat_running=_chat_is_running())
     words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
     _print_track(done, words, as_json)
 

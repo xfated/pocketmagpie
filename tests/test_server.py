@@ -16,7 +16,7 @@ from helpers import ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, samples, server, techniques, tools
+from pocketmagpie import chat, edit, health, samples, server, techniques, tools, tracks
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -31,7 +31,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
-from pocketmagpie.notes import set_note
+from pocketmagpie.notes import set_brief, set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
@@ -42,6 +42,7 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import make_proxies, proxy_path
+from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, Waveform, analyse_song, song_step
@@ -2069,3 +2070,23 @@ def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, fol
         "track new <text>",
         "track switch <text>",
     ]
+
+
+def test_a_long_running_app_follows_every_switch(folder):
+    with recorded("app"):
+        server._follow_the_users_track()
+        assert active_folder().track == "first"
+        tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
+        assert active_folder().track == "grand"
+
+
+def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeypatch):
+    place = references_folder(folder)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / "couple.mp4").touch()
+    monkeypatch.setattr(server, "newest_reference", lambda _: "scenic")
+    assert server._followed_reference(folder) == "scenic"
+    set_brief(folder, {"reference": "couple"})
+    assert server._followed_reference(folder) == "couple"
+    set_brief(folder, {"reference": "a film I like"})
+    assert server._followed_reference(folder) == "scenic"

@@ -33,16 +33,16 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 6. When the user says stop, or a newer revision makes a render that you started pointless,
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
-   render of the project, also a waiting one, or the one of another track when yours
-   isn't rendering, so ask first if the user may have started one.
+   render of your track, also a waiting one, and if there is none, the render of another
+   track. Ask first if the user may have started it.
 
 When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
 model or notes, so ask none of the questions above.
 
 ## Tracks
 
-A folder can hold several videos from the same clips, one track each. A track has its own brief,
-song, inspiration, settings, pitches, comments, cut and drafts.
+A folder can hold several videos from the same clips, one track each. A track has its own brief
+(with the reference it follows), song, settings, pitches, comments, cut and drafts.
 
 - When the user asks for a second, different video, such as a couple's story and then a grand
   scenic one, offer a new track (`pmag track new <name> --json`). Keep pitches for ideas

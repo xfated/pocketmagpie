@@ -201,6 +201,7 @@ class _Log:
     root: Path | None
     changed: dict[str, datetime]
     tracks: dict[Path, str] = field(default_factory=dict)
+    stays_on_one_track: bool = True
 
 
 _log: ContextVar[_Log | None] = ContextVar("log", default=None)
@@ -588,7 +589,8 @@ class Tracks(State):
         return next(track for track in self.tracks if track.id == track_id)
 
     def claude_is_on(self) -> str:
-        return self.claude if self.claude in self.open_ids() else self.current
+        known = [track.id for track in self.tracks]
+        return self.claude if self.claude in known else self.current
 
 
 def tracks_path(root: Path) -> Path:
@@ -597,7 +599,16 @@ def tracks_path(root: Path) -> Path:
 
 def saved_tracks(root: Path) -> Tracks:
     path = tracks_path(root)
-    return Tracks.load(path) if path.exists() else Tracks()
+    if not path.exists():
+        return Tracks()
+    try:
+        return Tracks.load(path)
+    except UserError as error:
+        said = str(error).partition(" Fix:")[0]
+        raise UserError(
+            f"{said} Fix: restore it from a pmag export. Don't delete it, because it "
+            "lists the tracks"
+        ) from None
 
 
 @contextmanager
@@ -732,10 +743,15 @@ def active_folder() -> Folder:
     return on_track(active_root())
 
 
+def follow_every_switch() -> None:
+    if log := _log.get():
+        log.stays_on_one_track = False
+
+
 def on_track(root: Path) -> Folder:
     first = Folder(root)
     log = _log.get()
-    kept = log.tracks if log else {}
+    kept = log.tracks if log and log.stays_on_one_track else {}
     if root not in kept:
         kept[root] = _chosen_track(saved_tracks(first.root))
     return Folder(root, kept[root])
@@ -749,7 +765,14 @@ def _chosen_track(kept: Tracks) -> str:
                 "track back with pmag track restore <id>"
             )
         return asked
-    return kept.claude_is_on() if actor() == "claude" else kept.current
+    if actor() != "claude":
+        return kept.current
+    if kept.claude_is_on() not in kept.open_ids():
+        raise UserError(
+            "The user removed the track you were on, so nothing was changed. Fix: "
+            "tell them, then run pmag track switch with the track to go on in"
+        )
+    return kept.claude_is_on()
 
 
 class Activity(State):

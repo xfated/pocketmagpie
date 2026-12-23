@@ -289,7 +289,6 @@ def project_name(folder: Folder) -> str:
 
 
 def video_prefix(folder: Folder) -> str:
-    # A slug never holds two hyphens in a row, so `--` can only start a track.
     name = project_name(folder)
     return name if folder.track == FIRST_TRACK else f"{name}--{folder.track}"
 

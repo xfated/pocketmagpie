@@ -67,7 +67,10 @@ def _named_in_any_brief(folder: Folder) -> list[str]:
         if track.id != folder.track:
             with suppress(UserError, OSError):
                 named += brief(Folder(folder.root, track.id)).people
-    return list({name.casefold(): name for name in reversed(named)}.values())[::-1]
+    spelled: dict[str, str] = {}
+    for name in named:
+        spelled.setdefault(name.casefold(), name)
+    return list(spelled.values())
 
 
 def add_moment(

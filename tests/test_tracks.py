@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -213,7 +214,7 @@ def test_videos_are_listed_by_the_track_that_made_them(old_project):
     for track in ("grand", "grand-scenic"):
         listed = rendered(Folder(old_project.root, track), None)
         assert [path.name for path in listed] == [made[track]]
-    tracks.remove_track(old_project.root, "Grand")
+    tracks.remove_track(old_project.root, "Grand", chat_running=False)
     assert track_of_video(old_project, made["grand"]) == "grand"
 
 
@@ -278,3 +279,42 @@ def test_export_and_import_keep_the_tracks(pmag, old_project, tmp_path):
     result = pmag("import", zip_path, "--project")
     assert result.exit_code == 0, result.stderr
     assert files(old_project) == before
+
+
+def test_importing_adds_the_tracks_a_folder_does_not_have(pmag, old_project, tmp_path):
+    pmag("track", "new", "Couple")
+    set_brief(active_folder(), {"mood": "close"})
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    shutil.rmtree(old_project.state / "tracks")
+    pmag("track", "new", "Other")
+    for flags in (["--dry-run"], [], ["--replace"]):
+        assert pmag("import", zip_path, "--project", *flags).exit_code == 0
+        wanted = ["first", "other"] + ([] if flags == ["--dry-run"] else ["couple"])
+        kept = saved_tracks(old_project.root)
+        assert (kept.open_ids(), kept.current) == (wanted, "other")
+    assert brief(Folder(old_project.root, "couple")).mood == "close"
+
+
+def test_claude_stops_when_the_user_removes_its_track(pmag, old_project, monkeypatch):
+    pmag("track", "new", "Grand")
+    chat_is_running(monkeypatch)
+    assert pmag("track", "remove", "grand").exit_code == 0
+    assert active_folder().track == "first"
+    as_claude(monkeypatch)
+    assert "removed the track you were on" in pmag("brief").stderr
+    assert "removed the track you were on" in pmag("brief").stderr
+    assert pmag("track", "list").exit_code == 0
+    pmag("track", "switch", "first")
+    assert active_folder().track == "first"
+
+
+def test_an_id_finds_its_track_before_a_name_does(pmag, old_project):
+    for _ in range(2):
+        pmag("track", "new", "Grand")
+        pmag("track", "remove", "Grand")
+    assert "give its id" in pmag("track", "restore", "Grand").stderr
+    assert answered(pmag, "track", "restore", "grand")["track"]["id"] == "grand"
+    pmag("track", "rename", "first", "Couple")
+    assert "has that name" in pmag("track", "new", "First").stderr

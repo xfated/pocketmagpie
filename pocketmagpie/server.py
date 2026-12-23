@@ -97,6 +97,7 @@ from pocketmagpie.state import (
     actor,
     config,
     folder_settings,
+    follow_every_switch,
     open_folder,
     recorded,
     storage,
@@ -145,10 +146,15 @@ class Server(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
+def _follow_the_users_track() -> None:
+    os.environ.pop("PMAG_TRACK", None)
+    follow_every_switch()
+
+
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
     """Only a page that knows the key can change anything."""
     os.environ["PMAG_ACTOR"] = "you-ui"
-    os.environ.pop("PMAG_TRACK", None)  # The page follows the track the user is on.
+    _follow_the_users_track()
     settings = uvicorn.Config(
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
@@ -505,7 +511,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference": newest_reference(folder),
+        "reference": _followed_reference(folder),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(errors)} if errors else {}),
     }
@@ -562,13 +568,19 @@ class InFolder(State):
     track: str | None = None
 
     def open(self) -> Folder:
-        """The folder and track that the page shows, unless others were opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
         if self.track is not None and self.track != folder.track:
             raise UserError("Another track was opened. Fix: reload the page.")
         return folder
+
+
+def _followed_reference(folder: Folder) -> str | None:
+    named = brief(folder).reference
+    added = references_folder(folder) / f"{named}.mp4"
+    known = is_reference_name(named) and added.is_file()
+    return named if known else newest_reference(folder)
 
 
 def _track_list(request: Request) -> Response:
@@ -620,7 +632,8 @@ def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
 
 
 def _remove_track(asked: OneTrack) -> dict[str, Any]:
-    remove = partial(tracks.remove_track, asked=asked.name)
+    running = chat.running_chat() is not None
+    remove = partial(tracks.remove_track, asked=asked.name, chat_running=running)
     return _changed_track(asked, ["remove", asked.name], remove)
 
 
