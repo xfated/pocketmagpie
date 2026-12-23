@@ -19,7 +19,12 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
-    from pocketmagpie.reference_check import Places, ReferenceCheck, WordOff
+    from pocketmagpie.reference_check import (
+        Places,
+        ReferenceCheck,
+        RunCompared,
+        WordOff,
+    )
     from pocketmagpie.sheets import CutShort, SongPart
     from pocketmagpie.vet import Vetted
 
@@ -31,6 +36,7 @@ ANGLED = ("push", "slide", "wipe")
 type What = Literal[
     "warning",
     "song_change",
+    "reference_cuts",
     "reference_words",
     "reference_left_out",
     "reference_place",
@@ -131,7 +137,7 @@ def to_fix(
             for each in cut_short
             if each.people is not False
         ),
-        *_repeated(cut.clips, starts, fps),
+        *_repeated(cut.clips, starts, fps, reference, checks.reference_cuts),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
@@ -193,14 +199,42 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
 def reference_entries(
     check: ReferenceCheck | None, checks: CheckSettings
 ) -> list[ToFix]:
-    if not check or not check.words or check.words.matched < 2:
+    if not check:
         return []
-    found = [
-        reference_words_entry(check),
-        _left_out_entry(check.name, check.words.left_out),
-        _place_entry(check.name, check.words.place, checks),
-    ]
+    found = [_cuts_entry(check, checks.reference_cuts)]
+    if check.words and check.words.matched >= 2:
+        found += [
+            reference_words_entry(check),
+            _left_out_entry(check.name, check.words.left_out),
+            _place_entry(check.name, check.words.place, checks),
+        ]
     return [each for each in found if each]
+
+
+def _cuts_entry(check: ReferenceCheck, allowed: Seconds) -> ToFix | None:
+    cuts = check.cuts
+    if not cuts or not (cuts.missing or cuts.extra):
+        return None
+    detail = (
+        f"{len(cuts.missing)} of {cuts.matched + len(cuts.missing)} cuts of {check.name} "
+        f"have no cut in the draft within {allowed:g} s, {len(cuts.extra)} extra"
+    )
+    worst = max(
+        check.runs or [],
+        key=lambda run: _missing_in(run, cuts.missing),
+        default=None,
+    )
+    if worst is None or not _missing_in(worst, cuts.missing):
+        return _entry("reference_cuts", detail)
+    detail += (
+        f"; most in {worst.start:.2f}-{worst.end:.2f} s: {worst.reference.shots} shots "
+        f"there, {worst.draft.shots} in the draft"
+    )
+    return _entry("reference_cuts", detail, worst.start)
+
+
+def _missing_in(run: RunCompared, missing: Sequence[Seconds]) -> int:
+    return sum(run.start <= at < run.end for at in missing)
 
 
 def _left_out_entry(name: str, words: Sequence[str]) -> ToFix | None:
@@ -306,7 +340,24 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         )
 
 
-def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
+def _looped_spans(
+    reference: ReferenceCheck | None, early: Seconds
+) -> list[tuple[Seconds, Seconds]]:
+    return [
+        (run.start - early, run.end - early)
+        for run in (reference.runs or [] if reference else [])
+        if len(set(run.reference.clips)) < len(run.reference.clips)
+    ]
+
+
+def _repeated(
+    clips: list[Clip],
+    starts: list[Seconds],
+    fps: float,
+    reference: ReferenceCheck | None,
+    early: Seconds,
+) -> Iterator[ToFix]:
+    looped = _looped_spans(reference, early)
     most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
@@ -320,13 +371,14 @@ def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[
             if other.file == clip.file and both[1] - both[0] > most_ignored:
                 shared[other_number] = both
         earlier.append((number, clip))
-        if shared:
+        start_on_reel = starts[number - 1]
+        if shared and not any(a <= start_on_reel < b for a, b in looped):
             shots = [*shared, number]
             yield _entry(
                 "repeated",
                 f"Shots {and_joined(shots)} show {_covered(shared.values()):.2g} s of the same "
                 "footage.",
-                starts[number - 1],
+                start_on_reel,
                 shots,
             )
 

@@ -135,7 +135,7 @@ from pocketmagpie.reference import (
     read_reference,
     reference_path,
 )
-from pocketmagpie.reference_check import ReferenceCheck
+from pocketmagpie.reference_check import CutsCompared, ReferenceCheck, RunSide
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sam import Guess
@@ -3056,9 +3056,9 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the pace, the transitions and side-by-side sheets. Look at the sheets before you say the words are in time.
+    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the pace, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -4309,11 +4309,28 @@ def show_references(
     --reference).
 
     With --draft the answer is not a reading: it compares the current draft with the
-    reference. The text of both videos is read the same way, the draft's from its
-    rendered picture, so a fade or a mask shows in the times. It has name, same_song
-    (the reference's sound is the project's song), words, pace, transitions, missing,
-    sheets and pairs_left_out. The two are lined up by the song, or by --from; with
-    neither, both start at 0 and words is null. words is also null when text can't be
+    reference. It has name, same_song (the reference's sound is the project's song),
+    cuts, runs, words, pace, transitions, look, missing and sheets. The two are lined
+    up by the song, or by --from. With neither, both start at 0 and cuts, runs and
+    words are null.
+
+    cuts looks for each cut of the reference in the draft, where the two overlap. A
+    cut is where a shot starts, and the middle of a transition. matched counts the
+    cuts of the reference that have a cut in the draft within `checks.reference_cuts`;
+    missing lists the reel seconds of the others, and extra those of the draft's cuts
+    that the reference doesn't have. The draft's cuts come from the edit.
+
+    runs sets each run of the reference (see runs above) beside the draft: start and
+    end (reel seconds), reference and draft, each with shots, average_shot and clips
+    (the clip of each shot), and on_time, the cuts of the run that the draft has. The
+    draft's clips are read from its rendered picture. Clip numbers are per video, so
+    compare only the pattern, such as six clips in a loop.
+
+    look gives for each video the median and spread (interquartile range) over its
+    shots of light, contrast, saturation and warmth.
+
+    The text of both videos is read the same way, the draft's from its rendered
+    picture, so a fade or a mask shows in the times. words is null when text can't be
     read (it needs a Mac), and missing.words says why. Else matched counts the words
     that both show, paired in order. off lists those that start or end more than
     `checks.reference_words` from the reference's, each with word, reference and draft
@@ -4322,14 +4339,17 @@ def show_references(
     end). left_out lists words the reference shows inside the reel and the draft
     doesn't, or the draft's word could not be read; added the other way round, which
     takes in text in the footage. place has x, y and height of the matched words in
-    each video, as medians. pace gives for each part of reference.pace_seconds of the
-    reel the cuts and average_shot of both, and transitions counts each kind in both,
-    cuts too. When the reference's shots can't be read, its side of pace and
-    transitions is null and missing.shots says why. sheets are pictures of pairs, the reference left and the draft right at
-    the same reel time: where each word of the reference first shows and in the middle
-    of its time, or without words the middle of each shot of the reference.
-    pairs_left_out counts the pairs that fit on no sheet. A text shown for less than
-    reference.text_every can be missed.
+    each video, as medians. A text shown for less than reference.text_every can be
+    missed.
+
+    pace gives for each part of reference.pace_seconds of the reel the cuts and
+    average_shot of both, and transitions counts each kind in both, cuts too. When the
+    reference's shots can't be read, its side of pace, transitions and look is null,
+    cuts and runs are null and missing.shots says why.
+
+    sheets are pictures of pairs, the reference left and the draft right at the same
+    reel time, in order of time: the first shot of each clip in each run, and where
+    each word of the reference first shows and in the middle of its time.
     """
     if starts_at is not None and not as_draft:
         message = "--from goes with --draft. Fix: add --draft"
@@ -4363,6 +4383,13 @@ def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
         return
     for why in found.missing.values():
         say(why)
+    if found.cuts:
+        _say_cuts(found.cuts)
+    for run in found.runs or []:
+        say(
+            f"Run {run.start:g}-{run.end:g} s: reference {_run_text(run.reference)}; "
+            f"draft {_run_text(run.draft)}; {run.on_time} cuts on time"
+        )
     for word in found.words.off if found.words else []:
         until = "" if word.until is None else f", ends {word.until:+g} s"
         say(
@@ -4371,6 +4398,22 @@ def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
         )
     for sheet in found.sheets:
         say(sheet)
+
+
+def _say_cuts(cuts: CutsCompared) -> None:
+    missing, extra = (
+        " ".join(f"{at:g}" for at in times) for times in (cuts.missing, cuts.extra)
+    )
+    say(
+        f"Cuts: {cuts.matched} matched; missing at {missing or 'none'} s; extra at "
+        f"{extra or 'none'} s"
+    )
+
+
+def _run_text(side: RunSide) -> str:
+    average = "-" if side.average_shot is None else f"{side.average_shot:g} s"
+    clips = " ".join(map(str, side.clips))
+    return f"{side.shots} shots of {average}, clips {clips}"
 
 
 def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:

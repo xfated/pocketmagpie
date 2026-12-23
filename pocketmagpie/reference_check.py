@@ -5,17 +5,25 @@ from pathlib import Path
 from statistics import median
 from typing import NamedTuple
 
+import numpy as np
 from pydantic import Field
 
 from pocketmagpie.assemble import Revision
 from pocketmagpie.reference import (
     HIDDEN_PLACE,
+    Look,
     OnScreenText,
     Parts,
     ReferenceShot,
+    Run,
     ShotSpan,
+    clip_numbers,
+    look,
+    measure,
     pace,
     reference_path,
+    runs,
+    small_pictures,
     text_key,
 )
 from pocketmagpie.scan import Video, read_video
@@ -74,6 +82,43 @@ class Transitions(State):
     draft: dict[str, int]
 
 
+class CutsCompared(State):
+    matched: int
+    missing: list[Seconds]
+    extra: list[Seconds]
+
+
+class RunSide(State):
+    shots: int
+    average_shot: Seconds | None
+    clips: list[int]
+
+
+class RunCompared(State):
+    start: Seconds
+    end: Seconds
+    reference: RunSide
+    draft: RunSide
+    on_time: int
+
+
+class Spread(State):
+    median: float
+    spread: float
+
+
+class Looks(State):
+    light: Spread
+    contrast: Spread
+    saturation: Spread
+    warmth: Spread
+
+
+class LookCompared(State):
+    reference: Looks | None
+    draft: Looks
+
+
 class ReferenceCheck(State):
     name: str
     same_song: bool
@@ -82,7 +127,9 @@ class ReferenceCheck(State):
     transitions: Transitions
     missing: dict[str, str] = Field(default_factory=dict)
     sheets: list[str] = Field(default_factory=list)
-    pairs_left_out: int = 0
+    cuts: CutsCompared | None = None
+    runs: list[RunCompared] | None = None
+    look: LookCompared | None = None
 
 
 class ShownWord(NamedTuple):
@@ -127,15 +174,16 @@ def check_reference(
         missing["shots"] = parts.missing["shots"]
     theirs: list[ShownWord] = []
     words = None
-    if song is None and starts_at is None:
+    lined_up = song is not None or starts_at is not None
+    drafted = read_video(draft)
+    assert drafted
+    if not lined_up:
         missing["words"] = (
             f"{parts.missing['song']} Fix: give the reel second where the reference "
             f"starts, with pmag reference {name} --draft --from <seconds>"
         )
     else:
         every = settings.reference.text_every
-        drafted = read_video(draft)
-        assert drafted
         draft_parts = Parts(folder, draft)
         read = parts.text(video, every)
         ours = None if read is None else draft_parts.text(drafted, every)
@@ -157,13 +205,24 @@ def check_reference(
         ShotSpan(s.start + reference_reel, s.end + reference_reel, s.length)
         for s in shots
     ]
+    our_shots = _draft_shots(cut, fps)
+    our_clips, our_looks = _seen_in_the_draft(draft, drafted, cut, fps)
+    between_cuts = _from_cut_to_cut(shots, reference_reel)
+    overlap = (max(0.0, reference_reel), min(length, reference_reel + video.duration))
+    found_runs = runs(shots, video.fps, None)
+    cuts = compare_cuts(
+        between_cuts, our_shots, overlap, settings.checks.reference_cuts
+    )
+    run_check = compare_runs(
+        found_runs, between_cuts, our_shots, our_clips, overlap, cuts.missing
+    )
     check = ReferenceCheck(
         name=name,
         same_song=song is not None,
         words=words,
         pace=pace_side_by_side(
             moved or None,
-            _draft_shots(cut, fps),
+            our_shots,
             length,
             settings.reference.pace_seconds,
         ),
@@ -172,9 +231,150 @@ def check_reference(
             draft=dict(Counter(kind_of(clip.then) for clip in cut.clips[:-1])),
         ),
         missing=missing,
+        cuts=cuts if lined_up and shots else None,
+        runs=run_check if lined_up and shots else None,
+        look=LookCompared(
+            reference=_looks([shot.look for shot in shots]) if shots else None,
+            draft=_looks(our_looks),
+        ),
     )
-    moments = _word_moments(theirs, length) or _shot_moments(moved, length)
+    moments = _word_moments(theirs, length)
+    moments += _run_moments(found_runs, between_cuts, length)
     return Compared(check, path, video, reference_reel, moments)
+
+
+def _from_cut_to_cut(
+    shots: Sequence[ReferenceShot], reference_reel: Seconds
+) -> list[ShotSpan]:
+    if not shots:
+        return []
+    middles = [(s.then.start + s.then.end) / 2 for s in shots if s.then]
+    edges = [
+        round(at + reference_reel, 3)
+        for at in (shots[0].start, *middles, shots[-1].end)
+    ]
+    return [ShotSpan(a, b, b - a) for a, b in pairwise(edges)]
+
+
+def _seen_in_the_draft(
+    draft: Path, video: Video, cut: Revision, fps: float
+) -> tuple[list[int], list[Look]]:
+    pictures = small_pictures(draft, video)
+    measures = measure(pictures)
+    _, borders = shot_frames(cut.clips, fps)
+    spans = list(pairwise(borders))
+    clips = clip_numbers(measures.grey[:, *measures.box], spans)
+    last = len(pictures) - 1
+    looks = [
+        look(pictures, min(first, last), max(stop, min(first, last) + 1))
+        for first, stop in spans
+    ]
+    return clips, looks
+
+
+def _looks(looks: Sequence[Look]) -> Looks:
+    return Looks(
+        **{
+            name: _spread([getattr(each, name) for each in looks])
+            for name in Looks.model_fields
+        }
+    )
+
+
+def _spread(values: Sequence[float]) -> Spread:
+    low, middle, high = np.percentile(values, [25, 50, 75])
+    return Spread(median=round(float(middle), 3), spread=round(float(high - low), 3))
+
+
+def compare_cuts(
+    theirs: Sequence[ShotSpan],
+    ours: Sequence[ShotSpan],
+    overlap: tuple[Seconds, Seconds],
+    allowed: Seconds,
+) -> CutsCompared:
+    first, end = overlap
+    reference, draft = (
+        [round(s.start, 3) for s in shots[1:] if first < s.start < end]
+        for shots in (theirs, ours)
+    )
+    near = sorted(
+        (abs(one - other), a, b)
+        for a, one in enumerate(reference)
+        for b, other in enumerate(draft)
+        if abs(one - other) <= allowed + ROUNDED_SECONDS
+    )
+    paired_theirs: set[int] = set()
+    paired_ours: set[int] = set()
+    for _, a, b in near:
+        if a not in paired_theirs and b not in paired_ours:
+            paired_theirs.add(a)
+            paired_ours.add(b)
+    return CutsCompared(
+        matched=len(paired_theirs),
+        missing=[at for n, at in enumerate(reference) if n not in paired_theirs],
+        extra=[at for n, at in enumerate(draft) if n not in paired_ours],
+    )
+
+
+def compare_runs(
+    found: Sequence[Run],
+    theirs: Sequence[ShotSpan],
+    ours: Sequence[ShotSpan],
+    our_clips: Sequence[int],
+    overlap: tuple[Seconds, Seconds],
+    missing: Sequence[Seconds],
+) -> list[RunCompared]:
+    their_clips = [clip for run in found for clip in run.clips]
+    cuts = [
+        at for s in theirs[1:] if overlap[0] < (at := round(s.start, 3)) < overlap[1]
+    ]
+    compared = []
+    for run in found:
+        shots = theirs[run.first_shot - 1 : run.first_shot - 1 + run.shots]
+        start = round(max(shots[0].start, overlap[0]), 3)
+        end = round(min(shots[-1].end, overlap[1]), 3)
+        if start >= end:
+            continue
+        compared.append(
+            RunCompared(
+                start=start,
+                end=end,
+                reference=_run_side(theirs, their_clips, start, end),
+                draft=_run_side(ours, our_clips, start, end),
+                on_time=sum(start <= at < end and at not in missing for at in cuts),
+            )
+        )
+    return compared
+
+
+def _run_side(
+    shots: Sequence[ShotSpan], clips: Sequence[int], start: Seconds, end: Seconds
+) -> RunSide:
+    inside = [
+        (shot, clip)
+        for shot, clip in zip(shots, clips, strict=True)
+        if start <= (shot.start + shot.end) / 2 < end
+    ]
+    lengths = [shot.length for shot, _ in inside]
+    return RunSide(
+        shots=len(inside),
+        average_shot=round(sum(lengths) / len(lengths), 3) if lengths else None,
+        clips=[clip for _, clip in inside],
+    )
+
+
+def _run_moments(
+    found: Sequence[Run], shots: Sequence[ShotSpan], length: Seconds
+) -> list[Moment]:
+    first_of_each = [
+        shots[number]
+        for run in found
+        for number in {
+            clip: run.first_shot - 1 + place
+            for place, clip in reversed(list(enumerate(run.clips)))
+        }.values()
+    ]
+    return _shot_moments(first_of_each, length)
 
 
 def _on_the_reel(

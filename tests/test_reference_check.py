@@ -1,5 +1,6 @@
 import json
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -8,7 +9,7 @@ import pytest
 import test_transitions
 from helpers import pmag
 
-from pocketmagpie import cli, reference, reference_check, sheets
+from pocketmagpie import cli, reference, reference_check, sheets, to_fix
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import _print_json
 from pocketmagpie.project import ProjectSettings
@@ -431,19 +432,10 @@ def test_a_sheet_shows_the_reference_left_of_the_draft_at_the_same_reel_time(
     cell = sheet.shape[1] // 6
     row = [
         lit_channels(sheet[sheets.CAPTION_PIXELS + 40 :][:40, left + 40 :][:, :40])
-        for left in range(0, 4 * cell, cell)
+        for left in range(0, 6 * cell, cell)
     ]
     red, nothing = [True, False, False], [False, False, False]
-    assert row == [red, nothing, red, red]
-
-
-def test_pairs_that_fit_on_no_sheet_are_counted(two_videos, monkeypatch):
-    monkeypatch.setattr(sheets, "MAX_STILLS", 2)
-    monkeypatch.setattr(sheets, "PAIR_SHEETS", 2)
-
-    found = compared(*two_videos)
-
-    assert (len(found.sheets), found.pairs_left_out) == (2, 4)
+    assert row == [nothing, nothing, red, nothing, red, red]
 
 
 def test_a_long_review_pack_is_cut_elsewhere_before_its_comparison(capsys):
@@ -482,3 +474,162 @@ def test_shots_of_the_reference_that_cant_be_read_are_said_so(two_videos, monkey
     assert found.missing["shots"] == "broken"
     assert [part.reference for part in found.pace] == [None]
     assert found.transitions.reference is None
+
+
+def textured(seed: int) -> np.ndarray:
+    grain = np.random.default_rng(seed).integers(30, 230, (16, 9), np.uint8)
+    wall = np.kron(grain, np.ones((6, 6), np.uint8))
+    return np.stack([wall] * 3, -1)
+
+
+def a_video_of_shots(path: Path, *shots: tuple[int, int]) -> None:
+    pictures = [
+        np.roll(textured(seed), n // 4, axis=1)
+        for seed, frames in shots
+        for n in range(frames)
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    command = [find_tool("ffmpeg"), "-y", "-f", "rawvideo", "-pix_fmt", "rgb24"]
+    command += ["-s", "54x96", "-r", "30", "-i", "-", "-pix_fmt", "yuv420p", path]
+    subprocess.run(
+        command, input=np.stack(pictures).tobytes(), check=True, capture_output=True
+    )
+
+
+# The reference loops two clips and ends on a longer third one. The draft has the first
+# two cuts, one a frame late, then holds one shot to 2.2 s where the reference loops on.
+@pytest.fixture
+def looped(tmp_path):
+    folder = open_folder(tmp_path)
+    theirs = references_folder(folder) / "kai_reel.mp4"
+    a_video_of_shots(theirs, (1, 15), (2, 15), (1, 15), (2, 15), (3, 60))
+    ours = tmp_path / "draft.mp4"
+    a_video_of_shots(ours, (4, 15), (5, 16), (4, 35), (5, 54))
+    clips = [a_clip(frames / 30) for frames in (15, 16, 35, 54)]
+    cut = Revision.model_construct(clips=clips, settings=ProjectSettings())
+    return folder, cut, ours
+
+
+def against(looped, starts_at: float | None = 0):
+    folder, cut, draft = looped
+    return sheets._against_reference(folder, cut, draft, 30, 4.0, "kai_reel", starts_at)
+
+
+def test_each_cut_of_the_reference_is_looked_for_in_the_draft(looped):
+    found = against(looped).cuts
+
+    assert found is not None
+    assert (found.matched, found.missing, found.extra) == (2, [1.5, 2.0], [2.2])
+
+
+def test_cuts_are_compared_only_where_the_reference_and_the_reel_overlap(looped):
+    found = against(looped, -2.0).cuts
+
+    assert found is not None
+    assert (found.matched, found.missing, found.extra) == (0, [], [0.5, 1.033])
+
+
+def test_cuts_are_paired_nearest_first_and_only_when_near_enough():
+    def shots(*cuts: float):
+        edges = [0, *cuts, 9]
+        return [reference.ShotSpan(a, b, b - a) for a, b in pairwise(edges)]
+
+    found = reference_check.compare_cuts(
+        shots(1, 1.08, 3), shots(1.05, 3.06), (0, 9), 0.05
+    )
+
+    assert (found.matched, found.missing, found.extra) == (1, [1, 3], [3.06])
+
+
+def test_each_run_of_the_reference_is_set_beside_the_draft(looped):
+    loop, held = against(looped).runs or []
+
+    assert (loop.start, loop.end, loop.on_time) == (0, 2.0, 2)
+    assert loop.reference.model_dump() == {
+        "shots": 4,
+        "average_shot": 0.5,
+        "clips": [1, 2, 1, 2],
+    }
+    assert loop.draft.clips == [1, 2, 1] and loop.draft.shots == 3
+    assert (held.start, held.end, held.reference.clips) == (2.0, 4.0, [3])
+    assert held.draft.clips == [2] and held.on_time == 0
+
+
+def test_cuts_and_runs_are_unknown_when_the_two_are_not_lined_up(looped):
+    found = against(looped, None)
+
+    assert (found.cuts, found.runs) == (None, None)
+    assert found.look is not None and found.sheets
+
+
+def test_the_look_of_each_video_is_a_median_and_a_spread_over_its_shots(looped):
+    found = against(looped).look
+
+    assert found is not None and found.reference is not None
+    lights = [reference.look(textured(n)[None], 0, 1).light for n in (1, 2, 1, 2, 3)]
+    assert found.reference.light.median == pytest.approx(np.median(lights), abs=0.02)
+    assert found.draft.saturation.median == pytest.approx(0, abs=0.02)
+    assert found.draft.light.spread >= 0
+
+
+def test_the_sheets_show_each_clip_of_each_run(looped, monkeypatch):
+    shown = []
+    monkeypatch.setattr(
+        sheets,
+        "_side_by_side_sheet",
+        lambda folder, found, video, fps, pairs, number: (
+            shown.extend(each.reel for each in pairs) or "sheet.jpg"
+        ),
+    )
+
+    against(looped)
+
+    assert shown == [0.25, 0.75, 3.0]
+
+
+def test_missing_cuts_are_an_entry_that_names_the_worst_run(looped):
+    check = against(looped)
+
+    [entry] = reference_entries(check, CheckSettings())
+
+    assert entry.line() == (
+        "reference_cuts at 0 s: 2 of 4 cuts of kai_reel have no cut in the draft "
+        "within 0.05 s, 1 extra; most in 0.00-2.00 s: 4 shots there, 3 in the draft"
+    )
+
+
+def test_extra_cuts_alone_are_an_entry_without_a_run(looped):
+    check = against(looped)
+    assert check.cuts is not None
+    check.cuts.missing = []
+
+    [entry] = reference_entries(check, CheckSettings())
+
+    assert entry.at is None and entry.detail.endswith("within 0.05 s, 1 extra")
+
+
+@pytest.mark.parametrize(
+    ("clips", "named"),
+    [([1, 2, 1, 2], []), ([1, 2, 3, 4], [[1, 2]])],
+    ids=["a loop", "no repeat"],
+)
+def test_footage_repeated_where_the_reference_loops_is_no_entry(looped, clips, named):
+    check = against(looped)
+    assert check.runs is not None
+    check.runs[0].reference.clips = clips
+    shots = [a_clip(0.5), a_clip(0.5)]
+
+    found = to_fix._repeated(shots, [0, 0.5], 30, check, 0.05)
+
+    assert [each.shots for each in found] == named
+
+
+def test_the_printed_comparison_names_cuts_and_runs(looped, capsys):
+    cli._print_comparison(against(looped), as_json=False)
+
+    printed = capsys.readouterr().out
+    assert "Cuts: 2 matched; missing at 1.5 2 s; extra at 2.2 s" in printed
+    assert (
+        "Run 0-2 s: reference 4 shots of 0.5 s, clips 1 2 1 2; draft 3 shots of "
+        "0.733 s, clips 1 2 1; 2 cuts on time"
+    ) in printed

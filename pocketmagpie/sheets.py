@@ -96,7 +96,6 @@ SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
 GAP_PIXELS = 4
 MAX_STILLS = 48
-PAIR_SHEETS = 4
 GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
 
@@ -447,15 +446,11 @@ def _against_reference(
 ) -> ReferenceCheck:
     found = check_reference(folder, name, cut, video, fps, length, starts_at)
     moments = _one_for_each_frame(found.moments, fps)
-    on_a_sheet = MAX_STILLS // 2
-    shown = moments[: PAIR_SHEETS * on_a_sheet]
     files = [
         _side_by_side_sheet(folder, found, video, fps, group, number)
-        for number, group in enumerate(batched(shown, on_a_sheet), 1)
+        for number, group in enumerate(batched(moments, MAX_STILLS // 2), 1)
     ]
-    return found.check.model_copy(
-        update={"sheets": files, "pairs_left_out": len(moments) - len(shown)}
-    )
+    return found.check.model_copy(update={"sheets": files})
 
 
 class Pair(NamedTuple):

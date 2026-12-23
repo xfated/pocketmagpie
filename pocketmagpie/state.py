@@ -1176,6 +1176,12 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. Editors commonly advise two or three styles at most.",
     )
+    reference_cuts: Seconds = Field(
+        default=0.05,
+        ge=0,
+        description="How far a cut of the draft may be from a cut of the reference and "
+        "still count as that cut in the draft check. Not measured on real edits yet.",
+    )
     reference_words: Seconds = Field(
         default=0.05,
         ge=0,
