@@ -307,8 +307,7 @@ def mark_read(folder: Folder, found: list[Question]) -> None:
                 each.read = True
 
 
-def waiting(folder: Folder) -> Waiting | None:
-    kept = questions(folder)
+def waiting(kept: list[Question]) -> Waiting | None:
     found = Waiting(
         open=[each.id for each in kept if each.state == "open"],
         answers_to_read=[

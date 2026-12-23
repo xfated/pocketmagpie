@@ -6,6 +6,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
+
 from pocketmagpie import colour
 from pocketmagpie.analyse import Shot, Shots, analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
@@ -37,6 +39,8 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
+from pocketmagpie.questions import Waiting, questions
+from pocketmagpie.questions import waiting as waiting_questions
 from pocketmagpie.recipes import (
     CLIPS_KEY,
     SONG_KEY,
@@ -86,6 +90,17 @@ class Status(State):
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
+    questions: Waiting | None = None
+    open_questions: list[str] = Field(default_factory=list, exclude=True)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_no_questions(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        if self.questions is None:
+            shown.pop("questions", None)
+        return shown
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -377,6 +392,7 @@ def status(folder: Folder) -> Status:
         elif name != "final":
             commands[f"pmag {name}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
+    asked_in_app = questions(folder)
     return Status(
         folder=str(folder.root),
         steps=steps,
@@ -386,6 +402,8 @@ def status(folder: Folder) -> Status:
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
+        questions=waiting_questions(asked_in_app),
+        open_questions=[each.ask for each in asked_in_app if each.state == "open"],
     )
 
 

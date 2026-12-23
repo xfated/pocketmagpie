@@ -452,7 +452,12 @@ def _waiting_lines(found: pipeline.Status) -> list[str]:
         f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
-    ]
+    ] + [_question_line(ask) for ask in found.open_questions]
+
+
+def _question_line(ask: str) -> str:
+    stop = "" if ask.endswith((".", "?", "!")) else "."
+    return f"Claude asks: {ask}{stop} Answer in the app."
 
 
 def _watching_lines(folder: Folder) -> list[str]:

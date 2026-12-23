@@ -77,7 +77,14 @@ from pocketmagpie.pitches import (
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import SongSettings, clean, project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
-from pocketmagpie.questions import Media, Question, media_path, saved_media
+from pocketmagpie.questions import (
+    Media,
+    Question,
+    answer_question,
+    media_path,
+    saved_media,
+    wait_lock,
+)
 from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
@@ -111,6 +118,7 @@ from pocketmagpie.state import (
     config,
     folder_settings,
     frame_at,
+    is_locked,
     open_folder,
     recorded,
     storage,
@@ -284,6 +292,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
+            _post("/api/question/answer", AnswerQuestion, _answer_question),
             Route("/api/questions", _questions),
             Route("/question/{id:int}/{name}", _question_media),
             Route("/api/details", _details),
@@ -758,6 +767,44 @@ def _question_media(request: Request) -> Response:
     if path is None:
         raise HTTPException(404)
     return _send(folder, path)
+
+
+class AnswerQuestion(InFolder):
+    id: int
+    picked: list[int]
+    words: str | None = None
+
+
+ANSWERED_MESSAGE = (
+    "I answered question {} on the page. Read it with `pmag questions --json` and "
+    "carry on from it."
+)
+SAVED_FOR_A_TERMINAL = (
+    "Your answer is saved. Claude is busy in a terminal window on this Mac, and "
+    "reads it when you next write there."
+)
+
+
+def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["questions", "answer", str(asked.id)]
+    words += [part for number in asked.picked for part in ("--pick", str(number))]
+    words += ["--words", asked.words] if asked.words else []
+    with recorded(logged(words)):
+        answer_question(folder, asked.id, asked.picked, asked.words)
+    return _tell_claude(folder, asked.id)
+
+
+def _tell_claude(folder: Folder, id_: int) -> dict[str, str]:
+    if is_locked(wait_lock(folder, id_)):
+        return {"claude": "waiting"}
+    try:
+        _talk.send(folder, ANSWERED_MESSAGE.format(id_))
+    except UserError as error:
+        busy = str(error) == talk.BUSY_IN_A_TERMINAL
+        why = SAVED_FOR_A_TERMINAL if busy else f"Your answer is saved. {error}"
+        return {"claude": "later", "why": why}
+    return {"claude": "told"}
 
 
 _stops: dict[Path, threading.Event] = {}

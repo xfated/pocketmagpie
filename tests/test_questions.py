@@ -1,0 +1,213 @@
+import json
+import shutil
+import threading
+
+import pytest
+from helpers import fails, ffmpeg, make_trip, pmag, prepare_two_shots
+
+from pocketmagpie import questions as asked
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.project import project_folder
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
+
+SMALL = {"proxy": {"long_edge": 192}, "draft": {"long_edge": 192}}
+WHOLE_EDIT = {
+    "clips": [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1},
+    ]
+}
+LOOKS = {
+    "ask": "Which look do you like?",
+    "edit": WHOLE_EDIT,
+    "options": [
+        {"label": "Plain", "show": [{"edit": {}, "at": 0.2}]},
+        {
+            "label": "Washed",
+            "show": [
+                {
+                    "edit": {
+                        "effects": [{"effect": "flat", "settings": {"colour": "white"}}]
+                    },
+                    "at": 0.2,
+                }
+            ],
+        },
+    ],
+}
+
+
+@pytest.fixture(scope="module")
+def two_shots(shared_template):
+    def build(made):
+        make_trip(made, 192)
+        FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
+        prepare_two_shots(made)
+        pmag("proxies")
+
+    return shared_template("questions_two_shots", build)
+
+
+@pytest.fixture
+def folder(tmp_path, two_shots):
+    return open_folder(shutil.copytree(two_shots, tmp_path / "Trip"))
+
+
+def ask(question, *more):
+    return pmag("ask", json.dumps(question), *more)
+
+
+def saved(folder):
+    return {
+        path.relative_to(folder.state): path.read_bytes()
+        for path in project_folder(folder).rglob("*")
+        if path.is_file()
+        and path.name != "questions.json"
+        and path.suffix not in (".lock", ".wait")
+    }
+
+
+def media_file(folder, media):
+    return folder.state / "cache/questions/1" / media.file
+
+
+def probed(path):
+    shown = ["-show_format", "-show_streams", "-show_chapters", "-of", "json"]
+    return json.loads(run_tool("ffprobe", *shown, path))
+
+
+def test_a_still_of_a_clip_is_saved_and_seen_in_the_sheet(folder):
+    made = ask({"ask": "This one?", "show": [{"clip": "c001"}]})
+    assert made["state"] == "open"
+    [still] = asked.question(folder, made["id"]).media.show
+    assert still.kind == "picture"
+    assert media_file(folder, still).is_file()
+    assert made["sheet"].endswith("question-1.jpg")
+
+
+def test_a_stretch_is_a_video_without_metadata(folder):
+    tagged = folder.state / "references"
+    tagged.mkdir()
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=s=160x90:r=30:d=2",
+        "-metadata",
+        "title=secret",
+        "-pix_fmt",
+        "yuv420p",
+        tagged / "liked.mp4",
+    )
+    ask({"ask": "Like this?", "show": [{"reference": "liked", "from": 0, "to": 1}]})
+    [video] = asked.question(folder, 1).media.show
+    found = probed(media_file(folder, video))
+    assert video.kind == "video"
+    assert "title" not in found["format"].get("tags", {})
+    assert found["streams"][0]["pix_fmt"] == "yuv420p"
+    assert float(found["format"]["duration"]) == pytest.approx(1, abs=0.1)
+
+
+def test_a_trial_leaves_the_project_as_it_was(folder):
+    before = saved(folder)
+    cut = load_revision(folder)
+    ask(LOOKS)
+    assert saved(folder) == before
+    assert load_revision(folder) == cut
+    assert not list((folder.state / "renders").glob("*"))
+    assert not list((folder.state / "cache/trials").iterdir())
+
+
+def test_an_options_edit_is_laid_over_the_shared_one(folder):
+    ask(LOOKS)
+    [plain], [washed] = asked.question(folder, 1).media.options
+    assert (
+        media_file(folder, plain).read_bytes()
+        != media_file(folder, washed).read_bytes()
+    )
+
+
+def test_a_trial_needs_no_song(folder):
+    shutil.rmtree(project_folder(folder) / "audio")
+    (project_folder(folder) / "beats.json").unlink()
+    ask({"ask": "This cut?", "show": [{"edit": WHOLE_EDIT}]})
+    [video] = asked.question(folder, 1).media.show
+    kinds = {
+        each["codec_type"] for each in probed(media_file(folder, video))["streams"]
+    }
+    assert kinds == {"video", "audio"}
+
+
+def test_other_is_refused_as_an_option(folder):
+    for label in ("Other", "none of these", "Something else (type it)"):
+        question = {"ask": "Which?", "options": [{"label": "A"}, {"label": label}]}
+        assert "adds Other itself" in fails("ask", json.dumps(question))
+    assert not asked.questions(folder)
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [{"clip": "/etc/passwd"}, {"reference": "nowhere"}, {"sound": "../x"}],
+)
+def test_a_path_or_an_unknown_name_is_refused(folder, shown):
+    assert "Fix:" in fails("ask", json.dumps({"ask": "Which?", "show": [shown]}))
+    assert not asked.questions(folder)
+
+
+def test_a_failed_picture_saves_nothing(folder):
+    question = {"ask": "Which?", "show": [{"clip": "c001"}, {"clip": "c999"}]}
+    fails("ask", json.dumps(question))
+    assert not asked.questions(folder)
+    assert not list((folder.state / "cache/questions").iterdir())
+
+
+def open_question(several=False):
+    options = [{"label": "Warm"}, {"label": "Cool"}]
+    return ask({"ask": "Which colours?", "options": options, "several": several})
+
+
+def test_one_pick_unless_several(folder):
+    open_question()
+    assert "takes one pick" in fails("questions", "answer", 1, "--pick", 1, "--pick", 2)
+    assert "no option 3" in fails("questions", "answer", 1, "--pick", 3)
+    open_question(several=True)
+    found = pmag("questions", "answer", 2, "--pick", 2, "--pick", 1)
+    assert [each["label"] for each in found["answer"]["picked"]] == ["Warm", "Cool"]
+
+
+def test_words_alone_answer_and_only_once(folder):
+    open_question()
+    found = pmag("questions", "answer", 1, "--words", "  Something\n greener ")
+    assert found["answer"]["words"] == "Something greener"
+    assert "already answered" in fails("questions", "answer", 1, "--pick", 1)
+    assert "already answered" in fails("questions", "withdraw", 1)
+
+
+def test_waiting_sees_an_answer_saved_meanwhile(folder):
+    open_question()
+    later = threading.Timer(0.7, asked.answer_question, [folder, 1, [2], None])
+    later.start()
+    found = pmag("questions", "wait", 1, "--seconds", 20)
+    later.join()
+    assert found["state"] == "answered"
+
+
+def test_an_answer_is_to_read_until_claude_reads_it(folder, monkeypatch):
+    open_question()
+    assert pmag("status")["questions"] == {"open": [1], "answers_to_read": []}
+    asked.answer_question(folder, 1, [1], None)
+    pmag("questions")
+    assert pmag("status")["questions"] == {"open": [], "answers_to_read": [1]}
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    assert pmag("questions")["questions"][0]["answer"]["picked"][0]["number"] == 1
+    assert pmag("questions")["questions"] == []
+    assert "questions" not in pmag("status")
+
+
+def test_the_log_keeps_no_words(folder):
+    open_question()
+    pmag("questions", "answer", 1, "--words", "my secret")
+    log = (folder.state / "activity.jsonl").read_text()
+    assert "secret" not in log
+    assert "Which colours" not in log
