@@ -17,13 +17,8 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, Video, original
-from pocketmagpie.sound import Decibels, Echo, Placed
-from pocketmagpie.sound.cleanup import (
-    RESTART,
-    clean_filters,
-    high_cut_filters,
-    low_cut_filters,
-)
+from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import facts_of, read_sound, sounds
 from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
@@ -313,7 +308,7 @@ def effect_voice_of(
             f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
         )
         return None
-    if begins + timing.heard + use.tail > reel.length:
+    if begins + timing.heard > reel.length:
         warnings.append(
             f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
         )
@@ -586,31 +581,12 @@ def _fades(fade_in: Seconds, fade_out: Seconds, heard: Seconds) -> list[str]:
     return chain
 
 
-def _echo(echo: Echo | None, heard: Seconds, tail: Seconds) -> list[str]:
-    if echo is None or not echo.repeats:
-        return []
-    delays = "|".join(
-        f"{number * echo.delay * 1000:.3f}"
-        for number in range(1, len(echo.repeats) + 1)
-    )
-    decays = "|".join(f"{level:.6f}" for level in echo.repeats)
-    return [
-        # In 16 bits the sum of a loud sound and its repeats would clip.
-        "aformat=sample_fmts=fltp",
-        f"apad=pad_dur={tail:.6f}",
-        f"aecho=in_gain=1:out_gain=1:delays={delays}:decays={decays}",
-        f"atrim=duration={heard + tail:.6f}",
-    ]
-
-
 def effect_voice(
     use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
     chain = [f"atrim=start={head:.6f}:duration={heard:.6f}", RESTART]
-    chain += low_cut_filters(use.low_cut) + high_cut_filters(use.high_cut)
     chain += _fades(use.fade_in, use.fade_out, heard)
-    chain += _echo(use.echo, heard, use.tail)
     if use.pan_ends != (0, 0):
-        chain += _constant_power_pan(use.pan_ends, head, head + heard + use.tail)
+        chain += _constant_power_pan(use.pan_ends, head, head + heard)
     start = use.at if begins is None else begins
     return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

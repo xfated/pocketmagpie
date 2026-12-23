@@ -18,6 +18,15 @@ GATE_RELEASE_MILLISECONDS = 20
 PEAK_FLOOR = 1e-6
 
 
+LowCutHertz = Annotated[float, Field(ge=20, le=2000, strict=True)]
+HighCutHertz = Annotated[float, Field(ge=1000, le=20000, strict=True)]
+
+
+def check_high_above_low(low: float | None, high: float | None) -> None:
+    if low and high and high <= low:
+        raise ValueError("high_cut must be above low_cut")
+
+
 def _cut(name: str, hertz: float) -> list[str]:
     # One `highpass` or `lowpass` falls by only 12 dB an octave.
     return [f"{name}=f={hertz:g}"] * 2
@@ -39,10 +48,10 @@ def clean_filters(clean: Decibels | None) -> list[str]:
 
 
 class Cleanup(State):
-    low_cut: Annotated[float, Field(ge=20, le=2000, strict=True)] | None = Field(
+    low_cut: LowCutHertz | None = Field(
         default=None, description="Hz: sound below this goes."
     )
-    high_cut: Annotated[float, Field(ge=1000, le=20000, strict=True)] | None = Field(
+    high_cut: HighCutHertz | None = Field(
         default=None, description="Hz: sound above this goes."
     )
     clean: Annotated[Decibels, Field(ge=1, le=40, strict=True)] | None = Field(
@@ -64,8 +73,7 @@ class Cleanup(State):
 
     @model_validator(mode="after")
     def _high_above_low(self) -> "Cleanup":
-        if self.low_cut and self.high_cut and self.high_cut <= self.low_cut:
-            raise ValueError("high_cut must be above low_cut")
+        check_high_above_low(self.low_cut, self.high_cut)
         return self
 
     def check_fades_fit(self, length: Seconds) -> None:

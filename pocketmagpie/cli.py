@@ -164,6 +164,7 @@ from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound import make as sound_make
+from pocketmagpie.sound import room as sound_room
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
@@ -181,6 +182,7 @@ from pocketmagpie.state import (
     and_joined,
     ask_user_to,
     config,
+    folder_settings,
     mark_built,
     merge_settings,
     open_folder,
@@ -1630,7 +1632,7 @@ def build(
     keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
     song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
-    at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
+    at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
     middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks
     a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how
@@ -4962,6 +4964,45 @@ def make_sound(
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
+@sounds.command("treat")
+def treat_a_sound(
+    sound: Annotated[str, typer.Argument(help="A name from pmag sounds list.")],
+    name: Annotated[
+        str, typer.Option(help="The new sound's name: letters, digits and _.")
+    ],
+    low_cut: Annotated[
+        float | None, typer.Option(help="Hz, 20 to 2000: sound below it goes.")
+    ] = None,
+    high_cut: Annotated[
+        float | None, typer.Option(help="Hz, 1000 to 20000: sound above it goes.")
+    ] = None,
+    room: Annotated[
+        float, typer.Option(help="0 to 1: how loud the echo of a room is added.")
+    ] = 0,
+    room_seconds: Annotated[
+        float, typer.Option(help="0.2 to 3: how long the room's echo takes to fade.")
+    ] = sound_room.DEFAULT_ROOM_SECONDS,
+    as_json: Json = False,
+) -> None:
+    """Make a new sound from one in the library, with cuts of low or high sound, a room's soft echo, or both. The original stays. The new one is longer by the echo, and keeps the licence, credit and spoken lines. It is turned down only if its peak would pass -1 dBFS, and is never clipped or limited."""
+    try:
+        treatment = sound_room.Treatment(
+            low_cut=low_cut, high_cut=high_cut, room=room, room_seconds=room_seconds
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = f"{first['loc'][-1]}: " if first["loc"] else ""
+        raise typer.BadParameter(place + first["msg"]) from None
+    made = sound_room.treat_sound(sound, name, treatment)
+    length = round(library.read_sound(made), 3)
+    if as_json:
+        _print_json(
+            {"name": made.stem, "file": tilde(made), "from": sound, "length": length}
+        )
+        return
+    say(f"Made {made.stem} ({length} s) from {sound}. {sound} is as it was.")
+
+
 @sounds.command("say")
 def say_a_sound(
     text: Annotated[
@@ -4976,8 +5017,10 @@ def say_a_sound(
     ] = 1.0,
     as_json: Json = False,
 ) -> None:
-    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence. The voices are fixed ones: none is a copy of a person's. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
-    made = voiceover.say_sound(text, name, voice, speed, HealthSettings())
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    folder = _open_folder_or_none()
+    limits = folder_settings(folder).health if folder else HealthSettings()
+    made = voiceover.say_sound(text, name, voice, speed, limits)
     lines = [line.model_dump() for line in made.lines]
     if as_json:
         _print_json(

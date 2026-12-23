@@ -111,7 +111,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   right, or `[from, to]`) places it. The facts of a long sound
   come from its first 30 seconds.
 - `pmag sounds say "<text>" --name <name>` makes a voiceover in a generated voice (build-edit,
-  Voiceover). The user's own voice is theirs to add with `pmag sounds add`.
+  Voiceover). The user's own voice is theirs to add with `pmag sounds add`, and
+  `pmag sounds treat` makes a copy of either with cuts or a room's echo.
 - `pmag sounds find <words> --json` looks for sounds that may be used: real recordings of
   places, water, weather, fire, birds and insects first, then online ones (only the words are sent).
   `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes (for a kit

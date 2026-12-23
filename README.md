@@ -300,8 +300,15 @@ pmag sounds say "Next stop, the harbour." --name stop1 --voice bf_emma
 ```
 
 Or just ask Claude for a voiceover. It can dip the song under the voice, and `pmag captions`
-writes its words. A recording can be treated too, with cuts of low and high sound and an echo. The voices
-are fixed ones: none is a copy of a real person's.
+writes its words. The voices are the model's own fixed set, and there is no way to copy
+someone's voice with them.
+
+To trim low or high sound, or add a soft echo of a room, make a treated copy of any sound.
+The original stays:
+
+```bash
+pmag sounds treat stop1 --name stop1_hall --low-cut 180 --high-cut 7000 --room 0.28
+```
 
 **Alternatives.** Ask for up to three different cuts of the same footage with
 `pmag assemble --alternatives 3`, then switch between them with `pmag edit pick b`.

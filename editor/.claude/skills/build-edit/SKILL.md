@@ -208,7 +208,8 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   For their own, ask them to record it and run `/sounds add <file>` in the `pmag` pane.
 - For a generated one, `pmag sounds voices --json` lists the voices, the best graded first,
   and `pmag sounds say "<text>" --name <name> --voice <voice>` makes the sound (`--speed` 0.5
-  to 2). It speaks English only, on a Mac, and none of the voices copies a person. If the
+  to 2). It speaks English only, on a Mac. The voices are the model's own fixed set, and there
+  is no way to copy someone's voice with them. If the
   voice model is missing, ask the user before `pmag models fetch voice`, a download of
   several hundred MB.
 - The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or
@@ -217,10 +218,15 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   write it right in any title. Put a name that a title shows in a sound of its own, so that
   you can place it to land on the title.
 - Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
-  in `mix`) and `pmag captions` writes its words. `low_cut`, `high_cut` and `echo`
-  (`{"delay": seconds, "strength": 0 to 0.9}`) treat any placed sound. An echo makes it end
-  later.
-- You can't hear it. Ask the user how it sounds, the voice, the names and the level.
+  in `mix`) and `pmag captions` writes its words.
+- This user wants clean sound with no grain. Use a voice as it is, or treat it only lightly.
+  `pmag sounds treat <sound> --name <new>` makes a treated copy of a recorded or generated
+  sound, and keeps the original: `--low-cut` and `--high-cut` (Hz) trim the low and high
+  sound, and `--room` (0 to 1, keep it low) adds a room's soft echo that fades over
+  `--room-seconds` (0.2 to 3, default 0.7). Place the new sound, not the original. To change
+  the treatment, treat the original again under another name.
+- You can't hear it. Ask the user how it sounds: whether it is clean, the voice, the names
+  and the level.
 
 ## Speech and captions
 
