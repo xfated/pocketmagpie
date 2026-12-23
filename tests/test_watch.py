@@ -6,7 +6,6 @@ import subprocess
 import sys
 import threading
 import time
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -1809,26 +1808,41 @@ def test_an_unreadable_list_of_read_results_counts_as_empty(folder, monkeypatch)
     assert watch.unread_results(folder) == []
 
 
-def older_notes(folder, monkeypatch, asked, **more):
+STILL_GOOD = watch.CLIP_NOTES_STILL_GOOD[0]
+
+
+def older_notes(folder, monkeypatch, asked, written_as=int, **more):
+    def source(watcher, settings, _):
+        return watch._asked_source(watcher, settings, asked, written_as)
+
     with monkeypatch.context() as older:
-        older.setattr(Fake, "version", asked.engine_version)
-        viewing = watch.CLIP_VIEWING._replace(
-            version=asked.prompt_version, still_good=()
-        )
-        older.setattr(watch, "CLIP_VIEWING", viewing)
-        older.setattr(watch, "_source", partial(source_of, viewing))
+        older.setattr(watch, "_source", source)
+        older.setattr(watch, "CLIP_NOTES_STILL_GOOD", ())
         older.setattr(watch, "camera_segments", lambda *_: [])
         older.setattr(watch.Cleaner, "text", lambda _, text: text)
         watch.watch_all(folder, Fake(lambda job: notes_reply(**more)))
 
 
-def source_of(viewing, watcher, settings, _):
-    return watch._asked_source(
-        watcher, settings, watch.Asked(watcher.version, viewing.version)
-    )
+@pytest.mark.parametrize(
+    "asked", [STILL_GOOD, watch.Asked(Fake.version, watch.PROMPT_VERSION)]
+)
+def test_notes_are_kept_when_a_folder_setting_is_saved_for_the_first_time(
+    folder, monkeypatch, asked
+):
+    fake = Fake()
+    older_notes(folder, monkeypatch, asked)
+    pmag("set-folder", "health.parts_at_once=1")
+    watch.watch_all(folder, fake)
+    assert fake.batches == []
 
 
-STILL_GOOD = watch.CLIP_VIEWING.still_good[0]
+def test_notes_saved_under_settings_written_with_a_decimal_point_are_kept(
+    folder, monkeypatch
+):
+    older_notes(folder, monkeypatch, STILL_GOOD, written_as=float)
+    fake = Fake()
+    watch.watch_all(folder, fake)
+    assert fake.batches == []
 
 
 def test_older_notes_that_are_still_good_are_kept_and_brought_up_to_date(

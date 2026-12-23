@@ -684,16 +684,10 @@ class Viewing(NamedTuple):
     version: int
     clean: Callable[[Any, Part, Cleaner], ClipNotes | StoryNotes]
     schema: Callable[[list[Seconds]], Schema]
-    still_good: tuple[Asked, ...] = ()
 
 
-CLIP_VIEWING = Viewing(
-    clip_prompt,
-    PROMPT_VERSION,
-    _clean_clip_notes,
-    clip_schema,
-    still_good=(Asked(engine_version="2", prompt_version=5),),
-)
+CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
+CLIP_NOTES_STILL_GOOD = (Asked(engine_version="2", prompt_version=5),)
 STORY_VIEWING = Viewing(
     story_prompt, STORY_PROMPT_VERSION, _clean_story_notes, story_schema
 )
@@ -703,16 +697,34 @@ def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
     return _asked_source(watcher, settings, Asked(watcher.version, viewing.version))
 
 
-def _asked_source(watcher: Watcher, settings: WatchSettings, asked: Asked) -> str:
+def _whole_if_it_can_be(number: float) -> float:
+    return int(number) if number == int(number) else number
+
+
+def _older_sources(watcher: Watcher, settings: WatchSettings) -> list[str]:
+    asked_now = Asked(watcher.version, CLIP_VIEWING.version)
+    return [
+        _asked_source(watcher, settings, asked, written_as)
+        for asked in (asked_now, *CLIP_NOTES_STILL_GOOD)
+        for written_as in (_whole_if_it_can_be, float)
+    ]
+
+
+def _asked_source(
+    watcher: Watcher,
+    settings: WatchSettings,
+    asked: Asked,
+    written_as: Callable[[float], float] = _whole_if_it_can_be,
+) -> str:
     return short_fingerprint(
         [
             watcher.name,
             asked.engine_version,
             watcher.model.name,
             eyes.model_fingerprint(),
-            settings.fps,
+            written_as(settings.fps),
             settings.long_edge,
-            settings.max_seconds,
+            written_as(settings.max_seconds),
             asked.prompt_version,
         ]
     )
@@ -1018,8 +1030,8 @@ def _bring_older_notes_up_to_date(
     newest = _cache_path(folder, part, _source(watcher, settings, CLIP_VIEWING))
     if newest.exists():
         return
-    for asked in CLIP_VIEWING.still_good:
-        older = _cache_path(folder, part, _asked_source(watcher, settings, asked))
+    for source in _older_sources(watcher, settings):
+        older = _cache_path(folder, part, source)
         if older.exists():
             with contextlib.suppress(UserError):
                 _brought_up_to_date(folder, part, older).save(newest)
@@ -1030,9 +1042,7 @@ def _brought_up_to_date(folder: Folder, part: Part, older: Path) -> ClipResult:
     kept = _kept(part, older)
     times_in_the_clip = part._replace(start=0)
     cleaner = Cleaner()
-    notes = CLIP_VIEWING.clean(
-        kept.model_dump(mode="json")["notes"], times_in_the_clip, cleaner
-    )
+    notes = CLIP_VIEWING.clean(kept.notes, times_in_the_clip, cleaner)
     dropped = kept.dropped + cleaner.dropped
     cleaned = kept.model_copy(update={"notes": notes, "dropped": dropped})
     return _with_measured_camera(folder, cleaned)
