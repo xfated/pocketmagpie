@@ -14,10 +14,11 @@ import pytest
 from helpers import build_two_shots, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import eyes, state, watch
+from pocketmagpie import analyse, eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
+from pocketmagpie.motion import MotionStep
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
@@ -317,7 +318,7 @@ def test_a_reply_that_is_not_valid_is_asked_again_once_and_is_not_saved_as_faile
     assert first.failed == "The model's reply was not JSON."
     assert first.notes is None
     assert second.failed is None
-    assert second.notes.camera == "static"
+    assert second.notes.camera.startswith("static ")
     assert len(list((folder.state / "cache/watch").glob("*.json"))) == 1
     again = watch_clip(folder, "c001", 0, 2, Fake())
     assert [each.failed for each in again] == [None, None]
@@ -338,17 +339,17 @@ def test_the_same_part_twice_is_watched_once_and_each_result_is_kept_by_its_part
     folder,
 ):
     def reply(job):
-        return notes_reply(camera=f"{job.prompt.split()[3]} s")
+        return notes_reply(mood=f"{job.prompt.split()[3]} s")
 
     short = watch.clip_parts(folder, "c001", 0, 1)
     long = watch.clip_parts(folder, "c002", 0, 1.5)
     fake = Fake(reply)
     found = watch.watch_parts(folder, [*short, *long, *short], fake)
-    assert [each.notes.camera for each in found] == ["1.0 s", "1.5 s", "1.0 s"]
+    assert [each.notes.mood for each in found] == ["1.0 s", "1.5 s", "1.0 s"]
     assert [len(batch) for batch in fake.batches] == [2]
     for path in (folder.state / "cache/watch").glob("*.json"):
         saved = watch.ClipResult.load(path)
-        assert saved.notes.camera == (
+        assert saved.notes.mood == (
             "1.0 s" if "-0.000-1.000-" in path.name else "1.5 s"
         )
     assert len(list((folder.state / "cache/watch").glob("*.json"))) == 2
@@ -892,9 +893,9 @@ def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
     pmag("set", "exclude_clips=c002")
     pmag("set-folder", "watch.max_seconds=1")
     monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
-    fake = Fake(lambda job: notes_reply(camera=str(len(fake.batches))))
+    fake = Fake(lambda job: notes_reply(mood=str(len(fake.batches))))
     found = watch.watch_all(folder, fake)
-    order = [each.notes.camera for each in found.parts]
+    order = [each.notes.mood for each in found.parts]
     assert len(order) == 3
     assert order == ["2", "1", "3"]
 
@@ -1648,3 +1649,45 @@ def test_the_prompt_offers_every_choice():
     assert f"at most {watch.MAX_SHAPES} objects" in prompt
     choices = watch.CAMERA_PLACES + watch.SOUND_SOURCES + watch.FRAME_PLACES
     assert all(name in prompt for name in choices)
+
+
+def test_camera_words_are_measured_and_keep_the_shake_the_model_saw(
+    folder, monkeypatch
+):
+    steps = [
+        MotionStep(start=0, dx=0, dy=0, zoom=0, jitter=0),
+        MotionStep(start=0.5, dx=0, dy=0, zoom=1, jitter=0),
+    ]
+    features = SimpleNamespace(steps=steps)
+    monkeypatch.setattr(analyse, "clip_features", lambda *_: features)
+    fake = Fake(lambda job: notes_reply(camera="static, handheld"))
+    [found] = watch_clip(folder, "c001", 0, 1, fake)
+    assert found.notes.camera == "static 0-0.5 s, push in 0.5-1 s, handheld"
+    assert watch_clip(folder, "c001", 0, 1, fake)[0].notes == found.notes
+
+
+def test_the_model_answers_for_the_camera_when_it_cannot_be_measured(
+    folder, monkeypatch
+):
+    def unreadable(*_):
+        raise UserError("The copy can't be read.")
+
+    monkeypatch.setattr(analyse, "clip_features", unreadable)
+    [found] = watch_clip(folder, "c001", 0, 1, Fake())
+    assert found.notes.camera == "static"
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("A boat passes the Sydney Opera House.", "A boat passes the [name]."),
+        ("Bondi Beach is busy, and Sam waves.", "[name] is busy, and [name] waves."),
+        (
+            "A man in a T-shirt waves. He laughs.",
+            "A man in a T-shirt waves. He laughs.",
+        ),
+        ("A TV shows a game.", "A TV shows a game."),
+    ],
+)
+def test_names_are_left_out_of_what_the_model_says(said, kept):
+    assert watch.Cleaner().text(said) == kept

@@ -507,8 +507,8 @@ free to use in videos you post.
 `pmag chat` has the video model watch your clips. To start that yourself, run `pmag watch --all
 --background`. It watches the best part of every clip first, then the rest, and `pmag watch
 --progress` shows how far it is. Claude then reads what the video model wrote instead of
-watching the clips itself. A clip is watched in parts of a few seconds, three at once. More at
-once is faster but needs more memory: `pmag set-folder health.parts_at_once=6`.
+watching the clips itself. A clip is watched in parts of a few seconds, two at once. More at
+once can be faster but needs more memory: `pmag set-folder health.parts_at_once=3`.
 
 The video model, renders and proxies wait while your Mac reports that memory is short,
 and stop with an error if it stays short. The video model's run also ends when the Mac

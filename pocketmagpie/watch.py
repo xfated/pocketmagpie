@@ -16,9 +16,10 @@ from typing import Annotated, Any, Literal, NamedTuple
 from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, ValidationError
 
 from pocketmagpie import eyes, health, tools
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, camera_segments, load_shots
 from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.moments import Action
+from pocketmagpie.motion import Segment
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
@@ -66,6 +67,8 @@ TIME_TOLERANCE = 0.05
 MOMENT_SECONDS = 1
 RETRY_TEMPERATURE = 0.3
 RETRY_PROMPT = " Your last reply was not valid JSON. Reply with only the JSON object."
+NAME_LEFT_OUT = "[name]"
+NAME_PUNCTUATION = "\"'(),.;:!?"
 CODE_FENCE = re.compile(r"```(?:json)?")
 
 START_COMMAND = "pmag watch --all --background"
@@ -139,7 +142,7 @@ SHORT_REPLY = (
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
 "action_arc": one or two sentences on what happens from the start to the end,
-"camera": how the camera moves. Compare the first and the last picture: things that get bigger mean push in, things that get smaller mean pull out, and things that slide across mean a pan or a tilt. Say static only if nothing shifts, and add handheld if it shakes,
+"camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
 "awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
@@ -525,12 +528,35 @@ def _json_object(text: str) -> Any:
     return json.loads(plain[first : last + 1])
 
 
+def _looks_like_a_name(word: str) -> bool:
+    letters = word.strip(NAME_PUNCTUATION)
+    return letters[:1].isupper() and letters[1:2].islower()
+
+
+def _without_names(text: str) -> str:
+    kept: list[str] = []
+    starts_sentence = True
+    for word in text.split():
+        named = _looks_like_a_name(word)
+        follows_capital = bool(kept) and _looks_like_a_name(kept[-1])
+        if named and not starts_sentence:
+            if follows_capital:
+                kept.pop()
+            if not kept or kept[-1] != NAME_LEFT_OUT:
+                kept.append(NAME_LEFT_OUT)
+            kept[-1] += word[len(word.rstrip(NAME_PUNCTUATION)) :]
+        else:
+            kept.append(word)
+        starts_sentence = word.endswith((".", "!", "?"))
+    return " ".join(kept)
+
+
 class Cleaner:
     def __init__(self) -> None:
         self.dropped = 0
 
     def text(self, text: str) -> str:
-        text = " ".join(text.split())[:MAX_TEXT_CHARACTERS]
+        text = _without_names(" ".join(text.split())[:MAX_TEXT_CHARACTERS])
         if place_rule(text):
             self.dropped += 1
             return ""
@@ -696,7 +722,31 @@ def _read(part: Part, text: str, viewing: Viewing) -> ClipResult | str:
         return _failure(error)
 
 
+def _camera_words(segments: list[Segment], shaky: bool) -> str:
+    moves = [
+        f"{each.move.replace('_', ' ')} {each.start:g}-{each.end:g} s"
+        for each in segments
+    ]
+    return ", ".join([*moves, "handheld"] if shaky else moves)
+
+
+def _with_measured_camera(folder: Folder, result: ClipResult) -> ClipResult:
+    if not isinstance(result.notes, ClipNotes):
+        return result
+    try:
+        file = clip_file(folder, result.clip)
+        segments = camera_segments(folder, file, result.start, result.end)
+    except UserError:
+        return result
+    if not segments:
+        return result
+    camera = _camera_words(segments, "handheld" in result.notes.camera.lower())
+    notes = result.notes.model_copy(update={"camera": camera})
+    return result.model_copy(update={"notes": notes})
+
+
 def _ask(
+    folder: Folder,
     parts: dict[Path, Part],
     jobs: dict[Path, Job],
     watcher: Watcher,
@@ -710,7 +760,9 @@ def _ask(
     }
     for path, reply in replies.items():
         if isinstance(reply, ClipResult):
-            reply.save(path)
+            measured = _with_measured_camera(folder, reply)
+            measured.save(path)
+            replies[path] = measured
     return replies
 
 
@@ -736,7 +788,7 @@ def _watch_new(
                 CLIP_MAX_TOKENS,
                 schema=viewing.schema(times),
             )
-        replies = _ask(todo, jobs, watcher, scratch, viewing)
+        replies = _ask(folder, todo, jobs, watcher, scratch, viewing)
         retry = {
             path: jobs[path]._replace(
                 prompt=jobs[path].prompt + RETRY_PROMPT, temperature=RETRY_TEMPERATURE
@@ -745,7 +797,7 @@ def _watch_new(
             if isinstance(reply, str)
         }
         if retry:
-            replies |= _ask(todo, retry, watcher, scratch, viewing)
+            replies |= _ask(folder, todo, retry, watcher, scratch, viewing)
     return {
         path: reply if not isinstance(reply, str) else _failed(todo[path], reply)
         for path, reply in replies.items()

@@ -31,8 +31,8 @@ those moments, not for everything.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
       and repeat it until `seen` equals `total`: the best part of every clip has been
       watched, which is enough to start planning. Go on with 3. The rest is watched in the
-      background; read the results again before you choose the final moments. Don't check `pmag health` in between: the queue
-      waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
+      background; read the results again before you choose the final moments. Don't check
+      `pmag health` in between: the queue waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
       for memory, not failed: tell the user, and run the queue again once memory is free.
       If `error` is set, or `running` is false and `finished` is null, the queue stopped:
       tell the user the error, and once it is fixed, run
@@ -47,7 +47,9 @@ those moments, not for everything.
    4. Write each clip's note from that text with `pmag notes set`. Save each moment that
       fits the brief with `pmag moments add`, and check it (the hard rule above).
    5. Look at frames where the model failed, an event has `sure` false or two events could
-      be mixed up. Its times and camera words are not measured yet.
+      be mixed up. `camera` is measured from the picture, with seconds of the clip, but a
+      `push in` can be a zoom or a step closer. `[name]` stands for a name the model gave,
+      which may be wrong: look at a frame or ask the user.
    If `pmag watch` stops because the model isn't installed, tell the user to run
    `pmag models fetch watch`, and go on with steps 3 to 7.
    When the user adds clips later, run `pmag watch --all --background --json` again after

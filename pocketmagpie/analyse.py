@@ -16,9 +16,12 @@ from pocketmagpie.motion import (
     MotionStep,
     Move,
     Movement,
+    Segment,
     motion_report,
     movement_of,
     second_steps,
+    segments_of,
+    steps_between,
     window_edges,
 )
 from pocketmagpie.presets import fit
@@ -304,6 +307,13 @@ def saved_movements(
         else None
         for clip, start, end in spans
     ]
+
+
+def camera_segments(
+    folder: Folder, file: File, start: Seconds, end: Seconds
+) -> list[Segment]:
+    inside = steps_between(clip_features(folder, file).steps, start, end)
+    return segments_of(inside, folder_settings(folder).motion, start, end)
 
 
 def _readable_features(path: Path) -> Features | None:
