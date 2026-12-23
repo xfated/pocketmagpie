@@ -16,13 +16,12 @@ from typing import Annotated, Any, Literal, NamedTuple
 from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, ValidationError
 
 from pocketmagpie import eyes, health, tools
-from pocketmagpie.analyse import Shot, camera_segments, load_shots
+from pocketmagpie.analyse import Shot, analysed, camera_segments, load_shots
 from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.moments import Action
 from pocketmagpie.motion import Segment
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
@@ -1025,7 +1024,7 @@ def _clip_all_parts(
 
 
 def _known_shots(folder: Folder) -> list[Shot]:
-    if not (project_folder(folder) / "shots.json").exists():
+    if not analysed(folder):
         return []
     return load_shots(folder).shots
 

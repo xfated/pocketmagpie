@@ -15,13 +15,13 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import health, machines, pipeline, render, state, tools
+from pocketmagpie import health, machines, pipeline, render, state, tools, tracks
 from pocketmagpie.assemble import Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record, cancellable
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import Busy, activities, is_locked, locked, open_folder
+from pocketmagpie.state import Busy, Folder, activities, is_locked, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -310,6 +310,19 @@ def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypa
             with pytest.raises(machines.UserError, match="was cancelled"):
                 each.result(0.5)
     assert jobs(folder) == ["cancelled", "cancelled"]
+
+
+def test_a_render_of_another_track_can_be_cancelled(folder, monkeypatch):
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
+    grand = Folder(folder.root, "grand")
+    assert pipeline.cancel_renders(grand).words == machines.NOTHING_RENDERS
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=True)
+        assert started.wait(5)
+        assert pipeline.cancel_renders(grand).cancelled
+        with pytest.raises(machines.UserError, match="was cancelled"):
+            running.result(0.5)
 
 
 def test_a_refused_retry_leaves_the_running_render_listed_and_cancellable(

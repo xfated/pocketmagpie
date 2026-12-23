@@ -44,6 +44,7 @@ from pocketmagpie import (
     screens,
     techniques,
     text_engine,
+    tracks,
     transitions,
 )
 from pocketmagpie import captions as speech
@@ -78,7 +79,6 @@ from pocketmagpie.machines import (
     NeedsApproval,
     answer,
     asked_text,
-    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -118,7 +118,6 @@ from pocketmagpie.presets import (
 from pocketmagpie.project import (
     change_settings,
     clean,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, make_proxies
@@ -185,6 +184,7 @@ from pocketmagpie.state import (
     State,
     StepStatus,
     UserError,
+    active_root,
     actor,
     and_joined,
     ask_user_to,
@@ -192,6 +192,7 @@ from pocketmagpie.state import (
     folder_settings,
     mark_built,
     merge_settings,
+    on_track,
     open_folder,
     printable,
     recorded,
@@ -318,7 +319,9 @@ _PRIVATE = {
     "comment",
     "comments",
 }
-_PRIVATE |= {"request-tool", "technique"}
+_PRIVATE |= {"request-tool", "technique", "track"}
+_TRACK_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
+_TRACK_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
@@ -365,7 +368,17 @@ def _variant_word(arg: str, previous: str) -> bool:
     )
 
 
+def _logged_track(args: list[str]) -> str:
+    kept = [
+        arg if arg in _TRACK_FLAGS or (not place and arg in _TRACK_WORDS) else "<text>"
+        for place, arg in enumerate(args[1:])
+    ]
+    return shlex.join(["track", *kept]).replace("'<text>'", "<text>")
+
+
 def _logged(args: list[str], commands: list[str]) -> str:
+    if args[:1] == ["track"]:
+        return _logged_track(args)
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
@@ -435,6 +448,12 @@ def _usage(group: str) -> str:
         return (
             "That isn't `comment <text> --at <seconds>` or `comments`. "
             "Fix: quote the text, and put -- before text that starts with -"
+        )
+    if group == "track":
+        return (
+            "That isn't `track [list]`, `track new <name> [--copy]`, `track switch "
+            "<name>`, `track rename <name> <new name>`, `track remove <name>` or "
+            "`track restore <name>`. Fix: quote a name of more than one word"
         )
     if group == "variant":
         return (
@@ -517,7 +536,7 @@ def prints_json(args: Iterable[str]) -> bool:
 def announced_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
     if announce and not _announced.get() and not _printing_json.get():
-        say(f"Folder: {tilde(folder.root)}")
+        say(f"Folder: {tilde(folder.root)}{tracks.folder_line_end(folder)}")
         _announced.set(True)
     return folder
 
@@ -626,6 +645,12 @@ briefs = typer.Typer(
     help="What the owner wants from this folder's video, as they confirmed it.",
 )
 app.add_typer(briefs, name="brief")
+track_group = typer.Typer(
+    cls=ListByDefault,
+    help="Separate videos from the same footage: each track has its own brief, song, "
+    "settings, pitches, cut and drafts.",
+)
+app.add_typer(track_group, name="track")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 moments = typer.Typer(
@@ -928,7 +953,9 @@ def _setup_line(label: str, value: Any, default: Any = None) -> str:
 @app.command()
 def active(as_json: Json = False) -> None:
     """Show the folder you are working on, and the settings in use."""
-    setup = _setup(announced_folder().root)
+    folder = announced_folder()
+    shown = tracks.shown_tracks(folder)
+    setup = _setup(folder.root) | (shown if shown["track"] else {})
     if as_json:
         _print_json(setup)
         return
@@ -953,8 +980,10 @@ def status(as_json: Json = False) -> None:
     watched = watching.status_line(folder)
     memory = health.now(folder).line
     if as_json:
+        track = tracks.shown_tracks(folder)["track"]
         _print_json(
-            result.model_dump(mode="json") | {"watching": watched, "health": memory}
+            result.model_dump(mode="json")
+            | {"watching": watched, "health": memory, "track": track}
         )
         return
     _print_steps(result.steps, "  ")
@@ -2827,7 +2856,7 @@ def render(
         raise Misuse(message, message)
     folder = announced_folder()
     if cancel:
-        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
+        return _print_cancel(pipeline.cancel_renders(folder), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -5711,6 +5740,97 @@ def _say_how_to_use_picture(what_happened: str, picture: Path) -> None:
     )
 
 
+TrackName = Annotated[str, typer.Argument(help="Its name, or its id.")]
+
+
+def _print_track(done: dict[str, Any], words: str, as_json: bool) -> None:
+    if as_json:
+        _print_json(done)
+        return
+    say(words)
+    if done["note"]:
+        say(done["note"])
+
+
+def _track_line(row: dict[str, Any]) -> str:
+    facts = [
+        "no cut" if row["clips"] is None else f"{row['clips']} clips",
+        f"{row['drafts'] or 0} drafts",
+        f"song {row['song']}" if row["song"] else "no song",
+    ]
+    if row["reference"]:
+        facts.append(f"reference {row['reference']}")
+    mark = "*" if row["current"] else " "
+    return f"{mark} {row['name']} ({row['id']}): {', '.join(facts)}"
+
+
+@track_group.command("list")
+def list_tracks(as_json: Json = False) -> None:
+    """Show the tracks of the folder, and which one the user is on."""
+    found = tracks.listing(active_root())
+    if as_json:
+        _print_json(found)
+        return
+    for row in found["tracks"]:
+        say(_track_line(row))
+    if found["removed"]:
+        say("Removed: " + ", ".join(each["name"] for each in found["removed"]))
+
+
+@track_group.command("new")
+def make_track(
+    name: str,
+    copy: Annotated[
+        bool,
+        typer.Option(
+            "--copy",
+            help="Start with this track's brief, song, settings, pitches and cut.",
+        ),
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Make a track and open it. Notes, shots and proxies are shared by all."""
+    done = tracks.new_track(
+        active_root(), name, copy=copy, chat_running=chat.is_running()
+    )
+    _print_track(done, f"Made and opened {done['track']['name']}.", as_json)
+
+
+@track_group.command("switch")
+def switch_track(name: TrackName, as_json: Json = False) -> None:
+    """Open another track."""
+    done = tracks.switch_track(active_root(), name, chat_running=chat.is_running())
+    _print_track(done, f"Now on {done['current']['name']}.", as_json)
+
+
+@track_group.command("rename")
+def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
+    """Give a track another name."""
+    done = tracks.rename_track(active_root(), name, new_name)
+    _print_track(done, f"Renamed to {done['track']['name']}.", as_json)
+
+
+@track_group.command("remove")
+def remove_track(name: TrackName, as_json: Json = False) -> None:
+    """Take a track off the list. Nothing on disk is deleted."""
+    done = tracks.remove_track(active_root(), name, chat_running=chat.is_running())
+    words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
+    _print_track(done, words, as_json)
+
+
+@track_group.command("restore")
+def restore_track(
+    name: TrackName,
+    as_name: Annotated[
+        str | None, typer.Option("--as", help="Bring it back under this name.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Bring a removed track back."""
+    done = tracks.restore_track(active_root(), name, as_name)
+    _print_track(done, f"Brought back {done['track']['name']}.", as_json)
+
+
 @pictures.command("from-clip")
 def picture_from_clip(
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
@@ -6884,7 +7004,7 @@ def _queue_folder(given: Path | None, only_all: bool) -> Folder:
     root = given.expanduser().resolve()
     if root != config().active_folder:
         raise UserError("Only the user chooses the folder. Fix: pmag open <path>")
-    return Folder(root)
+    return on_track(root)
 
 
 @app.command("watch")
