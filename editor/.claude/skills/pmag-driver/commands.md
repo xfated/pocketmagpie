@@ -810,6 +810,21 @@ Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
 - `--name` (str): Letters, digits, _ and -. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag pictures from-clip
+
+Save the cut-out of one frame of a clip as a picture with a transparent background, a sticker. The picture is read from the original at its full size, cut to the thing's edges and kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that one frame, judged good: without one it is refused with the pmag cutouts command to run first, on a Mac. Choose a frame where the whole thing is in the picture, sharp and not covered.
+
+- `<clip>` (str, required): Such as c014.
+- `--at` (float range, required): Seconds into the clip.
+- `--name` (str, required): Letters, digits, _ and -. Names are never reused.
+- `--of` (people|things, default people): people cuts out every person; things the main objects.
+- `--at-point` (str): The thing at this point of the frame, as two parts of the frame from 0 to 1: x,y such as 0.5,0.4.
+- `--guess` (best|largest, default best): The same --guess as in pmag cutouts.
+- `--also` (list[str]): With SAM, one more point of the first frame that belongs to the thing: x,y. Repeat for more.
+- `--without` (list[str]): With SAM, a point of the first frame that does not belong to the thing: x,y. Repeat for more.
+- `--grow` (float range, default -0.002): Widen the cut-out by this part of the frame's height. Below 0 trims it, which takes off a rim of the background.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag maps
 
 Maps from place names the user types or confirms, never from a clip's location.

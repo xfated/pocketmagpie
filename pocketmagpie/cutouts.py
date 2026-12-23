@@ -620,7 +620,7 @@ def _refuse_unread_by_sam(target: Target, settings: CutoutsSettings) -> None:
     }
     if given := ", ".join(flag for flag, is_used in used.items() if is_used):
         raise UserError(
-            f"Only the SAM model reads {given}, so it needs --of things, --at and "
+            f"Only the SAM model reads {given}, so it needs --of things, a point and "
             f"cutouts.engine sam. Fix: leave {given} out, or give those "
             "(pmag set-folder cutouts.engine=sam)"
         )
