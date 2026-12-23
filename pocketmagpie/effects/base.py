@@ -217,6 +217,10 @@ class ObjectInShot(NamedTuple):
     runs_off_the_frame: bool = False
 
 
+Patch = tuple[float, float, float, float]
+Scenery = Callable[[int], "NDArray[np.float64]"]
+
+
 class Canvas(NamedTuple):
     width: int
     height: int
@@ -229,6 +233,7 @@ class Canvas(NamedTuple):
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
     objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
+    scenery: "Callable[[Patch | None], Scenery] | None" = None
     plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
 
 
@@ -404,7 +409,7 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, paper, shape, path, trace, map, text, overlay, grid, "
+                    "something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, "
                     "light_leak, flare, rain, gate): on effects that change the shot (erase, blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "

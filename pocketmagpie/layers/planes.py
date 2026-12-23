@@ -32,11 +32,6 @@ class _Cells(NamedTuple):
 type DrawLevels = Callable[[Grid, int], Sequence[Plane]]
 
 
-def smooth(low: float, high: float, at: Any) -> Any:
-    along = np.clip((at - low) / (high - low), 0, 1)
-    return along * along * (3 - 2 * along)
-
-
 def progress(on: Window, frame: int) -> float:
     return frame / max(1, on.frames - 1)
 

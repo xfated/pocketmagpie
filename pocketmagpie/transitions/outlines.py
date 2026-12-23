@@ -4,6 +4,7 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction, flat_colour
+from pocketmagpie.layers import smooth
 from pocketmagpie.layers.noise import DEEPEST
 from pocketmagpie.layers.planes import (
     Grid,
@@ -12,7 +13,6 @@ from pocketmagpie.layers.planes import (
     in_step,
     planes,
     progress,
-    smooth,
 )
 from pocketmagpie.transitions.base import Window, in_whole_frames, transition
 

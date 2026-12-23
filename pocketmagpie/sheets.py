@@ -33,7 +33,7 @@ from pocketmagpie.edit import (
     show,
     starts_before_the_end,
 )
-from pocketmagpie.effects import Use
+from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
@@ -824,12 +824,15 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     footage_lengths = {
         file.id: file.video.duration for file in clips(folder) if file.video
     }
+    shown = cut.model_copy(
+        update={"effects": magpie.shown_uses(cut.effects, presets(folder))}
+    )
     file, times = _draft_stills(
         folder,
         Path(rendered.files[0]),
         size,
         fps,
-        moment_frames(cut, fps, footage_lengths),
+        moment_frames(shown, fps, footage_lengths),
         "review",
     )
     edit = show(folder)
@@ -841,7 +844,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         checks.cut_short,
         _saved_subjects(folder),
     )
-    parts, beat = _song_parts(folder, cut, fps, footage_lengths)
+    parts, beat = _song_parts(folder, shown, fps, footage_lengths)
     reference = _brief_comparison(
         folder, cut, Path(rendered.files[0]), fps, _reel_length(cut, fps)
     )

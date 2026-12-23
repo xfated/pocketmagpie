@@ -47,6 +47,7 @@ CONFIG_NAME = "home/config.json"
 PARTS = ("home", "chat", "project")
 NEVER_EXPORTED = (
     "editor",
+    "engines",
     "backups",
     "models",
     "fonts",
