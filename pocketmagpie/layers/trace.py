@@ -25,7 +25,7 @@ SMALLEST_PIECE_SHARE = 0.02
 FOLLOWED_WITHIN_HEIGHTS = 0.1
 RECOUNTED_BEYOND_TIMES = 1.5
 SAME_EXTREME_HEIGHTS = 2 / GRID_LINES
-SAME_WALL_HEIGHTS = 0.01
+WALL_DROPS_FOR_EACH_STEP_IN = 4
 FEWEST_RING_POINTS = 8
 POINTS_COMPARED_AT_ONCE = 512
 # Under a pixel at 2160x3840, and it leaves about a tenth of the segments to draw.
@@ -44,7 +44,7 @@ class Traced(NamedTuple):
     smooth: float
     holes: bool
     begin: Begin
-    skyline: bool = False
+    skyline: bool
 
 
 class View(NamedTuple):
@@ -66,10 +66,10 @@ def view_of(region: Box, size: tuple[int, int]) -> View:
     return View(np.maximum(corner, 0), np.minimum(corner + region[2:], size))
 
 
-def view_past_the_border(region: Box, size: tuple[int, int]) -> View:
+def view_past_the_border(region: Box, size: tuple[int, int], run_off: float) -> View:
     low, high = view_of(region, size)
     to_the_edge = HIDDEN_WITHIN_HEIGHTS * size[1]
-    off_the_frame = to_the_edge + RUN_OFF_HEIGHTS * size[1]
+    off_the_frame = to_the_edge + run_off * size[1]
     return View(
         low - np.where(low <= 0, off_the_frame, to_the_edge),
         high + np.where(high >= size, off_the_frame, to_the_edge),
@@ -144,6 +144,7 @@ def shape_of(
     height: int,
     offset: float,
     traced: Traced,
+    run_off: float,
 ) -> Shape | None:
     grid = _grid_size(region, height)
     mask = np.asarray(cv2.resize(matte, grid, interpolation=cv2.INTER_LINEAR)) > 127
@@ -151,7 +152,7 @@ def shape_of(
         return None
     scale = np.array(region[2:]) / grid
     corner = np.array(region[:2])
-    reach = abs(offset) + 3 * traced.smooth + RUN_OFF_HEIGHTS
+    reach = abs(offset) + 3 * traced.smooth + run_off
     pad = math.ceil(reach * GRID_LINES) + 4
     contours, hierarchy = cv2.findContours(
         _offset_area(_carried_past_the_border(mask, pad), offset).astype(np.uint8),
@@ -234,20 +235,17 @@ def _turned_to_go_over_the_top(ring: np.ndarray, begin: Begin) -> np.ndarray:
     return ring if goes_left_to_right == (begin != "right") else ring[::-1]
 
 
-def _foot_on_side(ring: np.ndarray, side: Begin, height: int) -> int:
+def _foot_on_side(ring: np.ndarray, side: Begin) -> int:
     axis, sign = TOWARDS[side]
-    reach = sign * ring[:, axis]
-    wall = np.flatnonzero(reach >= reach.max() - SAME_WALL_HEIGHTS * height)
-    return int(wall[ring[wall, 1].argmax()])
+    outwards, down = sign * ring[:, axis], ring[:, 1]
+    return int((WALL_DROPS_FOR_EACH_STEP_IN * outwards + down).argmax())
 
 
-def _skyline_of(
-    ring: np.ndarray, begin: Begin, height: int
-) -> tuple[int, NDArray[np.bool_]]:
+def _skyline_of(ring: np.ndarray, begin: Begin) -> tuple[int, NDArray[np.bool_]]:
     sides: tuple[Begin, Begin] = (
         ("right", "left") if begin == "right" else ("left", "right")
     )
-    first, last = (_foot_on_side(ring, side, height) for side in sides)
+    first, last = (_foot_on_side(ring, side) for side in sides)
     count = len(ring)
     past_the_end = (np.arange(count) - first) % count > (last - first) % count
     return first, past_the_end
@@ -364,7 +362,7 @@ class Follower:
             hidden = _hidden_at_border(ring, self.view, self.height, self.seen)
             hidden_rings.append(hidden)
             if self.skyline:
-                start, below = _skyline_of(ring, self.begin, self.height)
+                start, below = _skyline_of(ring, self.begin)
                 hidden = hidden | below
             age = before.age + 1 if before else 0
             tracks.append(Track(ring[start], length, bends, counted_at, age))
@@ -426,10 +424,15 @@ def layer(
     size: tuple[int, int],
     fps: float,
     cache: Path,
-    glow: float = 0,
+    glow: float,
 ) -> Path:
     height = size[1]
-    view = (view_past_the_border if runs_off else view_of)(region, size)
+    run_off = RUN_OFF_HEIGHTS + glow / height
+    view = (
+        view_past_the_border(region, size, run_off)
+        if runs_off
+        else view_of(region, size)
+    )
     follower = Follower(traced.begin, view, height, form.wobble_length, traced.skyline)
 
     def draw(step: Step) -> np.ndarray:
@@ -437,7 +440,7 @@ def layer(
         shape = (
             None
             if found is None
-            else shape_of(found, region, view, height, step.offset, traced)
+            else shape_of(found, region, view, height, step.offset, traced, run_off)
         )
         if shape is None:
             return np.zeros((height, size[0]), np.uint8)

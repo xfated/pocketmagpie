@@ -378,14 +378,40 @@ def test_a_skyline_draws_up_from_its_lower_left_or_right_end(tmp_path, begin, co
     assert rows.max() > 480 and rows.min() > 330
 
 
-def test_the_end_of_a_skyline_holds_still_on_an_uneven_wall(tmp_path):
+def straight_walls(frame):
+    return rectangle(80, 200, 280, 500)
+
+
+def walls_under_eaves(frame):
+    return np.maximum(rectangle(80, 230, 280, 500), rectangle(72, 200, 288, 230))
+
+
+def walls_that_lean_out(frame):
+    matte = np.zeros(GRID[::-1], np.uint8)
+    corners = np.array([(70, 200), (290, 200), (280, 500), (80, 500)])
+    cv2.fillPoly(matte, [corners], 255)
+    return matte
+
+
+@pytest.mark.parametrize(
+    "matte", [straight_walls, walls_under_eaves, walls_that_lean_out]
+)
+def test_a_skyline_starts_at_the_foot_of_the_wall_on_every_frame(tmp_path, matte):
     def uneven(frame):
-        return with_noisy_edges(rectangle(80, 200, 280, 500), frame)
+        return with_noisy_edges(matte(frame), frame)
 
     frames, _ = drawn(tmp_path, uneven, frames=8, skyline=True)
     for picture in frames:
         lit = picture > 127
-        assert lit[480:, 70:90].any() and lit[480:, 270:290].any()
+        assert lit[485:, 65:95].any() and lit[485:, 265:295].any()
+
+
+def test_a_skyline_leaves_out_what_stands_far_inside_the_widest_part(tmp_path):
+    def tree(frame):
+        return np.maximum(rectangle(60, 100, 300, 300), rectangle(170, 300, 190, 500))
+
+    [picture], _ = drawn(tmp_path, tree, skyline=True)
+    assert np.nonzero(picture > 127)[0].max() < 310
 
 
 def test_glow_lights_the_shot_beside_the_line_within_its_reach(tmp_path):
@@ -402,7 +428,7 @@ def test_light_from_the_line_past_the_border_reaches_into_the_shot(tmp_path):
     [picture], _ = drawn(tmp_path, building, runs_off=True, glow=0.03)
     beside = picture[:, 288].astype(int)
     assert beside[500] > 0
-    assert beside[HEIGHT - 1] > 0.65 * beside[500]
+    assert beside[HEIGHT - 1] == pytest.approx(beside[500], abs=4)
 
 
 def test_without_glow_or_skyline_neither_is_saved():
