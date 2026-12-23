@@ -14,7 +14,6 @@ FEATHERS = 6
 WING_POINTS_BESIDES_FEATHER_TIPS = 5
 TAIL_SEGMENTS = 5
 Thicknesses = tuple[Length, Length, Length, Length, Length, Length]
-Fanned = tuple[Spread, Spread, Spread, Spread, Spread, Spread]
 
 
 class Asset(BaseModel):
@@ -48,9 +47,7 @@ class Tail(Asset):
     root: Point
     segment: Length
     depth: Thicknesses
-    depth_fanned: Fanned
     width: Thicknesses
-    width_fanned: Fanned
 
 
 class Legs(Asset):

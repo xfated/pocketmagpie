@@ -13,7 +13,7 @@ from pocketmagpie.layers.magpie_assets import FEATHERS, TAIL_SEGMENTS, Bird, bir
 from pocketmagpie.layers.magpie_motion import Plan, Pose, pose_at
 from pocketmagpie.state import Seconds
 
-VERSION = 4
+VERSION = 5
 # Of a 1/30 s frame whatever the fps, so the blur matches the look that was approved.
 SHUTTER: Seconds = 0.85 / 30
 SHUTTER_MOMENTS = 24
@@ -154,13 +154,9 @@ def _tail(made: Bird, pose: Pose, body: Points) -> list[Points]:
         turns.append(turn)
     turns.append(turns[-1])
     strips = []
-    for axis, widths, fanned in (
-        (1, tail.depth, tail.depth_fanned),
-        (2, tail.width, tail.width_fanned),
-    ):
+    for axis, widths in ((1, tail.depth), (2, tail.width)):
         reach = [
-            turn[:, axis] * (width + pose.fan * more)
-            for turn, width, more in zip(turns, widths, fanned, strict=True)
+            turn[:, axis] * width for turn, width in zip(turns, widths, strict=True)
         ]
         edge = [p + r for p, r in zip(spine, reach, strict=True)]
         other = [p - r for p, r in zip(spine, reach, strict=True)]
@@ -236,9 +232,9 @@ def beak_to_tail_tip_units() -> float:
     level_and_still: dict[str, Any] = dict.fromkeys(Pose._fields, 0.0)
     level = Pose(**level_and_still | {"tail_pitch": still_tail, "tail_yaw": still_tail})
     body = turned(0, 0, 0)
-    head_at = _head(made, level, body @ np.array([*made.head.neck_base, 0]))[1]
+    _, beak = _head(made, level, body @ np.array([*made.head.neck_base, 0]))
     tail_tip = made.tail.root[0] - made.tail.segment * len(level.tail_pitch)
-    return float(head_at[:, 0].max() - tail_tip)
+    return float(beak[:, 0].max() - tail_tip)
 
 
 def on_screen(pose: Pose, place: Place, perch_moved: Shift) -> list[Points]:

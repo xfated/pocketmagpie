@@ -140,7 +140,7 @@ def _perch_moves(
 
 @effect(
     draws=True,
-    version=4,
+    version=5,
     examples=[
         {"size": 0.3, "x": 0.7},
         {"size": 0.3, "x": 0.3, "comes_from": "left", "sits": "pecks", "seed": 3},

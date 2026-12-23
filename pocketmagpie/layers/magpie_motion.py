@@ -143,9 +143,9 @@ class Leg(NamedTuple):
     up: Spline
     curve_seconds: Seconds
     seconds: Seconds
-    lift: float
-    lift_starts: Seconds
-    lift_is_full: Seconds
+    lift: float = 0
+    lift_starts: Seconds = 0
+    lift_is_full: Seconds = 1
     ceiling: float = math.inf
 
 
@@ -232,7 +232,7 @@ def approach(room: Room, variation: Varied) -> Leg:
     ahead = spline(times, forward, start=TOUCHDOWN_SPEED[0])
     height = spline(times, up, start=-TOUCHDOWN_SPEED[1])
     seconds = max(_reaches(ahead, room.side + OUTSIDE_WHEN_ENTERING), SHORTEST_APPROACH)
-    leg = Leg(ahead, height, seconds, min(seconds, LONGEST_APPROACH), 0, 0, 1)
+    leg = Leg(ahead, height, seconds, min(seconds, LONGEST_APPROACH))
     return _under_the_top(_crossing_in_the_picture(leg, room, APPROACH[-2][0]), room)
 
 
@@ -240,7 +240,7 @@ def departure(room: Room, variation: Varied) -> Leg:
     times, forward, up = _keys(DEPARTURE, variation.departure_heights)
     ahead = spline(times, forward, start=TAKEOFF_SPEED[0])
     height = spline(times, up, start=TAKEOFF_SPEED[1])
-    leg = Leg(ahead, height, 1, 1, 0, 0, 1)
+    leg = Leg(ahead, height, 1, 1)
     past_the_side = _reaches(ahead, room.side + OUTSIDE_WHEN_LEFT)
     gone = _first_above(leg, room.above + ABOVE_WHEN_LEFT, past_the_side)
     return leg._replace(curve_seconds=gone, seconds=min(gone, LONGEST_DEPARTURE))
@@ -347,7 +347,6 @@ class Moves[Value, Tails](NamedTuple):
     fold: Value
     tail_pitch: Tails
     tail_yaw: Tails
-    fan: Value
     neck: Value
     head_pitch: Value
     head_yaw: Value
@@ -499,10 +498,6 @@ def simulated(plan: Plan) -> Track:
         before = _spring(before + 0.5, 7.0 - 0.6 * i, 0.6)
         sideways = _spring(sideways, 4.4 - 0.3 * i, 0.65)
 
-    spread = 24 * flare + 20 * thrust + 3.5 * in_the_air
-    spread = spread + 2.5 * np.clip(-wave, 0, 1) * in_the_air
-    fan = np.maximum(_spring(spread, 6, 0.7), 0)
-
     head_yaw, head_pitch = np.zeros(steps), np.full(steps, 2.0)
     for event in happening:
         if event.kind == "look":
@@ -538,7 +533,6 @@ def simulated(plan: Plan) -> Track:
         fold=fold,
         tail_pitch=np.array(tail_pitch),
         tail_yaw=np.array(tail_yaw),
-        fan=fan,
         neck=neck,
         head_pitch=head_pitch,
         head_yaw=head_yaw,
