@@ -160,8 +160,9 @@ def magpie(
         Field(
             ge=0.25,
             le=2,
-            description="How fast the chase plays: 1 takes about 2 seconds, 0.5 twice "
-            "as long.",
+            description="How fast the chase plays; 0.5 takes twice as long as 1. At 1 "
+            "and the default size it takes about 1.5 s in an upright frame and 3 to "
+            "4.5 s in a wide one.",
         ),
     ] = 1,
     seed: Annotated[

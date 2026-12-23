@@ -276,9 +276,9 @@ or letters that arrive one by one. Every look is a setting and no style is appli
 choose it: `pmag effects text` lists every setting.
 
 **The hidden magpie.** An easter egg, off unless you turn it on: with `pmag magpie --hide`,
-the edit tucks a small magpie into one shot of each video, on a ledge, a rock or in the sky,
-where it sits, hops, pecks, lands or flies past. It is an abstract silhouette of the logo in
-one colour, matched to the shot, and it stays on its perch as the camera moves.
+the edit has a cartoon cat chase a magpie across one scene of each video. It runs in from
+outside the picture and leaves it, with smear frames, a puff of dust and a lost feather, and
+its ground stays put as the camera moves. There are three chases.
 The command changes this folder's video; add `--every-video` for all of yours. Turn it off
 with `--no-hide`, then render again: the edit stays as it is.
 
@@ -566,7 +566,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
-| `pmag magpie` | Hide a small magpie in a shot of each video (off by default) |
+| `pmag magpie` | A cat chases a magpie across a scene of each video (off by default) |
 | `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
 | `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |
 | `pmag contact-sheet` | One picture of the best moments, numbered |

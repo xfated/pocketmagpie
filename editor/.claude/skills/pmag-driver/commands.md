@@ -115,9 +115,9 @@ The optional "made with PocketMagpie" end card, off unless you turn it on. Shows
 
 ### pmag magpie
 
-The hidden magpie, an easter egg that is off unless you turn it on. Shows whether it is on and where the cut has one, if no option is given.
+The magpie, a cartoon cat chasing it across one shot: an easter egg that is off unless you turn it on. Shows whether it is on and where the cut has one, if no option is given.
 
-- `--hide, --no-hide` (bool): Show the small magpie that the edit has hidden in a shot, or leave it out of the render.
+- `--hide, --no-hide` (bool): Show the cat-and-magpie chase that the edit has put in a shot, or leave it out of the render.
 - `--every-video` (bool): For all videos, not only this folder's.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
@@ -1638,20 +1638,18 @@ Examples:
 
 ### magpie
 
-A small magpie hidden in a shot, as an abstract one-colour silhouette of the logo, which sits, hops, pecks, lands or flies across, and stays on its perch as the camera moves. It shows only while `pmag magpie --hide` is on.
+A flat cartoon cat chases a magpie across one shot, with smear frames, dust and a lost feather: they run in from outside the picture and leave it. It shows only while `pmag magpie --hide` is on.
 
-- `does`: {"default": "sit", "description": "sit: still, with one slow tilt down and back up. hop: three small hops with pauses, from from_x to x, then still. peck: tilts down once, holds and comes back. land: glides in with few wing beats, leans back and settles. fly: crosses with calm wing beats and glides, and ends at x and y.", "enum": ["sit", "hop", "peck", "land", "fly"], "title": "Does", "type": "string"}
-- `x`: {"default": 0.5, "description": "Where it is once it has arrived, from the left edge, part of the width, on the picture at the effect's start.", "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.8, "description": "Where the bottom of its belly line rests once it has arrived, from the top edge, part of the height. Put it on the ledge or ground it sits on; its tail hangs below.", "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `from_x`: {"anyOf": [{"maximum": 2, "minimum": -1, "type": "number"}, {"type": "null"}], "default": null, "description": "Where hop, land and fly start, part of the width. Unset: a few of its own heights behind x.", "title": "From X"}
-- `from_y`: {"anyOf": [{"maximum": 2, "minimum": -1, "type": "number"}, {"type": "null"}], "default": null, "description": "Where hop, land and fly start, part of the height. Unset: level for hop, above for land, a little below for fly.", "title": "From Y"}
-- `size`: {"default": 0.03, "description": "Height of the sitting bird, from the tip of its tail to the top of its head, part of the height.", "maximum": 0.5, "minimum": 0.01, "title": "Size", "type": "number"}
-- `faces`: {"anyOf": [{"enum": ["right", "left"], "type": "string"}, {"type": "null"}], "default": null, "description": "right (the default) or left. hop, land and fly face the way they go from from_x to x, so leave it out when from_x is given; without from_x it sets the side they come from.", "title": "Faces"}
-- `follow`: {"default": "scene", "description": "scene: it moves with the whole picture, so it stays on its perch as the camera moves. here: with what is around it, for something that moves by itself, such as a boat or a cabin. none: it stays on the screen. With scene or here the effect stays inside one shot.", "enum": ["scene", "here", "none"], "title": "Follow", "type": "string"}
-- `colour`: {"default": "#1b1d22", "description": "The one colour of the silhouette: the darkest tone of the shot, or a light colour on a dark shot.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `soft`: {"default": 0.0004, "description": "Blur to match the shot, part of the height.", "maximum": 0.01, "minimum": 0, "title": "Soft", "type": "number"}
-- `shadow`: {"default": 0.35, "description": "The faint flat shadow under it while it is on the ground; 0 is none.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
+- `chase`: {"default": "pounce", "description": "pounce: the cat leaps and the magpie darts up out of reach. over: the magpie turns back over the cat's head, and the cat skids round after it and leaves the way it came. tease: two swipes, and the magpie bobs out of reach each time.", "enum": ["pounce", "over", "tease"], "title": "Chase", "type": "string"}
+- `x`: {"default": 0.5, "description": "Where the gag happens, from the left edge, part of the width, on the picture at the effect's start.", "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
+- `y`: {"default": 0.85, "description": "The ground the cat runs on, from the top edge, part of the height. Put it on ground, a wall or a ledge: the paws touch this line.", "maximum": 1.2, "minimum": 0, "title": "Y", "type": "number"}
+- `size`: {"default": 0.13, "description": "The cat's length from nose to tail, part of the height.", "maximum": 0.4, "minimum": 0.03, "title": "Size", "type": "number"}
+- `goes`: {"default": "right", "description": "The way the chase runs in. left mirrors everything.", "enum": ["right", "left"], "title": "Goes", "type": "string"}
+- `pace`: {"default": 1, "description": "How fast the chase plays; 0.5 takes twice as long as 1. At 1 and the default size it takes about 1.5 s in an upright frame and 3 to 4.5 s in a wide one.", "maximum": 2, "minimum": 0.25, "title": "Pace", "type": "number"}
+- `seed`: {"default": 0, "description": "Varies the stride, the wing beat, the smears, the dust and small heights and timings, so that two videos differ. The same settings give the same picture.", "maximum": 4294967295, "minimum": 0, "title": "Seed", "type": "integer"}
+- `follow`: {"default": "scene", "description": "scene: the ground moves with the picture, so the paws stay on it as the camera moves, and the effect stays inside one shot. none: it stays on the screen.", "enum": ["scene", "none"], "title": "Follow", "type": "string"}
+- `light`: {"default": "white", "description": "A colour that the cat and the magpie are multiplied by, to sit in a dark or tinted shot. white leaves their own colours.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Light", "type": "string"}
+- `shadow`: {"default": 0.32, "description": "The flat shadows on the ground under them; 0 is none.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
@@ -1659,11 +1657,9 @@ A small magpie hidden in a shot, as an abstract one-colour silhouette of the log
 
 Examples:
 
-- `{"x": 0.5, "y": 0.8, "size": 0.5}`
-- `{"does": "peck", "x": 0.4, "y": 0.9, "size": 0.4, "faces": "left"}`
-- `{"does": "hop", "x": 0.6, "y": 0.8, "from_x": 0.2, "size": 0.4}`
-- `{"does": "land", "x": 0.5, "y": 0.8, "size": 0.3, "follow": "here"}`
-- `{"does": "fly", "x": 0.9, "y": 0.4, "from_x": 0.1, "colour": "white"}`
+- `{"size": 0.4, "pace": 2}`
+- `{"chase": "over", "goes": "left", "size": 0.4, "pace": 2, "seed": 3}`
+- `{"chase": "tease", "size": 0.4, "pace": 2, "light": "#8090c0"}`
 
 ### path
 

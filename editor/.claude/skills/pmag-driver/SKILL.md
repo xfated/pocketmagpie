@@ -192,29 +192,33 @@ and `--background auto|white|black` what is behind the magpie. A new render show
 
 ## The hidden magpie
 
-An easter egg: a small magpie in one shot of the video, off unless the user turns it on. It
-is an abstract silhouette of the logo in one colour, not a cartoon bird: it must stay small and
-calm, something a viewer may or may not notice.
+An easter egg, off unless the user turns it on: in one scene of the video a flat cartoon cat
+chases a magpie across the picture, with smear frames, dust and a lost feather. It is meant to
+be seen and to look plainly like an animation.
 `pmag magpie --json` shows whether `hidden_in_videos` is on, and `placed`: where the cut has
 one. Never offer it or turn it on unasked. When they ask for it, `pmag magpie --hide` is for
 this video; add `--every-video` only when they say all their videos. `--no-hide` leaves it
 out of the next render, with no rebuild.
 
-While it is on, hide one per video, no more, with the `magpie` effect (`pmag effects magpie`),
-near the end of the work, when the shots are settled:
+While it is on, place one per video, no more, with the `magpie` effect
+(`pmag effects magpie`), near the end of the work, when the shots are settled:
 
-- Pick a shot of 1.5 s or longer with a real ledge, ground, rock, branch or sky for it.
-- Keep it small (`size` 0.02 to 0.04), away from faces, titles and the shot's subject, and
-  never in the first two seconds of the video.
-- Set `follow` to `here` for a perch that moves by itself, such as a boat or a cabin. Keep
-  the effect inside the shot.
-- Match `colour` to the shot: its darkest tone, or a light colour on a dark shot. Its wing
-  slit and belly line let the shot through.
-- Look at a sheet before and after, and enlarge it. If it doesn't rest on its perch, move
-  it, or drop it.
+- Pick a shot in a fast part, with clear ground, a wall or a ledge to run on. Keep it off
+  faces, titles and the shot's subject.
+- `y` is the ground line the paws touch, `x` where the gag happens. `size` is the cat's length
+  as a part of the height (0.13 unless the shot asks for another).
+- Give it long enough to enter and leave: about 1.5 s upright and 3 to 4.5 s in 16:9 at pace 1.
+  A render that says it is too short names the seconds it needs.
+- Keep the effect inside the shot, unless `follow` is `none`. With the default `scene` the
+  ground moves with the camera.
+- Choose `chase` (`pounce`, `over`, `tease`), `goes`, `size` and `seed` so that it differs from
+  the earlier videos.
+- On a dark or tinted shot, set `light` to a colour that fits it.
+- Look at a sheet of the frames. If the paws don't meet the ground, or an animal is still in
+  the picture when the effect ends, move it or give it longer.
 - If no shot suits, leave it out and say so.
 
-In the draft message, tell the owner where it is in one line.
+In the draft message, say where it is in one line.
 
 ## A tool that doesn't exist
 

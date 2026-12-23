@@ -391,15 +391,17 @@ def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     assert "`pmag signoff --json` says `answered` is false" in kit_text("CLAUDE.md")
 
 
-def test_the_kit_hides_the_magpie_only_when_the_user_has_it_on():
+def test_the_kit_places_the_chase_only_when_the_user_has_the_magpie_on():
     driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
     assert "## The hidden magpie" in driver
     assert "Never offer it or turn it on unasked" in driver
     assert "one per video, no more" in driver
     assert "`pmag magpie --hide`" in driver
-    assert "never in the first two seconds" in driver
-    assert "abstract silhouette of the logo" in " ".join(driver.split())
-    assert "Match `colour` to the shot" in driver
+    assert "with clear ground" in driver
+    assert "faces, titles and the shot's subject" in " ".join(driver.split())
+    assert "`y` is the ground line the paws touch" in driver
+    assert "differs from the earlier videos" in " ".join(driver.split())
+    assert "say where it is in one line" in driver
     assert "If no shot suits, leave it out and say so" in driver
     assert "`hidden_in_videos` is true" in kit_text(".claude/skills/one-pass/SKILL.md")
     assert "`pmag magpie`" in kit_text("CLAUDE.md")
