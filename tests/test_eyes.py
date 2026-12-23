@@ -1,7 +1,10 @@
 import fcntl
 import hashlib
+import importlib.util
 import json
+import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -215,7 +218,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
 
     jobs = [
         Job(tmp_path / "a.mp4", 2, "p1", 100),
-        Job(tmp_path / "b.mp4", 3, "p2", 50, 0.3),
+        Job(tmp_path / "b.mp4", 3, "p2", 50, 0.3, {"type": "object"}),
     ]
     texts = LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
     assert texts == ["0", "1"]
@@ -226,6 +229,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
     ]
     assert seen["asked"] == {
         "model": str(tmp_path / "m"),
+        "at_once": HealthSettings().parts_at_once,
         "jobs": [
             {
                 "video": str(tmp_path / "a.mp4"),
@@ -233,6 +237,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
                 "prompt": "p1",
                 "max_tokens": 100,
                 "temperature": 0,
+                "schema": None,
             },
             {
                 "video": str(tmp_path / "b.mp4"),
@@ -240,6 +245,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
                 "prompt": "p2",
                 "max_tokens": 50,
                 "temperature": 0.3,
+                "schema": {"type": "object"},
             },
         ],
     }
@@ -353,3 +359,78 @@ def test_the_video_model_waits_for_room_before_the_lock_and_is_watched_for_criti
         [Job(tmp_path / "a", 1, "p", 1)], tmp_path
     )
     assert order == [("wait", "the video model", "warn"), ("run", True)]
+
+
+def run_engine_file(tmp_path, monkeypatch, request):
+    calls = []
+
+    def batch_generate(model, processor, *, prompts, videos, **options):
+        calls.append({"prompts": prompts, "videos": videos} | options)
+        return SimpleNamespace(texts=[f"reply to {prompt}" for prompt in prompts])
+
+    generator = type("BatchGenerator", (), {})
+    modules = {
+        "mlx_vlm": {
+            "load": lambda folder: ("model", SimpleNamespace(tokenizer="words"))
+        },
+        "mlx_vlm.generate": {
+            "batch_generate": batch_generate,
+            "BatchGenerator": generator,
+        },
+        "mlx_vlm.sample_utils": {"make_sampler": lambda temp: f"sampler at {temp}"},
+        "mlx_vlm.structured": {
+            "build_json_schema_logits_processor": lambda tokenizer, schema: (
+                tokenizer,
+                schema["title"],
+            )
+        },
+    }
+    for name, contents in modules.items():
+        module = ModuleType(name)
+        vars(module).update(contents)
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location("watch_mlx", eyes.ENGINE)
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    asked, reply = tmp_path / "request.json", tmp_path / "reply.json"
+    asked.write_text(json.dumps({"model": str(tmp_path)} | request))
+    engine.watch(asked, reply)
+    assert generator()._admit_prefill(["short", "long"]) == (["short", "long"], None)
+    return calls, json.loads(reply.read_text())["texts"]
+
+
+def engine_job(name, fps=2, temperature=0, **more):
+    job = {"video": f"{name}.mp4", "fps": fps, "prompt": name, "max_tokens": 9}
+    return job | {"temperature": temperature} | more
+
+
+def test_the_engine_watches_jobs_that_share_settings_at_once_and_keeps_their_order(
+    tmp_path, monkeypatch
+):
+    jobs = [
+        engine_job("a", schema={"title": "A"}),
+        engine_job("b", fps=4, schema={"title": "B"}),
+        engine_job("c", schema={"title": "C"}),
+        engine_job("d", temperature=0.3, schema={"title": "D"}),
+        engine_job("e", schema={"title": "E"}),
+    ]
+    calls, texts = run_engine_file(tmp_path, monkeypatch, {"jobs": jobs, "at_once": 2})
+    assert texts == [f"reply to {name}" for name in "abcde"]
+    assert [call["prompts"] for call in calls] == [["a", "c"], ["e"], ["b"], ["d"]]
+    assert calls[0]["videos"] == ["a.mp4", "c.mp4"]
+    assert calls[0]["logits_processors"] == [[("words", "A")], [("words", "C")]]
+    assert (calls[0]["fps"], calls[0]["max_tokens"]) == (2, 9)
+    assert calls[0]["greedy_sampling"] is True
+    assert "sampler" not in calls[0]
+    assert calls[3]["sampler"] == "sampler at 0.3"
+    assert "greedy_sampling" not in calls[3]
+
+
+def test_a_request_from_an_older_pmag_is_watched_one_by_one_without_a_schema(
+    tmp_path, monkeypatch
+):
+    jobs = [engine_job("a"), engine_job("b")]
+    calls, texts = run_engine_file(tmp_path, monkeypatch, {"jobs": jobs})
+    assert texts == ["reply to a", "reply to b"]
+    assert [call["prompts"] for call in calls] == [["a"], ["b"]]
+    assert [call["logits_processors"] for call in calls] == [[[]], [[]]]

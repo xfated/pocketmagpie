@@ -6106,13 +6106,13 @@ def _start_queue(folder: Folder, as_json: bool) -> None:
         _print_json(started.model_dump(mode="json"))
     elif started.started:
         say(
-            f"Watching {started.total} clips in the background, one at a time. "
+            f"Watching {started.total} clips in the background, the best part of each first. "
             "pmag watch --progress shows how far."
         )
     else:
         say(
             f"Clips are already being watched in the background ({started.total} "
-            "clips, one at a time). pmag watch --progress shows how far."
+            "clips). pmag watch --progress shows how far."
         )
 
 
@@ -6226,8 +6226,8 @@ def watch_(
         bool,
         typer.Option(
             "--all",
-            help="Watch every clip, one at a time, using the parts of its shots. "
-            "Parts that were watched are not watched again.",
+            help="Watch every clip, using the parts of its shots: the best part of "
+            "each clip first, then the rest. Parts that were watched are not watched again.",
         ),
     ] = False,
     background: Annotated[
@@ -6272,7 +6272,8 @@ def watch_(
 
     For a clip it gives the action, the camera, the mood, the best in and out and the
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
-    kept. Its times and camera words are not measured: check them on frames. For the
+    kept. The camera's moves are measured from the picture. The model's times and names
+    are not: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel. With --story the model instead watches the newest draft cold,
     in parts, without the pitch or the brief, and tells only what happens, who is in it
