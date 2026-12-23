@@ -146,9 +146,7 @@ def test_frames_of_a_wall_of_earlier_shots_are_the_drafts(folder, monkeypatch):
     assert_drawn_as_in_the_draft(folder, [window_starts + 1, window_starts + 7])
 
 
-def test_frames_of_footage_between_the_reels_frames_are_the_drafts(
-    folder, monkeypatch
-):
+def test_frames_of_footage_between_the_reels_frames_are_the_drafts(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
     moving = folder.root / "moving.mp4"
     of_each = "r=24000/1001:d=2"
