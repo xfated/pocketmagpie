@@ -104,6 +104,7 @@ from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     CutoutNotReady,
     Folder,
+    HealthSettings,
     Seconds,
     State,
     Step,
@@ -324,21 +325,27 @@ def _from_the_start(cut: Revision) -> Revision:
 
 
 @contextmanager
-def partial_drafts(folder: Folder, place: str) -> Iterator[Path]:
-    """Never `renders`, where the app and pmag would list them as drafts."""
+def render_lock(
+    step: Step, settings: HealthSettings, holder: str = ""
+) -> Iterator[None]:
+    health.wait_for_room("rendering", settings)
+    with locked(step.lock, holder=holder):
+        health.require_room(settings)
+        yield
+
+
+@contextmanager
+def partial_drafts(folder: Folder) -> Iterator[Path]:
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
-    with cancellable(step.stamps):
-        health.wait_for_room("rendering", settings)
-        with locked(step.lock):
-            health.require_room(settings)
-            empty_place(folder, "cache", place)
-            cache = folder.state / "cache" / place
-            cache.mkdir(parents=True, exist_ok=True)
-            try:
-                yield cache
-            finally:
-                empty_place(folder, "cache", place)
+    with cancellable(step.stamps), render_lock(step, settings):
+        empty_place(folder, "cache", "trials")
+        cache = folder.state / "cache/trials"
+        cache.mkdir(parents=True, exist_ok=True)
+        try:
+            yield cache
+        finally:
+            empty_place(folder, "cache", "trials")
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
@@ -465,7 +472,7 @@ def render_cut(
         segments.append(card)
     card_seconds = card_frames / style.fps
 
-    audio = presets(folder).audio
+    audio = found.audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
     sounded = voices._replace(tail=card_seconds)
     options = [
@@ -609,9 +616,6 @@ class _ReelPlan(NamedTuple):
         video = self.shoot.shot(number, piece.first, piece.frames, piece.skip)
         return transitions.Finished(video, piece.frames)
 
-    def shot_pieces(self, number: int) -> list[transitions.Finished]:
-        return [self.piece(number, each) for each in self.pieces_of_shot(number)]
-
     def window_frames(self, number: int) -> range:
         first = self.borders[number] + self.counts[number] - self.windows[number].before
         return range(first, first + self.windows[number].frames)
@@ -692,7 +696,6 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     for clip in cut.clips:
         file = files[clip.file]
         assert file.video
-        # The format can have been chosen after the cut.
         if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
@@ -739,7 +742,10 @@ def _segments_of_the_reel(reel_plan: _ReelPlan) -> list[Path]:
 
     for number in range(len(reel_plan.shoot.cut.clips)):
         with going_on_past_cut_outs():
-            segments += [piece.video for piece in reel_plan.shot_pieces(number)]
+            segments += [
+                reel_plan.piece(number, each).video
+                for each in reel_plan.pieces_of_shot(number)
+            ]
         if number in reel_plan.windows:
             with going_on_past_cut_outs():
                 segments.append(reel_plan.window_segment(number))

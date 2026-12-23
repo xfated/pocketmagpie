@@ -1,5 +1,5 @@
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects, health, timing
+from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
@@ -72,6 +72,7 @@ from pocketmagpie.render import (
     planned_sizes,
     reel_frames,
     render,
+    render_lock,
     render_step,
     rendered,
     soft_zooms,
@@ -84,15 +85,12 @@ from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     Busy,
     Folder,
-    HealthSettings,
     Seconds,
     State,
-    Step,
     UserError,
     clip_fix,
     folder_settings,
     frame_at,
-    locked,
     replace_file,
     short_fingerprint,
 )
@@ -965,7 +963,11 @@ def places_left(left: int) -> str:
 
 
 def vet_sheets(
-    folder: Folder, *, show_all: bool, since: float | None = None, draw: bool = True
+    folder: Folder,
+    *,
+    show_all: bool,
+    since: float | None = None,
+    draw_pairs: bool = True,
 ) -> VetSheets:
     seconds = folder_settings(folder).checks.vet_seconds
     deadline = (monotonic() if since is None else since) + seconds
@@ -974,7 +976,7 @@ def vet_sheets(
     every = vetted(folder)
     wanted = [each for each in every if show_all or each.verdict is None]
     sheet_of, shows_nothing = _draw_sheets(
-        folder, cut, drafts, wanted, deadline if draw else None
+        folder, cut, drafts, wanted, deadline if draw_pairs else None
     )
     given = [each for each in wanted if each.place.id in sheet_of]
     several = len({each.place.format for each in every}) > 1
@@ -1093,32 +1095,22 @@ def _draw_pair_sheets(
 ) -> None:
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
-    in_turn = partial(_with_the_render_lock, step, settings)
+    in_turn = partial(render_lock, step, settings, VET_HOLDS_THE_RENDER_LOCK)
     with cancellable(step.stamps), vetting(step.stamps):
         for number, each in enumerate(undrawn):
             if number and monotonic() >= deadline:
                 return
-            draft = drafts[each.place.format]
-            as_in_the_draft = partial(
-                reel_frames, folder, cut, each.place.format, each.place.frames
-            )
+            place = each.place
             try:
-                without = in_turn(partial(_stills_without, folder, cut, each.place))
-                alike = in_turn(as_in_the_draft)
+                with in_turn():
+                    without = _stills_without(folder, cut, place)
+                with in_turn():
+                    alike = reel_frames(folder, cut, place.format, place.frames)
             except Busy:
                 if not number:
                     raise
                 return
-            _draw_pair_sheet(folder, without, alike, draft, each)
-
-
-def _with_the_render_lock(
-    step: Step, settings: HealthSettings, draw: Callable[[], dict[int, Still]]
-) -> dict[int, Still]:
-    health.wait_for_room("rendering", settings)
-    with locked(step.lock, holder=VET_HOLDS_THE_RENDER_LOCK):
-        health.require_room(settings)
-        return draw()
+            _draw_pair_sheet(folder, without, alike, drafts[place.format], each)
 
 
 def _stills_without(folder: Folder, cut: Revision, place: Place) -> dict[int, Still]:

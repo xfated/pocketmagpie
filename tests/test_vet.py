@@ -481,13 +481,7 @@ def test_a_second_vet_draws_only_the_places_that_changed(folder, monkeypatch):
     hidden = white_box(0.1, 0.3, opacity=0.0)
     add_effects(hidden, white_box(0.6, 1.0))
     first = pmag("vet")
-    drawn = []
-    draw = sheets._draw_pair_sheet
-    monkeypatch.setattr(
-        sheets,
-        "_draw_pair_sheet",
-        lambda *given: drawn.append(given[-1].place.id) or draw(*given),
-    )
+    drawn = drawn_places(monkeypatch)
 
     again = pmag("vet")
     unchanged = list(drawn)

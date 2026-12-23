@@ -154,7 +154,7 @@ def test_a_trial_is_checked_in_the_format_it_is_drawn_in(folder):
 
 
 def test_the_trial_scratch_is_locked_where_every_track_sees_it(folder):
-    with partial_drafts(folder, "trials"):
+    with partial_drafts(folder):
         assert is_locked(folder.state / "project/stamps/video.lock")
 
 

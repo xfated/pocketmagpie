@@ -4483,7 +4483,7 @@ def vet_(
 
     Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing. Formats that differ in shape, mode or crops each have their own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
 
-    A call ends in time: after checks.vet_seconds (a folder setting, 200 s) it draws no new place, and each call draws at least one. places then holds only those with a sheet and left counts the others: judge what is given, then run pmag vet again for the rest.
+    A call ends in time: after checks.vet_seconds (a folder setting, 200 s), or when another render takes over, it draws no more drawn effects and insets, and each call gets further. places then holds only those with a sheet and left counts the others: judge what is given, then run pmag vet again for the rest.
 
     With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes, or a cut moves against the beat. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
     """
@@ -4542,7 +4542,7 @@ def draft_(
 
     checks.vet_seconds counts from the start of this command, so a long render leaves vet less time; when vet.left isn't 0, judge the places given, then run pmag vet for the rest.
 
-    Ask for another page without the edit, so that it isn't built again. Another page draws no new places.
+    Ask for another page without the edit, so that it isn't built again. Another page draws no more drawn effects and insets.
     """
     if page > 1 and (edit_ is not None or changes is not None):
         raise UserError(

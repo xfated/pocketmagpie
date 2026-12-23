@@ -119,7 +119,7 @@ def _same_vet_on_every_page(
         kept = KeptVet.load(path) if path.exists() else None
         if kept and kept.revision == reviewed:
             return VetSheets.model_validate(kept.vet)
-        return vet_sheets(folder, show_all=False, draw=False)
+        return vet_sheets(folder, show_all=False, draw_pairs=False)
     vet = vet_sheets(folder, show_all=False, since=started)
     given = vet.model_dump(mode="json", exclude_unset=True)
     KeptVet(revision=reviewed, vet=given).save(path)
