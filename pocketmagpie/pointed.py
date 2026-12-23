@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from pydantic import Field
 
 from pocketmagpie.cutouts import Of, Target
@@ -43,6 +45,13 @@ class ZoneOutline(State):
 
 
 class SoftObject(PointedObject):
+    reaches_blurred_bars: ClassVar[bool] = False
     soft: Fraction = Field(
         default=0.01, description="The width of the edge, a part of the height."
+    )
+    grow: Fraction = Field(
+        default=0,
+        le=0.2,
+        exclude_if=lambda grown: grown == 0,
+        description="Grows the cut-out's edge outwards, a part of the height.",
     )

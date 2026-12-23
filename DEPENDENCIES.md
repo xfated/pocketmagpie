@@ -24,7 +24,7 @@ are covered by the automatic checks below.
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
 | **Website** | | | | |
 | three.js 0.170.0 (`build/three.module.min.js` from npm, unmodified, served from `docs/`) | 3D drawing | mrdoob and contributors | MIT | 3D graphics |
-| Fredoka and Figtree (from Fontsource 5.3.1, served from `docs/`) | The website's fonts | Google Fonts and each font's designers | SIL OFL 1.1 | Type design |
+| Caprasimo and Figtree (from Fontsource 5.3.1, served from `docs/`) | The website's fonts | Google Fonts and each font's designers | SIL OFL 1.1 | Type design |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |

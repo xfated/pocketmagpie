@@ -2441,6 +2441,44 @@
    }
   }
  },
+ "Shantell Sans": {
+  "kind": "handwritten",
+  "moods": [
+   "playful",
+   "friendly",
+   "marker"
+  ],
+  "use": "captions, notes, cheerful titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Caprasimo",
+   "Figtree"
+  ],
+  "nearest_to": [
+   "Comic Sans"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/shantellsans/v13/FeUaS0pCoLIo-lcdY7kjvNoQqWVWB0qWpl29ajppTuUTu_kJKmHesPOL-maYi4xZeHCNQ09eBlmv2QcUzJ39-rAISYR8S2i2.ttf",
+    "sha256": "335ce03b4f2e90df95a7e4a383979a817fc4843a33498e8cdb77e692cc740fc4",
+    "bytes": 392708,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/shantellsans/v13/FeUaS0pCoLIo-lcdY7kjvNoQqWVWB0qWpl29ajppTuUTu_kJKmHesPOL-maYi4xZeHCNQ09eBlmv2QcUzJ39-rAISYSbTGi2.ttf",
+    "sha256": "8582d69250e8a78463d49e5388fc28f20e0496abb65bc7cae848599128c74d57",
+    "bytes": 392812,
+    "thick": true
+   }
+  }
+ },
  "Fredoka": {
   "kind": "rounded",
   "moods": [
