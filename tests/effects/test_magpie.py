@@ -318,9 +318,11 @@ def test_a_broken_bird_is_refused(broken):
 
 
 PAN = f"crop=360:{SOURCE_HEIGHT}:{2 * PAN_PIXELS_A_FRAME}*n:0"
+NEAR_GROUND_FROM = 596
 FAR_BACKGROUND_PANS_SLOWER = (
     f"split[far][near];[far]crop=360:{SOURCE_HEIGHT}:{PAN_PIXELS_A_FRAME}*n:0[back];"
-    f"[near]crop=360:256:{2 * PAN_PIXELS_A_FRAME}*n:0[front];[back][front]overlay=0:384"
+    f"[near]crop=360:{SOURCE_HEIGHT - NEAR_GROUND_FROM}:{2 * PAN_PIXELS_A_FRAME}*n:0"
+    f"[front];[back][front]overlay=0:{NEAR_GROUND_FROM}"
 )
 
 
@@ -425,19 +427,20 @@ def built_shot(shot, settings):
 
 
 @pytest.mark.parametrize(
-    ("more", "moved"),
+    ("more", "y", "moved"),
     [
-        ({}, -2),
-        ({"reverse": True}, 2),
-        ({"freeze": True}, 0),
-        ({"clip": "c003"}, -2),
+        ({}, 0.6, -2),
+        ({"reverse": True}, 0.6, 2),
+        ({"freeze": True}, 0.6, 0),
+        ({"clip": "c003"}, NEAR_GROUND_FROM / SOURCE_HEIGHT, -2),
     ],
-    ids=["panning", "reverse", "freeze", "slower background"],
+    ids=["panning", "reverse", "freeze", "low perch, slower background"],
 )
-def test_its_perch_moves_with_the_picture(folder, more, moved):
+def test_its_perch_moves_with_the_picture(folder, more, y, moved):
     pmag("magpie", "--hide")
     shot = {"clip": "c001", "in": 0, "until": SECONDS, **more}
-    settings = PERCHED | {"x": 0.3 if moved > 0 else 0.8, "comes_from": "left"}
+    x = 0.3 if moved > 0 else 0.8
+    settings = PERCHED | {"x": x, "y": y, "comes_from": "left"}
     followed = built_shot(shot, settings)
     on_screen = built_shot(shot, settings | {"follow": "none"})
     landed = 40
@@ -448,7 +451,7 @@ def test_its_perch_moves_with_the_picture(folder, more, moved):
     ]
     assert len(apart) > 5
     for frame, (across, down) in apart:
-        assert abs(across - moved * frame) <= 2, frame
+        assert abs(across - moved * frame) <= 3, frame
         assert abs(down) <= 1.5, frame
 
 

@@ -123,9 +123,12 @@ def planned(
 def _patch(on: Canvas, perch: tuple[float, float], length: float) -> Patch:
     reach = max(PATCH_LENGTHS * length, PATCH_LEAST_OF_HEIGHT * on.height)
     x, y = perch
-    bottom = min(y + PATCH_BELOW * reach, on.height)
-    top = bottom - (PATCH_ABOVE + PATCH_BELOW) * reach
-    return (x - PATCH_ASIDE * reach, top, x + PATCH_ASIDE * reach, bottom)
+    return (
+        x - PATCH_ASIDE * reach,
+        y - PATCH_ABOVE * reach,
+        x + PATCH_ASIDE * reach,
+        y + PATCH_BELOW * reach,
+    )
 
 
 def _perch_moves(
