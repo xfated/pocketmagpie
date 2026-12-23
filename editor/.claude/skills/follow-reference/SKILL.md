@@ -29,6 +29,10 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   `text` effect with `blend` `difference` and the `colour` that `ink` gives, with no shadow. It is
   not a see-through teal. `solid` is one colour, and `see_through` lets the picture show. When
   `ink` is null, look at a word that lies over both a dark and a light part.
+- **Font:** `fonts` of each text names the set's fonts shaped most like its letters, nearest
+  first. Take the name that comes first for the most words of one look. Before you choose, look at
+  the letters R, G, M and W on the sheet beside the first two names. `alike` under 0.8 is a
+  guess, and a text without `fonts` could not be measured.
 - **Joins:** its transitions and where they fall on the song.
 - **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
   opening, its peak and its ending.

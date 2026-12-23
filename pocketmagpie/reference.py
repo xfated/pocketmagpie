@@ -4,7 +4,7 @@ import sys
 import tempfile
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from difflib import SequenceMatcher
 from itertools import pairwise
 from pathlib import Path
@@ -16,10 +16,19 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie import fonts as font_set
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image, vision_box
 from pocketmagpie.ink import Ink, ink_of
+from pocketmagpie.lettering import (
+    Likeness,
+    Word,
+    closest_fonts,
+    comparable_letters,
+    letters_between,
+    letters_by_colour,
+)
 from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.project import project_settings
@@ -54,9 +63,9 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ffmpeg_filters, run_tool
 
-READING_VERSION = 8
+READING_VERSION = 9
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -89,6 +98,7 @@ SAME_PICTURE = 0.002
 # real cut over 0.5.
 CUT_LEAST_SHARE = 0.2
 CHANGED_LEVELS = 12
+BOX_SPARE_SHARE = 0.1
 # On a real reel and its draft, shots of one clip came to at most 0.142 apart, and shots of
 # different clips to at least 0.152.
 SAME_CLIP = 0.15
@@ -215,6 +225,7 @@ class SeenText(NamedTuple):
     x: float
     y: float
     height: float
+    width: float | None = None
 
 
 Recognise = Callable[[Picture], list[SeenText]]
@@ -227,9 +238,11 @@ class OnScreenText(State):
     x: float
     y: float
     height: float
+    width: float | None = Field(default=None, exclude_if=lambda width: width is None)
     reel: Seconds | None = None
     reel_end: Seconds | None = None
     ink: Ink | None = None
+    fonts: list[Likeness] = Field(default=[], exclude_if=lambda fonts: not fonts)
 
 
 class SameSong(SongPlace):
@@ -415,6 +428,8 @@ def read_reference(folder: Folder, name: str) -> Reading:
     onsets = parts.onsets()
     song = parts.song(folder, project_settings(folder).song.reel_start, length)
     text = parts.text(video, settings.text_every)
+    if text is not None:
+        text = parts.fonts(text, video, settings.text_every)
     found_rhythm = None if beats is None else rhythm(shots, beats, settings.on_beat)
     beat = 60 / found_rhythm.tempo if found_rhythm else None
     return Reading(
@@ -1181,6 +1196,36 @@ class Parts:
         )
         return kept.texts if kept else None
 
+    def fonts(
+        self, texts: list[OnScreenText], video: Video, every: Seconds
+    ) -> list[OnScreenText]:
+        if " drawtext " not in ffmpeg_filters():
+            self.missing["fonts"] = (
+                "This ffmpeg can't draw text (no drawtext filter). Fix: just setup"
+            )
+            return texts
+        if left := len(font_set.not_fetched_by_default()):
+            were = "font of the set is" if left == 1 else "fonts of the set are"
+            compared = "it was" if left == 1 else "they were"
+            self.missing["fonts"] = (
+                f"{left} {were} not downloaded, so {compared} not compared. "
+                f"Fix: {font_set.FETCH_COMMAND}"
+            )
+        there = font_set.downloaded()
+        if not there:
+            return texts
+
+        def frames(wanted: range) -> Pictures:
+            return _window(self.path, video, wanted)
+
+        count = round(video.duration * video.fps)
+        kept = self._kept(
+            f"fonts-{every:g}-{short_fingerprint(sorted(there))}",
+            Texts,
+            lambda: Texts(texts=with_fonts(texts, frames, count, video.fps, there)),
+        )
+        return kept.texts if kept else texts
+
     def song(
         self, folder: Folder, reel_start: Seconds, length: Seconds
     ) -> SameSong | None:
@@ -1259,6 +1304,19 @@ def _ink(
     count: int,
     fps: float,
 ) -> Ink | None:
+    for before, after in _at_its_edges(text, texts, frames, count, fps):
+        if found := ink_of(before, after, _rows_of(text, len(before))):
+            return found
+    return None
+
+
+def _at_its_edges(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+) -> Iterator[tuple[Picture, Picture]]:
     start, end = round(text.start * fps), round(text.end * fps)
     appears, leaves = (start - 1, start), (end, end - 1)
 
@@ -1278,12 +1336,58 @@ def _ink(
         if len(pictures) < 2:
             continue
         before, after = pictures[behind - first], pictures[shown - first]
-        rows = _rows_of(text, len(before))
-        if _cut_between(before, after, rows):
-            continue
-        if found := ink_of(before, after, rows):
-            return found
-    return None
+        if not _cut_between(before, after, _rows_of(text, len(before))):
+            yield before, after
+
+
+def with_fonts(
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    fonts: dict[str, Path],
+) -> list[OnScreenText]:
+    words = [_letters_seen(text, texts, frames, count, fps) for text in texts]
+    return [
+        text.model_copy(update={"fonts": found})
+        for text, found in zip(texts, closest_fonts(words, fonts), strict=True)
+    ]
+
+
+# On a real reel only the first word had a clean frame beside it: the others swapped from
+# one to the next. So letters are also told by their colour, at three places in their time.
+def _letters_seen(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+) -> list[Word]:
+    letters = comparable_letters(text.text)
+    if letters is None:
+        return []
+    found = [
+        letters_between(before, after, _box_of(text, before), letters)
+        for before, after in _at_its_edges(text, texts, frames, count, fps)
+    ]
+    start, end = round(text.start * fps), round(text.end * fps)
+    for frame in sorted({start, (start + end) // 2, end - 1}):
+        for picture in frames(range(frame, frame + 1)):
+            found.append(letters_by_colour(picture, _box_of(text, picture), letters))
+    return [word for word in found if word]
+
+
+def _box_of(text: OnScreenText, picture: Picture) -> Box:
+    height, across = picture.shape[:2]
+    if text.width is None:
+        return _rows_of(text, height), slice(0, across)
+    left, right = text.x - text.width / 2, text.x + text.width / 2
+    spare = BOX_SPARE_SHARE * text.height * height
+    columns = slice(
+        max(0, round(left * across - spare)),
+        min(across, round(right * across + spare)),
+    )
+    return _rows_of(text, height), columns
 
 
 def _rows_of(text: OnScreenText, height: int) -> slice:
@@ -1484,6 +1588,7 @@ def _span(seen: SeenText, start: Seconds, end: Seconds) -> OnScreenText:
         x=seen.x,
         y=seen.y,
         height=seen.height,
+        width=seen.width,
     )
 
 
@@ -1520,7 +1625,11 @@ def _seen_text(found: Any) -> SeenText:
     text = str(found.topCandidates_(1)[0].string()).strip()
     left, top, width, height = vision_box(found)
     return SeenText(
-        text, round(left + width / 2, 3), round(top + height / 2, 3), height
+        text,
+        round(left + width / 2, 3),
+        round(top + height / 2, 3),
+        height,
+        width,
     )
 
 

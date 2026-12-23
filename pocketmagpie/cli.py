@@ -4290,8 +4290,8 @@ def show_references(
     split over them and the rest is on every page. Read every page (--page).
 
     Each text has start and end, found to the frame, and x, y (its middle, 0 to 1
-    from the top left, as in the text effect) and height (part of the frame's height).
-    A text shown for less than reference.text_every can be missed. A handle (text that
+    from the top left, as in the text effect), height (part of the frame's height) and
+    width (part of the frame's width). A text shown for less than reference.text_every can be missed. A handle (text that
     starts with @) is left out. A title whose font changes, read a little differently
     three times or more in a row, is one text.
 
@@ -4300,6 +4300,13 @@ def show_references(
     shows through) or inverts (dark behind a letter shows light, and light shows
     dark), and colour. For inverts, colour is what to give the text effect with blend
     difference. ink is null when it can't be told, such as over an even picture.
+
+    fonts has up to three fonts of the set whose letters are shaped most like the
+    text's, the nearest first, each with name (for the text effect) and alike (how
+    much of the letters lie on each other, 0 to 1). Only fonts that are downloaded are
+    compared (pmag fetch-fonts). A text has no fonts when its letters can't be taken
+    apart, such as when they touch or the picture behind is busy, when it has fewer
+    than 3 different letters or digits, or other than Latin, Greek and Cyrillic ones.
 
     song says whether the reference's sound is the project's song, at the same speed:
     at (the song seconds where the reference starts, negative when it starts before
@@ -4462,7 +4469,9 @@ def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:
         )
     for text in found.text or []:
         reel = "" if text.reel is None else f" (reel {text.reel:g}-{text.reel_end:g} s)"
-        say(f"Text {text.start:g}-{text.end:g} s{reel}: {text.text}")
+        fonts = ", ".join(f"{font.name} {font.alike:g}" for font in text.fonts)
+        like = f" (font like {fonts})" if fonts else ""
+        say(f"Text {text.start:g}-{text.end:g} s{reel}: {text.text}{like}")
     for line in found.speech or []:
         say(f"Said {line.start:g}-{line.end:g} s: {line.text}")
     for missing, why in found.missing.items():
