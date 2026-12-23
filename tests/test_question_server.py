@@ -1,13 +1,13 @@
 import json
 
 import pytest
-from test_server import address, ask, browser, chrome, post
+from test_server import address, ask, post
 from test_talk import claude
 
 from pocketmagpie import questions, talk
 from pocketmagpie.state import UserError, activities, open_folder
 
-__all__ = ["address", "browser", "chrome", "claude"]
+__all__ = ["address", "claude"]
 
 
 @pytest.fixture
@@ -92,28 +92,3 @@ def test_an_answer_is_saved_when_claude_can_not_be_told(
     assert found["claude"] == "later"
     assert "saved" in found["why"]
     assert questions.question(folder, 1).state == "answered"
-
-
-def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
-    address, chrome, folder, tmp_path, claude
-):
-    page, errors = chrome
-    asked(folder, tmp_path, COLOURS)
-    page.goto(f"http://{address}/#key=key")
-    page.goto(f"http://{address}/#ask")
-    box = page.get_by_placeholder("Type your own answer")
-    box.fill("green")
-    page.wait_for_timeout(300)
-    assert box.input_value() == "green"
-    box.fill("")
-    page.get_by_text("Cool").click()
-    page.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Saved.").wait_for()
-    assert questions.question(folder, 1).answer.picked == [2]
-
-    asked(folder, tmp_path, COLOURS)
-    page.get_by_placeholder("Type your own answer").fill("Something greener")
-    page.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Saved.").nth(1).wait_for()
-    assert questions.question(folder, 2).answer.words == "Something greener"
-    assert not errors

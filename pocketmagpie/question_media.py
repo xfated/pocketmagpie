@@ -123,10 +123,10 @@ def checked_draft(text: str) -> QuestionDraft:
             raise TypeError
         draft = QuestionDraft.model_validate(given)
     except ValidationError as error:
-        raise UserError(
-            "; ".join(edit.wrong_fields(error, []))
-            + ". Fix: change those fields of the question"
-        ) from None
+        wrong = "; ".join(edit.wrong_fields(error, []))
+        if "Fix:" not in wrong:
+            wrong += ". Fix: change those fields of the question"
+        raise UserError(wrong) from None
     except (ValueError, TypeError):
         raise UserError(
             "The question isn't JSON that ask can read. Fix: give one JSON object "
@@ -379,8 +379,9 @@ def _seen(folder: Folder, made: Path, media: Media) -> Picture | None:
 
 def _drawable(text: str) -> str:
     # OpenCV's built-in font has only ASCII.
-    plain = unicodedata.normalize("NFKD", text).encode("ascii", "replace")
-    return plain.decode()
+    split = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in split if not unicodedata.combining(c))
+    return plain.encode("ascii", "replace").decode()
 
 
 def _sheet(

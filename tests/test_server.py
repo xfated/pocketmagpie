@@ -14,9 +14,19 @@ from unittest.mock import ANY
 import pytest
 from helpers import ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
+from test_talk import claude
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, samples, server, techniques, tools
+from pocketmagpie import (
+    chat,
+    edit,
+    health,
+    questions,
+    samples,
+    server,
+    techniques,
+    tools,
+)
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -62,6 +72,8 @@ from pocketmagpie.tools import ToolError
 from pocketmagpie.variants import add_variant
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
+
+__all__ = ["claude"]
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
@@ -2037,3 +2049,45 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
     assert silent["peaks"] == [0, 0, 0, 0]
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
+
+
+def ask_on_the_page(folder, tmp_path):
+    made = tmp_path / "made"
+    made.mkdir()
+    questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
+    draft = questions.QuestionDraft.model_validate(
+        {"ask": "Which colours?", "options": [{"label": "Warm"}, {"label": "Cool"}]}
+    )
+    questions.add_question(folder, draft, questions.QuestionMedia(), made)
+
+
+def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome(
+    address, chrome, folder, tmp_path, claude, monkeypatch
+):
+    page, errors = chrome
+    send = server.talk.Talk.send
+
+    def slow_to_tell(*args):
+        time.sleep(0.5)
+        send(*args)
+
+    monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
+    ask_on_the_page(folder, tmp_path)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    box = page.get_by_placeholder("Type your own answer")
+    box.fill("green")
+    page.wait_for_timeout(300)
+    assert box.input_value() == "green"
+    box.fill("")
+    page.get_by_text("Cool").click()
+    page.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Saved.").wait_for()
+    assert questions.question(folder, 1).answer.picked == [2]
+
+    ask_on_the_page(folder, tmp_path)
+    page.get_by_placeholder("Type your own answer").fill("Something greener")
+    page.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Saved.").nth(1).wait_for()
+    assert questions.question(folder, 2).answer.words == "Something greener"
+    assert not errors
