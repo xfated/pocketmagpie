@@ -77,6 +77,11 @@ def test_a_line_that_builds_up_over_a_gap_of_two_frames_repeats_no_word():
     assert [each.word for each in shown_words(texts, 6, 30)] == ["WHEN", "I", "AM"]
 
 
+def test_a_word_sung_again_in_a_line_that_builds_up_counts_once_more():
+    texts = [span(1, 2, "NA", 1), span(2, 3, "NA NA NA", 2)]
+    assert [each.at for each in shown_words(texts, 6, 30)] == [1, 2, 2]
+
+
 def test_a_word_already_up_when_the_reel_starts_is_compared_from_there():
     texts = [span(0.2, 0.8, "GONE", None), span(0.5, 1.5, "WHEN", None)]
 
@@ -112,6 +117,19 @@ def test_a_repeated_word_is_paired_with_the_one_nearest_in_time():
     found = compare_words(theirs, ours, 0.05, 10)
 
     assert (found.matched, found.off, found.left_out) == (2, [], ["NA"])
+
+
+def test_words_are_paired_past_those_that_only_one_side_shows():
+    theirs = words(*[(w, n, n + 1, 0.5) for n, w in enumerate("ABCDEF")])
+    ours = words(*[(w, n, n + 1, 0.5) for n, w in enumerate("AXCYZF")])
+
+    found = compare_words(theirs, ours, 0.05, 10)
+
+    assert (found.matched, found.left_out, found.added) == (
+        3,
+        ["B", "D", "E"],
+        ["X", "Y", "Z"],
+    )
 
 
 def test_the_words_left_out_and_a_caption_elsewhere_are_entries_of_their_own():
@@ -375,6 +393,26 @@ def test_the_words_of_a_rendered_draft_are_timed_as_those_of_the_reference(two_v
     ]
 
 
+def test_only_words_in_the_part_that_is_the_song_are_compared(two_videos, monkeypatch):
+    place = SameSong(at=0, start=0, end=1.5, reel=0)
+    monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
+    cut = Revision.model_construct(clips=[a_clip(3)], settings=ProjectSettings())
+    folder, draft = two_videos
+
+    found = sheets._against_reference(folder, cut, draft, 30, 3.0, "kai_reel", None)
+
+    assert found.words is not None
+    assert (found.words.matched, found.words.added) == (2, ["FLAG"])
+
+
+def test_off_a_mac_the_comparison_says_why_there_are_no_words(two_videos, monkeypatch):
+    monkeypatch.setattr(reference, "can_read_text", lambda: False)
+
+    found = compared(*two_videos)
+
+    assert found.words is None and "needs a Mac" in found.missing["words"]
+
+
 def lit_channels(picture) -> list[bool]:
     return (picture.mean((0, 1)) > 128).tolist()
 
@@ -382,7 +420,12 @@ def lit_channels(picture) -> list[bool]:
 def test_a_sheet_shows_the_reference_left_of_the_draft_at_the_same_reel_time(
     two_videos,
 ):
-    [file] = compared(*two_videos).sheets
+    folder, draft = two_videos
+    cut = Revision.model_construct(clips=[a_clip(3)], settings=ProjectSettings())
+
+    [file] = sheets._against_reference(
+        folder, cut, draft, 30, 3.0, "kai_reel", 0.2
+    ).sheets
 
     sheet = cv2.imread(file)[..., ::-1]
     cell = sheet.shape[1] // 6
@@ -391,7 +434,7 @@ def test_a_sheet_shows_the_reference_left_of_the_draft_at_the_same_reel_time(
         for left in range(0, 4 * cell, cell)
     ]
     red, nothing = [True, False, False], [False, False, False]
-    assert row == [red, nothing, red, nothing]
+    assert row == [red, nothing, red, red]
 
 
 def test_pairs_that_fit_on_no_sheet_are_counted(two_videos, monkeypatch):

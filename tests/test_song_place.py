@@ -145,6 +145,20 @@ def test_the_place_that_the_reel_covers_most_is_taken(reel_start, at):
     assert nearest_the_reel(places, reel_start, 8).at == at
 
 
+@pytest.mark.parametrize(
+    ("places", "at"),
+    [
+        ([(24, 0, 8), (8, 0, 8)], 8),
+        ([(8, 0, 2), (24, 0, 8)], 24),
+        ([(2, 6, 8), (20, 0, 6)], 20),
+    ],
+    ids=["the nearest of equals", "the longer match", "the matched part only"],
+)
+def test_a_long_reel_takes_the_place_with_most_matched_in_it(places, at):
+    found = [SongPlace(at=a, start=start, end=end) for a, start, end in places]
+    assert nearest_the_reel(found, 1, 100).at == at
+
+
 def test_less_than_half_a_second_at_an_edge_still_counts(song):
     early = np.concatenate([silence(0.7), part_of(song, 0, 6)])
 

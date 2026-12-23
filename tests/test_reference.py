@@ -32,7 +32,8 @@ from pocketmagpie.reference import (
     shots_between,
 )
 from pocketmagpie.scan import read_video
-from pocketmagpie.song import RATE
+from pocketmagpie.song import RATE, song_path
+from pocketmagpie.song_place import SongPlace
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.state import ReferenceSettings, UserError, Word, open_folder
@@ -1039,6 +1040,38 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
     ]
     _print_reading(reading, as_json=True)
     assert json.loads(capsys.readouterr().out)["storyboard"] == "board.jpg"
+
+
+def test_the_place_in_the_song_is_given_on_the_reel(tmp_path, monkeypatch):
+    folder = open_folder(tmp_path)
+    path = song_path(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"song")
+    places = [SongPlace(at=at, start=0, end=4) for at in (8, 30)]
+    monkeypatch.setattr(reference, "same_song", lambda ours, theirs: places)
+    monkeypatch.setattr(reference, "decode_song", lambda path: None)
+    monkeypatch.setattr(reference.Parts, "_samples", lambda self: None)
+    parts = reference.Parts(folder, FIXTURES / "two_scenes.mp4")
+    parts.track = object()
+
+    found = parts.song(folder, 29, 4)
+
+    assert found == SameSong(at=30, start=0, end=4, reel=1)
+
+
+def test_a_reading_places_its_texts_by_the_song(folder, reel, monkeypatch):
+    pmag("reference", "add", str(reel))
+    text = OnScreenText(start=1, end=2, text="HI", x=0.5, y=0.5, height=0.1)
+    place = SameSong(at=1, start=0, end=4, reel=1)
+    monkeypatch.setattr(reference.Parts, "text", lambda self, video, every: [text])
+    monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
+    monkeypatch.setattr(reference, "chosen_transcriber", Fake)
+    monkeypatch.setattr(reference.Parts, "beats", lambda self: None)
+    monkeypatch.setattr(reference.Parts, "onsets", lambda self: None)
+
+    read = json.loads(pmag("reference", "my_reel", "--json").output)
+
+    assert (read["text"][0]["reel"], read["text"][0]["reel_end"]) == (2, 3)
 
 
 def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
