@@ -537,12 +537,14 @@ def test_only_words_in_the_part_that_is_the_song_are_compared(two_videos, monkey
     assert (found.words.matched, found.words.added) == (2, ["FLAG"])
 
 
-def test_off_a_mac_the_comparison_says_why_there_are_no_words(two_videos, monkeypatch):
+def test_without_a_text_reader_the_comparison_says_why_there_are_no_words(
+    two_videos, monkeypatch
+):
     monkeypatch.setattr(reference, "can_read_text", lambda: False)
 
     found = compared(*two_videos)
 
-    assert found.words is None and "needs a Mac" in found.missing["words"]
+    assert found.words is None and "Fix: just setup" in found.missing["words"]
 
 
 def lit_channels(picture) -> list[bool]:

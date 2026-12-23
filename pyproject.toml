@@ -8,8 +8,10 @@ requires-python = "==3.12.*"
 dependencies = [
     "beat-this>=1.1",
     "numpy>=2",
+    "onnxruntime>=1.20; sys_platform != 'darwin'",
     "opencv-python-headless>=4.11",
     "pydantic>=2.11",
+    "rapidocr==3.10.1; sys_platform != 'darwin'",
     "regex>=2024.11",
     "pyobjc-framework-CoreMedia>=11; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",

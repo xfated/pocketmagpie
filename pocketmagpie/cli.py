@@ -4688,7 +4688,7 @@ def show_references(
     out from the music and line up with a picture change, each with a role (tick,
     click, hit or whoosh), the shot it leads into, the kind of change and from_beat
     (its seconds from the nearest beat, null without beats; when the beats are known,
-    only sounds off the beat are listed); the text on screen (on a Mac); the speech
+    only sounds off the beat are listed); the text on screen; the speech
     as text; the loudness in each second; and storyboards, sheets with one still for
     each clip, from its first shot. missing says which parts could not be read, and
     why. The limits are the reference settings (pmag set-folder).
@@ -4758,7 +4758,7 @@ def show_references(
 
     The text of both videos is read the same way, the draft's from its rendered
     picture, so a fade or a mask shows in the times. words is null when text can't be
-    read (it needs a Mac), and missing.words says why. Else matched counts the words
+    read, and missing.words says why. Else matched counts the words
     that both show, paired in order. off lists those that start or end more than
     `checks.reference_words` from the reference's, each with word, reference and draft
     (reel seconds where it first shows), off (draft minus reference) and until (the

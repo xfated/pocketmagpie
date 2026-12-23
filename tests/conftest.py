@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import presets
+from pocketmagpie import presets, reference
 
 LIMIT = int(os.environ.get("PMAG_TEST_MEMORY_MB", "2048")) << 20
 finished = threading.Event()
@@ -86,6 +86,12 @@ def software_video(request, monkeypatch):
     """Starting the video chip takes longer than encoding a small clip without it."""
     if not request.node.get_closest_marker("hardware"):
         monkeypatch.setattr(presets, "HARDWARE", False)
+
+
+@pytest.fixture(autouse=True)
+def no_rapidocr(monkeypatch):
+    """Off a Mac, a reading with RapidOCR made a test 40 times slower."""
+    monkeypatch.setattr(reference, "find_spec", lambda name: None)
 
 
 def real_config() -> Path:

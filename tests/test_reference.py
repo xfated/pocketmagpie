@@ -1,6 +1,7 @@
 import json
 import math
 import subprocess
+import sys
 from itertools import pairwise
 from pathlib import Path
 
@@ -1460,3 +1461,34 @@ def test_a_caption_jump_is_not_found_again_as_a_mix():
         frames += [shown] * 8
 
     assert found(frames + [shown] * 40) == []
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac reads with Apple Vision")
+def test_rapidocr_reads_a_drawn_word_and_says_where_it_is():
+    picture = np.zeros((360, 640, 3), np.uint8)
+    cv2.putText(
+        picture, "MAGPIE", (60, 120), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 255, 255), 6
+    )
+
+    [found] = reference.recognise_text(picture)
+
+    assert found.text == "MAGPIE"
+    assert 0.2 < found.x < 0.5 and 0.15 < found.y < 0.35
+    assert 0.3 < found.width < 0.6 and 0.1 < found.height < 0.3
+
+
+def test_a_mac_reads_text_with_vision_and_never_looks_for_rapidocr(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(reference, "find_spec", lambda name: None)
+    monkeypatch.setattr(reference, "_vision_text", lambda picture: ["from Vision"])
+    monkeypatch.setattr(reference, "_rapidocr_text", lambda picture: ["from RapidOCR"])
+
+    assert reference.can_read_text()
+    assert reference.recognise_text(np.zeros((2, 2, 3), np.uint8)) == ["from Vision"]
+
+
+def test_off_a_mac_text_can_be_read_only_with_rapidocr_installed(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(reference, "find_spec", lambda name: None)
+
+    assert not reference.can_read_text()
