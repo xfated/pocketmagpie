@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -8,6 +9,8 @@ from pocketmagpie.layers import cached_layer, drawn_once_while_held, reached
 
 VERSION = 1
 FLAT_SLOPE = 1e-9
+PIXELS_BETWEEN_SAMPLES = 1.5
+MOST_SAMPLES = 32
 Anchor = Literal["middle", "left", "right", "top", "bottom"]
 ANCHOR_SIDES: dict[Anchor, tuple[int, int]] = {
     "middle": (0, 0),
@@ -108,14 +111,118 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
     return drawn
 
 
-def layer(
-    form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
+class Exposure(NamedTuple):
+    soft_edge: float
+    poses: tuple[Pose, ...]
+
+
+def _gentler(before: float | None, after: float | None) -> float:
+    if before is None or after is None:
+        return before or after or 0
+    if before * after <= 0:
+        return 0
+    return min(before, after, key=abs)
+
+
+def _moved_in_a_frame(poses: list[Pose], number: int) -> Pose:
+    # A keyed jump is still on one side of its frame, so it isn't taken for movement.
+    def step(to: int) -> list[float] | list[None]:
+        if 0 < to < len(poses):
+            return [b - a for a, b in zip(poses[to - 1], poses[to], strict=True)]
+        return [None] * len(Pose._fields)
+
+    return Pose(*map(_gentler, step(number), step(number + 1)))
+
+
+def _shifted(pose: Pose, moved: Pose, frames: float) -> Pose:
+    return Pose(*(at + by * frames for at, by in zip(pose, moved, strict=True)))
+
+
+def _corners(form: Form, pose: Pose) -> list[tuple[float, float]]:
+    centre_x, centre_y = _centre(form, pose)
+    turn = math.radians(pose.degrees)
+    cos, sin = math.cos(turn), math.sin(turn)
+    corners = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    return [
+        (
+            centre_x + u * pose.half_width * cos - v * pose.half_height * sin,
+            centre_y + u * pose.half_width * sin + v * pose.half_height * cos,
+        )
+        for u, v in corners
+    ]
+
+
+def _farthest_movement(form: Form, first: Pose, last: Pose) -> float:
+    corners = zip(_corners(form, first), _corners(form, last), strict=True)
+    of_the_box = max(math.dist(before, after) for before, after in corners)
+    radius = max(last.half_width, last.half_height)
+    of_the_sweep = abs(last.sweep - first.sweep) * 2 * math.pi * radius
+    return max(of_the_box, of_the_sweep, abs(last.line - first.line))
+
+
+def exposure(
+    form: Form, poses: list[Pose], number: int, shutter_frames: float
+) -> Exposure:
+    pose = poses[number]
+    moved = _moved_in_a_frame(poses, number)
+    opens = max(-shutter_frames / 2, -number)
+    closes = min(shutter_frames / 2, len(poses) - 1 - number)
+    ends = (_shifted(pose, moved, opens), _shifted(pose, moved, closes))
+    movement = _farthest_movement(form, *ends)
+    if movement == 0:
+        return Exposure(form.soft_edge, (pose,))
+    count = min(MOST_SAMPLES, math.ceil(movement / PIXELS_BETWEEN_SAMPLES))
+    each = (closes - opens) / count
+    return Exposure(
+        max(form.soft_edge, movement / count),
+        tuple(_shifted(pose, moved, opens + (n + 0.5) * each) for n in range(count)),
+    )
+
+
+def _exposed(form: Form, seen: Exposure, size: tuple[int, int]) -> np.ndarray:
+    softened = form._replace(soft_edge=seen.soft_edge)
+    if len(seen.poses) == 1:
+        return alpha(softened, seen.poses[0], size)
+    total = np.zeros(size[::-1], np.float32)
+    for pose in seen.poses:
+        total += alpha(softened, pose, size)
+    averaged: np.ndarray = np.rint(total / len(seen.poses)).astype(np.uint8)
+    return averaged
+
+
+def blurred_layer(
+    form: Form,
+    poses: list[Pose],
+    shutter_frames: float,
+    size: tuple[int, int],
+    fps: float,
+    cache: Path,
+) -> Path:
+    seen = [exposure(form, poses, n, shutter_frames) for n in range(len(poses))]
+    return _cached(
+        seen, lambda each: _exposed(form, each, size), form, size, fps, cache
+    )
+
+
+def _cached[P](
+    shown: list[P],
+    draw: Callable[[P], np.ndarray],
+    form: Form,
+    size: tuple[int, int],
+    fps: float,
+    cache: Path,
 ) -> Path:
     return cached_layer(
         "shape",
-        [form, poses, size, fps, VERSION],
-        drawn_once_while_held(poses, lambda pose: alpha(form, pose, size)),
+        [form, shown, size, fps, VERSION],
+        drawn_once_while_held(shown, draw),
         size,
         fps,
         cache,
     )
+
+
+def layer(
+    form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
+) -> Path:
+    return _cached(poses, lambda pose: alpha(form, pose, size), form, size, fps, cache)

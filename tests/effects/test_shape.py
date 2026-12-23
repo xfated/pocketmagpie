@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 from looks import look_frames
 
+from pocketmagpie.state import UserError
+
 EDGE = 64
 MIDDLE = EDGE // 2
 GREY = 128
@@ -165,3 +167,48 @@ def test_motion_fps_at_zero_or_the_video_rate_draws_the_same_layer(
     layers = set(tmp_path.iterdir())
     assert (moving_box(tmp_path, motion_fps=motion_fps) == every).all()
     assert set(tmp_path.iterdir()) == layers
+
+
+def quick_box(tmp_path, frames=30, **settings) -> np.ndarray:
+    across = [{"at": 0, "value": -0.25}, {"at": 9 / 30, "value": 1.25}]
+    return look_frames(
+        "shape",
+        4 * EDGE,
+        frames=frames,
+        cache=tmp_path,
+        colour="#ff0000",
+        x=across,
+        width=0.25,
+        height=0.25,
+        **settings,
+    )
+
+
+def test_a_fast_box_has_a_smooth_ramp_with_no_steps_along_its_path(tmp_path):
+    sharp = quick_box(tmp_path)[5, 2 * EDGE, :, 0]
+    blurred = quick_box(tmp_path, motion_blur=1)[5, 2 * EDGE, :, 0]
+    assert np.abs(np.diff(sharp)).max() > 60
+    steps = np.diff(blurred)
+    assert np.abs(steps).max() < 8
+    peak = int(blurred.argmax())
+    assert (steps[:peak] >= -2).all() and (steps[peak:] <= 2).all()
+    assert (blurred > GREY + 5).sum() > 1.5 * (sharp > GREY + 5).sum()
+
+
+def test_motion_blur_leaves_the_frames_at_rest_as_they_were(tmp_path):
+    sharp = quick_box(tmp_path, frames=15)
+    blurred = quick_box(tmp_path, frames=15, motion_blur=1)
+    assert (blurred[10:] == sharp[10:]).all()
+
+
+def test_a_box_that_grows_fast_is_blurred_at_its_edges(tmp_path):
+    growing = [{"at": 0, "value": 0.1}, {"at": 9 / 30, "value": 1}]
+    found = look_frames(
+        "shape", EDGE, frames=10, cache=tmp_path, width=growing, motion_blur=1
+    )
+    assert np.abs(np.diff(found[5, MIDDLE, :, 0])).max() < 60
+
+
+def test_motion_blur_with_motion_fps_is_refused(tmp_path):
+    with pytest.raises(UserError, match="held pictures have no movement to blur"):
+        moving_box(tmp_path, motion_blur=0.5, motion_fps=12)
