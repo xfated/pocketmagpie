@@ -140,7 +140,12 @@ def to_fix(
             for each in cut_short
             if each.people is not False
         ),
-        *_repeated(cut.clips, starts, fps, reference, checks.reference_cuts),
+        *_repeated(
+            cut.clips,
+            starts,
+            fps,
+            _looped_spans(reference, checks.reference_cuts),
+        ),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
@@ -376,10 +381,8 @@ def _repeated(
     clips: list[Clip],
     starts: list[Seconds],
     fps: float,
-    reference: ReferenceCheck | None,
-    early: Seconds,
+    looped: Sequence[tuple[Seconds, Seconds]],
 ) -> Iterator[ToFix]:
-    looped = _looped_spans(reference, early)
     most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):

@@ -15,9 +15,13 @@ LEAST_LETTER_PIXELS = 50
 ONE_COLOUR_LEVELS = 24
 ONE_COLOUR_SHARE = 0.15
 ONE_COLOUR_TRIES = 3
+# A solid word that swaps to a shorter one is told by the letters that leave: 0.89 of
+# what changed on that draft, and 0.22 where letters that invert swapped.
+LEAVING_COLOUR_SHARE = 0.6
 EVEN_LEVELS = 12
 FOLLOWS = 0.5
 SEE_THROUGH_SLOPE = 0.15
+DIFFERENCE_MISFIT_LEVELS = 12
 
 
 class Ink(State):
@@ -36,33 +40,72 @@ def ink_of(
         behind[rows][inside].astype(float),
         shown[rows][inside].astype(float),
     )
-    if solid := _one_colour(before, after):
+    varying = before.std(axis=0) >= EVEN_LEVELS
+    follows = [_follows(before[:, c], after[:, c]) for c in np.flatnonzero(varying)]
+    rises = [r > FOLLOWS and slope > SEE_THROUGH_SLOPE for r, slope in follows]
+    if rises and all(rises):
+        return Ink(kind="see_through", colour=None)
+    colour = _difference_colour(before, after)
+    if varying.any() and _explains_as_difference(before, after, colour):
+        return Ink(kind="inverts", colour=hex_colour(colour))
+    if solid := _one_colour(before, after, ONE_COLOUR_SHARE) or _one_colour(
+        after, before, LEAVING_COLOUR_SHARE
+    ):
         return solid
-    if _spread(before) < EVEN_LEVELS:
-        return None
-    across = before - before.mean(axis=0)
-    down = after - after.mean(axis=0)
-    together = float((across * down).sum())
-    sizes = float((across**2).sum()), float((down**2).sum())
-    correlation = together / max((sizes[0] * sizes[1]) ** 0.5, 1e-9)
-    if correlation < -FOLLOWS:
-        return Ink(kind="inverts", colour=hex_colour(np.median(before + after, axis=0)))
-    if correlation > FOLLOWS and together / sizes[0] > SEE_THROUGH_SLOPE:
+    if any(r < -FOLLOWS for r, _ in follows):
+        return Ink(kind="inverts", colour=hex_colour(colour))
+    if any(rises):
         return Ink(kind="see_through", colour=None)
     return None
 
 
-# Where one caption swaps to the next, the old letters go from their colour to the
-# picture and the new ones the other way, which correlates like an inversion. So one
-# colour is looked for first: letters of it, over a picture that varies.
-def _one_colour(before: NDArray[np.float64], after: NDArray[np.float64]) -> Ink | None:
+def _follows(
+    before: NDArray[np.float64], after: NDArray[np.float64]
+) -> tuple[float, float]:
+    across, down = before - before.mean(), after - after.mean()
+    together = float((across * down).sum())
+    size = float((across**2).sum()), float((down**2).sum())
+    correlation = together / max((size[0] * size[1]) ** 0.5, 1e-9)
+    return correlation, together / max(size[0], 1e-9)
+
+
+# Drawn with difference, a letter is |colour - behind|, so in each channel the colour is
+# behind + shown where the picture is darker than it, and behind - shown elsewhere.
+def _difference_colour(
+    before: NDArray[np.float64], after: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    colour = []
+    for behind, shown in zip(before.T, after.T, strict=True):
+        candidates = np.concatenate([behind + shown, behind - shown])
+        candidates = candidates[(candidates >= 0) & (candidates <= 255)]
+        counts = np.bincount(candidates.astype(int), minlength=256)
+        near = np.ones(2 * ONE_COLOUR_LEVELS + 1)
+        most = np.convolve(counts, near)[ONE_COLOUR_LEVELS:-ONE_COLOUR_LEVELS]
+        close = np.abs(candidates - most.argmax()) <= ONE_COLOUR_LEVELS
+        colour.append(np.median(candidates[close]) if close.any() else 0.0)
+    return np.array(colour)
+
+
+def _explains_as_difference(
+    before: NDArray[np.float64],
+    after: NDArray[np.float64],
+    colour: NDArray[np.float64],
+) -> bool:
+    misfit = np.median(np.abs(after - np.abs(colour - before)).max(axis=1))
+    as_one_colour = np.median(np.abs(after - np.median(after, axis=0)).max(axis=1))
+    return bool(misfit <= DIFFERENCE_MISFIT_LEVELS and 2 * misfit < as_one_colour)
+
+
+def _one_colour(
+    before: NDArray[np.float64], after: NDArray[np.float64], least_share: float
+) -> Ink | None:
     bins = (after // 32) @ [64, 8, 1]
     values, counts = np.unique(bins, return_counts=True)
     found = []
     for value in values[np.argsort(-counts)][:ONE_COLOUR_TRIES]:
         common = np.median(after[bins == value], axis=0)
         same = np.abs(after - common).max(axis=1) <= ONE_COLOUR_LEVELS
-        if same.mean() < ONE_COLOUR_SHARE:
+        if same.mean() < least_share:
             continue
         behind = _spread(before[same])
         varies = _spread(after[same]) / max(behind, 1e-9)

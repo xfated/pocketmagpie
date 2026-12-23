@@ -247,6 +247,7 @@ BLEND_MODES = {
     "darken": BlendMode("darken", "white"),
     "difference": BlendMode("difference", "black"),
 }
+DIFFERENCE_VERSION = 2
 DEFAULTS = {"mask": None, "blend": "normal", "object": None}
 # blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
 # after it.

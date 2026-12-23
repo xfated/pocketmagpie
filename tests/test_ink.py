@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from pocketmagpie.ink import ink_of
 from pocketmagpie.reference import OnScreenText, SeenText, read_texts, with_ink
 from pocketmagpie.scan import read_video
 from pocketmagpie.tools import find_tool
@@ -39,6 +40,22 @@ def see_through(under: np.ndarray, at: np.ndarray) -> np.ndarray:
     return np.where(at[..., None], drawn, under)
 
 
+def drawn_as(colour: tuple[int, int, int], alpha: float = 1):
+    def draw(under: np.ndarray, at: np.ndarray) -> np.ndarray:
+        drawn = (under * (1 - alpha) + np.array(colour) * alpha).astype(np.uint8)
+        return np.where(at[..., None], drawn, under)
+
+    return draw
+
+
+def difference(colour: tuple[int, int, int]):
+    def draw(under: np.ndarray, at: np.ndarray) -> np.ndarray:
+        drawn = np.abs(under.astype(int) - colour).astype(np.uint8)
+        return np.where(at[..., None], drawn, under)
+
+    return draw
+
+
 def word(first: int, stop: int, text: str = "WORD") -> OnScreenText:
     return OnScreenText(
         start=first / 10, end=stop / 10, text=text, x=0.5, y=0.5, height=0.23
@@ -64,7 +81,6 @@ def near(colour: str, expected: np.ndarray) -> bool:
 
 
 def test_letters_that_fall_where_the_picture_rises_invert_it():
-    # Where the picture is darker than the colour, before + after is the colour.
     under = picture(1) // 2
     [ink] = inked(shown_once(inverted, under), word(1, 3))
     assert ink.kind == "inverts"
@@ -80,6 +96,45 @@ def test_letters_of_one_colour_over_a_changing_picture_are_solid():
 def test_letters_that_follow_the_picture_let_it_through():
     [ink] = inked(shown_once(see_through), word(1, 3))
     assert (ink.kind, ink.colour) == ("see_through", None)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_letters_that_invert_only_some_colours_still_invert(seed):
+    [ink] = inked(shown_once(difference((255, 60, 0)), picture(seed)), word(1, 3))
+    assert ink.kind == "inverts"
+    assert near(ink.colour, np.array((255, 60, 0)))
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_a_grey_that_inverts_is_told_as_inverting(seed):
+    [ink] = inked(shown_once(difference((128, 128, 128)), picture(seed)), word(1, 3))
+    assert ink.kind == "inverts"
+    assert near(ink.colour, np.array((128, 128, 128)))
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize(
+    ("colour", "alpha"),
+    [((255, 255, 255), 0.5), ((255, 255, 255), 0.8), ((0, 0, 0), 0.7)],
+    ids=["half white", "mostly white", "mostly black"],
+)
+def test_letters_the_picture_shows_through_are_not_solid(colour, alpha, seed):
+    draw = drawn_as(colour, alpha)
+    [ink] = inked(shown_once(draw, picture(seed)), word(1, 3))
+    assert ink.kind == "see_through"
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_solid_letters_that_mostly_leave_are_still_solid(seed):
+    draw = drawn_as((60, 145, 150))
+    under = picture(seed) // 2
+    long = draw(under, letters(5))
+    short = draw(under, letters(50) & (np.arange(WIDTH) < 70))
+
+    ink = ink_of(long, short, slice(60, 140))
+
+    assert ink is not None and ink.kind == "solid"
+    assert near(ink.colour, np.array((60, 145, 150)))
 
 
 def test_the_ink_is_not_told_over_a_picture_that_is_all_alike():

@@ -6,7 +6,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from difflib import SequenceMatcher
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal, NamedTuple
@@ -20,7 +20,7 @@ from pocketmagpie import fonts as font_set
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image, vision_box
-from pocketmagpie.ink import Ink, ink_of
+from pocketmagpie.ink import Ink, hex_colour, ink_of
 from pocketmagpie.lettering import (
     Likeness,
     Word,
@@ -65,7 +65,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import ffmpeg_filters, run_tool
 
-READING_VERSION = 9
+READING_VERSION = 10
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -97,7 +97,16 @@ SAME_PICTURE = 0.002
 # On one real reel a caption that swaps changed 0.08 to 0.17 of the picture, and every
 # real cut over 0.5.
 CUT_LEAST_SHARE = 0.2
+# Levels out of 255. Pictures that span fewer than FULL_RANGE_LEVELS, such as a night
+# shot, are judged by fewer, down to what encoding noise alone does not reach. The frames
+# of that reel span 124 to 145.
 CHANGED_LEVELS = 12
+CHANGED_LEAST_LEVELS = 3
+FULL_RANGE_LEVELS = 120
+# On that reel, 90 % of what a swap changed lay within a third of the height, in a band
+# wider than tall; the rest was the footage moving.
+CAPTION_MOST_ROWS = 0.35
+CAPTION_CHANGE_SHARE = 0.9
 BOX_SPARE_SHARE = 0.1
 # On a real reel and its draft, shots of one clip came to at most 0.142 apart, and shots of
 # different clips to at least 0.152.
@@ -310,7 +319,7 @@ class Measures(NamedTuple):
     light: NDArray[np.float64]
     grey: NDArray[np.float64]
     box: Box
-    changed: NDArray[np.float64]
+    only_captions: NDArray[np.bool_]
 
     @property
     def change(self) -> list[float]:
@@ -503,16 +512,43 @@ def measure(pictures: Pictures) -> Measures:
         light.mean(axis=1),
         grey,
         box,
-        changed_shares(pictures[:, *box]),
+        _caption_changes(pictures[:, *box]),
     )
 
 
-def changed_shares(pictures: Pictures) -> NDArray[np.float64]:
-    shares = [
-        (cv2.absdiff(before, after).max(axis=-1) > CHANGED_LEVELS).mean()
-        for before, after in pairwise(pictures)
-    ]
-    return np.array([0.0, *shares])
+def _caption_changes(pictures: Pictures) -> NDArray[np.bool_]:
+    found = [_only_a_caption_changed(a, b) for a, b in pairwise(pictures)]
+    return np.array([False, *found])
+
+
+def changed_pixels(before: Picture, after: Picture) -> NDArray[np.bool_]:
+    low, high = np.percentile(np.stack([before, after]), [1, 99])
+    levels = CHANGED_LEVELS * (high - low) / FULL_RANGE_LEVELS
+    levels = min(CHANGED_LEVELS, max(CHANGED_LEAST_LEVELS, levels))
+    return np.asarray(cv2.absdiff(before, after).max(axis=-1) > levels)
+
+
+def changed_share(before: Picture, after: Picture) -> float:
+    return float(changed_pixels(before, after).mean())
+
+
+def _only_a_caption_changed(before: Picture, after: Picture) -> bool:
+    changed = changed_pixels(before, after)
+    if changed.mean() >= CUT_LEAST_SHARE:
+        return False
+    if not changed.any():
+        return True
+    rows = _narrowest(changed.sum(axis=1), CAPTION_CHANGE_SHARE)
+    columns = _narrowest(changed.sum(axis=0), CAPTION_CHANGE_SHARE)
+    return rows <= CAPTION_MOST_ROWS * len(changed) and columns > rows
+
+
+def _narrowest(counts: NDArray[np.int_], share: float) -> int:
+    reached = np.concatenate([[0], np.cumsum(counts)])
+    wanted = share * reached[-1]
+    ends = np.searchsorted(reached, reached + wanted)
+    widths = ends - np.arange(len(reached))
+    return int(widths[ends < len(reached)].min())
 
 
 def active_box(pictures: Pictures) -> Box:
@@ -625,7 +661,7 @@ def cuts(
     moving = [n for n in range(1, len(picture)) if picture[n] > SAME_PICTURE]
     leads = {}
     for frame in moving:
-        if frame in taken or measures.changed[frame] < CUT_LEAST_SHARE:
+        if frame in taken or measures.only_captions[frame]:
             continue
         colour_lead = colour[frame] / max(_side(colour, frame), 1e-6)
         picture_side = _side(picture, frame)
@@ -955,6 +991,10 @@ def _run(shots: list[ReferenceShot], beat: Seconds | None) -> Run:
         beats=None if beat is None else round(length / beat, 2),
         clips=[shot.clip for shot in shots],
     )
+
+
+def first_of_each_clip(clips: Sequence[int]) -> list[int]:
+    return [place for place, clip in enumerate(clips) if clip not in clips[:place]]
 
 
 def look(pictures: Pictures, first: int, last: int) -> Look:
@@ -1397,9 +1437,7 @@ def _rows_of(text: OnScreenText, height: int) -> slice:
 
 def _cut_between(before: Picture, after: Picture, rows: slice) -> bool:
     outside = [np.delete(picture, rows, axis=0) for picture in (before, after)]
-    return bool(outside[0].size) and changed_shares(np.stack(outside))[1] >= (
-        CUT_LEAST_SHARE
-    )
+    return bool(outside[0].size) and changed_share(*outside) >= CUT_LEAST_SHARE
 
 
 def merged_titles(texts: Sequence[OnScreenText], every: Seconds) -> list[OnScreenText]:
@@ -1416,6 +1454,9 @@ def merged_titles(texts: Sequence[OnScreenText], every: Seconds) -> list[OnScree
 
 def _goes_on(chain: list[OnScreenText], text: OnScreenText, every: Seconds) -> bool:
     last = chain[-1]
+    same_again = text_key(text.text) == text_key(last.text)
+    if same_again and text.start > last.end + 0.002:
+        return False
     return (
         max(abs(text.x - last.x), abs(text.y - last.y)) <= TITLE_REACH
         and text.start - max(each.end for each in chain)
@@ -1428,6 +1469,7 @@ def _read_alike(one: str, other: str) -> bool:
     keys = text_key(one), text_key(other)
     return (
         len(one.split()) == len(other.split())
+        and re.findall(r"\d+", one) == re.findall(r"\d+", other)
         and min(map(len, keys)) >= TITLE_LEAST_LETTERS
         and SequenceMatcher(None, *keys).ratio() >= TITLE_ALIKE
     )
@@ -1440,10 +1482,15 @@ def _most_read(chain: list[OnScreenText]) -> list[OnScreenText]:
 
 
 def _as_one(chain: list[OnScreenText]) -> list[OnScreenText]:
-    if len(chain) < TITLE_LEAST_READINGS:
+    if len(chain) < TITLE_LEAST_READINGS or not _flickers(chain):
         return chain
     span = {"start": chain[0].start, "end": max(each.end for each in chain)}
     return [_most_read(chain)[0].model_copy(update=span)]
+
+
+def _flickers(chain: list[OnScreenText]) -> bool:
+    turns = [key for key, _ in groupby(text_key(each.text) for each in chain)]
+    return len(turns) > len(set(turns))
 
 
 def _sample_frames(count: int, step: float) -> list[int]:
@@ -1759,11 +1806,7 @@ def flat_with_cut_out(picture: Picture) -> tuple[str, float] | None:
     share = float(flat.mean())
     if not FLAT_LEAST <= share <= FLAT_MOST or not _has_subject(~flat):
         return None
-    return _hex(colour), share
-
-
-def _hex(colour: NDArray[np.float64]) -> str:
-    return "#" + "".join(f"{round(float(channel) * 255):02x}" for channel in colour)
+    return hex_colour(colour * 255), share
 
 
 def _has_subject(detail: NDArray[np.bool_]) -> bool:

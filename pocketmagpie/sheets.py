@@ -51,7 +51,11 @@ from pocketmagpie.notes import brief
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
-from pocketmagpie.reference import ReferenceShot, reference_path
+from pocketmagpie.reference import (
+    ReferenceShot,
+    first_of_each_clip,
+    reference_path,
+)
 from pocketmagpie.reference_check import (
     Compared,
     Moment,
@@ -1196,10 +1200,7 @@ def reference_sheet(
     size: tuple[int, int],
     shots: Sequence[ReferenceShot],
 ) -> tuple[list[str], int]:
-    first_of_each: dict[int, ReferenceShot] = {}
-    for shot in shots:
-        first_of_each.setdefault(shot.clip, shot)
-    stills = list(first_of_each.values())
+    stills = [shots[n] for n in first_of_each_clip([shot.clip for shot in shots])]
     columns, box = _grid(min(len(stills), MAX_STILLS), *size)
     files = []
     for number, group in enumerate(batched(stills, MAX_STILLS), 1):

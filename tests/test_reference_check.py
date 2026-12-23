@@ -16,7 +16,6 @@ from pocketmagpie.ink import Ink
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
 from pocketmagpie.reference_check import (
-    PaceSide,
     Place,
     Places,
     ReferenceCheck,
@@ -25,7 +24,6 @@ from pocketmagpie.reference_check import (
     WordCheck,
     WordOff,
     compare_words,
-    pace_side_by_side,
     shown_words,
 )
 from pocketmagpie.state import CheckSettings, UserError, open_folder
@@ -94,13 +92,106 @@ def test_a_word_already_up_when_the_reel_starts_is_compared_from_there():
     ]
 
 
-def test_each_shot_of_the_reference_is_shown_at_the_middle_of_its_part_of_the_reel():
-    def shot(start: float, end: float):
-        return reference.ShotSpan(start, end, end - start)
+def spans(*cuts: float, end: float = 9) -> list[reference.ShotSpan]:
+    edges = [0, *cuts, end]
+    return [reference.ShotSpan(a, b, b - a) for a, b in pairwise(edges)]
 
-    theirs = [shot(-3, -1), shot(-1, 2), shot(2, 9), shot(9, 12)]
 
-    assert [each.reel for each in reference_check._shot_moments(theirs, 6)] == [1, 4]
+def a_run(first_shot: int, *clips: int) -> reference.Run:
+    return reference.Run(
+        start=0,
+        end=1,
+        first_shot=first_shot,
+        shots=len(clips),
+        length=1,
+        beats=None,
+        clips=list(clips),
+    )
+
+
+def test_each_clip_of_a_run_is_shown_at_the_middle_of_its_first_shot_on_the_reel():
+    edges = [-3, -1, 2, 4, 6, 9, 12]
+    theirs = [reference.ShotSpan(a, b, b - a) for a, b in pairwise(edges)]
+
+    found = reference_check._run_moments(
+        [a_run(1, 1, 2), a_run(3, 1, 2, 1), a_run(6, 3)], theirs, 6
+    )
+
+    assert [each.reel for each in found] == [1, 3, 5]
+
+
+@pytest.mark.parametrize("late", [1 / 30, 0.05])
+@pytest.mark.parametrize("apart", [2, 3, 4])
+def test_cuts_that_are_all_a_little_late_are_all_matched(apart, late):
+    theirs = [round(1 + n * apart / 30, 3) for n in range(8)]
+    ours = [at + late for at in theirs]
+
+    found = reference_check.compare_cuts(spans(*theirs), spans(*ours), (0, 9), 0.05)
+
+    assert (found.matched, found.missing, found.extra) == (8, [], [])
+
+
+@pytest.mark.parametrize(
+    ("align", "first"), [("before", 30), ("centre", 38), ("after", 45)]
+)
+def test_the_cut_of_a_drafts_transition_is_the_middle_of_its_window(align, first):
+    then = {"transition": "mix", "length": 0.5, "align": align}
+    mixed = a_clip(1.5)
+    mixed = mixed.model_copy(update={"then": type(mixed.then).model_validate(then)})
+    cut = Revision.model_construct(
+        clips=[mixed, a_clip(1.5)], settings=ProjectSettings()
+    )
+
+    one, _ = reference_check._draft_shots(cut, 30)
+
+    assert one.end == pytest.approx((first + 7.5) / 30)
+
+
+def test_a_shot_that_runs_past_the_overlap_counts_by_its_part_inside():
+    theirs = spans(1, end=9)
+
+    found = reference_check._run_side(theirs, [1, 2], (0, 2), 0, 2)
+
+    assert (found.shots, found.average_shot, found.clips) == (2, 1, [1, 2])
+
+
+def test_a_reference_placed_off_the_reel_is_said_to_be(looped):
+    found = against(looped, 100)
+
+    assert (found.cuts, found.runs, found.words) == (None, None, None)
+    assert "--from" in found.missing["overlap"]
+
+
+def test_a_long_comparison_keeps_every_field_and_says_what_lists_are_short(capsys):
+    check = a_check([(f"WORD{n}", 0.5) for n in range(600)], 600)
+    assert check.words is not None
+    check.words.left_out = ["A"] * 600
+    check.words.added = ["B"] * 600
+    side = reference_check.RunSide(shots=4, average_shot=0.4, clips=[1, 2, 3, 4])
+    check.runs = [
+        reference_check.RunCompared(
+            start=n, end=n + 1, reference=side, draft=side, on_time=4
+        )
+        for n in range(100)
+    ]
+    check.cuts = reference_check.CutsCompared(
+        matched=1, missing=[1.5] * 400, extra=[2.5] * 400
+    )
+
+    cli._print_comparison(check, as_json=True)
+
+    printed = capsys.readouterr().out
+    found = json.loads(printed)
+    assert len(printed) <= cli.PAGE_LIMIT + 1
+    whole = check.model_dump(mode="json")
+    assert found.keys() == whole.keys() | {"left_out"}
+    assert found["words"].keys() == whole["words"].keys()
+    assert found["words"]["matched"] == 600
+    assert found["left_out"].keys() <= {"words.off", "words.left_out", "words.added"}
+    for name, count in found["left_out"].items():
+        part = name.split(".")[1]
+        assert len(found["words"][part]) + count == 600
+    assert len(found["runs"]) == 100
 
 
 def test_a_pair_is_taken_from_the_first_draft_frame_from_the_word_on():
@@ -242,7 +333,6 @@ def a_check(off: list[tuple[str, float]], matched: int = 9) -> ReferenceCheck:
         name="kai_reel",
         same_song=True,
         words=WordCheck(matched=matched, off=named, left_out=[], added=[], place=None),
-        pace=[],
         transitions=Transitions(reference={}, draft={}),
     )
 
@@ -340,19 +430,6 @@ def test_there_is_no_entry_without_words_off_and_two_matches(off, matched):
     assert reference_words_entry(a_check(off, matched)) is None
 
 
-def test_the_pace_of_both_is_counted_in_the_same_parts_of_the_reel():
-    def shot(start: float, end: float):
-        return reference.ShotSpan(start, end, end - start)
-
-    theirs = [shot(-2, 1), shot(1, 4), shot(4, 7)]
-    ours = [shot(0, 6), shot(6, 8)]
-    found = pace_side_by_side(theirs, ours, 8, 4)
-    assert [(p.start, p.end, p.reference, p.draft) for p in found] == [
-        (0, 4, PaceSide(cuts=1, average_shot=3), PaceSide(cuts=0, average_shot=6)),
-        (4, 8, PaceSide(cuts=1, average_shot=3), PaceSide(cuts=1, average_shot=2)),
-    ]
-
-
 def draft_with_a_reference(folder, monkeypatch):
     two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
     kept = references_folder(folder) / "kai_reel.mp4"
@@ -385,7 +462,6 @@ def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
     assert found["words"]["left_out"] == []
     assert found["words"]["added"] == ["friend"]
     assert found["transitions"] == {"reference": {"cut": 1}, "draft": {"mix": 1}}
-    assert [part["reference"]["cuts"] for part in found["pace"]] == [0]
     assert [Path(sheet).is_file() for sheet in found["sheets"]] == [True]
     kept.unlink()
     assert pmag("review-pack")["reference"] is None
@@ -532,7 +608,7 @@ def test_shots_of_the_reference_that_cant_be_read_are_said_so(two_videos, monkey
     found = compared(*two_videos)
 
     assert found.missing["shots"] == "broken"
-    assert [part.reference for part in found.pace] == [None]
+    assert (found.cuts, found.runs) == (None, None)
     assert found.transitions.reference is None
 
 
@@ -556,8 +632,6 @@ def a_video_of_shots(path: Path, *shots: tuple[int, int]) -> None:
     )
 
 
-# The reference loops two clips and ends on a longer third one. The draft has the first
-# two cuts, one a frame late, then holds one shot to 2.2 s where the reference loops on.
 @pytest.fixture
 def looped(tmp_path):
     folder = open_folder(tmp_path)
@@ -629,7 +703,9 @@ def test_the_look_of_each_video_is_a_median_and_a_spread_over_its_shots(looped):
     lights = [reference.look(textured(n)[None], 0, 1).light for n in (1, 2, 1, 2, 3)]
     assert found.reference.light.median == pytest.approx(np.median(lights), abs=0.02)
     assert found.draft.saturation.median == pytest.approx(0, abs=0.02)
-    assert found.draft.light.spread >= 0
+    ours = [reference.look(textured(n)[None], 0, 1).light for n in (4, 5, 4, 5)]
+    spread = np.subtract(*np.percentile(ours, [75, 25]))
+    assert found.draft.light.spread == pytest.approx(spread, abs=0.02)
 
 
 def test_the_sheets_show_each_clip_of_each_run(looped, monkeypatch):
@@ -679,7 +755,8 @@ def test_footage_repeated_where_the_reference_loops_is_no_entry(looped, clips, n
     check.runs[0].reference.clips = clips
     shots = [a_clip(0.5), a_clip(0.5)]
 
-    found = to_fix._repeated(shots, [0, 0.5], 30, check, 0.05)
+    looped_spans = to_fix._looped_spans(check, 0.05)
+    found = to_fix._repeated(shots, [0, 0.5], 30, looped_spans)
 
     assert [each.shots for each in found] == named
 

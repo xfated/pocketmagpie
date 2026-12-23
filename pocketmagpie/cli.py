@@ -721,6 +721,8 @@ def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
         if isinstance(value, str) and len(value) > LIMIT // 8:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
     left_out: dict[str, int] = {}
+    if isinstance(result.get("reference"), dict):
+        result = _with_shorter_comparison(result, limit)
     while len(text := json.dumps(result)) > limit:
         cuttable = [
             name
@@ -745,6 +747,28 @@ def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
     say(text)
 
 
+COMPARISON_LISTS = (
+    ("words.off", "words.left_out", "words.added"),
+    ("cuts.missing", "cuts.extra", "runs"),
+    ("sheets",),
+)
+
+
+def _with_shorter_comparison(result: dict[str, Any], limit: int) -> dict[str, Any]:
+    for lists in COMPARISON_LISTS:
+        names = [f"reference.{name}" for name in lists]
+        while len(json.dumps(result)) > limit:
+            name = max(names, key=lambda each: len(json.dumps(_at(result, each) or [])))
+            if not (items := _at(result, name)):
+                break
+            keep = len(items) * 9 // 10
+            left_out = result.get("left_out", {})
+            short = name.removeprefix("reference.")
+            left_out = left_out | {short: left_out.get(short, 0) + len(items) - keep}
+            result = _replaced(result, name, items[:keep]) | {"left_out": left_out}
+    return result
+
+
 def _compact(value: object) -> str:
     line = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     return "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line)
@@ -755,18 +779,32 @@ def _print_every_row(result: dict[str, Any]) -> None:
 
 
 def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
-    listed = [name for name in lists if result[name] is not None]
-    empty: dict[str, list[Any]] = {name: [] for name in listed}
-    around = {"page": 999, "pages": 999} | result | empty
-    rows = [(name, row) for name in listed for row in result[name]]
+    listed = [name for name in lists if _at(result, name) is not None]
+    around = {"page": 999, "pages": 999} | result
+    for name in listed:
+        around = _replaced(around, name, [])
+    rows = [(name, row) for name in listed for row in _at(result, name)]
     pages = _split_into_pages(rows, PAGE_LIMIT - len(_compact(around)))
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
-    shown = {
-        name: [row for of, row in pages[page - 1] if of == name] for name in listed
-    }
-    _print_every_row(numbered | result | shown)
+    shown = numbered | result
+    for name in listed:
+        of_page = [row for of, row in pages[page - 1] if of == name]
+        shown = _replaced(shown, name, of_page)
+    _print_every_row(shown)
+
+
+def _at(result: dict[str, Any], name: str) -> Any:
+    value: Any = result
+    for key in name.split("."):
+        value = None if value is None else value.get(key)
+    return value
+
+
+def _replaced(result: dict[str, Any], name: str, value: object) -> dict[str, Any]:
+    key, _, rest = name.partition(".")
+    return result | {key: _replaced(result[key], rest, value) if rest else value}
 
 
 def _split_into_pages(
@@ -3056,7 +3094,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the pace, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
+    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
     to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
@@ -4267,8 +4305,8 @@ def show_references(
     cut-out subject: its colour, the share of the picture it covers and when it
     shows). clip is a number, the same for shots that show the same picture, so a
     loop of a few clips can be seen; another moment of one video file, framed
-    elsewhere, can get its own number. Words that swap over a picture that stays are
-    not a cut.
+    elsewhere, can get its own number. A change confined to a low, wide band of the
+    picture, such as a caption that swaps, is not a cut.
 
     runs groups the shots that follow each other at about one length (within a frame
     and a half, or 15 % of the first): start, end, first_shot, shots, length (the
@@ -4286,14 +4324,16 @@ def show_references(
     each clip, from its first shot. missing says which parts could not be read, and
     why. The limits are the reference settings (pmag set-folder).
 
-    With --json a long reading comes in pages: shots, sounds, text and speech are
-    split over them and the rest is on every page. Read every page (--page).
+    With --json a long reading comes in pages: runs (first), shots, sounds, text,
+    speech, pace, rhythm.cuts and loudness are split over them and the rest is on
+    every page. Read every page (--page).
 
     Each text has start and end, found to the frame, and x, y (its middle, 0 to 1
     from the top left, as in the text effect), height (part of the frame's height) and
     width (part of the frame's width). A text shown for less than reference.text_every can be missed. A handle (text that
     starts with @) is left out. A title whose font changes, read a little differently
-    three times or more in a row, is one text.
+    three times or more in a row, with a reading that comes back and the same digits,
+    is one text.
 
     ink says how a text's letters are coloured, from the picture just before and just
     after it appears or leaves: kind solid (one colour), see_through (the picture
@@ -4323,15 +4363,20 @@ def show_references(
 
     With --draft the answer is not a reading: it compares the current draft with the
     reference. It has name, same_song (the reference's sound is the project's song),
-    cuts, runs, words, pace, transitions, look, missing and sheets. The two are lined
-    up by the song, or by --from. With neither, both start at 0 and cuts, runs and
-    words are null.
+    cuts, runs, words, transitions, look, missing and sheets. The two are lined up by
+    the song, or by --from. With neither, both start at 0 and cuts, runs and words are
+    null. They are null too when the reference lies wholly off the reel, and
+    missing.overlap says which --from would reach it. With --json a comparison too
+    long to show has its lists shortened, those of words first; left_out says by how
+    many.
 
     cuts looks for each cut of the reference in the draft, where the two overlap. A
     cut is where a shot starts, and the middle of a transition. matched counts the
     cuts of the reference that have a cut in the draft within `checks.reference_cuts`;
     missing lists the reel seconds of the others, and extra those of the draft's cuts
-    that the reference doesn't have. The draft's cuts come from the edit.
+    that the reference doesn't have. Cuts are paired in order, as many as can be and
+    then the nearest. The draft's cuts come from the edit, a transition's in the middle
+    of its window.
 
     runs sets each run of the reference (see runs above) beside the draft: start and
     end (reel seconds), reference and draft, each with shots, average_shot and clips
@@ -4356,10 +4401,9 @@ def show_references(
     ink above) of the matched words, and its colour. A text shown for less than
     reference.text_every can be missed.
 
-    pace gives for each part of reference.pace_seconds of the reel the cuts and
-    average_shot of both, and transitions counts each kind in both, cuts too. When the
-    reference's shots can't be read, its side of pace, transitions and look is null,
-    cuts and runs are null and missing.shots says why.
+    transitions counts each kind in both, cuts too. When the reference's shots can't
+    be read, its side of transitions and look is null, cuts and runs are null and
+    missing.shots says why.
 
     sheets are pictures of pairs, the reference left and the draft right at the same
     reel time, in order of time: the first shot of each clip in each run, and where
@@ -4393,7 +4437,14 @@ def show_references(
 
 def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
     if as_json:
-        _print_json(found.model_dump(mode="json"), limit=PAGE_LIMIT)
+        whole = {"reference": found.model_dump(mode="json")}
+        short = _with_shorter_comparison(whole, PAGE_LIMIT)
+        left_out = short.get("left_out")
+        say(
+            json.dumps(
+                short["reference"] | ({"left_out": left_out} if left_out else {})
+            )
+        )
         return
     for why in found.missing.values():
         say(why)
@@ -4430,10 +4481,21 @@ def _run_text(side: RunSide) -> str:
     return f"{side.shots} shots of {average}, clips {clips}"
 
 
+READING_LISTS = (
+    "runs",
+    "shots",
+    "sounds",
+    "text",
+    "speech",
+    "pace",
+    "rhythm.cuts",
+    "loudness",
+)
+
+
 def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:
     if as_json:
-        lists = ("shots", "sounds", "text", "speech")
-        _print_page(found.model_dump(mode="json"), page, *lists)
+        _print_page(found.model_dump(mode="json"), page, *READING_LISTS)
         return
     for sheet in found.storyboards:
         say(sheet)

@@ -1245,11 +1245,120 @@ def test_a_title_read_differently_at_each_cut_is_one_text():
         [on_screen(n, "NAMIBIA") for n in (1, 3, 5)],
         [on_screen(1 + n * 0.3, "NAMIBIA", x=0.2 * n) for n in range(3)],
         [on_screen(1.0, "NAMIBIA"), on_screen(1.3, "OUTSIDE"), on_screen(1.6, "FLAGS")],
+        [on_screen(1.0, "DAY 10"), on_screen(1.3, "DAY 11"), on_screen(1.6, "DAY 10")],
+        [on_screen(n, "SUNSHINE") for n in (1.0, 1.7, 2.4)],
+        [
+            on_screen(1.0, "shaking"),
+            on_screen(1.3, "making"),
+            on_screen(1.6, "taking"),
+            on_screen(1.9, "baking"),
+        ],
     ],
-    ids=["two", "short", "building up", "apart", "elsewhere", "other words"],
+    ids=[
+        "two",
+        "short",
+        "building up",
+        "apart",
+        "elsewhere",
+        "other words",
+        "numbered",
+        "sung again",
+        "rhyming",
+    ],
 )
 def test_texts_that_are_no_title_stay_apart(texts):
     assert len(merged(*texts)) == len(texts)
+
+
+def test_a_title_is_not_carried_over_a_gap_to_the_same_reading():
+    found = merged(
+        on_screen(1.0, "NAMIBIA"),
+        on_screen(1.3, "NAMBIA"),
+        on_screen(1.6, "NAMIBIA"),
+        on_screen(2.3, "NAMIBIA"),
+    )
+
+    assert found == [("NAMIBIA", 1.0, 1.9), ("NAMIBIA", 2.3, 2.6)]
+
+
+def smooth(seed: int, height: int, width: int, levels: int = 255) -> np.ndarray:
+    coarse = np.random.default_rng(seed).random((8, 6, 3)).astype(np.float32)
+    grown = cv2.resize(coarse, (width, height), interpolation=cv2.INTER_CUBIC)
+    return (grown.clip(0, 1) * levels).astype(np.uint8)
+
+
+def on_plain_ground(seed: int) -> np.ndarray:
+    picture = np.full((96, 54, 3), 240, np.uint8)
+    picture[35:65, 18:36] = smooth(seed, 30, 18)
+    return picture
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        (smooth(1, 96, 54, 14), smooth(2, 96, 54, 14)),
+        (on_plain_ground(1), on_plain_ground(2)),
+    ],
+    ids=["two dim shots", "two things on one plain ground"],
+)
+def test_a_cut_that_changes_few_levels_or_few_pixels_is_kept(one, other):
+    pictures = np.stack([one] * 30 + [other] * 30)
+
+    found = reference.find_transitions(
+        reference.measure(pictures), 30, ReferenceSettings()
+    )
+
+    assert [(each.kind, each.start) for each in found] == [("cut", 1.0)]
+
+
+def test_a_caption_that_swaps_over_a_slightly_moving_picture_is_no_cut():
+    before = smooth(1, 96, 54) // 2 + 30
+    after = before.copy()
+    after[40:56, 6:48] = 255
+    specks = np.random.default_rng(2).random((96, 54)) < 0.012
+    specks[40:56] = False
+    after[specks] = before[specks] + 60
+    pictures = np.stack([before] * 30 + [after] * 30)
+
+    found = reference.find_transitions(
+        reference.measure(pictures), 30, ReferenceSettings()
+    )
+
+    assert found == []
+
+
+def test_many_shots_come_in_few_pages_each_within_the_limit(capsys):
+    shots = shots_cut_at(list(range(1, 600)), 600)
+    reading = Reading(
+        name="reel",
+        length=600,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=0,
+        storyboards=["board.jpg"],
+        runs=reference.runs(shots, FPS, 0.5),
+        missing={},
+        shots=shots,
+        pace=reference.pace(shots, 600, 5),
+        rhythm=reference.rhythm(shots, [n / 2 for n in range(1200)], 0.05),
+        sounds=None,
+        text=None,
+        speech=None,
+        loudness=[-14.2] * 600,
+    )
+    pages = []
+    while not pages or len(pages) < pages[0]["pages"]:
+        _print_reading(reading, as_json=True, page=len(pages) + 1)
+        printed = capsys.readouterr().out
+        assert len(printed) <= 28_000
+        pages.append(json.loads(printed))
+
+    assert len(pages) <= 12
+    assert pages[0]["runs"] and sum(len(each["runs"]) for each in pages) == 1
+    for name, count in (("shots", 600), ("pace", 120), ("loudness", 600)):
+        assert sum(len(each[name]) for each in pages) == count
+    assert sum(len(each["rhythm"]["cuts"]) for each in pages) == 599
 
 
 def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
@@ -1287,4 +1396,5 @@ def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
     assert len(pages) > 1
     assert sum(len(each["text"]) for each in pages) == 700
     assert sum(len(each["shots"]) for each in pages) == 3
-    assert all(each["pace"] and each["sounds"] is None for each in pages)
+    assert sum(len(each["pace"]) for each in pages) == 1
+    assert all(each["sounds"] is None for each in pages)
