@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie import effects, taste, techniques, transitions
+from pocketmagpie import effects, mattes, taste, techniques, transitions
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.comments import sorted_since
 from pocketmagpie.looks import checked
@@ -275,10 +275,15 @@ def _named(tool: str) -> str:
     return f" {tool!r}" if re.fullmatch(r"[a-z_]+", tool) else ""
 
 
+def _is_tool(name: str) -> bool:
+    listed = effects.EFFECTS, transitions.TRANSITIONS, mattes.MATTES
+    return any(name in each for each in listed)
+
+
 def _tool_problems(draft: PitchDraft) -> Iterator[str]:
     for number, shot in enumerate(draft.storyboard, 1):
         for tool in shot.tools:
-            if tool not in effects.EFFECTS and tool not in transitions.TRANSITIONS:
+            if not _is_tool(tool):
                 yield (
                     f"shot {number}: there is no tool{_named(tool)}. Fix: use one from "
                     "pmag effects or pmag transitions, and say what else is needed in needs"
@@ -288,7 +293,7 @@ def _tool_problems(draft: PitchDraft) -> Iterator[str]:
 def _motif_problems(draft: PitchDraft) -> Iterator[str]:
     for number, motif in enumerate(draft.motifs, 1):
         for tool in motif.tools:
-            if tool not in effects.EFFECTS and tool not in transitions.TRANSITIONS:
+            if not _is_tool(tool):
                 yield (
                     f"motif {number}: there is no tool{_named(tool)}. Fix: use one from "
                     "pmag effects or pmag transitions"

@@ -291,7 +291,7 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
 
 def test_a_shot_names_only_tools_that_exist_and_the_rest_are_needs(folder):
     shots = pitch()["storyboard"]
-    shots[1]["tools"] = ["fade", "mix"]
+    shots[1]["tools"] = ["fade", "mix", "subject"]
     assert add(pitch(storyboard=shots)).exit_code == 0
     need = {"what": "Text that appears word by word", "shots": [2]}
     shots[1]["tools"] = ["word_by_word"]
@@ -308,7 +308,7 @@ def test_a_shot_names_only_tools_that_exist_and_the_rest_are_needs(folder):
 def test_motifs_are_kept_and_name_only_tools_that_exist(folder):
     motif = {
         "name": "white flash on the downbeat",
-        "tools": ["dip", "zoom_blur"],
+        "tools": ["dip", "zoom_blur", "string"],
         "sound": "hit",
         "returns": "every chorus",
         "budget": 4,
