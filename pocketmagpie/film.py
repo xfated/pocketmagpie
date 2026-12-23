@@ -84,5 +84,8 @@ def poster(folder: Folder, source: Path) -> Path:
         return path
     video = _video(source)
     width, height = fit(video.width, video.height, THUMBNAIL_PIXELS)
-    _picture(folder, source, video.duration / 2, f"scale={width}:{height}", path)
+    middle = round(video.duration * video.fps) // 2
+    # Half a frame early, because a seek past the only frame gives no picture.
+    at = max(0, (middle - 0.5) / video.fps)
+    _picture(folder, source, at, f"scale={width}:{height}", path)
     return path

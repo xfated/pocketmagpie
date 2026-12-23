@@ -138,6 +138,15 @@ HALF_FRAME_DRIFT_FRAMES = 0.00225
 TERMINAL_ACTOR = "you-terminal"
 OWNER_ACTORS = ("you-ui", TERMINAL_ACTOR)
 ACTORS = (*OWNER_ACTORS, "claude")
+COMMAND_ADVICE = re.compile(r"\s*Fix: (?=.*\bpmag\b).*", re.DOTALL)
+
+
+def said_by(actor: str | None) -> Literal["you", "claude"]:
+    return "claude" if actor == "claude" else "you"
+
+
+def for_page(message: str) -> str:
+    return COMMAND_ADVICE.sub("", message)
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:

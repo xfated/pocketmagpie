@@ -74,6 +74,7 @@ class Comment(Head):
 
 
 class Comments(State):
+    next_id: int = 1
     comments: list[Comment] = Field(default_factory=list)
 
     def save(self, path: Path) -> None:
@@ -85,17 +86,33 @@ def _path(folder: Folder) -> Path:
     return project_folder(folder) / "comments.json"
 
 
-def comments(folder: Folder) -> list[Comment]:
+def _saved(folder: Folder) -> Comments:
     path = _path(folder)
-    return Comments.load(path).comments if path.exists() else []
+    return Comments.load(path) if path.exists() else Comments()
+
+
+def comments(folder: Folder) -> list[Comment]:
+    return _saved(folder).comments
+
+
+def _next_id(saved: Comments) -> int:
+    return max([saved.next_id - 1, *(each.id for each in saved.comments)]) + 1
+
+
+@contextmanager
+def _changing(folder: Folder) -> Iterator[Comments]:
+    with locked(project_folder(folder) / "stamps/comments.lock"):
+        saved = _saved(folder)
+        saved.next_id = _next_id(saved)
+        yield saved
+        saved.next_id = _next_id(saved)
+        saved.save(_path(folder))
 
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[list[Comment]]:
-    with locked(project_folder(folder) / "stamps/comments.lock"):
-        found = comments(folder)
-        yield found
-        Comments(comments=found).save(_path(folder))
+    with _changing(folder) as saved:
+        yield saved.comments
 
 
 def _find(found: list[Comment], number: int) -> Comment:
@@ -170,9 +187,9 @@ def add_comment(
         assert placed.format
         fps = presets(folder).formats[placed.format].fps
         start = _frame_start(start, length, fps)
-    with _changed(folder) as found:
+    with _changing(folder) as saved:
         made = Comment(
-            id=max((each.id for each in found), default=0) + 1,
+            id=saved.next_id,
             at=datetime.now().astimezone(),
             actor=actor(),
             alternative=cut.alternative,
@@ -185,7 +202,7 @@ def add_comment(
         )
         if liked:
             _set_keep(made, True)
-        found.append(made)
+        saved.comments.append(made)
     return made
 
 

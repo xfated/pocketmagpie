@@ -19,6 +19,7 @@ from pocketmagpie.assemble import (
     begin,
     footage_span,
     load_revision,
+    used_files,
 )
 from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, nearest_off
 from pocketmagpie.chat import share_sheet
@@ -624,7 +625,7 @@ class ReviewPack(State):
     open_comments: list[dict[str, Any]]
     kept_comments: list[dict[str, Any]]
     reference: ReferenceCheck | None = None
-    picks: PickGaps | None = None
+    picks: PickGaps
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -860,7 +861,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     ]
     soft = soft_zooms(folder, cut.clips, cut.insets, cut.collages, cut.settings)
     return ReviewPack(
-        picks=pick_gaps(folder, cut),
+        picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
         video=rendered.files[0],

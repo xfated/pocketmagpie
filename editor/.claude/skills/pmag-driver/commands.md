@@ -1086,7 +1086,7 @@ Show which clips are ticked to go in the video, and which are good moments. With
 
 ### pmag picks tick
 
-Tick clips to go in the video. A left out clip is brought back, which can make a new revision, as pmag set exclude_clips does.
+Tick clips to go in the video. Ticking a left-out clip brings it back and makes no new version.
 
 - `<names>` (list[str], repeatable, required): Such as c001 c002.
 - `--part` (str): START-END in seconds of the one clip, such as 1.2-4.5.

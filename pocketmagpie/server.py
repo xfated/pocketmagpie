@@ -5,11 +5,13 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import signal
 import socket
 import threading
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Iterable
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -37,6 +39,7 @@ from pocketmagpie import (
     pipeline,
     proxies,
     samples,
+    tags,
     talk,
     techniques,
     tools,
@@ -76,14 +79,22 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import SongSettings, clean, project_folder, project_settings
-from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
+from pocketmagpie.proxies import (
+    make_proxies,
+    progress,
+    proxy_path,
+    proxy_setup,
+    still,
+    thumbnail,
+)
 from pocketmagpie.reference import (
     add_reference,
     free_reference_name,
     is_reference_name,
-    list_references,
     newest_reference,
     reference_path,
+    reference_row,
+    reference_videos,
     references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
@@ -97,6 +108,7 @@ from pocketmagpie.song import (
     tempo_of,
 )
 from pocketmagpie.state import (
+    CLEANABLE,
     Busy,
     Folder,
     Moments,
@@ -108,6 +120,7 @@ from pocketmagpie.state import (
     actor,
     config,
     folder_settings,
+    for_page,
     frame_at,
     open_folder,
     recorded,
@@ -137,6 +150,7 @@ from pocketmagpie.watch import ClipResult, failed_clips
 PAGES = Path(__file__).parents[1] / "app"
 SONG_TYPES = ("public.audio", "public.movie")
 INSPO_TYPES = ("public.movie",)
+LOW_STORAGE_BYTES = 10_000_000_000
 
 _talk = talk.Talk()
 
@@ -144,7 +158,20 @@ _talk = talk.Talk()
 @asynccontextmanager
 async def _stopping_claude_at_the_end(app: Starlette) -> AsyncIterator[None]:
     yield
-    await run_in_threadpool(_talk.stop)
+    await run_in_threadpool(_talk.stop, talk.SHUTDOWN_STOP_SECONDS)
+
+
+@contextmanager
+def _handling_hangup(handle: Callable[[int, FrameType | None], None]) -> Iterator[None]:
+    on_main_thread = threading.current_thread() is threading.main_thread()
+    if not on_main_thread or signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+        yield
+        return
+    before = signal.signal(signal.SIGHUP, handle)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGHUP, before)
 
 
 def refuse_claude_start() -> None:
@@ -170,9 +197,15 @@ def address(listener: socket.socket) -> str:
 
 class Server(uvicorn.Server):
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        _talk.interrupt()
         for stop in list(_stops.values()):
             stop.set()
         super().handle_exit(sig, frame)
+
+    @contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        with super().capture_signals(), _handling_hangup(self.handle_exit):
+            yield
 
 
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
@@ -309,7 +342,7 @@ def _app(address: str, key: str) -> Starlette:
 
 
 def _explain(request: Request, error: Exception) -> Response:
-    return JSONResponse({"error": str(error)}, 400)
+    return JSONResponse({"error": for_page(str(error))}, 400)
 
 
 def _post[T: State](
@@ -394,6 +427,7 @@ def _status(request: Request) -> Response:
             "requests": [
                 _request(each) for each in found.approvals if each.state == "pending"
             ],
+            "low_storage": _low_storage(folder),
         }
     )
 
@@ -401,9 +435,20 @@ def _status(request: Request) -> Response:
 def _request(asked: Approval) -> dict[str, Any]:
     if asked.command == "sounds get":
         words = f"Claude wants to download the sound {asked.inputs}."
-    else:
-        words = f"Claude asks to run pmag {asked.command} {asked.inputs}."
-    return {"id": asked.id, "words": words}
+        return {"id": asked.id, "words": words}
+    return {
+        "id": asked.id,
+        "words": "Claude asks to do something that needs your yes",
+        "command": f"pmag {asked.command} {asked.inputs}",
+    }
+
+
+def _low_storage(folder: Folder) -> dict[str, int] | None:
+    free = shutil.disk_usage(folder.root).free
+    if free >= LOW_STORAGE_BYTES:
+        return None
+    sizes = storage(folder)
+    return {"free": free, "can_free": sum(sizes[place] for place in CLEANABLE)}
 
 
 def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
@@ -432,7 +477,7 @@ def _review(request: Request) -> Response:
     try:
         shown = _drafts(folder, request.query_params.get("video"))
     except (UserError, OSError, ValidationError) as error:
-        shown = {"error": str(error)}
+        shown = {"error": for_page(str(error))}
     return JSONResponse(shown)
 
 
@@ -441,7 +486,7 @@ def _pitches(request: Request) -> Response:
     try:
         shown = _pitch_cards(folder)
     except (UserError, OSError, ValidationError) as error:
-        shown = {"error": str(error)}
+        shown = {"error": for_page(str(error))}
     return JSONResponse(shown)
 
 
@@ -579,9 +624,23 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference": newest_reference(folder),
+        "reference": (reference := newest_reference(folder)),
+        "reference_facts": reference and _newest_facts(folder, reference),
         "vetting": found and found.model_dump(),
-        **({"error": " ".join(errors)} if errors else {}),
+        **({"error": " ".join(map(for_page, errors))} if errors else {}),
+    }
+
+
+def _newest_facts(folder: Folder, name: str) -> dict[str, Any] | None:
+    try:
+        video = reference_path(folder, name)[1]
+    except UserError:
+        return None
+    return {
+        "name": name,
+        "fps": round(video.fps, 3),
+        "length": round(video.duration, 2),
+        "film": film.film_facts(),
     }
 
 
@@ -599,7 +658,8 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
         "film": film.film_facts(),
         "length": length,
         "clips": [
-            clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
+            clip.model_dump(by_alias=True)
+            | {"start": at, "length": clip.length, "why": cards.plain_why(clip.why)}
             for clip, at in reel_starts(cut.clips)
         ],
         "song": has_song and _heard(folder, cut.settings.song, length),
@@ -641,7 +701,6 @@ class InFolder(State):
     folder: Path
 
     def open(self) -> Folder:
-        """The folder that the page shows, unless another one was opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
@@ -1044,7 +1103,7 @@ def _part(read: Callable[[], Any]) -> Any:
     try:
         return read()
     except Exception as error:  # noqa: BLE001
-        return {"error": str(error) or type(error).__name__}
+        return {"error": for_page(str(error)) or type(error).__name__}
 
 
 def _project(request: Request) -> Response:
@@ -1156,7 +1215,8 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     moments = _loaded(folder.state / "moments.json", Moments).moments
     watched = _watched(folder)
     left_out = project_settings(folder).exclude_clips
-    failed = failed_clips(folder)
+    failed = {clip: for_page(why) for clip, why in failed_clips(folder).items()}
+    setup = proxy_setup(folder)
     return [
         {
             "id": file.id,
@@ -1165,7 +1225,7 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
             "left_out": file.clip in left_out,
             "watch_failed": failed.get(file.clip or ""),
             "length": file.video and round(file.video.duration, 2),
-            "proxy": proxy_path(folder, file).is_file(),
+            "proxy": proxy_path(folder, file, setup).is_file(),
             "note": notes[file.id].model_dump(
                 mode="json", include={"text", "actor", "at"}
             )
@@ -1188,12 +1248,12 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
 def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     return [
         {
-            **each,
-            "sheet": _if_listed(f"reference-{each['name']}.jpg", sheets),
-            "fps": round(reference_path(folder, each["name"])[1].fps, 3),
+            **reference_row(name, video),
+            "sheet": _if_listed(f"reference-{name}.jpg", sheets),
+            "fps": round(video.fps, 3),
             "film": film.film_facts(),
         }
-        for each in list_references(folder)
+        for name, video in reference_videos(folder)
     ]
 
 
@@ -1237,13 +1297,17 @@ def _song(request: Request) -> Response:
     return _send(folder, song_path(folder), "audio/flac")
 
 
+def _reference_file(folder: Folder, name: str) -> Path:
+    path = references_folder(folder) / f"{name}.mp4"
+    inside = folder.root.resolve() / path.relative_to(folder.root)
+    if not is_reference_name(name) or not path.is_file() or path.resolve() != inside:
+        raise HTTPException(404)
+    return path
+
+
 def _reference(request: Request) -> Response:
     folder = active_folder()
-    name = request.path_params["name"]
-    path = references_folder(folder) / f"{name}.mp4"
-    if not is_reference_name(name) or not path.is_file():
-        raise HTTPException(404)
-    return _send(folder, path)
+    return _send(folder, _reference_file(folder, request.path_params["name"]))
 
 
 def _technique_example(request: Request) -> Response:
@@ -1364,7 +1428,8 @@ def _tag(asked: Tagged) -> dict[str, Any]:
     folder = asked.open()
     words = ["tags", "add" if asked.on else "remove", asked.tag, asked.clip]
     with recorded(logged(words)):
-        cards.set_tag(folder, asked.clip, asked.tag, asked.on)
+        change = tags.add_tags if asked.on else tags.remove_tags
+        change(folder, asked.tag, [asked.clip])
     return {}
 
 
@@ -1378,21 +1443,21 @@ class Said(InFolder):
 
 def _say(asked: Said) -> dict[str, Any]:
     folder = asked.open()
-    with recorded("talk"):
+    with recorded("Sent Claude a message"):
         _talk.send(folder, asked.text)
     return {}
 
 
 def _stop_talk(asked: InFolder) -> dict[str, Any]:
     asked.open()
-    with recorded("talk --stop"):
+    with recorded("Stopped Claude"):
         _talk.stop()
     return {}
 
 
 def _make_draft(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    with recorded("draft make"):
+    with recorded("Asked for the next draft"):
         _talk.send(folder, talk.NEXT_DRAFT_MESSAGE)
     return {}
 
@@ -1518,11 +1583,7 @@ def _source_video(request: Request) -> tuple[Folder, Path]:
     if request.query_params.get("kind") != "inspo":
         return _made(name)
     folder = active_folder()
-    path = references_folder(folder) / f"{name}.mp4"
-    inside = folder.root.resolve() / path.relative_to(folder.root)
-    if not is_reference_name(name) or not path.is_file() or path.resolve() != inside:
-        raise HTTPException(404)
-    return folder, path
+    return folder, _reference_file(folder, name)
 
 
 def _poster(request: Request) -> Response:

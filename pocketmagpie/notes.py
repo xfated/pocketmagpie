@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     actor,
     clip_fix,
     locked,
+    said_by,
 )
 
 NOTE_LENGTH = 1500
@@ -26,10 +27,6 @@ BRIEF_NAME_LENGTH = 80
 def _notes(folder: Folder) -> Notes:
     path = folder.state / "notes.json"
     return Notes.load(path) if path.exists() else Notes()
-
-
-def noted_by(note: Note) -> str:
-    return "you" if note.actor in OWNER_ACTORS else "claude"
 
 
 def owner_notes(folder: Folder) -> dict[str, str]:
@@ -52,7 +49,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
             "clip": file.clip,
             "length": round(file.video.duration, 2),
             "note": notes[file.id].text if file.id in notes else None,
-            "by": noted_by(notes[file.id]) if file.id in notes else None,
+            "by": said_by(notes[file.id].actor) if file.id in notes else None,
         }
         for file in clips(folder)
         if file.video
@@ -88,14 +85,17 @@ def is_invisible(char: str) -> bool:
     return unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp")
 
 
-def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
+def checked_text(
+    text: str, limit: int, noun: str, minimum: int = 0, *, lines: bool = False
+) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
-    if any(is_invisible(char) for char in text):
-        raise UserError(
-            f"{noun} is one paragraph of visible text, without line breaks."
-        )
+    seen = text.translate(str.maketrans("", "", "\r\n\t")) if lines else text
+    if any(is_invisible(char) for char in seen):
+        kind = "visible text" if lines else "one paragraph of visible text"
+        ending = "." if lines else ", without line breaks."
+        raise UserError(f"{noun} is {kind}{ending}")
     if rule := place_rule(text):
         raise UserError(
             "Saved text never says where a clip was filmed, "

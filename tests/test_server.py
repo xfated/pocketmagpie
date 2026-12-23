@@ -16,7 +16,7 @@ from helpers import ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, samples, server, techniques, tools
+from pocketmagpie import cards, chat, edit, health, samples, server, techniques, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -920,7 +920,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
     other = load_revision(folder)
-    expect(page.locator("#clip")).to_contain_text(other.clips[-1].why)
+    expect(page.locator("#clip")).to_contain_text(cards.plain_why(other.clips[-1].why))
     edit.pick(folder, "a")
     render(folder, final=False)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
@@ -1910,7 +1910,7 @@ def few_small_samples(monkeypatch):
     monkeypatch.setattr(samples, "WIDTH", 36)
 
 
-def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_says_the_fix(
+def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_is_said(
     address, few_small_samples
 ):
     _, _, body = ask(address, "/api/taste")
@@ -1924,7 +1924,8 @@ def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_p
     assert ask(address, "/sample/nothing")[0] == 404
     assert ask(address, "/sample/..%2Fcut")[0] == 404
     status, _, body = ask(address, "/sample/overlay")
-    assert status == 400 and "pmag pictures add" in json.loads(body)["error"]
+    error = json.loads(body)["error"]
+    assert status == 400 and "picture" in error and "pmag" not in error
 
 
 def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_in_chrome(
