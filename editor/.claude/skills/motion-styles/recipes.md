@@ -2,7 +2,7 @@
 
 Each recipe is a small edit of its own that starts at 0, for a vertical video. Move its times to
 their place in the reel, put your own clips in, and add its `effects` and `insets` to those the edit
-already has: `pmag build` replaces the whole list. Numbers such as a `y` or a point were chosen for the shots they were tried on, so set them from your own sheets.
+already has: `pmag build` replaces the whole list. Change the words and colours, and set numbers such as a `y` or a point from your own sheets.
 
 ## Quiet
 
@@ -49,13 +49,16 @@ already has: `pmag build` replaces the whole list. Numbers such as a `y` or a po
 `{"clips": [{"clip": "c001", "in": 0, "until": 2.2}, {"clip": "c005", "in": 0, "until": 4.5}], "insets": [{"clip": "c002", "in": 0, "from": 0.4, "to": 3.1, "box": {"width": 1, "height": 0.3353, "x": [{"at": 0.4, "value": 1.5}, {"at": 1.0, "value": 0.5, "ease": [0.76, 0, 0.16, 1]}, {"at": 2.5, "value": 0.5, "ease": "linear"}, {"at": 3.1, "value": -0.5, "ease": [0.76, 0, 0.16, 1]}], "y": 0.1667, "motion_blur": 0.5}}, {"clip": "c003", "in": 0, "from": 0.8, "to": 3.15, "box": {"width": 1, "height": 0.3353, "x": [{"at": 0.8, "value": 1.5}, {"at": 1.4, "value": 0.5, "ease": [0.76, 0, 0.16, 1]}, {"at": 2.55, "value": 0.5, "ease": "linear"}, {"at": 3.15, "value": -0.5, "ease": [0.76, 0, 0.16, 1]}], "y": 0.5, "motion_blur": 0.5}}, {"clip": "c004", "in": 0, "from": 1.2, "to": 3.2, "box": {"width": 1, "height": 0.3353, "x": [{"at": 1.2, "value": 1.5}, {"at": 1.8, "value": 0.5, "ease": [0.76, 0, 0.16, 1]}, {"at": 2.6, "value": 0.5, "ease": "linear"}, {"at": 3.2, "value": -0.5, "ease": [0.76, 0, 0.16, 1]}], "y": 0.8333, "motion_blur": 0.5}}], "effects": [{"effect": "shape", "from": 0.4, "to": 3.1, "settings": {"colour": "#0e0e0f", "width": 0.5625, "height": 0.0035, "x": [{"at": 0.4, "value": 1.5}, {"at": 1.0, "value": 0.5, "ease": [0.76, 0, 0.16, 1]}, {"at": 2.5, "value": 0.5, "ease": "linear"}, {"at": 3.1, "value": -0.5, "ease": [0.76, 0, 0.16, 1]}], "y": 0.333, "motion_blur": 0.5}}, {"effect": "text", "from": 0.75, "to": 2.62, "settings": {"words": "City", "font": "Geist SemiBold", "size": 0.052, "x": 0.15, "y": 0.293, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}, {"effect": "text", "from": 0.83, "to": 2.62, "settings": {"words": "01", "font": "DM Mono Medium", "size": 0.024, "x": 0.92, "y": 0.299, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}, {"effect": "shape", "from": 0.8, "to": 3.15, "settings": {"colour": "#0e0e0f", "width": 0.5625, "height": 0.0035, "x": [{"at": 0.8, "value": 1.5}, {"at": 1.4, "value": 0.5, "ease": [0.76, 0, 0.16, 1]}, {"at": 2.55, "value": 0.5, "ease": "linear"}, {"at": 3.15, "value": -0.5, "ease": [0.76, 0, 0.16, 1]}], "y": 0.667, "motion_blur": 0.5}}, {"effect": "text", "from": 1.15, "to": 2.67, "settings": {"words": "Harbour", "font": "Geist SemiBold", "size": 0.052, "x": 0.235, "y": 0.627, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}, {"effect": "text", "from": 1.23, "to": 2.67, "settings": {"words": "02", "font": "DM Mono Medium", "size": 0.024, "x": 0.92, "y": 0.633, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}, {"effect": "text", "from": 1.55, "to": 2.72, "settings": {"words": "Garden", "font": "Geist SemiBold", "size": 0.052, "x": 0.22, "y": 0.96, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}, {"effect": "text", "from": 1.63, "to": 2.72, "settings": {"words": "03", "font": "DM Mono Medium", "size": 0.024, "x": 0.92, "y": 0.966, "colour": "white", "in_time": 0.5, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false, "ease": [0.16, 1, 0.3, 1], "out_ease": "cubic-in", "shadow": 0.35, "shadow_y": 0, "shadow_blur": 0.012}}]}`
 
 - Everything uses one curve and one length, 0.6 s. Only the start differs: 0.4 s, or a beat,
-  between panels as they come and 0.05 s as they leave.
+  between panels as they come, so that each one stops on a beat, and 0.05 s as they leave.
+- More than three things come in sets of three, and the last one or two get the whole screen with
+  the same label. For before and after, a panel of the new state slides over the old one.
 - The three panels fill the frame, so the shot under them is changed at 2.2, unseen, and they leave
   on the next place.
 - The thin dark `shape` moves with the keys of its panel. `x` is the middle of a
   word: shift each label until their left edges line up on the sheet.
-- For a wide video make the panels columns: `width` 0.335, `height` 1, and key `y` instead of
-  `x`.
+- For a wide video make the panels columns: `width` 0.335, `height` 1, a fixed `x` of 0.1667, 0.5
+  and 0.8333, and the keys on `y`. The dark shapes turn with them: `width` 0.0035, `height` 1, `x`
+  0.333 and 0.667, and the same `y` keys. Put the labels near the bottom of their column.
 - In the draft: the subject of each strip is inside it (set `crops`), and labels line up.
 
 ## One line
