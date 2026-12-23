@@ -128,6 +128,7 @@ body. Break the chain only on purpose, best where the song changes.
 
 - Text says what the pictures can't: a name, a date, a line someone said. Keep it short and
   on screen long enough to read.
+- Everything that moves on screen moves in one way through the whole video (motion-styles).
 - Real sound makes a video feel like being there: laughter or a line of speech, and just as
   much a train going past or chatter at a table. It often beats any effect. Make room for
   it in the song: lower the song under it, or let it play in a gap or after the song

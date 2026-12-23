@@ -56,6 +56,7 @@ model or notes, so ask none of the questions above.
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |
 | Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
+| How titles, labels, lines and pictures move: one of five styles for the whole video | motion-styles |
 | A tutorial, an app demo or a how-it's-made, or a screen recording | tutorial |
 
 For a new video: brief, study-clips, pitch, build-edit, judge-draft, then fix-comments.
