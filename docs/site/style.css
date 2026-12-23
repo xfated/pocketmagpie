@@ -52,7 +52,9 @@ header a { pointer-events: auto; }
 .js .still { display: none; }
 .js .say { grid-area: 1 / 1; align-self: center; justify-self: start; position: relative; width: min(36vw, 520px); margin: 0 0 0 max(5vw, 16px); padding: 0; pointer-events: none; }
 .js .say a { pointer-events: auto; }
-.js .say ~ .say { opacity: 0; }
+.js .say { opacity: var(--shown, 1); }
+.js .say ~ .say { opacity: var(--shown, 0); }
+.js .hero.is-past { visibility: hidden; }
 .js .say .hint { display: block; }
 
 .wide { width: min(1180px, 100% - max(10vw, 32px)); margin: auto; }

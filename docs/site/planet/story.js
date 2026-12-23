@@ -66,10 +66,9 @@ function placePlanet() {
 
 function showBlocks() {
   blocks.forEach((block, i) => {
-    const opacity = 1 - span(Math.abs(progress - i), 0.3, 0.46);
-    block.style.opacity = opacity;
+    block.style.setProperty('--shown', 1 - span(Math.abs(progress - i), 0.3, 0.46));
   });
-  hero.style.visibility = hero.style.opacity > 0 ? 'visible' : 'hidden';
+  hero.classList.toggle('is-past', progress >= 0.46);
 }
 
 function draw() {
