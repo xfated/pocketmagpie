@@ -761,7 +761,7 @@ def test_a_taste_note_merged_away_makes_a_pitch_behind(folder):
 
 def test_frames_say_when_a_clip_was_filmed_with_no_time_zone(unlooked_folder):
     files = library(unlooked_folder)
-    files.files[0].taken = datetime.fromisoformat("2026-10-24T11:01:08+11:00")
+    files.files[0].taken = datetime.fromisoformat("2026-03-14T11:01:08+11:00")
     files.save(unlooked_folder.state / "library.json")
     result = run("frames", "c001", "--count", 2, "--json")
-    assert json.loads(result.stdout)["taken"] == "2026-10-24T11:01:08"
+    assert json.loads(result.stdout)["taken"] == "2026-03-14T11:01:08"

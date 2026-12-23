@@ -297,13 +297,13 @@ def test_a_histogram_refuses_a_blend_with_a_fix(tmp_path):
         ({"parts": [words("{gps}")]}, r"\{gps\} is no mark.*Fix"),
         ({"parts": [words("{clock:%H}")]}, "clock.*Fix"),
         (
-            {"parts": [words("{clock:%Q}")], "clock": "2026-10-24T11:01:08"},
+            {"parts": [words("{clock:%Q}")], "clock": "2026-03-14T11:01:08"},
             "%Q.*Fix",
         ),
-        ({"parts": [words("{clock}")], "clock": "2026-10-24T11:01:08"}, "FORMAT"),
+        ({"parts": [words("{clock}")], "clock": "2026-03-14T11:01:08"}, "FORMAT"),
         ({"parts": [words("{number}")]}, "number.*Fix"),
         ({"parts": [words("a\nb")]}, "one line.*Fix"),
-        ({"parts": [DOT], "clock": "today"}, "clock.*2026-10-24T11:01:08"),
+        ({"parts": [DOT], "clock": "today"}, "clock.*2026-03-14T11:01:08"),
         ({"parts": [{"part": "histogram"}] * 2}, "one histogram.*Fix"),
         (
             {"parts": [{"part": "histogram", "x": [{"at": 0, "value": 0.2}]}]},

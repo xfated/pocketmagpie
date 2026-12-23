@@ -237,7 +237,7 @@ type AnyPart = Annotated[
 
 def _local_time(clock: str | None) -> str | None:
     if clock is not None:
-        refused = "clock is a date and time such as 2026-10-24T11:01:08"
+        refused = "clock is a date and time such as 2026-03-14T11:01:08"
         if not CLOCK_PATTERN.fullmatch(clock):
             raise ValueError(refused)
         try:
@@ -257,7 +257,7 @@ def _can_be_drawn_together(parts: list[AnyPart], info: ValidationInfo) -> list[A
         ):
             raise ValueError(
                 "{clock:...} needs a time to run from. Fix: give the effect clock, "
-                "such as 2026-10-24T11:01:08, the clip's own time"
+                "such as 2026-03-14T11:01:08, the clip's own time"
             )
     return parts
 
@@ -736,7 +736,7 @@ def _reads_the_shot(settings: dict[str, Any]) -> bool:
             ]
         },
         {
-            "clock": "2026-10-24T11:01:08",
+            "clock": "2026-03-14T11:01:08",
             "parts": [
                 {
                     "part": "text",
@@ -774,7 +774,7 @@ def screen(
         AfterValidator(_local_time),
         Field(
             description="The date and time at the effect's start that {clock:...} "
-            "runs from, such as 2026-10-24T11:01:08: the clip's own taken, from pmag "
+            "runs from, such as 2026-03-14T11:01:08: the clip's own taken, from pmag "
             "frames. Never filled in by itself.",
         ),
     ] = None,
