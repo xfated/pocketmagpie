@@ -1096,7 +1096,8 @@ def _draw_pair_sheets(
             with locked(step.lock, holder=VET_HOLDS_THE_RENDER_LOCK):
                 health.require_room(settings)
                 without = _stills_without(folder, cut, each.place)
-            _draw_pair_sheet(folder, without, drafts[each.place.format], each)
+                alike = reel_frames(folder, cut, each.place.format, each.place.frames)
+            _draw_pair_sheet(folder, without, alike, drafts[each.place.format], each)
 
 
 def _stills_without(folder: Folder, cut: Revision, place: Place) -> dict[int, Still]:
@@ -1166,18 +1167,28 @@ def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
 
 
 def _draw_pair_sheet(
-    folder: Folder, without: Mapping[int, Still], draft: DraftVideo, each: Vetted
+    folder: Folder,
+    without: Mapping[int, Still],
+    alike: Mapping[int, Still],
+    draft: DraftVideo,
+    each: Vetted,
 ) -> None:
     video, size, fps, _ = draft
     whole = size.width, size.height
+
+    def picture(still: Still) -> Picture:
+        return first_frame(still.video, _moment(still.frame, fps), [], whole)
+
     pictures = [
-        [
-            first_frame(source, _moment(number, fps), [], whole)
-            for source, number in (without[frame], (video, frame))
-        ]
+        [picture(without[frame]), picture(Still(video, frame))]
         for frame in each.place.frames
     ]
-    boxes = [box for before, after in pictures if (box := changed_box(before, after))]
+    # The draft is encoded in longer pieces, so its own noise would count as a change.
+    changes = [
+        changed_box(picture(without[frame]), picture(alike[frame]))
+        for frame in each.place.frames
+    ]
+    boxes = [box for box in changes if box]
     parts = parts_to_show(boxes, *whole)
     left, top, right, bottom = parts[0]
     columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))

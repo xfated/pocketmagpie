@@ -6,14 +6,14 @@ import map_data
 import numpy as np
 import pytest
 import test_transitions
-from helpers import build_two_shots, pmag, save_fake_cutouts
+from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
 
 from pocketmagpie import effects
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of
-from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.render import reel_frames
-from pocketmagpie.scan import read_video
+from pocketmagpie.scan import read_video, scan
 from pocketmagpie.sheets import changed_box
 from pocketmagpie.tools import run_tool
 
@@ -144,3 +144,23 @@ def test_frames_of_a_wall_of_earlier_shots_are_the_drafts(folder, monkeypatch):
     window_starts = 36
 
     assert_drawn_as_in_the_draft(folder, [window_starts + 1, window_starts + 7])
+
+
+def test_frames_of_footage_between_the_reels_frames_are_the_drafts(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    moving = folder.root / "moving.mp4"
+    of_each = "r=24000/1001:d=2"
+    crossing = (
+        f"color=black:s=180x320:{of_each}[back];color=white:s=60x60:{of_each}[box];"
+        "[back][box]overlay=x=mod(150*t\\,120):y=130"
+    )
+    ffmpeg("-f", "lavfi", "-i", crossing, "-pix_fmt", "yuv420p", moving)
+    scan(folder)
+    make_proxies(folder)
+    pmag("analyse")
+    [clip] = [each.clip for each in clips(folder) if each.path == moving.name]
+    pmag("build", json.dumps({"clips": [{"clip": clip, "in": 0.1, "until": 1.0}]}))
+
+    assert_drawn_as_in_the_draft(folder, [7, 11, 16, 22, 29])

@@ -616,6 +616,17 @@ class _ReelPlan(NamedTuple):
         first = self.borders[number] + self.counts[number] - self.windows[number].before
         return range(first, first + self.windows[number].frames)
 
+    def warm_up_frames(self, number: int, frame: int) -> int:
+        shoot = self.shoot
+        insets_on = (on.layer.inset for on in compose.placed(shoot.layers, frame, 1))
+        shown: list[Clip | Inset] = [shoot.cut.clips[number], *insets_on]
+        return max(
+            _frames_to_pick_the_same_picture(
+                each, shoot.files[each.file], shoot.style.fps
+            )
+            for each in shown
+        )
+
     def shots_up_to(self, number: int) -> tuple[transitions.Finished, ...]:
         finished = []
         for earlier in range(number):
@@ -783,9 +794,23 @@ def _stills_of_piece(
         found = {f: Still(video, f - piece.first) for f in from_the_start}
     for frame in wanted:
         if frame not in found:
-            skip = piece.skip + frame - piece.first
-            found[frame] = Still(shoot.shot(number, frame, 1, skip, make), 0)
+            done = frame - piece.first
+            warm_up = min(done, reel_plan.warm_up_frames(number, frame))
+            skip = piece.skip + done - warm_up
+            video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
+            found[frame] = Still(video, warm_up)
     return found
+
+
+def _frames_to_pick_the_same_picture(
+    shown: Clip | Inset, file: File, fps: float
+) -> int:
+    # ffmpeg's fps filter gives each frame the source picture nearest in time, which
+    # can be up to half a frame early. A jump straight to the frame starts after it,
+    # so the render starts one source picture, less that half, before the frame.
+    assert file.video
+    source_picture_frames = fps / (file.video.fps * timing.slowest(shown.speed))
+    return max(1, math.ceil(source_picture_frames - 0.5))
 
 
 @contextmanager
