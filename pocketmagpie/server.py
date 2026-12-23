@@ -10,6 +10,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -35,8 +36,9 @@ from pocketmagpie import (
     samples,
     techniques,
     tools,
+    tracks,
 )
-from pocketmagpie.analyse import load_shots
+from pocketmagpie.analyse import analysed, load_shots
 from pocketmagpie.assemble import (
     HISTORY,
     Edit,
@@ -147,6 +149,7 @@ class Server(uvicorn.Server):
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
     """Only a page that knows the key can change anything."""
     os.environ["PMAG_ACTOR"] = "you-ui"
+    os.environ.pop("PMAG_TRACK", None)  # The page follows the track the user is on.
     settings = uvicorn.Config(
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
@@ -211,6 +214,12 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
+            Route("/api/tracks", _track_list),
+            _post("/api/tracks/new", NewTrack, _new_track),
+            _post("/api/tracks/switch", OneTrack, _switch_track),
+            _post("/api/tracks/rename", RenamedTrack, _rename_track),
+            _post("/api/tracks/remove", OneTrack, _remove_track),
+            _post("/api/tracks/restore", RestoredTrack, _restore_track),
             Route("/api/status", _status),
             _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
@@ -335,6 +344,7 @@ def _status(request: Request) -> Response:
             "project": project_status,
             "health": _health(folder),
             "claude": _claude_working(folder),
+            "track": tracks.header(folder),
         }
     )
 
@@ -550,13 +560,75 @@ def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, A
 
 class InFolder(State):
     folder: Path
+    track: str | None = None
 
     def open(self) -> Folder:
-        """The folder that the page shows, unless another one was opened since."""
+        """The folder and track that the page shows, unless others were opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
+        if self.track is not None and self.track != folder.track:
+            raise UserError("Another track was opened. Fix: reload the page.")
         return folder
+
+
+def _track_list(request: Request) -> Response:
+    return JSONResponse(tracks.listing(active_folder().root))
+
+
+class OneTrack(InFolder):
+    name: str
+
+
+class NewTrack(OneTrack):
+    copied: bool = Field(default=False, alias="copy")
+
+
+class RenamedTrack(OneTrack):
+    to: str
+
+
+class RestoredTrack(OneTrack):
+    to: str | None = None
+
+
+def _changed_track(
+    asked: InFolder, words: list[str], change: Callable[[Path], dict[str, Any]]
+) -> dict[str, Any]:
+    root = asked.open().root
+    with recorded(logged(["track", *words])):
+        return change(root)
+
+
+def _new_track(asked: NewTrack) -> dict[str, Any]:
+    words = ["new", asked.name, *(["--copy"] if asked.copied else [])]
+    running = chat.running_chat() is not None
+    make = partial(
+        tracks.new_track, name=asked.name, copy=asked.copied, chat_running=running
+    )
+    return _changed_track(asked, words, make)
+
+
+def _switch_track(asked: OneTrack) -> dict[str, Any]:
+    running = chat.running_chat() is not None
+    switch = partial(tracks.switch_track, asked=asked.name, chat_running=running)
+    return _changed_track(asked, ["switch", asked.name], switch)
+
+
+def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
+    rename = partial(tracks.rename_track, asked=asked.name, name=asked.to)
+    return _changed_track(asked, ["rename", asked.name, asked.to], rename)
+
+
+def _remove_track(asked: OneTrack) -> dict[str, Any]:
+    remove = partial(tracks.remove_track, asked=asked.name)
+    return _changed_track(asked, ["remove", asked.name], remove)
+
+
+def _restore_track(asked: RestoredTrack) -> dict[str, Any]:
+    words = ["restore", asked.name, *(["--as", asked.to] if asked.to else [])]
+    restore = partial(tracks.restore_track, asked=asked.name, name=asked.to)
+    return _changed_track(asked, words, restore)
 
 
 class Choose(InFolder):
@@ -720,8 +792,8 @@ def _saved(folder: Folder) -> dict[str, Any]:
 
 
 def _warnings(folder: Folder) -> list[str]:
-    analysed = (project_folder(folder) / "shots.json").exists()
-    tones = load_shots(folder).tones if analysed else {}
+    measured = analysed(folder)
+    tones = load_shots(folder).tones if measured else {}
     return colour.warnings(folder, proxies.clips(folder), tones)
 
 
