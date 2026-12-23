@@ -103,9 +103,10 @@ def test_a_sticker_is_the_thing_alone_at_the_size_of_the_original(folder):
     [
         ("30000/1001", []),
         ("30", ["-vf", "select='mod(n,7)'", "-fps_mode", "vfr"]),
+        ("30", ["-vf", "select='not(between(n,20,310))'", "-fps_mode", "vfr"]),
         ("60", ["-vf", "setsar=4/3"]),
     ],
-    ids=["a rate with many decimals", "dropped frames", "wide pixels"],
+    ids=["a rate with many decimals", "dropped frames", "a long gap", "wide pixels"],
 )
 def test_the_original_gives_the_same_frame_as_the_proxy(
     tmp_path, monkeypatch, rate, encode

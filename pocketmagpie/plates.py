@@ -37,7 +37,6 @@ LEAST_CORNER = 2e-5
 LIGHT_AROUND_A_POINT = (9, 9)
 MOST_TIMES_THE_USUAL_ERROR = 3
 MOST_UNSEEN = 0.02
-LONGEST_GAP_SECONDS = 1
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 ROWS_AT_A_TIME = 128
@@ -167,14 +166,15 @@ def _decoded(
     filters: str,
     pixels: str,
 ) -> bytes:
-    seek = max(0.0, frames[0] / rate - LONGEST_GAP_SECONDS) + clip_starts_at
-    counted_as_in_the_proxy = (
-        f"setpts=PTS-{clip_starts_at:.6f}/TB,fps={rate}:start_time=0"
-    )
+    seek = frames[0] / rate + clip_starts_at
+    from_first_frame = f"setpts=round(PTS-{clip_starts_at:.6f}/TB)"
+    counted_as_in_the_proxy = f"{from_first_frame},fps={rate}:start_time=0"
     wanted = "+".join(f"eq(n,{frame})" for frame in frames)
     return run_tool(
         "ffmpeg",
-        *("-ss", f"{seek:.6f}", "-copyts", "-start_at_zero", "-i", path),
+        # Decoding from the keyframe finds the frame that a long gap holds on to.
+        *("-noaccurate_seek", "-ss", f"{seek:.6f}"),
+        *("-copyts", "-start_at_zero", "-i", path),
         *("-map", "0:V:0", "-an", "-frames:v", str(len(frames))),
         *("-vf", f"{counted_as_in_the_proxy},select='{wanted}',{filters}"),
         *("-fps_mode", "passthrough", "-pix_fmt", pixels, "-f", "rawvideo"),
