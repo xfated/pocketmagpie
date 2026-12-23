@@ -92,7 +92,7 @@ from pocketmagpie.moments import (
 )
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
-from pocketmagpie.pictures import list_pictures
+from pocketmagpie.pictures import list_pictures, read_picture
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
     add_pitch,
@@ -204,6 +204,7 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
+from pocketmagpie.stickers import sticker_from_clip
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
@@ -4139,10 +4140,11 @@ def _target(
     guess: Guess,
     also: list[str] | None,
     without: list[str] | None,
+    at_flag: str = "--at",
 ) -> Target:
     return Target(
         of,
-        parse_point(at) if at else None,
+        parse_point(at, at_flag) if at else None,
         guess,
         tuple(parse_point(each, "--also") for each in also or []),
         tuple(parse_point(each, "--without") for each in without or []),
@@ -5649,10 +5651,64 @@ def add_picture(
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
+    _say_how_to_use_picture(f"Added {made.stem}", made)
+
+
+def _say_how_to_use_picture(what_happened: str, picture: Path) -> None:
     say(
-        f"Added {made.stem}. To use it: pmag build, with effects: "
-        f'[{{"effect": "overlay", "settings": {{"picture": "{made.stem}"}}}}]'
+        f"{what_happened}. To use it: pmag build, with effects: "
+        f'[{{"effect": "overlay", "settings": {{"picture": "{picture.stem}"}}}}]'
     )
+
+
+@pictures.command("from-clip")
+def picture_from_clip(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    at: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")],
+    name: Annotated[
+        str, typer.Option(help="Letters, digits, _ and -. Names are never reused.")
+    ],
+    of: Annotated[
+        Of, typer.Option(help="people cuts out every person; things the main objects.")
+    ] = Of.people,
+    at_point: Annotated[
+        str | None,
+        typer.Option(
+            help="The thing at this point of the frame, as two parts of the frame "
+            "from 0 to 1: x,y such as 0.5,0.4."
+        ),
+    ] = None,
+    guess: Annotated[
+        Guess, typer.Option(help="The same --guess as in pmag cutouts.")
+    ] = Guess.best,
+    also: Also = None,
+    without: Without = None,
+    grow: Annotated[
+        float,
+        typer.Option(
+            min=-0.05,
+            max=0.05,
+            help="Widen the cut-out by this part of the frame's height. Below 0 trims "
+            "it, which takes off a rim of the background.",
+        ),
+    ] = -0.002,
+    as_json: Json = False,
+) -> None:
+    """Save the cut-out of one frame of a clip as a picture with a transparent background, a sticker.
+
+    The picture is read from the original at its full size, cut to the thing's edges and
+    kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that
+    one frame, judged good: without one it is refused with the pmag cutouts command to
+    run first, on a Mac. Choose a frame where the whole thing is in the picture, sharp
+    and not covered.
+    """
+    target = _target(of, at_point, guess, also, without, "--at-point")
+    made = sticker_from_clip(announced_folder(), clip, at, target, name, grow)
+    size = read_picture(made)
+    if as_json:
+        _print_json({"name": made.stem, "file": tilde(made)} | size._asdict())
+        return
+    _say_how_to_use_picture(f"Made {made.stem}, {size.width}x{size.height}", made)
 
 
 @briefs.callback()

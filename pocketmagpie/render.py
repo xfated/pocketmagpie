@@ -1662,15 +1662,7 @@ class Shoot:
         in_reel_order = played[::-1] if playback.reverse else played
         assert file.video
         turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
-        path, start, _ = _source_of(
-            self.folder, compose.Fed(0.0, file, 0.0, 1), self.final
-        ).played
-        source = plates.Source(
-            path,
-            float(start),
-            compose.converted(self.folder, file, self.final, None)[1],
-            compose.source_size(self.folder, file, reads_original(file, self.final)),
-        )
+        source = footage_of(self.folder, file, self.final)
         last = len(in_reel_order) - 1
         needed = {in_reel_order[min(slot, last)] for slot in shown}
         plate = plates.clean_plate(filmed, thing, empty, needed, source)
@@ -1705,7 +1697,7 @@ class Shoot:
             surround,
             clip.soft,
             instance,
-            plate=compose.Still(plate, plates.chroma_step(path, turned)),
+            plate=compose.Still(plate, plates.chroma_step(source.path, turned)),
         )
         around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
         return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
@@ -1973,6 +1965,16 @@ def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
     # Originals can be renamed.
     return _Source(
         (path, start, fed.speed), [fed.file.id if direct else path.name, start]
+    )
+
+
+def footage_of(folder: Folder, file: File, final: bool) -> plates.Source:
+    path, start, _ = _source_of(folder, compose.Fed(0.0, file, 0.0, 1), final).played
+    return plates.Source(
+        path,
+        float(start),
+        compose.converted(folder, file, final, None)[1],
+        compose.source_size(folder, file, reads_original(file, final)),
     )
 
 
