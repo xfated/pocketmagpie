@@ -238,34 +238,39 @@ def _inset_span(inset: Inset, reel: Reel) -> tuple[Seconds, Seconds]:
 
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
-    found = [Voices([])]
-    for number, use in enumerate(cut.sounds, 1):
-        path = sounds.check(use.sound)
-        whole = read_sound(path)
-        played = min(whole, use.length or whole)
-        lead = facts_of(path).peak if use.align == "peak" else 0
-        head = max(lead - use.at, 0)
-        begins = max(use.at - lead, 0)
-        heard = played - head
-        if heard <= 0:
-            warnings.append(
-                f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
-            )
-            continue
-        if begins >= reel.length:
-            warnings.append(
-                f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
-            )
-            continue
-        if begins + heard > reel.length:
-            warnings.append(
-                f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
-            )
-        voice = Voice(
-            ["-i", path], effect_voice(use, heard, head, begins), hash_of(path)
+    found = [
+        effect_voice_of(number, use, reel, warnings)
+        for number, use in enumerate(cut.sounds, 1)
+    ]
+    return Voices([voice for voice in found if voice])
+
+
+def effect_voice_of(
+    number: int, use: Placed, reel: Reel, warnings: list[str]
+) -> Voice | None:
+    path = sounds.check(use.sound)
+    whole = read_sound(path)
+    played = min(whole, use.length or whole)
+    lead = facts_of(path).peak if use.align == "peak" else 0
+    head = max(lead - use.at, 0)
+    begins = max(use.at - lead, 0)
+    heard = played - head
+    if heard <= 0:
+        warnings.append(
+            f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
         )
-        found.append(Voices([voice]))
-    return join(*found)
+        return None
+    if begins >= reel.length:
+        warnings.append(
+            f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
+        )
+        return None
+    if begins + heard > reel.length:
+        warnings.append(
+            f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
+        )
+    chain = effect_voice(use, heard, head, begins)
+    return Voice(["-i", path], chain, hash_of(path))
 
 
 VOICE_SOURCES: list[Source] = [song_voice, clip_voices, inset_voices, effect_voices]
