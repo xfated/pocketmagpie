@@ -11,6 +11,16 @@
 # [tool.uv]
 # exclude-newer = "2026-12-15T00:00:00Z"
 # no-build = true
+#
+# # The default Linux wheels bring several GB of CUDA libraries.
+# [tool.uv.sources]
+# torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+# torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+#
+# [[tool.uv.index]]
+# name = "pytorch-cpu"
+# url = "https://download.pytorch.org/whl/cpu"
+# explicit = true
 # ///
 import gc
 import json

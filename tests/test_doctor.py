@@ -32,6 +32,60 @@ def mac(tmp_path, monkeypatch):
     return install
 
 
+@pytest.fixture
+def linux(mac, tmp_path, monkeypatch):
+    mac("lsof")
+    mac("ffmpeg", f"ffmpeg version 8.1 {' '.join([*doctor.FILTERS, 'libx264'])}")
+    monkeypatch.setattr(tools, "LSOF", str(tmp_path / "path/lsof"))
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    return mac
+
+
+def test_linux_on_x86_64_needs_no_video_chip_encoders(linux, capsys):
+    assert doctor.main() == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert "This computer has every tool PocketMagpie needs." in out
+
+
+def test_linux_needs_libx264(linux, capsys):
+    linux("ffmpeg", f"ffmpeg version 8.1 {' '.join(doctor.FILTERS)}")
+    assert doctor.main() == 1
+    assert "encoders: libx264." in capsys.readouterr().err
+
+
+def test_linux_without_lsof_is_told_how_to_get_it(linux, capsys):
+    linux("lsof", None)
+    assert doctor.main() == 1
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line == "lsof is missing. Fix: brew install lsof"
+
+
+def test_linux_names_what_needs_a_mac(linux, capsys):
+    assert doctor.main() == 0
+    out = capsys.readouterr().out
+    assert (
+        "Optional: these need a Mac: the video model, people cut-outs, faces and "
+        "objects for framing, text on screen, sound labels." in out
+    )
+
+
+def test_a_mac_is_not_told_what_needs_a_mac(mac, capsys):
+    assert doctor.main() == 0
+    out = capsys.readouterr().out
+    assert "need a Mac" not in out
+    assert "This Mac has every tool PocketMagpie needs." in out
+
+
+def test_linux_is_not_offered_a_cask_for_claude_code(linux, capsys):
+    linux("claude", None)
+    assert doctor.main() == 0
+    out = capsys.readouterr().out
+    assert "https://code.claude.com/docs/en/setup" in out
+    assert "--cask" not in out
+
+
 def test_names_every_missing_ffmpeg_feature(mac, capsys):
     mac("ffmpeg", "ffmpeg version 9.1")
     assert doctor.main() == 1
@@ -74,11 +128,19 @@ def test_claude_code_is_optional(mac, capsys):
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
-    [("machine", "x86_64"), ("system", "Linux"), ("mac_ver", ("14.7", (), ""))],
+    ("system", "machine", "version"),
+    [
+        ("Darwin", "x86_64", "15.0"),
+        ("Darwin", "arm64", "14.7"),
+        ("Linux", "arm64", "15.0"),
+        ("Linux", "aarch64", "15.0"),
+        ("Windows", "x86_64", "15.0"),
+    ],
 )
-def test_rejects_an_unsupported_computer(mac, monkeypatch, name, value):
-    monkeypatch.setattr(platform, name, lambda: value)
+def test_rejects_an_unsupported_computer(mac, monkeypatch, system, machine, version):
+    monkeypatch.setattr(platform, "system", lambda: system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+    monkeypatch.setattr(platform, "mac_ver", lambda: (version, (), ""))
     assert doctor.main() == 1
 
 

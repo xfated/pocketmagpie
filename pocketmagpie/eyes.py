@@ -47,6 +47,14 @@ class Watcher(Protocol):
     def watch(self, jobs: list[Job], scratch: Path) -> list[str]: ...
 
 
+def require_apple_silicon() -> None:
+    if not localmodel.on_apple_silicon():
+        raise UserError(
+            f"The {MODEL_NAME} runs only on a Mac with Apple silicon, "
+            "so it isn't fetched here."
+        )
+
+
 def model_list() -> ModelList:
     return ModelList.load(MODEL_LIST)
 
@@ -73,6 +81,7 @@ class LocalWatcher:
         return ENGINE_VERSION
 
     def check_ready(self) -> None:
+        require_apple_silicon()
         if not (self.model / "config.json").is_file():
             raise UserError(
                 f"The video model is missing: {tilde(self.model)}. Fix: run: "
@@ -143,6 +152,7 @@ def pinned() -> bool:
 
 
 def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> None:
+    require_apple_silicon()
     localmodel.fetch_pinned(
         model_list(), model_path(settings), ENGINE, MODEL_NAME, FETCH_COMMAND, run
     )

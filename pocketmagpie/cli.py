@@ -4301,9 +4301,9 @@ def cutouts_(
     is judged with pmag check-cutout under its id; check is that verdict, or null.
 
     People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
-    out and followed by the SAM 2.1 model, which needs Apple silicon and
-    `pmag models fetch cutouts`. It never refuses a point, so look at the result: a
-    point can give only a part of the thing (try --guess largest or another point), sky
+    out and followed by the SAM 2.1 model, which needs `pmag models fetch cutouts`; off
+    a Mac, only this works, because people and Apple Vision need a Mac. It never refuses
+    a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky
     between bare branches stays in, a thing that is covered or leaves the picture has
     empty frames that are never filled, and one that a crowd covers is lost.
 
@@ -4323,7 +4323,7 @@ def cutouts_(
     Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
     yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
-    the saved cut-outs. Needs a Mac.
+    the saved cut-outs.
     """
     target = _target(of, at, guess, also, without)
     folder = announced_folder()
@@ -5592,7 +5592,7 @@ def say_a_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs `pmag models fetch voice`."""
     folder = _open_folder_or_none()
     limits = folder_settings(folder).health if folder else HealthSettings()
     made = voiceover.say_sound(
@@ -6015,8 +6015,8 @@ def picture_from_clip(
     The picture is read from the original at its full size, cut to the thing's edges and
     kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that
     one frame, judged good: without one it is refused with the pmag cutouts command to
-    run first, on a Mac. Choose a frame where the whole thing is in the picture, sharp
-    and not covered.
+    run first (people need a Mac). Choose a frame where the whole thing is in the
+    picture, sharp and not covered.
     """
     target = _target(of, at_point, guess, also, without, "--at-point")
     made = sticker_from_clip(announced_folder(), clip, at, target, name, grow)
@@ -7327,13 +7327,10 @@ def fetch(
         voiceover.fetch_model()
         say("The voice model is ready.")
         return
-    if what is None and not localmodel.runs_here():
-        say(
-            "Skipped the video model and the cut-out model: they need a Mac with "
-            "Apple silicon."
-        )
-        return
-    if what == "watch" or (what is None and eyes.pinned()):
+    skip_watch = what is None and not localmodel.on_apple_silicon()
+    if skip_watch:
+        say("Skipped the video model: it needs a Mac with Apple silicon.")
+    elif what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())
         say("The video model is ready.")
     elif what is None:

@@ -7,7 +7,7 @@ import pytest
 from helpers import configure_text_parts, script
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, localmodel, text_engine
+from pocketmagpie import captions, localmodel, sam, text_engine
 from pocketmagpie.cli import app
 from pocketmagpie.state import Config, UserError, config_path
 
@@ -272,7 +272,8 @@ def test_models_fetch_gets_the_text_parts_on_every_computer(monkeypatch, args):
     weights = types.SimpleNamespace(beat_model=lambda: Path("/x"))
     monkeypatch.setitem(sys.modules, "pocketmagpie.models", weights)
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
-    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
+    monkeypatch.setattr(sam, "fetch_model", lambda: None)
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0
     assert "The parts that draw text are ready." in result.stdout

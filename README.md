@@ -21,8 +21,10 @@ changes often, so expect some rough edges.
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows,
-  Linux or Intel Macs.
+- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows or
+  Intel Macs. It also works on Linux x86_64, but with parts missing: the video model, people
+  and Apple Vision cut-outs, faces and objects for framing, text on screen and sound labels.
+  The app and `pmag chat` are still written for a Mac.
 - A paid Claude plan (Pro, Max or Team, for example) or an Anthropic API account. Claude does
   the editing through [Claude Code](https://code.claude.com/docs/en/setup), which the free
   plan doesn't include.

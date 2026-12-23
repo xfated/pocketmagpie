@@ -42,6 +42,10 @@ FORMAT_VERSION = 2
 LAND_EARLIER_FIX = "land the piece earlier, move `in` earlier, or end the inset earlier"
 NO_SUBJECT_FIX = "try the other --of, or another range."
 NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
+NEEDS_APPLE_VISION = (
+    "People and Apple Vision cut-outs need a Mac. Fix: here, cut out a thing at a point, "
+    "with cutouts.engine sam: pmag cutouts <clip> --of things --at x,y"
+)
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
@@ -646,8 +650,11 @@ def saved_cutouts(
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
     if not found.path.exists():
+        point = sam_point(target, folder_settings(folder).cutouts)
+        anywhere = point is not None and sys.platform != "darwin"
         raise UserError(
-            f"{named} has no saved cut-out. Fix: on a Mac, run {command}, "
+            f"{named} has no saved cut-out. Fix: {'' if anywhere else 'on a Mac, '}"
+            f"run {command}, "
             f"then {afterwards}"
         )
     _saved_report(found.path)
@@ -721,12 +728,12 @@ def clip_cutouts(
     end: Seconds | None,
     target: Target,
 ) -> CutoutsReport:
-    if sys.platform != "darwin":
-        raise UserError("Cut-outs need a Mac (Apple Vision).")
+    settings = folder_settings(folder).cutouts
+    if sys.platform != "darwin" and sam_point(target, settings) is None:
+        raise UserError(NEEDS_APPLE_VISION)
     found = _located(folder, clip, start, end, target, "change --start or --end.")
     if found.path.exists():
         return _saved_report(found.path)
-    settings = folder_settings(folder).cutouts
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
     pictures = pictures_of(found.proxy, size, first, total, found.rate)

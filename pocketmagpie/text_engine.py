@@ -6,12 +6,12 @@ from typing import NamedTuple
 
 from pocketmagpie.localmodel import SETUP_SECONDS
 from pocketmagpie.state import UserError, config
-from pocketmagpie.tools import node_version, run_program
+from pocketmagpie.tools import homebrew_bin, node_version, run_program
 
 VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
 NODE_FROM = (22, 19)
 # Homebrew keeps node@24 off the PATH, so that it never replaces the person's Node.
-NODE_BIN = "/opt/homebrew/opt/node@24/bin"
+NODE_BIN = homebrew_bin("node@24")
 # Chrome itself calls Google while it runs, so only the headless shell is used.
 BROWSERS = ".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell"
 REPORTS_AND_UPDATES_OFF = {

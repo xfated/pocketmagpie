@@ -42,9 +42,16 @@ HEIF_BRANDS = {b"heic", b"heix", b"mif1"}
 
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
+
+def homebrew_bin(formula: str) -> str:
+    mac = sys.platform == "darwin"
+    prefix = "/opt/homebrew" if mac else "/home/linuxbrew/.linuxbrew"
+    return f"{prefix}/opt/{formula}/bin"
+
+
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
 # PATH may be the standard build, which has no zscale.
-FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
+FFMPEG_FULL_BIN = homebrew_bin("ffmpeg-full")
 NTSC_DENOMINATOR = 1001
 FFMPEG_LOG_PREFIX = r"^\[[^]\n]* @ 0x[0-9a-f]+\] "
 
@@ -766,7 +773,13 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-LSOF = "/usr/sbin/lsof"
+def lsof_path() -> str:
+    if sys.platform == "darwin":
+        return "/usr/sbin/lsof"
+    return shutil.which("lsof") or "/usr/bin/lsof"
+
+
+LSOF = lsof_path()
 
 
 def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:

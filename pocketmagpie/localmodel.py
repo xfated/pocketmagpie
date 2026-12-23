@@ -47,7 +47,7 @@ class ModelList(State):
         return self.revision is not None and bool(self.files)
 
 
-def runs_here() -> bool:
+def on_apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
@@ -173,10 +173,6 @@ def fetch_pinned(
     fetch_command: str,
     run: Callable[..., None] = run_program,
 ) -> None:
-    if not runs_here():
-        raise UserError(
-            f"The {what} runs only on a Mac with Apple silicon, so it isn't fetched here."
-        )
     if not listed.pinned:
         raise UserError(
             f"The {what} isn't pinned yet, so it can't be fetched. "

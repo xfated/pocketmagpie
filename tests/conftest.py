@@ -155,7 +155,7 @@ def memory_is_normal(monkeypatch):
 def mac(monkeypatch):
     from pocketmagpie import localmodel
 
-    monkeypatch.setattr(localmodel, "runs_here", lambda: True)
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: True)
 
 
 @pytest.fixture

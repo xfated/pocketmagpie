@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -14,15 +15,23 @@ def fake_model():
     (folder / "config.json").write_text("{}")
 
 
-def test_the_model_needs_apple_silicon_and_names_both_fixes(monkeypatch):
-    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
-    with pytest.raises(
-        UserError, match="Apple silicon.*pmag set-folder cutouts.engine=vision"
-    ):
-        sam.check_ready()
+def test_off_a_mac_a_missing_model_does_not_offer_apple_vision(monkeypatch, never_run):
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(UserError, match="missing.*pmag models fetch cutouts$"):
+        sam.check_ready(never_run)
 
 
-def test_a_model_that_is_not_fetched_names_both_fixes(mac, installed, never_run):
+def test_a_fetched_model_is_ready_on_linux(monkeypatch, installed, never_run):
+    monkeypatch.setattr(sys, "platform", "linux")
+    fake_model()
+    installed(sam.ENGINE)
+    sam.check_ready(never_run)
+
+
+def test_a_model_that_is_not_fetched_names_both_fixes(
+    monkeypatch, installed, never_run
+):
+    monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(
         UserError,
         match="missing.*pmag models fetch cutouts, or.*pmag set-folder cutouts.engine=vision",
@@ -91,7 +100,8 @@ def test_a_reply_with_the_wrong_number_of_mattes_is_refused(mac, uv, tmp_path):
         cut(tmp_path, program)
 
 
-def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(mac, uv):
+def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(monkeypatch, uv):
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
     commands = []
 
     def program(command, **options):

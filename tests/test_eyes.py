@@ -115,20 +115,21 @@ def test_fetch_without_an_argument_skips_a_model_that_is_not_pinned(mac, monkeyp
     assert CliRunner().invoke(app, ["models", "fetch", "other"]).exit_code != 0
 
 
-def test_fetch_skips_the_video_model_off_apple_silicon_and_names_it_refuses(
+def test_fetch_off_apple_silicon_skips_only_the_video_model_unless_it_is_named(
     monkeypatch,
 ):
     from pocketmagpie import models
 
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
-    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
     monkeypatch.setattr(eyes, "pinned", lambda: True)
+    monkeypatch.setattr(sam, "fetch_model", lambda: None)
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0
     assert (
-        "Skipped the video model and the cut-out model: they need a Mac with Apple "
-        "silicon." in result.stdout
+        "Skipped the video model: it needs a Mac with Apple silicon." in result.stdout
     )
+    assert "The cut-out model is ready." in result.stdout
     named = CliRunner().invoke(app, ["models", "fetch", "watch"])
     assert named.exit_code == 1
     assert "only on a Mac with Apple silicon" in named.stderr
@@ -143,7 +144,7 @@ def test_the_video_model_runs_only_on_apple_silicon(
 ):
     monkeypatch.setattr(localmodel.sys, "platform", system)
     monkeypatch.setattr(localmodel.platform, "machine", lambda: machine)
-    assert localmodel.runs_here() is expected
+    assert localmodel.on_apple_silicon() is expected
 
 
 def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
@@ -175,8 +176,16 @@ def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
     assert result.stdout.splitlines() == ["The captions model is ready."]
 
 
+def test_the_watcher_refuses_off_apple_silicon_before_it_looks_for_files(
+    tmp_path, monkeypatch, never_run
+):
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
+    with pytest.raises(UserError, match="video model runs only on a Mac"):
+        LocalWatcher(tmp_path / "model", never_run).check_ready()
+
+
 def test_the_watcher_needs_the_model_and_uv_only_to_install_its_parts(
-    tmp_path, monkeypatch, installed, never_run
+    mac, tmp_path, monkeypatch, installed, never_run
 ):
     model = tmp_path / "model"
     with pytest.raises(UserError, match="model is missing.*pmag models fetch watch"):
@@ -190,7 +199,9 @@ def test_the_watcher_needs_the_model_and_uv_only_to_install_its_parts(
     LocalWatcher(model, never_run).check_ready()
 
 
-def test_parts_that_cannot_be_installed_stop_the_watcher_before_any_clip(tmp_path, uv):
+def test_parts_that_cannot_be_installed_stop_the_watcher_before_any_clip(
+    mac, tmp_path, uv
+):
     (tmp_path / "config.json").write_text("{}")
 
     def program(command, **options):

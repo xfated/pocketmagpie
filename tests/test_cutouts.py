@@ -20,6 +20,7 @@ from pocketmagpie.cutouts import (
     parse_point,
     pick,
     report_of,
+    saved_cutouts,
     smooth_edged,
     unpack,
 )
@@ -221,11 +222,50 @@ def test_more_points_are_in_the_command_that_makes_the_cut_out():
     assert made == (f"{command_for()} --also 0.1,0.2 --also 0.3,0.4 --without 0.9,0.8")
 
 
-def test_cutouts_off_a_mac_say_so(pmag_in_folder, monkeypatch):
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["--of", "things"],
+        ["--of", "people", "--at", "0.4,0.5"],
+    ],
+)
+def test_off_a_mac_what_apple_vision_cuts_out_is_refused_and_a_point_is_offered(
+    pmag_in_folder, monkeypatch, arguments
+):
     monkeypatch.setattr(sys, "platform", "linux")
-    result = pmag("cutouts", "c001")
+    result = pmag("cutouts", "c001", *arguments)
     assert result.exit_code != 0
-    assert "Cut-outs need a Mac (Apple Vision)." in result.stderr
+    assert "People and Apple Vision cut-outs need a Mac." in result.stderr
+    assert "pmag cutouts <clip> --of things --at x,y" in result.stderr
+
+
+def test_off_a_mac_a_thing_at_a_point_is_cut_out(pmag_in_folder, monkeypatch):
+    sam_cuts(monkeypatch)
+    monkeypatch.setattr(sys, "platform", "linux")
+    disc_clip(pmag_in_folder)
+    where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5]
+    result = pmag(*where, "--json")
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["frames"] == 5
+
+
+@pytest.mark.parametrize(
+    ("platform", "of", "start"),
+    [
+        ("darwin", Of.things, "on a Mac, run pmag"),
+        ("linux", Of.things, "Fix: run pmag"),
+        ("linux", Of.people, "on a Mac, run pmag"),
+    ],
+)
+def test_a_missing_cut_out_asks_for_a_mac_only_when_making_it_needs_one(
+    pmag_in_folder, monkeypatch, platform, of, start
+):
+    disc_clip(pmag_in_folder)
+    monkeypatch.setattr(sys, "platform", platform)
+    target = Target(of, (0.4, 0.5))
+    with pytest.raises(UserError, match=start):
+        saved_cutouts(open_folder(pmag_in_folder), "c001", 0, 0.5, target)
 
 
 @pytest.fixture
