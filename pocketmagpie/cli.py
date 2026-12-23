@@ -1924,7 +1924,7 @@ def build(
     is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
+    speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
     flash, shadow, paint, outline, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur}: x and y are the centre
@@ -1966,7 +1966,7 @@ def build(
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
     needs a matte, without soft.
-    At most three insets can be on screen at once. An inset's `sound` is a level
+    At most six insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a
@@ -1974,7 +1974,19 @@ def build(
     `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and
     `cells` {columns, rows, share, hold} rounds it to a grid over the box: a cell shows
     whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold`
-    seconds after it was last covered (0 to 2, default 0.3).
+    seconds after it was last covered (0 to 2, default 0.3). `within` is a second matte,
+    with the same settings: the inset shows only where both are white. It needs `matte`,
+    and a matte cut from the inset's own clip, such as subject, can only be `matte`.
+    `matte_over` is box (default) or frame. frame draws `matte` and `within` at the
+    frame's size, their places and sizes (also `soft`, `cells` and a box's height in a
+    matte's settings) as parts of the frame, and the inset shows the part under its
+    box, while its picture still fills the box. So the cells of a grid with the same
+    line keys fit with no gap, also where the lines bend, and `outline` follows the
+    lines, not the box. x and y of its box can be keys, and the box can reach outside
+    the frame: the matte stays put on the frame while the box slides under it, so a box
+    can slide out while a matte of a line bends its lower edge. It needs `matte`, no
+    keys for scale or rotation (opacity can), no rotation or motion_blur, no `window`,
+    and no matte cut from the inset's own clip.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's

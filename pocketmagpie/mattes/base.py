@@ -1,9 +1,9 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import Field, create_model, model_validator
 
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import Fraction, Mask
 from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, eased
 from pocketmagpie.state import Folder, State, UserError
 from pocketmagpie.toolkit import Registry
@@ -119,12 +119,11 @@ def check(
 
 
 def inset_problem(inset: "Inset", fps: float) -> str | None:
-    assert inset.matte
-    check_inset = find(inset.matte.matte).extra.get("for_inset")
-    problem: str | None = (
-        check_inset(inset.matte.settings, inset, fps) if check_inset else None
-    )
-    return problem
+    for mask in inset.mattes:
+        check_inset = find(mask.matte).extra.get("for_inset")
+        if check_inset and (problem := check_inset(mask.settings, inset, fps)):
+            return str(problem)
+    return None
 
 
 def grey_frames(on: Window, lum: str) -> str:
@@ -144,12 +143,29 @@ def progress(on: Window) -> str:
     return f"({start:.6f}+({stop - start:.6f})*{shaped})"
 
 
+def edit_problems(found: "Sequence[Inset]", fps: float) -> list[str]:
+    problems = []
+    for number, inset in enumerate(found, 1):
+        for mask in inset.mattes:
+            check_edit = find(mask.matte).extra.get("for_edit")
+            if check_edit and (
+                problem := check_edit(mask.settings, number, found, fps)
+            ):
+                problems.append(f"Inset {number}: {problem}")
+    return problems
+
+
 def used_versions(names: Iterable[str]) -> dict[str, str]:
     return {f"mattes/{name}": str(find(name).version) for name in names}
 
 
 def cut_from_the_inset(name: str) -> bool:
     return bool(find(name).extra.get("cut_from_the_inset"))
+
+
+def edge_is_soft(mask: Mask) -> bool:
+    soft = find(mask.matte).extra.get("edge_is_soft")
+    return bool(soft and soft(mask.settings))
 
 
 def refuse_outside_an_inset(name: str) -> str:

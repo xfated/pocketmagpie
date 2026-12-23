@@ -186,6 +186,14 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
   The `noise` matte opens the inset through blotches like ink, or as a torn edge.
+  `within` is a second matte that also limits the inset: it shows only where both are white.
+  `"matte_over": "frame"` draws `matte` and `within` over the whole frame instead, with their
+  places as parts of the frame, while the picture still fills the box. For a grid whose lines run
+  over the whole frame and bend together, give each cell a box a little larger than the cell and
+  the same line keys: the cells meet on the lines with no gap, and `outline` follows the lines.
+  Such a box can move by `x` and `y` keys and reach outside the frame: the matte stays put on the
+  frame while the box slides under it (see the effects skill, **Balloon lifts the scene**). It can't
+  scale or turn by keys, and takes no `rotation` or `motion_blur`.
   The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
@@ -198,7 +206,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
-- At most three insets can be on screen at the same time, a clip that is too short is refused
+- At most six insets can be on screen at the same time, a clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
 - For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip

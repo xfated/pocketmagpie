@@ -524,6 +524,45 @@ def smooth_edged(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
     )
 
 
+# Chosen on a giraffe, a balloon and a small bird, 1280 high: no rim of the old background
+# is left, and the bird keeps the feathers of its wing tips.
+MOST_BLUR_OF_HEIGHT = 2 / 1280
+BLUR_OF_CUT_OUT_SIDE = 0.0045
+CLEAR_BELOW, SOLID_ABOVE = 0.7, 0.98
+# Longer than an eyelash, which looks ragged untrimmed.
+POLE_LENGTH_OF_HEIGHT = 24 / 1280
+POLE_FADES_IN_BETWEEN = 0.75, 1.25
+
+
+def trimmed_and_soft(
+    matte: NDArray[np.uint8], sized_by: NDArray[np.uint8]
+) -> NDArray[np.uint8]:
+    height = matte.shape[0]
+    side = float(np.count_nonzero(sized_by > HALF)) ** 0.5
+    sigma = min(MOST_BLUR_OF_HEIGHT * height, BLUR_OF_CUT_OUT_SIDE * side)
+    if not sigma:
+        return matte
+    blurred = cv2.GaussianBlur(matte, (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
+    steepness = 1 / (SOLID_ABOVE - CLEAR_BELOW)
+    trimmed = cv2.addWeighted(
+        blurred, steepness, blurred, 0, -255 * CLEAR_BELOW * steepness
+    )
+    near = np.ones((2 * ceil(2 * sigma) + 1,) * 2, np.uint8)
+    lost = matte > cv2.dilate(trimmed, near)
+    kept = _kept_by_length(lost, POLE_LENGTH_OF_HEIGHT * height)
+    return np.rint(trimmed + kept * (matte.astype(np.float32) - trimmed)).astype(
+        np.uint8
+    )
+
+
+def _kept_by_length(parts: Matte, length: float) -> NDArray[np.float32]:
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(parts.astype(np.uint8))
+    sides = stats[:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]]
+    longest = np.asarray(sides.max(axis=1) / length, np.float64)
+    share = np.interp(longest, POLE_FADES_IN_BETWEEN, (0, 1)).astype(np.float32)
+    return np.asarray(share[labels] * parts, np.float32)
+
+
 @cache
 def _hashed(path: Path, modified: int, size: int) -> str:
     return file_hash(path)
