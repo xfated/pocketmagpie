@@ -232,21 +232,15 @@ def cut_boxes(
     folder: Path,
     frames: Any,
     found: list[list[Any]],
-    edge: int,
     device: str,
     dtype: Any,
 ) -> list[Any]:
     import torch
-    from transformers import Sam2Config, Sam2Model, Sam2Processor
+    from transformers import Sam2Model, Sam2Processor
 
-    config = Sam2Config.from_pretrained(folder, local_files_only=True)
+    # At 512 px, parts of a person lying on a sofa were missing on many frames.
     processor = Sam2Processor.from_pretrained(folder, local_files_only=True)
-    if edge != FIRST_EDGE:
-        with_edge(config, processor, edge)
-        processor.target_size = edge
-    model = Sam2Model.from_pretrained(
-        folder, config=config, dtype=dtype, local_files_only=True
-    )
+    model = Sam2Model.from_pretrained(folder, dtype=dtype, local_files_only=True)
     model = model.to(device).eval()
     mattes = []
     with torch.inference_mode():
@@ -283,9 +277,7 @@ def boxes(request: Path, reply: Path) -> None:
     device, dtype = device_and_dtype()
     found = detect(Path(asked["detector"]), frames, asked["count"], device)
     free(device)
-    mattes = cut_boxes(
-        Path(asked["model"]), frames, found, asked["edge"], device, dtype
-    )
+    mattes = cut_boxes(Path(asked["model"]), frames, found, device, dtype)
     height, width = frames.shape[1:3]
     empty = np.empty((0, -(-height * width // 8)), np.uint8)
     np.savez(

@@ -1755,7 +1755,8 @@ def _rapidocr() -> Any:
     # Imported here because it takes long to load, and a Mac doesn't install it.
     from rapidocr import RapidOCR
 
-    return RapidOCR(params={"Global.log_level": "critical"})
+    # Titles scored 0.95 or more, and garbled print on clothes 0.55 to 0.69.
+    return RapidOCR(params={"Global.log_level": "critical", "Global.text_score": 0.75})
 
 
 def _rapidocr_text(picture: Picture) -> list[SeenText]:

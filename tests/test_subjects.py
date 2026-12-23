@@ -108,7 +108,7 @@ def test_the_boxes_reply_is_split_by_frame(mac, uv, tmp_path):
             people=np.array([True, False, True]),
         )
 
-    found = subjects.mattes(tmp_path / "f.npy", 3, 512, HealthSettings(), program)
+    found = subjects.mattes(tmp_path / "f.npy", 3, HealthSettings(), program)
 
     assert [[(int(b[0]), p) for b, p in each] for each in found] == [
         [(1, True), (2, False)],
@@ -116,7 +116,6 @@ def test_the_boxes_reply_is_split_by_frame(mac, uv, tmp_path):
         [(3, True)],
     ]
     assert seen["mode"] == "boxes"
-    assert seen["asked"]["edge"] == 512
     assert seen["asked"]["detector"] == str(subjects.model_path())
     assert seen["asked"]["model"] == str(sam.model_path())
 

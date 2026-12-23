@@ -548,9 +548,9 @@ def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps():
 def finder_finds(monkeypatch, found):
     asked = []
 
-    def mattes(frames, count, edge, limits):
+    def mattes(frames, count, limits):
         pictures = np.load(frames, mmap_mode="r")
-        asked.append((count, edge))
+        asked.append(count)
         return [found(pictures[n][..., 0] > 200) for n in range(count)]
 
     monkeypatch.setattr(sys, "platform", "linux")
@@ -586,7 +586,7 @@ def test_off_a_mac_the_finder_cuts_out_people_together_or_one_thing(
     assert result.exit_code == 0, result.stderr
     saved = load_saved(pmag_in_folder / json.loads(result.stdout)["path"])
     assert bool(saved.matte(0)[:30, :30].any()) is corner_is_cut_out
-    assert asked == [(5, 512)]
+    assert asked == [5]
 
 
 def test_off_a_mac_a_cut_out_saved_on_a_mac_is_still_the_one_used(
@@ -598,7 +598,6 @@ def test_off_a_mac_a_cut_out_saved_on_a_mac_is_still_the_one_used(
     monkeypatch.setattr(sys, "platform", "linux")
     own = where()
     assert own != mac_path
-    assert own != where(by=CutoutsSettings(detail="careful"))
     mac_path.parent.mkdir(parents=True)
     mac_path.touch()
     assert where() == mac_path

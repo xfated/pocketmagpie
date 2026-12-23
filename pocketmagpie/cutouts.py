@@ -408,8 +408,8 @@ def _engine_key(
 ) -> list[Any]:
     if sam_point(target, settings) is None and finder:
         revisions = [subjects.model_list().revision, sam.model_list().revision]
-        engine: list[Any] = ["dfine+sam2", *revisions, settings.detail]
-        engine += [settings.follow, settings.fill]
+        engine: list[Any] = ["dfine+sam2", *revisions, settings.follow]
+        engine += [settings.fill]
     elif sam_point(target, settings) is None:
         engine = ["vision", settings.quality, settings.follow, settings.fill]
     else:
@@ -794,7 +794,6 @@ def _finder_mattes(
     size: tuple[int, int],
     total: int,
     of: Of,
-    settings: CutoutsSettings,
 ) -> Iterator[list[Matte]]:
     with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
         frames = Path(made) / "frames.npy"
@@ -802,7 +801,7 @@ def _finder_mattes(
         if not count:
             return
         limits = folder_settings(folder).health
-        found = subjects.mattes(frames, count, sam.EDGES[settings.detail], limits)
+        found = subjects.mattes(frames, count, limits)
     shape = (size[1], size[0])
     for each in found:
         yield _mattes_of(each, of, shape)
@@ -844,7 +843,7 @@ def clip_cutouts(
     else:
         if finder:
             subjects.check_ready()
-            mattes = _finder_mattes(folder, pictures, size, total, target.of, settings)
+            mattes = _finder_mattes(folder, pictures, size, total, target.of)
         else:
             mattes = mattes_in(pictures, target.of, settings.quality)
         kept = follow(

@@ -63,14 +63,21 @@ def fetch_model(run: Callable[..., None] = run_program) -> None:
 def mattes(
     frames: Path,
     count: int,
-    edge: int,
     limits: HealthSettings,
     run: Callable[..., None] = run_program,
 ) -> Reply:
     scratch = frames.parent
     reply = scratch / "mattes.npz"
-    asked = {"model": str(sam.model_path()), "edge": edge}
-    _ask("boxes", asked, frames, count, reply, scratch, limits, run)
+    _ask(
+        "boxes",
+        {"model": str(sam.model_path())},
+        frames,
+        count,
+        reply,
+        scratch,
+        limits,
+        run,
+    )
     with np.load(reply) as made:
         bits, per_frame, people = made["bits"], made["per_frame"], made["people"]
     if len(per_frame) != count or not per_frame.sum() == len(bits) == len(people):

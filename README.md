@@ -25,8 +25,8 @@ changes often, so expect some rough edges.
   Intel Macs. It also works on Linux x86_64, where other models that run on the processor
   stand in for Apple's: llama.cpp watches clips, D-FINE and SAM 2.1 find and cut out people
   and things, RapidOCR reads text on screen and YAMNet names sounds. They find less than on a
-  Mac (no faces for framing, for one), and watching takes a few minutes for each part of a
-  clip. The app and `pmag chat` are still written for a Mac.
+  Mac (no faces for framing, for one), and watching takes a minute or two for each part of
+  a clip. The app and `pmag chat` are still written for a Mac.
 - A paid Claude plan (Pro, Max or Team, for example) or an Anthropic API account. Claude does
   the editing through [Claude Code](https://code.claude.com/docs/en/setup), which the free
   plan doesn't include.
