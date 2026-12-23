@@ -13,7 +13,7 @@ do each step; this one says what changes:
   video. Make no variants.
 - Without the video model, study the clips from frames.
 - What only their yes allows stays undone, and goes in the last message if it matters: cutting
-  or joining a song, lyrics on screen, a sound download, clip readers, a final, cleaning.
+  or joining a song, lyrics on screen (unless a reference has them, below), a sound download, clip readers, a final, cleaning.
 
 ## 1. The brief, without a stop
 

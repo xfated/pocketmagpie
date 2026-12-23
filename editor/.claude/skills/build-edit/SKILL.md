@@ -6,7 +6,7 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 # Building the edit
 
 With a reference in the brief, read follow-reference first: it gives the cuts, the caption times, the
-words, the font and the style to build with, and wins over the presets and font rules here.
+words, the font and the style to build with.
 
 ## Two ways in
 

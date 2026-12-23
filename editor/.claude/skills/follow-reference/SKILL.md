@@ -23,16 +23,18 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   `clips`. Numbers that come back, such as 4 5 6 7 8 9 4 5 6 7 8 9, are a loop of the same few
   clips. `pace` is only an average: never build from it.
 - **Captions:** each text with its times, how many words at once, how long each stays, where it
-  sits (`x`, `y`) and how large (`height`). Font and case come from the storyboards.
+  sits (`x`, `y`) and how large (`height`). Its case comes from the storyboards.
 - **How the letters are coloured:** `ink`. With `inverts`, the letters turn the picture behind
   them to its opposite, so one word can be teal over sand and white over dark hair. That is the
   `text` effect with `blend` `difference` and the `colour` that `ink` gives, with no shadow. It is
   not a see-through teal. `solid` is one colour, and `see_through` lets the picture show. When
-  `ink` is null, look at a word that lies over both a dark and a light part.
+  `ink` is null, look at a word that lies over both a dark and a light part. `ink` is measured from
+  a few frames and can be wrong, so check it there too.
 - **Font:** `fonts` of each text names the set's fonts shaped most like its letters, nearest
   first. Take the name that comes first for the most words of one look. Before you choose, look at
   the letters R, G, M and W on the sheet beside the first two names. `alike` under 0.8 is a
-  guess, and a text without `fonts` could not be measured.
+  guess, and a text without `fonts` could not be measured. A title that changes its font at each cut is
+  read as one text: see the changes on the sheets, and draw each piece as its own `text` effect.
 - **Joins:** its transitions and where they fall on the song.
 - **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
   opening, its peak and its ending.
@@ -43,8 +45,8 @@ In the pitch, `from_reference` says how each of these is followed, or why one is
 
 Build run by run: the same number of shots, at the same reel times when the song is the same, and
 otherwise at the same number of beats. A run of very short shots only works at its own
-speed: shots twice as long feel slow, not calmer. Give each kind of shot the reference uses to
-your own nearest one: people where it shows people, a wide view where it shows one.
+speed: shots twice as long feel slow, not calmer. For each kind of shot it shows,
+use your nearest one: people where it shows people, a wide view where it shows one.
 
 In a loop, use as many clips as it does, in the same order each time round. What the user
 said about repeats wins over the loop: when they don't want to see a clip again, keep the cuts and
@@ -60,14 +62,15 @@ time in this reel. When the brief takes its captions:
   late or early. Use `lyrics` only for a part of the song that the reference doesn't cover, and
   tell the user which words those are.
 - Show the words it shows. The reading can miss a word that is up very briefly, or misread one,
-  so when a line seems to skip a word, look at the sheets before you leave it out. Take no
-  sign in the footage for a caption.
+  so when a line seems to skip a word, look at the sheets before you leave it out. Don't
+  take a sign in the footage for a caption.
 - A word stays up until it is gone from the screen: a line that builds up is read as a new text
   with each word, so its first word ends with the last of them.
 
 A song's words are someone else's: they go on screen when the brief takes the reference's lyric
 captions or the user says yes. Text that the reference's maker wrote, such as a title, a name or
-an @handle, is never copied. Its style is: put the user's own title there, drawn the same way.
+an @handle, is never copied. Copy its style only: put the user's own title there, drawn the same
+way.
 
 `song` is null when it is another song, version or speed, and `missing.song` says so. Then take
 the style and the rhythm, not the times. If the user says it is the same
@@ -93,7 +96,7 @@ same comparison alone.
 4. **Letters.** `words.place` has the usual middle and height of both, and `words.ink` how the
    letters are coloured. Both must match.
 5. **Side by side.** Read every sheet in `sheets`: the reference is on the left and the draft on
-   the right, at the same time, through the whole reel. This is where you find what no number
+   the right, at the same time, for as long as the reference lasts. This is where you find what no number
    says. For each pair ask what the reference has that the draft doesn't: the font, its weight,
    case and line breaks, whether a title changes its font at a cut, a word that grows,
    shrinks or fades while it is up, people in the shot, what moves, and the ending.
@@ -102,7 +105,8 @@ same comparison alone.
    changes from shot to shot: grade the shots to match each other. `transitions` counts the kinds.
 
 `pmag reference <name> --draft --from <s> --json` lines the two up by hand, with the reference
-starting at that second of the reel.
+starting at that second of the reel. The review pack can't know that second: its `cuts`, `runs`
+and `words` are then null, which means not checked, so run this command after every render.
 
 Fix every difference, or have a reason from the user's words, the brief or the footage, and
 compare again after each round. Show no draft with a cut or a caption off its time without such a

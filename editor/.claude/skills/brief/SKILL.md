@@ -22,10 +22,11 @@ If there is, `pmag reference --json` lists the ones the user added. If it isn't 
 the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
 `pmag reference add <file>` in their own terminal): only they can add one.
 
-Read it once with `pmag reference <name> --json`, and read every page and look at its `storyboards`. It
-gives the `runs` of shots of one length (start here), the shots with their lengths, look and the transition into the next, the pace in each
-part, how the cuts sit on the beat (`rhythm`), the text on screen and how its letters are coloured (`ink`), the speech and the
-loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
+Read it once with `pmag reference <name> --json`, every page of it, and look at its
+`storyboards`. It gives the `runs` of shots of one length (start here), the shots with their
+lengths, look and the transition into the next, the pace in each part, how the cuts sit on the
+beat (`rhythm`), the text on screen with how its letters are coloured (`ink`) and the nearest
+`fonts`, the speech and the loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
 `cut_out` (a flat colour behind a cut-out subject), and `sounds` lists the sounds that line up
 with a picture change (tick, click, hit, whoosh), off the beat when the beats are
 known. `missing` says what could not be read.
