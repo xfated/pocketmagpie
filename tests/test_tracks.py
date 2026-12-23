@@ -1,0 +1,280 @@
+import json
+import os
+from types import SimpleNamespace
+
+import pytest
+
+from pocketmagpie import chat, tracks
+from pocketmagpie.analyse import analyse_step
+from pocketmagpie.assemble import Head, Revision, add_revision, load_revision
+from pocketmagpie.moments import _named_in_any_brief
+from pocketmagpie.notes import brief, set_brief
+from pocketmagpie.project import (
+    ProjectSettings,
+    analysis_folder,
+    change_settings,
+    project_folder,
+    project_settings,
+    track_of_video,
+    video_prefix,
+)
+from pocketmagpie.proxies import proxies_step
+from pocketmagpie.render import render_step, rendered
+from pocketmagpie.song import song_path
+from pocketmagpie.state import (
+    Folder,
+    UserError,
+    active_folder,
+    activities,
+    open_folder,
+    recorded,
+    saved_tracks,
+    tracks_path,
+)
+
+
+@pytest.fixture
+def old_project(tmp_path, monkeypatch):
+    monkeypatch.delenv("PMAG_TRACK", raising=False)
+    root = tmp_path / "Trip"
+    root.mkdir()
+    folder = open_folder(root)
+    set_brief(folder, {"mood": "calm", "people": ["Ana"]})
+    change_settings(folder, {"length": 20})
+    song_path(folder).parent.mkdir(parents=True)
+    song_path(folder).write_bytes(b"song")
+    cut = Revision(
+        alternative="a",
+        revision=1,
+        parent=None,
+        command="assemble",
+        settings=ProjectSettings(),
+        clips=[],
+    )
+    edits = project_folder(folder) / "edits"
+    cut.save(edits / "a/r0001.json")
+    Head(alternative="a", revision=1).save(edits / "head.json")
+    return folder
+
+
+def files(folder):
+    return {
+        path.relative_to(folder.state).as_posix(): path.read_bytes()
+        for path in folder.state.rglob("*")
+        if path.is_file() and path.suffix != ".lock" and path.name != "activity.jsonl"
+    }
+
+
+def answered(pmag, *args):
+    result = pmag(*args, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def as_claude(monkeypatch):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+
+
+def chat_is_running(monkeypatch):
+    monkeypatch.setattr(chat, "running_chat", lambda: SimpleNamespace(started=None))
+
+
+def test_reading_an_old_project_writes_nothing(pmag, old_project):
+    before = files(old_project)
+    assert pmag("active").stdout.startswith(f"Folder: {old_project.root}\n")
+    assert answered(pmag, "status")["track"] is None
+    assert "track" not in answered(pmag, "active")
+    [first] = answered(pmag, "track")["tracks"]
+    assert (first["id"], first["current"], first["revision"]) == ("first", True, 1)
+    assert pmag("track", "switch", "first").exit_code == 0
+    assert files(old_project) == before
+    folder = active_folder()
+    assert project_folder(folder) == folder.state / "project"
+    assert video_prefix(folder) == "trip"
+    assert not tracks_path(folder.root).exists()
+
+
+def test_tracks_keep_the_video_apart_and_share_the_footage(pmag, old_project):
+    first = active_folder()
+    assert answered(pmag, "track", "new", "Grand scenic")["track"] == {
+        "id": "grand-scenic",
+        "name": "Grand scenic",
+    }
+    grand = active_folder()
+    assert grand.own == grand.state / "tracks/grand-scenic"
+    assert brief(grand).mood == ""
+    assert project_settings(grand) == ProjectSettings()
+    assert not song_path(grand).exists()
+    with pytest.raises(UserError, match="no cut yet"):
+        load_revision(grand)
+    assert brief(first).mood == "calm"
+    assert _named_in_any_brief(grand) == ["Ana"]
+    assert analysis_folder(grand) == project_folder(first)
+    for step in (proxies_step, analyse_step):
+        assert step(grand).stamps == step(first).stamps
+    for final in (False, True):
+        mine, theirs = render_step(grand, final=final), render_step(first, final=final)
+        assert mine.stamps != theirs.stamps
+        assert mine.lock == theirs.lock
+    assert pmag("active").stdout.startswith(
+        f"Folder: {grand.root} (track: Grand scenic)\n"
+    )
+    assert answered(pmag, "status")["track"]["id"] == "grand-scenic"
+
+
+def test_a_copy_starts_the_same_and_leaves_its_source_as_it_was(pmag, old_project):
+    before = files(old_project)
+    answered(pmag, "track", "new", "Couple", "--copy")
+    copy = active_folder()
+    assert brief(copy).mood == "calm"
+    assert song_path(copy).read_bytes() == b"song"
+    set_brief(copy, {"mood": "wild"})
+    cut = load_revision(copy)
+    change_settings(copy, {"length": 45})
+    add_revision(copy, cut, "set", [])
+    assert load_revision(copy).revision == 2
+    after = files(old_project)
+    assert {name: after[name] for name in before} == before
+
+
+def test_claude_stays_on_its_track_when_the_user_switches(
+    pmag, old_project, monkeypatch
+):
+    pmag("track", "new", "Grand")
+    pmag("track", "switch", "First track")
+    chat_is_running(monkeypatch)
+    answer = answered(pmag, "track", "switch", "Grand")
+    assert "Claude carries on in First track" in answer["note"]
+    assert active_folder().track == "grand"
+    as_claude(monkeypatch)
+    assert active_folder().track == "first"
+    shown = answered(pmag, "active")
+    assert (shown["track"]["id"], shown["user_track"]["id"]) == ("first", "grand")
+    assert "the user is looking at Grand" in pmag("active").stdout
+    rows = answered(pmag, "track")["tracks"]
+    assert [row["yours"] for row in rows] == [True, False]
+    answered(pmag, "track", "switch", "grand")
+    assert active_folder().track == "grand"
+
+
+def test_a_new_chat_starts_on_the_track_of_the_user(pmag, old_project, monkeypatch):
+    pmag("track", "new", "Grand")
+    chat_is_running(monkeypatch)
+    pmag("track", "switch", "first")
+    assert saved_tracks(old_project.root).claude == "grand"
+    monkeypatch.setattr(chat, "require_claude", lambda: None)
+    monkeypatch.setattr(chat, "start_app", lambda *args: None)
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *args: 0)
+    chat.start(0, None)
+    assert saved_tracks(old_project.root).claude is None
+
+
+def test_a_command_stays_on_one_track(old_project):
+    tracks.new_track(old_project.root, "Grand", copy=False, chat_running=False)
+    with recorded("render"):
+        assert active_folder().track == "grand"
+        tracks.switch_track(old_project.root, "first", chat_running=False)
+        assert active_folder().track == "grand"
+    assert active_folder().track == "first"
+
+
+def test_a_conversation_of_one_track_keeps_it(pmag, old_project, monkeypatch):
+    pmag("track", "new", "Grand")
+    pmag("track", "new", "Couple")
+    monkeypatch.setenv("PMAG_TRACK", "grand")
+    as_claude(monkeypatch)
+    assert active_folder().track == "grand"
+    answer = answered(pmag, "track", "switch", "first")
+    assert "stays on its track" in answer["note"]
+    assert saved_tracks(old_project.root).claude is None
+    assert active_folder().track == "grand"
+    monkeypatch.setenv("PMAG_TRACK", "gone")
+    with pytest.raises(UserError, match="PMAG_TRACK"):
+        active_folder()
+    assert pmag("track").exit_code == 0
+
+
+def test_videos_are_listed_by_the_track_that_made_them(old_project):
+    for name in ("Grand", "Grand scenic"):
+        tracks.new_track(old_project.root, name, copy=False, chat_running=False)
+    made = {
+        "first": "trip-reel-r1-draft-0123abcd.mp4",
+        "grand": "trip--grand-reel-r1-draft-0123abcd.mp4",
+        "grand-scenic": "trip--grand-scenic-reel-r2b-draft-0123abcd.mp4",
+    }
+    renders = old_project.state / "renders"
+    renders.mkdir()
+    for name in [*made.values(), "trip--gone-reel-r1-draft-0123abcd.mp4"]:
+        (renders / name).write_bytes(b"video")
+    for track, name in made.items():
+        folder = Folder(old_project.root, track)
+        assert track_of_video(folder, name) == track
+        assert name in [video.name for video in rendered(folder, None).values()]
+    for track in ("grand", "grand-scenic"):
+        listed = rendered(Folder(old_project.root, track), None)
+        assert [path.name for path in listed] == [made[track]]
+    tracks.remove_track(old_project.root, "Grand")
+    assert track_of_video(old_project, made["grand"]) == "grand"
+
+
+def test_removing_a_track_deletes_nothing_and_it_comes_back(pmag, old_project):
+    pmag("track", "new", "Grand")
+    set_brief(active_folder(), {"mood": "big"})
+    answer = answered(pmag, "track", "remove", "grand")
+    assert answer["current"]["id"] == "first"
+    assert "last track" in pmag("track", "remove", "first").stderr
+    assert brief(Folder(old_project.root, "grand")).mood == "big"
+    assert answered(pmag, "track", "new", "Grand")["track"]["id"] == "grand-2"
+    assert "--as" in pmag("track", "restore", "grand").stderr
+    back = answered(pmag, "track", "restore", "grand", "--as", "Grander")
+    assert back["track"] == {"id": "grand", "name": "Grander"}
+    assert [each["id"] for each in answered(pmag, "track")["tracks"]] == [
+        "first",
+        "grand",
+        "grand-2",
+    ]
+
+
+def test_track_names_stay_out_of_the_activity_log(pmag, old_project):
+    pmag("track", "new", "Secret wish")
+    pmag("track", "rename", "Secret wish", "Other secret")
+    pmag("track", "switch", "Secret nothing")
+    pmag("track", "Secret")
+    lines = activities(old_project)
+    assert [line.command for line in lines][:2] == [
+        "track new <text>",
+        "track rename <text> <text>",
+    ]
+    assert not any("ecret " in f"{line.command} {line.result} " for line in lines)
+
+
+@pytest.mark.parametrize("track", ["../x", "a/b", "A", "-a"])
+def test_an_id_that_could_leave_the_folder_is_refused(old_project, track):
+    with pytest.raises(UserError):
+        Folder(old_project.root, track)
+    listed = [{"id": "first", "name": "First"}, {"id": track, "name": "Other"}]
+    tracks_path(old_project.root).write_text(
+        json.dumps({"current": track, "tracks": listed})
+    )
+    with pytest.raises(UserError, match=r"tracks.json is broken"):
+        active_folder()
+
+
+def test_a_track_folder_that_is_a_link_is_refused(old_project, tmp_path):
+    tracks.new_track(old_project.root, "Grand", copy=False, chat_running=False)
+    (old_project.state / "tracks").mkdir()
+    os.symlink(tmp_path, old_project.state / "tracks/grand")
+    with pytest.raises(UserError, match="is a link"):
+        active_folder()
+
+
+def test_export_and_import_keep_the_tracks(pmag, old_project, tmp_path):
+    pmag("track", "new", "Grand", "--copy")
+    before = files(old_project)
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    (old_project.state / "tracks/grand/brief.json").unlink()
+    result = pmag("import", zip_path, "--project")
+    assert result.exit_code == 0, result.stderr
+    assert files(old_project) == before

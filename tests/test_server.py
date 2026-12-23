@@ -2037,3 +2037,35 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
     assert silent["peaks"] == [0, 0, 0, 0]
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
+
+
+def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, folder):
+    here = str(folder.root)
+    assert status(address)["track"] == {
+        "id": "first",
+        "name": "First track",
+        "count": 1,
+    }
+    code, made = post(address, "tracks/new", folder=here, track="first", name="Grand")
+    assert (code, made["current"]["id"]) == (200, "grand")
+    assert status(address)["track"] == {"id": "grand", "name": "Grand", "count": 2}
+    code, answer = post(
+        address, "tracks/switch", folder=here, track="first", name="grand"
+    )
+    assert (code, "reload the page" in answer["error"]) == (400, True)
+    code, _ = post(address, "tracks/switch", folder=here, track="grand", name="first")
+    assert code == 200
+    post(address, "tracks/rename", folder=here, name="grand", to="Big")
+    post(address, "tracks/remove", folder=here, name="Big")
+    post(address, "tracks/restore", folder=here, name="Big", to="Bigger")
+    post(address, "tracks/new", folder=here, name="Copy", copy=True)
+    listed = json.loads(ask(address, "/api/tracks")[2])
+    assert [each["name"] for each in listed["tracks"]] == [
+        "First track",
+        "Bigger",
+        "Copy",
+    ]
+    assert [line.command for line in activities(folder)][:2] == [
+        "track new <text>",
+        "track switch <text>",
+    ]

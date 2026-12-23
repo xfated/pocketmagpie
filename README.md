@@ -101,6 +101,15 @@ Other things you can ask for:
 - "Give me a square version too."
 - "Slow the jump down and put a whoosh on it."
 
+## Several videos from the same clips
+
+A track is one direction for your footage, such as a quiet story of two people or a fast, grand
+scenic reel. Each track has its own brief, song, inspiration, settings, pitches, cut and drafts.
+What was seen in your clips is shared, so nothing is watched or measured twice. Ask Claude for a
+second video, or type `/track new "Grand scenic"` in the `pmag` pane beside the chat (add
+`--copy` to start from where you are). `/track` lists them and `/track switch <name>` moves
+between them. If you switch while Claude is working, it carries on in the track it was in.
+
 ## What leaves your Mac
 
 Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent
@@ -578,6 +587,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | --- | --- |
 | `pmag open <folder>` | Choose the folder to work on |
 | `pmag active` | Show the folder and the settings in use |
+| `pmag track` | List the tracks of the folder. `new <name> [--copy]`, `switch`, `rename`, `remove` (deletes nothing) and `restore` |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
