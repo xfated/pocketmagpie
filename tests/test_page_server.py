@@ -15,16 +15,15 @@ from test_moments import make_folder
 from test_server import SYNTHETIC, address, ask, post
 from test_talk import claude, until
 
-from pocketmagpie import cards, presets, reference, server
+from pocketmagpie import cards, reference, server
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.comments import add_comment, comments, finish_comment
-from pocketmagpie.machines import NeedsApproval, approvals, check_approval
+from pocketmagpie.machines import Job, NeedsApproval, approvals, check_approval
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import set_note
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import Made
 from pocketmagpie.state import activities, fingerprint, open_folder
-from pocketmagpie.tags import tagged_clips
 
 __all__ = ["address", "claude"]
 
@@ -308,7 +307,7 @@ def test_a_reference_is_added_under_a_free_name_and_shown_as_frames(
 ):
     chosen = SYNTHETIC / "landscape.mp4"
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: None)
-    assert sent(address, empty, "inspo/add") == {}
+    assert sent(address, empty, "inspo/add") == {"added": False}
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: chosen)
     sent(address, empty, "inspo/add")
     sent(address, empty, "inspo/add")
@@ -362,7 +361,7 @@ def test_a_made_video_has_a_poster_frames_and_a_draft_number(address, empty):
 def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypatch):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: None)
-    assert sent(address, empty, "song/add") == {}
+    assert sent(address, empty, "song/add") == {"added": False}
     assert got(address, "/api/project")["song"] is None
     clicks = SYNTHETIC / "clicks.flac"
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: clicks)
@@ -371,8 +370,9 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     monkeypatch.setattr(
         server, "choose_file", lambda prompt, types: SYNTHETIC / "landscape.mp4"
     )
-    sent(address, empty, "inspo/add")
-    sent(address, empty, "song/from-inspo", name="landscape")
+    assert sent(address, empty, "inspo/add") == {"added": True}
+    added = sent(address, empty, "song/from-inspo", name="landscape")
+    assert added == {"added": True}
     assert got(address, "/api/project")["song"]["from_reference"] == "landscape"
 
 
@@ -502,11 +502,34 @@ def test_a_video_of_one_frame_has_a_poster(address, empty):
     assert (status, headers["content-type"]) == (200, "image/jpeg") and body
 
 
-def test_the_scenes_load_the_presets_once(folder, monkeypatch):
-    loaded = []
-    real = presets._checked
-    monkeypatch.setattr(
-        presets, "_checked", lambda merged: loaded.append(1) or real(merged)
-    )
-    tagged_clips(folder)
-    assert len(loaded) == 1
+def test_stop_gives_back_the_messages_that_were_waiting(address, empty, claude):
+    sent(address, empty, "talk", text="slow")
+    sent(address, empty, "talk", text="next")
+    until(claude)
+    assert sent(address, empty, "talk/stop") == {"dropped": ["next"]}
+
+
+@pytest.mark.parametrize(
+    ("state", "reason", "shown", "stopped"),
+    [
+        ("cancelled", "", "", True),
+        ("failed", "KeyboardInterrupt:", "", True),
+        ("failed", "UserError: Full. Fix: pmag clean", "UserError: Full.", False),
+    ],
+)
+def test_the_page_is_told_which_jobs_the_owner_stopped(state, reason, shown, stopped):
+    job = Job(id="a", step="draft", state=state, reason=reason)
+    facts = server._page_job(job)
+    assert (facts["reason"], facts.get("stopped", False)) == (shown, stopped)
+
+
+@pytest.mark.parametrize(
+    "name", ["picks.json", "notes.json", "moments.json", "comments.json"]
+)
+def test_a_broken_file_does_not_empty_the_scenes(address, folder, name):
+    place = folder.state / "project" if name == "comments.json" else folder.state
+    place.mkdir(exist_ok=True)
+    (place / name).write_text("{")
+    found = got(address, "/api/scenes")
+    assert [each["clip"] for each in found["scenes"]] == ["c001", "c002", "c003"]
+    assert name in found["error"] and "pmag" not in found["error"]

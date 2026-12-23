@@ -27,7 +27,7 @@ skill says how, and the other skills cover each part of the work.
   After each change, say in one line what changed. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
-- Never undo the user's ticks unless they asked (pmag-driver, **Ticks**).
+- Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.

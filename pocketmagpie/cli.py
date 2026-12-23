@@ -6454,8 +6454,8 @@ AskedForTick = Annotated[
     bool,
     typer.Option(
         "--asked",
-        help="Only when the owner asked for it in words: change a tick they saved "
-        "with the other value.",
+        help="Only when the owner asked for it in words: change a tick or a part "
+        "they saved.",
     ),
 ]
 

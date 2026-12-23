@@ -255,10 +255,9 @@ class Talk:
 
     def _work(self, item: Queued, held: Any) -> None:
         try:
-            self._turn(item)
+            self._turn(item, unsaved=False)
             while following := self._next_or_let_go(held):
-                _add(following.folder, following.line)
-                self._turn(following)
+                self._turn(following, unsaved=True)
         except BaseException:
             with self._lock:
                 held.__exit__(None, None, None)
@@ -267,9 +266,12 @@ class Talk:
                 self._turn_over.set()
             raise
 
-    def _turn(self, item: Queued) -> None:
+    def _turn(self, item: Queued, *, unsaved: bool) -> None:
         folder, stopped = item.folder, self._stopped
         try:
+            if unsaved:
+                _add(folder, item.line)
+                unsaved = False
             if active_folder().root != folder.root:
                 _add(folder, _line("pmag", ANOTHER_FOLDER))
                 return
@@ -281,6 +283,8 @@ class Talk:
             if outcome.problem and not stopped.is_set():
                 _add(folder, _line("pmag", for_page(outcome.problem)))
         except Exception as error:  # noqa: BLE001
+            if unsaved:
+                _add(folder, item.line)
             _add(folder, _line("pmag", for_page(one_line(error))))
 
     def _ask(
@@ -308,8 +312,9 @@ class Talk:
         if process := self._process:
             tools.interrupt(process)
 
-    def stop(self, step_seconds: float | None = None) -> None:
+    def stop(self, step_seconds: float | None = None) -> list[str]:
         with self._lock:
+            dropped = [each.line.text for each in self._queue]
             self._queue.clear()
             self._stopped.set()
             process = self._process
@@ -318,6 +323,7 @@ class Talk:
             tools.stop_process(process, seconds=step_seconds or tools.STOP_SECONDS)
         if turn_over:
             turn_over.wait(step_seconds or STOP_WAIT_SECONDS)
+        return dropped
 
     def stop_work_elsewhere(self, folder: Path) -> None:
         with self._lock:

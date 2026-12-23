@@ -65,7 +65,7 @@ from pocketmagpie.comments import (
     remove_comment,
     reopen_comment,
 )
-from pocketmagpie.machines import Approval, answer, cancel_render
+from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
 from pocketmagpie.picks import mark_good, see_changes, tick, undo_changes
 from pocketmagpie.pitches import (
@@ -98,7 +98,7 @@ from pocketmagpie.reference import (
     references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
-from pocketmagpie.scan import File, library, scan, scan_step
+from pocketmagpie.scan import File, Video, library, scan, scan_step
 from pocketmagpie.song import (
     analyse_song,
     load_song,
@@ -111,8 +111,10 @@ from pocketmagpie.state import (
     CLEANABLE,
     Busy,
     Folder,
+    Forgiving,
     Moments,
     Notes,
+    Reading,
     State,
     UserError,
     active_folder,
@@ -125,6 +127,7 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
     storage,
+    strictly,
 )
 from pocketmagpie.taste import (
     KINDS,
@@ -256,10 +259,7 @@ def _app(address: str, key: str) -> Starlette:
             request.method not in ("GET", "HEAD") and request.url.path != chat.PAGE_PATH
         )
         if needs_key and not secrets.compare_digest(given.encode(), key.encode()):
-            error = (
-                "This page can only look, because `pmag app` didn't open it. Fix: use "
-                "the page that it opened, or stop it and start it again."
-            )
+            error = "This tab can only look. Use the tab that PocketMagpie opened."
             return _with_safety_headers(JSONResponse({"error": error}, 403))
         return _with_safety_headers(await answer(request))
 
@@ -404,6 +404,12 @@ def _health(folder: Folder) -> dict[str, str]:
     return {"pressure": found.pressure, "line": found.line}
 
 
+def _page_job(job: Job) -> dict[str, Any]:
+    stopped = job.state == "cancelled" or job.reason.startswith("KeyboardInterrupt")
+    reason = "" if stopped else for_page(job.reason)
+    return job.model_dump(mode="json") | {"reason": reason, "stopped": stopped}
+
+
 def _status(request: Request) -> Response:
     folder = active_folder()
     found = pipeline.status(folder)
@@ -412,7 +418,7 @@ def _status(request: Request) -> Response:
     project_status = {
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
-        "jobs": [job.model_dump(mode="json") for job in found.jobs],
+        "jobs": [_page_job(job) for job in found.jobs],
         "clips": progress(folder).model_dump(),
         "ours": project_folder(folder) in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
@@ -616,7 +622,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         errors.append(str(error))
     found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
     return {
-        "jobs": [j.model_dump(mode="json") for j in jobs],
+        "jobs": [_page_job(job) for job in jobs],
         "clips": progress(folder).model_dump(),
         "ours": project_folder(folder) in _stops,
         "drafts": _numbered_drafts(folder, drafts),
@@ -636,10 +642,13 @@ def _newest_facts(folder: Folder, name: str) -> dict[str, Any] | None:
         video = reference_path(folder, name)[1]
     except UserError:
         return None
+    return _watched_reference(name, video)
+
+
+def _watched_reference(name: str, video: Video) -> dict[str, Any]:
     return {
-        "name": name,
+        **reference_row(name, video),
         "fps": round(video.fps, 3),
-        "length": round(video.duration, 2),
         "film": film.film_facts(),
     }
 
@@ -1210,9 +1219,11 @@ def _loaded[Saved: State](path: Path, model: type[Saved]) -> Saved:
     return model.load(path) if path.exists() else model()
 
 
-def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
-    notes = _loaded(folder.state / "notes.json", Notes).notes
-    moments = _loaded(folder.state / "moments.json", Moments).moments
+def _clip_facts(
+    folder: Folder, sheets: list[str], read: Reading = strictly
+) -> list[dict[str, Any]]:
+    notes = read(lambda: _loaded(folder.state / "notes.json", Notes).notes, {})
+    moments = read(lambda: _loaded(folder.state / "moments.json", Moments).moments, [])
     watched = _watched(folder)
     left_out = project_settings(folder).exclude_clips
     failed = {clip: for_page(why) for clip, why in failed_clips(folder).items()}
@@ -1248,10 +1259,8 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
 def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     return [
         {
-            **reference_row(name, video),
+            **_watched_reference(name, video),
             "sheet": _if_listed(f"reference-{name}.jpg", sheets),
-            "fps": round(video.fps, 3),
-            "film": film.film_facts(),
         }
         for name, video in reference_videos(folder)
     ]
@@ -1349,13 +1358,15 @@ def _send(folder: Folder, path: Path, media_type: str | None = None) -> Response
 
 def _scenes(request: Request) -> Response:
     folder = active_folder()
-    facts = _clip_facts(folder, [])
-    return JSONResponse(
-        {
-            "scenes": cards.scene_cards(folder, facts),
-            **cards.scene_summary(folder, _unfinished(folder)),
-        }
-    )
+    read = Forgiving()
+    facts = _clip_facts(folder, [], read)
+    shown = {
+        "scenes": cards.scene_cards(folder, facts, read),
+        **cards.scene_summary(folder, _unfinished(folder), read),
+    }
+    if read.problems:
+        shown["error"] = " ".join(dict.fromkeys(read.problems))
+    return JSONResponse(shown)
 
 
 class Picked(InFolder):
@@ -1451,8 +1462,7 @@ def _say(asked: Said) -> dict[str, Any]:
 def _stop_talk(asked: InFolder) -> dict[str, Any]:
     asked.open()
     with recorded("Stopped Claude"):
-        _talk.stop()
-    return {}
+        return {"dropped": _talk.stop()}
 
 
 def _make_draft(asked: InFolder) -> dict[str, Any]:
@@ -1491,7 +1501,7 @@ def _add_song(asked: InFolder) -> dict[str, Any]:
         asked.open()
         take = partial(song_library.take, folder, chosen, None)
         _use_song(folder, [str(chosen)], take, afresh=True)
-    return {}
+    return {"added": bool(chosen)}
 
 
 class Named(InFolder):
@@ -1503,7 +1513,7 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     source, _ = reference_path(folder, asked.name)
     take = partial(song_library.take_reference, folder, source, asked.name, None)
     _use_song(folder, ["--reference", asked.name], take, afresh=False)
-    return {}
+    return {"added": True}
 
 
 def _add_inspo(asked: InFolder) -> dict[str, Any]:
@@ -1515,7 +1525,7 @@ def _add_inspo(asked: InFolder) -> dict[str, Any]:
         words = ["reference", "add", str(chosen), "--name", name]
         with recorded(logged(words)):
             add_reference(folder, chosen, name)
-    return {}
+    return {"added": bool(chosen)}
 
 
 def _show_clips(asked: InFolder) -> dict[str, Any]:

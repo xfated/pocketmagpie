@@ -1106,7 +1106,7 @@ Tick clips to go in the video. Ticking a left-out clip brings it back and makes 
 - `<names>` (list[str], repeatable, required): Such as c001 c002.
 - `--part` (str): START-END in seconds of the one clip, such as 1.2-4.5.
 - `--why` (str): A short reason, about one clip.
-- `--asked` (bool): Only when the owner asked for it in words: change a tick they saved with the other value.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag picks untick
@@ -1114,7 +1114,7 @@ Tick clips to go in the video. Ticking a left-out clip brings it back and makes 
 Take clips out of the video.
 
 - `<names>` (list[str], repeatable, required): Such as c001 c002.
-- `--asked` (bool): Only when the owner asked for it in words: change a tick they saved with the other value.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag picks good

@@ -17,7 +17,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import IO, Annotated, Any, Literal, Self
+from typing import IO, Annotated, Any, Literal, Protocol, Self, cast
 
 from click.exceptions import Exit as ClickExit
 from pydantic import (
@@ -138,15 +138,49 @@ HALF_FRAME_DRIFT_FRAMES = 0.00225
 TERMINAL_ACTOR = "you-terminal"
 OWNER_ACTORS = ("you-ui", TERMINAL_ACTOR)
 ACTORS = (*OWNER_ACTORS, "claude")
-COMMAND_ADVICE = re.compile(r"\s*Fix: (?=.*\bpmag\b).*", re.DOTALL)
+ADVICE = re.compile(r"\s*Fix: (?P<advice>.*?)(?=; |\s+Fix: |\Z)", re.DOTALL)
+NAMES_A_COMMAND = re.compile(r"\bpmag\b")
+COMMAND_IN_BRACKETS = re.compile(r"\s*\([^()]*\bpmag\b[^()]*\)")
+ALTERNATIVE_JOINT = re.compile(r", (?=(?:or|then|and)\b)")
 
 
 def said_by(actor: str | None) -> Literal["you", "claude"]:
     return "claude" if actor == "claude" else "you"
 
 
+def _without_commands(found: re.Match[str]) -> str:
+    advice = COMMAND_IN_BRACKETS.sub("", found["advice"])
+    ways = ALTERNATIVE_JOINT.split(advice)
+    kept = [way for way in ways if not NAMES_A_COMMAND.search(way)]
+    if not kept:
+        return ""
+    said = ", ".join(kept).removeprefix("or ").removeprefix("then ")
+    stop = "." if advice.endswith(".") and not said.endswith(".") else ""
+    return f" Fix: {said}{stop}"
+
+
 def for_page(message: str) -> str:
-    return COMMAND_ADVICE.sub("", message)
+    return ADVICE.sub(_without_commands, message).lstrip()
+
+
+class Reading(Protocol):
+    def __call__[T](self, load: Callable[[], T], instead: Any) -> T: ...
+
+
+def strictly[T](load: Callable[[], T], instead: Any) -> T:
+    return load()
+
+
+class Forgiving:
+    def __init__(self) -> None:
+        self.problems: list[str] = []
+
+    def __call__[T](self, load: Callable[[], T], instead: Any) -> T:
+        try:
+            return load()
+        except (UserError, OSError, ValidationError) as error:
+            self.problems.append(for_page(str(error)))
+            return cast("T", instead)
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:
@@ -838,12 +872,16 @@ SCRATCH_SECONDS = 24 * 3600
 _OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
+def _file_bytes(path: Path) -> int:
+    try:
+        facts = path.lstat()
+    except FileNotFoundError:
+        return 0
+    return facts.st_size if stat.S_ISREG(facts.st_mode) else 0
+
+
 def _bytes_in(path: Path) -> int:
-    return sum(
-        each.lstat().st_size
-        for each in path.rglob("*")
-        if each.is_file() and not each.is_symlink()
-    )
+    return sum(map(_file_bytes, path.rglob("*")))
 
 
 def empty_place(folder: Folder, place: str, inside: str = "") -> int:

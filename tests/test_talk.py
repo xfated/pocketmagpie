@@ -197,3 +197,30 @@ def test_a_terminal_is_told_that_claude_works_in_the_page(
         shell.chat_to_join()
     claude.go()
     said(talking, folder)
+
+
+def test_a_waiting_message_that_cannot_be_saved_is_still_shown(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    real, failed = talk._add, []
+
+    def add(folder, line=None, session=None):
+        if line and line.text == "next" and not failed:
+            failed.append(True)
+            raise OSError("disk full")
+        real(folder, line, session)
+
+    monkeypatch.setattr(talk, "_add", add)
+    claude.go()
+    assert said(talking, folder)[-2:] == [
+        ("you", "next"),
+        ("pmag", "OSError: disk full"),
+    ]
+
+
+def test_a_message_can_hold_a_joined_emoji(claude, folder, talking):
+    family = "\U0001f468\u200d\U0001f469"
+    talking.send(folder, family)
+    assert said(talking, folder)[0] == ("you", family)

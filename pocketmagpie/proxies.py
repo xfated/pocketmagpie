@@ -16,6 +16,7 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    and_joined,
     fingerprint,
     folder_settings,
     is_locked,
@@ -142,7 +143,7 @@ def make_proxies(folder: Folder) -> ProxiesResult:
     def work() -> tuple[ProxiesResult, list[Path]]:
         health.require_room(folder_settings(folder).health)
         files = clips(folder)
-        failed, made = [], 0
+        failed, errors, made = [], [], 0
         for file in files:
             if proxy_path(folder, file).exists():
                 continue
@@ -150,11 +151,12 @@ def make_proxies(folder: Folder) -> ProxiesResult:
                 _make(folder, file)
                 made += 1
             except UserError as error:
-                failed.append(f"{file.clip} ({file.path}): {error}")
+                failed.append(str(file.clip))
+                errors.append(f"{file.clip} ({file.path}): {error}")
         if failed:
             raise UserError(
-                f"No proxy for {'; '.join(failed)}. Fix the problem, or take the clip "
-                "out of the folder, then: pmag scan"
+                f"No proxy for {and_joined(failed)}. {'; '.join(errors)}. Fix: fix the "
+                "problem, or take the clip out of the folder, then: pmag scan"
             )
         result = ProxiesResult(
             made=made, ready=len(files), warnings=colour.warnings(folder, files, {})

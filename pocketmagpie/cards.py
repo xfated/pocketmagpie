@@ -9,7 +9,7 @@ from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
 from pocketmagpie.project import project_folder
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
-from pocketmagpie.state import OWNER_ACTORS, Folder
+from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
 NAME_CHARACTERS = 60
 SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
@@ -91,13 +91,14 @@ def _words(clip: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def scene_cards(folder: Folder, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows = pick_rows(folder)
+def scene_cards(
+    folder: Folder, facts: list[dict[str, Any]], read: Reading
+) -> list[dict[str, Any]]:
+    rows = pick_rows(folder, read)
     taken = {file.id: file.taken for file in library(folder).files}
     days = sorted({at.date() for clip in facts if (at := taken[clip["id"]])})
-    found_tags = {
-        each.clip: [tag.tag for tag in each.tags] for each in tags.tagged_clips(folder)
-    }
+    tagged = read(lambda: tags.tagged_clips(folder), [])
+    found_tags = {each.clip: [tag.tag for tag in each.tags] for each in tagged}
     cards = []
     for clip in facts:
         at = taken[clip["id"]]
@@ -159,14 +160,14 @@ def open_notes(found: list[Comment], head: CutKey | None = None) -> int:
     )
 
 
-def scene_summary(folder: Folder, drafts: list[Made]) -> dict[str, Any]:
+def scene_summary(folder: Folder, drafts: list[Made], read: Reading) -> dict[str, Any]:
     cut = last_revision(folder)
-    gaps = pick_gaps(folder, used_files(cut)) if cut else None
+    gaps = read(lambda: pick_gaps(folder, used_files(cut)), None) if cut else None
     return {
-        "waiting": waiting_changes(folder),
+        "waiting": read(lambda: waiting_changes(folder), 0),
         "added": len(gaps.missing) if gaps else 0,
         "taken_out": len(gaps.taken_out) if gaps else 0,
-        "open_notes": open_notes(comments(folder)),
-        "next_draft": len({(each.alternative, each.revision) for each in drafts}) + 1,
+        "open_notes": read(lambda: open_notes(comments(folder)), 0),
+        "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
     }
