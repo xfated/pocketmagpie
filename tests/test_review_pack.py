@@ -14,12 +14,14 @@ from pocketmagpie.assemble import Clip, Revision, assemble_step
 from pocketmagpie.beat_cuts import cuts_on_beats
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
+from pocketmagpie.effects import Use
 from pocketmagpie.framing import Subject
 from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action, UnusedMoment
 from pocketmagpie.picks import PickGaps
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings, project_folder
+from pocketmagpie.reference_check import ReferenceCheck, Transitions
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import (
     MAX_STILLS,
@@ -740,6 +742,72 @@ def shots_of(*files):
         for clip, file in zip(cut.clips, files, strict=True)
     ]
     return cut
+
+
+def plain_runs(cut, **more):
+    found = [each for each in listed(cut, **more) if each.what == "plain_run"]
+    return [(each.at, each.shots) for each in found]
+
+
+def test_a_run_of_plain_cuts_is_named_with_its_shots():
+    assert plain_runs(separate_files(*[CUT] * 3)) == []
+    assert plain_runs(separate_files(*[CUT] * 4)) == [(1.0, [1, 2, 3, 4])]
+    looser = CheckSettings(plain_joins=3)
+    assert plain_runs(separate_files(*[CUT] * 4), checks=looser) == []
+
+
+def test_a_transition_splits_a_run_of_plain_cuts():
+    cut = separate_files(*[CUT] * 2, then("push"), *[CUT] * 4)
+    assert plain_runs(cut) == [(4.0, [4, 5, 6, 7])]
+
+
+def test_a_transition_that_falls_back_to_a_cut_is_a_plain_cut():
+    too_long = separate_files(*[then("push", 5)] * 4)
+    assert plain_runs(too_long) == [(1.0, [1, 2, 3, 4])]
+
+
+def test_a_split_inside_one_clip_is_no_plain_cut():
+    assert plain_runs(shots_of("a", "b", "b", "c")) == []
+
+
+def drawn(effect, from_, to):
+    settings = {
+        "path": {"points": [[0, 0.5], [1, 0.5]]},
+        "text": {"words": "Hi", "font": "Inter", "size": 0.1, "colour": "white"},
+    }[effect]
+    return Use(effect=effect, **{"from": from_}, to=to, settings=settings)
+
+
+@pytest.mark.parametrize(
+    ("carried", "named"),
+    [
+        ({"effects": [drawn("path", 1.5, 2.5)]}, []),
+        ({"insets": [inset(1.5, 2.0)]}, []),
+        ({"insets": [inset(2.0, 2.5)]}, []),
+        ({"insets": [inset(1.2, 1.8)]}, [(1.0, [1, 2, 3, 4])]),
+        ({"insets": [inset(2.2, 2.8)]}, [(1.0, [1, 2, 3, 4])]),
+        ({"effects": [drawn("text", 0, 4)]}, [(1.0, [1, 2, 3, 4])]),
+    ],
+    ids=["line", "lands-on-it", "leaves-from-it", "before", "after", "caption"],
+)
+def test_what_is_on_screen_at_a_cut_links_it_but_a_caption_does_not(carried, named):
+    cut = separate_files(*[CUT] * 4).model_copy(update=carried)
+    assert plain_runs(cut) == named
+
+
+def test_a_link_at_the_first_join_leaves_the_run_after_it():
+    cut = separate_files(*[CUT] * 5).model_copy(update={"insets": [inset(0.9, 1.1)]})
+    assert plain_runs(cut) == [(2.0, [2, 3, 4, 5])]
+
+
+def test_plain_cuts_are_not_named_while_a_reference_is_followed():
+    followed = ReferenceCheck(
+        name="liked_reel",
+        same_song=True,
+        words=None,
+        transitions=Transitions(reference={}, draft={}),
+    )
+    assert plain_runs(separate_files(*[CUT] * 4), reference=followed) == []
 
 
 def clip_returns(entries):
