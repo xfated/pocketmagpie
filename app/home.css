@@ -4,7 +4,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .hello p { max-width: 34em; overflow-wrap: anywhere; }
 #home .hello h1 { overflow-wrap: anywhere; }
 #home .hello progress { max-width: 360px; }
-#home .hello .row { justify-content: center; }
+#home .row { justify-content: center; }
 #home .planet { position: relative; flex: 1; min-height: 360px; margin-top: 10px; }
 #home .land { position: absolute; inset: 0; width: 100%; height: 100%; }
 #home .stop { position: absolute; transform: translate(-50%, 0); display: grid; justify-items: center; gap: 2px; min-width: 78px; line-height: 1.2; text-decoration: none; }
@@ -14,7 +14,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .stop[aria-current] i { width: 80px; height: 80px; margin-top: -16px; border-color: var(--pop); }
 #home .stop span { padding: 3px 12px; border-radius: 99px; background: var(--card); font-size: 16px; font-weight: 650; white-space: nowrap; }
 #home .stop[aria-current] span { background: var(--pop); color: var(--on-pop); }
-#home .below { justify-content: center; position: relative; margin-bottom: 16px; }
+#home .below { position: relative; margin-bottom: 16px; }
 @media (max-width: 700px) {
   #home:not([hidden]) { min-height: calc(100vh - 80px); }
   #home .planet { min-height: 300px; }

@@ -7,7 +7,7 @@ import * as questions from "./questions.js";
 import * as scenes from "./scenes.js";
 import * as style from "./mystyle.js";
 import * as talk from "./talk.js";
-import { showTrack } from "./tracks.js";
+import { sayWhatTheLastMoveLeft, showTrack } from "./tracks.js";
 import * as watch from "./watch.js";
 
 const PAGES = { home, scenes, watch, ideas, finished, style, ask: questions };
@@ -35,10 +35,17 @@ async function refresh() {
   }
 }
 
+function reloadForAnotherVideo() {
+  const waitingForAnAnswer = document.body.inert;
+  if (waitingForAnAnswer) return true;
+  history.replaceState(null, "", `#${current()}`);
+  location.reload();
+}
+
 async function refreshPage(folders) {
   const path = folders.folder ?? "";
   const track = folders.track?.id ?? null;
-  if (shownFolder() && (shownFolder() !== path || shownTrack() !== track)) return location.reload();
+  if (shownFolder() && (shownFolder() !== path || shownTrack() !== track)) return reloadForAnotherVideo();
   showPlace(path, track);
   showTrack(folders.track);
   $("trip").textContent = folderName(path) || "PocketMagpie";
@@ -73,3 +80,4 @@ document.addEventListener("visibilitychange", () => document.hidden || refresh()
 window.addEventListener("pmag:changed", refresh);
 
 open();
+sayWhatTheLastMoveLeft();

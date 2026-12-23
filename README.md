@@ -110,11 +110,11 @@ scenic reel. Each track has its own brief (with the inspiration video it follows
 pitches, cut and drafts. The reference videos you added, and what was seen in your clips, are
 shared, so nothing is watched or measured twice.
 
-To start one, choose **Make another video** on the page's home, or ask Claude for a second video. The name beside
-your trip then shows the open track and switches between them. In the `pmag` pane beside the chat,
-`/track new "Grand scenic"` makes one (add `--copy` to start from where you are), `/track` lists them
-and `/track switch <name>` moves between them. If you switch while Claude is working, it carries on
-in the track it was in.
+To start your second, choose **Make another video** on the page's home, or ask Claude. The name
+beside your trip then shows the open track: choose it to switch or to start more. In the `pmag`
+pane beside the chat, `/track new "Grand scenic"` makes one (add `--copy` to start from where you
+are), `/track` lists them and `/track switch <name>` moves between them. If you switch while Claude
+is working, it carries on in the track it was in.
 
 ## What leaves your Mac
 

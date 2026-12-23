@@ -1,12 +1,12 @@
-import { $, ask, count, draw, el, icon, named, post, refreshNow } from "./common.js";
+import { $, ask, askAndWait, count, draw, el, icon, inShownPlace, named, refreshNow, say } from "./common.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
 export function showTrack(track) {
   const name = track?.count > 1 ? track.name : "";
-  draw($("track"), name, () => [name && opener(name)]);
+  draw($("track"), name, () => [name && trackButton(name)]);
 }
 
-const opener = (name) =>
+const trackButton = (name) =>
   el(
     "button",
     { id: "open-tracks", type: "button", className: "plain", onclick: openTracks, ariaLabel: `Track: ${name}`, title: name },
@@ -29,17 +29,32 @@ const row = (track) =>
     {},
     el(
       "button",
-      { type: "button", ariaCurrent: track.current ? "true" : null, onclick: () => (track.current ? closeSheet() : open(track)) },
+      { type: "button", ariaCurrent: track.current ? "true" : null, onclick: () => (track.current ? closeSheet() : switchTo(track)) },
       el("span", {}, el("b", {}, track.name), el("small", {}, about(track))),
     ),
   );
 
-async function open(track) {
-  if (await post("/api/tracks/switch", { name: track.name })) refreshNow();
+const NOTE = "track-note";
+
+async function moveTo(path, change) {
+  const moved = await askAndWait(path, inShownPlace(change));
+  if (moved?.note) sessionStorage.setItem(NOTE, moved.note);
+  return moved;
 }
 
-async function make(name, copy) {
-  if (!(await post("/api/tracks/new", { name, copy }))) return;
+export function sayWhatTheLastMoveLeft() {
+  say(sessionStorage.getItem(NOTE) ?? "");
+  sessionStorage.removeItem(NOTE);
+}
+
+async function switchTo(track) {
+  if (await moveTo("/api/tracks/switch", { name: track.name })) refreshNow();
+  else openTracks();
+}
+
+async function start(name, copy) {
+  say("Starting it.");
+  if (!(await moveTo("/api/tracks/new", { name: name.value, copy }))) return name.focus();
   location.hash = "#home";
   refreshNow();
 }
@@ -51,7 +66,7 @@ export async function openTracks() {
   const copy = el("input", { type: "checkbox" });
   const onsubmit = (event) => {
     event.preventDefault();
-    make(name.value, copy.checked);
+    start(name, copy.checked);
   };
   openSheet("tracks", "Tracks", found.tracks, () => [
     el("p", {}, "Each track is a video of its own from the same clips, with its own inspo, song, ideas and drafts."),
@@ -59,9 +74,9 @@ export async function openTracks() {
     el(
       "form",
       { className: "more", onsubmit },
-      el("h3", {}, "Start another"),
+      el("h3", {}, "Make another video"),
       el("div", { className: "say" }, name, el("button", { className: "go" }, "Start")),
-      el("label", { className: "copy" }, copy, "Begin with a copy of the open track"),
+      el("label", { className: "tick" }, copy, "Begin with a copy of the one you’re on"),
     ),
     el("p", { className: "soft small" }, "To rename or remove a track, ask Claude."),
   ]);

@@ -1782,3 +1782,45 @@ def test_a_track_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
     button(sheet(page), "Start").click()
     expect(sheet(page)).to_contain_text("Another track has that name already")
     assert len(tracks.listing(trip.root)["tracks"]) == 1
+
+
+def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(
+    page, address, trip, monkeypatch
+):
+    make_another_track(trip)
+    monkeypatch.setattr(chat, "is_running_in_a_terminal", lambda: True)
+    visit(page, address, f"watch/{DRAFT.format(1)}")
+    tracks_button(page, "Grand").click()
+    with page.expect_navigation():
+        sheet(page).get_by_role("button", name=re.compile("First track")).click()
+    expect(page.get_by_role("status")).to_have_text("Claude carries on in Grand.")
+    assert page.url.endswith("#watch")
+
+
+def test_starting_a_track_ends_at_home_even_when_its_answer_is_late(
+    page, address, trip
+):
+    visit(page, address, "watch")
+    make_another_track(trip)
+    tracks_button(page, "Grand").click()
+    sheet(page).get_by_label("Name of the new track").fill("Third")
+    starting = Held(page, "**/api/tracks/new")
+    starting.holding = True
+    button(sheet(page), "Start").click()
+    wait_for_in(page, lambda: starting.routes)
+    page.wait_for_timeout(300)
+    with page.expect_navigation(url="**/#home"):
+        starting.release()
+    expect(tracks_button(page, "Third")).to_be_visible()
+
+
+def test_the_menu_shows_new_names_after_a_switch_fails(page, address, trip):
+    make_another_track(trip)
+    visit(page, address)
+    tracks_button(page, "Grand").click()
+    old = sheet(page).get_by_role("button", name=re.compile("First track"))
+    expect(old).to_be_visible()
+    tracks.rename_track(trip.root, "first", "Couple")
+    old.click()
+    expect(sheet(page)).to_contain_text("There is no such track")
+    expect(sheet(page)).to_contain_text("Couple")
