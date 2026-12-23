@@ -412,3 +412,56 @@ def test_motion_fps_holds_the_wobble(drawn):
     assert (every[1] != every[0]).any()
     assert (held[:3] == every[0]).all()
     assert (held[3:6] == every[3]).all()
+
+
+def widths(frame: np.ndarray, *at: float) -> list[int]:
+    return [int((frame[:, round(x * frame.shape[1])] > 0.5).sum()) for x in at]
+
+
+def test_taper_thins_the_line_towards_the_start_of_the_drawn_part(drawn):
+    whole = drawn(line=0.1, taper=0.8, edge=200)[0]
+    tail, front = widths(whole, 0.15, 0.85)
+    assert tail < front / 2
+    assert front == pytest.approx(19, abs=2)
+    streak = drawn(line=0.1, taper=0.8, edge=200, draw_from=0.5)[0]
+    assert widths(streak, 0.55)[0] < widths(whole, 0.55)[0] / 2
+
+
+def test_a_taper_of_1_comes_to_a_point(drawn):
+    frame = drawn(line=0.1, taper=1, edge=200)[0]
+    assert widths(frame, 0.11) == [0]
+
+
+def test_no_taper_and_no_glow_draw_and_save_as_before(drawn):
+    assert (drawn(count=1, taper=0, glow=0) == drawn(count=1)).all()
+    saved = effects.check("path", {"points": ACROSS, "taper": 0, "glow": 0})
+    assert not {"taper", "glow"} & saved.keys()
+
+
+def test_glow_is_light_round_the_line_that_fades_out_within_its_reach(drawn):
+    frame = drawn(line=0.03, glow=0.1, edge=200)[0]
+    middle = frame[:, 100]
+    core_edge, reach = 103, 20
+    beside = middle[[core_edge + 2, core_edge + 8, core_edge + 14]]
+    assert beside[0] > beside[1] > beside[2] > 0
+    assert 0.3 < beside[0] < 0.7
+    assert middle[core_edge + reach + 6 :].max() == 0
+    assert drawn(line=0.03, edge=200)[0][:, 100][core_edge + 2] == 0
+
+
+def test_glow_reaches_into_the_frame_from_a_line_just_outside_it(drawn):
+    frame = drawn([[0.1, -0.03], [0.9, -0.03]], line=0.02, glow=0.1, edge=200)[0]
+    assert 0 < frame[0, 100] < 0.7
+
+
+@pytest.mark.parametrize(
+    ("settings", "said"),
+    [
+        ({"points": ACROSS, "taper": 0.5, "dash": 0.1, "gap": 0.1}, "solid"),
+        ({"points": TRIANGLE, "taper": 0.5, "form": "closed"}, "open"),
+        ({"points": TRIANGLE, "taper": 0.5, "form": "filled"}, "open"),
+    ],
+)
+def test_a_taper_with_no_tail_to_thin_is_refused_with_a_fix(settings, said):
+    with pytest.raises(ValidationError, match=rf"{said}.*Fix:"):
+        effects.check("path", settings)

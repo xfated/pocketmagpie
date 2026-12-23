@@ -1630,7 +1630,7 @@ Examples:
 
 ### path
 
-A line through any points over the video, straight, curved, closed or filled, which can draw itself on, carry arrows, dots or bars, be dashed and wobble like a hand-drawn one: arrows, routes, circles round things, underlines and crosses.
+A line through any points over the video, straight, curved, closed or filled, which can draw itself on, carry arrows, dots or bars, be dashed, taper, glow and wobble like a hand-drawn one: arrows, routes, circles round things, underlines, crosses and streaks of flying light.
 
 - `points` (required): {"description": "[x, y] of each point the line goes through, in order, as parts of the frame's width and height. Below 0 or above 1 is off the frame.", "items": {"items": {"maximum": 1.5, "minimum": -0.5, "type": "number"}, "maxItems": 2, "minItems": 2, "type": "array"}, "maxItems": 100, "minItems": 2, "title": "Points", "type": "array"}
 - `form`: {"default": "open", "description": "open; closed, which joins the last point to the first; or filled, closed with the inside painted and no line drawn.", "enum": ["open", "closed", "filled"], "title": "Form", "type": "string"}
@@ -1645,6 +1645,8 @@ A line through any points over the video, straight, curved, closed or filled, wh
 - `head`: {"default": 4, "description": "Size of an arrow, dot or bar, in line widths.", "maximum": 20, "minimum": 1, "title": "Head", "type": "number"}
 - `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "title": "Dash", "type": "number"}
 - `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
+- `taper`: {"default": 0, "description": "How much thinner the line is where the drawn part starts than where it ends, following draw_from and draw_to; 1 comes to a point. Arrows, dots and bars keep their size. Solid open lines only.", "maximum": 1, "minimum": 0, "title": "Taper", "type": "number"}
+- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "title": "Glow", "type": "number"}
 - `x`: {"default": 0, "description": "Shift to the right, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
 - `y`: {"default": 0, "description": "Shift down, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
 - `scale`: {"default": 1, "description": "Size around the middle of the points; 1 is as given. The line keeps its width.", "keyed": true, "maximum": 10, "minimum": 0, "title": "Scale", "type": "number"}
@@ -1663,6 +1665,7 @@ Examples:
 - `{"points": [[0.2, 0.3], [0.5, 0.7], [0.8, 0.3]], "line": 0.03, "end": "arrow", "colour": "#ff3000"}`
 - `{"points": [[0.1, 0.8], [0.35, 0.55], [0.6, 0.6], [0.85, 0.25]], "smooth": true, "line": 0.02, "dash": 0.06, "gap": 0.04, "end": "dot", "draw_to": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}], "colour": "white"}`
 - `{"points": [[0.5, 0.2], [0.8, 0.5], [0.5, 0.8], [0.2, 0.5]], "form": "closed", "smooth": true, "line": 0.02, "wobble": 0.02, "wobble_length": 0.15, "wobble_every": 0.1, "motion_fps": 12, "colour": "#ffd400"}`
+- `{"points": [[-0.1, 0.7], [0.3, 0.35], [0.7, 0.45], [1.1, 0.2]], "smooth": true, "line": 0.012, "taper": 0.8, "glow": 0.02, "draw_from": [{"at": 0.2, "value": 0}, {"at": 1, "value": 1}], "draw_to": [{"at": 0, "value": 0}, {"at": 0.8, "value": 1}], "colour": "#fff2c0"}`
 
 ### map
 
@@ -2269,10 +2272,12 @@ Shows the next shot where a matte is white, over spare footage of both. Place it
 
 - `matte` (required): {"$ref": "#/$defs/MatteUse", "description": "{matte, settings} of a matte from `pmag transitions`."}
 - `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
+- `flash`: {"anyOf": [{"$ref": "#/$defs/Flash"}, {"type": "null"}], "default": null, "description": "{colour, seconds}: where the matte turns white it shows this colour for that long before the next shot, so tiles flash one by one and a wipe has a coloured edge. {} is white for 0.04 s. At least one frame and at most half the window."}
 
 Examples:
 
 - `{"matte": {"matte": "wipe"}}`
+- `{"matte": {"matte": "tiles"}, "flash": {}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
 
 ### silk
@@ -2475,6 +2480,8 @@ Real objects cut out of the inset's own clip, which snap in one by one: a piece 
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
+- `ahead`: {"anyOf": [{"enum": ["left", "right", "up", "down"], "type": "string"}, {"type": "null"}], "default": null, "description": "Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.", "title": "Ahead"}
+- `smooth`: {"default": 0.2, "description": "Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.", "maximum": 1, "minimum": 0, "title": "Smooth", "type": "number"}
 
 Examples:
 
