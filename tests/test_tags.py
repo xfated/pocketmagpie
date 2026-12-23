@@ -1,0 +1,269 @@
+import json
+
+import pytest
+from helpers import every_page
+from test_moments import add, make_folder, pmag
+
+from pocketmagpie import tags
+from pocketmagpie.moments import add_moment
+from pocketmagpie.notes import set_note
+from pocketmagpie.state import UserError, activities
+from pocketmagpie.watch import ClipNotes, ClipResult, Event, StillShape
+
+
+@pytest.fixture
+def folder(tmp_path):
+    return make_folder(tmp_path)
+
+
+@pytest.fixture
+def watched(monkeypatch):
+    found = {}
+    monkeypatch.setattr(tags, "saved_parts", lambda folder, files: found)
+    return found
+
+
+def part(arc="", start=0.0, end=7.504, events=(), shapes=(), camera_in="", sounds=None):
+    notes = ClipNotes(
+        action_arc=arc,
+        camera="",
+        mood="",
+        events=[Event(what=what, sure=sure) for what, sure in events],
+        shapes=[StillShape(what=what, where="upper left") for what in shapes],
+        camera_in=camera_in,
+        sound_sources=sounds,
+    )
+    return ClipResult(clip="c001", start=start, end=end, watched=False, notes=notes)
+
+
+def tags_of(folder, clip="c001"):
+    [found] = tags.tagged_clips(folder, [clip]) or [None]
+    return [tag.tag for tag in found.tags] if found else []
+
+
+def spans_of(folder, tag, clip="c001"):
+    [found] = tags.tagged_clips(folder, [clip])
+    [spans] = [each.spans for each in found.tags if each.tag == tag]
+    return [(span.start, span.end) for span in spans]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Two cars pass a waterfall.", ["car", "waterfall"]),
+        ("A cable car climbs.", ["cable car"]),
+        ("An ice cream by the rainforest under a rainbow.", ["rainbow", "forest"]),
+        ("Trails of smoke, and a view of the skyline.", []),
+        ("A trail of lights.", []),
+        ("There is no car, and nobody sees a boat.", ["boat"]),
+        ("A lake without boats. A river.", ["lake", "river"]),
+        ("A dog walks.", ["dog", "animal"]),
+        ("A dog walks beside a man.", ["dog", "animal", "people"]),
+        ("A man waits. A dog walks.", ["dog", "animal", "people"]),
+        ("A person in light shoes walks.", ["walking", "people"]),
+        ("Hikers on a path.", ["walking", "trail", "people"]),
+        ("A man stands by running water.", ["people"]),
+        ("A sea lion and a hot dog.", ["seal", "animal"]),
+    ],
+)
+def test_text_gives_the_tags_it_speaks_of(folder, watched, text, expected):
+    watched["c001"] = [part(text)]
+    assert sorted(tags_of(folder)) == sorted(expected)
+
+
+def test_events_count_only_when_sure_and_shapes_count(folder, watched):
+    watched["c001"] = [
+        part(events=[("A train passes", True), ("A boat", False)], shapes=["a bridge"])
+    ]
+    assert tags_of(folder) == ["train", "bridge"]
+
+
+def test_walking_when_the_camera_on_foot_moves_forward(folder, watched):
+    arc = "The camera slowly moves forward."
+    watched["c001"] = [part(arc, camera_in="on foot")]
+    watched["c002"] = [part(arc, camera_in="standing still")]
+    watched["c003"] = [part("The camera tilts.", camera_in="on foot")]
+    assert [tags_of(folder, clip) for clip in ("c001", "c002", "c003")] == [
+        ["walking"],
+        [],
+        [],
+    ]
+
+
+def test_closed_answers_give_tags_and_the_unreliable_ones_none(folder, watched):
+    sounds = [
+        "a train",
+        "cars or road traffic",
+        "a boat",
+        "birds",
+        "people walking",
+        "fire",
+        "a plane or helicopter",
+    ]
+    watched["c001"] = [part(sounds=sounds)]
+    watched["c002"] = [part(camera_in="a train")]
+    watched["c003"] = [part(camera_in="a boat"), part(camera_in="a car or bus")]
+    assert sorted(tags_of(folder)) == [
+        "animal",
+        "bird",
+        "boat",
+        "car",
+        "train",
+        "walking",
+    ]
+    assert tags_of(folder, "c002") == ["train"]
+    assert tags_of(folder, "c003") == []
+
+
+@pytest.mark.parametrize(
+    ("word", "tag"),
+    [
+        (" Trails ", "trail"),
+        ("hiking", "walking"),
+        ("ducks", "bird"),
+        ("Grandma", "grandma"),
+    ],
+)
+def test_a_word_has_one_spelling(word, tag):
+    assert tags.canonical(word) == tag
+
+
+def test_spans_that_touch_merge_and_a_note_keeps_them(folder, watched):
+    watched["c001"] = [
+        part("A car.", 0, 2),
+        part("A car.", 2, 4),
+        part("A car.", 5, 6),
+    ]
+    add_moment(folder, "c001", 5.5, 7, "Trails", "", "Gravel.")
+    set_note(folder, "c001", "A car on a beach.")
+    assert spans_of(folder, "car") == [(0, 4), (5, 6)]
+    assert spans_of(folder, "trail") == [(5.5, 7)]
+    assert spans_of(folder, "beach") == []
+    listed = json.loads(pmag("tags", "list", "--json").stdout)["clips"]
+    assert {"tag": "beach"} in listed[0]["tags"]
+
+
+def test_added_tags_come_first_then_subject_setting_broad_then_time(folder, watched):
+    watched["c001"] = [
+        part("People on a beach see a boat.", 0, 1),
+        part("A car.", 1, 5),
+    ]
+    add_moment(folder, "c001", 1, 2, "toasting grandpa", "", "Glasses.")
+    tags.add_tags(folder, "sunset, Grandma", ["c001"])
+    assert tags_of(folder) == [
+        "grandma",
+        "sunset",
+        "car",
+        "boat",
+        "toasting grandpa",
+        "beach",
+        "people",
+    ]
+
+
+def test_a_removed_tag_stays_away_until_it_is_added_again(folder, watched):
+    watched["c001"] = [part("A car.")]
+    tags.remove_tags(folder, "cars", ["c001"])
+    assert tags_of(folder) == []
+    assert tags.find_clips(folder, ["car"]) == []
+    tags.add_tags(folder, "car", ["c001"])
+    assert tags_of(folder) == ["car"]
+    tags.remove_tags(folder, "car", ["c001"])
+    assert tags_of(folder) == []
+    saved = json.loads((folder.state / "tags.json").read_text())
+    assert saved == {"clips": {"a": {"added": [], "removed": ["car"]}}}
+
+
+def test_nothing_is_removed_when_one_clip_lacks_the_tag(folder, watched):
+    watched["c001"] = [part("A car.")]
+    with pytest.raises(UserError, match="c002 has no tag car"):
+        tags.remove_tags(folder, "car", ["c001", "c002"])
+    assert not (folder.state / "tags.json").exists()
+
+
+@pytest.mark.parametrize("given", ["41.40338 2.17403", " , ", "x" * 41])
+def test_a_tag_is_checked_like_a_moment_tag(folder, watched, given):
+    with pytest.raises(UserError):
+        tags.add_tags(folder, given, ["c001"])
+    assert not (folder.state / "tags.json").exists()
+
+
+def test_a_clip_must_match_every_word_by_tag_or_saved_text(folder, watched):
+    watched["c001"] = [part("A red kite over a cable car.", 0, 2)]
+    watched["c002"] = [part("A car.")]
+    set_note(folder, "c003", "Grandmas and a car.")
+
+    def found(*words):
+        return [each.clip for each in tags.find_clips(folder, list(words))]
+
+    assert found("car") == ["c002", "c003"]
+    assert found("Cars", "grandma") == ["c003"]
+    assert found("red") == ["c001"]
+    assert found("re") == []
+    [red] = tags.find_clips(folder, ["red", "Kites", "kite"])
+    assert [(t.tag, [(s.start, s.end) for s in t.spans]) for t in red.tags] == [
+        ("red", [(0, 2)]),
+        ("kite", [(0, 2)]),
+    ]
+
+
+def test_groups_come_with_the_most_clips_first(folder, watched):
+    watched["c001"] = [part("A car and a boat.")]
+    watched["c002"] = [part("A car.")]
+    groups = [(g.tag, g.clips) for g in tags.tag_groups(folder)]
+    assert groups == [("car", ["c001", "c002"]), ("boat", ["c001"])]
+
+
+def test_left_out_and_unknown_clips_are_refused(folder, watched):
+    assert pmag("set", "exclude_clips=c002").exit_code == 0
+    watched["c002"] = [part("A car.")]
+    assert tags.tag_groups(folder) == []
+    with pytest.raises(UserError, match="c002 is left out"):
+        tags.add_tags(folder, "car", ["c002"])
+    with pytest.raises(UserError, match="c009 isn't a clip"):
+        tags.tagged_clips(folder, ["c009"])
+
+
+def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
+    empty = pmag("tags").stdout
+    assert "Fix: pmag watch --all --background" in empty
+    assert "3 clips have no saved notes yet" in empty
+    watched["c001"] = [part("A car.", 0, 2)]
+    add("c002", 1, 2, "cake", "Candles.")
+    assert "c001  car 0-2 s" in pmag("tags", "list").stdout
+    assert "2 clips have no saved notes yet" in pmag("tags", "groups").stdout
+    assert "cake  1 clip: c002" in pmag("tags", "groups").stdout
+    assert "c001  car 0-2 s" in pmag("tags", "find", "cars").stdout
+    assert "Fix: pmag watch" in pmag("tags", "find", "zebra").stdout
+    added = pmag("tags", "add", "Secretword", "c003", "--json")
+    assert json.loads(added.stdout) == {"added": ["secretword"], "clips": ["c003"]}
+    assert "c003  secretword\n" in pmag("tags", "list", "c003").stdout
+    removed = pmag("tags", "remove", "secretword", "c003", "--json")
+    assert json.loads(removed.stdout) == {"removed": ["secretword"], "clips": ["c003"]}
+    groups = json.loads(pmag("tags", "groups", "--json").stdout)
+    assert groups["not_watched"] == 2
+    assert {"tag": "car", "clips": ["c001"]} in groups["tags"]
+    found = json.loads(pmag("tags", "find", "car", "--json").stdout)
+    assert found["clips"] == [
+        {"clip": "c001", "tags": [{"tag": "car", "spans": [{"start": 0, "end": 2}]}]}
+    ]
+    assert every_page("tags", "list")[0]["not_watched"] == 2
+    logged = [a.command for a in activities(folder) if a.command.startswith("tags")]
+    assert "tags add <text> c003 --json" in logged
+    assert "tags find <text>" in logged
+    assert not any("ecretword" in c or "zebra" in c for c in logged)
+
+
+def test_nothing_is_said_about_watching_once_every_clip_is_watched(folder, watched):
+    for clip in ("c001", "c002", "c003"):
+        watched[clip] = [part("A car.")]
+    assert "no saved notes" not in pmag("tags", "groups").stdout
+    assert "not_watched" not in json.loads(pmag("tags", "groups", "--json").stdout)
+
+
+def test_a_mistyped_command_shows_its_use_and_an_empty_search_is_refused(folder):
+    mistyped = pmag("tags", "add", "Secretword")
+    assert "That isn't `tags [list]`" in mistyped.stderr
+    assert "Secretword" not in mistyped.stderr
+    with pytest.raises(UserError, match="Say what to find"):
+        tags.find_clips(folder, [" "])

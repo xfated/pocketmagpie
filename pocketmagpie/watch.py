@@ -1403,28 +1403,39 @@ def unread_results(folder: Folder) -> list[str]:
     return unread
 
 
-def event_actions(folder: Folder) -> list[Action]:
-    found: list[Action] = []
-    for file in clips(folder):
+def saved_parts(folder: Folder, files: list[File]) -> dict[str, list[ClipResult]]:
+    try:
+        view = _saved_view(folder)
+    except UserError:
+        return {}
+    found: dict[str, list[ClipResult]] = {}
+    for file in files:
         assert file.clip
         try:
-            kept = saved_results(folder, file.clip)
+            found[file.clip] = _kept_results(folder, file, *view).parts
         except UserError:
             continue
-        found += [
-            Action(
-                file=file.id,
-                start=event.start,
-                end=event.end,
-                what=event.what,
-                source="notes",
-                sure=event.sure,
-            )
-            for result in kept.parts
-            if result.notes
-            for event in result.notes.events
-            if event.start is not None and event.end is not None and event.what
-        ]
+    return found
+
+
+def event_actions(folder: Folder) -> list[Action]:
+    files = clips(folder)
+    parts = saved_parts(folder, files)
+    found = [
+        Action(
+            file=file.id,
+            start=event.start,
+            end=event.end,
+            what=event.what,
+            source="notes",
+            sure=event.sure,
+        )
+        for file in files
+        for result in parts.get(file.clip or "", [])
+        if result.notes
+        for event in result.notes.events
+        if event.start is not None and event.end is not None and event.what
+    ]
     return list(dict.fromkeys(found))
 
 

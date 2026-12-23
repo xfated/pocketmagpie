@@ -20,7 +20,13 @@ from pocketmagpie.cli import app
 from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
 from pocketmagpie.motion import MotionStep
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
+from pocketmagpie.proxies import (
+    clips,
+    kept_clips,
+    make_proxies,
+    proxy_path,
+    ready_proxy,
+)
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.sound import sight
@@ -1408,6 +1414,12 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     assert {each.file for each in found} == {first.id}
     assert {each.source for each in found} == {"notes"}
     assert len(found) == len(set(found))
+    by_clip = watch.saved_parts(folder, kept_clips(folder))
+    assert by_clip["c001"] == watch.saved_results(folder, "c001").parts
+    assert by_clip["c002"] == []
+    monkeypatch.delitem(eyes.WATCHERS, "fake")
+    assert watch.saved_parts(folder, kept_clips(folder)) == {}
+    assert watch.event_actions(folder) == []
 
 
 def story_reply(**more):
