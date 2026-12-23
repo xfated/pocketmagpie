@@ -21,6 +21,7 @@ MOST_AT_ONCE = 3
 POSITION = Keyed(-1, 2)
 SCALE = Keyed(0.01, 4)
 OPACITY = Keyed(0, 1)
+ROTATION = Keyed(-720, 720)
 LONGEST_EDGE = 4
 
 KeyedNumber = float | list[Key]
@@ -47,6 +48,20 @@ class InsetBox(State):
     opacity: Annotated[KeyedNumber, OPACITY] = Field(
         default=1, description="0 is clear, 1 is solid."
     )
+    rotation: Annotated[KeyedNumber, ROTATION] = Field(
+        default=0,
+        exclude_if=lambda rotation: rotation == 0,
+        description="Degrees, clockwise, around the centre. The shadow turns with "
+        "the box, and its x and y with it. Not with window.",
+    )
+    motion_blur: Fraction = Field(
+        default=0,
+        exclude_if=lambda shutter: shutter == 0,
+        description="Blurs the inset along the movement of its keyed x and y (scale "
+        "and rotation do not smear): the part of a frame that the shutter is open, "
+        "0.5 as on a film camera. A slanted movement blurs softer, on both axes. "
+        "Not with window.",
+    )
     rest: Rest | None = Field(
         default=None,
         exclude_if=lambda rest: rest is None,
@@ -57,7 +72,7 @@ class InsetBox(State):
     def keyed(self) -> dict[str, Any]:
         return {
             name: [key.model_dump() for key in value]
-            for name in ("x", "y", "scale", "opacity")
+            for name in ("x", "y", "scale", "opacity", "rotation")
             if isinstance(value := getattr(self, name), list)
         }
 

@@ -399,9 +399,8 @@ def render_cut(
             cut.insets, files, style.fps, total_frames, warnings
         )
     ]
-    spans = [(first / style.fps, end / style.fps) for first, end in pairwise(borders)]
-    length = sum(counts) / style.fps
-    reel = mix.Reel(folder, song, files, spans, length, style.fps)
+    reel = _mix_reel(folder, cut, song, files, style.fps)
+    length = reel.length
     voices = mix.voices(cut, reel, warnings)
     for clip in cut.clips:
         file = files[clip.file]
@@ -652,6 +651,22 @@ def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -
 def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
     step = REVERSED_PIECE_FRAMES if in_pieces else max(1, frames)
     return [(done, min(step, frames - done)) for done in range(0, frames, step)]
+
+
+def draft_reel(folder: Folder, cut: Revision) -> mix.Reel:
+    found = presets(folder)
+    names = cut.settings.formats or found.defaults.formats
+    check_formats(found, names)
+    fps = found.formats[names[0]].fps
+    return _mix_reel(folder, cut, song_path(folder), _files_of_cut(folder, cut), fps)
+
+
+def _mix_reel(
+    folder: Folder, cut: Revision, song: Path, files: dict[str, File], fps: float
+) -> mix.Reel:
+    counts, borders = shot_frames(cut.clips, fps)
+    spans = [(first / fps, end / fps) for first, end in pairwise(borders)]
+    return mix.Reel(folder, song, files, spans, sum(counts) / fps, fps)
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:

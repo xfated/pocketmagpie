@@ -17,7 +17,7 @@ REVERB_DECAY_60_DB = 6.9
 
 SEED_HELP = (
     "Another seed, another take. The same for steady tones: beep, buzzer, sub_drop, "
-    "tape_stop, sparkle, ting."
+    "tape_stop, sparkle, ting, chime."
 )
 
 

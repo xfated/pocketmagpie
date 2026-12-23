@@ -11,7 +11,6 @@ from helpers import pmag
 
 from pocketmagpie import cli, reference, reference_check, sheets, to_fix
 from pocketmagpie.assemble import Clip, Revision
-from pocketmagpie.cli import _print_json
 from pocketmagpie.ink import Ink
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
@@ -163,36 +162,31 @@ def test_a_reference_placed_off_the_reel_is_said_to_be(looped):
     assert found.missing["words"] == found.missing["overlap"]
 
 
-def test_a_long_comparison_keeps_every_field_and_says_what_lists_are_short(capsys):
+def test_a_long_comparison_comes_in_pages_with_nothing_left_out(capsys):
     check = a_check([(f"WORD{n}", 0.5) for n in range(600)], 600)
     assert check.words is not None
     check.words.left_out = ["A"] * 600
-    check.words.added = ["B"] * 600
-    side = reference_check.RunSide(shots=4, average_shot=0.4, clips=[1, 2, 3, 4])
-    check.runs = [
-        reference_check.RunCompared(
-            start=n, end=n + 1, reference=side, draft=side, on_time=4
-        )
-        for n in range(100)
-    ]
     check.cuts = reference_check.CutsCompared(
         matched=1, missing=[1.5] * 400, extra=[2.5] * 400
     )
 
-    cli._print_comparison(check, as_json=True)
+    def page(number):
+        cli._print_comparison(check, as_json=True, page=number)
+        printed = capsys.readouterr().out
+        assert len(printed) <= cli.PAGE_LIMIT + 1
+        return json.loads(printed)
 
-    printed = capsys.readouterr().out
-    found = json.loads(printed)
-    assert len(printed) <= cli.PAGE_LIMIT + 1
+    first = page(1)
+    pages = [first, *(page(number) for number in range(2, first["pages"] + 1))]
     whole = check.model_dump(mode="json")
-    assert found.keys() == whole.keys() | {"left_out"}
-    assert found["words"].keys() == whole["words"].keys()
-    assert found["words"]["matched"] == 600
-    assert found["left_out"].keys() <= {"words.off", "words.left_out", "words.added"}
-    for name, count in found["left_out"].items():
-        part = name.split(".")[1]
-        assert len(found["words"][part]) + count == 600
-    assert len(found["runs"]) == 100
+    for part, names in {
+        "words": ["off", "left_out", "added"],
+        "cuts": ["missing", "extra"],
+    }.items():
+        for name in names:
+            rows = [row for each in pages for row in each[part][name]]
+            assert rows == whole[part][name]
+    assert first["words"]["matched"] == 600
 
 
 def test_a_pair_is_taken_from_the_first_draft_frame_from_the_word_on():
@@ -575,18 +569,6 @@ def test_a_sheet_shows_the_reference_left_of_the_draft_at_the_same_reel_time(
     assert row == [nothing, nothing, red, nothing, red, red]
 
 
-def test_a_long_review_pack_is_cut_elsewhere_before_its_comparison(capsys):
-    _print_json(
-        {
-            "reference": {"left_out": ["word"] * 300, "name": "kai_reel"},
-            "shots": [{"why": "a long reason"}] * 600,
-        }
-    )
-    printed = json.loads(capsys.readouterr().out)
-    assert len(printed["reference"]["left_out"]) == 300
-    assert printed["left_out"].keys() == {"shots"}
-
-
 def test_a_word_up_when_the_reference_ends_is_not_judged_on_its_end(two_videos):
     folder, draft = two_videos
     theirs = references_folder(folder) / "kai_reel.mp4"
@@ -763,7 +745,7 @@ def test_footage_repeated_where_the_reference_loops_is_no_entry(looped, clips, n
 
 
 def test_the_printed_comparison_names_cuts_and_runs(looped, capsys):
-    cli._print_comparison(against(looped), as_json=False)
+    cli._print_comparison(against(looped), as_json=False, page=1)
 
     printed = capsys.readouterr().out
     assert "Cuts: 2 matched; missing at 1.5 2 s; extra at 2.2 s" in printed
@@ -771,28 +753,3 @@ def test_the_printed_comparison_names_cuts_and_runs(looped, capsys):
         "Run 0-2 s: reference 4 shots of 0.5 s, clips 1 2 1 2; draft 3 shots of "
         "0.733 s, clips 1 2 1; 2 cuts on time"
     ) in printed
-
-
-def test_a_long_edit_leaves_a_short_comparison_whole(capsys):
-    comparison = {"words": {"off": ["word"] * 8}, "runs": ["run"] * 12}
-    edit = [{"why": "a long reason"}] * 600
-
-    _print_json({"reference": comparison, "edit": edit}, limit=cli.PAGE_LIMIT // 4)
-
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["reference"] == comparison
-    assert printed["left_out"].keys() == {"edit"}
-
-
-def test_both_counts_of_what_was_left_out_are_kept(capsys):
-    comparison = {"words": {"off": ["word"] * 400}, "name": "kai_reel"}
-
-    _print_json({"reference": comparison, "edit": ["row"] * 50}, limit=900)
-
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["left_out"].keys() == {"edit", "words.off"}
-    assert (
-        len(printed["reference"]["words"]["off"]) + printed["left_out"]["words.off"]
-        == 400
-    )
-    assert len(printed["edit"]) + printed["left_out"]["edit"] == 50

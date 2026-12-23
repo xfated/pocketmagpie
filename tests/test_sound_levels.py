@@ -1,0 +1,248 @@
+import numpy as np
+import pytest
+import test_transitions
+from helpers import build_two_shots, ffmpeg, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.cli import app
+from pocketmagpie.sound import standing
+from pocketmagpie.state import CheckSettings
+from pocketmagpie.to_fix import to_fix
+
+trip = test_transitions.trip
+folder = test_transitions.folder
+
+SECOND = standing.RATE
+
+
+def tone(hertz, amplitude, seconds=1.0):
+    times = np.arange(round(seconds * SECOND)) / SECOND
+    return amplitude * np.sin(2 * np.pi * hertz * times)
+
+
+def noise_below(hertz, seconds=3.0):
+    white = np.random.default_rng(1).normal(scale=0.1, size=round(seconds * SECOND))
+    spectrum = np.fft.rfft(white)
+    spectrum[np.fft.rfftfreq(len(white), 1 / SECOND) > hertz] = 0
+    return np.fft.irfft(spectrum, len(white))
+
+
+def at(sound, seconds, length=3.0):
+    placed = np.zeros(round(length * SECOND))
+    start = round(seconds * SECOND)
+    part = sound[: len(placed) - start]
+    placed[start : start + len(part)] = part
+    return placed
+
+
+def compared(effect, under):
+    return standing.compare(
+        standing.band_powers(effect, len(under)),
+        standing.band_powers(under, len(under)),
+    )
+
+
+def amplitude_below_its_band(noise, low, high, decibels):
+    spectrum = np.abs(np.fft.rfft(noise)) ** 2
+    hertz = np.fft.rfftfreq(len(noise), 1 / SECOND)
+    band = 2 * spectrum[(hertz >= low) & (hertz < high)].sum() / len(noise) ** 2
+    return float(np.sqrt(2 * band * 10 ** (decibels / 10)))
+
+
+def test_a_tone_far_under_noise_of_its_band_is_buried_and_not_in_an_empty_band():
+    under = noise_below(2400)
+    amplitude = amplitude_below_its_band(under, 600, 1200, -20)
+    buried, _ = compared(at(tone(900, amplitude), 1), under)
+    clear, _ = compared(at(tone(7000, amplitude), 1), under)
+    assert buried == pytest.approx(-20, abs=3)
+    assert clear > 0
+    assert standing.problem(buried, -20, CheckSettings()) == "buried"
+    assert standing.problem(clear, -20, CheckSettings()) is None
+
+
+def test_a_sound_far_over_what_is_under_it_is_loud():
+    under = noise_below(2400)
+    stands_out, louder = compared(at(tone(900, 1.0), 1), under)
+    assert louder == pytest.approx(25, abs=1)
+    assert standing.problem(stands_out, louder, CheckSettings()) == "loud"
+
+
+@pytest.mark.parametrize("seconds", [0, 2.99])
+def test_over_silence_a_short_sound_at_either_end_has_finite_numbers(seconds):
+    stands_out, louder = compared(
+        at(tone(900, 0.5, 0.01), seconds), np.zeros(3 * SECOND)
+    )
+    assert stands_out > 40
+    assert louder is None
+
+
+def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
+    ticks = [
+        standing.SoundLevel(
+            number=number,
+            sound="tick",
+            at=number / 10,
+            stands_out=-10 - number,
+            louder=0,
+            problem="buried",
+        )
+        for number in range(1, 10)
+    ]
+    loud = ticks[0].model_copy(
+        update={"sound": "boom", "louder": 14, "problem": "loud"}
+    )
+    fine = ticks[0].model_copy(update={"sound": "pop", "problem": None})
+    cut = load_revision(folder)
+    found = to_fix(
+        cut,
+        30,
+        {clip.file: 60 for clip in cut.clips},
+        CheckSettings(),
+        beat=0.5,
+        warnings=[],
+        song_parts=[],
+        cut_short=[],
+        unused_moments=[],
+        open_comments=[],
+        sound_levels=[*ticks, loud, fine],
+    )
+    buried, boom = [each for each in found if each.what.startswith("sound_")]
+    assert (buried.what, buried.at) == ("sound_buried", 0.1)
+    assert "tick, 9 uses" in buried.detail and "-19 dB" in buried.detail
+    assert (boom.what, boom.at) == ("sound_loud", 0.1)
+    assert "boom, 1 use:" in boom.detail and "14 dB" in boom.detail
+
+
+def noise_song(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    song = folder.state / "project/audio/song.flac"
+    song.unlink()
+    ffmpeg("-f", "lavfi", "-i", "anoisesrc=r=48000:a=0.2:d=10:seed=1", song)
+    pmag("set", "song.fade_out=0")
+
+
+def build_with_tick(folder, monkeypatch, volume, pan=0, **mix):
+    sounds = [{"sound": "tick", "at": 0.6, "volume": volume, "pan": pan}]
+    build_two_shots(folder, monkeypatch, sounds=sounds, mix=mix)
+
+
+def test_wide_and_panned_sounds_count_with_all_their_power(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "tick", "--name", "tick")
+    noise_song(folder, monkeypatch)
+    build_with_tick(folder, monkeypatch, -20)
+    [middle] = pmag("sound-levels")["sounds"]
+    build_with_tick(folder, monkeypatch, -20, pan=1)
+    [right] = pmag("sound-levels")["sounds"]
+    assert right["louder"] == pytest.approx(middle["louder"], abs=0.3)
+
+    song = folder.state / "project/audio/song.flac"
+    song.unlink()
+    opposite = "aevalsrc=0.2*sin(5000*t)|-0.2*sin(5000*t):s=48000:d=10"
+    ffmpeg("-f", "lavfi", "-i", opposite, song)
+    [over_opposite] = pmag("sound-levels")["sounds"]
+    assert over_opposite["louder"] is not None
+
+
+def test_a_shot_sound_nobody_hears_leaves_a_sound_at_the_end_as_it_was(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "reverse_cymbal", "--name", "swell")
+    noise_song(folder, monkeypatch)
+    placed = {"sounds": [{"sound": "swell", "at": 0.1, "volume": -10}]}
+    build_two_shots(folder, monkeypatch, **placed)
+    [alone] = pmag("sound-levels")["sounds"]
+    clips = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "sound": -60},
+    ]
+    build_two_shots(folder, monkeypatch, clips=clips, **placed)
+    [with_shot] = pmag("sound-levels")["sounds"]
+    assert with_shot["stands_out"] == pytest.approx(alone["stands_out"], abs=0.3)
+    assert alone["problem"] == with_shot["problem"] == "buried"
+
+
+def test_placed_sounds_do_not_cover_each_other(folder, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for kind in ("tick", "impact"):
+        pmag("sounds", "make", kind, "--name", kind)
+    noise_song(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
+    assert pmag("sound-levels") == {"sounds": [], "warnings": []}
+
+    tick = {"sound": "tick", "at": 0.6}
+    build_two_shots(folder, monkeypatch, sounds=[tick])
+    [alone] = pmag("sound-levels")["sounds"]
+    over = {"sound": "impact", "at": 0.4, "volume": 12}
+    late = {"sound": "tick", "at": 9}
+    build_two_shots(folder, monkeypatch, sounds=[tick, over, late])
+    found = pmag("sound-levels")
+    assert found["sounds"][0] == alone
+    assert found["sounds"][1]["problem"] == "loud"
+    assert found["warnings"][-1].startswith("Sound 3, tick is left out")
+
+
+def test_a_faint_part_of_a_sound_in_an_empty_band_does_not_save_it():
+    under = 20 * noise_below(2400)
+    amplitude = amplitude_below_its_band(under, 600, 1200, -10)
+    sound = tone(900, amplitude) + tone(7000, amplitude / 50)
+    stands_out, _ = compared(at(sound, 1), under)
+    assert stands_out == pytest.approx(-10, abs=3)
+
+
+def test_a_sound_too_quiet_to_hear_is_buried_in_silence_too():
+    stands_out, _ = compared(at(tone(900, 0.0001), 1), np.zeros(3 * SECOND))
+    assert standing.problem(stands_out, None, CheckSettings()) == "buried"
+
+
+def test_a_sound_lost_under_the_song_is_named_by_the_command_and_the_review_pack(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "tick", "--name", "tick")
+    noise_song(folder, monkeypatch)
+
+    build_with_tick(folder, monkeypatch, 0)
+    [heard] = pmag("sound-levels")["sounds"]
+    assert heard["problem"] != "buried"
+
+    build_with_tick(folder, monkeypatch, -60)
+    [lost] = pmag("sound-levels")["sounds"]
+    assert (lost["number"], lost["sound"], lost["at"]) == (1, "tick", 0.6)
+    assert lost["problem"] == "buried"
+    assert lost["stands_out"] < heard["stands_out"] - 50
+    plain = CliRunner().invoke(app, ["sound-levels"]).stdout
+    assert "1 tick at 0.6 s" in plain and "buried" in plain
+    entries = pmag("review-pack")["to_fix"]
+    assert "sound_buried" in [entry["what"] for entry in entries]
+
+    build_with_tick(
+        folder,
+        monkeypatch,
+        -60,
+        song_volume=[{"at": 0.4, "value": 0}, {"at": 0.5, "value": -40}],
+    )
+    [uncovered] = pmag("sound-levels")["sounds"]
+    assert uncovered["stands_out"] > lost["stands_out"] + 30
+
+
+def test_a_voice_is_measured_against_the_song_that_dips_under_it(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "beep", "--name", "said", "--length", "0.5")
+    noise_song(folder, monkeypatch)
+    duck = {"threshold": -30, "ratio": 20, "attack": 0.01, "release": 0.1}
+    measured = {}
+    for voice in (False, True):
+        use = {"sound": "said", "at": 0.3, "volume": -6, "voice": voice}
+        build_two_shots(folder, monkeypatch, sounds=[use], mix={"duck": duck})
+        [measured[voice]] = pmag("sound-levels")["sounds"]
+    plain, spoken = measured[False], measured[True]
+    assert spoken["stands_out"] > plain["stands_out"] + 6
+    assert spoken["louder"] > CheckSettings().sound_loud
+    assert spoken["problem"] is None

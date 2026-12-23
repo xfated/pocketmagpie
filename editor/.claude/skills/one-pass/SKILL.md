@@ -42,7 +42,8 @@ do each step; this one says what changes:
 
 ## 3. Build, then improve it in rounds
 
-Build and render a draft (build-edit). Then each round:
+Build the edit (build-edit), grade it and give it the pitch's look (grade), then render a draft.
+Then each round:
 
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
@@ -73,7 +74,7 @@ There is no fixed number of rounds here. Between rounds send at most one line.
 ## 4. Show it
 
 One message, in this order: that the draft is ready and what to look at first, what you fixed
-on the way, your choices (the idea, the transitions, what you left out), what still isn't right
+on the way, your choices (the idea, the look and which shots needed a grade of their own, the transitions, what you left out), what still isn't right
 and why, and what you can't judge, such as how it sounds. After it, if `pmag signoff --json`
 says `answered` is false, ask about the end card once, as pmag-driver says.
 

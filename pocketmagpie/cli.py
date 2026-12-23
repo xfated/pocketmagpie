@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -48,6 +48,7 @@ from pocketmagpie import (
 )
 from pocketmagpie import captions as speech
 from pocketmagpie import fonts as font_set
+from pocketmagpie import say as voiceover
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -61,6 +62,7 @@ from pocketmagpie.comments import (
     comments,
     describe,
     finish_comment,
+    like_comment,
     reopen_comment,
     sort_comment,
 )
@@ -144,6 +146,7 @@ from pocketmagpie.scan import scanned_videos
 from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    ReviewPack,
     check_sheet,
     clip_grade_sheet,
     comment_view,
@@ -165,14 +168,17 @@ from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound import make as sound_make
+from pocketmagpie.sound import room as sound_room
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
+from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
     Config,
     Folder,
+    HealthSettings,
     Seconds,
     StepStatus,
     UserError,
@@ -180,6 +186,7 @@ from pocketmagpie.state import (
     and_joined,
     ask_user_to,
     config,
+    folder_settings,
     mark_built,
     merge_settings,
     open_folder,
@@ -213,7 +220,7 @@ from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
-from pocketmagpie.vet import set_verdicts
+from pocketmagpie.vet import Vetting, set_verdicts, vetting_if_readable
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -273,6 +280,7 @@ _KNOWN = {
     "--y",
     "--format",
     "--done",
+    "--like",
     "--reopen",
     "--note",
     "--sort",
@@ -350,6 +358,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or re.fullmatch(r"[cmt]\d+", arg)
             or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
+            or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -700,7 +709,6 @@ DryRun = Annotated[
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
 PAGE_LIMIT = 28_000  # Claude Code shows about 30,000 characters of a command's output.
-KEPT_WHOLE = ("reference", "to_fix")
 Page = Annotated[
     int,
     typer.Option(
@@ -715,68 +723,34 @@ def say(text: object = "", err: bool = False) -> None:
     typer.echo(printable(text), err=err)
 
 
-def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
+def _print_json(result: dict[str, Any]) -> None:
     """Print one line. Long lists are cut, and `left_out` says by how many."""
     for name, value in result.items():
         if isinstance(value, str) and len(value) > LIMIT // 8:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
-    result = _with_shorter_lists(result, limit, lambda name: name not in KEPT_WHOLE)
-    if isinstance(result.get("reference"), dict):
-        result = _with_shorter_comparison(result, limit)
-    say(json.dumps(_with_shorter_lists(result, limit, lambda name: True)))
-
-
-def _with_shorter_lists(
-    result: dict[str, Any], limit: int, may_cut: Callable[[str], bool]
-) -> dict[str, Any]:
-    while len(json.dumps(result)) > limit:
+    left_out: dict[str, int] = {}
+    while len(text := json.dumps(result)) > LIMIT:
         cuttable = [
             name
             for name, value in result.items()
-            if isinstance(value, list | dict)
-            and value
-            and name != "left_out"
-            and may_cut(name)
+            if isinstance(value, list | dict) and value and name != "left_out"
         ]
         if not cuttable:
             break
         name = max(
             cuttable,
-            key=lambda name: (name not in KEPT_WHOLE, len(json.dumps(result[name]))),
+            key=lambda name: (name != "to_fix", len(json.dumps(result[name]))),
         )
         items = result[name]
         keep = len(items) * 9 // 10
-        left_out = result.get("left_out", {})
-        left_out = left_out | {name: left_out.get(name, 0) + len(items) - keep}
+        left_out[name] = left_out.get(name, 0) + len(items) - keep
         kept = (
             dict(list(items.items())[:keep])
             if isinstance(items, dict)
             else items[:keep]
         )
         result = result | {name: kept, "left_out": left_out}
-    return result
-
-
-COMPARISON_LISTS = (
-    ("words.off", "words.left_out", "words.added"),
-    ("cuts.missing", "cuts.extra", "runs"),
-    ("sheets",),
-)
-
-
-def _with_shorter_comparison(result: dict[str, Any], limit: int) -> dict[str, Any]:
-    for lists in COMPARISON_LISTS:
-        names = [f"reference.{name}" for name in lists]
-        while len(json.dumps(result)) > limit:
-            name = max(names, key=lambda each: len(json.dumps(_at(result, each) or [])))
-            if not (items := _at(result, name)):
-                break
-            keep = len(items) * 9 // 10
-            left_out = result.get("left_out", {})
-            short = name.removeprefix("reference.")
-            left_out = left_out | {short: left_out.get(short, 0) + len(items) - keep}
-            result = _replaced(result, name, items[:keep]) | {"left_out": left_out}
-    return result
+    say(text)
 
 
 def _compact(value: object) -> str:
@@ -788,7 +762,7 @@ def _print_every_row(result: dict[str, Any]) -> None:
     say(_compact(result))
 
 
-def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
+def _print_page(result: dict[str, Any], page: int, *lists: str) -> dict[str, list[Any]]:
     listed = [name for name in lists if _at(result, name) is not None]
     around = {"page": 999, "pages": 999} | result
     for name in listed:
@@ -798,11 +772,14 @@ def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
+    of_page = {
+        name: [row for of, row in pages[page - 1] if of == name] for name in listed
+    }
     shown = numbered | result
-    for name in listed:
-        of_page = [row for of, row in pages[page - 1] if of == name]
-        shown = _replaced(shown, name, of_page)
+    for name, rows_shown in of_page.items():
+        shown = _replaced(shown, name, rows_shown)
     _print_every_row(shown)
+    return of_page
 
 
 def _at(result: dict[str, Any], name: str) -> Any:
@@ -1611,11 +1588,14 @@ def captions(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Turn the speech in the cut's clips into text, with its time in the reel.
+    """Turn the speech in the cut's clips and placed voices into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times,
-    its speed, its sound_before or its sound_after change.
+    once. A placed sound with voice has its words too: a generated one brings them, and a
+    recorded one is heard once. With no speech model, a cut whose shots are all silent and
+    whose voices are all generated gets the voices' words, and not_heard names the clips.
+    The text is kept in the project, and is out of date when a clip, its times, its speed,
+    its sound_before, its sound_after or a placed voice change.
     """
     folder = announced_folder()
     if dry_run:
@@ -1623,7 +1603,7 @@ def captions(
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
-            say(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+            say(f"It would listen to {len(needed)}: {' '.join(needed)}")
         return
     made = speech.make_captions(folder, language)
     found = made.captions
@@ -1636,11 +1616,19 @@ def captions(
                 "reused": made.reused,
                 "captions": [each.model_dump() for each in found.captions],
             }
+            | ({"not_heard": made.not_heard} if made.not_heard else {})
         )
         return
     for each in found.captions:
-        say(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
-    say(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
+        say(
+            f"{each.start:7.2f}-{each.end:.2f} s  {each.sound or each.clip:3}  {each.text}"
+        )
+    say(f"{len(found.captions)} captions ({made.transcribed} clips and sounds heard).")
+    if made.not_heard:
+        say(
+            f"Not heard, with no speech model: {' '.join(made.not_heard)}. "
+            "Fix: pmag models fetch whisper"
+        )
 
 
 @app.command()
@@ -1668,9 +1656,9 @@ def build(
     them short with a warning in the draft. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
-    song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
+    song while shots with sound or placed voices are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
-    at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
+    at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
     middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks
     a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how
@@ -1701,9 +1689,14 @@ def build(
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
     flash, shadow, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
-    {x, y, width, height, scale, opacity}: x and y are the centre and width and height
-    are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
-    and opacity can be keys in reel times. The box's `rest` {x, y, scale} is written by
+    {x, y, width, height, scale, opacity, rotation, motion_blur}: x and y are the centre
+    and width and height are parts of the frame, so two boxes of width 0.5 are side by
+    side. x, y, scale, opacity and rotation can be keys in reel times. `rotation` is
+    degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y
+    turn with the box. `motion_blur` blurs the box along the movement of its keyed x and
+    y (scale and rotation do not smear): the part of a frame that the shutter is open, 0
+    (default) to 1, 0.5 as on a film camera; a slanted movement blurs softer, on both
+    axes. The box's `rest` {x, y, scale} is written by
     pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
@@ -1743,7 +1736,8 @@ def build(
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
-    `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
+    `moves`. The box can't have keyed x, y or scale, rotation or motion_blur, and must
+    lie inside the frame.
     An inset's `blend` is how its picture joins what is under it, within its box, matte
     and opacity: normal (the default), add, screen, multiply, overlay, soft-light,
     lighten, darken or difference.
@@ -1790,7 +1784,9 @@ KEYED_NOTE = (
     "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
-    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or "
+    '`{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, '
+    "swings back and comes to rest on it. "
     "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
     "or with `hold` snap on the key's frame."
 )
@@ -2719,7 +2715,7 @@ def render(
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
-    _print_videos(render_reel(folder, final=final), as_json)
+    _print_videos(folder, render_reel(folder, final=final), as_json)
 
 
 @app.command()
@@ -2980,11 +2976,26 @@ def _print_cancel(found: Cancel, as_json: bool) -> None:
     say(found.words)
 
 
-def _print_videos(result: Rendered, as_json: bool) -> None:
+def _unchecked_lines(found: Vetting) -> Iterator[str]:
+    def places(count: int) -> str:
+        return f"{count} place{'' if count == 1 else 's'}"
+
+    if found.not_vetted:
+        yield (
+            f"Not checked yet: {found.not_vetted} of {places(found.places)}. "
+            "Next: pmag vet"
+        )
+    if found.bad:
+        yield f"Judged bad: {places(found.bad)}. Next: pmag review-pack"
+
+
+def _print_videos(folder: Folder, result: Rendered, as_json: bool) -> None:
+    found = vetting_if_readable(folder)
     if as_json:
-        _print_json(result.model_dump())
+        _print_json(result.model_dump() | {"vetting": found and found.model_dump()})
         return
-    for line in [*result.warnings, *result.files]:
+    unchecked = _unchecked_lines(found) if found else []
+    for line in [*result.warnings, *result.files, *unchecked]:
         say(line)
     say(f"Cut: revision {result.revision}")
     if result.credits:
@@ -3023,7 +3034,7 @@ def make_reel(
         given = "song" if song else "assemble" if changes else None
         return _print_steps_to_run(steps, as_json, given)
     result = pipeline.make_reel(folder, song=song, changes=changes)
-    _print_videos(result, as_json)
+    _print_videos(folder, result, as_json)
 
 
 @app.command()
@@ -3036,9 +3047,9 @@ def contact_sheet(
         bool,
         typer.Option(
             "--grade",
-            help="The clips of the reel instead, each without and with its grade "
-            "and the grade of the reel, in rows of clips and in the shape of the "
-            "first draft format.",
+            help="The clips of the reel instead, each before, without its grade, "
+            "the grade of the reel and the look, and after, with them, in rows of "
+            "clips and in the shape of the first draft format.",
         ),
     ] = False,
     clip: Annotated[
@@ -3092,26 +3103,80 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
         say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
+@app.command("sound-levels")
+def sound_levels_(as_json: Json = False) -> None:
+    """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
+
+    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    """
+    found = sound_levels(announced_folder())
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for each in found.sounds:
+        louder = "nothing else is heard"
+        if each.louder is not None:
+            louder = f"louder {each.louder:g} dB"
+        say(
+            f"{each.number} {each.sound} at {each.at:g} s: stands_out "
+            f"{each.stands_out:g} dB, {louder}, {each.problem or 'fine'}"
+        )
+    for warning in found.warnings:
+        say(f"warning: {warning}")
+    if not found.sounds and not found.warnings:
+        say("The edit has no sound effects.")
+
+
+COMPARISON_LISTS = (
+    "cuts.missing",
+    "cuts.extra",
+    "runs",
+    "words.off",
+    "words.left_out",
+    "words.added",
+    "sheets",
+)
+REVIEW_PACK_LISTS = (
+    "to_fix",
+    "open_comments",
+    *(f"reference.{name}" for name in COMPARISON_LISTS),
+    "warnings",
+    "cut_short",
+    "song_parts",
+    "unused_moments",
+    "kept_comments",
+    "shots",
+    "cuts",
+    "effects",
+    "insets",
+    "sounds",
+)
+
+
+def _print_review_pack(pack: ReviewPack, page: int) -> None:
+    _print_page(pack.model_dump(mode="json"), page, *REVIEW_PACK_LISTS)
+
+
 @app.command("review-pack")
-def review_pack_(as_json: Json = False) -> None:
+def review_pack_(page: Page = 1, as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
     moments_sheet shows the first and last frame and the middle of each transition, effect and inset, and for a dip also the frames just before and after it.
 
     song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest, longest and average (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
-    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits.
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
-        _print_json(pack.model_dump(mode="json"), limit=PAGE_LIMIT)
+        _print_review_pack(pack, page)
         return
     say(f"Revision {pack.revision}, {pack.length:.2f} s")
     say(pack.shots_sheet)
@@ -3473,9 +3538,11 @@ def scopes_of_files(
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
-    _print_scopes(
-        file_grades.file_scopes(announced_folder(), clips or [], spot), as_json
-    )
+    answer = file_grades.file_scopes(announced_folder(), clips or [], spot)
+    if as_json:
+        _print_json(answer)
+    else:
+        _say_scopes(answer)
 
 
 @graded.command("export")
@@ -3541,6 +3608,7 @@ def scopes_(
             help="With --at: the second of the clip. Default the middle of the shot."
         ),
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Measure the light and colour of the clips of the reel. It changes nothing.
@@ -3559,20 +3627,23 @@ def scopes_(
     warmth and tint for one spot of the shot. project gives the light, black, white,
     grey, red and blue of every analysed clip that isn't left out, in the reel or
     not, before any match or grade, and their median (typical), so that a shot can be
-    brought to the look of the others; it is null before pmag analyse.
+    brought to the look of the others; it is null before pmag analyse. With --json, a
+    long answer has page and pages: read the rest of clips with --page. project is
+    the same on every page.
     """
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
     made = scopes.scopes(announced_folder(), clip, spot)
     unasked = None if at is not None else {"clips": {"__all__": {"point"}}}
-    _print_scopes(made.model_dump(exclude=unasked), as_json)
-
-
-def _print_scopes(answer: dict[str, Any], as_json: bool) -> None:
+    answer = made.model_dump(exclude=unasked)
     if as_json:
-        _print_json(answer)
-        return
+        _print_page(answer, page, "clips")
+    else:
+        _say_scopes(answer)
+
+
+def _say_scopes(answer: dict[str, Any]) -> None:
     for each in answer["clips"]:
         footage = f" ({each['footage']})" if "footage" in each else ""
         say(f"Clip {each['clip']}{footage}")
@@ -4378,8 +4449,7 @@ def show_references(
     the song, or by --from. With neither, both start at 0 and cuts, runs and words are
     null. They are null too when the reference lies wholly off the reel, and
     missing.overlap says which --from would reach it, and missing.words the same. With
-    --json a comparison too long to show has its lists shortened, those of words first;
-    left_out says by how many.
+    --json a long comparison comes in pages too.
 
     cuts looks for each cut of the reference in the draft, where the two overlap. A
     cut is where a shot starts, and the middle of a transition. matched counts the
@@ -4429,7 +4499,7 @@ def show_references(
     folder = announced_folder()
     if as_draft:
         assert name
-        _print_comparison(compare_draft(folder, name, starts_at), as_json)
+        _print_comparison(compare_draft(folder, name, starts_at), as_json, page)
         return
     if name is not None:
         _print_reading(read_reference(folder, name), as_json, page)
@@ -4446,11 +4516,9 @@ def show_references(
         say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
 
 
-def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
+def _print_comparison(found: ReferenceCheck, as_json: bool, page: int) -> None:
     if as_json:
-        whole = {"reference": found.model_dump(mode="json")}
-        short = _with_shorter_comparison(whole, PAGE_LIMIT)
-        say(json.dumps(short.pop("reference") | short))
+        _print_page(found.model_dump(mode="json"), page, *COMPARISON_LISTS)
         return
     for why in found.missing.values():
         say(why)
@@ -5171,6 +5239,126 @@ def make_sound(
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
+@sounds.command("treat")
+def treat_a_sound(
+    sound: Annotated[str, typer.Argument(help="A name from pmag sounds list.")],
+    name: Annotated[
+        str, typer.Option(help="The new sound's name: letters, digits and _.")
+    ],
+    low_cut: Annotated[
+        float | None, typer.Option(help="Hz, 20 to 2000: sound below it goes.")
+    ] = None,
+    high_cut: Annotated[
+        float | None, typer.Option(help="Hz, 1000 to 20000: sound above it goes.")
+    ] = None,
+    room: Annotated[
+        float, typer.Option(help="0 to 1: how loud the echo of a room is added.")
+    ] = 0,
+    room_seconds: Annotated[
+        float, typer.Option(help="0.2 to 3: how long the room's echo takes to fade.")
+    ] = sound_room.DEFAULT_ROOM_SECONDS,
+    as_json: Json = False,
+) -> None:
+    """Make a new sound from one in the library, with cuts of low or high sound, a room's soft echo, or both. The original stays. The new one is longer by the echo, and keeps the licence, credit and spoken lines. It is turned down only if its peak would pass -1 dBFS, and is never clipped or limited."""
+    try:
+        treatment = sound_room.Treatment(
+            low_cut=low_cut, high_cut=high_cut, room=room, room_seconds=room_seconds
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = f"{first['loc'][-1]}: " if first["loc"] else ""
+        raise typer.BadParameter(place + first["msg"]) from None
+    made = sound_room.treat_sound(sound, name, treatment)
+    length = round(library.read_sound(made), 3)
+    if as_json:
+        _print_json(
+            {"name": made.stem, "file": tilde(made), "from": sound, "length": length}
+        )
+        return
+    say(f"Made {made.stem} ({length} s) from {sound}. {sound} is as it was.")
+
+
+@sounds.command("say")
+def say_a_sound(
+    text: Annotated[
+        str, typer.Argument(help="What is said, at most 5000 characters, in English.")
+    ],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    voice: Annotated[
+        str, typer.Option(help="A voice from pmag sounds voices.")
+    ] = voiceover.DEFAULT_VOICE,
+    style: Annotated[
+        str,
+        typer.Option(help="plain, or announcer: a chime, then a station hall voice."),
+    ] = voiceover.DEFAULT_STYLE,
+    speed: Annotated[
+        float | None,
+        typer.Option(help="0.5 (half as fast) to 2. Left out, the style's own."),
+    ] = None,
+    chime: Annotated[
+        bool | None,
+        typer.Option(
+            "--chime/--no-chime",
+            help="Two bell notes before the words. Left out, the style's own.",
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    folder = _open_folder_or_none()
+    limits = folder_settings(folder).health if folder else HealthSettings()
+    made = voiceover.say_sound(
+        text,
+        name,
+        voice,
+        style,
+        limits=limits,
+        speed=speed,
+        chime=chime,
+    )
+    lines = [line.model_dump() for line in made.lines]
+    if as_json:
+        _print_json(
+            {
+                "name": made.path.stem,
+                "file": tilde(made.path),
+                "voice": voice,
+                "style": style,
+                "speed": made.speed,
+                "chime": made.chime,
+                "lines": lines,
+            }
+        )
+        return
+    for line in made.lines:
+        say(f"{line.start:6.2f}-{line.end:.2f} s  {printable(line.text)}")
+    say(f'Made {made.path.stem}. Place it in pmag build with "voice": true.')
+
+
+@sounds.command("voices")
+def sound_voices(as_json: Json = False) -> None:
+    """List the voices and the styles that `sounds say` can speak with."""
+    voices = [each._asdict() for each in voiceover.voices()]
+    styles = [
+        {"name": name} | style.model_dump()
+        for name, style in voiceover.presets().styles.items()
+    ]
+    if as_json:
+        _print_json(
+            {
+                "voices": voices,
+                "styles": styles,
+                "default_voice": voiceover.DEFAULT_VOICE,
+                "default_style": voiceover.DEFAULT_STYLE,
+            }
+        )
+        return
+    for voice in voices:
+        say(f"{voice['name']:<10} {voice['accent']}  {voice['about']}")
+    for style in styles:
+        say(f"--style {style['name']:<10} {style['about']}")
+
+
 @sounds.command("kinds")
 def sound_kinds(as_json: Json = False) -> None:
     """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam. Also lists the recordings that `sounds get` can download."""
@@ -5834,18 +6022,38 @@ def remove_taste_notes(
             say(f"Removed {id}.")
 
 
+READ_RESULTS_COMMAND = "pmag watch --results --json"
+
+
+def _watched_unread(folder: Folder) -> dict[str, Any]:
+    count = len(watching.unread_results(folder))
+    if not count:
+        return {}
+    return {"watched_unread": {"clips": count, "read": READ_RESULTS_COMMAND}}
+
+
+def _say_watched_unread(folder: Folder) -> None:
+    if count := len(watching.unread_results(folder)):
+        noun = "clip" if count == 1 else "clips"
+        say(
+            f"Not read yet: what the video model saw in {count} {noun}. "
+            f"Next: {READ_RESULTS_COMMAND}"
+        )
+
+
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
     """Show the newest version of every pitch, oldest first, with its state."""
     folder = announced_folder()
     shown = pitch_rows(folder, kept_pitches(folder))
     if as_json:
-        _print_json(shown)
+        _print_json(shown | _watched_unread(folder))
         return
     for each in shown["pitches"]:
         say(list_line(each))
     if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
+    _say_watched_unread(folder)
 
 
 @pitches.command("add")
@@ -5880,6 +6088,7 @@ def add_a_pitch(
                 "state": made.state,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     needs = len(made.needs)
@@ -5889,24 +6098,28 @@ def add_a_pitch(
     )
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("revise")
 def revise_a_pitch(
     id_: Annotated[int, typer.Argument(help="The pitch to refine.")],
-    text: Annotated[str, typer.Argument(help="The whole pitch, as JSON.")],
+    text: Annotated[str, typer.Argument(help="The keys that change, as JSON.")],
     changes: Annotated[
         str, typer.Option("--changes", help="What changed, in one line.")
     ],
     as_json: Json = False,
 ) -> None:
-    """Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`.
+    """Keep a new version of a pitch, from the keys of `pmag pitch add` that change.
 
-    The newest version stands for the pitch, a chosen pitch stays chosen, and the
-    earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+    A key that is given replaces the old one whole, storyboard too; a key left out keeps
+    its value; an empty string, an empty list or null clears one. Give needs again with a
+    new storyboard when they name shots. The answer's kept names the keys left out that
+    held something. The newest version stands for the pitch, a chosen pitch stays chosen,
+    and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()
-    made, sheet = revise_pitch(folder, id_, text, changes)
+    made, sheet, kept = revise_pitch(folder, id_, text, changes)
     footage = pitch_footage(folder, made)
     if as_json:
         _print_json(
@@ -5917,13 +6130,16 @@ def revise_a_pitch(
                 "shots": len(made.storyboard),
                 "needs": [need.model_dump() for need in made.needs],
                 "state": made.state,
+                "kept": kept,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("show")
@@ -6055,6 +6271,9 @@ def comment_(
         str | None,
         typer.Option("--format", help="The format of the draft the spot is on."),
     ] = None,
+    like: Annotated[
+        bool, typer.Option("--like", help="Something they like, to keep as it is.")
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
@@ -6069,7 +6288,7 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot)
+    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -6093,6 +6312,9 @@ def comments_(
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
+    like: Annotated[
+        int | None, typer.Option(help="Mark this one as liked: it asks for no change.")
+    ] = None,
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
     sort: Annotated[
         int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
@@ -6111,6 +6333,8 @@ def comments_(
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
 
+    A liked comment asks for no change, so it is not open. --reopen takes the like back.
+
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
 
@@ -6123,6 +6347,8 @@ def comments_(
         raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
+    if done is not None and like is not None:
+        raise UserError("Choose one. Fix: use --done or --like, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
     if done is not None and not note:
@@ -6134,7 +6360,9 @@ def comments_(
         reopen_comment(folder, reopen)
     if sort is not None:
         sort_comment(folder, sort, keep=keep, tastes=taste or [])
-    found = sorted(comments(folder), key=lambda each: each.done is not None)
+    if like is not None:
+        like_comment(folder, like)
+    found = sorted(comments(folder), key=lambda each: not each.is_open)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
         for each in found
@@ -6146,8 +6374,9 @@ def comments_(
         end = "" if each["end"] is None else f" to {each['end']:.1f}"
         slots = ", ".join(str(clip["slot"]) for clip in each["clips"])
         place = f", slot {slots}" if slots else ""
+        status = "done" if each["done"] else "liked" if each.get("liked") else "open"
         say(
-            f"{each['id']} ({'done' if each['done'] else 'open'}) at "
+            f"{each['id']} ({status}) at "
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
@@ -6170,7 +6399,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "text", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "text", "voice", "watch", "whisper")
 
 
 @models.command()
@@ -6197,6 +6426,10 @@ def fetch(
     if what in (None, "text"):
         text_engine.fetch()
         say("The parts that draw text are ready.")
+    if what == "voice":
+        voiceover.fetch_model()
+        say("The voice model is ready.")
+        return
     if what is None and not localmodel.runs_here():
         say(
             "Skipped the video model and the cut-out model: they need a Mac with "
@@ -6211,6 +6444,11 @@ def fetch(
     if what in (None, "cutouts"):
         sam.fetch_model()
         say("The cut-out model is ready.")
+    if what is None:
+        say(
+            "Skipped the voice model, to save memory and disk. For voiceovers from "
+            "text: pmag models fetch voice"
+        )
 
 
 def _check_watch_options(
@@ -6309,7 +6547,12 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_page(summary.model_dump(mode="json"), page, "clips")
+        shown = _print_page(summary.model_dump(mode="json"), page, "clips")
+        names = {row["clip"] for row in shown["clips"]}
+        watching.note_read(
+            folder,
+            [part for one in summary.clips if one.clip in names for part in one.kept],
+        )
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
@@ -6320,14 +6563,13 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         say(f"{line}: " + " | ".join(one.notes))
 
 
-def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
+def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> None:
     kept = watching.saved_results(folder, clip)
     if as_json:
-        _print_json(
-            {
-                "parts": [each.model_dump(mode="json") for each in kept.parts],
-                "missing": kept.missing,
-            }
+        parts = [each.model_dump(mode="json") for each in kept.parts]
+        shown = _print_page({"parts": parts, "missing": kept.missing}, page, "parts")
+        watching.note_read(
+            folder, map(watching.ClipResult.model_validate, shown["parts"])
         )
         return
     for each in kept.parts:
@@ -6449,14 +6691,14 @@ def watch_(
         wait=wait,
         results=results,
     )
-    if page > 1 and not (results and clip is None):
-        raise typer.BadParameter("--page goes with --results and no clip")
+    if page > 1 and not results:
+        raise typer.BadParameter("--page goes with --results")
     folder = _queue_folder(folder_path, all_alone)
     if results:
         if clip is None:
             _show_summary(folder, as_json, page)
         else:
-            _show_clip_results(folder, clip, as_json)
+            _show_clip_results(folder, clip, as_json, page)
         return
     if progress:
         _show_progress(folder, wait, as_json)

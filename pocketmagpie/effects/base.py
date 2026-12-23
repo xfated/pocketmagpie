@@ -186,6 +186,14 @@ def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
     return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
+def refuse_blur_of_held_pictures(motion_blur: float, motion_fps: int) -> None:
+    if motion_blur and motion_fps:
+        raise UserError(
+            "motion_blur with motion_fps: held pictures have no movement to blur. "
+            "Fix: leave one of them at 0"
+        )
+
+
 MotionFps = Annotated[
     int,
     Field(

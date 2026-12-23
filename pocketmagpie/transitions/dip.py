@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction, flat_colour
-from pocketmagpie.keys import EASES_LISTED, Ease
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED, Ease, EaseThatStays
 from pocketmagpie.state import Seconds
 from pocketmagpie.transitions.base import (
     Window,
@@ -80,9 +80,9 @@ def dip(
         ),
     ] = 0,
     ease: Annotated[
-        Ease,
+        EaseThatStays,
         Field(
-            description=f"How each fade moves: {EASES_LISTED}",
+            description=f"How each fade moves: {EASES_THAT_STAY_LISTED}",
             exclude_if=lambda ease: ease == "linear",
         ),
     ] = "linear",

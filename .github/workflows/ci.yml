@@ -39,6 +39,8 @@ jobs:
         run: uv audit --script pocketmagpie/engines/watch_mlx.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
       - name: Check the packages of the cut-out model program for known vulnerabilities
         run: uv audit --script pocketmagpie/engines/sam_torch.py --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+      - name: Check the packages of the voice model program for known vulnerabilities
+        run: uv audit --script pocketmagpie/engines/say_onnx.py --locked --preview-features audit-command
       - name: Check the packages of the text engine for known vulnerabilities
         run: npm audit --package-lock-only
         working-directory: pocketmagpie/engines/text

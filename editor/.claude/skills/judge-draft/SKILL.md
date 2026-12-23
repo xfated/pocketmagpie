@@ -9,14 +9,18 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`. It gives:
+1. Run `pmag review-pack --json`. When it has `pages`, read each one
+   (`pmag review-pack --json --page 2`, and so on). Together they give:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
-     It has the open comments, the warnings, cuts, words and lettering that differ from the
-     reference's (`reference_...`), a song change with nothing on it, an even pace,
-     actions cut short, repeated footage, unused moments, more kinds of transition than
-     `checks.transition_kinds`, and one kind used with different lengths or angles. Fix each
-     one or have a reason for it, such as the pitch's own choice;
+     It has the open comments, the warnings, cuts, words and lettering that differ from
+     the reference's (`reference_...`), a song change with nothing on it, an even pace, a reel
+     with no look of its own, actions cut short, a clip that keeps coming back (put another
+     clip there), repeated footage, unused moments, more kinds of transition than
+     `checks.transition_kinds`, one kind used with different lengths or angles, and sound
+     effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
+     `pmag sound-levels --json` measures every effect again with no render). Fix each one or
+     have a reason for it, such as the pitch's own choice;
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in
@@ -29,16 +33,16 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      the moment names people or a person was seen during the action (null when that can't
      be told). Events from the
      notes are hints: when one has `sure: false`, check it on frames before you act on it;
-   - `reference`: the draft against the brief's reference, shot by shot and word by word, with its `sheets`
-     to read (follow-reference). It is null when the brief names none;
+   - `reference`: the draft against the brief's reference, shot by shot and word by word, with
+     its `sheets` to read (follow-reference). It is null when the brief names none;
    - `song_parts`: the reel split where a listener hears the song change. For each part, the
      `change` that starts it, `cut` (the nearest cut minus the change, in seconds),
      `on_screen` (what else starts there), and how many `shots` start in it, the `shortest`
      and the `longest`;
    - `clips_used` of `usable_clips`, and `unused_moments`: the checked moments the draft leaves
      out;
-   - the open comments, and `kept_comments`: the done ones that the user's sort says must
-     hold in every draft;
+   - the open comments, and `kept_comments`: what must hold in every draft, which is the
+     done ones that the user's sort keeps and the liked moments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
 2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
@@ -56,9 +60,11 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
    different shapes, each has its own places (`c3@square`). Read every sheet. Look for:
-   - a cut: two frames so alike that it looks like a jump, a flash of a wrong shot, a subject
-     cut off. A late landing does not show in stills: judge it by `off_hit`, and by `off_by`
-     only where the song has no hit nearby, because a late cut can still sit on a small step;
+   - a cut: the eye has to jump, because the main subject is at another place on the screen before
+     and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
+     jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:
+     judge it by `off_hit`, and by `off_by` only where the song has no hit nearby, because a late
+     cut can still sit on a small step;
    - a transition: black edges or gaps, a repeated or stretched edge, a frozen or missing
      frame, a panel or piece that hides the footage for no reason;
    - a masked or drawn part: letters over what they should stand behind or behind what they
@@ -66,10 +72,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      jumps from frame to frame, words that can't be read against the picture;
    - what the recipe in effects says to look for.
 
-   Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"`, or
-   `bad`. Say what you saw and not what was meant. A place changes its look with the edit, and
-   then it comes back. Fix a bad one, or replace it with something plainer, and vet it again.
-   The user never sees a draft with a place that is bad or not vetted.
+   Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"` (ids with
+   commas between), or `bad`. Say what you saw and not what was meant. A place changes its look
+   with the edit, and then it comes back. Fix a bad one, or replace it with something plainer, and
+   vet it again. The user never sees a draft with a place that is bad or not vetted.
 5. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look, such as a mask over its whole time.
 
@@ -106,10 +112,15 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   can't tell is no fault of the draft.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
+  A sound that `to_fix` doesn't name is only neither lost nor far too loud. Whether it
+  feels right is the user's call.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
   while the sound is heard without its picture, no line in `pmag captions` starts or
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is
   under it.
+- The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
+  meant, and no shot is too dark or falls out of it. When the video still looks like it came
+  from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
   template, dated or unfinished, and fix it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick

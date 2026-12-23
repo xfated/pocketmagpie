@@ -279,6 +279,7 @@ header {
 
 nav {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -652,6 +653,11 @@ td:last-child,
   margin-bottom: var(--space-4);
 }
 
+#review-which select {
+  max-width: 100%;
+  min-width: 0;
+}
+
 #cut {
   padding: var(--space-4);
 }
@@ -683,6 +689,21 @@ td:last-child,
   position: absolute;
   transform: translate(-50%, -50%);
   width: 1rem;
+}
+
+#inspo {
+  background: var(--surface);
+  height: 100%;
+  inset: 0;
+  object-fit: contain;
+  position: absolute;
+  width: 100%;
+}
+
+#compare {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #draft-work {
@@ -723,6 +744,7 @@ td:last-child,
 
 #timeline {
   cursor: pointer;
+  isolation: isolate;
   position: relative;
   touch-action: none;
   user-select: none;
@@ -748,9 +770,14 @@ td:last-child,
   box-sizing: border-box;
   display: block;
   height: 4.5rem;
-  overflow: hidden;
   padding: 0;
+  position: relative;
   width: 100%;
+}
+
+#clips li {
+  min-width: 0;
+  overflow: visible;
 }
 
 #clips button:focus-visible {
@@ -774,6 +801,35 @@ td:last-child,
   height: 100%;
   object-fit: contain;
   width: 100%;
+}
+
+#clips.crowded img {
+  height: calc(100% - 0.6rem);
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  width: auto;
+  z-index: 1;
+}
+
+#clips.crowded li:not(.here) img {
+  filter: saturate(0.6) contrast(0.75);
+  opacity: 1;
+}
+
+#clips.crowded li:not(.here) button {
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+}
+
+#clips.crowded .bare:not(.here) img {
+  visibility: hidden;
+}
+
+#clips.crowded .here img {
+  outline: 2px solid var(--accent);
+  z-index: 2;
 }
 
 #song {
@@ -844,6 +900,7 @@ td:last-child,
   pointer-events: none;
   position: absolute;
   width: 2px;
+  z-index: 3;
 }
 
 #playhead::before {
@@ -863,6 +920,7 @@ td:last-child,
   inset-block: 0;
   pointer-events: none;
   position: absolute;
+  z-index: 3;
 }
 
 #moment {
@@ -891,6 +949,8 @@ td:last-child,
 
 #comments .words {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 #comments .done .words {
@@ -900,6 +960,10 @@ td:last-child,
 #comments b {
   color: var(--warn);
   font-size: var(--text-s);
+}
+
+#comments b.kept {
+  color: var(--good);
 }
 
 /* Motion */
@@ -931,6 +995,11 @@ td:last-child,
 @media (max-width: 700px) {
   #cut .work {
     flex-wrap: wrap;
+  }
+
+  #clip,
+  #words {
+    flex-basis: 100%;
   }
 }
 

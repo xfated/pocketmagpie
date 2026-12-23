@@ -79,7 +79,7 @@ song, ask at which second of this reel the reference would start, and use `--fro
 ## After every render
 
 `pmag review-pack --json` has `reference`, and `pmag reference <name> --draft --json` gives the
-same comparison alone.
+same comparison alone. Read every page.
 
 1. **Cuts.** `cuts.missing` are the reference's cuts that the draft doesn't have, and
    `cuts.extra` the draft's own, in reel seconds. `runs` sets each stretch beside the draft: the

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 from pydantic import Field, create_model, model_validator
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.keys import EASES_LISTED, Ease, eased
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, eased
 from pocketmagpie.state import Folder, State, UserError
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.transitions.base import Pace, Window
@@ -39,11 +39,11 @@ UNSAVED_DEFAULTS: dict[str, Any] = {
 
 class Pacing(State):
     ease: Annotated[
-        Ease,
+        EaseThatStays,
         Field(
-            description=f"How the matte's opening eases over its window: {EASES_LISTED}"
+            description=f"How the matte's opening eases over its window: {EASES_THAT_STAY_LISTED}"
         ),
-    ] = PACE.ease
+    ] = "linear"
     way: Annotated[
         Literal["open", "close"],
         Field(

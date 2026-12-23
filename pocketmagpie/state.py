@@ -1202,6 +1202,24 @@ class CheckSettings(State):
         "reference's, as a part of the reference's, before the draft check names it. "
         "Not measured on real edits yet.",
     )
+    clip_returns: int = Field(
+        default=2,
+        ge=1,
+        description="The most times a clip is shown before the draft check names it. "
+        "A viewer noticed a clip on its third time.",
+    )
+    sound_buried: float = Field(
+        default=-6,
+        description="The draft check names a sound effect as buried when nowhere in "
+        "time and pitch it is this many dB over everything else or more. Chosen on 13 "
+        "of pmag's own sounds under one song, not yet listened to.",
+    )
+    sound_loud: float = Field(
+        default=9,
+        description="The draft check names a sound effect as too loud when its loudest "
+        "moment is more than this many dB over the usual level of everything else. "
+        "Chosen on 13 of pmag's own sounds under one song, not yet listened to.",
+    )
 
 
 class HealthSettings(State):

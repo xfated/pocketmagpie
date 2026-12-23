@@ -9,6 +9,8 @@ description: Two or three ideas for the video that really differ, honest about t
 
 - The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
+- What the video model saw: `pmag watch --results --json`, every page, before the first pitch.
+  `watched_unread` in the answers of `pmag pitch` says how many clips are still unread.
 - The song: `pmag song --json` gives its `duration`, `bars`, the `changes` a listener hears, with
   their reel times, and the loudness `bands` of each bar. Pick the part of the song by its
   changes.
@@ -28,7 +30,11 @@ get-creative skill before you pitch.
   follows it closely (follow-reference), and they differ in story and shots.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
-- The look, transitions and effects, by their names in the tools.
+- The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
+  lit. Then the transitions and effects, by their names in the tools.
+- How titles, labels and pictures move: one motion style for the whole video, or none, chosen
+  with the motion-styles skill and named in `look` with its reason. Let the pitches differ in
+  it only where their ideas do.
 - Motifs: two to five techniques that come back, each with its sound, if one belongs, and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
   yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
@@ -59,7 +65,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   "length": 45,
   "formats": ["reels_vertical"],
   "song": "From the first bar to the second chorus",
-  "look": "Warm, a little soft",
+  "look": "Candlelight: amber light on faces, the room falls to deep brown, a soft glow round the flames",
   "left_out": "The dancing, which has no steady shots",
   "unsure": "The last shot is a bit shaky",
   "motifs": [{"name": "warm flash on each chorus downbeat", "tools": ["dip"], "sound": "hit", "returns": "every chorus downbeat", "budget": 4}],
@@ -81,8 +87,8 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
 - `link` says what ties the shot to the one before (craft, "Linking shots"), or why the chain
-  breaks there. Every shot after the first needs one. If you can't name a link, change the
-  order or the shot.
+  breaks there, and where the eye goes across the cut. Every shot after the first needs one. If
+  you can't name a link, change the order or the shot.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
   out, the shot is silent under the song. A photo has no sound.
@@ -93,8 +99,11 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   video may use it. `technique` is a name from `pmag technique list`; leave it out otherwise.
 - `mixes` names the pitches that this one mixes. A different or mixed idea is a new pitch.
   The same idea, corrected or refined, is a new version: `pmag pitch revise <id> '<json>'
-  --changes "<what changed, in one line>"` takes the whole pitch again. The newest version
-  stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
+  --changes "<what changed, in one line>"` takes the keys that change: a key given replaces the
+  old one whole (the whole storyboard too), a key left out keeps its value, and `""`, `[]` or
+  null clears one. Give `needs` again with a new storyboard when they name shots. Read `kept`
+  in the answer: the keys left out that held something. The newest version stands for the
+  pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
 

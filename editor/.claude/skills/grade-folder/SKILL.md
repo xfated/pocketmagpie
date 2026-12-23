@@ -22,7 +22,7 @@ what to look for, white balance, exposure, matching, masks and judging. Only the
 
 There is no reel here, so nothing about a crop, a pitch, a neighbour on screen or time on screen
 applies, and there is no reel grade, no look from `pmag luts` and no `colour_match`: you match the
-files yourself.
+files yourself. Never run `pmag edit` for this: the folder may hold a reel of the user's.
 
 ## 1. Get ready
 

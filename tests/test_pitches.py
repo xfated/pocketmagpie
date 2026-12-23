@@ -574,6 +574,69 @@ def test_a_revised_or_sent_back_pitch_cannot_be_revised_chosen_or_sent_back(fold
     assert "Pitch 2 was sent back. Fix: pmag pitch add a new one" in back.stderr
 
 
+def test_pitching_says_how_many_watched_clips_are_still_unread(folder, monkeypatch):
+    unread = ["c001", "c002"]
+    monkeypatch.setattr("pocketmagpie.watch.unread_results", lambda _: unread)
+    said = {"clips": 2, "read": "pmag watch --results --json"}
+    line = "Not read yet: what the video model saw in 2 clips. Next: " + said["read"]
+
+    assert added(pitch())["watched_unread"] == said
+    made = run("pitch", "revise", 1, json.dumps(pitch()), "--changes", "x", "--json")
+    assert json.loads(made.stdout)["watched_unread"] == said
+    assert listing()["watched_unread"] == said
+    for command in (
+        ("add", json.dumps(pitch())),
+        ("revise", 2, json.dumps(pitch()), "--changes", "y"),
+        ("list",),
+    ):
+        assert line in run("pitch", *command).stdout.splitlines()
+    unread.clear()
+    assert "watched_unread" not in listing()
+    assert "Not read yet" not in run("pitch").stdout
+
+
+def test_a_revision_keeps_what_it_leaves_out_and_clears_what_it_gives_empty(folder):
+    first = pitch(
+        look="Warm",
+        accent="red",
+        unsure="The ending",
+        motifs=[{"name": "Flash", "tools": ["fade"]}],
+    )
+    added(first)
+    change = {"title": "Tide 2", "look": "", "motifs": [], "unsure": None}
+
+    result = run(
+        "pitch", "revise", 1, json.dumps(change), "--changes", "Plainer", "--json"
+    )
+
+    assert result.exit_code == 0, result.stderr
+    kept = json.loads(result.stdout)["kept"]
+    assert {"idea", "storyboard", "accent"} <= set(kept)
+    assert not set(change) & set(kept) and "mixes" not in kept
+    newest = json.loads(run("pitch", "show", 2, "--json").stdout)
+    assert (newest["title"], newest["accent"]) == ("Tide 2", "red")
+    assert (newest["look"], newest["motifs"], newest["unsure"]) == ("", [], "")
+    assert [shot["clip"] for shot in newest["storyboard"]] == ["c001", "c002", "c001"]
+    wrong = run("pitch", "revise", 2, '{"mood": ""}', "--changes", "x")
+    assert "The pitch has an unknown key" in wrong.stderr
+    listed = run("pitch", "revise", 2, "[]", "--changes", "x")
+    assert "The pitch is wrong at the pitch" in listed.stderr
+
+
+def test_a_new_storyboard_needs_the_needs_that_name_its_shots_again(folder):
+    added(pitch(needs=[{"what": "Mask the boat", "shots": [2]}]))
+    change = {"storyboard": pitch()["storyboard"][:1]}
+    refused = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    assert "The needs of pitch 1 name shots of its old storyboard" in refused.stderr
+    run("pitch", "back", 1)
+    back = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    assert "Pitch 1 was sent back" in back.stderr
+    added(pitch(needs=[{"what": "Mask the boat", "shots": [2]}]))
+    change["needs"] = []
+    made = run("pitch", "revise", 2, json.dumps(change), "--changes", "x")
+    assert made.exit_code == 0, made.stderr
+
+
 def test_a_revision_needs_words_on_what_changed(folder):
     added(pitch())
     empty = revised(1, "")
