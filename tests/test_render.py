@@ -625,6 +625,7 @@ def test_the_grade_sheet_shows_each_clip_before_and_after(folder):
         assert picture.shape == (2 * half, SHEET_PIXELS, 3)
         return picture[CAPTION_PIXELS:half], picture[half + CAPTION_PIXELS :]
 
+    pmag("set", "look.preset=null")
     pmag("edit", "pin", 3)
     before, after = sheet()
     assert abs(before.astype(int) - after).max() < 5  # The rows start in other blocks.
@@ -1331,10 +1332,11 @@ def test_shots_and_joining_may_be_slow_and_a_stalled_join_keeps_the_shots(
 def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypatch):
     pmag("edit", "grade", "--clip", 2, "--exposure", 0.5)
     pmag("edit", "grade", "--contrast", 0.2)
-    seen, laid = [], {}
+    seen, looks, laid = [], [], {}
 
     def fake_frame(folder, cut, planned, clip, file, size):
         seen.append((cut.settings.grade, clip.grade))
+        looks.append(cut.settings.look.preset)
         return np.zeros((size[1], size[0], 3), np.uint8)
 
     def fake_cells(cells, columns, box):
@@ -1365,6 +1367,8 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
     assert seen.count(neutral) == count
     assert (cut.settings.grade, cut.clips[1].grade) in graded
     assert (cut.settings.grade, Grade()) in graded
+    assert looks.count(None) == count
+    assert looks.count(cut.settings.look.preset) == count
 
 
 def test_a_window_follows_its_subject_as_the_shot_does(moving_square):

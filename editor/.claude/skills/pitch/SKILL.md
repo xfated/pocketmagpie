@@ -81,8 +81,8 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
 - `link` says what ties the shot to the one before (craft, "Linking shots"), or why the chain
-  breaks there. Every shot after the first needs one. If you can't name a link, change the
-  order or the shot.
+  breaks there, and where the eye goes across the cut. Every shot after the first needs one. If
+  you can't name a link, change the order or the shot.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
   out, the shot is silent under the song. A photo has no sound.

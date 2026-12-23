@@ -17,9 +17,8 @@ looks like the work of a good creator today:
   would sit just as well on anyone's clips looks like a template: leave it out.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
-- Colour and light look meant: the video has a look you can name, skin looks right, and the
-  shots of one part match. Footage that only had its white balance fixed still looks like it
-  came straight from a phone.
+- Colour and light look meant: skin looks right, and the shots of one part match. Footage that
+  only had its white balance fixed still looks like it came straight from a phone.
 - Every second has a job, and nothing is there to fill time.
 
 An old look is fine when it is the idea, such as home video, and wrong when it is a habit.
@@ -55,6 +54,19 @@ Each shot hands something to the next, so the reel reads as one thought and not 
 A match of shapes works only when a viewer sees it at phone size without being told: the same
 clear outline, about as big and in about the same place in both shots. When you have to look
 for it on the sheet, link the two shots another way and use a plain cut.
+
+**Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
+the main subject of the next shot at that same place on the screen, or they spend its first moment
+searching, and you lose them:
+
+- What counts is where the subject is on the last frame of one shot and the first frame of the
+  next. Something thrown out at the top left hands over to someone at the top left. Big words
+  draw the eye too.
+- Get there by the order of the shots, by another in or out point, or by moving the picture with
+  `pmag edit crop` or a `frame` move, while the subject stays well framed.
+- The shorter the shots, the more it matters. Let the eye jump only on purpose, such as for a
+  shock or a new part, or into a shot that stays long enough to be searched. A wide view with
+  no subject has nothing to match: lead into its strongest part.
 
 Group like shots before you order them, and change the shot size inside a group. A group can
 build and then open up: a collage of footsteps, then one shot that pans from feet to the full
@@ -121,8 +133,9 @@ body. Break the chain only on purpose, best where the song changes.
 - **Every video gets a look**, chosen in the pitch from the brief, the reference and the
   footage: which colour the light has, which the shadows have, how dark and how contrasty it is,
   and what the eye goes to. Say it in a line a colourist could work from: "low amber sun, deep
-  green shadows, dark edges". "Natural", "warm" or "crisp" alone says nothing. How far it goes
-  follows the mode, and a brief that asks for natural colours gets a light one.
+  green shadows, dark edges", or "hazy noon, pale blue shadows, milky blacks". "Natural", "warm"
+  or "crisp" alone says nothing. How far it goes follows the mode, and a brief that asks for
+  natural colours gets a light one.
 - One grade for the reel, so clips feel like one place and one day (grade).
 - Light leads the eye. Where a shot has a ray of light or a clear subject, darken the rest
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with
@@ -137,7 +150,7 @@ body. Break the chain only on purpose, best where the song changes.
 them:
 
 - **Light with a direction.** One part of the picture is lit and the rest falls away from it.
-  Phones lift every shadow, so most clips start out bright and flat: take them down first.
+  Phones lift every shadow, so most clips start out bright and flat.
 - **Few colours**, the same few in every shot.
 - **Depth and scale.** Something near, something far, a small figure in a large place. Pick the
   moments that have it, and let one of them stay long enough to be looked at.

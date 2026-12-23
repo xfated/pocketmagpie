@@ -37,6 +37,7 @@ from pocketmagpie.state import CheckSettings
 from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
+CHOSEN_LOOK = {"strength": 1}
 CUT = {"transition": "cut"}
 MIX = {"transition": "mix", "length": 0.1}
 
@@ -142,7 +143,7 @@ def reel(lengths, thens, effects=(), insets=()):
         revision=1,
         parent=None,
         command="build",
-        settings=ProjectSettings.model_validate({"look": {"strength": 1}}),
+        settings=ProjectSettings.model_validate({"look": CHOSEN_LOOK}),
         clips=clips,
         effects=list(effects),
         insets=list(insets),
@@ -712,8 +713,7 @@ def toned(start, end, name="colour_map", **settings):
 
 
 def dressed(*effects, **settings):
-    cut = played((1, 1.5, {}), (2, 2.5, {}))
-    cut.effects = reel([1.0], [CUT], effects).effects
+    cut = reel([1.0], [CUT], effects)
     cut.settings = ProjectSettings.model_validate(settings)
     return cut
 
@@ -730,6 +730,26 @@ def dressed(*effects, **settings):
         dressed(toned(0, 1, "fade")),
         dressed(toned(0, 0.4), toned(0, 0.4, "tone")),
         dressed(toned(0.6, 100)),
+        dressed(look={"strength": 0}),
+        dressed(look={"preset": "another", "strength": 0}),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(grade={"warmth": 0.2, "tint": 0.1}),
+        dressed(toned(0, 1, strength=0)),
+        dressed(toned(0, 1, strength=[{"at": 0, "value": 0}])),
+        dressed(toned(0, 1, "tone")),
+        dressed(toned(0, 1, "tone", saturation=0, x=0.5, width=1)),
+        dressed(toned(0, 1, "tone", saturation=-1, width=0.5)),
+        dressed(toned(0, 1, "tone", saturation=-1, x=0.4)),
+        dressed(toned(0, 1, "tone", saturation=-1, y=0.6)),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                saturation=-1,
+                height=[{"at": 0, "value": 1}, {"at": 1, "value": 0.5}],
+            )
+        ),
     ],
     ids=[
         "default-look",
@@ -741,6 +761,18 @@ def dressed(*effects, **settings):
         "another-effect",
         "overlapping",
         "past-the-end",
+        "look-at-no-strength",
+        "another-preset-at-no-strength",
+        "look-a-built-in-vibe-brought",
+        "white-balance-only",
+        "colour-map-at-no-strength",
+        "colour-map-keyed-at-no-strength",
+        "tone-as-shot",
+        "tone-with-defaults-written-out",
+        "tone-on-a-narrow-box",
+        "tone-off-centre",
+        "tone-lower",
+        "tone-on-a-box-that-shrinks",
     ],
 )
 def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
@@ -753,12 +785,26 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
 @pytest.mark.parametrize(
     "cut",
     [
-        dressed(grade={"warmth": 0.2}),
+        dressed(grade={"warmth": 0.2, "contrast": 0.1}),
         dressed(look={"preset": "another"}),
         dressed(look={"strength": 0.7}),
         dressed(toned(0, 1)),
-        dressed(toned(0, 0.5, "tone", mask=None, object=None)),
-        dressed(toned(0, 0.25), toned(0.5, 0.75, "tone")),
+        dressed(toned(0, 0.5, "tone", saturation=-1, mask=None, object=None)),
+        dressed(toned(0, 0.25), toned(0.5, 0.75, "tone", contrast=0.2)),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.7}),
+        dressed(vibe="my_own", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                exposure=[{"at": 0, "value": 0}, {"at": 1, "value": 1}],
+                x=0.4,
+                width=1,
+                height=1,
+            ),
+            toned(0, 1, "tone", saturation=-1, x=0.5, width=1),
+        ),
     ],
     ids=[
         "reel-grade",
@@ -767,19 +813,27 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
         "long-colour-map",
         "tone-over-half",
         "short-ones-that-reach-half",
+        "vibe-look-changed",
+        "saved-vibe",
+        "keyed-tone-beside-an-off-centre-one",
     ],
 )
 def test_a_reel_with_a_look_of_its_own_is_not_listed(cut):
     assert listed(cut) == []
 
 
-def test_no_look_comes_after_an_even_pace_and_before_what_is_cut_short():
+def test_no_look_comes_before_the_song_changes():
     entries = listed(
         dressed(),
-        song_parts=[part(0, 2.0, changes=False), part(1, 1.8, changes=False)],
+        song_parts=[part(0, 2.0, changes=False), part(0.5, 1.8)],
         cut_short=[short(1)],
     )
-    assert [each.what for each in entries] == ["even_pace", "no_look", "cut_short"]
+    assert [each.what for each in entries] == [
+        "no_look",
+        "song_change",
+        "even_pace",
+        "cut_short",
+    ]
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():

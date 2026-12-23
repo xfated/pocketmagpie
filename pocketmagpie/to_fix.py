@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
-from pocketmagpie.project import Look
+from pocketmagpie.colour import Grade
+from pocketmagpie.effects import Use
+from pocketmagpie.presets import built_in_vibes
+from pocketmagpie.project import Look, ProjectSettings
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
     CheckSettings,
@@ -27,6 +30,8 @@ MOST_ENTRIES = 20
 DETAIL_JSON_CHARACTERS = 160
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
+WHITE_BALANCE = {"warmth", "tint"}
+TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type What = Literal[
     "warning",
@@ -114,9 +119,9 @@ def to_fix(
         ),
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
+        *_no_look(cut, borders[-1] / fps),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *_even_pace(song_parts, checks.even_pace),
-        *_no_look(cut, borders[-1] / fps),
         *(
             _entry(
                 "cut_short",
@@ -238,24 +243,62 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
 
 
 def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
-    settings = cut.settings
-    if not settings.grade.is_neutral:
-        return
-    if settings.look != Look() and settings.look.preset is not None:
+    if _graded_for_a_look(cut.settings.grade) or _chose_a_look(cut.settings):
         return
     coloured = [
         (min(use.from_, reel_length), min(use.to, reel_length))
         for use in cut.effects
-        if use.effect in ("tone", "colour_map")
-        and not use.settings.get("object")
-        and not use.settings.get("mask")
+        if _colours_the_whole_frame(use)
     ]
     if _covered(coloured) < reel_length / 2:
         yield _entry(
             "no_look",
-            "Nobody chose a look: the reel has no grade, only the default look or "
-            "none, and no tone or colour_map over half of it.",
+            "Nobody chose a look: no grade, look, tone or colour_map of yours "
+            "colours half the reel.",
         )
+
+
+def _graded_for_a_look(grade: Grade) -> bool:
+    return grade.model_dump(exclude=WHITE_BALANCE) != Grade().model_dump(
+        exclude=WHITE_BALANCE
+    )
+
+
+def _chose_a_look(settings: ProjectSettings) -> bool:
+    look = settings.look
+    if look.preset is None or look.strength == 0:
+        return False
+    return look not in (Look(), _built_in_vibe_look(settings.vibe))
+
+
+def _built_in_vibe_look(vibe: str | None) -> Look | None:
+    found = built_in_vibes().get(vibe or "")
+    return Look.model_validate(found["look"]) if found else None
+
+
+def _colours_the_whole_frame(use: Use) -> bool:
+    if use.settings.get("object") or use.settings.get("mask"):
+        return False
+    if use.effect == "colour_map":
+        return any(_keyed_values(use, "strength", 0.5))
+    return use.effect == "tone" and _tone_changes(use) and _box_fills_the_frame(use)
+
+
+def _tone_changes(use: Use) -> bool:
+    return any(any(_keyed_values(use, name, 0)) for name in TONE_CONTROLS)
+
+
+def _box_fills_the_frame(use: Use) -> bool:
+    return all(
+        min(_keyed_values(use, size, 1))
+        >= 1 + 2 * max(abs(at - 0.5) for at in _keyed_values(use, centre, 0.5))
+        for centre, size in (("x", "width"), ("y", "height"))
+    )
+
+
+def _keyed_values(use: Use, name: str, default: float) -> list[float]:
+    given = use.settings.get(name, default)
+    return [key["value"] for key in given] if isinstance(given, list) else [given]
 
 
 def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:

@@ -1333,11 +1333,8 @@ def graded_cells(
     files = {file.id: file for file in clips(folder)}
     width = SHEET_PIXELS // columns - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
-    plain = cut.model_copy(
-        update={
-            "settings": cut.settings.model_copy(update={"grade": Grade()}),
-            "clips": [ungraded(clip) for clip in cut.clips],
-        }
+    plain = ungraded_reel(cut).model_copy(
+        update={"clips": [ungraded(clip) for clip in cut.clips]}
     )
     versions = {"before": plain, "after": cut}
     blank = "", np.zeros((size[1], size[0], 3), np.uint8)
