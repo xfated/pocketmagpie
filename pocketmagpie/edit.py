@@ -41,6 +41,7 @@ from pocketmagpie.assemble import (
     centre,
     follow_from,
     footage_span,
+    framed_parts,
     last_revision,
     load_revision,
     move_head,
@@ -72,10 +73,12 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
-from pocketmagpie.render import soft_zooms
+from pocketmagpie.render import LONGEST_TRIAL_SECONDS, soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
+    LONGEST_SECONDS,
     LONGEST_TIME_SECONDS,
+    Bar,
     Beats,
     Song,
     Time,
@@ -626,60 +629,97 @@ def printed_then(then: transitions.Then) -> dict[str, Any]:
     return shown
 
 
+class Checked(NamedTuple):
+    plan: Plan
+    heard: SongSettings
+    clips: list[Clip]
+    cuts: list[float]
+    added: list[effects.Use] | None
+    kept_effects: list[effects.Use]
+    laid: list[insets.Inset] | None
+    gathered: list[collage.Collage] | None
+    placed: list[Placed] | None
+    mixed: Mix | None
+    warnings: list[str]
+
+
+def _checked(
+    folder: Folder, text: str, settings: SongSettings, song: Song, old: Revision | None
+) -> Checked:
+    fps = presets(folder).defaults.fps
+    plan, heard, beats = _plan(text, settings, song, fps)
+    problems: list[str] = []
+    if plan.clips is not None:
+        clips, cuts = _clips(folder, plan, beats, problems)
+    elif old:
+        clips = old.clips
+        cuts = [round(t, 6) for t in accumulate(clip.length for clip in clips)]
+    else:
+        raise UserError("There is no edit yet. Fix: give the clips too")
+    length = cuts[-1] if cuts else 0
+    end = length if not problems else LONGEST_TIME_SECONDS
+    added = None if plan.effects is None else _effects(plan, end, beats, problems)
+    kept_effects = added if added is not None else old.effects if old else []
+    laid = None if plan.insets is None else _insets(folder, plan, beats, end, problems)
+    gathered = (
+        None if plan.collages is None else _collages(folder, plan, beats, end, problems)
+    )
+    placed = None if plan.sounds is None else _sounds(plan, beats, problems)
+    mixed = None if plan.mix is None else _mix(plan, beats, problems)
+    if plan.clips is not None and not problems:
+        problems += _unjoinable(folder, clips, cuts)
+        problems += _out_of_reach(folder, clips, cuts)
+    warnings: list[str] = []
+    if not problems:
+        astray = _astray(folder, clips, cuts, kept_effects)
+        if added is None:
+            warnings += astray
+        else:
+            problems += astray
+    if problems:
+        raise UserError("; ".join(problems))
+    if length < 1:
+        raise UserError("The reel would be shorter than a second.")
+    if _outlasts_song(folder, clips, heard.reel_start, song):
+        silence = f", {heard.delay:g} s of it before the song," if heard.delay else ""
+        raise UserError(
+            f"The reel is {length:.2f} s{silence} from {heard.start:g} s, but the "
+            f"song ends at {song.duration:.2f} s. Fix: make it shorter, or start "
+            "earlier"
+        )
+    return Checked(
+        plan,
+        heard,
+        clips,
+        cuts,
+        added,
+        kept_effects,
+        laid,
+        gathered,
+        placed,
+        mixed,
+        warnings,
+    )
+
+
 def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
             analyse_song(folder, partial(known_beats, folder))
-        song, fps = load_song(folder), presets(folder).defaults.fps
+        song = load_song(folder)
         settings = project_settings(folder)
-        plan, heard, beats = _plan(text, settings.song, song, fps)
         old = last_revision(folder)
-        problems: list[str] = []
-        if plan.clips is not None:
-            clips, cuts = _clips(folder, plan, beats, problems)
-        elif old:
-            clips = old.clips
-            cuts = [round(t, 6) for t in accumulate(clip.length for clip in clips)]
-        else:
-            raise UserError("There is no edit yet. Fix: give the clips too")
-        length = cuts[-1] if cuts else 0
-        end = length if not problems else LONGEST_TIME_SECONDS
-        added = None if plan.effects is None else _effects(plan, end, beats, problems)
-        kept_effects = added if added is not None else old.effects if old else []
-        laid = (
-            None if plan.insets is None else _insets(folder, plan, beats, end, problems)
+        checked = _checked(folder, text, settings.song, song, old)
+        plan, heard, clips, cuts = (
+            checked.plan,
+            checked.heard,
+            checked.clips,
+            checked.cuts,
         )
-        gathered = (
-            None
-            if plan.collages is None
-            else _collages(folder, plan, beats, end, problems)
-        )
-        placed = None if plan.sounds is None else _sounds(plan, beats, problems)
-        mixed = None if plan.mix is None else _mix(plan, beats, problems)
-        if plan.clips is not None and not problems:
-            problems += _unjoinable(folder, clips, cuts)
-            problems += _out_of_reach(folder, clips, cuts)
-        warnings: list[str] = []
-        if not problems:
-            astray = _astray(folder, clips, cuts, kept_effects)
-            if added is None:
-                warnings += astray
-            else:
-                problems += astray
-        if problems:
-            raise UserError("; ".join(problems))
-        if length < 1:
-            raise UserError("The reel would be shorter than a second.")
-        if _outlasts_song(folder, clips, heard.reel_start):
-            silence = (
-                f", {heard.delay:g} s of it before the song," if heard.delay else ""
-            )
-            raise UserError(
-                f"The reel is {length:.2f} s{silence} from {heard.start:g} s, but the "
-                f"song ends at {song.duration:.2f} s. Fix: make it shorter, or start "
-                "earlier"
-            )
+        added, laid, gathered = checked.added, checked.laid, checked.gathered
+        placed, mixed = checked.placed, checked.mixed
+        kept_effects, length = checked.kept_effects, cuts[-1]
         counted = Beats.counted(song, heard.start)
         bars = [
             number
@@ -698,7 +738,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             cuts=cuts,
             bars=bars,
             warnings=[
-                *warnings,
+                *checked.warnings,
                 *moves_past_the_picture(folder, clips, cuts),
                 *(
                     each.text
@@ -757,6 +797,57 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)
+
+
+STAND_IN_BEAT_SECONDS = 0.5
+STAND_IN_BEATS_PER_BAR = 4
+
+
+def _stand_in_song() -> Song:
+    beats = [
+        number * STAND_IN_BEAT_SECONDS
+        for number in range(int(LONGEST_SECONDS / STAND_IN_BEAT_SECONDS))
+    ]
+    return Song(
+        duration=LONGEST_SECONDS,
+        beats=beats,
+        downbeats=beats[::STAND_IN_BEATS_PER_BAR],
+        bars=[Bar(start=0, end=LONGEST_SECONDS, energy=0, band="mid")],
+    )
+
+
+def trial(folder: Folder, given: dict[str, Any], format_: str) -> Revision:
+    settings = project_settings(folder)
+    heard_song = (project_folder(folder) / "beats.json").exists()
+    song = load_song(folder) if heard_song else _stand_in_song()
+    if not heard_song:
+        settings = settings.model_copy(update={"song": SongSettings()})
+    checked = _checked(folder, json.dumps(given), settings.song, song, None)
+    length = checked.cuts[-1]
+    if length > LONGEST_TRIAL_SECONDS + ROUNDED_TIME_SECONDS:
+        raise UserError(
+            f"A picture of an edit is at most {LONGEST_TRIAL_SECONDS} s, and this is "
+            f"{length:.2f} s. Fix: make the edit shorter"
+        )
+    settings = settings.model_copy(
+        update={"song": checked.heard, "length": length, "formats": [format_]}
+    )
+    clips, laid, gathered = framed_parts(
+        folder, settings, checked.clips, checked.laid or [], checked.gathered or []
+    )
+    return Revision(
+        alternative="a",
+        revision=1,
+        parent=None,
+        command="ask",
+        settings=settings,
+        clips=clips,
+        effects=[use for use in checked.kept_effects if use.effect != magpie.NAME],
+        insets=laid,
+        collages=gathered,
+        sounds=checked.placed or [],
+        mix=checked.mixed or Mix(),
+    )
 
 
 def _plan(
@@ -2080,10 +2171,12 @@ def _parsed_zones(text: str) -> list[Zone]:
         ) from None
 
 
-def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool:
+def _outlasts_song(
+    folder: Folder, clips: list[Clip], reel_start: float, song: Song | None = None
+) -> bool:
     total = sum(clip.length for clip in clips)
     frame = 1 / presets(folder).defaults.fps
-    return reel_start + total > load_song(folder).duration + frame
+    return reel_start + total > (song or load_song(folder)).duration + frame
 
 
 def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
