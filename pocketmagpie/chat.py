@@ -404,6 +404,11 @@ def is_running() -> bool:
     return running_chat() is not None
 
 
+def is_running_in_a_terminal() -> bool:
+    running = running_chat()
+    return running is not None and not running.page
+
+
 def _written_by_holder(fd: int) -> RunningChat:
     try:
         return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))

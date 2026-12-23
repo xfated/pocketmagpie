@@ -7,32 +7,74 @@ if (given) {
   history.replaceState(null, "", "/");
 }
 
-/** Make an element. Text is never read as HTML, so file names can't do anything. */
 export function el(tag, props, ...children) {
   const made = Object.assign(document.createElement(tag), props);
   made.append(...children.filter(Boolean));
   return made;
 }
 
-export function say(text, failed = false) {
-  $("message").textContent = text;
-  $("message").classList.toggle("failed", failed);
+export const button = (className, text, onclick, more = {}) =>
+  el("button", { type: "button", className, onclick, ...more }, text);
+
+export function svg(tag, attributes, ...children) {
+  const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+  made.append(...children);
+  return made;
 }
 
-export const APP_STOPPED = "The app isn't running. Fix: pmag app, then use the page that it opens.";
-export const UNEXPECTED = "Something went wrong. The terminal that runs pmag app says why.";
+export function icon(name) {
+  const attributes = { "aria-hidden": "true", class: `icon ${name}` };
+  if (name === "mark") attributes.viewBox = $("mark").getAttribute("viewBox");
+  return svg("svg", attributes, svg("use", { href: `#${name}` }));
+}
 
-export async function ask(path, change) {
+export const stillAt = (file, at) => `/still/${encodeURIComponent(file)}?at=${at}`;
+export const posterOf = (name) => `/poster/${encodeURIComponent(name)}`;
+export const picture = (src) => el("img", { src, alt: "", loading: "lazy", draggable: false });
+
+export function say(text, failed = false) {
+  for (const place of [$("message"), $("sheet").open && $("sheet-said")]) {
+    if (!place || (place.textContent === text && place.classList.contains("failed") === failed)) continue;
+    place.textContent = text;
+    place.classList.toggle("failed", failed);
+  }
+}
+
+function forgetSheetProblem() {
+  const place = $("sheet-said");
+  if (place?.classList.contains("failed")) place.textContent = "";
+}
+
+export const prefersStillness = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export const facts = (pairs) =>
+  el(
+    "dl",
+    { className: "facts" },
+    ...pairs.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]),
+  );
+
+export const APP_STOPPED = "PocketMagpie isn’t running. Start it again, then use the page that it opens.";
+export const UNEXPECTED = "Something went wrong in PocketMagpie. Try again, or ask Claude about it.";
+
+export async function answerOf(path, change) {
+  if (change) forgetSheetProblem();
   try {
     const headers = { "Pmag-Key": localStorage.getItem("key") ?? "" };
     const options = change && { method: "POST", headers, body: JSON.stringify(change) };
     const answer = await fetch(path, options);
     const result = await answer.json().catch(() => ({ error: UNEXPECTED }));
-    if (answer.ok) return result;
-    say(result.error, true);
+    return answer.ok ? { result } : { error: result.error };
   } catch {
-    say(APP_STOPPED, true);
+    return { error: APP_STOPPED, unreachable: true };
   }
+}
+
+export async function ask(path, change) {
+  const { result, error } = await answerOf(path, change);
+  if (error) say(error, true);
+  return result;
 }
 
 export async function askAndWait(path, change) {
@@ -44,56 +86,83 @@ export async function askAndWait(path, change) {
   }
 }
 
+let folder = "";
+let track = null;
+export const shownFolder = () => folder;
+export const shownTrack = () => track;
+export const showPlace = (path, id) => {
+  folder = path;
+  track = id;
+};
+export const inShownPlace = (change) => ({ folder, track, ...change });
+
+export const post = (path, change) => ask(path, inShownPlace(change));
+
+export function keepTyping(box, name) {
+  const key = () => `${name}:${folder}:${track}`;
+  return {
+    save: (...more) =>
+      box.value.trim() ? sessionStorage.setItem(key(), JSON.stringify([box.value, ...more])) : sessionStorage.removeItem(key()),
+    kept: () => JSON.parse(sessionStorage.getItem(key()) ?? "[]"),
+  };
+}
+
+export const madeVideo = (name) => `/made/${encodeURIComponent(name)}`;
+
 export function draw(place, data, make) {
   const text = JSON.stringify(data);
-  if (place.drawn === text) return;
+  if (place.drawn === text) return false;
   place.drawn = text;
-  const opened = [...place.querySelectorAll("details")].map(({ open }) => open);
+  const focused = place.contains(document.activeElement) && document.activeElement.id;
+  const opened = new Map([...place.querySelectorAll("details[id]")].map(({ id, open }) => [id, open]));
   place.replaceChildren(...make().filter(Boolean));
-  place.querySelectorAll("details").forEach((part, n) => (part.open = opened[n] ?? part.open));
+  for (const [id, open] of opened) if ($(id)) $(id).open = open;
+  if (focused) $(focused)?.focus({ preventScroll: true });
+  return true;
 }
 
-/** Changes name it, so that they can't end up in a folder that was opened since. */
-export const shownFolder = () => $("folder").textContent;
-
-export function drawAll(place, items, make) {
-  while (place.children.length > items.length) place.lastChild.remove();
-  items.forEach((item, n) => {
-    if (!place.children[n]) place.append(el("section", { className: "card" }));
-    draw(place.children[n], item, () => make(item));
-  });
-}
-
-export const day = (date) =>
-  new Date(`${date}T12:00`).toLocaleDateString("en", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
-export const time = (at) =>
-  new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-export const cutName = ({ revision, alternative }) => `${revision}${alternative === "a" ? "" : alternative}`;
-
-export const draftLabel = (draft) =>
-  `Revision ${cutName(draft)}, ${draft.format.replaceAll("_", " ")}, ${time(draft.at)}`;
-
-const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
-export const who = (actor) => el("span", { className: `who ${actor}` }, WHO[actor] ?? actor);
-
-export const seconds = (length) => `${length.toFixed(1)} s`;
+export const clock = (seconds) => {
+  const whole = Math.floor(seconds + 1e-6);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 
 export const named = (name) => name.replaceAll("_", " ");
 
-export const why = (reason) =>
-  reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
+export const span = (start, end) => `${clock(start)} to ${clock(end)}`;
 
-export async function openRecent(path) {
-  if (await askAndWait("/api/folder/open", { path })) {
-    say("");
-    location.reload();
+export const folderName = (path) => path.split("/").at(-1) || path;
+
+export const longDate = (date) => {
+  const when = new Date(date);
+  const year = when.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
+};
+
+const SHAPES = [
+  [/^landscape/, "Wide"],
+  [/vertical/, "Upright"],
+  [/portrait/, "Portrait"],
+  [/^square/, "Square"],
+];
+export const shapeName = (format) => SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
+
+export const plainReason = (reason) => reason.replace(/^\w+(Error|Approval|Busy): /, "");
+
+export async function whileBusy(controls, work) {
+  for (const each of controls) each.disabled = true;
+  try {
+    return await work();
+  } finally {
+    for (const each of controls) each.disabled = false;
   }
+}
+
+export const refreshNow = () => window.dispatchEvent(new Event("pmag:changed"));
+
+export async function change(path, what) {
+  const result = await post(path, what);
+  if (result) refreshNow();
+  return result;
 }

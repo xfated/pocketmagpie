@@ -1,0 +1,32 @@
+#talk { position: fixed; inset: 0 0 0 auto; z-index: 5; display: flex; flex-direction: column; gap: 10px; width: 370px; padding: 16px; background: var(--card); box-shadow: -10px 0 34px var(--shade); }
+.no-folder #talk { display: none; }
+#talk .head { margin: 0; }
+#talk .arrow { background: var(--bg); }
+#talk .talk-lines { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 60px; overflow: auto; overscroll-behavior: contain; padding: 4px; }
+#talk .said { display: grid; justify-items: start; gap: 2px; max-width: 90%; }
+#talk .said p { padding: 10px 15px; border-radius: 20px 20px 20px 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; }
+#talk .said.you { align-self: flex-end; justify-items: end; }
+#talk .said.you p { border-radius: 20px 20px 6px 20px; background: var(--band); }
+#talk .said.pmag p { background: var(--deep); }
+#talk .said.waiting p { opacity: .65; }
+#talk .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#talk .said.pmag .who { position: static; width: auto; height: auto; clip-path: none; font-size: 14px; font-weight: 700; }
+#talk .said small { color: var(--soft); font-size: 14px; }
+#talk .talk-working { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 650; }
+#talk .talk-working .plain { background: var(--bg); }
+#talk .talk-ideas .chip { background: var(--bg); }
+#talk .talk-ideas:empty, #talk .talk-problem:empty { display: none; }
+#talk .talk-form { display: flex; align-items: flex-end; gap: 6px; padding: 6px; border-radius: 28px; background: var(--bg); }
+#talk .talk-form .arrow { background: var(--card); }
+#talk textarea { flex: 1; min-height: 46px; max-height: 30vh; padding: 10px 6px; border: 0; background: none; resize: none; field-sizing: content; outline: none; line-height: 1.4; }
+#talk .talk-form:focus-within { outline: 3px solid var(--pop); outline-offset: 2px; }
+#talk .go { min-height: 44px; padding: 0 18px; }
+
+@media (min-width: 1001px) {
+  body.chatting { padding-right: 370px; }
+  .chatting header { padding-inline: 20px; }
+  .chatting .wide, .chatting #message, .chatting #notices { width: min(1080px, 100% - 40px); }
+}
+@media (max-width: 1000px) {
+  #talk { inset: auto 0 0 0; width: 100%; height: 82vh; height: 82dvh; border-radius: 28px 28px 0 0; box-shadow: 0 -10px 34px #2b2a3355; }
+}

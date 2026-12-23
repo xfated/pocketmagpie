@@ -1,0 +1,137 @@
+import { $, ask, button, change, count, draw, el, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
+import { openTalk } from "./talk.js";
+
+export const JOBS = {
+  proxies: "Getting your clips ready",
+  analyse: "Looking for good moments",
+  song: "Reading the song",
+  assemble: "Putting the video together",
+  draft: "Making a draft",
+  final: "Saving your video",
+};
+const SHORT_OF_MEMORY = ["warn", "critical"];
+const BYTES_PER_GB = 1e9;
+
+let preparedFor = null;
+let preparing = 0;
+let warnings = [];
+
+// pocketmagpie/colour.py ends a colour warning with a command, and the page never asks for one. Change both together.
+const withoutCommands = (warning) => warning.split(" To correct it: ")[0];
+
+export async function prepare() {
+  preparing++;
+  const done = await post("/api/prepare");
+  preparing--;
+  if (done) warnings = (done.warnings ?? []).map(withoutCommands);
+  refreshNow();
+  return done;
+}
+
+export const NO_CLIPS = {
+  title: "No clips yet",
+  text: "Put your videos and photos in this trip’s folder, then look again.",
+  buttons: [
+    ["Open the folder", () => change("/api/clips/show")],
+    ["Look for new clips", prepare, "plain"],
+  ],
+};
+
+export const noClips = () => [
+  el("h2", {}, NO_CLIPS.title),
+  el("p", {}, NO_CLIPS.text),
+  el("div", { className: "row" }, ...NO_CLIPS.buttons.map(([text, onclick, kind = "go"]) => button(kind, text, onclick))),
+];
+
+const triedKey = (folder) => `prepared:${folder}`;
+const clipsReady = ({ ready, total }) => `${ready}/${total}`;
+
+async function prepareOnce(folder) {
+  await prepare();
+  const found = await ask("/api/status");
+  if (found) sessionStorage.setItem(triedKey(folder), clipsReady(found.project.clips));
+}
+
+function preparationIsDue({ folder, steps, project }) {
+  const { clips, ours } = project;
+  const unscanned = steps.scan.status === "missing";
+  const tried = !unscanned && sessionStorage.getItem(triedKey(folder)) === clipsReady(clips);
+  return preparedFor !== folder && (unscanned || clips.ready < clips.total) && !tried && !ours && !clips.working;
+}
+
+export const clipsAreComing = (status) =>
+  status.project.clips.working || status.project.ours || preparing > 0 || preparationIsDue(status);
+
+export const notReady = (clips) => `${count(clips, "clip")} ${clips === 1 ? "isn’t" : "aren’t"} ready.`;
+
+function prepareWhenNeeded(status) {
+  if (!preparationIsDue(status)) return;
+  preparedFor = status.folder;
+  prepareOnce(status.folder);
+}
+
+const closedKey = (job) => `closed:${JSON.stringify(job)}`;
+const hasFailed = (job) => job.state === "failed" && !job.stopped && !sessionStorage.getItem(closedKey(job));
+
+export async function refresh() {
+  const found = await ask("/api/status");
+  if (!found) return false;
+  prepareWhenNeeded(found);
+  const failed = found.project.jobs.filter(hasFailed);
+  const short = SHORT_OF_MEMORY.includes(found.health.pressure);
+  const full = found.low_storage;
+  draw($("notices"), [found.requests, failed, short, full?.can_free, Boolean(full), warnings], () => [
+    ...found.requests.map(request),
+    full && disk(full),
+    ...failed.map(problem),
+    warnings.length > 0 && warned(),
+    short && told("Your Mac is low on memory, so things may be slow. Closing other apps helps."),
+  ]);
+  return true;
+}
+
+const told = (text, ...buttons) => el("div", { className: "told" }, el("p", {}, text), ...buttons);
+
+function warned() {
+  const read = () => {
+    warnings = [];
+    refreshNow();
+  };
+  return told(warnings.join(" "), button("plain", "OK", read, { id: "warnings-read" }));
+}
+
+function request({ id, words, command }) {
+  const answer = (text, yes) =>
+    button("plain", text, () => change("/api/approve", { id, yes }), { id: `${text}-${id}`, ariaLabel: `${text}: ${words}` });
+  const asked = told(words, answer("Yes", true), answer("No", false));
+  if (command) asked.append(el("details", { id: `command-${id}` }, el("summary", {}, "Show the command"), el("code", {}, command)));
+  return asked;
+}
+
+const freeUp = ({ target }) =>
+  whileBusy([target], async () => {
+    if (!(await post("/api/clean"))) return;
+    say("Freed up space on your disk.");
+    refreshNow();
+  });
+
+function disk({ can_free: bytes }) {
+  const size = `${Number((bytes / BYTES_PER_GB).toFixed(1))} GB`;
+  const words = "Your disk is nearly full. Only copies that can be made again are removed.";
+  return told(words, bytes > 0 && button("plain", `Free up ${size}`, freeUp, { id: "free-up" }));
+}
+
+function problem(job) {
+  const doing = JOBS[job.step] ?? "Something";
+  const reason = plainReason(job.reason).split(" Fix: ")[0];
+  const fix = () => openTalk(`${doing} didn’t work. Can you fix it?`);
+  const close = () => {
+    sessionStorage.setItem(closedKey(job), "yes");
+    refreshNow();
+  };
+  return told(
+    `${doing} didn’t work. ${reason}`,
+    button("plain", "Ask Claude", fix, { id: `fix-${job.step}` }),
+    button("arrow", "×", close, { id: `close-${job.step}`, ariaLabel: "Close this notice" }),
+  );
+}

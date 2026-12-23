@@ -1,0 +1,115 @@
+import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
+import { makeDraft } from "./changes.js";
+import { draftTitle, openSave } from "./drafts.js";
+import { JOBS, noClips } from "./notices.js";
+import { talkIsWorking } from "./talk.js";
+
+let saving = false;
+
+export function drawWarnings(told, { error, vetting }, shown) {
+  const bad = shown?.current && vetting?.bad;
+  draw(told, [error, bad], () => [
+    error && el("p", { className: "warning" }, error),
+    bad &&
+      el(
+        "p",
+        { className: "warning" },
+        `Claude checked this draft and ${bad === 1 ? "one place doesn’t" : `${bad} places don’t`} look right. Ask Claude to fix it.`,
+      ),
+  ]);
+}
+
+export function drawNoDraft(empty, found, ideas) {
+  const none = !found.shown && !found.error;
+  const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
+  const noneYet = found.clips?.total === 0 && !working && !found.ours;
+  const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
+  empty.hidden = !none;
+  draw(empty, [none, working, toPick, talkIsWorking(), found.clips, found.ours, found.jobs], () => {
+    if (!none) return [];
+    if (noneYet) return noClips();
+    return [
+      el("h2", {}, "No draft yet"),
+      working && el("p", {}, "Something is being made. It shows up here when it’s ready."),
+      working && progress(found),
+      !working && el("p", {}, toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now."),
+      !working &&
+        (toPick
+          ? el("a", { className: "go", href: "#ideas" }, "See the ideas")
+          : button("go", "Make the first draft", makeDraft, { id: "watch-first", disabled: talkIsWorking() })),
+    ];
+  });
+}
+
+function progress({ jobs, clips, ours }) {
+  const job = jobs.find(({ state }) => state === "running");
+  const copying = !job && clips.ready < clips.total;
+  const text = job
+    ? JOBS[job.step]
+    : copying
+      ? `${JOBS.proxies}: ${clips.ready} of ${clips.total}`
+      : "Looking at your clips";
+  const stop = () => post("/api/stop");
+  return el(
+    "div",
+    { className: "work" },
+    el("label", {}, text, el("progress", copying ? { value: clips.ready, max: clips.total } : {})),
+    job || ours ? button("plain", "Stop", stop, { id: "watch-stop" }) : el("span", { className: "soft" }, "Started somewhere else"),
+  );
+}
+
+export function drawWork(work, found) {
+  const { jobs, clips, ours } = found;
+  const busy = clips.working || jobs.some(({ state }) => state === "running");
+  draw(work, [busy && jobs, busy && clips, ours], () => [busy && progress(found)]);
+}
+
+export function drawTop(topRow, state, onPick) {
+  const { shown, ofNewestCut, scenes } = state;
+  const changed = scenes.has_cut && (scenes.added || scenes.taken_out || scenes.open_notes);
+  draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving], () => {
+    const pick = button("pick", draftTitle(shown), onPick, { id: "watch-pick", ariaHasPopup: "dialog" });
+    pick.append(el("small", { ariaHidden: "true" }, " ▾"));
+    const save = () => openSave((confirmed) => saveFinal(confirmed, () => drawTop(topRow, state, onPick)));
+    return [
+      el("h2", {}, pick),
+      ofNewestCut
+        ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving })
+        : button("plain", "Use this draft again", () => goBack(shown), { id: "watch-restore" }),
+    ];
+  });
+}
+
+async function goBack(shown) {
+  const { alternative, revision } = shown;
+  const title = draftTitle(shown).toLowerCase();
+  if (await change("/api/draft/restore", { alternative, revision })) say(`Your video is back to ${title}.`);
+}
+
+async function saveFinal(confirmed, redraw) {
+  say("");
+  saving = true;
+  redraw();
+  const result = await post("/api/render", { confirmed });
+  saving = false;
+  if (result) say(["Saved. You’ll find it under Finished.", ...(result.warnings ?? [])].join(" "));
+  else if (await wasStopped()) say("Stopped. Nothing was saved.");
+  refreshNow();
+}
+
+async function wasStopped() {
+  const status = await ask("/api/status");
+  return status?.project.jobs.some(({ step, stopped }) => step === "final" && stopped);
+}
+
+export function drawNewer(place, newer, onOpen) {
+  draw(place, newer && [newer.name, newer.number], () => [
+    newer &&
+      el(
+        "div",
+        { className: "told" },
+        el("p", { role: "status" }, `${draftTitle(newer)} is ready`),
+        button("plain", "Open it", () => onOpen(newer.name), { id: "watch-newer" }),
+      ),
+  ]);
+}

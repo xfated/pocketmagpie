@@ -1,0 +1,1735 @@
+import os
+import re
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from itertools import pairwise
+
+import pytest
+from helpers import add_question_of, ffmpeg
+from playwright.sync_api import expect, sync_playwright
+from test_server import (
+    SYNTHETIC,
+    add_reference_file,
+    address,
+    few_small_samples,
+    keep_pitches,
+    wait_for,
+)
+from test_talk import claude
+
+from pocketmagpie import (
+    chat,
+    proxies,
+    questions,
+    server,
+    talk,
+    techniques,
+    tools,
+    tracks,
+)
+from pocketmagpie.assemble import Clip, Head, Revision, load_revision
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    describe,
+    finish_comment,
+    keep_comment,
+)
+from pocketmagpie.moments import add_moment
+from pocketmagpie.notes import owner_notes, set_note
+from pocketmagpie.picks import pick_rows, waiting_changes
+from pocketmagpie.pitches import pitches
+from pocketmagpie.project import ProjectSettings, project_folder
+from pocketmagpie.render import render
+from pocketmagpie.scan import library, scan
+from pocketmagpie.song import Bar, Song, Waveform
+from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
+from pocketmagpie.taste import add_taste, taste_rows
+from pocketmagpie.variants import add_variant, variants
+from pocketmagpie.vet import Vetting
+from pocketmagpie.watch import ClipNotes, ClipResult
+
+__all__ = ["address", "claude", "few_small_samples"]
+
+FPS = 30
+DRAFT_SECONDS = 4
+FORMAT = "reels_vertical"
+DRAFT = "trip-reels_vertical-r{}-draft-0123abcd.mp4"
+PHONE = {"width": 390, "height": 844}
+
+# app/app.js polls with exactly this 1000 ms wait; change both together.
+FAST_POLL = """
+const wait = window.setTimeout;
+window.setTimeout = (run, ms, ...rest) => wait(run, ms === 1000 ? 50 : ms, ...rest);
+"""
+WATCH_THE_PAGE = """
+window.broken = [];
+document.addEventListener('securitypolicyviolation', (e) => broken.push(e.violatedDirective));
+window.played = new Set();
+document.addEventListener('play', (e) => played.add(e.target.ariaLabel), true);
+"""
+
+
+def video(path, size, seconds, hue=0):
+    source = f"testsrc2=s={size}:r={FPS}:d={seconds},hue=h={hue}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", path)
+
+
+def save_cut(folder, revision, lengths=(2, 2)):
+    files = library(folder).files
+    clips = [
+        Clip(
+            slot=n,
+            shot=f"s{n}",
+            file=files[(n - 1) % 2].id,
+            **{"in": 0, "out": length},
+            why=f"Shot {n} of cut {revision}",
+        )
+        for n, length in enumerate(lengths, 1)
+    ]
+    head = Head(alternative="a", revision=revision)
+    edits = folder.state / "project/edits"
+    settings = ProjectSettings(formats=[FORMAT])
+    facts = {"parent": None, "command": "assemble", "clips": clips}
+    Revision(**head.model_dump(), **facts, settings=settings).save(
+        edits / f"a/r{revision:04}.json"
+    )
+    head.save(edits / "head.json")
+
+
+def save_what_was_seen(folder, words):
+    [file, *_] = library(folder).files
+    notes = ClipNotes(action_arc=words, camera="static", mood="calm")
+    result = ClipResult(clip="c001", start=0, end=3, watched=True, notes=notes)
+    result.save(folder.state / f"cache/watch/{file.id}-0.000-3.000-local.json")
+
+
+def make_trip(place):
+    for n, name in enumerate(("a", "b", "c")):
+        video(place / f"{name}.mp4", "160x90", 3, hue=110 * n)
+    folder = open_folder(place)
+    FolderSettings(presets={"proxy": {"long_edge": 160}}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    proxies.make_proxies(folder)
+    add_moment(folder, "c001", 0.5, 1.5, "sea,people", "", "A quiet start.")
+    add_moment(folder, "c001", 1.5, 3, "sea", "", "Still quiet.")
+    add_moment(folder, "c002", 1, 2, "sea", "", "Waves.")
+    add_moment(folder, "c003", 1, 2, "food", "", "Noodles.")
+    save_what_was_seen(folder, "We set off early.")
+    save_cut(folder, 1)
+    save_cut(folder, 2)
+    for number in (1, 2):
+        draft = folder.state / "renders" / DRAFT.format(number)
+        video(draft, "90x160", DRAFT_SECONDS, hue=90 * number)
+        os.utime(draft, (number, number))
+    add_reference_file(folder, "ref", DRAFT_SECONDS, added=1)
+    beats = [n / 2 for n in range(2 * DRAFT_SECONDS)]
+    bar = Bar(start=0, end=DRAFT_SECONDS, energy=0, band="low")
+    Song(duration=DRAFT_SECONDS, beats=beats, downbeats=[0], bars=[bar]).save(
+        project_folder(folder) / "beats.json"
+    )
+    peaks = [0.5] * (10 * DRAFT_SECONDS)
+    Waveform(peaks_per_second=10, peaks=peaks).save(
+        project_folder(folder) / "waveform.json"
+    )
+
+
+@pytest.fixture
+def trip(tmp_path, shared_template):
+    made = shared_template("page-trip", lambda place: make_trip(place / "Trip"))
+    shutil.copytree(made / "Trip", tmp_path / "Trip")
+    return open_folder(tmp_path / "Trip")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with (
+        sync_playwright() as playwright,
+        # No computer of CI has a graphics chip, and no test needs one.
+        playwright.chromium.launch(channel="chrome", args=["--disable-gpu"]) as chrome,
+    ):
+        yield chrome
+
+
+@pytest.fixture
+def new_page(browser, address, claude):
+    pages, contexts, errors, outside = [], [], [], []
+
+    def open_page(**options):
+        context = browser.new_context(**options)
+        contexts.append(context)
+        context.add_init_script(FAST_POLL + WATCH_THE_PAGE)
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(error))
+        page.on(
+            "request",
+            lambda request: (
+                request.url.startswith((f"http://{address}/", "data:", "blob:"))
+                or outside.append(request.url)
+            ),
+        )
+        pages.append(page)
+        return page
+
+    yield open_page
+    for page in pages:
+        page.unroute_all(behavior="ignoreErrors")
+    broken = [each for page in pages for each in page.evaluate("window.broken")]
+    for context in contexts:
+        context.close()
+    assert (errors, broken, outside) == ([], [], [])
+
+
+@pytest.fixture
+def page(new_page):
+    return new_page()
+
+
+def visit(page, address, name="home", *, key=True):
+    page.goto(f"http://{address}/{'#key=key' if key else ''}")
+    page.goto(f"http://{address}/#{name}")
+
+
+def button(place, name, **options):
+    return place.get_by_role("button", name=name, exact=True, **options)
+
+
+def sheet(page):
+    return page.get_by_role("dialog")
+
+
+def checkbox(place, name):
+    return place.get_by_role("checkbox", name=name, exact=True)
+
+
+def ticked(folder, clip):
+    [row] = [row for row in pick_rows(folder).values() if row.clip == clip]
+    return row.ticked
+
+
+class Held:
+    def __init__(self, page, pattern, *, answered=True):
+        self.holding, self.routes, self.answered = False, [], answered
+        page.route(pattern, self.answer)
+
+    def answer(self, route):
+        if not self.holding:
+            return route.continue_()
+        self.routes.append((route, route.fetch() if self.answered else None))
+
+    def release(self):
+        route, response = self.routes.pop(0)
+        if response:
+            route.fulfill(response=response)
+        else:
+            route.continue_()
+
+
+START = "A quiet start is in the video"
+WAVES = "Waves is in the video"
+
+
+def test_a_tick_shows_at_once_is_saved_and_a_stale_answer_does_not_undo_it(
+    page, address, trip
+):
+    visit(page, address, "scenes")
+    box = checkbox(page, WAVES)
+    expect(box).to_be_checked()
+    stale = Held(page, "**/api/scenes")
+    stale.holding = True
+    wait_for_in(page, lambda: stale.routes)
+    stale.holding = False
+    saving = Held(page, "**/api/picks", answered=False)
+    saving.holding = True
+
+    box.click()
+
+    expect(box).not_to_be_checked()
+    assert ticked(trip, "c002")
+    wait_for_in(page, lambda: saving.routes)
+    with page.expect_response("**/api/scenes"):
+        saving.release()
+    wait_for_in(page, lambda: not ticked(trip, "c002"))
+    with page.expect_response("**/api/scenes"):
+        pass
+    stale.holding = True
+    wait_for_in(page, lambda: len(stale.routes) > 1)
+    stale.release()
+    page.wait_for_timeout(200)
+    expect(box).not_to_be_checked()
+
+
+def wait_for_in(page, check):
+    """`wait_for` sleeps, and Playwright answers the page only while it waits itself."""
+    for _ in range(250):
+        if check():
+            return
+        page.wait_for_timeout(20)
+    pytest.fail("That never happened.")
+
+
+def test_a_tick_that_the_server_refuses_is_put_back(page, address, trip):
+    visit(page, address, "scenes", key=False)
+    checkbox(page, WAVES).click()
+    expect(page.get_by_role("status").filter(has_text="can only look")).to_be_visible()
+    expect(checkbox(page, WAVES)).to_be_checked()
+    assert ticked(trip, "c002")
+
+
+def test_a_group_folds_keeps_its_count_and_stays_folded_and_ticks_as_one(
+    page, address, trip
+):
+    visit(page, address, "scenes")
+    group = page.locator("#scenes section").filter(
+        has=page.get_by_role("heading", name="sea")
+    )
+    expect(group).to_contain_text("2 of 2 in the video")
+
+    checkbox(page, "All of sea in the video").click()
+    expect(group).to_contain_text("0 of 2 in the video")
+    wait_for_in(page, lambda: not ticked(trip, "c001") and not ticked(trip, "c002"))
+    assert ticked(trip, "c003") is False
+
+    button(page, "Fold sea").click()
+    expect(checkbox(page, WAVES)).to_be_hidden()
+    expect(group).to_contain_text("0 of 2 in the video")
+    page.reload()
+    expect(button(page, "Open sea")).to_be_visible()
+    expect(group).to_contain_text("0 of 2 in the video")
+    expect(checkbox(page, WAVES)).to_be_hidden()
+
+
+def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
+    visit(page, address, "scenes")
+    tags = page.get_by_role("group", name="Find by tag")
+    tags.get_by_role("button", name=re.compile("^sea")).click()
+    expect(page.get_by_role("button", name=re.compile("^Look at"))).to_have_count(2)
+    tags.get_by_role("button", name=re.compile("^people")).click()
+    expect(page.get_by_role("button", name=re.compile("^Look at"))).to_have_count(1)
+    expect(checkbox(page, START)).to_be_visible()
+
+
+def open_start(page):
+    page.get_by_role("button", name=re.compile("^Look at A quiet start")).click()
+    return sheet(page)
+
+
+def test_a_corrected_description_is_kept_over_refreshes_and_can_be_taken_back(
+    page, address, trip
+):
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    words = scene.get_by_label("What is this?")
+    again = button(scene, "Use Claude’s words again")
+    expect(words).to_have_value("We set off early.")
+    expect(again).to_be_hidden()
+    scene.get_by_text("What Claude saw").click()
+    expect(scene.get_by_role("definition").first).to_have_text("We set off early.")
+
+    words.fill("Grandpa's boat.")
+    add_moment(trip, "c001", 2, 2.5, "lamp", "", "Then this.")
+    expect(button(scene, "Remove the tag lamp")).to_be_visible()
+    expect(words).to_have_value("Grandpa's boat.")
+    button(scene, "Save").click()
+
+    expect(again).to_be_visible()
+    assert owner_notes(trip) == {"c001": "Grandpa's boat."}
+    again.click()
+    expect(words).to_have_value("We set off early.")
+    expect(again).to_be_hidden()
+    assert owner_notes(trip) == {}
+
+
+def test_what_claude_ticked_is_said_and_can_be_undone_or_accepted(
+    page, address, trip, pmag, monkeypatch
+):
+    def claude_unticks():
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
+        assert pmag("picks", "untick", "c002").exit_code == 0
+        monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+
+    claude_unticks()
+    visit(page, address, "scenes")
+    told = page.get_by_text("Claude changed 1 scene")
+    expect(told).to_be_visible()
+    expect(checkbox(page, WAVES)).not_to_be_checked()
+    button(page, "Undo").click()
+    expect(checkbox(page, WAVES)).to_be_checked()
+    expect(told).to_be_hidden()
+
+    claude_unticks()
+    expect(told).to_be_visible()
+    button(page, "OK").click()
+    expect(told).to_be_hidden()
+    assert (ticked(trip, "c002"), waiting_changes(trip)) == (False, 0)
+
+
+def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    start = scene.get_by_role("slider", name="Where the part starts")
+    bar = start.locator("xpath=..").bounding_box()
+    middle = bar["y"] + bar["height"] / 2
+
+    def part():
+        [row] = [row for row in pick_rows(trip).values() if row.clip == "c001"]
+        return row.part
+
+    page.mouse.move(bar["x"] + bar["width"] * 0.25, middle)
+    page.mouse.down()
+    page.mouse.move(bar["x"] + bar["width"] * 0.75, middle, steps=4)
+    page.mouse.up()
+    wait_for_in(page, part)
+    assert part() == pytest.approx((0.75, 2.25), abs=0.05)
+    expect(scene).to_contain_text("Using 0:00 to 0:02 of 0:03")
+    start.press("ArrowRight")
+    wait_for_in(page, lambda: part()[0] > 1)
+    assert part() == pytest.approx((1.25, 2.25), abs=0.05)
+
+
+def videos(page):
+    return page.get_by_label(re.compile("^Your draft")), page.get_by_label(
+        re.compile("^Your inspo video")
+    )
+
+
+def strip(page):
+    return page.get_by_role("slider", name="Moment in the video")
+
+
+def time_of(video):
+    return video.evaluate("video => video.currentTime")
+
+
+def on_frame(video, frame):
+    expect(video).to_have_js_property("seeking", False)
+    wait_for(lambda: time_of(video) == pytest.approx((frame + 0.5) / FPS, abs=1e-3))
+
+
+def watch(page, address, number=2):
+    visit(page, address, "watch")
+    draft, _ = videos(page)
+    expect(draft).to_have_attribute("src", re.compile(f"-r{number}-draft-"))
+    expect(draft).to_have_js_property("readyState", 4)
+    return draft
+
+
+def drag_by_mouse(page, box, to):
+    y = box["y"] + 20
+    page.mouse.move(box["x"] + box["width"] * 0.2, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * to, y, steps=5)
+    page.mouse.up()
+
+
+def drag_by_finger(page, box, to):
+    session = page.context.new_cdp_session(page)
+    y = box["y"] + 20
+    for kind, share in [("Start", 0.2), ("Move", 0.4), ("Move", to), ("End", None)]:
+        points = (
+            [] if share is None else [{"x": box["x"] + box["width"] * share, "y": y}]
+        )
+        session.send(
+            "Input.dispatchTouchEvent", {"type": f"touch{kind}", "touchPoints": points}
+        )
+        page.wait_for_timeout(30)
+
+
+@pytest.mark.parametrize("finger", [True, False], ids=["touch", "mouse"])
+def test_dragging_the_timeline_moves_a_draft_and_inspo_that_never_played(
+    new_page, address, trip, finger
+):
+    options = {"viewport": PHONE, "has_touch": True, "is_mobile": True}
+    page = new_page(**(options if finger else {}))
+    draft = watch(page, address)
+    _, inspo = videos(page)
+    expect(inspo).to_have_js_property("readyState", 4)
+    assert page.evaluate("[...played]") == []
+
+    (drag_by_finger if finger else drag_by_mouse)(
+        page, strip(page).bounding_box(), 0.625
+    )
+
+    wait_for_in(page, lambda: time_of(draft) == pytest.approx(2.5, abs=0.1))
+    wait_for_in(page, lambda: time_of(inspo) == pytest.approx(time_of(draft), abs=1e-3))
+    expect(draft).to_have_js_property("paused", True)
+    expect(inspo).to_have_js_property("paused", True)
+    if finger:
+        # A phone draws no picture for a video that has never played, and headless
+        # Chrome does, so the play is what can be checked here.
+        wait_for_in(page, lambda: len(page.evaluate("[...played]")) == 2)
+
+
+def test_frames_beats_and_the_film_strip_move_the_video(page, address, trip):
+    draft = watch(page, address)
+    on_frame(draft, 0)
+    page.keyboard.press(".")
+    on_frame(draft, 1)
+    page.keyboard.press(".")
+    page.keyboard.press(",")
+    on_frame(draft, 1)
+    page.keyboard.press("ArrowRight")
+    on_frame(draft, FPS // 2)
+
+    page.keyboard.press("f")
+    frames = page.get_by_role("region", name="Frame by frame")
+    button(frames, "Forward one frame").click()
+    on_frame(draft, FPS // 2 + 1)
+    reel = button(frames, "Back one frame").locator("xpath=..").bounding_box()
+    y = reel["y"] + reel["height"] / 4
+    page.mouse.move(reel["x"] + reel["width"] * 0.7, y)
+    page.mouse.down()
+    page.mouse.move(reel["x"] + reel["width"] * 0.3, y, steps=8)
+    page.mouse.up()
+    wait_for_in(page, lambda: time_of(draft) > 0.6)
+    expect(draft).to_have_js_property("seeking", False)
+    frame = time_of(draft) * FPS - 0.5
+    assert frame == pytest.approx(round(frame), abs=0.05)
+
+
+def note_box(page):
+    return page.get_by_role("textbox", name="Your note")
+
+
+def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
+    page, address, trip
+):
+    draft = watch(page, address)
+    words = note_box(page)
+
+    def said():
+        return [(c.text, c.start, c.end, c.revision) for c in comments(trip)]
+
+    def add(text, total):
+        words.fill(text)
+        words.press("Enter")
+        expect(words).to_have_value("")
+        assert len(said()) == total
+
+    page.keyboard.press("ArrowRight")
+    on_frame(draft, FPS // 2)
+    add("A moment", 1)
+    page.get_by_title("Tap to mark from here to a later moment").click()
+    page.locator("body").press("ArrowRight")
+    add("A part", 2)
+    assert said() == [
+        ("A moment", pytest.approx(0.5, abs=0.03), None, 2),
+        ("A part", pytest.approx(0.5, abs=0.03), pytest.approx(1, abs=0.03), 2),
+    ]
+
+    draft.evaluate(
+        """video => {
+            video.parentElement.style.maxWidth = 'none';
+            video.style.aspectRatio = '16 / 9';
+        }"""
+    )
+    draft.scroll_into_view_if_needed()
+    box = draft.bounding_box()
+    width = box["height"] * 90 / 160
+    assert box["width"] > 1.5 * width
+    left = (box["width"] - width) / 2
+    draft.click(position={"x": left / 2, "y": box["height"] / 2})
+    expect(words).not_to_be_focused()
+    spot = {"x": left + width * 0.25, "y": box["height"] * 0.75}
+    draft.click(position=spot)
+    expect(words).to_be_focused()
+    add("A spot", 3)
+    third = comments(trip)[2]
+    assert (third.x, third.y) == pytest.approx((0.25, 0.75), abs=0.01)
+    assert third.format == FORMAT
+    button(page, "0:01, a spot").click()
+    pin = page.locator("#watch i.pin")
+    expect(pin).to_have_count(1)
+    box = draft.bounding_box()
+    at = pin.bounding_box()
+    assert at["x"] + at["width"] / 2 == pytest.approx(box["x"] + spot["x"], abs=2)
+    assert at["y"] + at["height"] / 2 == pytest.approx(box["y"] + spot["y"], abs=2)
+
+
+def test_only_the_open_drafts_notes_are_listed_and_words_survive_the_switch(
+    page, address, trip
+):
+    add_comment(trip, "On the first", 0.5, revision=1, alternative="a")
+    add_comment(trip, "On the second", 1, revision=2, alternative="a")
+    add_comment(trip, "Already fixed", 1.5, revision=1, alternative="a")
+    finish_comment(trip, 3, "Cut it")
+    draft = watch(page, address)
+    notes = page.locator("#watch li p")
+    expect(notes).to_contain_text(["On the second", "Already fixed"])
+    expect(notes).to_have_count(2)
+    note_box(page).fill("Half a thought")
+
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    sheet(page).get_by_role("button", name=re.compile("Draft 1")).click()
+
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    expect(notes).to_contain_text(["On the first", "Already fixed"])
+    expect(notes).to_have_count(2)
+    expect(page.locator("#watch")).to_contain_text("Cut it")
+    expect(note_box(page)).to_have_value("Half a thought")
+    note_box(page).press("Escape")
+    expect(note_box(page)).not_to_be_focused()
+    expect(note_box(page)).to_have_value("Half a thought")
+    button(page, "Open again").click()
+    expect(page.locator("#watch")).not_to_contain_text("Cut it")
+    assert comments(trip)[0].done is None
+
+
+def test_a_late_answer_for_the_draft_left_behind_is_ignored(page, address, trip):
+    draft = watch(page, address)
+    late = Held(page, re.compile("/api/review"))
+    late.holding = True
+    wait_for_in(page, lambda: late.routes)
+    late.holding = False
+    page.goto(f"http://{address}/#watch/{DRAFT.format(1)}")
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    late.holding = True
+    wait_for_in(page, lambda: len(late.routes) > 1)
+    late.release()
+    page.wait_for_timeout(200)
+    assert "-r1-draft-" in draft.get_attribute("src")
+
+
+def test_shortcuts_do_nothing_while_typing_composing_or_with_a_sheet_open(
+    page, address, trip
+):
+    draft = watch(page, address)
+    on_frame(draft, 0)
+    frames = page.get_by_role("region", name="Frame by frame")
+
+    def nothing_happened():
+        page.wait_for_timeout(150)
+        assert time_of(draft) == pytest.approx(0.5 / FPS, abs=1e-3)
+        expect(draft).to_have_js_property("paused", True)
+        expect(frames).to_be_hidden()
+
+    note_box(page).press_sequentially("f . ")
+    nothing_happened()
+    note_box(page).blur()
+    page.evaluate(
+        """for (const key of ['.', 'f', ' ']) document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true }))"""
+    )
+    nothing_happened()
+    page.keyboard.press("?")
+    expect(sheet(page)).to_contain_text("Shortcuts")
+    for key in (".", "f"):
+        page.keyboard.press(key)
+    nothing_happened()
+    page.keyboard.press("Escape")
+    page.keyboard.press(".")
+    on_frame(draft, 1)
+
+
+def test_the_inspo_covers_the_draft_only_while_r_is_held(page, address, trip):
+    watch(page, address)
+    _, inspo = videos(page)
+    expect(inspo).to_be_hidden()
+    page.keyboard.down("r")
+    expect(inspo).to_be_visible()
+    page.keyboard.up("r")
+    expect(inspo).to_be_hidden()
+    page.keyboard.down("r")
+    expect(inspo).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    expect(inspo).to_be_hidden()
+    page.keyboard.up("r")
+    note_box(page).press("r")
+    expect(inspo).to_be_hidden()
+
+
+def current_is(monkeypatch, revision):
+    drafts_made = server._unfinished
+    monkeypatch.setattr(
+        server,
+        "_unfinished",
+        lambda folder: [
+            each.model_copy(update={"current": each.revision == revision()})
+            for each in drafts_made(folder)
+        ],
+    )
+
+
+def test_save_sends_the_cut_that_the_last_look_showed(page, address, trip, monkeypatch):
+    current_is(monkeypatch, lambda: load_revision(trip).revision)
+    watch(page, address)
+    button(page, "Save this one").click()
+    expect(sheet(page)).to_contain_text("2 shots, 0:04")
+    save_cut(trip, 3, lengths=(1, 1, 1))
+    expect(page.get_by_role("button", name="Use this draft again")).to_be_visible()
+    button(sheet(page), "Save it").click()
+    expect(
+        page.get_by_role("status").filter(has_text="changed after you saw it")
+    ).to_be_visible()
+    assert not (trip.root / "Exports").exists() or not list(
+        (trip.root / "Exports").glob("*.mp4")
+    )
+
+
+def test_an_older_draft_can_be_gone_back_to(page, address, trip):
+    visit(page, address, f"watch/{DRAFT.format(1)}")
+    button(page, "Use this draft again").click()
+    expect(
+        page.get_by_role("status").filter(has_text="back to draft 1")
+    ).to_be_visible()
+    now = load_revision(trip)
+    assert [clip.why for clip in now.clips] == ["Shot 1 of cut 1", "Shot 2 of cut 1"]
+
+
+def test_two_versions_are_compared_and_one_is_picked(page, address, trip):
+    add_variant(trip, "pacing", "1", "fast", "2", "slow")
+    watch(page, address)
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    button(sheet(page), "Two versions to choose from").click()
+    why = sheet(page).get_by_label("Why, if you like")
+    why.fill("Calmer")
+    sheet(page).get_by_role("button", name="Pick this one").nth(1).click()
+    expect(button(sheet(page), "Picked")).to_have_count(1)
+    [compared] = variants(trip)
+    assert (compared.picked, compared.why) == (2, "Calmer")
+
+
+def test_crowded_shots_show_only_the_pictures_that_have_room(page, address, trip):
+    save_cut(trip, 2, lengths=[0.1] * 40)
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"/>'
+    page.route(
+        "**/still/**",
+        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
+    )
+    watch(page, address)
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(200)
+        shown = (
+            strip(page)
+            .locator("img")
+            .evaluate_all(
+                """all => all.filter((each) => each.checkVisibility())
+                .map((each) => each.getBoundingClientRect())
+                .map(({ left, right }) => [left, right])"""
+            )
+        )
+        assert 1 < len(shown) < 40
+        assert all(a[1] <= b[0] + 0.5 for a, b in pairwise(shown))
+        box = strip(page).bounding_box()
+        assert shown[-1][1] <= box["x"] + box["width"] + 0.5
+
+
+def test_watch_says_what_is_wrong_with_a_draft(page, address, trip, monkeypatch):
+    bad = Vetting(places=3, not_vetted=0, bad=1)
+    monkeypatch.setattr(server, "vetting_if_readable", lambda _: bad)
+    current_is(monkeypatch, lambda: 2)
+    watch(page, address)
+    watch_page = page.locator("#watch")
+    message = watch_page.get_by_text("comments.json")
+    expect(watch_page).to_contain_text("one place doesn’t look right")
+    listing = project_folder(trip) / "comments.json"
+    listing.write_text("{")
+    expect(message).to_be_visible()
+    expect(videos(page)[0]).to_be_visible()
+    listing.unlink()
+    expect(message).to_be_hidden()
+
+
+def panel(page):
+    return page.get_by_role("complementary", name="Claude")
+
+
+def message_box(page):
+    return page.get_by_role("textbox", name="Your message to Claude")
+
+
+def test_a_message_to_claude_is_sent_shown_and_answered(page, address, trip, claude):
+    visit(page, address, "scenes")
+    button(page, "Ask Claude").click()
+    box = message_box(page)
+    box.fill("こんにちは")
+    box.dispatch_event("keydown", {"key": "Enter", "isComposing": True})
+    page.wait_for_timeout(200)
+    assert claude() == []
+    expect(box).to_have_value("こんにちは")
+
+    box.fill("hello")
+    box.press("Enter")
+
+    log = page.get_by_role("log")
+    expect(log).to_contain_text("hello")
+    expect(log).to_contain_text("Heard hello")
+    expect(box).to_have_value("")
+    assert [call["text"] for call in claude()] == ["hello"]
+
+
+def test_stop_ends_what_claude_is_doing(page, address, trip, claude):
+    visit(page, address, "scenes")
+    button(page, "Ask Claude").click()
+    message_box(page).fill("slow")
+    button(panel(page), "Send").click()
+    working = panel(page).get_by_text("Claude is working…")
+    expect(working).to_be_visible()
+    wait_for_in(page, claude)
+    button(panel(page), "Stop").click()
+    expect(working).to_be_hidden()
+    claude.go()
+    page.wait_for_timeout(200)
+    expect(page.get_by_role("log")).not_to_contain_text("Heard")
+
+
+def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_path):
+    (tmp_path / "New").mkdir()
+    folder = open_folder(tmp_path / "New")
+    shutil.copy(SYNTHETIC / "landscape.mp4", folder.root)
+    asked = []
+    page.on("request", lambda each: "/api/prepare" in each.url and asked.append(each))
+
+    visit(page, address, "scenes")
+
+    expect(checkbox(page, "c001 is in the video")).to_be_visible()
+    wait_for_in(page, lambda: list((folder.state / "proxies").glob("*.mp4")))
+    for proxy in (folder.state / "proxies").glob("*.mp4"):
+        proxy.unlink()
+    expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
+    expect(page.get_by_text("Still getting")).to_have_count(0)
+    page.wait_for_timeout(300)
+    assert len(asked) == 1
+
+
+def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
+    next((trip.state / "proxies").glob("*.mp4")).unlink()
+    page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
+    working = {"ready": 2, "total": 3, "working": True}
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: found | {"project": found["project"] | {"clips": working}},
+    )
+    visit(page, address, "scenes")
+    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
+    working["working"] = False
+    expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
+    expect(page.get_by_text("Still getting")).to_have_count(0)
+
+
+def saved_final(folder, name, size, at):
+    path = folder.root / "Exports" / name
+    video(path, size, 1)
+    os.utime(path, (at, at))
+    return path
+
+
+def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
+    new_page, address, trip, monkeypatch
+):
+    revealed = []
+    monkeypatch.setattr(server, "show_in_finder", revealed.append)
+    final = saved_final(trip, "trip-reels_vertical-r2-2222bbbb.mp4", "90x160", 5)
+    (trip.root / "Exports/my own.mp4").write_bytes(b"not ours")
+    page = new_page(viewport={"width": 1000, "height": 520})
+    visit(page, address, "finished")
+    films = page.locator("#finished li")
+    expect(films).to_have_count(1)
+    expect(films).to_contain_text("Upright")
+
+    films.get_by_role("button").click()
+
+    player = sheet(page).locator("video")
+    expect(player).to_have_js_property("videoHeight", 160)
+    box = player.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 520
+    assert box["width"] / box["height"] == pytest.approx(90 / 160, abs=0.02)
+    button(sheet(page), "Show it in Finder").click()
+    wait_for_in(page, lambda: revealed)
+    assert revealed == [final]
+
+
+def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
+    started = threading.Event()
+
+    def make(*_, **__):
+        started.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.render.render_cut", make)
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=True)
+        assert started.wait(10)
+        visit(page, address, "finished")
+        expect(page.locator("#finished")).to_contain_text("Your video is being made")
+        button(page.locator("#finished"), "Stop").click()
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
+
+
+def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):
+    visit(page, address, "style")
+    new = page.get_by_role("textbox", name="Something you like, or don’t")
+    new.fill("Slow cuts")
+    add_taste("like", "Calm music", "sound")
+    expect(page.locator("#style")).to_contain_text("Calm music")
+    expect(new).to_have_value("Slow cuts")
+    button(page, "I like this").click()
+    expect(new).to_have_value("")
+    assert "Slow cuts" in [row["text"] for row in taste_rows([])]
+
+    page.get_by_role("button", name=re.compile("^Slow cuts")).click()
+    words = sheet(page).get_by_label("In your words")
+    words.fill("Slower cuts")
+    add_taste("like", "Warm colours", "look")
+    expect(page.locator("#style")).to_contain_text("Warm colours")
+    expect(words).to_have_value("Slower cuts")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#style")).to_contain_text("Slower cuts")
+
+    page.get_by_role("button", name=re.compile("^Slower cuts")).click()
+    button(sheet(page), "Forget this").click()
+    expect(page.locator("#style")).not_to_contain_text("Slower cuts")
+    texts = sorted(row["text"] for row in taste_rows([]))
+    assert texts == ["Calm music", "Warm colours"]
+    assert page.url.endswith("#style")
+
+
+def test_a_look_is_deleted_only_after_a_question(page, address):
+    techniques.folder().mkdir(parents=True, exist_ok=True)
+    techniques.Technique(
+        name="grid",
+        about="Cells land one by one",
+        by="claude",
+        at=datetime.now().astimezone(),
+        length=1.5,
+        shots=2,
+        holes=[],
+        fragment={"clips": []},
+    ).save(techniques.folder() / "grid.json")
+    visit(page, address, "style")
+    page.get_by_text("Looks to use again").click()
+    page.get_by_role("button", name=re.compile("^grid")).click()
+    button(sheet(page), "Delete this look").click()
+    expect(sheet(page)).to_contain_text("It can’t be brought back")
+    assert techniques.names() == ["grid"]
+    button(sheet(page), "Keep it").click()
+    button(sheet(page), "Delete this look").click()
+    button(sheet(page), "Delete").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#style")).to_contain_text("None yet")
+    assert techniques.names() == []
+
+
+def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
+    draft = watch(page, address)
+    note_box(page).click()
+    button(page, "Keep this bit").click()
+    expect(page.locator("#watch li").filter(has_text="Keep this bit")).to_contain_text(
+        "Keeping"
+    )
+    expect(draft).to_be_visible()
+    visit(page, address, "style")
+    page.get_by_text("Kept for this trip").click()
+    button(page, "Stop keeping").click()
+    expect(page.locator("#style")).to_contain_text("Nothing is kept")
+    assert comments(trip)[0].sort.keep is False
+
+
+def test_samples_are_made_only_when_their_section_is_opened(
+    page, address, few_small_samples
+):
+    asked = []
+    page.on("request", lambda each: "/sample/" in each.url and asked.append(each.url))
+    visit(page, address, "style")
+    section = page.locator("#style details").filter(has_text="Transitions and effects")
+    expect(section).to_be_visible()
+    assert asked == []
+    section.get_by_text("Transitions and effects").click()
+    expect(section.locator("video")).to_have_count(2)
+    expect(section).to_contain_text("needs a picture")
+
+
+def test_an_idea_is_sent_back_and_another_picked(page, address, trip):
+    keep_pitches(trip, 1, 2)
+    visit(page, address, "ideas")
+    page.get_by_role("button", name=re.compile("^Pitch 1")).click()
+    why = sheet(page).get_by_role("textbox")
+    why.fill("Too slow")
+    button(sheet(page), "Send it back").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(page.get_by_text("Sent back (1)")).to_be_visible()
+    [one, two] = pitches(trip)
+    assert (one.state, one.answer, two.state) == ("sent_back", "Too slow", "open")
+
+    page.get_by_role("button", name=re.compile("^Pitch 2")).click()
+    button(sheet(page), "Make this one").click()
+
+    expect(message_box(page)).to_have_value("Make a first draft of the idea “Pitch 2”.")
+    assert [each.state for each in pitches(trip)] == ["sent_back", "chosen"]
+
+
+def test_home_asks_for_a_folder(page, address, trip, monkeypatch, tmp_path):
+    (tmp_path / "home/.pocketmagpie/config.json").unlink()
+    monkeypatch.setattr(server, "choose_folder", lambda: trip.root)
+    visit(page, address)
+    expect(page.locator("#home")).to_contain_text("make a video of your trip")
+    button(page, "Choose a folder").click()
+    expect(page.locator("#home")).to_contain_text("Draft 2 is ready")
+
+
+def test_another_trip_opens_from_home(page, address, trip, tmp_path):
+    (tmp_path / "Other").mkdir()
+    open_folder(tmp_path / "Other")
+    open_folder(trip.root)
+    visit(page, address)
+    button(page, "Your trips").click()
+    sheet(page).get_by_text("Open another trip").click()
+    button(sheet(page), "Other").click()
+    expect(page.get_by_role("banner")).to_contain_text("Other")
+
+
+def test_graded_clips_show_before_and_after(page, address, trip):
+    place = project_folder(trip) / "sheets"
+    place.mkdir(parents=True, exist_ok=True)
+    for name in ("files-ab-1.jpg", "top.jpg"):
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=64x36", "-frames:v", "1", place / name)
+    visit(page, address)
+    button(page, "Your trips").click()
+    sheet(page).get_by_text("Colours, before and after").click()
+    pictures = sheet(page).get_by_alt_text("Your clips before and after")
+    expect(pictures).to_have_count(1)
+    expect(pictures).to_have_js_property("naturalWidth", 64)
+
+
+def test_home_says_the_clips_are_being_prepared(page, address, tmp_path, monkeypatch):
+    (tmp_path / "New").mkdir()
+    folder = open_folder(tmp_path / "New")
+    shutil.copy(SYNTHETIC / "landscape.mp4", folder.root)
+
+    def make(*_):
+        assert tools.stop.get().wait(10)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("pocketmagpie.proxies._make", make)
+    visit(page, address)
+    home = page.locator("#home")
+    expect(home).to_contain_text("Getting your clips ready")
+    expect(home).to_contain_text("0 of 1 ready")
+    button(home, "Stop").click()
+    expect(home).to_contain_text("Some clips aren’t ready")
+
+
+def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, trip):
+    visit(page, address)
+    home = page.locator("#home")
+    expect(home).to_contain_text("Draft 2 is ready")
+    with chat.chat_lock():
+        expect(home).to_contain_text("Claude is working")
+    keep_pitches(trip, 1)
+    shutil.rmtree(trip.state / "renders")
+    expect(home).to_contain_text("Claude has 1 idea for you")
+    button(home, "See the ideas").click()
+    expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
+
+
+def long_words(trip):
+    word = "a" * 120
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PMAG_ACTOR", "you-ui")
+        set_note(trip, "c002", word)
+    add_moment(trip, "c002", 0, 1, "b" * 30, "", word)
+    add_comment(trip, word, 0.5, revision=2, alternative="a")
+    add_taste("like", word, "pacing")
+    keep_pitches(trip, 1)
+    saved_final(trip, "trip-reels_vertical-r2-2222bbbb.mp4", "90x160", 5)
+
+
+PAGES = ["home", "scenes", "watch", "ideas", "finished", "style"]
+SHOWN_BY_EACH = {
+    "home": "#home a",
+    "scenes": "#scenes li",
+    "watch": "#watch li",
+    "ideas": "#ideas button",
+    "finished": "#finished li",
+    "style": "#style li",
+}
+OFF_THE_SIDE = """() => {
+    const scrolls = (part) => part && part !== document.body &&
+        (getComputedStyle(part).overflowX !== 'visible' || scrolls(part.parentElement));
+    return [...document.querySelectorAll('body *')]
+        .filter((part) => part.checkVisibility() && !(part instanceof SVGElement))
+        .filter((part) => !scrolls(part.parentElement))
+        .filter((part) => {
+            const { left, right } = part.getBoundingClientRect();
+            return right > innerWidth + 0.5 || left < -0.5;
+        })
+        .map((part) => part.outerHTML.slice(0, 80));
+}"""
+
+
+def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
+    long_words(trip)
+    page = new_page(viewport={"width": 360, "height": 740})
+    visit(page, address)
+    for name in PAGES:
+        page.goto(f"http://{address}/#{name}")
+        expect(page.locator(SHOWN_BY_EACH[name]).first).to_be_visible()
+        assert page.evaluate(OFF_THE_SIDE) == [], name
+    page.goto(f"http://{address}/#watch")
+    page.keyboard.press("f")
+    expect(page.get_by_role("region", name="Frame by frame")).to_be_visible()
+    assert page.evaluate(OFF_THE_SIDE) == []
+    page.goto(f"http://{address}/#scenes")
+    button(page, "Ask Claude").click()
+    assert page.evaluate(OFF_THE_SIDE) == []
+    button(panel(page), "Close").click()
+    page.get_by_role("button", name=re.compile("^Look at a{20}")).click()
+    expect(sheet(page)).to_be_visible()
+    assert page.evaluate(OFF_THE_SIDE) == []
+
+
+CONTROLS = "a[href], button, input, textarea, select, summary, [role=slider]"
+REACHABLE = f"""() => [...document.querySelectorAll('{CONTROLS}')]
+    .filter((part) => part.checkVisibility({{ visibilityProperty: true }}))
+    .filter((part) => !part.disabled && !part.closest('[inert]'))
+    .map((part, n) => (part.dataset.reach = n))"""
+
+
+def test_every_control_is_reached_with_the_keyboard(page, address, trip):
+    long_words(trip)
+    visit(page, address)
+    for name in PAGES:
+        page.goto(f"http://{address}/#{name}")
+        expect(page.locator(SHOWN_BY_EACH[name]).first).to_be_visible()
+        page.wait_for_timeout(300)
+        wanted = {str(n) for n in page.evaluate(REACHABLE)}
+        page.evaluate("document.activeElement?.blur()")
+        reached = set()
+        for _ in range(3 * len(wanted)):
+            page.keyboard.press("Tab")
+            reached.add(page.evaluate("document.activeElement.dataset.reach"))
+        assert wanted - reached == set(), name
+
+
+def test_scenes_are_opened_and_ticked_with_the_keyboard(page, address, trip):
+    visit(page, address, "scenes")
+    checkbox(page, WAVES).press("Space")
+    expect(checkbox(page, WAVES)).not_to_be_checked()
+    page.get_by_role("button", name=re.compile("^Look at Waves")).press("Enter")
+    expect(checkbox(sheet(page), "In the video")).not_to_be_checked()
+    page.keyboard.press("Escape")
+    expect(sheet(page)).to_be_hidden()
+
+
+def answer_with(page, pattern, change):
+    def answer(route):
+        response = route.fetch()
+        route.fulfill(response=response, json=change(response.json()))
+
+    page.route(pattern, answer)
+
+
+def test_a_press_on_the_part_bar_that_chooses_nothing_is_harmless(page, address, trip):
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    bar = scene.get_by_role("slider", name="Where the part starts").locator("xpath=..")
+    hint = scene.get_by_text("Slide along the bar to pick the part to use.")
+    bar.click(position={"x": 100, "y": 20})
+    expect(hint).to_be_visible()
+    bar.dispatch_event("pointerdown", {"button": 0, "pointerId": 1})
+    bar.dispatch_event("pointercancel", {"pointerId": 1})
+    expect(hint).to_be_visible()
+
+
+@pytest.mark.parametrize("shot", [1, 2])
+def test_taking_a_shot_out_names_only_that_shot(page, address, trip, shot):
+    save_cut(trip, 2, lengths=(37 / 30, 1))
+    watch(page, address)
+    if shot == 2:
+        page.keyboard.press("]")
+    note_box(page).click()
+    button(page, "Take this out").click()
+    wait_for_in(page, lambda: comments(trip))
+    [said] = comments(trip)
+    assert [each["slot"] for each in describe(trip, said)["clips"]] == [shot]
+
+
+def render_a_third_draft(trip):
+    save_cut(trip, 3)
+    renders = trip.state / "renders"
+    shutil.copy(renders / DRAFT.format(2), renders / DRAFT.format(3))
+
+
+def test_a_newer_draft_waits_while_a_note_is_written(page, address, trip):
+    draft = watch(page, address)
+    note_box(page).fill("Too long here")
+    render_a_third_draft(trip)
+    offer = page.get_by_text("Draft 3 is ready")
+    expect(offer).to_be_visible()
+    assert "-r2-" in draft.get_attribute("src")
+    button(page, "Open it").click()
+    expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(offer).to_be_hidden()
+    note_box(page).press("Enter")
+    expect(note_box(page)).to_have_value("")
+    assert [(each.text, each.revision) for each in comments(trip)] == [
+        ("Too long here", 2)
+    ]
+
+
+def test_a_newer_draft_waits_while_the_video_plays(page, address, trip):
+    draft = watch(page, address)
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", False)
+    render_a_third_draft(trip)
+    expect(page.get_by_text("Draft 3 is ready")).to_be_visible()
+    assert "-r2-" in draft.get_attribute("src")
+
+
+def test_a_newer_draft_is_shown_at_once_when_nothing_is_going_on(page, address, trip):
+    draft = watch(page, address)
+    render_a_third_draft(trip)
+    expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
+
+
+BROKEN = "comments.json can’t be read."
+
+
+def test_a_broken_file_is_said_and_the_rest_still_works(page, address, trip):
+    answer_with(page, "**/api/scenes", lambda found: found | {"error": BROKEN})
+    visit(page, address)
+    home = page.locator("#home")
+    expect(home).to_contain_text("Something needs fixing")
+    expect(home).to_contain_text(BROKEN)
+    button(home, "Ask Claude").click()
+    expect(message_box(page)).to_have_value(re.compile("comments.json"))
+    page.goto(f"http://{address}/#scenes")
+    expect(page.locator("#scenes")).to_contain_text(BROKEN)
+    expect(checkbox(page, WAVES)).to_be_visible()
+
+
+def test_watch_goes_on_without_scenes(page, address, trip):
+    page.route(
+        "**/api/scenes",
+        lambda route: route.fulfill(status=400, json={"error": BROKEN}),
+    )
+    watch(page, address)
+    expect(strip(page)).to_be_visible()
+
+
+def test_words_for_claude_are_added_after_what_is_typed(page, address, trip):
+    visit(page, address, "ideas")
+    button(page, "Ask Claude").click()
+    message_box(page).fill("Also this.")
+    button(page, "Ask Claude for ideas").click()
+    expect(message_box(page)).to_have_value(
+        "Also this.\nGive me a few ideas for a video from these clips."
+    )
+
+
+def test_words_that_claude_did_not_get_go_back_in_the_box(page, address, trip):
+    page.route(
+        "**/api/talk/stop", lambda route: route.fulfill(json={"dropped": ["And this"]})
+    )
+    answer_with(page, "**/api/talk", lambda found: found | {"working": True})
+    visit(page, address, "scenes")
+    button(page, "Claude is working…").click()
+    button(panel(page), "Stop").click()
+    expect(message_box(page)).to_have_value("And this")
+
+
+def test_typed_words_are_kept_when_a_sheet_is_closed(page, address, trip):
+    visit(page, address, "scenes")
+    open_start(page).get_by_label("What is this?").fill("Half a description")
+    page.keyboard.press("Escape")
+    expect(open_start(page).get_by_label("What is this?")).to_have_value(
+        "Half a description"
+    )
+    page.keyboard.press("Escape")
+
+    add_taste("like", "Calm music", "sound")
+    page.goto(f"http://{address}/#style")
+    note = page.get_by_role("button", name=re.compile("^Calm music"))
+    note.click()
+    sheet(page).get_by_label("In your words").fill("Calm piano")
+    page.keyboard.press("Escape")
+    note.click()
+    expect(sheet(page).get_by_label("In your words")).to_have_value("Calm piano")
+
+
+def test_words_typed_while_a_description_is_saved_are_kept(page, address, trip):
+    visit(page, address, "scenes")
+    words = open_start(page).get_by_label("What is this?")
+    saving = Held(page, "**/api/describe", answered=False)
+    saving.holding = True
+    words.fill("A boat.")
+    button(sheet(page), "Save").click()
+    wait_for_in(page, lambda: saving.routes)
+    words.fill("A red boat.")
+    with page.expect_response("**/api/describe"):
+        saving.release()
+    with page.expect_response("**/api/scenes"):
+        pass
+    with page.expect_response("**/api/scenes"):
+        pass
+    expect(words).to_have_value("A red boat.")
+
+
+def test_clips_that_cannot_be_copied_are_tried_once_and_hide_nothing(
+    page, address, trip, monkeypatch
+):
+    def fail(*_):
+        raise UserError("It is broken.")
+
+    monkeypatch.setattr("pocketmagpie.proxies._make", fail)
+    next((trip.state / "proxies").glob("*.mp4")).unlink()
+    asked = []
+    page.on("request", lambda each: "/api/prepare" in each.url and asked.append(each))
+    visit(page, address)
+    home = page.locator("#home")
+    expect(home).to_contain_text("Draft 2 is ready")
+    expect(home).to_contain_text("1 clip isn’t ready.")
+    wait_for_in(page, lambda: page.evaluate("sessionStorage.length"))
+    page.reload()
+    expect(home).to_contain_text("1 clip isn’t ready.")
+    page.wait_for_timeout(300)
+    assert len(asked) == 1
+
+
+def open_add(page):
+    button(page, "Ask Claude").click()
+    button(panel(page), "Add a song, a video or more clips").click()
+    return sheet(page)
+
+
+def test_a_closed_file_window_says_nothing(page, address, trip):
+    page.route("**/api/song/add", lambda route: route.fulfill(json={"added": False}))
+    visit(page, address, "scenes")
+    add = open_add(page)
+    with page.expect_response("**/api/song/add"):
+        add.get_by_role("button", name=re.compile("^A song")).click()
+    page.wait_for_timeout(200)
+    expect(page.get_by_text("Done.")).to_have_count(0)
+    expect(page.get_by_text("Choose it in the window")).to_have_count(0)
+
+
+def test_a_file_dropped_on_the_page_opens_the_add_sheet(page, address, trip):
+    visit(page, address, "scenes")
+    expect(checkbox(page, WAVES)).to_be_visible()
+    kept = page.evaluate(
+        """() => ['dragover', 'drop'].map((type) => {
+            const data = new DataTransfer();
+            data.items.add(new File(['x'], 'a.mp3'));
+            const event = new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
+            document.body.dispatchEvent(event);
+            return event.defaultPrevented;
+        })"""
+    )
+    assert kept == [True, True]
+    expect(sheet(page)).to_contain_text("Choose it here")
+
+
+def test_leaving_my_style_pauses_its_samples(page, address, few_small_samples):
+    visit(page, address, "style")
+    page.get_by_text("Transitions and effects").click()
+    sample = page.locator("#style video").first
+    sample.evaluate("video => video.play()")
+    page.goto(f"http://{address}/#home")
+    expect(sample).to_have_js_property("paused", True)
+
+
+def test_finished_does_not_wait_for_posters(page, address, trip):
+    saved_final(trip, "trip-reels_vertical-r2-2222bbbb.mp4", "90x160", 5)
+    held = Held(page, "**/poster/**", answered=False)
+    held.holding = True
+    visit(page, address, "finished")
+    expect(page.locator("#finished li")).to_contain_text("Upright")
+    for route, _ in held.routes:
+        route.abort()
+
+
+def with_job(found, **job):
+    found["project"]["jobs"] = [{"step": "final", "state": "failed", **job}]
+    return found
+
+
+def test_a_failed_video_is_said_once_and_can_be_closed(page, address, trip):
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: with_job(found, reason="UserError: The disk is full."),
+    )
+    visit(page, address, "finished")
+    said = page.get_by_text("The disk is full.")
+    expect(said).to_have_count(1)
+    button(page, "Close this notice").click()
+    expect(said).to_have_count(0)
+    page.reload()
+    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
+    expect(said).to_have_count(0)
+
+
+def test_a_stopped_video_is_not_a_problem(page, address, trip):
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: with_job(found, reason="Stopped.", stopped=True),
+    )
+    with page.expect_response("**/api/status"):
+        visit(page, address, "finished")
+    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.get_by_text("Stopped.")).to_have_count(0)
+
+
+def test_a_side_request_that_failed_clears_its_message_once_it_works(
+    page, address, trip
+):
+    broken = [True]
+
+    def fail(route):
+        if broken:
+            route.fulfill(status=500, json={"error": "Talk broke."})
+        else:
+            route.continue_()
+
+    page.route("**/api/talk", fail)
+    visit(page, address, "scenes")
+    expect(page.get_by_text("Talk broke.")).to_be_visible()
+    broken.clear()
+    expect(page.get_by_text("Talk broke.")).to_have_count(0)
+
+
+def test_a_stopped_app_is_said_once(page, address, trip):
+    visit(page, address, "scenes")
+    expect(checkbox(page, WAVES)).to_be_visible()
+    page.route("**/api/**", lambda route: route.abort())
+    expect(page.get_by_text("isn’t running")).to_be_visible()
+    page.evaluate(
+        """() => {
+            window.rewrites = 0;
+            new MutationObserver(() => window.rewrites++)
+                .observe(document.getElementById('message'), { childList: true });
+        }"""
+    )
+    page.wait_for_timeout(400)
+    assert page.evaluate("window.rewrites") == 0
+
+
+def test_a_sheet_pauses_the_draft(page, address, trip):
+    draft = watch(page, address)
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", False)
+    page.keyboard.press("?")
+    expect(draft).to_have_js_property("paused", True)
+
+
+def test_the_first_tap_places_a_spot_while_the_video_wakes(new_page, address, trip):
+    page = new_page(viewport=PHONE, has_touch=True, is_mobile=True)
+    page.add_init_script(
+        "HTMLMediaElement.prototype.play = () => new Promise(() => {});"
+    )
+    draft = watch(page, address)
+    draft.tap()
+    expect(note_box(page)).to_be_focused()
+
+
+def test_one_escape_closes_claude_and_the_next_frame_by_frame(page, address, trip):
+    watch(page, address)
+    frames = page.get_by_role("region", name="Frame by frame")
+    page.keyboard.press("f")
+    button(page, "Ask Claude").click()
+    expect(panel(page)).to_be_visible()
+    message_box(page).press("Escape")
+    expect(panel(page)).to_be_hidden()
+    expect(frames).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(frames).to_be_hidden()
+
+
+def test_space_presses_a_control_reached_with_tab(page, address, trip):
+    draft = watch(page, address)
+    frames = page.get_by_role("region", name="Frame by frame")
+    link = page.get_by_role("button", name=re.compile("^Frame by frame"))
+    note_box(page).focus()
+    note_box(page).blur()
+    link.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    expect(link).to_be_focused()
+    page.keyboard.press("Space")
+    expect(frames).to_be_visible()
+    expect(draft).to_have_js_property("paused", True)
+
+
+def test_notes_say_the_total_their_shape_and_can_be_kept_again(page, address, trip):
+    add_comment(
+        trip,
+        "Lovely",
+        1,
+        revision=2,
+        alternative="a",
+        liked=True,
+        spot=(0.5, 0.5, "landscape_1080"),
+    )
+    keep_comment(trip, 1, False)
+    watch(page, address)
+    expect(page.locator("#watch")).to_contain_text("0:00 of 0:04")
+    note = page.locator("#watch li").filter(has_text="Lovely")
+    expect(note).to_contain_text("On the Wide draft")
+    button(note, "Keep again").click()
+    expect(note).to_contain_text("Keeping")
+    assert comments(trip)[0].sort.keep is True
+
+
+def test_watch_asks_for_clips_when_there_are_none(page, address, tmp_path):
+    (tmp_path / "Empty").mkdir()
+    open_folder(tmp_path / "Empty")
+    visit(page, address, "watch")
+    watch_page = page.locator("#watch")
+    expect(watch_page).to_contain_text("No clips yet")
+    expect(button(watch_page, "Make the first draft")).to_have_count(0)
+
+
+def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
+    warned = {"made": 0, "ready": 3, "warnings": [FLAT + " To correct it: pmag luts"]}
+    page.route("**/api/prepare", lambda route: route.fulfill(json=warned))
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: found | {"project": found["project"] | {"clips": NONE_READY}},
+    )
+    visit(page, address, "scenes")
+    expect(page.get_by_text(FLAT)).to_be_visible()
+    expect(page.get_by_text("pmag")).to_have_count(0)
+
+
+NONE_READY = {"ready": 0, "total": 3, "working": False}
+FLAT = "c001 looks flat."
+
+
+def test_space_plays_after_a_button_was_clicked(page, address, trip):
+    draft = watch(page, address)
+    button(page, "Keyboard shortcuts ?").click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name=re.compile("^Frame by frame")).click()
+    button(page, "Done").click()
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", False)
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", True)
+
+
+def test_space_plays_with_the_focus_on_a_clicked_button(page, address, trip):
+    draft = watch(page, address)
+    page.keyboard.press("f")
+    speed = button(page, "Normal speed")
+    speed.click()
+    expect(button(page, "Half speed")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", False)
+    page.keyboard.press("Space")
+    expect(draft).to_have_js_property("paused", True)
+    expect(button(page, "Half speed")).to_be_visible()
+
+
+def make_another_track(trip):
+    tracks.new_track(trip.root, "Grand", copy=True, chat_running=False)
+    return Folder(trip.root, "grand")
+
+
+def test_a_note_typed_on_one_track_is_never_saved_in_another(page, address, trip):
+    watch(page, address)
+    words = note_box(page)
+    words.fill("Only for the first")
+    looking = Held(page, "**/api/folder", answered=False)
+    looking.holding = True
+    wait_for_in(page, lambda: looking.routes)
+    looking.holding = False
+    grand = make_another_track(trip)
+
+    words.press("Enter")
+
+    expect(page.get_by_text("Another track was opened")).to_be_visible()
+    assert (comments(trip), comments(grand)) == ([], [])
+    with page.expect_navigation():
+        looking.release()
+    expect(page.locator("#watch")).to_contain_text("No draft yet")
+    expect(words).to_be_hidden()
+    with page.expect_navigation():
+        tracks.switch_track(trip.root, "first", chat_running=False)
+    expect(words).to_have_value("Only for the first")
+    assert (comments(trip), comments(grand)) == ([], [])
+
+
+def test_a_tick_sent_as_the_track_changes_is_saved_in_neither(page, address, trip):
+    visit(page, address, "scenes")
+    saving = Held(page, "**/api/picks", answered=False)
+    saving.holding = True
+    checkbox(page, WAVES).click()
+    wait_for_in(page, lambda: saving.routes)
+    looking = Held(page, "**/api/folder", answered=False)
+    looking.holding = True
+    wait_for_in(page, lambda: looking.routes)
+    looking.holding = False
+    grand = make_another_track(trip)
+
+    with page.expect_response("**/api/picks") as answer:
+        saving.release()
+
+    assert answer.value.status == 400
+    assert (ticked(trip, "c002"), ticked(grand, "c002")) == (True, True)
+    with page.expect_navigation():
+        looking.release()
+    expect(checkbox(page, WAVES)).to_be_checked()
+
+
+def test_a_note_sent_on_another_draft_keeps_the_last_moment_of_its_own(
+    page, address, trip
+):
+    draft = watch(page, address)
+    words = note_box(page)
+    page.keyboard.press("ArrowRight")
+    on_frame(draft, FPS // 2)
+    words.fill("Too long")
+    box = strip(page).bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.625, box["y"] + 20)
+    wait_for_in(page, lambda: time_of(draft) > 2)
+    shown_last = time_of(draft)
+
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    sheet(page).get_by_role("button", name=re.compile("Draft 1")).click()
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    words.press("Escape")
+    page.keyboard.press("ArrowLeft")
+    words.press("Enter")
+
+    expect(words).to_have_value("")
+    [said] = comments(trip)
+    assert (said.revision, said.start) == (2, pytest.approx(shown_last, abs=0.001))
+
+
+def test_a_note_is_gone_to_on_its_own_frame(page, address, trip):
+    add_comment(trip, "Here", 37 / 30, revision=2, alternative="a")
+    draft = watch(page, address)
+    page.locator("#watch li").get_by_role("button", name="0:01").click()
+    on_frame(draft, 37)
+
+
+def test_a_draft_that_cannot_be_read_can_still_be_left(
+    page, address, trip, monkeypatch
+):
+    timeline = server._timeline
+
+    def broken(folder, video):
+        if video.revision == 2:
+            raise UserError("That draft can’t be read.")
+        return timeline(folder, video)
+
+    monkeypatch.setattr(server, "_timeline", broken)
+    visit(page, address, "watch")
+    expect(page.get_by_text("That draft can’t be read.")).to_be_visible()
+    draft, _ = videos(page)
+    expect(draft).to_be_hidden()
+    expect(note_box(page)).to_be_hidden()
+
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    sheet(page).get_by_role("button", name=re.compile("Draft 1")).click()
+
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    expect(draft).to_be_visible()
+
+
+TWO_COLOURS = {
+    "ask": "Which colours?",
+    "options": [{"label": "Warm"}, {"label": "Cool"}],
+}
+
+
+def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
+    page, address, trip, monkeypatch
+):
+    send = server.talk.Talk.send
+
+    def slow_to_tell(*args):
+        time.sleep(0.5)
+        send(*args)
+
+    monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
+    add_question_of(trip, TWO_COLOURS)
+    visit(page, address)
+    page.get_by_role("link", name="Claude has a question").click()
+    box = page.get_by_placeholder("Type your own answer")
+    box.fill("green")
+    expect(box).to_have_value("green")
+    box.fill("")
+    page.get_by_text("Cool").click()
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(trip, 1).answer.picked == [2]
+
+    add_question_of(trip, TWO_COLOURS)
+    page.get_by_placeholder("Type your own answer").fill("Something greener")
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").nth(1).wait_for()
+    assert questions.question(trip, 2).answer.words == "Something greener"
+
+
+def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
+    page, address, trip, monkeypatch
+):
+    refusals = [None, None, UserError(talk.NOT_SIGNED_IN)]
+
+    def send(*args):
+        if refusal := refusals.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(server.talk.Talk, "send", send)
+    for _ in range(4):
+        add_question_of(trip, TWO_COLOURS)
+    visit(page, address)
+    page.get_by_role("link", name="Claude has a question").click()
+    cards = page.locator(".ask-question")
+
+    def pick_on(card):
+        card.get_by_text("Cool").click()
+        card.get_by_role("button", name="Send answer").click()
+
+    telling = [True]
+    monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
+    pick_on(cards.nth(0))
+    expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
+    with questions._changed(trip) as kept:
+        kept[0].read = True
+    expect(cards.nth(0)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(1))
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    talk._add(trip, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
+    talk._add(trip, talk._line("pmag", talk.ENDED_EARLY))
+    telling[0] = False
+    expect(cards.nth(1)).to_contain_text(
+        f"Your answer is saved, but Claude didn’t get it: {talk.ENDED_EARLY}"
+    )
+    telling[0] = True
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    with questions._changed(trip) as kept:
+        kept[1].read = True
+    expect(cards.nth(1)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(2))
+    expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")
+
+    words = cards.nth(3).get_by_placeholder("Type your own answer")
+    words.fill("greener")
+    tracks.new_track(trip.root, "Reel", copy=False, chat_running=False)
+    expect(cards).to_have_count(0)
+    tracks.switch_track(trip.root, "First track", chat_running=False)
+    words = cards.get_by_placeholder("Type your own answer")
+    expect(words).to_have_value("greener")
+    expect(button(cards, "Send answer")).to_be_enabled()
+    questions.withdraw_question(trip, 4)
+    expect(cards).to_contain_text("Claude closed this question.")
+    expect(button(cards, "Send answer")).to_be_disabled()
+    words.press("End")
+    expect(words).to_have_value("greener")

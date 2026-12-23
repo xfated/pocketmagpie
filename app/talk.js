@@ -1,0 +1,186 @@
+import { $, ask, button, change, el, keepTyping, post, refreshNow } from "./common.js";
+import { openAdd } from "./add.js";
+import { readScenes } from "./changes.js";
+import { tagCounts } from "./scene-tags.js";
+
+const NEAR_END_PIXELS = 40;
+const WIDE = window.matchMedia("(min-width: 1001px)");
+const KEYBOARD = window.matchMedia("(pointer: fine)");
+
+let state = { lines: [], working: false };
+let view = null;
+let suggestedFor = null;
+
+export const talkIsWorking = () => state.working;
+export const lastWords = () => {
+  const last = state.lines.findLast((line) => !line.waiting);
+  return last?.from === "claude" ? last.text : null;
+};
+
+export async function refresh() {
+  const found = await ask("/api/talk");
+  if (!found) return false;
+  state = found;
+  $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
+  $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
+  if (isOpen()) render();
+  return true;
+}
+
+const isOpen = () => !$("talk").hidden;
+
+export function openTalk(text) {
+  view ??= build();
+  $("talk").hidden = false;
+  document.body.classList.add("chatting");
+  $("open-talk").ariaExpanded = "true";
+  if (text) addToBox(text);
+  render();
+  view.lines.scrollTop = view.lines.scrollHeight;
+  if (text || KEYBOARD.matches) view.box.focus({ preventScroll: true });
+  else view.close.focus({ preventScroll: true });
+}
+
+function addToBox(text) {
+  const before = view.box.value.trimEnd();
+  if (!before.endsWith(text)) view.box.value = before ? `${before}\n${text}` : text;
+  view.typing.save();
+}
+
+async function stopClaude() {
+  const stopped = await change("/api/talk/stop");
+  if (stopped?.dropped?.length) addToBox(stopped.dropped.join("\n"));
+}
+
+function closeTalk() {
+  $("talk").hidden = true;
+  document.body.classList.remove("chatting");
+  $("open-talk").ariaExpanded = "false";
+  $("open-talk").focus({ preventScroll: true });
+}
+
+function build() {
+  const close = button("arrow", "×", closeTalk, { ariaLabel: "Close" });
+  const lines = el("div", { className: "talk-lines", role: "log", ariaLabel: "What you and Claude said", tabIndex: 0 });
+  const working = el(
+    "div",
+    { className: "talk-working", role: "status" },
+    el("p", {}, "Claude is working…"),
+    button("plain", "Stop", stopClaude),
+  );
+  const ideas = el("div", { className: "row talk-ideas" });
+  const problem = el("p", { className: "talk-problem warning", role: "alert" });
+  const box = el("textarea", {
+    id: "talk-box",
+    rows: 2,
+    maxLength: 4000,
+    ariaLabel: "Your message to Claude",
+    placeholder: "Ask for a change",
+  });
+  const form = el(
+    "form",
+    { className: "talk-form" },
+    button("arrow", "+", () => openAdd(), { ariaLabel: "Add a song, a video or more clips" }),
+    box,
+    el("button", { type: "submit", className: "go" }, "Send"),
+  );
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    send(box.value, true);
+  };
+  const typing = keepTyping(box, "message");
+  [box.value = ""] = typing.kept();
+  box.oninput = () => typing.save();
+  box.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit();
+  };
+  $("talk").replaceChildren(
+    el("div", { className: "head" }, el("h2", {}, "Claude"), close),
+    lines,
+    working,
+    ideas,
+    problem,
+    form,
+  );
+  return { close, lines, working, ideas, problem, box, typing };
+}
+
+async function send(text, fromBox) {
+  if (!text.trim()) return;
+  view.problem.textContent = "";
+  if (fromBox) view.box.value = "";
+  view.typing.save();
+  view.lines.scrollTop = view.lines.scrollHeight;
+  if (await post("/api/talk", { text })) return refreshNow();
+  view.problem.textContent = $("message").textContent;
+  if (fromBox && !view.box.value) view.box.value = text;
+  view.typing.save();
+}
+
+const SPEAKERS = { you: "You", claude: "Claude", pmag: "Problem" };
+
+function lineNode(line) {
+  return el(
+    "div",
+    { className: `said ${line.from}${line.waiting ? " waiting" : ""}` },
+    el("span", { className: "who" }, SPEAKERS[line.from]),
+    el("p", {}, line.text),
+    line.waiting && el("small", {}, "Waiting for Claude to finish"),
+  );
+}
+
+function render() {
+  const { lines } = view;
+  const atEnd = lines.scrollHeight - lines.scrollTop - lines.clientHeight < NEAR_END_PIXELS;
+  let changed = false;
+  const shown = state.lines.length ? state.lines : [null];
+  shown.forEach((line, at) => {
+    const key = JSON.stringify(line);
+    const old = lines.children[at];
+    if (old?.drawn === key) return;
+    const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you’d like different, or ask a question.");
+    node.drawn = key;
+    if (old) old.replaceWith(node);
+    else lines.append(node);
+    changed = true;
+  });
+  while (lines.children.length > shown.length) lines.lastChild.remove();
+  view.working.hidden = !state.working;
+  if (changed && atEnd) lines.scrollTop = lines.scrollHeight;
+  suggest();
+}
+
+async function suggest() {
+  const key = `${state.lines.length} ${state.working}`;
+  if (suggestedFor === key) return;
+  suggestedFor = key;
+  const found = await readScenes();
+  if (!found || found.error) return (suggestedFor = null);
+  const most = (ticked) => {
+    const counts = tagCounts(found.scenes.filter((scene) => scene.ticked === ticked));
+    return [...counts].sort(([, one], [, two]) => two - one)[0]?.[0];
+  };
+  const more = most(false);
+  const fewer = most(true);
+  const words = [
+    more && `More “${more}” scenes`,
+    fewer && fewer !== more && `Fewer “${fewer}” scenes`,
+    found.has_cut && "What did you change?",
+  ].filter(Boolean);
+  view.ideas.replaceChildren(...words.map((text) => button("chip", text, () => send(text, false))));
+}
+
+$("open-talk").onclick = () => (isOpen() ? closeTalk() : openTalk());
+$("open-talk").ariaExpanded = "false";
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !isOpen() || $("sheet").open || event.defaultPrevented || event.isComposing) return;
+  const elsewhere = !$("talk").contains(event.target) && event.target.closest?.("input, textarea, select");
+  if (elsewhere) return;
+  event.preventDefault();
+  closeTalk();
+});
+
+WIDE.addEventListener("change", () => isOpen() && view.lines.scrollTo(0, view.lines.scrollHeight));

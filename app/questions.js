@@ -1,4 +1,4 @@
-import { $, ask, askAndWait, draw, el, say, shownFolder } from "./common.js";
+import { $, ask, askAndWait, draw, el, inShownPlace, keepTyping, say } from "./common.js";
 
 const NEXT = {
   waiting: () => "Saved. Claude is waiting for it and carries on.",
@@ -85,7 +85,7 @@ function followUp(answered) {
 
 function whatBecameOf({ read, problem }) {
   if (read) return "Claude has your answer.";
-  return problem ? `Your answer is saved, but Claude didn't get it: ${problem}` : NEXT.told();
+  return problem ? `Your answer is saved, but Claude didn’t get it: ${problem}` : NEXT.told();
 }
 
 function questionNode(question) {
@@ -123,7 +123,13 @@ function questionNode(question) {
   const picked = () => [...form.querySelectorAll(".ask-mark:checked")].map((mark) => Number(mark.value));
   const check = () => (send.disabled = Boolean(node.dataset.closed) || (!picked().length && !words.value.trim()));
   if (!several) letUnpick(form, check);
-  form.oninput = check;
+  const typing = keepTyping(words, `answer-${key}`);
+  [words.value = ""] = typing.kept();
+  check();
+  form.oninput = () => {
+    typing.save();
+    check();
+  };
   words.onkeydown = (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.requestSubmit(send);
   };
@@ -131,13 +137,15 @@ function questionNode(question) {
     event.preventDefault();
     if (send.disabled) return;
     send.disabled = true;
-    const body = { folder: shownFolder(), id, key, picked: picked(), words: words.value.trim() || null };
+    const body = inShownPlace({ id, key, picked: picked(), words: words.value.trim() || null });
     sent.add(key);
     const result = await askAndWait("/api/question/answer", body);
     if (!result) {
       sent.delete(key);
       return check();
     }
+    words.value = "";
+    typing.save();
     say("");
     const next = el("p", { className: "ask-next", role: "status" }, NEXT[result.claude](result));
     if (result.claude === "told") telling.set(key, next);

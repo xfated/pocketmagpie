@@ -115,7 +115,7 @@ def test_a_second_message_waits_and_stop_drops_it(claude, folder, talking):
     talking.send(folder, "slow")
     talking.send(folder, "next")
     state = talking.state(folder)
-    assert state["working"] and state["waiting"]
+    assert state["working"]
     assert state["lines"][-1]["waiting"] is True
     until(claude)
     talking.stop()
@@ -235,11 +235,33 @@ def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
     until(claude)
     tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
-    assert talking.state(reel) == {"lines": [], "working": False, "waiting": False}
+    assert talking.state(reel) == {"lines": [], "working": False}
     talking.send(reel, "hello")
     claude.go()
-    until(lambda: not talking.state(reel)["waiting"])
+    until(lambda: not any("waiting" in line for line in talking.state(reel)["lines"]))
     until(lambda: not talking.state(reel)["working"])
     assert said(talking, folder) == [("you", "slow"), ("claude", "Heard slow")]
     assert said(talking, reel) == [("you", "hello"), ("claude", "Heard hello")]
     assert [call["track"] for call in claude()] == [folder.track, reel.track]
+
+
+def test_stop_and_a_broken_talk_leave_the_messages_of_other_tracks(
+    claude, folder, talking
+):
+    talking.send(folder, "slow")
+    until(claude)
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=False)
+    reel = active_folder()
+    talking.send(folder, "for the first")
+    talking.send(reel, "for the reel")
+    talking.send(reel, "dropped")
+    assert talking.stop(reel) == ["for the reel", "dropped"]
+    assert talking.state(folder)["working"]
+    talking.send(reel, "for the reel")
+    (folder.own / "talk.json").write_text("{")
+    claude.go()
+    until(lambda: len(talking.state(reel)["lines"]) == 2)
+    assert said(talking, reel) == [
+        ("you", "for the reel"),
+        ("claude", "Heard for the reel"),
+    ]

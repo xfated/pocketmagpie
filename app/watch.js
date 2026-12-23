@@ -1,0 +1,543 @@
+import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
+import { drawChanges, readScenes } from "./changes.js";
+import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
+import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
+import { noteBox } from "./notes.js";
+import { player } from "./player.js";
+import { openedSheet } from "./sheet.js";
+import { timeline } from "./strip.js";
+import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
+
+const SPEEDS = [
+  [1, "Normal speed"],
+  [0.5, "Half speed"],
+  [0.25, "Quarter speed"],
+];
+const NEAR_A_NOTE = 0.5;
+const SMALLEST_PICTURE_PIXELS = 220;
+const WIDE_RATIO = 16 / 9;
+const BELOW_THE_NOTE_BOX_PIXELS = 8;
+const DRIFT_WHILE_PLAYING = 0.3;
+// pocketmagpie/comments.py rounds a note's start to 3 places. Change both together.
+const HALF_OF_A_NOTES_ROUNDING = 0.0005;
+
+const page = $("watch");
+const draftVideo = el("video", { ariaLabel: "Your draft. Tap the picture to point at something." });
+const inspoVideo = el("video", { ariaLabel: "Your inspo video at the same moment" });
+const draft = player(draftVideo, { silent: false });
+const inspo = player(inspoVideo, { silent: true });
+const both = [draft, inspo];
+
+let menu = null;
+let state = null;
+let reference = null;
+let versions = [];
+let at = 0;
+let loaded = "";
+let speed = 0;
+let framing = false;
+let beside = true;
+let peeking = null;
+let frameRequest = 0;
+let asks = 0;
+let openingNewest = false;
+
+const bar = el("div", { className: "bar" });
+const warnings = el("div", { className: "warnings" });
+const newer = el("div", { className: "warnings" });
+const empty = el("div", { className: "empty" });
+const topRow = el("div", { className: "top" });
+const work = el("div", { className: "work-place" });
+const spots = el("div", { className: "spots", ariaHidden: "true" });
+const draftScreen = el("div", { className: "screen mine" }, draftVideo, spots, el("span", { className: "label" }));
+const theirs = el("div", { className: "screen theirs", hidden: true }, inspoVideo, el("span", { className: "label" }, "Your inspo"));
+const duo = el("div", { className: "duo" }, draftScreen, theirs);
+const playButton = button("playpause", "", toggle);
+const strip = timeline({ onSeek: seek, onDrag: halt });
+const road = el("div", { className: "road" }, playButton, strip.node);
+const line = el("p", { className: "shot" });
+const film = filmStrip({ onFrame: (frame) => seek(middleOfFrame(frame, state.data.fps), film), onGrab: halt });
+const speedButton = button("chip", SPEEDS[0][1], () => setSpeed((speed + 1) % SPEEDS.length));
+const besideButton = button("chip", "Beside my inspo", () => {
+  beside = !beside;
+  layout();
+  wake();
+});
+const frames = el(
+  "section",
+  { className: "frames", ariaLabel: "Frame by frame", hidden: true },
+  el(
+    "div",
+    { className: "reel" },
+    button("arrow", "‹", () => stepFrame(-1), { ariaLabel: "Back one frame" }),
+    film.node,
+    button("arrow", "›", () => stepFrame(1), { ariaLabel: "Forward one frame" }),
+  ),
+  el("div", { className: "row" }, speedButton, besideButton, button("chip done", "Done", () => toggleFrames())),
+);
+const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
+framesLink.append(" ", el("kbd", {}, "F"));
+const notes = noteBox({ now, onStart: halt, onGo: goTo, onMark: follow });
+const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
+keysLink.append(" ", el("kbd", {}, "?"));
+const viewer = el(
+  "div",
+  { className: "viewer" },
+  duo,
+  road,
+  el("div", { className: "under-road" }, line, framesLink),
+  frames,
+  notes.quick,
+  notes.form,
+  notes.list,
+  keysLink,
+);
+const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
+page.append(bar, warnings, newer, empty, stage);
+
+const linkedDraft = () => {
+  const [screen, ...name] = location.hash.slice(1).split("/");
+  if (screen !== "watch" || !name.length) return "";
+  try {
+    return decodeURIComponent(name.join("/"));
+  } catch {
+    return "";
+  }
+};
+
+function openDraft(name) {
+  openingNewest = name === menu.found.newest;
+  const hash = openingNewest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
+  if (location.hash !== hash) location.hash = hash;
+  else refreshNow();
+}
+
+const holding = () => draft.playing || framing || notes.busy;
+const staying = () => !linkedDraft() && !openingNewest && loaded;
+const review = (video) => ask(`/api/review?${new URLSearchParams(video && { video })}`);
+
+const startedHolding = ({ shown, drafts }) =>
+  staying() && shown !== loaded && holding() && drafts?.some(({ name }) => name === loaded);
+
+async function draftToShow() {
+  const held = staying();
+  const found = await review(linkedDraft() || held);
+  if (!held || !found || found.newest === found.shown || holding()) return found;
+  return review("");
+}
+
+export async function refresh() {
+  const asked = location.hash;
+  const mine = ++asks;
+  const stale = () => mine !== asks || location.hash !== asked;
+  const [found, scenes] = await Promise.all([draftToShow(), readScenes()]);
+  if (!found || !scenes) return false;
+  if (stale() || startedHolding(found)) return true;
+  const shown = found.drafts?.find(({ name }) => name === found.shown);
+  const data = found.timeline;
+  const ofNewestCut = !shown || shown.current;
+  const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
+  useReference(found.reference_facts);
+  if (stale()) return true;
+  drawChanges(bar, scenes);
+  drawWarnings(warnings, found, shown);
+  const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
+  drawNewer(newer, newest, openDraft);
+  drawNoDraft(empty, found, ideas);
+  if (state && (!data || shown?.name !== state.shown.name)) notes.leaveDraft();
+  stage.hidden = !shown;
+  viewer.hidden = !data;
+  menu = shown ? { found, shown, scenes, ofNewestCut } : null;
+  const names = new Map(scenes.scenes.map(({ id, name }) => [id, name]));
+  state = menu && data ? { ...menu, data: { ...data, name: shown.name }, names } : null;
+  if (state) {
+    showNotes();
+    load(shown, data);
+    notes.restore();
+  } else unload();
+  if (!menu) return true;
+  if (found.shown === found.newest) openingNewest = false;
+  drawTop(topRow, menu, chooseDraft);
+  draftScreen.lastChild.textContent = draftTitle(shown);
+  drawWork(work, found);
+  layout();
+  refreshDrafts(sheetState());
+  return true;
+}
+
+function useReference(found) {
+  if (found?.name === reference?.name) return;
+  uncover();
+  reference = found;
+  inspo.load(found && `/reference/${encodeURIComponent(found.name)}`);
+}
+
+const sheetState = () => ({ drafts: menu.found.drafts, shown: menu.shown, versions, onOpen: openDraft });
+
+async function chooseDraft() {
+  halt();
+  versions = await loadVersions();
+  if (menu) openDrafts(sheetState());
+}
+
+function load(shown, data) {
+  draftVideo.dataset.format = shown.format;
+  if (loaded === shown.name) return;
+  const resume = loaded && draft.playing;
+  loaded = shown.name;
+  notes.clear();
+  draft.load(madeVideo(shown.name));
+  draftVideo.defaultPlaybackRate = draftVideo.playbackRate = SPEEDS[speed][0];
+  seek(Math.min(at, data.length));
+  if (resume) toggle();
+}
+
+function unload() {
+  if (!loaded) return;
+  loaded = "";
+  draft.load(null);
+}
+
+const openNote = ({ done, liked, sort }) => !done && (!liked || sort?.keep);
+
+function notesShown() {
+  const { alternative, revision } = state.shown;
+  const made = (one) => one?.alternative === alternative && one?.revision === revision;
+  return state.found.comments.filter((note) => made(note) || made(note.done)).sort((a, b) => a.start - b.start);
+}
+
+function showNotes() {
+  const all = notesShown();
+  notes.show(all, state.shown.format);
+  strip.show(state.data, all.filter(openNote));
+}
+
+function layout() {
+  const inspoShown = Boolean(reference);
+  const two = inspoShown && framing && beside;
+  frames.hidden = !framing;
+  framesLink.hidden = framing;
+  besideButton.hidden = !inspoShown;
+  besideButton.ariaPressed = String(beside);
+  duo.classList.toggle("two", two);
+  duo.classList.toggle("peek", Boolean(peeking) && inspoShown);
+  theirs.hidden = !two && !(peeking && inspoShown);
+  theirs.style.left = peeking ? `${draftScreen.offsetLeft}px` : "";
+  theirs.style.width = peeking ? `${draftScreen.offsetWidth}px` : "";
+  if (framing && state) {
+    const { data, shown } = state;
+    const theirsFrames = two && {
+      film: reference.film,
+      name: reference.name,
+      inspo: true,
+      fps: reference.fps,
+      frames: Math.round(reference.length * reference.fps),
+    };
+    film.show(
+      { film: data.film, name: shown.name, fps: data.fps, frames: data.frames },
+      theirsFrames || null,
+      data.clips.slice(1).map(({ start }) => firstFrameFrom(start, data.fps)),
+      Math.max(ratioOf(draftVideo), two ? ratioOf(inspoVideo) : 0) || WIDE_RATIO,
+    );
+  }
+  fitPicture();
+  follow();
+}
+
+function fitPicture() {
+  if (page.hidden || stage.hidden || notes.typing || peeking) return;
+  const gap = parseFloat(getComputedStyle(stage).rowGap) || 0;
+  const quickNotes = notes.quick.hidden ? 0 : notes.quick.offsetHeight + gap;
+  const noteBoxEnd = notes.form.getBoundingClientRect().bottom + scrollY - quickNotes;
+  const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
+  const everythingElse = noteBoxEnd - duo.offsetHeight + framePadding;
+  const spare = Math.floor(innerHeight - everythingElse - BELOW_THE_NOTE_BOX_PIXELS);
+  page.style.setProperty("--picture", `${Math.max(SMALLEST_PICTURE_PIXELS, spare)}px`);
+}
+
+function refit() {
+  requestAnimationFrame(() => {
+    fitPicture();
+    follow();
+  });
+}
+
+const ratioOf = (video) => video.videoWidth / video.videoHeight || 0;
+
+function shapeScreen(video) {
+  video.parentElement.style.setProperty("--ratio", ratioOf(video) || "");
+  if (framing) layout();
+  refit();
+}
+
+function clamped(time) {
+  const { fps, frames: total } = state.data;
+  return middleOfFrame(Math.max(0, Math.min(frameAt(time, fps), total - 1)), fps);
+}
+
+function seek(time, from) {
+  if (!state) return;
+  at = clamped(time);
+  if (from !== film) film.release();
+  if (notes.spot && Math.abs(notes.spot.at - at) > 0.01) notes.unpoint();
+  for (const each of both) each.seek(at);
+  follow();
+}
+
+function halt() {
+  if (!draft.playing) return;
+  draftVideo.pause();
+  seek(draftVideo.currentTime);
+}
+
+function toggle() {
+  if (!state) return;
+  if (draft.playing) return halt();
+  draft.stopWaking();
+  notes.unpoint();
+  film.release();
+  if (frameAt(at, state.data.fps) >= state.data.frames - 1) at = 0;
+  draftVideo.currentTime = at;
+  draftVideo.play().catch(() => {});
+  animate();
+}
+
+function animate() {
+  cancelAnimationFrame(frameRequest);
+  if (draft.playing) at = Math.min(draftVideo.currentTime, state.data.length);
+  follow();
+  if (draft.playing) frameRequest = requestAnimationFrame(animate);
+}
+
+function shotAt(time) {
+  const { clips, fps } = state.data;
+  return Math.max(0, clips.findLastIndex(({ start }) => firstFrameFrom(start, fps) <= frameAt(time, fps)));
+}
+
+function now() {
+  return { at, draft: state.shown, length: state.data.length, shot: state.data.clips[shotAt(at)] };
+}
+
+function step(times, by) {
+  const next = by > 0 ? times.find((time) => time > at + 0.05) : times.findLast((time) => time < at - 0.05);
+  seek(next ?? (by > 0 ? state.data.length : 0));
+}
+
+const starts = () => state.data.clips.map(({ start }) => start);
+const stepBeat = (by) => step(state.data.song ? state.data.song.beats : starts(), by);
+
+function stepShot(by) {
+  const to = state.data.clips[shotAt(at) + by];
+  if (to) seek(middleOfFrame(firstFrameFrom(to.start, state.data.fps), state.data.fps));
+}
+
+function stepFrame(by) {
+  halt();
+  seek(middleOfFrame(frameAt(at, state.data.fps) + by, state.data.fps));
+}
+
+function setSpeed(chosen) {
+  speed = chosen;
+  const [rate, name] = SPEEDS[speed];
+  speedButton.textContent = name;
+  for (const { video } of both) video.defaultPlaybackRate = video.playbackRate = rate;
+}
+
+function toggleFrames() {
+  framing = !framing;
+  if (!framing) setSpeed(0);
+  else halt();
+  film.release();
+  layout();
+  wake();
+}
+
+function goTo(note) {
+  halt();
+  notes.clear();
+  seek(note.start + HALF_OF_A_NOTES_ROUNDING);
+}
+
+function wake() {
+  for (const each of both) each.wake(() => each.seek(at));
+}
+
+function keepInStep() {
+  if (inspo.waking) return;
+  const end = inspoVideo.duration || Infinity;
+  const playing = draft.playing && !theirs.hidden && at < end;
+  if (!playing) {
+    if (!inspoVideo.paused) {
+      inspoVideo.pause();
+      inspo.seek(at);
+    }
+    return;
+  }
+  if (Math.abs(inspoVideo.currentTime - at) > DRIFT_WHILE_PLAYING) inspo.seek(at);
+  if (inspoVideo.paused) inspoVideo.play().catch(() => {});
+}
+
+function follow() {
+  if (!state) return;
+  keepInStep();
+  const marked = notes.part();
+  strip.follow(at, marked);
+  notes.follow(at, state.data.length);
+  showPlayButton();
+  showLine();
+  showSpots();
+  if (framing) film.centre(frameAt(at, state.data.fps));
+}
+
+function showPlayButton() {
+  const label = draft.playing ? "Pause" : "Play";
+  if (playButton.ariaLabel === label) return;
+  playButton.ariaLabel = label;
+  playButton.replaceChildren(icon(label.toLowerCase()));
+}
+
+function showLine() {
+  const { data, names } = state;
+  const n = shotAt(at);
+  const { file, why, start, length } = data.clips[n];
+  const name = names.get(file) ?? `Shot ${n + 1}`;
+  const first = firstFrameFrom(start, data.fps);
+  const total = firstFrameFrom(start + length, data.fps) - first;
+  const words = framing ? `Shot ${n + 1}, frame ${frameAt(at, data.fps) - first + 1} of ${total}` : (why ?? "");
+  draw(line, [name, words], () => [el("b", {}, name), " ", el("span", { className: "soft" }, words)]);
+}
+
+function pictureBox() {
+  const { clientWidth, clientHeight, videoWidth, videoHeight, offsetLeft, offsetTop } = draftVideo;
+  const scale = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
+  const width = videoWidth * scale;
+  const height = videoHeight * scale;
+  return { left: offsetLeft + (clientWidth - width) / 2, top: offsetTop + (clientHeight - height) / 2, width, height };
+}
+
+function showSpots() {
+  const { format } = state.shown;
+  const here = (note) => note.x !== null && note.format === format && Math.abs(note.start - at) < NEAR_A_NOTE;
+  const found = [...notesShown().filter(openNote).filter(here), ...(notes.spot ? [notes.spot] : [])];
+  const box = found.length && draftVideo.videoWidth ? pictureBox() : null;
+  draw(spots, [box && found, box], () =>
+    (box ? found : []).map(({ x, y }) => {
+      const pin = el("i", { className: "pin" });
+      pin.style.left = `${box.left + x * box.width}px`;
+      pin.style.top = `${box.top + y * box.height}px`;
+      return pin;
+    }),
+  );
+}
+
+function point({ clientX, clientY }) {
+  if (!state || !draftVideo.videoWidth) return;
+  if (draft.waking) draft.stopWaking({ pause: true });
+  const box = pictureBox();
+  const outer = draftScreen.getBoundingClientRect();
+  const x = (clientX - outer.left - draftScreen.clientLeft - box.left) / box.width;
+  const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  halt();
+  notes.point({ x, y, at });
+  follow();
+  notes.write();
+}
+
+function cover(code) {
+  if (!reference) return;
+  peeking = code;
+  layout();
+  inspo.seek(at);
+}
+
+function uncover() {
+  if (!peeking) return;
+  peeking = null;
+  layout();
+}
+
+draftVideo.addEventListener("click", point);
+draftVideo.addEventListener("play", () => draft.waking || animate());
+draftVideo.addEventListener("pause", () => draft.waking || follow());
+draftVideo.addEventListener("timeupdate", () => {
+  if (!state || !draft.playing) return;
+  at = Math.min(draftVideo.currentTime, state.data.length);
+  follow();
+});
+draftVideo.addEventListener("ended", () => state && seek(state.data.length));
+draftVideo.addEventListener("loadedmetadata", () => shapeScreen(draftVideo));
+draftVideo.addEventListener("loadeddata", follow);
+inspoVideo.addEventListener("loadedmetadata", () => {
+  shapeScreen(inspoVideo);
+  inspo.seek(at);
+});
+page.addEventListener("pointerdown", ({ pointerType }) => pointerType !== "mouse" && wake(), true);
+
+for (const released of ["blur", "pagehide", "hashchange", "visibilitychange"]) window.addEventListener(released, uncover);
+document.addEventListener("keyup", ({ code, key }) => {
+  if (code === peeking || key === "Meta") uncover();
+});
+window.addEventListener("hashchange", () => {
+  if (location.hash.slice(1).split("/")[0] === "watch") return;
+  halt();
+  notes.leave();
+});
+window.addEventListener("resize", refit);
+window.addEventListener("pmag:sheet", () => page.hidden || halt());
+const resized = new ResizeObserver(refit);
+for (const each of [page, $("notices"), $("message")]) resized.observe(each);
+
+const SHORTCUTS = [
+  ["Space", "Play or pause", { " ": toggle }],
+  ["← →", "Back or forward one beat", { ArrowLeft: () => stepBeat(-1), ArrowRight: () => stepBeat(1) }, "repeats"],
+  [", .", "Back or forward one frame", { ",": () => stepFrame(-1), ".": () => stepFrame(1) }, "repeats"],
+  ["[ ]", "Previous or next shot", { "[": () => stepShot(-1), "]": () => stepShot(1) }, "repeats"],
+  ["F", "Frame by frame on or off", { f: toggleFrames }],
+  ["R", "Hold to see your inspo over the draft", { r: cover }],
+  ["C", "Write a note", { c: () => notes.write() }],
+  ["X", "Take this shot out", { x: () => notes.takeOut() }],
+  ["K", "Keep this bit", { k: () => notes.keep() }],
+  ["Esc", "Leave the note box", {}],
+  ["?", "This list", { "?": showKeys }],
+];
+const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));
+const HELD_DOWN_MAY_REPEAT = SHORTCUTS.filter(([, , , repeats]) => repeats).flatMap(([, , keys]) => Object.keys(keys));
+const PRESSED_BY_SPACE = "button, a[href], summary, input";
+
+let tabbedTo = null;
+// Chrome starts to match :focus-visible on a clicked button at the first key press, so it is read on focus.
+document.addEventListener("focusin", ({ target }) => (tabbedTo = target.matches(":focus-visible") ? target : null));
+document.addEventListener("pointerdown", () => (tabbedTo = null), true);
+
+function showKeys() {
+  openKeys(SHORTCUTS.map(([key, does]) => [key, does]));
+}
+
+function escape() {
+  if (notes.typing || notes.spot || notes.part()) notes.leave();
+  else if (framing) toggleFrames();
+  follow();
+}
+
+document.addEventListener("keydown", (event) => {
+  const { key, code, target, ctrlKey, metaKey, altKey, repeat, isComposing } = event;
+  if (page.hidden || !state || ctrlKey || metaKey || altKey || isComposing || openedSheet()) return;
+  if (key === "Escape") {
+    if (!event.defaultPrevented && !target.closest("#talk, dialog")) escape();
+    return;
+  }
+  if (target.closest("input, select, textarea, dialog, #talk")) return;
+  if (key === " " && target === tabbedTo && target.matches(PRESSED_BY_SPACE)) {
+    if (target.matches("a")) {
+      event.preventDefault();
+      target.click();
+    }
+    return;
+  }
+  const name = key.length === 1 ? key.toLowerCase() : key;
+  if (!KEYS[name]) return;
+  event.preventDefault(); // Space would also press the button that has the focus.
+  if (repeat && !HELD_DOWN_MAY_REPEAT.includes(name)) return;
+  KEYS[name](code);
+});

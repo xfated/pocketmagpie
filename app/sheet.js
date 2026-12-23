@@ -1,0 +1,53 @@
+import { $, button, draw, el, say } from "./common.js";
+
+const sheet = $("sheet");
+let shown = null;
+let pressedOutside = false;
+let opener = "";
+
+export function openSheet(name, title, data, make) {
+  if (!sheet.open) opener = document.activeElement?.id;
+  if (!sheet.open || shown !== name) {
+    sheet.replaceChildren(
+      el("div", { className: "head" }, el("h2", {}, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
+      el("div", { className: "more" }),
+      el("p", { id: "sheet-said", role: "status" }),
+    );
+    shown = name;
+  }
+  sheet.querySelector("h2").textContent = title;
+  const changed = draw(sheet.querySelector(".more"), data, make);
+  if (!sheet.open) {
+    window.dispatchEvent(new Event("pmag:sheet"));
+    sheet.showModal();
+  }
+  return changed;
+}
+
+export const closeSheet = () => sheet.close();
+export const openedSheet = () => (sheet.open ? shown : null);
+
+const isOutside = ({ target, clientX, clientY }) => {
+  const { left, right, top, bottom } = sheet.getBoundingClientRect();
+  return target === sheet && (clientX < left || clientX > right || clientY < top || clientY > bottom);
+};
+
+sheet.addEventListener("pointerdown", (event) => (pressedOutside = isOutside(event)));
+sheet.addEventListener("click", (event) => pressedOutside && isOutside(event) && closeSheet());
+function forgetWhatTheSheetSaid() {
+  const said = $("sheet-said");
+  if (said?.textContent && !said.classList.contains("failed") && $("message").textContent === said.textContent) say("");
+}
+
+function returnFocus() {
+  if (document.activeElement === document.body && opener) $(opener)?.focus({ preventScroll: true });
+}
+
+sheet.addEventListener("close", () => {
+  if (sheet.open) return;
+  forgetWhatTheSheetSaid();
+  shown = null;
+  sheet.replaceChildren();
+  returnFocus();
+});
+window.addEventListener("hashchange", closeSheet);

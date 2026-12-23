@@ -1260,7 +1260,7 @@ Show every variant, oldest first, with the side that the owner picked.
 
 ### pmag variant add
 
-Offer two rendered drafts of one pitch that differ in one thing, to be picked from. Both drafts need a draft video from pmag render --draft. The owner picks one in the app, under Pitches.
+Offer two rendered drafts of one pitch that differ in one thing, to be picked from. Both drafts need a draft video from pmag render --draft. The owner picks one on the page: Watch, the draft's name, Two versions to choose from.
 
 - `<first>` (str, required): A draft: 5 is revision 5 of a, 2b is 2 of b.
 - `<second>` (str, required): The other draft, of the same pitch.
