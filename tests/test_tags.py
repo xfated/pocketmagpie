@@ -68,6 +68,8 @@ def spans_of(folder, tag, clip="c001"):
         ("This isn't a whale, it's a balloon.", ["balloon"]),
         ("Not a whale but a balloon.", ["balloon"]),
         ("No way! A balloon.", ["balloon"]),
+        ("A passenger train runs past.", ["train"]),
+        ("A child runs down a trail.", ["running", "trail", "people"]),
         ("People wait by a trail. They walk.", ["walking", "trail", "people"]),
         (
             "Two dogs play near people. The dogs sit. They run.",

@@ -13,7 +13,7 @@ from pocketmagpie.watch import ClipNotes, ClipResult, merged_spans, saved_parts
 ANYONE = r"people|persons?|man|men|woman|women|someone|somebody|everyone|everybody"
 PERSON = (
     rf"{ANYONE}|child|children|kids?|boys?|girls?|adults?|bab(?:y|ies)|toddlers?"
-    r"|(?:couples?|family|families|crowds?|groups?)(?! of)|passengers?"
+    r"|(?:couples?|family|families|crowds?|groups?)(?! of)|passengers"
     r"|mums?|moms?|dads?|mothers?|fathers?|parents?|grandmas?|grandpas?"
     r"|sons?|daughters?|brothers?|sisters?"
     r"|guests?|friends?|lady|ladies|guy|bride|groom|visitors?|tourists?"
@@ -25,7 +25,7 @@ ACTIONS = {
     "walking": r"walk(?:s|ing|ed)?|strol(?:ls?|led|ling)|hik(?:e|es|ing|ed)"
     r"|wander(?:s|ing|ed)?",
     "running": r"(?:run|runs|running|ran|jog(?:s|ging|ged)?|sprint(?:s|ing|ed)?)"
-    r"(?! (?:water|river|stream|down))",
+    r"(?! (?:water|river|stream))",
     "swimming": r"(?:swim(?:s|ming)?|swam)(?![ -](?:pool|trunks|costume))",
     "dancing": r"danc(?:e|es|ing|ed)",
     "eating": r"eat(?:s|ing)?|ate|biting|bites? into|tast(?:es|ing|ed)|din(?:es|ing|ed)"
