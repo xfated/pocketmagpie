@@ -1,12 +1,13 @@
 import math
-from collections.abc import Callable, Sequence
-from itertools import product
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
+from itertools import count, product
 from pathlib import Path
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
 from pydantic import Field, model_validator
 
-from pocketmagpie import colour
+from pocketmagpie import colour, insets
 from pocketmagpie.analyse import footage_length
 from pocketmagpie.colour import Gamma
 from pocketmagpie.compose import RGB, even_up
@@ -18,6 +19,7 @@ from pocketmagpie.effects.base import (
     colour_channels,
     covered_frames,
     enabled_on,
+    flat_colour,
     just_before_each_frame,
     on_reel_time,
     shown_frames,
@@ -25,7 +27,7 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.insets import ROUNDING_NOISE
-from pocketmagpie.keys import eased
+from pocketmagpie.keys import Key, Keyed, check_within, eased, expression, on_frames
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -41,8 +43,14 @@ from pocketmagpie.scan import File
 from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State, frame_at
 
-MOST_CELLS = 48
+MOST_ON_SCREEN = 48
+MOST_IN_ONE = 120
+MOST_OF_THE_FRAME = 2
+LONGEST_CELL_EDGE_TO_ENCODE = 4096
 VERSION = 2
+SCALE = Keyed(0.1, 4)
+# Clear pixels round a moving cell, for `perspective` to blend its edges with.
+CLEAR_EDGE = 2
 
 
 class Area(State):
@@ -68,13 +76,33 @@ def _within(centre: float, length: float) -> bool:
     )
 
 
+class FreeBox(State):
+    x: float = Field(
+        default=0.5, ge=-1, le=2, description="Centre, from the left edge."
+    )
+    y: float = Field(default=0.5, ge=-1, le=2, description="Centre, from the top edge.")
+    width: float = Field(gt=0, le=2, description="Of the frame's width.")
+    height: float = Field(gt=0, le=2, description="Of the frame's height.")
+
+
+class Border(State):
+    width: float = Field(
+        default=0.004, gt=0, le=0.05, description="Part of the frame's height."
+    )
+    colour: Colour = "white"
+
+
+def _unset(value: object) -> bool:
+    return value is None
+
+
 class Cell(State):
     shot: str
     file: str
     in_: float = Field(alias="in")
     out: float
-    column: int
-    row: int
+    column: int | None = Field(default=None, exclude_if=_unset)
+    row: int | None = Field(default=None, exclude_if=_unset)
     across: int = 1
     down: int = 1
     lands: Seconds
@@ -84,6 +112,10 @@ class Cell(State):
     subject: Subject | None = None
     gamma: Gamma | None = None
     picked: bool = Field(default=False, exclude_if=lambda picked: not picked)
+    box: FreeBox | None = Field(default=None, exclude_if=_unset)
+    until: Seconds | None = Field(default=None, exclude_if=_unset)
+    border: Border | None = Field(default=None, exclude_if=_unset)
+    flash: insets.Flash | None = Field(default=None, exclude_if=_unset)
 
 
 class Highlight(State):
@@ -140,6 +172,23 @@ class Collage(State):
         default=None, exclude_if=lambda highlight: highlight is None
     )
     opens: Opens | None = Field(default=None, exclude_if=lambda opens: opens is None)
+    scale: Annotated[float | list[Key], SCALE] = Field(
+        default=1, exclude_if=lambda scale: scale == 1
+    )
+
+
+def ends(collage: Collage, cell: Cell) -> Seconds:
+    return collage.to if cell.until is None else cell.until
+
+
+def is_scaled(collage: Collage) -> bool:
+    return collage.scale != 1
+
+
+def largest_scale(collage: Collage, cell: Cell, fps: float) -> float:
+    value_on = on_frames(collage.scale, fps, SCALE)
+    first, stop = frame_at(cell.lands, fps), frame_at(ends(collage, cell), fps)
+    return max(map(value_on, range(first, max(stop, first + 1))))
 
 
 class Pixels(NamedTuple):
@@ -180,7 +229,42 @@ def _edges(start: int, length: int, gap: int, count: int) -> list[tuple[int, int
     ]
 
 
+def _boxed_pixels(box: FreeBox, frame: tuple[int, int]) -> Pixels:
+    width, height = frame
+    left = round((box.x - box.width / 2) * width)
+    top = round((box.y - box.height / 2) * height)
+    right = round((box.x + box.width / 2) * width)
+    bottom = round((box.y + box.height / 2) * height)
+    return Pixels(left, top, max(right - left, 1), max(bottom - top, 1))
+
+
+def _whole_pixels(length: float) -> int:
+    return max(1, math.ceil(length - ROUNDING_NOISE))
+
+
+def made_pixels(
+    collage: Collage, cell: Cell, frame: tuple[int, int], fps: float
+) -> Pixels:
+    box = cell_pixels(collage, cell, frame)
+    largest = largest_scale(collage, cell, fps)
+    return box._replace(
+        width=_whole_pixels(box.width * largest),
+        height=_whole_pixels(box.height * largest),
+    )
+
+
+def too_big_to_make(made: Pixels, frame: tuple[int, int]) -> bool:
+    return any(
+        edge > MOST_OF_THE_FRAME * of or edge > max(LONGEST_CELL_EDGE_TO_ENCODE, of)
+        for edge, of in zip((made.width, made.height), frame, strict=True)
+    )
+
+
 def cell_pixels(collage: Collage, cell: Cell, frame: tuple[int, int]) -> Pixels:
+    if cell.box:
+        return _boxed_pixels(cell.box, frame)
+    assert cell.column is not None
+    assert cell.row is not None
     area = area_pixels(collage, frame)
     gap = round(collage.gap * frame[0])
     across = _edges(area.left, area.width, gap, collage.columns)
@@ -236,26 +320,137 @@ def from_proxy(part_pixels: tuple[float, float], proxy: Proxy, cell: Pixels) -> 
     )
 
 
-def background_chain(on: Canvas, background: str) -> str:
+def background_chain(on: Canvas, background: str, *, cells_follow: bool) -> str:
     fill = background.replace("#", "0x")
-    return (
+    box = (
         f"drawbox=x=0:y=0:w=iw:h=ih:color={fill}:t=fill:"
         f"{enabled_on(covered_frames(on), on.fps)}"
     )
+    return box if cells_follow else ",".join(_as_rgb24([box]))
+
+
+def _over_the_shot(label: str, source: str, position: str) -> str:
+    mix = f"overlay={position}:format=gbrp:eof_action=pass:repeatlast=0"
+    return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
 
 
 def cell_chain(
-    on: Canvas, made: Path, box: Pixels, label: str, emphasis: Sequence[str] = ()
+    on: Canvas, made: Path, box: Pixels, label: str, drawn: Sequence[str] = ()
 ) -> str:
+    shown = shown_frames(on)
+    source = ",".join(
+        [
+            *_movie(on, made, (box.width, box.height)),
+            on_reel_time(on, shown),
+            *drawn,
+            just_before_each_frame(on),
+        ]
+    )
+    return _over_the_shot(label, source, f"x={box.left}:y={box.top}")
+
+
+def _movie(on: Canvas, made: Path, size: tuple[int, int]) -> list[str]:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
-    source = (
-        f"{colour.movie_filter(made)},{colour.FROM_709},{RGB},crop={box.width}:{box.height}:0:0,"
-        f"trim=start_frame={start}:end_frame={stop},"
-        f"{','.join([on_reel_time(on, shown), *emphasis, just_before_each_frame(on)])}"
+    return [
+        f"{colour.movie_filter(made)},{colour.FROM_709},{RGB}",
+        f"crop={size[0]}:{size[1]}:0:0",
+        f"trim=start_frame={start}:end_frame={stop}",
+    ]
+
+
+class _MovingAxis(NamedTuple):
+    scaled_length: str
+    overlay_at: str
+    source_per_canvas_pixel: str
+    first_source_pixel: str
+    source_across_canvas: str
+
+
+def _whole_expression(length: str) -> str:
+    return f"max(2,ceil({length}-{ROUNDING_NOISE:.9f}))"
+
+
+def _moving_axis(
+    start_at: int, length: int, frame: int, room: int, scale_now: str
+) -> _MovingAxis:
+    from_middle = start_at - frame / 2
+    there = f"{frame / 2}+({from_middle})*{scale_now}"
+    exact = f"{frame / 2}+({from_middle})*ld(1)"
+    return _MovingAxis(
+        scaled_length=_whole_expression(f"{length}*{scale_now}"),
+        overlay_at=f"floor({there})-{CLEAR_EDGE}",
+        source_per_canvas_pixel=(
+            f"{_whole_expression(f'{length}*ld(1)')}/({length}*ld(1))"
+        ),
+        # `perspective` takes the source of the first pixel's middle, not its edge.
+        first_source_pixel=(
+            f"{CLEAR_EDGE}-0.5+(0.5-{CLEAR_EDGE}-({exact}-floor({exact})))*ld(2)"
+        ),
+        source_across_canvas=f"{room}*ld(2)",
     )
-    mix = f"overlay=x={box.left}:y={box.top}:format=gbrp:eof_action=pass:repeatlast=0"
-    return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
+
+
+def _perspective_corners(axes: Sequence[_MovingAxis], scale_now: str) -> str:
+    corners = []
+    for number, lower_right in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
+        for name, far, axis in zip("xy", lower_right, axes, strict=True):
+            stored = f"st(1,{scale_now});st(2,{axis.source_per_canvas_pixel})"
+            there = f"{axis.first_source_pixel}+{far}*{axis.source_across_canvas}"
+            corners.append(f"{name}{number}='{stored};{there}'")
+    return ":".join(corners)
+
+
+def moving_chain(
+    on: Canvas,
+    made: Path,
+    box: Pixels,
+    made_size: tuple[int, int],
+    scale: float | list[Key],
+    label: str,
+    drawn: Sequence[str] = (),
+) -> str:
+    shown, fps = shown_frames(on), on.fps
+    canvas = [even_up(edge + 2 * CLEAR_EDGE + 1) for edge in made_size]
+
+    def scaled(time: str) -> str:
+        return f"({expression(scale, fps, SCALE, variable=time)})"
+
+    # `in` of `perspective` counts from 1 (ffmpeg 6.1). Both times must give the
+    # same number to the last bit, or the size and the place round apart.
+    seen_by_perspective = scaled(f"((in-1+{shown.start})/{fps})")
+    seen_by_others = scaled(f"(round(t*{fps})/{fps})")
+    across, down = (
+        _moving_axis(start_at, length, frame, room, seen_by_others)
+        for start_at, length, frame, room in zip(
+            box[:2], box[2:], (on.width, on.height), canvas, strict=True
+        )
+    )
+    corners = _perspective_corners((across, down), seen_by_perspective)
+    source = ",".join(
+        [
+            *_movie(on, made, made_size),
+            on_reel_time(on, shown),
+            *drawn,
+            (
+                f"scale=w='{across.scaled_length}':h='{down.scaled_length}'"
+                ":eval=frame:flags=bicubic"
+            ),
+            "format=gbrap",
+            (
+                f"pad=w={canvas[0]}:h={canvas[1]}:x={CLEAR_EDGE}:y={CLEAR_EDGE}"
+                ":color=black@0:eval=frame"
+            ),
+            "premultiply=inplace=1",
+            # Cubic overshoots at a clear edge, which unpremultiply turns into a
+            # bright rim.
+            f"perspective={corners}:interpolation=linear:eval=frame",
+            "unpremultiply=inplace=1",
+            just_before_each_frame(on),
+        ]
+    )
+    position = f"x='{across.overlay_at}':y='{down.overlay_at}':eval=frame"
+    return _over_the_shot(label, source, position)
 
 
 def _fading_in(
@@ -288,8 +483,32 @@ def _dimming(on: Canvas, highlight: Highlight, background: str | None) -> list[s
     return _fading_in(on, first, highlight.fade, laid_over)
 
 
-def _outline(on: Canvas, highlight: Highlight, number_among_picked: int) -> list[str]:
-    line = max(1, round(highlight.line * on.height))
+def _as_rgb24(boxes: list[str]) -> list[str]:
+    # ffmpeg 6.1 can't `drawbox` on planar RGB, and may pick YUV for it unless told.
+    return ["format=rgb24", *boxes, "format=gbrp"] if boxes else []
+
+
+def _line_pixels(on: Canvas, width: float, grown: float) -> int:
+    return max(1, round(width * on.height * grown))
+
+
+def _framed(on: Canvas, cell: Cell, grown: float) -> list[str]:
+    drawn = []
+    if flash := cell.flash:
+        first = covered_frames(on).start
+        frames = range(first, first + flash.frames(on.fps))
+        drawn.append(f"{flat_colour(flash.colour)}:{enabled_on(frames, on.fps)}")
+    if border := cell.border:
+        fill = border.colour.replace("#", "0x")
+        line = _line_pixels(on, border.width, grown)
+        drawn += _as_rgb24([f"drawbox=w=iw:h=ih:color={fill}:t={line}"])
+    return drawn
+
+
+def _outline(
+    on: Canvas, highlight: Highlight, number_among_picked: int, grown: float
+) -> list[str]:
+    line = _line_pixels(on, highlight.line, grown)
     fill = highlight.colour.replace("#", "0x")
     at = highlight.at + number_among_picked * highlight.spacing
     boxes = _fading_in(
@@ -298,11 +517,15 @@ def _outline(on: Canvas, highlight: Highlight, number_among_picked: int) -> list
         highlight.fade,
         lambda share: f"drawbox=w=iw:h=ih:color={fill}@{share:.6f}:t={line}",
     )
-    # ffmpeg 6.1 can't `drawbox` on planar RGB, and may pick YUV for it unless told.
-    return ["format=rgb24", *boxes, "format=gbrp"] if boxes else []
+    return _as_rgb24(boxes)
 
 
-def emphasis(on: Canvas, collage: Collage, place: int) -> list[str]:
+def drawn_on_cell(on: Canvas, collage: Collage, place: int, grown: float) -> list[str]:
+    cell = collage.cells[place]
+    return [*_framed(on, cell, grown), *_emphasis(on, collage, place, grown)]
+
+
+def _emphasis(on: Canvas, collage: Collage, place: int, grown: float) -> list[str]:
     highlight = collage.highlight
     if not highlight:
         return []
@@ -312,7 +535,8 @@ def emphasis(on: Canvas, collage: Collage, place: int) -> list[str]:
         return _dimming(on, highlight, collage.background)
     if not highlight.line:
         return []
-    return _outline(on, highlight, sum(cell.picked for cell in collage.cells[:place]))
+    before = sum(cell.picked for cell in collage.cells[:place])
+    return _outline(on, highlight, before, grown)
 
 
 def _even_down(pixels: float) -> int:
@@ -416,8 +640,7 @@ def grown_chain(on: Canvas, made: Path, grown: Grown, rest: int, label: str) -> 
         f"scale=w='{w}':h='{h}':eval=frame:flags=bicubic,"
         f"{just_before_each_frame(on)}"
     )
-    mix = f"overlay=x='{x}':y='{y}':eval=frame:format=gbrp:eof_action=pass:repeatlast=0"
-    return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
+    return _over_the_shot(label, source, f"x='{x}':y='{y}':eval=frame")
 
 
 def opening_frames(collage: Collage, fps: float) -> range:
@@ -440,7 +663,28 @@ class Celled(State):
     lands: Time | None = Field(
         default=None,
         description="When the cell appears, a reel time or beat. Left out: the order "
-        "gives its time.",
+        "gives its time, and a box lands in the order of cells.",
+    )
+    until: Time | None = Field(
+        default=None,
+        description="When the cell ends, a reel time or beat. Left out: the collage's "
+        "end.",
+    )
+    box: FreeBox | None = Field(
+        default=None,
+        description="{x, y, width, height}: a free place in parts of the frame, centre "
+        "and size, in place of column and row. It may overlap others and reach outside "
+        "the frame.",
+    )
+    border: Border | None = Field(
+        default=None,
+        description="{width, colour}: a line inside the cell's edges; {} takes both "
+        "defaults.",
+    )
+    flash: insets.Flash | None = Field(
+        default=None,
+        description="{colour, seconds}: the cell starts as a flat colour (white) for "
+        "this long (0.04 s, at least a frame); {} takes both defaults.",
     )
     speed: float = Field(default=1, gt=0, le=4)
     freeze: bool = Field(default=False, strict=True)
@@ -457,12 +701,22 @@ class Celled(State):
             )
         return self
 
+    @model_validator(mode="after")
+    def _box_or_grid(self) -> "Celled":
+        on_grid = self.column is not None or self.across != 1 or self.down != 1
+        if self.box and on_grid:
+            raise ValueError(
+                "a cell with a box takes no place in the grid. Fix: leave out column, "
+                "row, across and down, or the box"
+            )
+        return self
+
 
 class Gathered(State):
     from_: Time = Field(alias="from", description="The collage shows from here.")
     to: Time = Field(description="The collage shows until here, then cuts away.")
-    columns: CellCount
-    rows: CellCount
+    columns: CellCount = 1
+    rows: CellCount = 1
     area: Area = Field(
         default_factory=Area, description="The part of the frame the grid fills."
     )
@@ -490,7 +744,11 @@ class Gathered(State):
     spacing: Seconds = Field(
         default=0.5, gt=0, description="Seconds between one landing and the next."
     )
-    cells: list[Celled] = Field(min_length=1, max_length=MOST_CELLS)
+    cells: list[Celled] = Field(min_length=1, max_length=MOST_IN_ONE)
+    scale: Annotated[float | list[Key], SCALE] = Field(
+        default=1,
+        description="Of every cell's place and size, around the middle of the frame.",
+    )
     highlight: Highlight | None = Field(
         default=None,
         description="The picked cells get an outline and the others dim.",
@@ -522,6 +780,7 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
     except ValueError as error:
         return None, [str(error)]
     places = _placed(given, problems)
+    problems += _scale_problems(given, fps)
     if problems:
         return None, problems
     start, end = first / fps, last / fps
@@ -536,6 +795,7 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
         else:
             cells.append(made)
     if not problems:
+        problems += _crowded(cells, last, fps)
         problems += _highlight_problems(given, cells, (first, last), fps)
         problems += _opening_problems(given, cells, (first, last), fps)
     if problems:
@@ -556,9 +816,40 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
             "gap": given.gap,
             "background": given.background,
             "cells": cells,
+            "scale": given.scale,
         }
     )
     return collage, []
+
+
+def _scale_problems(given: Gathered, fps: float) -> list[str]:
+    if not isinstance(given.scale, list):
+        return []
+    keys = [key.model_dump() for key in given.scale]
+    try:
+        check_within({"scale": keys}, given.from_, given.to, fps, "collage's time")
+    except ValueError as error:
+        return [str(error)]
+    return []
+
+
+def _crowded(cells: list[Cell], last: int, fps: float) -> list[str]:
+    changes: Counter[int] = Counter()
+    for cell in cells:
+        changes[frame_at(cell.lands, fps)] += 1
+        changes[last if cell.until is None else frame_at(cell.until, fps)] -= 1
+    on_screen = 0
+    for frame in sorted(changes):
+        on_screen += changes[frame]
+        if on_screen > MOST_ON_SCREEN:
+            return [
+                (
+                    f"at {frame / fps:.2f} s {on_screen} cells are on screen, at most "
+                    f"{MOST_ON_SCREEN}. Fix: give some an earlier until or a later "
+                    "lands, or give fewer"
+                )
+            ]
+    return []
 
 
 def _highlight_problems(
@@ -593,7 +884,24 @@ def _highlight_problems(
                 "earlier at or a smaller spacing"
             )
         ]
-    return []
+    return _ended_before_outlined(highlight, cells, fps)
+
+
+def _ended_before_outlined(
+    highlight: Highlight, cells: list[Cell], fps: float
+) -> list[str]:
+    spacing = highlight.spacing if highlight.line else 0
+    picked = [(number, cell) for number, cell in enumerate(cells, 1) if cell.picked]
+    problems = []
+    for turn, (number, cell) in enumerate(picked):
+        at = highlight.at + turn * spacing
+        if cell.until is not None and frame_at(cell.until, fps) <= frame_at(at, fps):
+            problems.append(
+                f"highlight: cell {number} is picked but its until, {cell.until:.2f} s, "
+                f"is not after it stands out at {at:.2f} s. Fix: a later until, an "
+                "earlier at or a smaller spacing"
+            )
+    return problems
 
 
 def _opening_problems(
@@ -603,9 +911,18 @@ def _opening_problems(
     if not opens:
         return []
     first, last = span
+    if given.scale != 1:
+        return ["opens is refused with scale. Fix: leave out scale or opens"]
     if opens.cell > len(cells):
         return [f"opens: there is no cell {opens.cell}, only {len(cells)}"]
     cell, start = cells[opens.cell - 1], frame_at(opens.from_, fps)
+    if cell.until is not None or cell.border:
+        return [
+            (
+                f"opens: cell {opens.cell} has until or border, which a cell that opens "
+                "can't have. Fix: leave them out, or open another cell"
+            )
+        ]
     if not first <= start < last - 1:
         return [
             (
@@ -620,6 +937,13 @@ def _opening_problems(
                 "a later from or an earlier lands"
             )
         ]
+    if cell.flash and start < frame_at(cell.lands, fps) + cell.flash.frames(fps):
+        return [
+            (
+                f"opens: from {opens.from_:.2f} s is before the flash of cell "
+                f"{opens.cell} ends. Fix: a later from or a shorter flash"
+            )
+        ]
     if given.highlight and given.highlight.dim and not cell.picked:
         return [
             (
@@ -630,7 +954,7 @@ def _opening_problems(
     return []
 
 
-def _placed(given: Gathered, problems: list[str]) -> list[Position]:
+def _placed(given: Gathered, problems: list[str]) -> list[Position | None]:
     taken: dict[Position, int] = {}
     places: list[Position | None] = []
     for number, each in enumerate(given.cells, 1):
@@ -641,7 +965,7 @@ def _placed(given: Gathered, problems: list[str]) -> list[Position]:
         problems += _claim(given, each, given_place, number, taken)
         places.append(given_place)
     for number, (each, found) in enumerate(zip(given.cells, places, strict=True), 1):
-        if found is not None:
+        if found is not None or each.box:
             continue
         free = next(
             (
@@ -660,7 +984,7 @@ def _placed(given: Gathered, problems: list[str]) -> list[Position]:
             continue
         _claim(given, each, free, number, taken)
         places[number - 1] = free
-    return [place for place in places if place is not None]
+    return places
 
 
 def _covered(each: Celled, place: Position) -> list[Position]:
@@ -706,12 +1030,12 @@ def _claim(
 
 
 def _landings(
-    given: Gathered, places: Sequence[Position], start: Seconds
+    given: Gathered, places: Sequence[Position | None], start: Seconds
 ) -> list[Seconds]:
     ordered = [
         place
         for each, place in zip(given.cells, places, strict=True)
-        if each.lands is None
+        if each.lands is None and place
     ]
     turns = Turns(
         given.order,
@@ -728,15 +1052,22 @@ def _landings(
         for number, group in enumerate(groups)
         for place in group
     }
+    box_times: Iterator[Seconds] = (
+        start + turn // given.together * given.spacing for turn in count()
+    )
     return [
-        each.lands if each.lands is not None else when[place]
+        each.lands
+        if each.lands is not None
+        else when[place]
+        if place
+        else next(box_times)
         for each, place in zip(given.cells, places, strict=True)
     ]
 
 
 def _cell(
     each: Celled,
-    place: Position,
+    place: Position | None,
     lands: Seconds,
     span: tuple[Seconds, Seconds],
     footage: Footage,
@@ -754,6 +1085,18 @@ def _cell(
             f"it lands at {landed:.2f} s, outside the collage, {start:.2f} to "
             f"{end:.2f} s. Fix: an earlier lands, a smaller spacing, or a later to"
         )
+    until = None if each.until is None else frame_at(each.until, fps)
+    if until is not None:
+        if until <= frame_at(lands, fps):
+            return (
+                f"until must be after lands, {landed:.2f} s. Fix: a later until or an "
+                "earlier lands"
+            )
+        if until > frame_at(end, fps):
+            return (
+                f"until is after to, {end:.2f} s. Fix: an earlier until or a later to"
+            )
+        end = until / fps
     if each.freeze and each.speed != 1:
         return "speed is not allowed with freeze. Fix: leave out speed"
     out = each.in_ if each.freeze else round(each.in_ + (end - landed) * each.speed, 6)
@@ -768,8 +1111,12 @@ def _cell(
             "file": file.id,
             "in": each.in_,
             "out": out,
-            "column": place.column + 1,
-            "row": place.row + 1,
+            "column": place and place.column + 1,
+            "row": place and place.row + 1,
+            "box": each.box,
+            "until": None if until is None else round(until / fps, 6),
+            "border": each.border,
+            "flash": each.flash,
             "across": each.across,
             "down": each.down,
             "lands": round(landed, 6),
