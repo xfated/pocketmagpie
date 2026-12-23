@@ -1,10 +1,13 @@
 import json
 import shutil
+from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 from helpers import fails, ffmpeg, pmag, save_fake_cutouts, song_and_lengths
 
+from pocketmagpie import plates
 from pocketmagpie.cutouts import Of
 from pocketmagpie.effects import check
 from pocketmagpie.plates import _light_change, _median_of_seen, chroma_step
@@ -29,7 +32,7 @@ ARRIVING = f"if(lt(N,{WAITS}),320,140)"
 
 
 def filmed(path, box_left, shake="0", flash="0"):
-    pattern = f"110+45*sin((X+{shake})/5)*cos(Y/7)+30*sin((X+{shake})*Y/900)"
+    pattern = f"110+45*sin((X+{shake})/3)*cos(Y/4)+30*sin((X+{shake})*Y/900)"
     box = f"between(X,{box_left},{box_left}+{BOX - 1})*between(Y,{TOP},{TOP + BOX - 1})"
     look = (
         f"color=s={WIDTH}x{HEIGHT}:r={FPS}:d=3,format=gray,"
@@ -237,6 +240,50 @@ def test_a_flash_in_the_shot_is_no_moving_camera(folder):
     clean = background()
     build(FLASHES)
     assert off(rendered()[20], clean[20]) < MOST_OFF
+
+
+def scene(seed):
+    noise = np.random.default_rng(seed).integers(0, 256, (24, 32), np.uint8)
+    return cv2.resize(noise, (WIDTH, HEIGHT), interpolation=cv2.INTER_NEAREST) // 2 + 40
+
+
+def grain(strength):
+    drawn = np.random.default_rng(3).normal(120, strength, (11, HEIGHT, WIDTH))
+    return drawn.clip(0, 255).astype(np.uint8)
+
+
+def views_of(monkeypatch, pictures, covered_part=lambda frame: 0):
+    filmed = SimpleNamespace(file=SimpleNamespace(clip="c001"), rate=FPS)
+
+    def covers(frame, further=0):
+        found = np.zeros((HEIGHT, WIDTH), bool)
+        found[:, : round(covered_part(frame) * WIDTH)] = True
+        return found
+
+    monkeypatch.setattr(plates, "_grays", lambda *_: np.stack(pictures))
+    frames = list(range(len(pictures)))
+    return plates._lined_up(filmed, SimpleNamespace(covers=covers), frames, None)
+
+
+def test_light_that_changes_is_no_moving_camera(monkeypatch):
+    lights = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4]
+    pictures = [(scene(1) * light).astype(np.uint8) for light in lights]
+    assert views_of(monkeypatch, pictures).background == list(range(7))
+
+
+def test_grain_on_a_plain_wall_is_no_moving_camera(monkeypatch):
+    assert views_of(monkeypatch, grain(4)).background == list(range(11))
+
+
+def test_an_object_that_ends_in_front_of_everything_is_no_cut(monkeypatch):
+    pictures = [scene(1).copy() for _ in range(9)]
+    pictures[8][:, : round(0.95 * WIDTH)] = 250
+
+    def covered_part(frame):
+        return 0.95 if frame == 8 else 0
+
+    found = views_of(monkeypatch, pictures, covered_part)
+    assert found.background == list(range(8))
 
 
 @pytest.mark.parametrize(

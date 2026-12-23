@@ -1,6 +1,6 @@
 from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, NoReturn
+from typing import NamedTuple, NoReturn
 
 import cv2
 import numpy as np
@@ -24,10 +24,15 @@ from pocketmagpie.zones import Filmed, cut_out_of_shot
 PLATE_VERSION = 1
 MOST_SAMPLES = 25
 CLEAR_OF_THE_OBJECT = 0.01
+WELL_CLEAR_OF_THE_OBJECT = 0.03
+LEAST_FREE = 0.25
 AROUND_THE_OBJECT = 0.03
 # A camera on a tripod measured up to 0.0006 of the height on real clips, a careful hand
 # 0.0015 to 0.005.
 MOST_CAMERA_SHIFT = 0.002
+# Grain on a plain wall measured up to 0.001, real scenes mostly over 0.004.
+LEAST_CORNER = 0.0012
+LIGHT_AROUND_A_POINT = (9, 9)
 MOST_UNSEEN = 0.02
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
@@ -39,6 +44,8 @@ UNLIKE = "the picture is unlike the rest of the shot"
 
 Mask = NDArray[np.bool_]
 Deep = NDArray[np.uint16]
+Gray = NDArray[np.uint8]
+Points = NDArray[np.float32]
 
 
 class Source(NamedTuple):
@@ -162,7 +169,7 @@ def _decoded(
     )
 
 
-def _grays(filmed: Filmed, frames: Sequence[int]) -> NDArray[np.uint8]:
+def _grays(filmed: Filmed, frames: Sequence[int]) -> Gray:
     width, height = filmed.size
     proxy = ready_proxy(filmed.folder, filmed.file)
     scaled = f"scale={width}:{height}:flags=area"
@@ -170,9 +177,23 @@ def _grays(filmed: Filmed, frames: Sequence[int]) -> NDArray[np.uint8]:
     return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
 
-def _usual_light(pictures: NDArray[np.uint8]) -> int:
+def _usual_light(pictures: Gray) -> int:
     light = pictures.mean(axis=(1, 2))
     return int(np.argmin(abs(light - np.median(light))))
+
+
+def _clear_corners(picture: Gray, covered: Mask) -> Points:
+    clear = np.where(covered, 0, 255).astype(np.uint8)
+    found = shape_follow.corners(picture, clear)
+    if found is None:
+        return np.zeros((0, 1, 2), np.float32)
+    strength = cv2.cornerMinEigenVal(picture, blockSize=3)
+    return np.asarray(found[strength[_pixels(found)] > LEAST_CORNER])
+
+
+def _pixels(points: Points) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
+    across, down = points.reshape(-1, 2).astype(np.intp).T
+    return down, across
 
 
 def _lined_up(
@@ -184,46 +205,59 @@ def _lined_up(
     pictures = _grays(filmed, of_shot)
     usual = _usual_light(pictures)
     still, picture_of_still = of_shot[usual], pictures[usual]
-    clear = np.where(cut_object.covers(still, CLEAR_OF_THE_OBJECT), 0, 255)
-    points = shape_follow.corners(picture_of_still, clear.astype(np.uint8))
+    points = _clear_corners(
+        picture_of_still, cut_object.covers(still, CLEAR_OF_THE_OBJECT)
+    )
     if not shape_follow.enough(points):
         return _Views(still, of_empty or of_shot, bool(of_empty))
 
-    def same_view(
-        frames: list[int], pictures: NDArray[np.uint8], where: str
-    ) -> list[int]:
-        kept = []
-        for frame, picture in zip(frames, pictures, strict=False):
-            shift = _camera_shift(points, picture_of_still, picture)
-            if shift is not None and shift > MOST_CAMERA_SHIFT:
-                _refuse_unsteady(filmed, "the camera moves", frame, where)
-            if shift is not None:
-                kept.append(frame)
-        return kept
+    def same_view(frame: int, picture: Gray, free: Points, where: str) -> bool:
+        shift = _camera_shift(free, picture_of_still, picture)
+        if shift is not None and shift > MOST_CAMERA_SHIFT:
+            _refuse_unsteady(filmed, "the camera moves", frame, where)
+        return shift is not None
 
-    shot = same_view(of_shot, pictures, "the shot")
-    # A flash hides the view for a moment, but a cut inside the clip changes it for good.
-    for frame in (of_shot[0], of_shot[len(pictures) - 1]):
-        if frame not in shot:
+    shot = []
+    ends = of_shot[0], of_shot[len(pictures) - 1]
+    for frame, picture in zip(of_shot, pictures, strict=False):
+        behind = cut_object.covers(frame, WELL_CLEAR_OF_THE_OBJECT)
+        free = points[~behind[_pixels(points)]]
+        if not shape_follow.enough(free) or len(free) < LEAST_FREE * len(points):
+            continue
+        if same_view(frame, picture, free, "the shot"):
+            shot.append(frame)
+        # A flash hides the view for a moment, but a cut inside the clip changes it for good.
+        elif frame in ends:
             _refuse_unsteady(filmed, UNLIKE, frame, "the shot")
     if not of_empty:
         return _Views(still, shot, False)
-    free = same_view(of_empty, _grays(filmed, of_empty), "empty")
-    if not free:
+    empty = [
+        frame
+        for frame, picture in zip(of_empty, _grays(filmed, of_empty), strict=False)
+        if same_view(frame, picture, points, "empty")
+    ]
+    if not empty:
         _refuse_unsteady(filmed, UNLIKE, of_empty[0], "empty")
-    return _Views(still, free, True)
+    return _Views(still, empty, True)
 
 
-def _camera_shift(
-    points: Any, still: NDArray[np.uint8], picture: NDArray[np.uint8]
-) -> float | None:
-    motion = shape_follow.motion_of(points, still, picture)
+def _camera_shift(points: Points, still: Gray, picture: Gray) -> float | None:
+    motion = shape_follow.motion_of(points, still, _lit_as(still, picture, points))
     if motion is None:
         return None
     height, width = still.shape
     ends = np.array([(0, 0), (width, 0), (0, height), (width, height)], float)
     moved = np.linalg.norm(shape_follow.moved(ends, motion) - ends, axis=1)
     return float(np.max(moved)) / float(height)
+
+
+def _lit_as(still: Gray, picture: Gray, points: Points) -> Gray:
+    wanted, given = (
+        cv2.blur(each, LIGHT_AROUND_A_POINT)[_pixels(points)].astype(float) + 1
+        for each in (still, picture)
+    )
+    gain = float(np.median(wanted / given))
+    return np.asarray(cv2.convertScaleAbs(picture, alpha=gain), np.uint8)
 
 
 def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoReturn:
