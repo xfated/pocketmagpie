@@ -1,72 +1,65 @@
-import { $, ask, say, shownFolder } from "./common.js";
-import * as activity from "./activity.js";
-import * as details from "./details.js";
-import * as exports from "./exports.js";
-import * as folders from "./folders.js";
+import { $, ask, say, showFolder, shownFolder } from "./common.js";
+import * as finished from "./finished.js";
 import * as home from "./home.js";
-import * as pitches from "./pitches.js";
-import * as review from "./review.js";
-import * as taste from "./taste.js";
+import * as ideas from "./ideas.js";
+import * as notices from "./notices.js";
+import * as scenes from "./scenes.js";
+import * as style from "./mystyle.js";
+import * as talk from "./talk.js";
+import * as watch from "./watch.js";
 
-const SCREENS = {
-  home: { refresh: home.refresh, live: true },
-  pitches: { refresh: pitches.refresh, live: true },
-  review: { refresh: review.refresh, live: true },
-  exports: { refresh: exports.refresh, live: true },
-  details: { refresh: details.refresh },
-  taste: { refresh: taste.refresh, live: true, anyFolder: true },
-  activity: { refresh: activity.refresh, live: true },
-};
+const PAGES = { home, scenes, watch, ideas, finished, style };
+const NEEDS_NO_FOLDER = ["home", "style"];
 let turn = 0;
 let lost = false;
 
 const current = () => {
   const name = location.hash.slice(1).split("/")[0];
-  return name in SCREENS ? name : "home";
+  return Object.hasOwn(PAGES, name) ? name : "home";
 };
 
 async function refresh() {
-  const { refresh, live } = SCREENS[current()];
   const mine = ++turn;
   while (mine === turn) {
-    const folder = await ask("/api/folder");
+    const folders = await ask("/api/folder");
     if (mine !== turn) return;
-    if (folder) {
-      const path = folder.folder ?? "";
-      if (shownFolder() && shownFolder() !== path) return location.reload();
-      $("folder").textContent = path;
-      folders.remember(folder, open);
-    }
-    if (folder && !folder.folder && current() !== "home" && !SCREENS[current()].anyFolder) {
-      location.hash = "#home";
-      return;
-    }
-    const found = folder && (await refresh(folder));
+    const found = folders && (await refreshPage(folders));
+    if (mine !== turn) return;
     if (found && lost) say("");
     lost = !found;
-    if (!live || document.hidden) return;
+    if (document.hidden) return;
     // tests/test_server.py shortens exactly this 1000 ms wait; change both together.
     await new Promise((done) => setTimeout(done, 1000));
   }
 }
 
+async function refreshPage(folders) {
+  const path = folders.folder ?? "";
+  if (shownFolder() && shownFolder() !== path) return location.reload();
+  showFolder(path);
+  $("trip").textContent = path.split("/").at(-1) || "PocketMagpie";
+  document.body.classList.toggle("no-folder", !path);
+  if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
+  const around = path ? [talk.refresh(), notices.refresh()] : [];
+  const [found] = await Promise.all([PAGES[current()].refresh(folders), ...around]);
+  return found;
+}
+
 function open() {
   const name = current();
-  for (const screen of document.querySelectorAll("main")) screen.hidden = screen.id !== name;
-  for (const link of document.querySelectorAll("nav a")) {
-    if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
+  for (const page of document.querySelectorAll("main")) page.hidden = page.id !== name;
+  document.body.dataset.page = name;
+  for (const link of document.querySelectorAll("#tabs a")) {
+    if (link.hash === `#${name === "ideas" ? "watch" : name}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   say("");
-  home.restart();
+  scrollTo(0, 0);
   refresh();
 }
 
 window.addEventListener("hashchange", open);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !SCREENS[current()].live) return;
-  home.restart();
-  refresh();
-});
+document.addEventListener("visibilitychange", () => document.hidden || refresh());
+window.addEventListener("pmag:changed", refresh);
 
 open();

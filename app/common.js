@@ -7,20 +7,36 @@ if (given) {
   history.replaceState(null, "", "/");
 }
 
-/** Make an element. Text is never read as HTML, so file names can't do anything. */
 export function el(tag, props, ...children) {
   const made = Object.assign(document.createElement(tag), props);
   made.append(...children.filter(Boolean));
   return made;
 }
 
+export const button = (className, text, onclick, more = {}) =>
+  el("button", { type: "button", className, onclick, ...more }, text);
+
+export function icon(name) {
+  const SVG = "http://www.w3.org/2000/svg";
+  const drawn = document.createElementNS(SVG, "svg");
+  const use = document.createElementNS(SVG, "use");
+  drawn.setAttribute("aria-hidden", "true");
+  drawn.setAttribute("class", `icon ${name}`);
+  use.setAttribute("href", `#${name}`);
+  if (name === "mark") drawn.setAttribute("viewBox", $("mark").getAttribute("viewBox"));
+  drawn.append(use);
+  return drawn;
+}
+
+export const picture = (src) => el("img", { src, alt: "", loading: "lazy", draggable: false });
+
 export function say(text, failed = false) {
   $("message").textContent = text;
   $("message").classList.toggle("failed", failed);
 }
 
-export const APP_STOPPED = "The app isn't running. Fix: pmag app, then use the page that it opens.";
-export const UNEXPECTED = "Something went wrong. The terminal that runs pmag app says why.";
+export const APP_STOPPED = "PocketMagpie isn't running. Start it again, then use the page that it opens.";
+export const UNEXPECTED = "Something went wrong in PocketMagpie. Try again, or ask Claude about it.";
 
 export async function ask(path, change) {
   try {
@@ -44,28 +60,26 @@ export async function askAndWait(path, change) {
   }
 }
 
+let folder = "";
+export const shownFolder = () => folder;
+export const showFolder = (path) => (folder = path);
+
+export const post = (path, change = {}) => ask(path, { folder, ...change });
+
 export function draw(place, data, make) {
   const text = JSON.stringify(data);
-  if (place.drawn === text) return;
+  if (place.drawn === text) return false;
   place.drawn = text;
-  const opened = [...place.querySelectorAll("details")].map(({ open }) => open);
+  const focused = place.contains(document.activeElement) && document.activeElement.id;
+  const opened = new Map([...place.querySelectorAll("details[id]")].map(({ id, open }) => [id, open]));
   place.replaceChildren(...make().filter(Boolean));
-  place.querySelectorAll("details").forEach((part, n) => (part.open = opened[n] ?? part.open));
-}
-
-/** Changes name it, so that they can't end up in a folder that was opened since. */
-export const shownFolder = () => $("folder").textContent;
-
-export function drawAll(place, items, make) {
-  while (place.children.length > items.length) place.lastChild.remove();
-  items.forEach((item, n) => {
-    if (!place.children[n]) place.append(el("section", { className: "card" }));
-    draw(place.children[n], item, () => make(item));
-  });
+  for (const [id, open] of opened) if ($(id)) $(id).open = open;
+  if (focused) $(focused)?.focus({ preventScroll: true });
+  return true;
 }
 
 export const day = (date) =>
-  new Date(`${date}T12:00`).toLocaleDateString("en", {
+  new Date(date.length === 10 ? `${date}T12:00` : date).toLocaleDateString("en", {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -73,27 +87,20 @@ export const day = (date) =>
   });
 export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
-export const time = (at) =>
-  new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-export const cutName = ({ revision, alternative }) => `${revision}${alternative === "a" ? "" : alternative}`;
-
-export const draftLabel = (draft) =>
-  `Revision ${cutName(draft)}, ${draft.format.replaceAll("_", " ")}, ${time(draft.at)}`;
-
-const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
-export const who = (actor) => el("span", { className: `who ${actor}` }, WHO[actor] ?? actor);
-
-export const seconds = (length) => `${length.toFixed(1)} s`;
+export const clock = (seconds) => {
+  const whole = Math.floor(seconds + 1e-6);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 
 export const named = (name) => name.replaceAll("_", " ");
 
 export const why = (reason) =>
   reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
 
-export async function openRecent(path) {
-  if (await askAndWait("/api/folder/open", { path })) {
-    say("");
-    location.reload();
-  }
+export const refreshNow = () => window.dispatchEvent(new Event("pmag:changed"));
+
+export async function change(path, what) {
+  const result = await post(path, what);
+  if (result) refreshNow();
+  return result;
 }
