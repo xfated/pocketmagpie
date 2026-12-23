@@ -238,6 +238,7 @@ def test_a_clip_must_match_every_word_by_tag_or_saved_text(folder, watched):
     assert found("car") == ["c002", "c003"]
     assert found("Cars", "grandma") == ["c003"]
     assert found("red") == ["c001"]
+    assert found("reds") == ["c001"]
     assert found("re") == []
     [red] = tags.find_clips(folder, ["red", "Kites", "kite"])
     assert [(t.tag, [(s.start, s.end) for s in t.spans]) for t in red.tags] == [
@@ -362,11 +363,14 @@ def test_the_owner_can_correct_what_the_model_said(folder, watched, monkeypatch)
 )
 def test_a_note_can_leave_out_who_does_it(folder, watched, note, expected):
     set_note(folder, "c001", note)
-    assert tags_of(folder) == expected
+    add_moment(folder, "c002", 1, 2, expected[1], "", note)
+    assert tags_of(folder, "c001") == tags_of(folder, "c002") == expected
 
 
 def test_animal_leaves_with_the_last_animal(folder, watched):
     watched["c001"] = [part("A whale and a dog.", 0, 2)]
+    watched["c002"] = [part("A dog.", 0, 2), part("An animal.", 4, 5)]
+    assert spans_of(folder, "animal", "c002") == [(0, 2), (4, 5)]
     tags.remove_tags(folder, "whale", ["c001"])
     assert tags_of(folder) == ["dog", "animal"]
     assert spans_of(folder, "animal") == [(0, 2)]
