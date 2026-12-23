@@ -1,9 +1,0 @@
-.git
-.venv*
-**/__pycache__
-**/node_modules
-**/.pocketmagpie
-.*_cache
-test_videos
-mutants
-.env*
