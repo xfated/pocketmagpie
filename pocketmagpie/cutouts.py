@@ -481,7 +481,7 @@ def save(
     kept: list[Packed | None],
     shape: tuple[int, int],
     report: CutoutsReport,
-    asked_start: Seconds,
+    **more: Any,
 ) -> None:
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
     bits = np.stack([empty if each is None else each for each in kept])
@@ -493,8 +493,8 @@ def save(
         shape=np.array(shape),
         fps=report.fps,
         start=report.start,
-        asked_start=asked_start,
         report=report.model_dump_json(),
+        **more,
     )
 
 
@@ -720,64 +720,78 @@ def _saved_report(path: Path) -> CutoutsReport:
         return CutoutsReport.model_validate_json(str(saved["report"]))
 
 
-def _taken_from_longer(folder: Folder, found: Located, target: Target) -> bool:
+def _taken_from_longer(folder: Folder, wanted: Located, target: Target) -> bool:
     if target.of is Of.things and target.at is None:
         return False
     for cutout in cutout_checks.judged_good(folder):
         path = cutout_checks.masks_folder(folder) / f"{cutout}.npz"
-        if not path.exists() or not _is_of(path, folder, found, target):
+        if not path.exists() or not _cut_alike(path, folder, wanted, target):
             continue
         longer = load_saved(path)
-        if part := _part_wanted(longer, found, target.at):
-            _save_part(folder, found, longer, part, path)
-            cutout_checks.share_check(folder, found.path.stem, cutout)
+        if part := _part_wanted(longer, wanted, target.at):
+            _save_part(folder, wanted, longer, part, path)
             return True
     return False
 
 
+def _cut_alike(path: Path, folder: Folder, wanted: Located, target: Target) -> bool:
+    with np.load(path) as saved:
+        if "asked_start" not in saved:
+            return False
+        start = float(saved["asked_start"])
+        end = CutoutsReport.model_validate_json(str(saved["report"])).end
+    settings = folder_settings(folder).cutouts
+    return cache_path(folder, wanted.proxy, start, end, target, settings) == path
+
+
 def _part_wanted(
-    longer: SavedCutouts, found: Located, at: Point | None
-) -> range | None:
-    first, total = frame_range(found.start, found.end, found.rate)
+    longer: SavedCutouts, wanted: Located, at: Point | None
+) -> slice | None:
+    first, total = frame_range(wanted.start, wanted.end, wanted.rate)
     skipped = first - round(longer.start * longer.fps)
-    part = range(skipped, skipped + total)
+    part = slice(skipped, skipped + total)
     if skipped < 0 or part.stop > len(longer.present):
         return None
-    if not longer.present[part.start : part.stop].any():
+    if not longer.present[part].any():
         return None
     if at and _under([longer.matte(skipped) > 0], at) is None:
         return None
     return part
 
 
-def _is_of(path: Path, folder: Folder, found: Located, target: Target) -> bool:
-    with np.load(path) as saved:
-        if "asked_start" not in saved:
-            return False
-        start = float(saved["asked_start"])
-    end = _saved_report(path).end
-    settings = folder_settings(folder).cutouts
-    return cache_path(folder, found.proxy, start, end, target, settings) == path
-
-
 def _save_part(
-    folder: Folder, found: Located, longer: SavedCutouts, part: range, path: Path
+    folder: Folder, wanted: Located, longer: SavedCutouts, part: slice, path: Path
 ) -> None:
-    kept = [longer.bits[n] if longer.present[n] else None for n in part]
     whole = _saved_report(path)
+    with np.load(path) as saved:
+        was_found = saved["was_found"][part]
+    bits = longer.bits[part]
+    kept = _where(longer.present[part], bits)
     report = report_of(
-        kept,
+        _where(was_found, bits),
         kept,
         longer.shape,
-        whole.filled,
+        int(np.count_nonzero(longer.present[part] & ~was_found)),
         longer.fps,
         clip=whole.clip,
         start=rounded(longer.start + part.start / longer.fps),
-        end=found.end,
+        end=wanted.end,
         of=whole.of,
-        path=str(found.path.relative_to(folder.root)),
+        path=str(wanted.path.relative_to(folder.root)),
     )
-    save(found.path, kept, longer.shape, report, found.start)
+    save(
+        wanted.path,
+        kept,
+        longer.shape,
+        report,
+        asked_start=wanted.start,
+        was_found=was_found,
+        part_of=path.stem,
+    )
+
+
+def _where(shown: NDArray[np.bool_], bits: Packed) -> list[Packed | None]:
+    return [each if is_shown else None for is_shown, each in zip(shown, bits)]
 
 
 class Unjudged(NamedTuple):
@@ -1008,5 +1022,13 @@ def clip_cutouts(
     except NoSubject as refusal:
         save_no_subject(found.path, str(refusal))
         raise
-    save(found.path, filled, shape, report, found.start)
+    was_found = np.array([each is not None for each in kept])
+    save(
+        found.path,
+        filled,
+        shape,
+        report,
+        asked_start=found.start,
+        was_found=was_found,
+    )
     return report

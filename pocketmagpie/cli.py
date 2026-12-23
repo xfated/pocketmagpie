@@ -4383,10 +4383,9 @@ def cutouts_(
     Settings (pmag set-folder): cutouts.engine, cutouts.model, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
     yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
-    the saved cut-outs. So does a range inside one that was judged good, for the same
-    subject and settings, when --at is on the subject at the new start too: it is a part
-    of that cut-out, comes at once and shares its verdict. --of things with no --at is
-    always cut out anew.
+    the saved cut-outs. A new range inside one that was judged good is taken from it at
+    once and shares its verdict, for the same options and settings, when --at is on the
+    subject at the new start too. --of things with no --at is always cut out anew.
     """
     target = _target(of, at, guess, also, without)
     folder = announced_folder()
@@ -4457,7 +4456,8 @@ def check_cutout_(
     between cells. A cut-out that is not judged good is refused by the subject matte
     and pmag object-keys. The verdict belongs to this cut-out: another point, setting
     or longer range makes a new one, which needs its own look, while a shorter range
-    inside a good one shares its verdict. Judging it again replaces the verdict.
+    taken from a good one shares its verdict (see pmag cutouts). Judging it again
+    replaces the verdict.
     """
     good = verdict is Verdict.good
     made = set_check(announced_folder(), cutout, good, subject, seen)

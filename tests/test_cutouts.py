@@ -705,3 +705,28 @@ def test_the_biggest_thing_is_picked_anew_for_every_range(judged_disc):
     judge(whole["id"], "good")
     part = json.loads(pmag(*things, "--start", 0.85, "--end", 1.4).stdout)
     assert part["check"] is None
+
+
+def test_a_part_cut_anew_after_the_cache_is_cleaned_has_no_verdict(judged_disc):
+    whole, folder = judged_disc
+    judge(whole, "good")
+    inside = ["--start", 0.85, "--end", 1.4]
+    assert cut_out_people(*inside)["check"]
+    for each in (folder / ".pocketmagpie/cache/masks").iterdir():
+        each.unlink()
+    assert cut_out_people(*inside)["check"] is None
+
+
+def test_a_part_counts_only_its_own_filled_frames(pmag_in_folder, monkeypatch):
+    def lost_on_the_third(pictures, of, quality):
+        for n, found in enumerate(bright(pictures, of, quality)):
+            yield [] if n == 2 else found
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", lost_on_the_third)
+    disc_clip(pmag_in_folder)
+    whole = cut_out_people("--start", 0, "--end", 1.5)
+    judge(whole["id"], "good")
+    assert whole["filled"] == 1
+    assert cut_out_people("--start", 0.1, "--end", 1)["filled"] == 1
+    assert cut_out_people("--start", 0.5, "--end", 1)["filled"] == 0
