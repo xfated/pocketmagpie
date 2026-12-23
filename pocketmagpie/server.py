@@ -743,13 +743,14 @@ def _answered_cards(
         | {
             "read": each.read,
             "problem": _telling_problem(said, each)
-            or (NOT_READ if each.unread and not telling else None),
+            if each.unread and not telling
+            else None,
         }
         for each in answered
     ]
 
 
-def _telling_problem(said: list[talk.Line], found: Question) -> str | None:
+def _telling_problem(said: list[talk.Line], found: Question) -> str:
     assert found.answer
     message = ANSWERED_MESSAGE.format(found.id)
     telling = False
@@ -758,7 +759,7 @@ def _telling_problem(said: list[talk.Line], found: Question) -> str | None:
             telling = line.text == message and line.at >= found.answer.at
         elif telling and line.from_ == "pmag":
             return line.text
-    return None
+    return NOT_READ
 
 
 def _question_card(folder: Folder, found: Question) -> dict[str, Any]:

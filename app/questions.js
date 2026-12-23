@@ -66,13 +66,18 @@ function close(node) {
 }
 
 function followUp(answered) {
-  for (const { key, read, problem } of answered) {
-    const line = telling.get(key);
+  for (const answer of answered) {
+    const line = telling.get(answer.key);
     if (!line) continue;
-    if (read) line.textContent = "Claude has your answer.";
-    else if (problem) line.textContent = `Your answer is saved, but Claude didn't get it: ${problem}`;
-    if (read) telling.delete(key);
+    const text = whatBecameOf(answer);
+    if (line.textContent !== text) line.textContent = text;
+    if (answer.read) telling.delete(answer.key);
   }
+}
+
+function whatBecameOf({ read, problem }) {
+  if (read) return "Claude has your answer.";
+  return problem ? `Your answer is saved, but Claude didn't get it: ${problem}` : NEXT.told();
 }
 
 function questionNode(question) {

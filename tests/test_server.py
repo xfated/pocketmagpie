@@ -2111,7 +2111,8 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chro
         card.get_by_text("Cool").click()
         card.get_by_role("button", name="Send answer").click()
 
-    monkeypatch.setattr(server, "_is_telling", lambda folder: True)
+    telling = [True]
+    monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
     pick_on(cards.nth(0))
     expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
     with questions._changed(folder) as kept:
@@ -2122,9 +2123,12 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chro
     expect(cards.nth(1)).to_contain_text("Telling Claude")
     talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
     talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
+    telling[0] = False
     expect(cards.nth(1)).to_contain_text(
         f"Your answer is saved, but Claude didn't get it: {talk.ENDED_EARLY}"
     )
+    telling[0] = True
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
     with questions._changed(folder) as kept:
         kept[1].read = True
     expect(cards.nth(1)).to_contain_text("Claude has your answer.")
