@@ -68,7 +68,8 @@ MOMENT_SECONDS = 1
 RETRY_TEMPERATURE = 0.3
 RETRY_PROMPT = " Your last reply was not valid JSON. Reply with only the JSON object."
 NAME_LEFT_OUT = "[name]"
-NAME_PUNCTUATION = "\"'(),.;:!?"
+NAME_PUNCTUATION = "\"'“”‘’(),.;:!?"
+TITLES = ("Mt.", "St.", "Dr.", "Mr.", "Mrs.", "Ms.")
 CODE_FENCE = re.compile(r"```(?:json)?")
 
 START_COMMAND = "pmag watch --all --background"
@@ -538,7 +539,11 @@ def _without_names(text: str) -> str:
     starts_sentence = True
     for word in text.split():
         named = _looks_like_a_name(word)
-        follows_capital = bool(kept) and _looks_like_a_name(kept[-1])
+        follows_capital = (
+            bool(kept)
+            and not kept[-1].endswith((",", ";", ":"))
+            and _looks_like_a_name(kept[-1])
+        )
         if named and not starts_sentence:
             if follows_capital:
                 kept.pop()
@@ -547,7 +552,7 @@ def _without_names(text: str) -> str:
             kept[-1] += word[len(word.rstrip(NAME_PUNCTUATION)) :]
         else:
             kept.append(word)
-        starts_sentence = word.endswith((".", "!", "?"))
+        starts_sentence = word.endswith((".", "!", "?")) and word not in TITLES
     return " ".join(kept)
 
 
@@ -556,7 +561,10 @@ class Cleaner:
         self.dropped = 0
 
     def text(self, text: str) -> str:
-        text = _without_names(" ".join(text.split())[:MAX_TEXT_CHARACTERS])
+        return _without_names(self.words(text))
+
+    def words(self, text: str) -> str:
+        text = " ".join(text.split())[:MAX_TEXT_CHARACTERS]
         if place_rule(text):
             self.dropped += 1
             return ""
@@ -640,14 +648,14 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
             awkward.append(Awkward(at=at, why=why))
     return ClipNotes(
         action_arc=cleaner.text(notes.action_arc),
-        camera=cleaner.text(notes.camera),
-        mood=cleaner.text(notes.mood),
+        camera=cleaner.words(notes.camera),
+        mood=cleaner.words(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
         camera_in=_one_of(CAMERA_PLACES, notes.camera_in),
         sound_sources=_sources(notes.sound_sources),
         shapes=_clean_shapes(notes.shapes, cleaner),
-        light=cleaner.text(notes.light),
+        light=cleaner.words(notes.light),
     )
 
 
@@ -656,7 +664,7 @@ def _clean_story_notes(notes: Any, part: Part, cleaner: Cleaner) -> StoryNotes:
     return StoryNotes(
         what_happens=cleaner.text(notes.what_happens),
         who=cleaner.text(notes.who),
-        mood=cleaner.text(notes.mood),
+        mood=cleaner.words(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
     )
 
@@ -758,11 +766,15 @@ def _ask(
         path: _read(parts[path], text, viewing)
         for path, text in zip(jobs, texts, strict=True)
     }
-    for path, reply in replies.items():
-        if isinstance(reply, ClipResult):
-            measured = _with_measured_camera(folder, reply)
-            measured.save(path)
-            replies[path] = measured
+    read = {
+        path: reply for path, reply in replies.items() if not isinstance(reply, str)
+    }
+    for path, reply in read.items():
+        reply.save(path)
+    for path, reply in read.items():
+        measured = _with_measured_camera(folder, reply)
+        measured.save(path)
+        replies[path] = measured
     return replies
 
 

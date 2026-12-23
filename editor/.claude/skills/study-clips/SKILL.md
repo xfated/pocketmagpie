@@ -27,7 +27,7 @@ those moments, not for everything.
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
       one line that memory is short. Otherwise run `pmag watch --all --background --json`
       and tell the user it runs on their Mac. If it says `started: false`, a queue is already
-      running. It watches the best part of every clip first, then the rest.
+      running.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
       and repeat it until `seen` equals `total`: the best part of every clip has been
       watched, which is enough to start planning. Go on with 3. The rest is watched in the
@@ -49,7 +49,8 @@ those moments, not for everything.
    5. Look at frames where the model failed, an event has `sure` false or two events could
       be mixed up. `camera` is measured from the picture, with seconds of the clip, but a
       `push in` can be a zoom or a step closer. `[name]` stands for a name the model gave,
-      which may be wrong: look at a frame or ask the user.
+      which may be wrong: look at a frame or ask the user. A name at the start of a sentence
+      can slip through, so never copy a name into a note.
    If `pmag watch` stops because the model, or the parts that run it, are missing or
    out of date, tell the user to run `pmag models fetch watch`, and go on with steps 3 to 7.
    When the user adds clips later, run `pmag watch --all --background --json` again after
@@ -60,8 +61,8 @@ those moments, not for everything.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can
-   take a while on many clips. Run it after the video model has watched the clips (step
-   2): each kind is checked against what it saw. The classifier often mistakes the
+   take a while on many clips. Run it once step 2's queue has finished
+   (`finished` is set): each kind is checked against what it saw. The classifier often mistakes the
    car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
    use a sound when `seen` is true, or null once you have checked it on stills. Kinds in
    `unseen` were heard where nothing that makes them was seen: never use them. If nothing

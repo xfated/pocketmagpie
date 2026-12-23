@@ -1,3 +1,4 @@
+import math
 from collections.abc import Iterator, Sequence
 from itertools import count, pairwise
 from math import ceil
@@ -265,16 +266,13 @@ def clip_features(folder: Folder, file: File) -> Features:
     if path.exists():
         return Features.load(path)
     proxy = ready_proxy(folder, file)
-    rate = proxy_fps(folder, file)
-    step = max(1, round(rate / TARGET_FPS))
-    fps = rate / step
+    step, fps = _sampling(folder, file)
     try:
         seconds, steps = [], []
         for second, frames in enumerate(_seconds(proxy, file, step, fps)):
             tracks = track(frames)
             seconds.append(measure(frames, fps, tracks))
-            rates = _rates(tracks, fps, max(frames.shape[1:]))
-            steps += second_steps(rates, second)
+            steps += _second_moves(frames, tracks, fps, second)
         seen = [
             (find_subjects(p), measure_tone(p))
             for p in pictures_per_second(proxy, file)
@@ -312,8 +310,36 @@ def saved_movements(
 def camera_segments(
     folder: Folder, file: File, start: Seconds, end: Seconds
 ) -> list[Segment]:
-    inside = steps_between(clip_features(folder, file).steps, start, end)
+    found = _readable_features(_features_path(folder, file))
+    steps = found.steps if found else _steps_around(folder, file, start, end)
+    inside = steps_between(steps, start, end)
     return segments_of(inside, folder_settings(folder).motion, start, end)
+
+
+def _steps_around(
+    folder: Folder, file: File, start: Seconds, end: Seconds
+) -> list[MotionStep]:
+    proxy = ready_proxy(folder, file)
+    step, fps = _sampling(folder, file)
+    first = int(start)
+    seconds = _seconds(proxy, file, step, fps, first)
+    return [
+        each
+        for second, frames in zip(range(first, math.ceil(end)), seconds)
+        for each in _second_moves(frames, track(frames), fps, second)
+    ]
+
+
+def _sampling(folder: Folder, file: File) -> tuple[int, float]:
+    rate = proxy_fps(folder, file)
+    step = max(1, round(rate / TARGET_FPS))
+    return step, rate / step
+
+
+def _second_moves(
+    frames: Frames, tracks: list[Track], fps: float, second: int
+) -> list[MotionStep]:
+    return second_steps(_rates(tracks, fps, max(frames.shape[1:])), second)
 
 
 def _readable_features(path: Path) -> Features | None:
@@ -323,17 +349,19 @@ def _readable_features(path: Path) -> Features | None:
         return None
 
 
-def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]:
+def _seconds(
+    proxy: Path, file: File, step: int, fps: float, first: int = 0
+) -> Iterator[Frames]:
     assert file.video
     width, height = fit(file.video.width, file.video.height, LONG_EDGE)
     small = f"framestep={step},scale={width}:{height}:flags=area"
     raw = ["-vf", small, "-pix_fmt", "gray", "-f", "rawvideo"]
-    for start in count(0, CHUNK_SECONDS):
+    for start in count(first, CHUNK_SECONDS):
         part = ["-ss", str(start), "-t", str(CHUNK_SECONDS)]
         data = run_tool("ffmpeg", *part, "-i", proxy, *raw)
         frames = np.frombuffer(data, np.uint8).reshape(-1, height, width)
         whole = int(len(frames) / fps + 0.01)  # The last one can miss a hair.
-        if start == 0 and whole == 0:
+        if start == first and whole == 0:
             yield frames
         for second in range(whole):
             yield frames[round(second * fps) : round((second + 1) * fps)]

@@ -1658,8 +1658,7 @@ def test_camera_words_are_measured_and_keep_the_shake_the_model_saw(
         MotionStep(start=0, dx=0, dy=0, zoom=0, jitter=0),
         MotionStep(start=0.5, dx=0, dy=0, zoom=1, jitter=0),
     ]
-    features = SimpleNamespace(steps=steps)
-    monkeypatch.setattr(analyse, "clip_features", lambda *_: features)
+    monkeypatch.setattr(analyse, "_steps_around", lambda *_: steps)
     fake = Fake(lambda job: notes_reply(camera="static, handheld"))
     [found] = watch_clip(folder, "c001", 0, 1, fake)
     assert found.notes.camera == "static 0-0.5 s, push in 0.5-1 s, handheld"
@@ -1672,9 +1671,27 @@ def test_the_model_answers_for_the_camera_when_it_cannot_be_measured(
     def unreadable(*_):
         raise UserError("The copy can't be read.")
 
-    monkeypatch.setattr(analyse, "clip_features", unreadable)
+    monkeypatch.setattr(analyse, "_steps_around", unreadable)
     [found] = watch_clip(folder, "c001", 0, 1, Fake())
     assert found.notes.camera == "static"
+
+
+def test_a_reply_is_saved_before_its_camera_is_measured(folder, monkeypatch):
+    def broken(*_):
+        raise RuntimeError
+
+    monkeypatch.setattr(watch, "camera_segments", broken)
+    with pytest.raises(RuntimeError):
+        watch_clip(folder, "c001", 0, 1, Fake())
+    [found] = watch_clip(folder, "c001", 0, 1, Fake())
+    assert (found.watched, found.notes.mood) == (False, "calm")
+
+
+def test_moves_of_a_part_match_those_of_the_whole_clip(folder):
+    file = next(each for each in library(folder).files if each.clip == "c001")
+    alone = analyse._steps_around(folder, file, 1, 3)
+    whole = analyse.clip_features(folder, file).steps
+    assert alone == [each for each in whole if 1 <= each.start < 3]
 
 
 @pytest.mark.parametrize(
@@ -1687,7 +1704,17 @@ def test_the_model_answers_for_the_camera_when_it_cannot_be_measured(
             "A man in a T-shirt waves. He laughs.",
         ),
         ("A TV shows a game.", "A TV shows a game."),
+        ("A view of Mt. Fuji at dawn", "A view of [name]. [name] at dawn"),
+        ("A sign says “Paris” on a wall", "A sign says [name]” on a wall"),
+        ("A sign reads 48.8584 North, 2.2945 East", ""),
     ],
 )
 def test_names_are_left_out_of_what_the_model_says(said, kept):
     assert watch.Cleaner().text(said) == kept
+
+
+def test_capitalised_moods_are_kept():
+    reply = notes_reply(mood="Warm, Nostalgic", light="Low, Golden")
+    part = watch.Part("k", Path("x"), "c001", 0, 1, (64, 64))
+    notes = watch.read_reply(reply, part).notes
+    assert (notes.mood, notes.light) == ("Warm, Nostalgic", "Low, Golden")
