@@ -212,7 +212,7 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
         id=file_id,
         path=name,
         copies=[],
-        kind="photo" if suffix in PHOTO else "video" if video else "audio",
+        kind="photo" if is_photo else "video" if video else "audio",
         camera=re.sub(r"[^a-z0-9]+", "-", camera).strip("-") or None,
         taken=_taken(facts, is_photo),
         wall_time_from_file=is_photo or bool(_stated_local_time(facts)),

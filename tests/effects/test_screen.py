@@ -365,6 +365,18 @@ def test_hundreds_of_different_words_are_drawn(tmp_path):
     assert drawing.layer(frames, (64, 64), 30, tmp_path).is_file()
 
 
+def test_a_layer_drawn_before_is_not_lettered_again(tmp_path, monkeypatch):
+    font = str(drawing.font_file("Inter"))
+    rec = drawing.Words("REC", font, 9, "middle", 32, 32, (255, 255, 255), False, 1)
+    first = drawing.layer([(rec,)], (64, 64), 30, tmp_path)
+
+    def refused(*_):
+        raise AssertionError("lettered again")
+
+    monkeypatch.setattr(drawing, "_lettered", refused)
+    assert drawing.layer([(rec,)], (64, 64), 30, tmp_path) == first
+
+
 def test_words_too_large_for_ffmpeg_are_refused_with_a_fix(tmp_path):
     with pytest.raises(UserError, match="too large.*Fix"):
         drawn(tmp_path, words("W" * 80, size=0.3), size=(2160, 3840))

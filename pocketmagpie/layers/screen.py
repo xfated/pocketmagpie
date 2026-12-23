@@ -1,6 +1,6 @@
 import math
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import batched
 from pathlib import Path
 from typing import NamedTuple
@@ -80,14 +80,18 @@ def font_file(name: str) -> Path:
     return found
 
 
+def _pictures(frames: list[tuple[Mark, ...]], size: tuple[int, int]) -> Iterator[bytes]:
+    painter = _Painter(size, _lettered(frames))
+    yield from drawn_once_while_held(frames, painter.picture)
+
+
 def layer(
     frames: list[tuple[Mark, ...]], size: tuple[int, int], fps: float, cache_to: Path
 ) -> Path:
-    painter = _Painter(size, _lettered(frames))
     return cached_layer(
         "screen",
         [frames, size, fps, VERSION],
-        drawn_once_while_held(frames, painter.picture),
+        _pictures(frames, size),
         size,
         fps,
         cache_to,
