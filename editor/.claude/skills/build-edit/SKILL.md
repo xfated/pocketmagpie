@@ -5,8 +5,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 # Building the edit
 
-With a reference in the brief, read follow-reference first: it gives the caption times, the words,
-the pace and the style to build with.
+With a reference in the brief, read follow-reference first: it gives the cuts, the caption times, the
+words, the font and the style to build with, and wins over the presets and font rules here.
 
 ## Two ways in
 
@@ -207,9 +207,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
 ## Speech and captions
 
 `pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
-name or date, with the `text` effect: `pmag effects text` lists its settings. Lyric captions with
-a reference that has the same song take their times and words from it, not from `lyrics`
-(follow-reference).
+name or date, with the `text` effect: `pmag effects text` lists its settings.
 
 ## Choosing fonts
 

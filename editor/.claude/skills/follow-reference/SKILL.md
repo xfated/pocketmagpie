@@ -1,6 +1,6 @@
 ---
 name: follow-reference
-description: Follow the user's inspiration video closely, in caption times, words, pace and style, and compare every draft with it frame by frame. Use whenever the brief names a reference, from the pitch to the last draft.
+description: Follow the user's inspiration video closely, in its cuts, caption times, words, lettering and look, and compare every draft with it shot by shot. Use whenever the brief names a reference, from the pitch to the last draft.
 ---
 
 # Following the reference
@@ -10,71 +10,104 @@ they said otherwise: `from_reference` in the brief says which parts to take and 
 it is silent, follow. Their own words, the brief and the taste notes win over the reference, and
 the footage is always theirs.
 
+Where this skill and another one disagree on captions, fonts, cuts or pace, this one wins for
+as long as the brief names a reference.
+
 ## Before you pitch or build
 
-Read it again with `pmag reference <name> --json` and look at its `storyboard`. Don't work from
-what you remember of the brief. Write down, with numbers:
+Read it again with `pmag reference <name> --json`, every page of it, and look at every sheet in
+`storyboards`. Don't work from what you remember of the brief. Write down, with numbers:
 
-- **Pace:** `pace`, the shot lengths, and what makes it speed up or hold.
-- **Captions:** each text with its times, which words are shown and which are left out, how many
-  at once, how long each stays, where it sits (`x`, `y`) and how large (`height`). Font, case,
-  colour and how it arrives come from the storyboard.
+- **Cuts:** `runs`, from the first to the last. Each is a stretch of shots of about one length:
+  how many, how long, how many beats each (`beats` 0.33 is three cuts in a beat), and which
+  `clips`. Numbers that come back, such as 4 5 6 7 8 9 4 5 6 7 8 9, are a loop of the same few
+  clips. `pace` is only an average: never build from it.
+- **Captions:** each text with its times, how many words at once, how long each stays, where it
+  sits (`x`, `y`) and how large (`height`). Font and case come from the storyboards.
+- **How the letters are coloured:** `ink`. With `inverts`, the letters turn the picture behind
+  them to its opposite, so one word can be teal over sand and white over dark hair. That is the
+  `text` effect with `blend` `difference` and the `colour` that `ink` gives, with no shadow. It is
+  not a see-through teal. `solid` is one colour, and `see_through` lets the picture show. When
+  `ink` is null, look at a word that lies over both a dark and a light part.
 - **Joins:** its transitions and where they fall on the song.
-- **Look and shape:** light, colour, its opening, its peak and its ending.
+- **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
+  opening, its peak and its ending.
 
 In the pitch, `from_reference` says how each of these is followed, or why one is not.
+
+## Cuts
+
+Build run by run: the same number of shots, at the same reel times when the song is the same, and
+otherwise at the same number of beats. A run of very short shots only works at its own
+speed: shots twice as long feel slow, not calmer. Give each kind of shot the reference uses to
+your own nearest one: people where it shows people, a wide view where it shows one.
+
+In a loop, use as many clips as it does, in the same order each time round. What the user
+said about repeats wins over the loop: when they don't want to see a clip again, keep the cuts and
+fill them with new clips, and say so.
 
 ## The same song
 
 `song` in the reading is set when the reference's sound is the project's song. Then its times are
-the best you have: a person put them there by ear, and `reel` gives each text's time in this
-reel. When the brief takes its captions:
+the best you have: a person put them there by ear, and `reel` and `reel_end` give each text's
+time in this reel. When the brief takes its captions:
 
 - Take each word's time from `reel`, never from `lyrics`, which a model heard and which can be
   late or early. Use `lyrics` only for a part of the song that the reference doesn't cover, and
   tell the user which words those are.
-- Show the words it shows. The small words it skips are skipped on purpose, so that each word
-  stays up longer. Show every word only when the user asks.
-- Keep each word up as long as it does, `end` - `start`, and move a cut that turned on a word to
-  the word's new time.
-- Read each word against the storyboard: the reader can misread a letter or take a sign in the
-  footage for a caption.
+- Show the words it shows. The reading can miss a word that is up very briefly, or misread one,
+  so when a line seems to skip a word, look at the sheets before you leave it out. Take no
+  sign in the footage for a caption.
+- A word stays up until it is gone from the screen: a line that builds up is read as a new text
+  with each word, so its first word ends with the last of them.
 
 A song's words are someone else's: they go on screen when the brief takes the reference's lyric
-captions or the user says yes. Text that the reference's maker wrote, such as a title or a
-name, is never copied.
+captions or the user says yes. Text that the reference's maker wrote, such as a title, a name or
+an @handle, is never copied. Its style is: put the user's own title there, drawn the same way.
 
 `song` is null when it is another song, version or speed, and `missing.song` says so. Then take
-the style and the rhythm of the captions, not their times. If the user says it is the same
+the style and the rhythm, not the times. If the user says it is the same
 song, ask at which second of this reel the reference would start, and use `--from` below.
 
 ## After every render
 
 `pmag review-pack --json` has `reference`, and `pmag reference <name> --draft --json` gives the
-same comparison alone. The words of both videos are read from the pictures, frame by frame.
+same comparison alone.
 
-1. **Times.** `words.off` lists every word that comes or goes at another time than in the
-   reference. `off` is how much later the draft's word appears and `until` how much later it
-   goes, in seconds; below 0 is earlier. A word that fades or slides in is
-   read only once it can be read, so start it earlier by `off`. Move each one, render, compare
-   again, and go on until `off` is empty.
-2. **Words.** `left_out` are words only the reference shows, and `added` only the draft. A word
+1. **Cuts.** `cuts.missing` are the reference's cuts that the draft doesn't have, and
+   `cuts.extra` the draft's own, in reel seconds. `runs` sets each stretch beside the draft: the
+   number of shots, their length, the pattern of `clips` (the numbers differ between the videos,
+   only the pattern counts) and `on_time`. Start with the run that is furthest off.
+2. **Words in time.** `words.off` lists every word that comes or goes at another time than in the
+   reference. `off` is how much later the draft's word appears and `until` how much later it goes,
+   in seconds; below 0 is earlier. First compare the word's `from` in the edit with the reference's
+   time. If that is wrong, correct it. If it is right, the word can only be read once it has faded
+   or slid in: make it arrive faster, or start it earlier by `off`.
+3. **Words.** `left_out` are words only the reference shows, and `added` only the draft. A word
    that is in the edit but in `left_out` could not be read in the draft: look at it, because a
-   viewer may not read it either. A sign in the footage can be in `added`.
-3. **Place and size.** `words.place` has the usual middle and height of both.
-4. **Side by side.** Read every sheet in `sheets`: the reference is on the left and the draft on
-   the right, at the same time. Look at the font, weight, case, colour, shadow, place, size and
-   line breaks, at what is behind the words, and at whether the picture turns with the word. When
-   the user says that captions look weird, start here: it is often not the timing.
-   `pairs_left_out` counts the pairs that had no room.
-5. **Pace and joins.** Compare `pace` part by part, and the kinds in `transitions`.
+   viewer may not read it either. Signs in the footage and your own title can be in both lists.
+4. **Letters.** `words.place` has the usual middle and height of both, and `words.ink` how the
+   letters are coloured. Both must match.
+5. **Side by side.** Read every sheet in `sheets`: the reference is on the left and the draft on
+   the right, at the same time, through the whole reel. This is where you find what no number
+   says. For each pair ask what the reference has that the draft doesn't: the font, its weight,
+   case and line breaks, whether a title changes its font at a cut, a word that grows,
+   shrinks or fades while it is up, people in the shot, what moves, and the ending.
+6. **Look.** `look` has the usual value (`median`) and the `spread` over the shots. A small
+   `spread` in the reference and a large one in the draft means that it has one look and yours
+   changes from shot to shot: grade the shots to match each other. `transitions` counts the kinds.
 
 `pmag reference <name> --draft --from <s> --json` lines the two up by hand, with the reference
 starting at that second of the reel.
 
-Fix every difference, or have a reason from the user's words, the brief or the footage. Show no
-draft with a caption off its time. When `words` is null, `missing.words` says why: tell the user
-that the caption times were not checked.
+Fix every difference, or have a reason from the user's words, the brief or the footage, and
+compare again after each round. Show no draft with a cut or a caption off its time without such a
+reason, also when judge-draft's rounds are used up: say what is still off. When `words` is null,
+`missing.words` says why: tell the user that the captions were not checked.
 
-When you show the draft, say in one line how close it is, such as "All 9 captions now land on the
-reference's frames; I kept your longer ending."
+When everything matches and the user still says that something looks weird, the times are not the
+cause. Look at that moment on the sheets for the letters, the shot behind them and the movement,
+and say which one you think it is.
+
+When you show the draft, say in one line how close it is, such as "All 40 cuts and 9 captions land
+on the reference's frames; I kept your longer ending."

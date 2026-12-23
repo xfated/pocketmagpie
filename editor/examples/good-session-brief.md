@@ -4,18 +4,19 @@ The clips, names and numbers are made up.
 
 **User:** Make something from Mia's birthday party.
 
-**Claude** runs `pmag active` and `pmag status --json`, then asks which model should study
-the clips. The user picks "haiku first". Claude follows brief and looks at no footage yet.
+**Claude** runs `pmag active` and `pmag status --json`, then follows brief and looks at no
+footage yet.
 
 > Is there a video you'd like this to feel like?
 
 **User:** That wedding teaser I added, `teaser`. Slow, warm, then it kicks in.
 
-**Claude** reads it with `pmag reference <name> --json` and looks at its storyboard.
+**Claude** reads it with `pmag reference <name> --json` and looks at its storyboards.
 
 > Your teaser holds shots of about 3 s for the first 12 s, with mixes between them, then
 > cuts on every beat until a dip to black. The colour is warm and soft. I'll follow all
-> of that closely. Anything you want different? And should the peak be the cake, a toast or the dancing?
+> of that closely. Anything you want different? And should the peak be the cake, a toast or
+> the dancing?
 
 **User:** All good, with the cake as the peak. End on Mia laughing. Not its text.
 
