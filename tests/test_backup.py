@@ -11,14 +11,16 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import backup
+from pocketmagpie import backup, eyes, sam, say, text_engine
 from pocketmagpie.chat import installed_kit
 from pocketmagpie.cli import app
+from pocketmagpie.localmodel import packages_python
 from pocketmagpie.state import (
     MACHINE_SETTINGS,
     PORTABLE_SETTINGS,
     Appeared,
     Config,
+    UserError,
     config_path,
     is_locked,
     open_folder,
@@ -57,6 +59,7 @@ def fill_home() -> None:
     put(home() / "pictures/deep/er/logo.png", b"png")
     put(home() / "models/beats/weights.bin", b"weights")
     put(home() / "fonts/0.ttf", b"font")
+    put(home() / "engines/watch_mlx/bin/python", b"program")
     put(home() / "samples/blur-0a1b2c3d4e5f.mp4", b"sample")
     put(home() / "editor/.claude/settings.json", "{}")
     put(home() / "songs.lock", "")
@@ -492,6 +495,23 @@ def test_export_refuses_an_existing_zip(tmp_path):
     fill_home()
     zip_path = export(tmp_path)
     assert "exists" in run("export", zip_path, code=1)
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        text_engine.fetched_launcher,
+        text_engine.compiled_code_folder,
+        lambda: packages_python(eyes.ENGINE),
+        lambda: packages_python(sam.ENGINE),
+        lambda: packages_python(say.ENGINE),
+    ],
+    ids=["text", "compiled-text", "watch", "cutouts", "voice"],
+)
+def test_a_program_that_pmag_runs_never_comes_from_a_zip(program):
+    name = f"home/{program().relative_to(home()).as_posix()}"
+    with pytest.raises(UserError, match="never writes"):
+        backup.refuse_unsafe_name(name)
 
 
 def test_every_setting_is_portable_or_machine():
