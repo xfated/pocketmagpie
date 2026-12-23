@@ -123,6 +123,13 @@ class Library[Facts]:
                 f"{MOST_NAME_LENGTH} {self.name_help}"
             )
 
+    def check_free(self, name: str) -> None:
+        self.check_name(name)
+        if self.path(name):
+            raise UserError(
+                f"The name {name} is already used. Fix: choose another --name"
+            )
+
     def add(self, source: Path, name: str | None) -> Path:
         refuse_claude_import(self.folder_name)
         name = name or self.default_name(source)
@@ -131,10 +138,7 @@ class Library[Facts]:
         self.read_facts(source)
         target = self.folder / f"{name}{self.stored_suffix or suffix}"
         with locked(self.lock):
-            if self.path(name):
-                raise UserError(
-                    f"The name {name} is already used. Fix: choose another --name"
-                )
+            self.check_free(name)
             self.store(source, target)
         return target
 

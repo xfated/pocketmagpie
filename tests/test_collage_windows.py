@@ -1,0 +1,359 @@
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+from helpers import fails, ffmpeg, pmag, prepare_two_shots
+
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.collage import largest_scale
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import scan
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
+
+FPS = 30
+WIDTH, HEIGHT = 180, 320
+COLOURS = {"a_red": "red", "b_blue": "blue", "c_white": "white"}
+RED, BLUE, WHITE = "c001", "c002", "c003"
+
+
+@pytest.fixture(scope="module")
+def trip(shared_template):
+    def build(made):
+        for name, colour in COLOURS.items():
+            ffmpeg(
+                *("-f", "lavfi", "-i", f"color=c={colour}:s=360x640:r={FPS}:d=3"),
+                *("-pix_fmt", "yuv420p", made / f"{name}.mp4"),
+            )
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("collage_windows", build)
+
+
+@pytest.fixture
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+
+
+def box(x=0.5, y=0.5, width=0.5, height=0.25):
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def window(clip, place=None, **more):
+    return {"clip": clip, "in": 0, "lands": 0, "box": place or box(), **more}
+
+
+def edit(cells, **more):
+    return json.dumps(
+        {
+            "clips": [
+                {"clip": RED, "in": 0, "until": 0.5},
+                {"clip": BLUE, "in": 1, "until": 1.1},
+            ],
+            "collages": [{"from": 0, "to": 1, **more, "cells": cells}],
+        }
+    )
+
+
+def draft():
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "rgb24", "-f", "rawvideo")
+    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH, 3).astype(int)
+
+
+def built_draft(cells, **more):
+    pmag("build", edit(cells, **more))
+    return draft()
+
+
+def colour_at(frames, number, x, y):
+    pixel = frames[number, y, x]
+    names = {
+        "red": (255, 0, 0),
+        "blue": (0, 0, 255),
+        "white": (255, 255, 255),
+        "black": (0, 0, 0),
+    }
+    return min(names, key=lambda name: np.abs(pixel - names[name]).sum())
+
+
+def lit_width(frames, number, row=HEIGHT // 2):
+    light = frames[number, row].mean(axis=-1)
+    # `premultiply` and `unpremultiply` of ffmpeg 8.0 make white 253, not 255.
+    white = np.median(light[light > 200])
+    assert white >= 252
+    return light.sum() / white
+
+
+def lit_height(frames, number, column=WIDTH // 2):
+    return frames[number, :, column].mean(axis=-1).sum() / 255
+
+
+def lit_centre(frames, number, row=HEIGHT // 2):
+    light = frames[number, row].mean(axis=-1)
+    return (light * (np.arange(WIDTH) + 0.5)).sum() / light.sum()
+
+
+def test_a_box_lands_where_it_says_also_cut_by_the_frames_edge(folder):
+    cells = [window(WHITE, box(0.5, 0.25)), window(RED, box(0, 0.75))]
+    built = pmag("build", edit(cells))
+    [first] = built["cells"][0]["boxes"].values()
+    assert first == pytest.approx(box(0.5, 0.25), abs=0.01)
+    assert (built["cells"][0]["column"], built["cells"][0]["row"]) == (None, None)
+    frames = draft()
+    assert colour_at(frames, 5, 90, 80) == "white"
+    assert colour_at(frames, 5, 40, 80) == "black"
+    assert colour_at(frames, 5, 50, 80) == "white"
+    assert colour_at(frames, 5, 90, 36) == "black"
+    assert colour_at(frames, 5, 90, 44) == "white"
+    assert colour_at(frames, 5, 2, 240) == "red"
+    assert colour_at(frames, 5, 42, 240) == "red"
+    assert colour_at(frames, 5, 48, 240) == "black"
+
+
+def test_a_later_cell_covers_only_its_own_window_and_stays_under_the_next(folder):
+    cells = [
+        window(RED),
+        window(BLUE, box(0.75, 0.5)),
+        window(WHITE, lands=0.5),
+    ]
+    frames = built_draft([cells[0], cells[2], cells[1]])
+    assert colour_at(frames, 10, 60, 160) == "red"
+    assert colour_at(frames, 20, 60, 160) == "white"
+    assert colour_at(frames, 20, 120, 160) == "blue"
+    assert colour_at(frames, 20, 170, 160) == "blue"
+
+
+def test_boxes_without_lands_land_together_in_the_order_of_cells(folder):
+    cells = [{"clip": RED, "in": 0, "box": box()} for _ in range(5)]
+    cells += [{"clip": RED, "in": 0}]
+    built = pmag("build", edit(cells, together=2, spacing=0.2))
+    assert [each["lands"] for each in built["cells"]] == [0, 0, 0.2, 0.2, 0.4, 0]
+
+
+def test_until_gives_the_shot_back(folder):
+    frames = built_draft([window(WHITE, until=0.4)], background=None)
+    assert colour_at(frames, 11, 90, 160) == "white"
+    assert colour_at(frames, 12, 90, 160) == "red"
+
+
+def test_footage_is_needed_only_until_the_cell_ends(folder):
+    late = window(WHITE, **{"in": 2.7})
+    assert "ends at" in fails("build", edit([late]))
+    built = pmag("build", edit([late | {"until": 0.25}]))
+    assert built["cells"][0]["until"] == pytest.approx(7 / FPS, abs=1e-6)
+
+
+def test_a_flash_colours_the_cells_first_frame(folder):
+    cells = [window(RED, lands=0.2, flash={"seconds": 0.001})]
+    frames = built_draft(cells)
+    seen = [colour_at(frames, number, 90, 160) for number in (5, 6, 7)]
+    assert seen == ["black", "white", "red"]
+
+
+def test_a_border_is_a_line_inside_the_cells_edges(folder):
+    frames = built_draft([window(RED, border={"width": 0.025})])
+    across = [colour_at(frames, 5, x, 160) for x in (42, 46, 56, 124, 133, 138)]
+    assert across == ["black", "white", "red", "red", "white", "black"]
+    assert colour_at(frames, 5, 90, 123) == "white"
+    assert colour_at(frames, 5, 90, 132) == "red"
+
+
+def test_scale_places_and_sizes_every_cell_around_the_middle(folder):
+    cells = [window(WHITE), window(WHITE, box(0.3, 0.2, 0.2, 0.1))]
+    scale = [{"at": 0, "value": 0.5}, {"at": 29 / FPS, "value": 1.5}]
+    frames = built_draft(cells, scale=scale)
+    for number, size in ((0, 0.5), (15, 0.5 + 15 / 29), (29, 1.5)):
+        assert lit_width(frames, number) == pytest.approx(90 * size, abs=1)
+        assert lit_height(frames, number) == pytest.approx(80 * size, abs=1)
+        assert lit_centre(frames, number) == pytest.approx(90, abs=0.5)
+        small = 90 - 36 * size, 160 - 96 * size
+        row = round(small[1] - 0.5)
+        assert lit_width(frames, number, row) == pytest.approx(36 * size, abs=1)
+        assert lit_centre(frames, number, row) == pytest.approx(small[0], abs=0.75)
+
+
+def test_a_slow_scale_moves_by_parts_of_a_pixel_across_shots(folder):
+    scale = [{"at": 0, "value": 1}, {"at": 29 / FPS, "value": 1.05}]
+    frames = built_draft([window(WHITE, box(0.45, 0.5))], scale=scale)
+    widths = np.array([lit_width(frames, number) for number in range(30)])
+    expected = 90 * (1 + 0.05 * np.arange(30) / 29)
+    assert np.abs(widths - expected).max() < 0.5
+    assert np.abs(np.diff(widths)).max() < 0.6
+    centres = np.array([lit_centre(frames, number) for number in range(30)])
+    assert np.abs(centres - (90 - 9 * expected / 90)).max() < 0.3
+
+
+def test_a_scale_step_happens_on_its_frame(folder):
+    scale = [{"at": 0, "value": 1}, {"at": 0.4, "value": 1.5, "ease": "hold"}]
+    frames = built_draft([window(WHITE)], scale=scale)
+    assert lit_width(frames, 11) == pytest.approx(90, abs=1)
+    assert lit_width(frames, 12) == pytest.approx(135, abs=1)
+
+
+def test_no_more_than_48_cells_are_on_screen_at_once(folder):
+    assert "49 cells are on screen" in fails("build", edit([window(RED)] * 49))
+    in_turns = [window(RED, until=0.5)] * 30 + [window(RED, lands=0.5)] * 30
+    assert pmag("build", edit(in_turns), "--dry-run")["collages"] == 1
+
+
+@pytest.mark.parametrize(
+    ("cells", "more", "says"),
+    [
+        ([window(RED, column=1, row=1)], {}, "box"),
+        ([window(RED, across=2)], {"columns": 2}, "box"),
+        ([window(RED, box(x=2.5))], {}, "less than or equal to 2"),
+        ([window(RED, until=0.5, lands=0.5)], {}, "until must be after lands"),
+        ([window(RED, until=1.05)], {}, "after to"),
+        ([window(RED)], {"scale": 5}, "from 0.1 to 4"),
+        (
+            [window(RED)],
+            {"scale": [{"at": 0, "value": 1}, {"at": 1.05, "value": 2}]},
+            "outside the collage",
+        ),
+        (
+            [window(RED)],
+            {"scale": 2, "opens": {"cell": 1, "from": 0.5}},
+            "opens is refused with scale",
+        ),
+        (
+            [window(RED, until=0.9)],
+            {"opens": {"cell": 1, "from": 0.5}},
+            "until or border",
+        ),
+        (
+            [window(RED, border={})],
+            {"opens": {"cell": 1, "from": 0.5}},
+            "until or border",
+        ),
+        ([window(RED)] * 121, {}, "at most 120"),
+    ],
+)
+def test_what_cant_be_shown_is_refused_with_why(folder, cells, more, says):
+    assert says in fails("build", edit(cells, **more))
+
+
+def test_a_collage_without_the_new_words_is_saved_as_before(folder):
+    plain = {"clip": RED, "in": 0, "lands": 0}
+    pmag("build", edit([plain], columns=2, rows=2))
+    text = load_revision(folder).model_dump_json()
+    words = ("box", "until", "border", "flash", "scale")
+    assert not any(f'"{word}":' in text for word in words)
+
+
+def everything():
+    cells = [
+        {"clip": RED, "in": 0, "column": 1, "row": 1},
+        window(BLUE, until=0.6, border={}, flash={}),
+        window(WHITE, lands=0.3),
+    ]
+    scale = [{"at": 0, "value": 0.8}, {"at": 0.5, "value": 1, "ease": "cubic-out"}]
+    return edit(cells, scale=scale)
+
+
+def test_the_printed_edit_builds_the_same_revision(folder):
+    first = pmag("build", everything())
+    printed = json.dumps(pmag("build"))
+    words = ("box", "until", "border", "flash", "scale")
+    assert all(f'"{word}":' in printed for word in words)
+    assert pmag("build", printed)["revision"] == first["revision"]
+
+
+def test_a_technique_keeps_and_moves_the_new_times(folder):
+    pmag("build", everything())
+    pmag("technique", "save", "windows", "--shots", "1-2")
+    placed = pmag("technique", "place", "windows", "--at", "10", "--no-stretch")
+    [collage] = placed["fragment"]["collages"]
+    assert [key["at"] for key in collage["scale"]] == [10, 10.5]
+    assert collage["cells"][1]["until"] == pytest.approx(10.6, abs=0.02)
+    assert collage["cells"][2]["lands"] == pytest.approx(10.3, abs=0.02)
+    assert collage["cells"][1]["box"] == {"width": 0.5, "height": 0.25}
+
+
+def test_a_moving_window_has_no_dark_edge(folder):
+    scale = [{"at": 0, "value": 0.7}, {"at": 29 / FPS, "value": 1.3}]
+    cells = [window(WHITE, box(0.3, 0.3, 0.31, 0.17), border={}, flash={})]
+    frames = built_draft(cells, scale=scale, background="white")
+    assert frames[:30].min() > 245
+
+
+def test_a_boxed_cell_can_open_into_the_next_shot(folder):
+    cells = [window(WHITE, box(0.1, 0.5))]
+    frames = built_draft(cells, opens={"cell": 1, "from": 0.4})
+    assert colour_at(frames, 10, 90, 160) == "black"
+    assert colour_at(frames, 29, 5, 5) == "white"
+    assert colour_at(frames, 29, 175, 315) == "white"
+
+
+def test_a_cell_counts_as_shown_at_its_largest_scale(folder):
+    cells = [window(WHITE, box(width=0.25, height=0.25))]
+    plain = pmag("build", edit(cells))["warnings"]
+    grown = pmag(
+        "build",
+        edit(cells, scale=[{"at": 0, "value": 1}, {"at": 0.5, "value": 4}]),
+    )["warnings"]
+    assert not any("Collage 1 cell" in each for each in plain)
+    assert any("Collage 1 cell 1" in each for each in grown)
+
+
+def test_a_shot_under_the_background_with_no_cell_on_screen_renders(folder):
+    frames = built_draft([window(WHITE, until=0.4)])
+    assert colour_at(frames, 20, 90, 160) == "black"
+
+
+@pytest.mark.parametrize(
+    ("size", "cell", "scale", "refused"),
+    [
+        (None, box(width=2, height=2), 1, False),
+        (None, box(width=2, height=0.25), 1.1, True),
+        ("2160x3840", box(width=2, height=0.25), 1, True),
+        ("2160x3840", box(width=1, height=1), 1, False),
+    ],
+)
+def test_a_cell_too_big_to_make_is_refused(folder, size, cell, scale, refused):
+    if size:
+        pmag("set-folder", f"presets.formats.reels_vertical.size={size}")
+    given = edit([window(RED, cell)], scale=scale)
+    if not refused:
+        pmag("build", given, "--dry-run")
+        return
+    said = fails("build", given, "--dry-run")
+    assert "Collage 1 cell 1: in reels_vertical" in said
+    assert "Fix:" in said
+
+
+def test_the_largest_scale_is_taken_while_the_cell_shows(folder):
+    cells = [window(WHITE, box(width=0.25, height=0.25), until=0.2)]
+    scale = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 4}]
+    built = pmag("build", edit(cells, scale=scale))
+    assert not any("Collage 1 cell" in each for each in built["warnings"])
+    [collage] = load_revision(folder).collages
+    assert largest_scale(collage, collage.cells[0], 2) == 1
+
+
+@pytest.mark.parametrize(("first", "second"), [(0.5, 0.9), (0.9, 0.7)])
+def test_a_picked_cell_that_ends_before_its_outline_is_refused(folder, first, second):
+    cells = [
+        window(RED, picked=True, until=first),
+        window(BLUE, picked=True, until=second),
+        window(WHITE),
+    ]
+    given = edit(cells, highlight={"at": 0.5, "spacing": 0.2})
+    assert "until" in fails("build", given)
+
+
+def test_a_cell_cant_open_before_its_flash_ends(folder):
+    cells = [window(WHITE, flash={"seconds": 0.5})]
+    early = edit(cells, opens={"cell": 1, "from": 0.4})
+    assert "flash" in fails("build", early)
+    pmag("build", edit(cells, opens={"cell": 1, "from": 0.5}))

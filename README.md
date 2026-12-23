@@ -256,7 +256,8 @@ real clips, but how the movement looks has not been judged by eye, so watch the 
 `pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
 `pmag set-folder`, and every clip is converted for you.
 
-**Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
+**Your own touches.** Add a logo or watermark with `pmag pictures add`, or turn a thing in one
+of your clips into a sticker with `pmag pictures from-clip`. Add sound effects
 with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no
 licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
 and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
