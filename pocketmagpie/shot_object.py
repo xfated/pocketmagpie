@@ -75,9 +75,12 @@ def shot_shown_at(
     fps: float,
     video_of: Callable[[File], Video] = moving_video,
 ) -> Shot:
+    return shot_numbered(folder, cut, shot_number_at(cut, at, fps), video_of)
+
+
+def shot_number_at(cut: Revision, at: Seconds, fps: float) -> int:
     firsts = [frame_at(starts, fps) for _, starts in reel_starts(cut.clips)]
-    number = bisect_right(firsts, frame_at(at, fps))
-    return shot_numbered(folder, cut, number, video_of)
+    return bisect_right(firsts, frame_at(at, fps))
 
 
 def refuse_past_shot(
@@ -217,6 +220,14 @@ def object_in_shot(
     return ObjectInShot(made_from, region, matte)
 
 
+def _filmed_frames(shot: Shot, filmed: Filmed, fps: float) -> list[int]:
+    slots = range(frame_at(shot.ends, fps) - frame_at(shot.starts, fps))
+    return [
+        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
+        for slot in slots
+    ]
+
+
 def zone_in_shot(
     folder: Folder,
     shot: Shot,
@@ -229,10 +240,7 @@ def zone_in_shot(
     zone = _outlined_zone(shot, number)
     filmed = Filmed.of(folder, shot.file, shot.clip)
     first = frame_at(shot.starts, fps)
-    frames = [
-        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
-        for slot in range(frame_at(shot.ends, fps) - first)
-    ]
+    frames = _filmed_frames(shot, filmed, fps)
     shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
     thing = zone.object and zone.object.model_copy(update={"soft": 0})
     window = window_of(filmed, shape, thing, frames)
@@ -261,10 +269,7 @@ def scenery_in_shot(
         return lambda reel_frame: np.eye(3)
     filmed = Filmed.of(folder, shot.file, shot.clip)
     first = frame_at(shot.starts, fps)
-    frames = [
-        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
-        for slot in range(frame_at(shot.ends, fps) - first)
-    ]
+    frames = _filmed_frames(shot, filmed, fps)
     whole_source = np.array([[0.0, 0.0], [1.0, 1.0]])
     low, high = in_frame(whole_source, shot, part, frame, surround) * frame
     across, down = (high - low) / filmed.size

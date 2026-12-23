@@ -13,7 +13,7 @@ from pocketmagpie.assemble import (
     last_revision,
     load_revision,
 )
-from pocketmagpie.effects import Use
+from pocketmagpie.effects import Use, magpie
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
@@ -114,7 +114,7 @@ def _lay_effects(
         what = f"effect {number} {use.effect}"
         if use.settings.get("object") or use.settings.get("around"):
             dropped.append(_dropped(what, use.from_, use.to, old_object))
-        elif use.effect == "magpie":
+        elif use.effect == magpie.NAME:
             dropped.append(_dropped(what, use.from_, use.to, old_spot))
         elif frame_at(use.from_, fps) >= old_end:
             dropped.append(_dropped(what, use.from_, use.to, unseen))

@@ -20,8 +20,7 @@ FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
-# A magpie is refused unless it has time to land.
-EFFECT_TIMES = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
+TIMES_LONG_ENOUGH_TO_LAND = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
 RESAMPLED_EDGE_SHARE = 0.06
@@ -132,7 +131,7 @@ def cache_state(cache: Path) -> dict[str, int]:
 
 
 def effect_canvas(cache: Path, name: str = "") -> effects.Canvas:
-    start, end = EFFECT_TIMES.get(name, (EFFECT_FROM, EFFECT_TO))
+    start, end = TIMES_LONG_ENOUGH_TO_LAND.get(name, (EFFECT_FROM, EFFECT_TO))
     return effects.Canvas(EDGE, EDGE, FPS, start, end, cache, 0, CLIP_FRAMES, "effect")
 
 

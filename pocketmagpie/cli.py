@@ -5,7 +5,6 @@ import os
 import re
 import secrets
 import shlex
-from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from contextvars import ContextVar
@@ -53,7 +52,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision, reel_starts
+from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -69,6 +68,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.cutout_checks import check_command, check_of, set_check
 from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
+from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
@@ -159,6 +159,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
+from pocketmagpie.shot_object import shot_number_at
 from pocketmagpie.song import Song, analyse_song, analysis_of_placed_song
 from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_changes
 from pocketmagpie.song_cuts import TALKING_CHECK
@@ -182,7 +183,6 @@ from pocketmagpie.state import (
     and_joined,
     ask_user_to,
     config,
-    frame_at,
     mark_built,
     merge_settings,
     open_folder,
@@ -1540,18 +1540,15 @@ def _placed_magpies(folder: Folder, fps: float) -> list[dict[str, Any]]:
     cut = last_revision(folder)
     if not cut:
         return []
-    firsts = [frame_at(starts, fps) for _, starts in reel_starts(cut.clips)]
-    return [
-        {
-            "from": use.from_,
-            "to": use.to,
-            "shot": bisect_right(firsts, frame_at(use.from_, fps)),
-            "x": use.settings.get("x", 0.5),
-            "y": use.settings.get("y", 0.7),
-        }
-        for use in cut.effects
-        if use.effect == "magpie"
-    ]
+    settings = effects.find(magpie.NAME).settings
+    found = []
+    for use in cut.effects:
+        if use.effect != magpie.NAME:
+            continue
+        perch = settings.model_validate(use.settings).model_dump(include={"x", "y"})
+        shot = shot_number_at(cut, use.from_, fps)
+        found.append({"from": use.from_, "to": use.to, "shot": shot, **perch})
+    return found
 
 
 @app.command("save-vibe")
