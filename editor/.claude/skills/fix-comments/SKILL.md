@@ -77,7 +77,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
    - order: `pmag edit move <number> --to <number>`;
    - speed: `pmag edit speed <number> <speed>`;
    - framing: `pmag edit crop <number> --format <format>`;
-   - colour: `pmag edit look <name> --strength <0 to 1>`;
+   - colour: find what makes it, the shot's own grade or zones, the reel's grade, a `colour_map`
+     over the reel or its look, and change that one (grade);
    - transitions, effects and sounds: `pmag build` with the whole `clips`, `effects` or
      `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
      one-shot reel.

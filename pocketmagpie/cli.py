@@ -3003,9 +3003,9 @@ def contact_sheet(
         bool,
         typer.Option(
             "--grade",
-            help="The clips of the reel instead, each without and with its grade "
-            "and the grade of the reel, in rows of clips and in the shape of the "
-            "first draft format.",
+            help="The clips of the reel instead, each before, without its grade, "
+            "the grade of the reel and the look, and after, with them, in rows of "
+            "clips and in the shape of the first draft format.",
         ),
     ] = False,
     clip: Annotated[
@@ -3115,7 +3115,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -3480,9 +3480,11 @@ def scopes_of_files(
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
-    _print_scopes(
-        file_grades.file_scopes(announced_folder(), clips or [], spot), as_json
-    )
+    answer = file_grades.file_scopes(announced_folder(), clips or [], spot)
+    if as_json:
+        _print_json(answer)
+    else:
+        _say_scopes(answer)
 
 
 @graded.command("export")
@@ -3548,6 +3550,7 @@ def scopes_(
             help="With --at: the second of the clip. Default the middle of the shot."
         ),
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Measure the light and colour of the clips of the reel. It changes nothing.
@@ -3566,20 +3569,23 @@ def scopes_(
     warmth and tint for one spot of the shot. project gives the light, black, white,
     grey, red and blue of every analysed clip that isn't left out, in the reel or
     not, before any match or grade, and their median (typical), so that a shot can be
-    brought to the look of the others; it is null before pmag analyse.
+    brought to the look of the others; it is null before pmag analyse. With --json, a
+    long answer has page and pages: read the rest of clips with --page. project is
+    the same on every page.
     """
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
     made = scopes.scopes(announced_folder(), clip, spot)
     unasked = None if at is not None else {"clips": {"__all__": {"point"}}}
-    _print_scopes(made.model_dump(exclude=unasked), as_json)
-
-
-def _print_scopes(answer: dict[str, Any], as_json: bool) -> None:
+    answer = made.model_dump(exclude=unasked)
     if as_json:
-        _print_json(answer)
-        return
+        _print_page(answer, page, "clips")
+    else:
+        _say_scopes(answer)
+
+
+def _say_scopes(answer: dict[str, Any]) -> None:
     for each in answer["clips"]:
         footage = f" ({each['footage']})" if "footage" in each else ""
         say(f"Clip {each['clip']}{footage}")

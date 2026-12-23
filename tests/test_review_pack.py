@@ -37,6 +37,7 @@ from pocketmagpie.state import CheckSettings, UserError
 from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
+CHOSEN_LOOK = {"strength": 1}
 CUT = {"transition": "cut"}
 MIX = {"transition": "mix", "length": 0.1}
 
@@ -66,7 +67,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
     assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
-    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted"]
+    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted", "no_look"]
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -155,7 +156,7 @@ def reel(lengths, thens, effects=(), insets=()):
         revision=1,
         parent=None,
         command="build",
-        settings=ProjectSettings.model_validate({}),
+        settings=ProjectSettings.model_validate({"look": CHOSEN_LOOK}),
         clips=clips,
         effects=list(effects),
         insets=list(insets),
@@ -257,8 +258,8 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.7)
-    [entry, unseen] = pmag("review-pack")["to_fix"]
-    assert unseen["what"] == "not_vetted"
+    [entry, unseen, unchosen] = pmag("review-pack")["to_fix"]
+    assert (unseen["what"], unchosen["what"]) == ("not_vetted", "no_look")
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
@@ -274,7 +275,7 @@ def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     pack = pmag("review-pack")
     [warning] = pack["warnings"]
     assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
-    [entry, _] = pack["to_fix"]
+    [entry, _, _] = pack["to_fix"]
     assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
 
 
@@ -768,6 +769,134 @@ def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
     )
     assert entry.detail.endswith(" more.")
     assert len(json.dumps(entry.detail)) <= 162
+
+
+def toned(start, end, name="colour_map", **settings):
+    return effect(name, start, end) | {"settings": settings}
+
+
+def dressed(*effects, **settings):
+    cut = reel([1.0], [CUT], effects)
+    cut.settings = ProjectSettings.model_validate(settings)
+    return cut
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        dressed(),
+        dressed(look={"preset": None}),
+        dressed(look={"preset": None, "strength": 1}),
+        dressed(toned(0, 0.4)),
+        dressed(toned(0, 1, mask={"matte": "wipe"})),
+        dressed(toned(0, 1, "tone", object={"shot": "s1"})),
+        dressed(toned(0, 1, "fade")),
+        dressed(toned(0, 0.4), toned(0, 0.4, "tone")),
+        dressed(toned(0.6, 100)),
+        dressed(look={"strength": 0}),
+        dressed(look={"preset": "another", "strength": 0}),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(grade={"warmth": 0.2, "tint": 0.1}),
+        dressed(toned(0, 1, strength=0)),
+        dressed(toned(0, 1, strength=[{"at": 0, "value": 0}])),
+        dressed(toned(0, 1, "tone")),
+        dressed(toned(0, 1, "tone", saturation=0, x=0.5, width=1)),
+        dressed(toned(0, 1, "tone", saturation=-1, width=0.5)),
+        dressed(toned(0, 1, "tone", saturation=-1, x=0.4)),
+        dressed(toned(0, 1, "tone", saturation=-1, y=0.6)),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                saturation=-1,
+                height=[{"at": 0, "value": 1}, {"at": 1, "value": 0.5}],
+            )
+        ),
+    ],
+    ids=[
+        "default-look",
+        "no-preset",
+        "no-preset-at-another-strength",
+        "short-colour-map",
+        "masked",
+        "on-an-object",
+        "another-effect",
+        "overlapping",
+        "past-the-end",
+        "look-at-no-strength",
+        "another-preset-at-no-strength",
+        "look-a-built-in-vibe-brought",
+        "white-balance-only",
+        "colour-map-at-no-strength",
+        "colour-map-keyed-at-no-strength",
+        "tone-as-shot",
+        "tone-with-defaults-written-out",
+        "tone-on-a-narrow-box",
+        "tone-off-centre",
+        "tone-lower",
+        "tone-on-a-box-that-shrinks",
+    ],
+)
+def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
+    [entry] = listed(cut)
+    assert (entry.what, entry.at, entry.shots) == ("no_look", None, [])
+    assert entry.detail.startswith("Nobody chose a look")
+    assert not entry.detail.endswith("…")
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        dressed(grade={"warmth": 0.2, "contrast": 0.1}),
+        dressed(look={"preset": "another"}),
+        dressed(look={"strength": 0.7}),
+        dressed(toned(0, 1)),
+        dressed(toned(0, 0.5, "tone", saturation=-1, mask=None, object=None)),
+        dressed(toned(0, 0.25), toned(0.5, 0.75, "tone", contrast=0.2)),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.7}),
+        dressed(vibe="my_own", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                exposure=[{"at": 0, "value": 0}, {"at": 1, "value": 1}],
+                x=0.4,
+                width=1,
+                height=1,
+            ),
+            toned(0, 1, "tone", saturation=-1, x=0.5, width=1),
+        ),
+    ],
+    ids=[
+        "reel-grade",
+        "another-preset",
+        "another-strength",
+        "long-colour-map",
+        "tone-over-half",
+        "short-ones-that-reach-half",
+        "vibe-look-changed",
+        "saved-vibe",
+        "keyed-tone-beside-an-off-centre-one",
+    ],
+)
+def test_a_reel_with_a_look_of_its_own_is_not_listed(cut):
+    assert listed(cut) == []
+
+
+def test_no_look_comes_before_the_song_changes():
+    entries = listed(
+        dressed(),
+        song_parts=[part(0, 2.0, changes=False), part(0.5, 1.8)],
+        cut_short=[short(1)],
+    )
+    assert [each.what for each in entries] == [
+        "no_look",
+        "song_change",
+        "even_pace",
+        "cut_short",
+    ]
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():
