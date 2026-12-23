@@ -1,6 +1,7 @@
 import json
 from functools import cache
 from pathlib import Path
+from threading import Event
 
 import map_data
 import numpy as np
@@ -8,7 +9,7 @@ import pytest
 import test_transitions
 from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
 
-from pocketmagpie import effects
+from pocketmagpie import effects, render
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
@@ -162,3 +163,29 @@ def test_frames_of_footage_between_the_reels_frames_are_the_drafts(folder, monke
     pmag("build", json.dumps({"clips": [{"clip": clip, "in": 0.1, "until": 1.0}]}))
 
     assert_drawn_as_in_the_draft(folder, [7, 11, 16, 22, 29])
+
+
+def test_an_interrupted_draft_does_not_render_its_stopped_shots_again(
+    folder, monkeypatch
+):
+    started = Event()
+    starts = []
+
+    def killed_with_the_draft(folder, make, *given):
+        def one_ffmpeg(*command, **options):
+            starts.append(command)
+            started.set()
+            return run_tool("sh", "-c", "sleep 1; exit 1")
+
+        play(folder, one_ffmpeg, *given)
+
+    play = render._play
+    monkeypatch.setattr(render, "_play", killed_with_the_draft)
+    source = folder.root / "any.mp4"
+
+    with pytest.raises(KeyboardInterrupt), render._segments_in_parallel(folder) as make:
+        make(folder, "shot", [(source, "0", 1.0)], [], 60)
+        started.wait()
+        raise KeyboardInterrupt
+
+    assert len(starts) == 1

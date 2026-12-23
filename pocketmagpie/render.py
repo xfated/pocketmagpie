@@ -14,6 +14,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
+from threading import Event
 from typing import NamedTuple
 
 from pydantic import Field, ValidationError
@@ -35,6 +36,7 @@ from pocketmagpie import (
     steady,
     text_engine,
     timing,
+    tools,
     transitions,
     zones,
 )
@@ -833,6 +835,8 @@ def _frames_to_pick_the_same_picture(
 def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
     settings = folder_settings(folder).health
     started: dict[Path, Future[Path]] = {}
+    stopped = tools.stop.get() or Event()
+    outer_stop = tools.stop.set(stopped)
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) // 2)) as threads:
 
         def make(
@@ -860,9 +864,15 @@ def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
             yield make
             for each in started.values():
                 each.result()
-        except BaseException:
+        except BaseException as error:
+            # Ctrl-C also ends the running ffmpegs, and without this each worker would
+            # take that for a failure and render its shot again.
+            if not isinstance(error, Exception):
+                stopped.set()
             threads.shutdown(cancel_futures=True)
             raise
+        finally:
+            tools.stop.reset(outer_stop)
 
 
 def followed(
