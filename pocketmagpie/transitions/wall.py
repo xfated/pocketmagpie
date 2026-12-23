@@ -179,7 +179,10 @@ def _saved_wall(wall: Wall, on: Window, seed: int) -> Path:
 
 
 @transition(
-    examples=[{}, {"across": 8, "seed": 3}], length=2.8, shots_needed=FEWEST_SHOTS
+    examples=[{}, {"across": 8, "seed": 3}],
+    length=2.8,
+    shots_needed=FEWEST_SHOTS,
+    reads_earlier_shots=True,
 )
 def wall(
     on: Window,

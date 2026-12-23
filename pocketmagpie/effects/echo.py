@@ -78,6 +78,7 @@ def _faded(join: Join, share: float) -> str:
         {"count": 2, "gap": 0.15, "join": "darken"},
     ],
     over_its_span=True,
+    reads_earlier_frames=True,
 )
 def echo(
     on: Canvas,
