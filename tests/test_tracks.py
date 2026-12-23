@@ -353,9 +353,10 @@ def test_a_restored_id_never_equals_the_name_of_another_track(pmag, old_project)
 def test_an_export_holds_a_track_whose_name_looks_like_scratch(
     pmag, old_project, tmp_path, names
 ):
-    for name in names:
+    for name in names[:-1]:
+        pmag("track", "new", name)
         pmag("track", "remove", name)
-        assert pmag("track", "new", name).exit_code == 0
+    assert pmag("track", "new", names[-1]).exit_code == 0
     set_brief(active_folder(), {"mood": "wild"})
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
@@ -364,12 +365,45 @@ def test_an_export_holds_a_track_whose_name_looks_like_scratch(
     assert brief(active_folder()).mood == "wild"
 
 
-def test_a_lost_list_gets_the_first_tracks_name_back(pmag, old_project, tmp_path):
+@pytest.mark.parametrize("others", [[], ["Grand"]])
+def test_a_lost_list_gets_the_first_tracks_name_back(
+    pmag, old_project, tmp_path, others
+):
     pmag("track", "rename", "first", "Couple story")
-    pmag("track", "new", "Grand")
+    for name in others:
+        pmag("track", "new", name)
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
     tracks_path(old_project.root).unlink()
     assert pmag("import", zip_path, "--project").exit_code == 0
     kept = saved_tracks(old_project.root)
-    assert [track.name for track in kept.tracks] == ["Couple story", "Grand"]
+    assert [track.name for track in kept.tracks] == ["Couple story", *others]
+
+
+def test_a_removed_first_track_never_takes_the_name_of_an_open_one(
+    pmag, old_project, tmp_path
+):
+    pmag("track", "rename", "first", "Couple story")
+    pmag("track", "new", "Grand")
+    pmag("track", "remove", "first")
+    pmag("track", "new", "Couple story")
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    assert pmag("import", zip_path, "--project").exit_code == 0
+    names = [track.name for track in saved_tracks(old_project.root).tracks]
+    assert names == ["First track", "Grand", "Couple story"]
+
+
+def test_a_zip_with_a_track_name_that_could_fool_the_terminal_is_refused(
+    pmag, old_project, tmp_path
+):
+    pmag("track", "new", "Grand")
+    kept = saved_tracks(old_project.root)
+    kept.named("grand").name = "Gr\x1b[2Jand"
+    kept.save(tracks_path(old_project.root))
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    result = pmag("import", zip_path, "--project")
+    assert "list of tracks is broken" in result.stderr

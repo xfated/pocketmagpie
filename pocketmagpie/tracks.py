@@ -134,8 +134,12 @@ def _found(candidates: Iterable[Track], asked: str) -> Track:
     return named[0]
 
 
+def checked_track_name(name: str) -> str:
+    return checked_text(name, NAME_LENGTH, "A track name", minimum=1)
+
+
 def _checked_name(kept: Tracks, name: str, renamed: str | None = None) -> str:
-    name = checked_text(name, NAME_LENGTH, "A track name", minimum=1)
+    name = checked_track_name(name)
     others = [track for track in kept.open() if track.id != renamed]
     taken = {word for each in others for word in (each.name.casefold(), each.id)}
     if name.casefold() in taken:
@@ -289,15 +293,21 @@ def holds_work(folder: Folder) -> bool:
     return any((folder.own / name).exists() for name in COPIED_FILES + COPIED_FOLDERS)
 
 
+def adds_tracks(root: Path, theirs: Tracks) -> bool:
+    if not tracks_path(root).exists():
+        return True
+    return bool(tracks_only_in(theirs, saved_tracks(root)))
+
+
 def tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
     known = {track.id for track in mine.tracks}
     return [track for track in theirs.tracks if track.id not in known]
 
 
 def add_tracks(root: Path, theirs: Tracks) -> None:
-    unnamed = not tracks_path(root).exists()
+    list_lost = not tracks_path(root).exists()
     with changed_tracks(root) as kept:
-        if unnamed:
+        if list_lost and FIRST_TRACK in theirs.open_ids():
             kept.named(FIRST_TRACK).name = theirs.named(FIRST_TRACK).name
         for track in tracks_only_in(theirs, kept):
             try:

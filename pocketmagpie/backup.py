@@ -40,13 +40,17 @@ from pocketmagpie.state import (
     file_sha256,
     locked,
     refuse_devices,
-    saved_tracks,
     tilde,
     tracks_path,
     write_atomically,
     write_new,
 )
-from pocketmagpie.tracks import add_tracks, holds_work, tracks_only_in
+from pocketmagpie.tracks import (
+    add_tracks,
+    adds_tracks,
+    checked_track_name,
+    holds_work,
+)
 
 MANIFEST_NAME = "pocketmagpie-export.json"
 CONFIG_NAME = "home/config.json"
@@ -510,9 +514,11 @@ def _more_tracks(
         raise refuse_zip("The zip's list of tracks is too big")
     try:
         theirs = Tracks.model_validate_json(archive.read(TRACKS_NAME))
-    except ValidationError:
+        for track in theirs.tracks:
+            checked_track_name(track.name)
+    except (ValidationError, UserError):
         raise refuse_zip("The zip's list of tracks is broken") from None
-    if not starts_empty and not tracks_only_in(theirs, saved_tracks(active_root())):
+    if not starts_empty and not adds_tracks(active_root(), theirs):
         statuses[TRACKS_NAME] = "same"
         return None
     theirs.claude = None
