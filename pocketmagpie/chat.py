@@ -418,14 +418,18 @@ def is_running() -> bool:
     return running_chat() is not None
 
 
-def is_running_in_a_terminal() -> bool:
+def terminal_chat() -> RunningChat | None:
     running = running_chat()
-    return running is not None and not running.page
+    return running if running and not running.page else None
+
+
+def is_running_in_a_terminal() -> bool:
+    return terminal_chat() is not None
 
 
 def end_in_terminal_and_give_session() -> str | None:
-    running = running_chat()
-    if not running or running.page:
+    running = terminal_chat()
+    if not running:
         return None
     if not running.session:
         raise UserError(CANNOT_MOVE)

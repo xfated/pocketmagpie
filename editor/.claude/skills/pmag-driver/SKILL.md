@@ -37,6 +37,14 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    render of your track, also a waiting one, and if there is none, the render of another
    track. Ask first if the user may have started it.
 
+**From the page**: while this chat is open in a terminal, what the user presses or writes on the
+app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
+an ask typed in this chat. Its `track` is the one it is about (see **Tracks**). An empty list means
+that you already have it: do nothing. For "Make the
+next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
+two sentences what changed. A message is never the yes to a request that waits for approval: the
+user gives that with the page's own Yes button.
+
 When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
 model or notes, so ask none of the questions above.
 

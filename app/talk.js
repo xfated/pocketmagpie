@@ -7,7 +7,7 @@ const NEAR_END_PIXELS = 40;
 const WIDE = window.matchMedia("(min-width: 1001px)");
 const KEYBOARD = window.matchMedia("(pointer: fine)");
 
-let state = { lines: [], working: false, in_terminal: false };
+let state = { lines: [], working: false, in_terminal: false, terminal_listens: false };
 let view = null;
 let suggestedFor = null;
 let afterBringing = null;
@@ -23,21 +23,29 @@ export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
   state = found;
-  if (!found.in_terminal && !bringing) afterBringing = null;
+  if (!mustBring() && !bringing) runOrDropWhatWaited();
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
   $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
   if (isOpen()) render();
   return true;
 }
 
+const mustBring = () => state.in_terminal && !state.terminal_listens;
+
 export function askClaude(action) {
-  if (!state.in_terminal) {
+  if (!mustBring()) {
     afterBringing = null;
     return action();
   }
   afterBringing = action;
   openTalk();
   view.bring.focus({ preventScroll: true });
+}
+
+function runOrDropWhatWaited() {
+  const action = afterBringing;
+  afterBringing = null;
+  if (state.terminal_listens) action?.();
 }
 
 export function openWithProblem() {
@@ -102,11 +110,12 @@ function build() {
     el("p", {}, "Claude is working…"),
     button("plain", "Stop", stopClaude),
   );
-  const bring = button("go", "Bring Claude here", bringClaude);
+  const bring = button("plain", "Bring Claude here", bringClaude);
+  const where = el("p");
   const elsewhere = el(
     "div",
     { className: "talk-elsewhere", role: "status" },
-    el("p", {}, "Claude is open in Terminal. Bring it here to carry on: your conversation comes along, and Claude stops there."),
+    where,
     bring,
   );
   const ideas = el("div", { className: "row talk-ideas" });
@@ -146,7 +155,7 @@ function build() {
     problem,
     form,
   );
-  return { close, lines, working, elsewhere, bring, ideas, problem, box, typing };
+  return { close, lines, working, elsewhere, where, bring, ideas, problem, box, typing };
 }
 
 const send = (text, fromBox) => text.trim() && askClaude(() => sendNow(fromBox ? view.box.value : text, fromBox));
@@ -163,6 +172,10 @@ async function sendNow(text, fromBox) {
   view.typing.save();
 }
 
+const BRING_TO_CARRY_ON =
+  "Claude is open in Terminal. Bring it here to carry on: your conversation comes along, and Claude stops there.";
+const ANSWERS_IN_TERMINAL =
+  "Claude is open in Terminal. What you press or write here goes there, and Claude answers there. You can also move the conversation here.";
 const SPEAKERS = { you: "You", claude: "Claude", pmag: "Problem" };
 
 function lineNode(line) {
@@ -171,7 +184,7 @@ function lineNode(line) {
     { className: `said ${line.from}${line.waiting ? " waiting" : ""}` },
     el("span", { className: "who" }, SPEAKERS[line.from]),
     el("p", {}, line.text),
-    line.waiting && el("small", {}, "Waiting for Claude to finish"),
+    line.waiting && el("small", {}, state.terminal_listens ? "On its way to Claude in Terminal" : "Waiting for Claude to finish"),
   );
 }
 
@@ -181,7 +194,7 @@ function render() {
   let changed = false;
   const shown = state.lines.length ? state.lines : [null];
   shown.forEach((line, at) => {
-    const key = JSON.stringify(line);
+    const key = JSON.stringify([line, line?.waiting && state.terminal_listens]);
     const old = lines.children[at];
     if (old?.drawn === key) return;
     const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you’d like different, or ask a question.");
@@ -193,6 +206,8 @@ function render() {
   while (lines.children.length > shown.length) lines.lastChild.remove();
   view.working.hidden = !state.working;
   view.elsewhere.hidden = !state.in_terminal;
+  view.where.textContent = mustBring() ? BRING_TO_CARRY_ON : ANSWERS_IN_TERMINAL;
+  view.bring.className = mustBring() ? "go" : "plain";
   if (changed && atEnd) lines.scrollTop = lines.scrollHeight;
   suggest();
 }

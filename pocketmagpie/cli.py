@@ -31,6 +31,7 @@ from pocketmagpie import (
     eyes,
     file_grades,
     health,
+    inbox,
     localmodel,
     maps,
     mattes,
@@ -246,6 +247,7 @@ from pocketmagpie.tags import (
     tag_groups,
     tagged_clips,
 )
+from pocketmagpie.talk import read_from_page
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
@@ -647,7 +649,7 @@ def _fail(message: object, code: int) -> NoReturn:
 
 
 def _unrecorded(args: list[str]) -> bool:
-    return args[:1] in ([], ["shell"])
+    return args[:1] in ([], ["shell"]) or args == ["inbox", "--wake"]
 
 
 class Commands(TyperGroup):
@@ -7157,6 +7159,32 @@ def withdraw_a_question(
     """Take an open question off the app."""
     found = withdraw_question(announced_folder(), id_)
     _print_question(found, {}, as_json)
+
+
+@app.command("inbox")
+def inbox_(
+    wake: Annotated[bool, typer.Option("--wake", hidden=True)] = False,
+    as_json: Json = False,
+) -> None:
+    """Show what the user pressed or wrote on the page for the Claude that is open in
+    a terminal. Claude reads each message once.
+    """
+    if wake:
+        if inbox.wait_to_wake_claude():
+            print(inbox.WAKE_WORDS, file=sys.stderr)
+            raise typer.Exit(inbox.WAKE_CODE)
+        return
+    found = read_from_page() if actor() == "claude" else inbox.unread()
+    rows = [
+        each.model_dump(mode="json", include={"text", "track", "at"}) for each in found
+    ]
+    if as_json:
+        _print_json({"messages": rows})
+        return
+    for row in rows:
+        say(row["text"])
+    if not rows:
+        say("Nothing from the page is waiting.")
 
 
 @app.command("comment")

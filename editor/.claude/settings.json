@@ -32,6 +32,19 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pmag inbox --wake",
+            "asyncRewake": true,
+            "rewakeSummary": "From the PocketMagpie page",
+            "timeout": 604800
+          }
+        ]
+      }
     ]
   },
   "autoMemoryEnabled": false,

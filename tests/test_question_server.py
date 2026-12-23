@@ -105,10 +105,13 @@ def test_the_page_learns_that_claude_has_the_answer_or_why_not(
     answer(address, folder)
     [card] = listed(address)["answered"]
     assert (card["read"], card["problem"]) == (False, server.NOT_READ)
-    busy = {"working": True, "waiting": False}
-    with monkeypatch.context() as patched:
-        patched.setattr(talk.Talk, "state", lambda *args: busy)
-        assert listed(address)["answered"][0]["problem"] is None
+    idle = {"working": False, "terminal_listens": False, "lines": []}
+    for has_it in ("working", "terminal_listens"):
+        with monkeypatch.context() as patched:
+            patched.setattr(
+                talk.Talk, "state", lambda *args, on=has_it: idle | {on: True}
+            )
+            assert listed(address)["answered"][0]["problem"] is None
     talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
     talk._add(folder, talk._line("claude", "One moment."))
     talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
