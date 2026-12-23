@@ -19,7 +19,12 @@ def folder(tmp_path):
 @pytest.fixture
 def watched(monkeypatch):
     found = {}
-    monkeypatch.setattr(tags, "saved_parts", lambda folder, files: found)
+
+    def saved_parts(folder, files):
+        assert folder.root
+        return {file.clip: found[file.clip] for file in files if file.clip in found}
+
+    monkeypatch.setattr(tags, "saved_parts", saved_parts)
     return found
 
 
@@ -174,6 +179,14 @@ def test_a_removed_tag_stays_away_until_it_is_added_again(folder, watched):
     assert saved == {"clips": {"a": {"added": [], "removed": ["car"]}}}
 
 
+def test_a_removed_word_of_the_owner_is_not_found_in_the_text(folder, watched):
+    set_note(folder, "c001", "Grandma waves.")
+    tags.add_tags(folder, "grandma", ["c001"])
+    tags.remove_tags(folder, "grandma", ["c001"])
+    assert tags.find_clips(folder, ["grandma"]) == []
+    assert [each.clip for each in tags.find_clips(folder, ["waves"])] == ["c001"]
+
+
 def test_nothing_is_removed_when_one_clip_lacks_the_tag(folder, watched):
     watched["c001"] = [part("A car.")]
     with pytest.raises(UserError, match="c002 has no tag car"):
@@ -208,10 +221,14 @@ def test_a_clip_must_match_every_word_by_tag_or_saved_text(folder, watched):
 
 
 def test_groups_come_with_the_most_clips_first(folder, watched):
-    watched["c001"] = [part("A car and a boat.")]
-    watched["c002"] = [part("A car.")]
+    watched["c001"] = [part("A car and a train.")]
+    watched["c002"] = [part("A car and a boat.")]
     groups = [(g.tag, g.clips) for g in tags.tag_groups(folder)]
-    assert groups == [("car", ["c001", "c002"]), ("boat", ["c001"])]
+    assert groups == [
+        ("car", ["c001", "c002"]),
+        ("boat", ["c002"]),
+        ("train", ["c001"]),
+    ]
 
 
 def test_left_out_and_unknown_clips_are_refused(folder, watched):
@@ -234,10 +251,12 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     assert "2 clips have no saved notes yet" in pmag("tags", "groups").stdout
     assert "cake  1 clip: c002" in pmag("tags", "groups").stdout
     assert "c001  car 0-2 s" in pmag("tags", "find", "cars").stdout
+    add("c003", 1, 2, "cake", "Cake.")
+    assert "cake  2 clips: c002, c003" in pmag("tags", "groups").stdout
     assert "Fix: pmag watch" in pmag("tags", "find", "zebra").stdout
     added = pmag("tags", "add", "Secretword", "c003", "--json")
     assert json.loads(added.stdout) == {"added": ["secretword"], "clips": ["c003"]}
-    assert "c003  secretword\n" in pmag("tags", "list", "c003").stdout
+    assert "c003  secretword; cake 1-2 s\n" in pmag("tags", "list", "c003").stdout
     removed = pmag("tags", "remove", "secretword", "c003", "--json")
     assert json.loads(removed.stdout) == {"removed": ["secretword"], "clips": ["c003"]}
     groups = json.loads(pmag("tags", "groups", "--json").stdout)
@@ -248,10 +267,25 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
         {"clip": "c001", "tags": [{"tag": "car", "spans": [{"start": 0, "end": 2}]}]}
     ]
     assert every_page("tags", "list")[0]["not_watched"] == 2
+    watched["c002"] = [part("A car.")]
+    assert "1 clip has no saved notes yet" in pmag("tags", "groups").stdout
     logged = [a.command for a in activities(folder) if a.command.startswith("tags")]
     assert "tags add <text> c003 --json" in logged
     assert "tags find <text>" in logged
     assert not any("ecretword" in c or "zebra" in c for c in logged)
+
+
+def test_a_long_list_of_tags_comes_in_pages(folder, watched):
+    many = ",".join(f"tag number {number:03d} of many" for number in range(600))
+    for clip in ("c001", "c002", "c003"):
+        tags.add_tags(folder, many, [clip])
+    pages = every_page("tags", "list")
+    assert len(pages) > 1
+    assert [row["clip"] for page in pages for row in page["clips"]] == [
+        "c001",
+        "c002",
+        "c003",
+    ]
 
 
 def test_nothing_is_said_about_watching_once_every_clip_is_watched(folder, watched):

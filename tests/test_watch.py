@@ -1417,6 +1417,16 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     by_clip = watch.saved_parts(folder, kept_clips(folder))
     assert by_clip["c001"] == watch.saved_results(folder, "c001").parts
     assert by_clip["c002"] == []
+    ready = watch.proxy_path
+
+    def missing_for_the_first_clip(folder, file):
+        if file.clip == "c001":
+            raise UserError("no copy")
+        return ready(folder, file)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(watch, "proxy_path", missing_for_the_first_clip)
+        assert watch.saved_parts(folder, kept_clips(folder)) == {"c002": []}
     monkeypatch.delitem(eyes.WATCHERS, "fake")
     assert watch.saved_parts(folder, kept_clips(folder)) == {}
     assert watch.event_actions(folder) == []
