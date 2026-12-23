@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import cut_out_size, load_saved
+from pocketmagpie.cutouts import HALF, cut_out_size, grown_matte, load_saved
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -39,9 +39,9 @@ from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.subject import (
     Piece,
-    _cut_out_number,
-    _saved_paths,
+    cut_out_number,
     landings,
+    saved_paths,
 )
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
@@ -105,7 +105,7 @@ class Scene:
     framing: Framing
     over: Sequence[Placed] = ()
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
-    every: Sequence[Layer] = ()
+    inset_layers: Sequence[Layer] = ()
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -727,14 +727,15 @@ class Span(NamedTuple):
     stop: int
 
 
+def _even_middle(outer: int, inner: int) -> int:
+    return math.trunc((outer - inner) / 4) * 2
+
+
 def shot_spans(
     file: File, shot: Box, frame: tuple[int, int], surround: Surround
 ) -> tuple[Span, Span]:
     inner = inner_size(file, shot, surround.room(frame))
-    starts = [
-        math.trunc((edge - size) / 4) * 2
-        for edge, size in zip(frame, inner, strict=True)
-    ]
+    starts = [_even_middle(*each) for each in zip(frame, inner, strict=True)]
     return Span(starts[0], starts[0] + inner[0]), Span(starts[1], starts[1] + inner[1])
 
 
@@ -798,16 +799,11 @@ def _slides_under_its_matte(inset: Inset) -> bool:
     return inset.matte_over == "frame" and keyed
 
 
+# crop moves a cut that reaches past an edge back inside, so the matte is padded first.
 def _cut_to_the_box(on: Placed, scene: Scene, shot_first: int) -> str:
     inset = on.layer.inset
     if inset.matte_over == "box":
         return ""
-    return _padded_cut(on, scene, shot_first)
-
-
-# crop moves a cut that reaches past an edge back inside, so the matte is padded first.
-def _padded_cut(on: Placed, scene: Scene, shot_first: int) -> str:
-    inset = on.layer.inset
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     pads, starts, padded = [], [], []
     for frame_edge, box_edge, keys in zip(
@@ -921,21 +917,21 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
     )
 
 
+def _picture_size(file: File, framing: Through) -> list[int]:
+    return inner_size(file, framing.part, framing.surround.room(framing.size))
+
+
 class PictureInBox(NamedTuple):
     size: list[int]
     corner: list[int]
     seen: tuple[int, int, int, int]
 
 
-def _even_middle(outer: int, inner: int) -> int:
-    return math.trunc((outer - inner) / 4) * 2
-
-
 # Where _framed_like_the_picture puts the picture, in numbers instead of filters.
 def _picture_in_box(
     file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
 ) -> PictureInBox:
-    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    inner = _picture_size(file, framing)
     if framing.cut is None:
         corner = [_even_middle(*each) for each in zip(size, inner, strict=True)]
         return PictureInBox(inner, corner, (0, 0, *size))
@@ -955,7 +951,12 @@ def _picture_in_box(
     return PictureInBox(inner, corner, (seen_from[0], seen_from[1], across, down))
 
 
-def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> tuple[list[int], Box]:
+class BoxOnFrame(NamedTuple):
+    corner: tuple[int, int]
+    grown: tuple[float, float]
+
+
+def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
     largest = box_pixels(inset, scene.frame, inset.box.largest_scale())
     shown = list(largest)
     if isinstance(inset.box.scale, list):
@@ -971,7 +972,7 @@ def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> tuple[list[int], Bo
         )
     )
     wide, high = (now / full for now, full in zip(shown, largest, strict=True))
-    return [left, top], (0, 0, wide, high)
+    return BoxOnFrame((left, top), (wide, high))
 
 
 def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -988,10 +989,10 @@ def _on_the_frame(
     matte: NDArray[np.uint8],
     part: Box,
     held: PictureInBox,
-    box: tuple[list[int], Box],
+    box: BoxOnFrame,
     frame: tuple[int, int],
 ) -> NDArray[np.bool_]:
-    (left, top), (_, _, grown_wide, grown_high) = box
+    (left, top), (grown_wide, grown_high) = box
     rows, columns = matte.shape
     part_left, part_top, part_wide, part_high = part
     across = held.size[0] * grown_wide / (part_wide * columns)
@@ -1012,11 +1013,11 @@ def _on_the_frame(
             0, left + round(high_x * grown_wide)
         ),
     ] = True
-    return np.asarray((warped > 127) & seen, bool)
+    return np.asarray((warped > HALF) & seen, bool)
 
 
 def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
-    layer = next((each for each in scene.every if each.number == number), None)
+    layer = next((each for each in scene.inset_layers if each.number == number), None)
     if layer is None:
         return lambda frame: None
     inset, file = layer.inset, layer.file
@@ -1025,8 +1026,9 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     on = ReelWindow(
         *scene.frame, scene.fps, source.frames, scene.folder.state / "cache/effects"
     )
-    pieces = [Piece.model_validate(each) for each in inset.matte.settings["pieces"]]
-    cuts = [load_saved(path) for path in _saved_paths(on, source, pieces)]
+    settings = inset.matte.settings
+    pieces = [Piece.model_validate(each) for each in settings["pieces"]]
+    cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
     held = _picture_in_box(file, framing, scene.frame, size)
@@ -1035,13 +1037,14 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
         if framing.blank or not layer.first <= frame < layer.stop:
             return None
         landed = [
-            cut.matte(_cut_out_number(on, source, cut, frame - layer.first))
+            cut.matte(cut_out_number(on, source, cut, frame - layer.first))
             for piece, cut in zip(pieces, cuts, strict=True)
             if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
         ]
         if not landed:
             return None
         union = np.maximum.reduce([_largest_part(each) for each in landed])
+        union = grown_matte(union, settings.get("dilate", 0))
         box = _box_on_frame(inset, scene, frame)
         return _on_the_frame(union, framing.part, held, box, scene.frame)
 
@@ -1129,7 +1132,7 @@ def _framed_like_the_picture(
     file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
 ) -> str:
     left, top, across, down = framing.part
-    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    inner = _picture_size(file, framing)
     whole = f"{fitted(frame, PLAIN)}," if framing.behind_the_whole_frame else ""
     return (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
@@ -1147,12 +1150,15 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
 
 
 def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
-    repainted = inset.fill or inset.flash or inset.paint
-    return bool(inset.matte and not repainted and mattes.edge_is_soft(inset.matte))
+    if not inset.matte or inset.fill or inset.flash:
+        return False
+    # A wide blend holds much of the subject's own texture, which the spread would blur.
+    blended = inset.matte.soft or (inset.within and inset.within.soft)
+    return not blended and mattes.edge_is_soft(inset.matte)
 
 
 def _whole_picture_height(file: File, framing: Through) -> float:
-    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    inner = _picture_size(file, framing)
     return inner[1] / framing.part[3]
 
 

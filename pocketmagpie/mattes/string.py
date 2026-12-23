@@ -234,6 +234,13 @@ def _other_inset_problem(
             f"string: inset {other_number} has no subject matte that shows its "
             "object. Fix: give over an inset whose matte is subject, not inverted"
         )
+    for name in ("ahead", "cells"):
+        if other.matte.settings.get(name) or getattr(other.matte, name, None):
+            return (
+                f"string: inset {other_number} shows more or less than its object, "
+                f"because of {name}, so the line would not lie on what is seen. "
+                f"Fix: leave out {name} there, or over here"
+            )
     if other.box.rotation or other.steady is not None:
         return (
             f"string: inset {other_number} is turned or steadied, so the line can't "
@@ -368,13 +375,14 @@ def _offsets(
 
 
 def _white_past_the_line(
-    rest: float, offsets: NDArray[np.float32], across: int
+    line: Line, rest: float, offsets: NDArray[np.float32], across: int
 ) -> NDArray[np.uint8]:
     edges = rest * across + (offsets[:-1] + offsets[1:]) / 2
     slopes = np.diff(offsets)
     centres = np.arange(across, dtype=np.float32) + 0.5
     away = (centres[None, :] - edges[:, None]) / np.sqrt(1 + slopes**2)[:, None]
-    return np.asarray(np.rint(np.clip(away + 0.5, 0, 1) * 255), np.uint8)
+    white = np.asarray(np.rint(np.clip(away + 0.5, 0, 1) * 255), np.uint8)
+    return white if line == "upright" else white.T
 
 
 def _frames(on: Window, poses: list[Pose], line: Line, shape: Shape) -> Iterator[bytes]:
@@ -382,8 +390,7 @@ def _frames(on: Window, poses: list[Pose], line: Line, shape: Shape) -> Iterator
 
     def drawn(pose: Pose) -> NDArray[np.uint8]:
         offsets = _offsets(pose, shape, along, on.height)
-        white = _white_past_the_line(pose.rest, offsets, across)
-        return white if line == "upright" else white.T
+        return _white_past_the_line(line, pose.rest, offsets, across)
 
     return drawn_once_while_held(poses, drawn)
 
@@ -406,7 +413,7 @@ def _draped_poses(
 ) -> list[Draped]:
     assert source.cut_outs
     across, along = _across_and_along(on, line)
-    side = drape.checked_side(over.side, line)
+    assert over.side
     gap = over.gap * on.height
     sigma = round_ * on.height
     cut_out_on = source.cut_outs(over.inset)
@@ -415,10 +422,17 @@ def _draped_poses(
     frames = range(begins, begins + source.frames)
     rests = np.array([rest_on(frame) for frame in frames], np.float32)
     edges = np.stack(
-        [drape.outermost(cut_out_on(frame), side, along, across) for frame in frames]
+        [
+            drape.outermost(cut_out_on(frame), over.side, along, across)
+            for frame in frames
+        ]
     )
-    beyond = drape.steadied(drape.beyond_rest(edges, rests * across, side, gap), on.fps)
+    beyond = drape.steadied(
+        drape.beyond_rest(edges, rests * across, over.side, gap), on.fps
+    )
     lets_go = frames.stop if over.until is None else frame_at(over.until, on.fps)
+
+    side = over.side
 
     def pose(slot: int) -> Draped:
         frame = begins + slot
@@ -445,8 +459,7 @@ def _draped_frames(
         if waves:
             places = np.arange(along + 1, dtype=np.float32)
             offsets = offsets + _ripple(waves, pose.waved_for, places, on.height)
-        white = _white_past_the_line(pose.rest, offsets, across)
-        return white if line == "upright" else white.T
+        return _white_past_the_line(line, pose.rest, offsets, across)
 
     return drawn_once_while_held(poses, drawn)
 

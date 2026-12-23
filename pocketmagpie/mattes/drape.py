@@ -64,6 +64,10 @@ def _before_the_line(side: str) -> bool:
     return side == SIDES["level"][0] or side == SIDES["upright"][0]
 
 
+def _sign(side: str) -> int:
+    return -1 if _before_the_line(side) else 1
+
+
 def outermost(
     cut_out: NDArray[np.bool_] | None, side: str, along: int, across: int
 ) -> NDArray[np.float32]:
@@ -83,8 +87,7 @@ def outermost(
 def beyond_rest(
     edges: NDArray[np.float32], rests: NDArray[np.float32], side: str, gap: float
 ) -> NDArray[np.float32]:
-    sign = -1 if _before_the_line(side) else 1
-    past = sign * (edges - rests[:, None]) + gap
+    past = _sign(side) * (edges - rests[:, None]) + gap
     return np.asarray(np.nan_to_num(np.maximum(past, 0)), np.float32)
 
 
@@ -119,5 +122,4 @@ def draped(
     wide = _widened(beyond, gap + ROUNDING_WIDTH_PART * sigma)
     on_boundaries = np.zeros(len(wide) + 1, np.float32)
     on_boundaries[1:-1] = np.maximum(wide[:-1], wide[1:])
-    sign = -1 if _before_the_line(side) else 1
-    return sign * _hull(on_boundaries)
+    return _sign(side) * _hull(on_boundaries)

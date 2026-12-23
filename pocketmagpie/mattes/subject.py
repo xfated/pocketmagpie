@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -147,7 +147,7 @@ def _clip_range(
     return rounded(start), rounded(seek + source.frames / on.fps)
 
 
-def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
+def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     found = []
     refusals = []
     rate = proxy_rate(source.folder, source.clip)
@@ -164,7 +164,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
+def cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
     seek = _seek(source) + source.skipped / on.fps
@@ -173,14 +173,26 @@ def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) ->
 
 
 def _grown_union(
-    mattes: Iterable[NDArray[np.uint8]],
+    mattes: list[NDArray[np.uint8]],
     size: tuple[int, int],
     kernel: NDArray[np.uint8] | None,
 ) -> NDArray[np.uint8]:
     union = np.zeros((size[1], size[0]), np.uint8)
     for each in mattes:
-        union = np.maximum(union, resized(each, size))
+        union = np.maximum(union, each)
     return union if kernel is None else np.asarray(cv2.dilate(union, kernel), np.uint8)
+
+
+# Each piece sets the trim of its own part, or a small one would lose its thin parts when
+# a big one lands. The trim is made on all of them together, so touching pieces get no seam.
+def _trimmed_by_piece(
+    drawn: NDArray[np.uint8], landed: list[NDArray[np.uint8]]
+) -> NDArray[np.uint8]:
+    trimmed = np.zeros_like(drawn)
+    for piece in landed:
+        own_part = np.where(smooth_edged(piece) > 0, trimmed_and_soft(drawn, piece), 0)
+        trimmed = np.maximum(trimmed, own_part.astype(np.uint8))
+    return trimmed
 
 
 def _grown_pixels(on: Window, dilate: float) -> int:
@@ -205,17 +217,17 @@ def _landed_frames(
         )
     begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
-        landed = (
-            cut.matte(_cut_out_number(on, source, cut, slot))
+        landed = [
+            resized(cut.matte(cut_out_number(on, source, cut, slot)), size)
             for each, cut in zip(pieces, cuts, strict=True)
             if _drawn_on(
                 first + slot,
                 max(frame_at(each.lands, on.fps), begins),
                 source.flash,
             )
-        )
+        ]
         drawn = smooth_edged(_grown_union(landed, size, kernel))
-        yield (trimmed_and_soft(drawn) if fine else drawn).tobytes()
+        yield (_trimmed_by_piece(drawn, landed) if fine else drawn).tobytes()
 
 
 def _ahead_frames(
@@ -231,7 +243,7 @@ def _ahead_frames(
     turned_shape = size if turns % 2 else size[::-1]
     crossings = [crossing(cut, turns, smooth) for cut in cuts]
     for slot in range(on.frames):
-        numbers = [_cut_out_number(on, source, cut, slot) for cut in cuts]
+        numbers = [cut_out_number(on, source, cut, slot) for cut in cuts]
         turned = shown_up_to(
             crossings, numbers, turned_shape, _grown_pixels(on, dilate)
         )
@@ -260,7 +272,7 @@ def _written(
     fine: bool,
 ) -> Path:
     fine = _trims_its_edge(fine, dilate, ahead)
-    paths = _saved_paths(on, source, pieces)
+    paths = saved_paths(on, source, pieces)
     size = (on.width, on.height)
     made = short_fingerprint(
         [
@@ -298,7 +310,7 @@ def _written(
 
 
 @matte(
-    version=10,
+    version=11,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
@@ -353,7 +365,7 @@ def subject(
         bool,
         Field(
             exclude_if=lambda trimmed: trimmed,
-            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill, flash or paint its colours stay as they are.",
+            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or within, its colours stay as they are.",
         ),
     ] = True,
 ) -> str:

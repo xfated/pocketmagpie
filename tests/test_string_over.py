@@ -165,6 +165,11 @@ def test_what_cannot_go_with_over_is_refused_with_a_fix(given, named):
         mattes.check("string", settings)
 
 
+def the_subject(**settings):
+    pieces = [{"at": [0.5, 0.5], "lands": 0.2}]
+    return {"matte": "subject", "settings": {"pieces": pieces, **settings}}
+
+
 def cut_out_inset(**more):
     return {
         "clip": RAMP,
@@ -173,10 +178,7 @@ def cut_out_inset(**more):
         "to": 0.8,
         "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1},
         "window": True,
-        "matte": {
-            "matte": "subject",
-            "settings": {"pieces": [{"at": [0.5, 0.5], "lands": 0.2}]},
-        },
+        "matte": the_subject(),
     } | more
 
 
@@ -203,6 +205,13 @@ def line_inset(over, **more):
         ({"inset": 2}, {"matte": None}, {}, "no subject matte"),
         ({"inset": 2}, {"from": 0.8, "to": 1}, {}, "never on screen"),
         ({"inset": 2, "until": 0.9}, {}, {}, "until"),
+        ({"inset": 2}, {"matte": the_subject(ahead="left")}, {}, "ahead"),
+        (
+            {"inset": 2},
+            {"matte": the_subject() | {"cells": {"columns": 4, "rows": 4}}},
+            {},
+            "cells",
+        ),
         (
             {"inset": 2},
             {},
@@ -254,6 +263,26 @@ def test_the_line_lies_over_the_cut_out_where_the_other_inset_shows_it(folder, p
     pmag("build", json.dumps(plan))
     refusal = fails("render", "--draft")
     assert "pmag cutouts c004" in refusal
+    save_the_square(folder)
+    pmag("render", "--draft")
+    assert_the_green_starts_level_with_the_grey(draft_frames()[10])
+
+
+def test_the_line_keeps_its_gap_to_a_cut_out_that_is_grown(folder):
+    line = line_inset({"inset": 2, "gap": 0.1})
+    grown = cut_out_inset(matte=the_subject(dilate=0.05))
+    save_the_square(folder)
+    pmag("build", json.dumps(shots(line, grown)))
+    pmag("render", "--draft")
+    red, green, blue = (draft_frames()[10][..., n].astype(int) for n in range(3))
+    middle = green.shape[1] // 2
+    is_green = (green > 80) & (red < 80) & (blue < 80)
+    assert is_green[: green.shape[0] // 2, middle].sum() == pytest.approx(
+        0.1 * green.shape[0], abs=3
+    )
+
+
+def save_the_square(folder):
     save_fake_cutouts(
         folder,
         "c004",
@@ -264,8 +293,6 @@ def test_the_line_lies_over_the_cut_out_where_the_other_inset_shows_it(folder, p
         (240, 320),
         lambda _: with_a_speck((240, 320)),
     )
-    pmag("render", "--draft")
-    assert_the_green_starts_level_with_the_grey(draft_frames()[10])
 
 
 def assert_the_green_starts_level_with_the_grey(frame):

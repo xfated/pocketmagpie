@@ -8,6 +8,7 @@ from helpers import ffmpeg, pmag, save_fake_cutouts, song_and_lengths
 from pocketmagpie import compose
 from pocketmagpie.cutouts import Of, rounded, trimmed_and_soft
 from pocketmagpie.effects.base import Mask, drawn_matte
+from pocketmagpie.mattes.subject import _trimmed_by_piece
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import open_folder
@@ -57,20 +58,18 @@ def grown_cut_out(frame):
     return area
 
 
-def mattes(folder, *, clip_in=0.0, freeze=False, **settings):
+def mattes(folder, **settings):
     piece = {"at": list(AT), "lands": 0}
     mask = Mask(matte="subject", settings={"pieces": [piece], **settings})
-    frames = SLOTS
-    length = 1 if freeze else SLOTS
-    start, end = rounded(clip_in), rounded(clip_in + length / FPS)
+    end = rounded(SLOTS / FPS)
     shape = (CUT_HIGH, CUT_WIDE)
-    save_fake_cutouts(folder, "c001", start, end, Of.things, AT, shape, grown_cut_out)
-    source = Source(folder, "c001", clip_in, freeze, 0, frames, 0)
-    drawn = drawn_matte(mask, (CUT_WIDE, CUT_HIGH), FPS, frames, folder.state, source)
+    save_fake_cutouts(folder, "c001", 0, end, Of.things, AT, shape, grown_cut_out)
+    source = Source(folder, "c001", 0, False, 0, SLOTS, 0)
+    drawn = drawn_matte(mask, (CUT_WIDE, CUT_HIGH), FPS, SLOTS, folder.state, source)
     out = folder.root.parent / "matte.gray"
     ffmpeg("-y", "-f", "lavfi", "-i", drawn, "-pix_fmt", "gray", "-f", "rawvideo", out)
     raw = out.read_bytes()
-    return np.frombuffer(raw, np.uint8).reshape(frames, CUT_HIGH, CUT_WIDE)
+    return np.frombuffer(raw, np.uint8).reshape(SLOTS, CUT_HIGH, CUT_WIDE)
 
 
 def test_the_edge_is_trimmed_and_soft_and_the_inside_stays_solid(folder):
@@ -85,7 +84,7 @@ def test_the_edge_is_trimmed_and_soft_and_the_inside_stays_solid(folder):
 def test_a_thin_pole_keeps_its_width():
     pole = np.zeros((HIGH, WIDE), np.uint8)
     pole[TOP : TOP + BOX_HIGH, WIDE // 2 : WIDE // 2 + 4] = 255
-    assert np.array_equal(trimmed_and_soft(pole), pole)
+    assert np.array_equal(trimmed_and_soft(pole, pole), pole)
 
 
 def test_a_short_spike_is_trimmed_with_the_rest_of_the_edge():
@@ -93,7 +92,7 @@ def test_a_short_spike_is_trimmed_with_the_rest_of_the_edge():
     spiked[TOP : TOP + BOX_HIGH, LEFT : LEFT + BOX_WIDE] = 255
     spike = (slice(TOP + 100, TOP + 103), slice(LEFT - 8, LEFT))
     spiked[spike] = 255
-    assert trimmed_and_soft(spiked)[spike][:, :-2].max() < 50
+    assert trimmed_and_soft(spiked, spiked)[spike][:, :-2].max() < 50
 
 
 def test_a_small_object_keeps_its_thin_parts_and_loses_less_than_a_large_one():
@@ -101,13 +100,45 @@ def test_a_small_object_keeps_its_thin_parts_and_loses_less_than_a_large_one():
     small[600:640, 300:400] = 255
     feather = (slice(618, 621), slice(400, 412))
     small[feather] = 255
-    assert trimmed_and_soft(small)[feather][1].min() > 200
+    assert trimmed_and_soft(small, small)[feather][1].min() > 200
+
+
+def test_a_small_piece_keeps_its_thin_parts_when_a_large_one_lands():
+    small = np.zeros((HIGH, WIDE), np.uint8)
+    small[600:640, 300:400] = 255
+    feather = (slice(618, 621), slice(400, 412))
+    small[feather] = 255
+    large = np.zeros_like(small)
+    large[700:1200, 100:600] = 255
+    alone = _trimmed_by_piece(small, [small])
+    together = _trimmed_by_piece(np.maximum(small, large), [small, large])
+    assert np.array_equal(together[:660], alone[:660])
+
+
+def test_touching_pieces_have_no_seam():
+    left, right = (np.zeros((HIGH, WIDE), np.uint8) for _ in range(2))
+    left[400:800, 100:300] = 255
+    right[400:800, 300:360] = 255
+    drawn = _trimmed_by_piece(np.maximum(left, right), [left, right])
+    assert drawn[600, 280:320].min() == 255
+
+
+def test_a_spike_that_grows_longer_does_not_switch_on():
+    def shown(length):
+        spiked = np.zeros((HIGH, WIDE), np.uint8)
+        spiked[TOP : TOP + BOX_HIGH, LEFT : LEFT + BOX_WIDE] = 255
+        spiked[TOP + 100 : TOP + 104, LEFT - length : LEFT] = 255
+        return int(trimmed_and_soft(spiked, spiked)[TOP + 102, LEFT - 10])
+
+    by_length = [shown(length) for length in range(12, 48)]
+    assert by_length[0] < 130 and by_length[-1] == 255
+    assert np.abs(np.diff(by_length)).max() < 60
 
 
 def test_an_object_cut_off_by_the_picture_stays_solid_there():
     half = np.zeros((HIGH, WIDE), np.uint8)
     half[HIGH // 2 :] = 255
-    drawn = trimmed_and_soft(half)
+    drawn = trimmed_and_soft(half, half)
     assert drawn[-1].min() == 255
     assert drawn[HIGH // 2 + 20 :, 0].min() == 255
 
@@ -204,16 +235,17 @@ def test_each_frame_takes_the_colour_of_its_own_frame(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("settings", "extra", "cleaned"),
+    ("settings", "shape_of_edge", "extra", "cleaned"),
     [
-        ({}, {}, True),
-        ({"fine": False}, {}, False),
-        ({"dilate": 0.01}, {}, False),
-        ({}, {"fill": "white"}, False),
+        ({}, {}, {}, True),
+        ({"fine": False}, {}, {}, False),
+        ({"dilate": 0.01}, {}, {}, False),
+        ({}, {}, {"fill": "white"}, False),
+        ({}, {"soft": 0.02}, {"outline": None}, False),
     ],
 )
 def test_only_a_fine_subject_edge_over_its_own_picture_is_cleaned(
-    folder, monkeypatch, settings, extra, cleaned
+    folder, monkeypatch, settings, shape_of_edge, extra, cleaned
 ):
     called = []
     spreading = compose.solid_colour_spread
@@ -231,6 +263,7 @@ def test_only_a_fine_subject_edge_over_its_own_picture_is_cleaned(
     matte = {
         "matte": "subject",
         "settings": {"pieces": [{"at": list(AT), "lands": 0}], **settings},
+        **shape_of_edge,
     }
     inset = {
         "clip": "c001",
