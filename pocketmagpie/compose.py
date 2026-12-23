@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-from pocketmagpie import colour, mattes, moves, shadows, steady, timing
+from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
@@ -23,7 +23,7 @@ from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
-from pocketmagpie.keys import UNIT, Key, expression
+from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.subject import landings
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
@@ -503,6 +503,30 @@ def _resized(
     return f",scale=w='{wide}':h='{high}':eval=frame"
 
 
+def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
+    box = on.layer.inset.box
+    frames = range(on.layer.first, on.layer.stop)
+    smear: list[inset_canvas.Deviations] = [(0, 0)] * len(frames)
+    if box.motion_blur:
+        smear = inset_canvas.deviations(box, frames, scene.fps, scene.frame)
+    return inset_canvas.Canvas(box, smear, frames.start, scene.fps)
+
+
+def _largest_picture(
+    on: Placed,
+    scene: Scene,
+    base: tuple[float, float],
+    unkeyed: tuple[int, int],
+) -> tuple[int, int]:
+    scale = on.layer.inset.box.scale
+    if not isinstance(scale, list):
+        return unkeyed
+    scale_on = on_frames(scale, scene.fps, SCALE)
+    largest = max(map(scale_on, range(on.layer.first, on.layer.stop)))
+    wide, high = (even_up(edge * largest) for edge in base)
+    return wide, high
+
+
 def _shadow_cast(inset: Inset, frame_height: int) -> shadows.Cast:
     assert inset.shadow
     return shadows.cast(inset.shadow, frame_height, inset.box.largest_scale())
@@ -523,7 +547,8 @@ def _shadow_chain(
     still = not inset.paint and (not inset.matte or inset.matte.matte == STILL_MATTE)
     if still:
         outline += ",trim=end_frame=1"
-    loose = isinstance(inset.box.scale, list)
+    canvas = _canvas(on, scene)
+    loose = isinstance(inset.box.scale, list) or canvas.needed
     chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
@@ -533,9 +558,15 @@ def _shadow_chain(
         share = _keyed_share(opacity, scene.fps, offset)
         chain += f",{shadows.faded(share, shadows.canvas(size, shape), label)}"
     chain += f",{shadows.inked(inset.shadow, label)}"
-    resized = _resized(on, scene, offset, _shadow_base(inset, scene, shape, size))
+    base = _shadow_base(inset, scene, shape, size)
+    resized = _resized(on, scene, offset, base)
     faded = "" if isinstance(opacity, list) else _translucent(on, scene, offset)
-    return f"{chain}{resized}{faded},{_on_shot_time(on, scene, shot_first)}[{label}]"
+    spread = ""
+    if canvas.needed:
+        picture = _largest_picture(on, scene, base, shadows.canvas(size, shape))
+        spread = canvas.filters(picture, range(on.first, on.stop), f"motion_{label}")
+    timed = _on_shot_time(on, scene, shot_first)
+    return f"{chain}{resized}{faded}{spread},{timed}[{label}]"
 
 
 def _shadow_base(
@@ -881,9 +912,13 @@ def _chain(
     shadow = None
     if inset.shadow:
         shadow = _shadow_chain(on, scene, number, shot_first, outline, size)
-    picture += (
-        f"{_scaled_and_faded(on, scene, offset)},{_on_shot_time(on, scene, shot_first)}"
-    )
+    picture += _scaled_and_faded(on, scene, offset)
+    canvas = _canvas(on, scene)
+    if canvas.needed:
+        largest = _largest_picture(on, scene, box_pixels(inset, scene.frame, 1), size)
+        shown = range(on.first, on.stop)
+        picture += canvas.filters(largest, shown, f"motion_inset{number}")
+    picture += f",{_on_shot_time(on, scene, shot_first)}"
     return picture, shadow
 
 
@@ -910,11 +945,26 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     return _overlay_at(f"{x}-overlay_w/2", f"{y}-overlay_h/2", shown)
 
 
+# overlay truncates towards zero, so a canvas that reaches past the left or top edge is
+# floored here, and the shadow's canvas and the inset's keep the same centre.
+def _canvas_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+    x, y = _centre(on, scene, shot_first)
+    shown = _enabled_while_on(on, scene, shot_first)
+    return _overlay_at(f"floor({x}-overlay_w/2)", f"floor({y}-overlay_h/2)", shown)
+
+
+def _inset_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+    placed_by = _canvas_overlay if _canvas(on, scene).needed else _overlay
+    return placed_by(on, scene, shot_first)
+
+
 # overlay truncates its x and y to whole pixels, so the shadow's corner is counted from
 # the inset's truncated one, or the hole in it would be a pixel off the inset's outline.
 def _shadow_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     inset = on.layer.inset
     box = inset.box
+    if _canvas(on, scene).needed:
+        return _canvas_overlay(on, scene, shot_first)
     if isinstance(box.scale, list):
         time = f"(t+{shot_first / scene.fps:.6f})"
         base = box_pixels(inset, scene.frame, 1)
@@ -966,7 +1016,7 @@ def stack(
             layered(
                 label,
                 number,
-                _overlay(on, scene, shot_first),
+                _inset_overlay(on, scene, shot_first),
                 on.layer.inset.blend,
                 _enabled_while_on(on, scene, shot_first),
                 after,
