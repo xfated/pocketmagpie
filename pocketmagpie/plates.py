@@ -1,6 +1,6 @@
 from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import NamedTuple, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import cv2
 import numpy as np
@@ -28,7 +28,6 @@ AROUND_THE_OBJECT = 0.03
 # A camera on a tripod measured up to 0.0006 of the height on real clips, a careful hand
 # 0.0015 to 0.005.
 MOST_CAMERA_SHIFT = 0.002
-LEAST_COMPARED = 0.5
 MOST_UNSEEN = 0.02
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
@@ -36,6 +35,7 @@ ROWS_AT_A_TIME = 128
 FILL_RADIUS = 5
 PIXELS = "gbrp16le"
 BRIGHTEST = 65535
+UNLIKE = "the picture is unlike the rest of the shot"
 
 Mask = NDArray[np.bool_]
 Deep = NDArray[np.uint16]
@@ -69,6 +69,12 @@ class _CutObject(NamedTuple):
         return np.asarray(grown_matte(matte, self.grow + further) > 0)
 
 
+class _Views(NamedTuple):
+    still: int
+    background: list[int]
+    empty: bool
+
+
 def clean_plate(
     filmed: Filmed,
     thing: SoftObject,
@@ -77,9 +83,8 @@ def clean_plate(
     source: Source,
 ) -> Path:
     cut_out = cut_out_of_shot(filmed, thing)
-    sampled = _sampled_frames(filmed, empty)
-    of_shot = _frames_between(filmed, filmed.in_, filmed.out)
-    middle = of_shot[len(of_shot) // 2]
+    of_shot = _spread(_frames_between(filmed, filmed.in_, filmed.out))
+    of_empty = _empty_frames(filmed, empty) if empty else None
     stat = source.path.stat()
     made_from = [
         PLATE_VERSION,
@@ -87,15 +92,15 @@ def clean_plate(
         thing.model_dump(mode="json"),
         [filmed.file.id, stat.st_size, source.clip_starts_at, source.to_rgb],
         source.size,
-        [sampled, middle, bool(empty), sorted(needed)],
+        [of_shot, of_empty, sorted(needed)],
     ]
     cache = filmed.folder.state / "cache/effects/plates"
     path = layer_path(cache, "plate", made_from)
     if path.exists():
         return path
     cut_object = _CutObject(load_saved(cut_out), filmed.size, thing.grow + thing.soft)
-    lined_up = _lined_up(filmed, cut_object, sampled, middle, bool(empty))
-    plate = _painted(filmed, cut_object, lined_up, middle, bool(empty), needed, source)
+    views = _lined_up(filmed, cut_object, of_shot, of_empty)
+    plate = _painted(filmed, cut_object, views, needed, source)
     return cached_layer(
         "plate", made_from, [plate.tobytes()], source.size, filmed.rate, cache, PIXELS
     )
@@ -120,9 +125,7 @@ def _frames_between(filmed: Filmed, start: Seconds, end: Seconds) -> list[int]:
     return list(range(first, max(first, filmed.frame(end) - 1) + 1))
 
 
-def _sampled_frames(filmed: Filmed, empty: tuple[Seconds, Seconds] | None) -> list[int]:
-    if empty is None:
-        return _spread(_frames_between(filmed, filmed.in_, filmed.out))
+def _empty_frames(filmed: Filmed, empty: tuple[Seconds, Seconds]) -> list[int]:
     assert filmed.file.video
     start, end = empty
     length = filmed.file.video.duration
@@ -159,49 +162,75 @@ def _decoded(
     )
 
 
+def _grays(filmed: Filmed, frames: Sequence[int]) -> NDArray[np.uint8]:
+    width, height = filmed.size
+    proxy = ready_proxy(filmed.folder, filmed.file)
+    scaled = f"scale={width}:{height}:flags=area"
+    raw = _decoded(proxy, 0, filmed.rate, frames, scaled, "gray")
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+
+
+def _usual_light(pictures: NDArray[np.uint8]) -> int:
+    light = pictures.mean(axis=(1, 2))
+    return int(np.argmin(abs(light - np.median(light))))
+
+
 def _lined_up(
     filmed: Filmed,
     cut_object: _CutObject,
-    sampled: list[int],
-    middle: int,
-    empty: bool,
-) -> list[int]:
-    width, height = filmed.size
-    proxy = ready_proxy(filmed.folder, filmed.file)
-
-    def gray(frames: Sequence[int]) -> NDArray[np.uint8]:
-        scaled = f"scale={width}:{height}:flags=area"
-        raw = _decoded(proxy, 0, filmed.rate, frames, scaled, "gray")
-        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
-
-    [still] = gray([middle])
-    clear = np.where(cut_object.covers(middle, CLEAR_OF_THE_OBJECT), 0, 255)
-    points = shape_follow.corners(still, clear.astype(np.uint8))
+    of_shot: list[int],
+    of_empty: list[int] | None,
+) -> _Views:
+    pictures = _grays(filmed, of_shot)
+    usual = _usual_light(pictures)
+    still, picture_of_still = of_shot[usual], pictures[usual]
+    clear = np.where(cut_object.covers(still, CLEAR_OF_THE_OBJECT), 0, 255)
+    points = shape_follow.corners(picture_of_still, clear.astype(np.uint8))
     if not shape_follow.enough(points):
-        return sampled
+        return _Views(still, of_empty or of_shot, bool(of_empty))
+
+    def same_view(
+        frames: list[int], pictures: NDArray[np.uint8], where: str
+    ) -> list[int]:
+        kept = []
+        for frame, picture in zip(frames, pictures, strict=False):
+            shift = _camera_shift(points, picture_of_still, picture)
+            if shift is not None and shift > MOST_CAMERA_SHIFT:
+                _refuse_unsteady(filmed, "the camera moves", frame, where)
+            if shift is not None:
+                kept.append(frame)
+        return kept
+
+    shot = same_view(of_shot, pictures, "the shot")
+    # A flash hides the view for a moment, but a cut inside the clip changes it for good.
+    for frame in (of_shot[0], of_shot[len(pictures) - 1]):
+        if frame not in shot:
+            _refuse_unsteady(filmed, UNLIKE, frame, "the shot")
+    if not of_empty:
+        return _Views(still, shot, False)
+    free = same_view(of_empty, _grays(filmed, of_empty), "empty")
+    if not free:
+        _refuse_unsteady(filmed, UNLIKE, of_empty[0], "empty")
+    return _Views(still, free, True)
+
+
+def _camera_shift(
+    points: Any, still: NDArray[np.uint8], picture: NDArray[np.uint8]
+) -> float | None:
+    motion = shape_follow.motion_of(points, still, picture)
+    if motion is None:
+        return None
+    height, width = still.shape
     ends = np.array([(0, 0), (width, 0), (0, height), (width, height)], float)
-    kept = []
-    for frame, picture in zip(sampled, gray(sampled), strict=False):
-        motion = shape_follow.motion_of(points, still, picture)
-        if motion is None:
-            continue
-        shift = np.linalg.norm(shape_follow.moved(ends, motion) - ends, axis=1).max()
-        if shift > MOST_CAMERA_SHIFT * height:
-            _refuse_unsteady(
-                filmed, f"at {frame / filmed.rate:.2f} s the camera moves", empty
-            )
-        kept.append(frame)
-    if len(kept) < LEAST_COMPARED * len(sampled):
-        _refuse_unsteady(filmed, "can't tell whether the camera stands still", empty)
-    return kept
+    moved = np.linalg.norm(shape_follow.moved(ends, motion) - ends, axis=1)
+    return float(np.max(moved)) / float(height)
 
 
-def _refuse_unsteady(filmed: Filmed, what: str, empty: bool) -> NoReturn:
-    where = "empty" if empty else "the shot"
+def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoReturn:
     raise UserError(
-        f"erase: {what} in {filmed.file.clip}, so the background behind the object may "
-        "not line up. Fix: use a shot from a camera that stands still, or make "
-        f"{where} a shorter stretch where it does"
+        f"erase: {what} in {filmed.file.clip} at {frame / filmed.rate:.2f} s, so the "
+        "background behind the object may not line up. Fix: use a shot from a camera "
+        f"that stands still, or make {where} a shorter stretch where it does"
     )
 
 
@@ -215,14 +244,12 @@ def _in_rgb(source: Source, rate: float, frames: Sequence[int], box: PixelBox) -
 def _painted(
     filmed: Filmed,
     cut_object: _CutObject,
-    sampled: list[int],
-    middle: int,
-    empty: bool,
+    views: _Views,
     needed: Collection[int],
     source: Source,
 ) -> Deep:
     whole = PixelBox(0, 0, *source.size)
-    plate: Deep = _in_rgb(source, filmed.rate, [middle], whole)[0].copy()
+    plate: Deep = _in_rgb(source, filmed.rate, [views.still], whole)[0].copy()
     shown = np.logical_or.reduce([cut_object.covers(frame) for frame in needed])
     if not shown.any():
         return plate
@@ -237,13 +264,16 @@ def _painted(
     def hidden_on(frame: int) -> Mask:
         return in_box(cut_object.covers(frame, CLEAR_OF_THE_OBJECT))
 
-    samples = _in_rgb(source, filmed.rate, sampled, box)
+    samples = _in_rgb(source, filmed.rate, views.background, box)
     nothing = np.zeros((box.high, box.wide), bool)
     covered = np.stack(
-        [nothing if empty else hidden_on(frame) for frame in sampled[: len(samples)]]
+        [
+            nothing if views.empty else hidden_on(frame)
+            for frame in views.background[: len(samples)]
+        ]
     )
     here = box.of(plate)
-    unseen = _put_in_background(here, samples, covered, hidden_on(middle))
+    unseen = _put_in_background(here, samples, covered, hidden_on(views.still))
     wanted = in_box(shown)
     unseen &= wanted
     _refuse_unseen(filmed, float(unseen.sum()) / float(wanted.sum()))

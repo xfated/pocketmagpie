@@ -397,7 +397,8 @@ def mask_over_shot(
     fps: float,
     frames: int,
     reverse: bool,
-    bars: str = "black",
+    bars_too: bool = False,
+    corners: str = "",
 ) -> str:
     filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
     filters += f",{READY_TO_PAD},{HOLD_LAST},trim=end_frame={frames}"
@@ -406,6 +407,13 @@ def mask_over_shot(
     if placed_as.moving:
         wide, high = placed_as.inner
         filters += f",{placed_as.moving},scale={wide}:{high}:flags=bilinear"
+    if bars_too and corners:
+        not_all_picture = "lut=c0='if(lt(val,254),255,0)'"
+        filters += (
+            f",format=gray[on_picture];{corners},{not_all_picture}[round_picture];"
+            f"[on_picture][round_picture]blend=all_mode=lighten:shortest=1,{READY_TO_PAD}"
+        )
+    bars = "#ffffff" if bars_too else "black"
     return f"{filters},{_pad(size, bars, EVEN_MIDDLE)},format=gray"
 
 

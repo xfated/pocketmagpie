@@ -18,12 +18,14 @@ FPS = 30
 WIDTH, HEIGHT = 320, 240
 TOP, BOX, STEP, WAITS = 100, 40, 4, 30
 CROSSES, ARRIVES, HANDHELD, EMPTY_PLACE = "c001", "c002", "c003", "c004"
-FLASHES = "c005"
+FLASHES, CUTS, PANS_LATER = "c005", "c006", "c007"
 AT = (0.5, 0.5)
 PIXELS_THE_CODEC_SMEARS = 5
 THING = {"at": AT, "grow": PIXELS_THE_CODEC_SMEARS / HEIGHT}
 MOST_OFF = 6
 GETS_CLOSER = [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]
+
+ARRIVING = f"if(lt(N,{WAITS}),320,140)"
 
 
 def filmed(path, box_left, shake="0", flash="0"):
@@ -57,10 +59,12 @@ def area_of(left):
 def trip(shared_template):
     def build(made):
         filmed(made / "a_crosses.mp4", f"{STEP}*N")
-        filmed(made / "b_arrives.mp4", f"if(lt(N,{WAITS}),320,140)")
+        filmed(made / "b_arrives.mp4", ARRIVING)
         filmed(made / "c_handheld.mp4", f"{STEP}*N", shake="0.2*N")
         filmed(made / "d_empty.mp4", "320")
-        filmed(made / "e_flashes.mp4", f"{STEP}*N", flash="between(N,40,43)")
+        filmed(made / "e_flashes.mp4", f"{STEP}*N", flash="between(N,43,46)")
+        filmed(made / "f_cuts.mp4", f"{STEP}*N", flash="gte(N,50)")
+        filmed(made / "g_pans.mp4", ARRIVING, shake="0.5*max(0,N-50)")
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": 320}}).save(
@@ -78,8 +82,8 @@ def trip(shared_template):
 @pytest.fixture
 def folder(tmp_path, trip):
     folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    moving = dict.fromkeys((CROSSES, HANDHELD, FLASHES), crossing)
-    for clip, left in {**moving, ARRIVES: arriving}.items():
+    moving = dict.fromkeys((CROSSES, HANDHELD, FLASHES, CUTS), crossing)
+    for clip, left in {**moving, ARRIVES: arriving, PANS_LATER: arriving}.items():
         save_fake_cutouts(
             folder, clip, 1, 2, Of.things, AT, (HEIGHT, WIDTH), area_of(left)
         )
@@ -154,9 +158,28 @@ def test_an_empty_time_outside_the_clip_is_refused(folder, empty):
     assert "c002 is 3.00 s long" in fails("render", "--draft")
 
 
-def test_a_moving_camera_is_refused(folder):
-    build(HANDHELD)
-    assert "the camera moves in c003" in fails("render", "--draft")
+@pytest.mark.parametrize(
+    ("clip", "settings", "said"),
+    [
+        (HANDHELD, {}, "the camera moves in c003"),
+        (CUTS, {}, "the picture is unlike the rest of the shot in c006"),
+        (PANS_LATER, {"empty": [0, 0.9]}, "the camera moves in c007"),
+    ],
+    ids=["handheld", "a cut inside the clip", "moves after the empty time"],
+)
+def test_a_camera_that_does_not_stand_still_is_refused(folder, clip, settings, said):
+    build(clip, **settings)
+    assert said in fails("render", "--draft")
+
+
+def test_the_blurred_copy_round_a_smaller_picture_loses_the_object_too(folder):
+    for setting in ("fit_scale=0.8", "fit_round=0.6", "fit_soft=0.02"):
+        pmag("set", f"framing.{setting}")
+    shot = {"crops": {"reels_vertical": {"mode": "fit", "behind": "blur"}}}
+    clean = background(shot=shot)
+    build(CROSSES, shot=shot)
+    shown = rendered()
+    assert all(off(shown[n], clean[n]) < MOST_OFF for n in (0, 15, 29))
 
 
 def test_a_steadied_shot_is_refused(folder):

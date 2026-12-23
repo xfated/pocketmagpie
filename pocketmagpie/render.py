@@ -1575,7 +1575,7 @@ class Shoot:
         filmed = zones.Filmed.of(self.folder, file, clip)
         shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         surround = self._surround(clip)
-        covers_bars = thing.reaches_blurred_bars and surround.behind == "blur"
+        bars_too = thing.reaches_blurred_bars and surround.behind == "blur"
         placed_as = compose.geometry(
             self.folder,
             file,
@@ -1588,6 +1588,11 @@ class Shoot:
             clip.moves,
             stabilising,
         )
+        corners = ""
+        if bars_too:
+            corners = compose.corner_mask(
+                surround, placed_as.inner, self.size[1], fps, self.folder.state
+            )
         return compose.mask_over_shot(
             zones.window_video(filmed, None, thing, shown, fps),
             placed_as,
@@ -1595,7 +1600,8 @@ class Shoot:
             fps,
             span[1],
             playback.reverse,
-            "#ffffff" if covers_bars else "black",
+            bars_too,
+            corners,
         )
 
     def _plate(
