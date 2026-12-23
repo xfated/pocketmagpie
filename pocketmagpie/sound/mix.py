@@ -28,6 +28,7 @@ from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
 TAIL_FADE_SECONDS = 0.05
+STEREO = "aformat=channel_layouts=stereo"
 CLIP_SLACK_SECONDS = 0.5
 LEVEL_STEP_SAMPLES = 512
 # sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
@@ -84,11 +85,10 @@ class Voices(NamedTuple):
             stream = self.song.stream(first_input)
             graph = self._followed_by_silence(f"[{stream}]{chain}", length)
             return ["-filter_complex", graph]
-        stereo = "aformat=channel_layouts=stereo"
         lines, names, number = [], [], first_input
         for voice in self.each:
             stream = voice.stream(number)
-            lines.append(f"[{stream}]{','.join(voice.chain)},{stereo}[v{number}]")
+            lines.append(f"[{stream}]{','.join(voice.chain)},{STEREO}[v{number}]")
             names.append(f"[v{number}]")
             number += voice.inputs.count("-i")
         keyed = [
@@ -103,7 +103,7 @@ class Voices(NamedTuple):
         stages = [
             _at_least(length, names),
             f"atrim=duration={length:.6f}",
-            _fade_tail(length),
+            fade_tail(length),
             limiter(),
             *last,
         ]
@@ -354,7 +354,7 @@ def _at_least(length: Seconds, names: list[str]) -> str:
     )
 
 
-def _fade_tail(length: Seconds) -> str:
+def fade_tail(length: Seconds) -> str:
     fade = min(TAIL_FADE_SECONDS, length)
     return f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
 

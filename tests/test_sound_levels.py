@@ -147,6 +147,21 @@ def test_wide_and_panned_sounds_count_with_all_their_power(
     assert over_opposite["louder"] is not None
 
 
+def test_a_buried_sound_that_the_end_cuts_stays_buried_when_a_shot_has_sound(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "waterfall", "--name", "long")
+    noise_song(folder, monkeypatch)
+    clips = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "sound": -60},
+    ]
+    sounds = [{"sound": "long", "at": 0.2, "volume": -30}]
+    build_two_shots(folder, monkeypatch, clips=clips, sounds=sounds)
+    assert pmag("sound-levels")["sounds"][0]["problem"] == "buried"
+
+
 def test_a_sound_too_quiet_to_hear_is_buried_in_silence_too():
     stands_out, _ = compared(at(tone(900, 0.0001), 1), np.zeros(3 * SECOND))
     assert standing.problem(stands_out, None, CheckSettings()) == "buried"

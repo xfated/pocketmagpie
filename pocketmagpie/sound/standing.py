@@ -28,9 +28,6 @@ COUNTED_UNDER_STRONGEST_DECIBELS = 30
 SILENT_POWER = 1e-6
 MOST_DECIBELS = 60.0
 DECODED_AT_ONCE = 4
-# The mix upmixes a mono source to stereo at 3 dB less on each side, so both sides of a
-# comparison go through stereo.
-AS_IN_THE_MIX = "aformat=channel_layouts=stereo"
 
 Powers = NDArray[np.float64]
 Samples = NDArray[np.float32] | NDArray[np.float64]
@@ -103,7 +100,9 @@ def problem(
 
 
 def _heard_powers(voices: mix.Voices, length: Seconds) -> Powers:
-    last = f"{limiter()},{AS_IN_THE_MIX}"
+    # ffmpeg turns mono into stereo at 3 dB less on each side, so both sides of a comparison
+    # go through stereo.
+    last = ",".join([mix.fade_tail(length), limiter(), mix.STEREO])
     raw = run_tool(
         "ffmpeg",
         *voices.inputs,
@@ -116,29 +115,24 @@ def _heard_powers(voices: mix.Voices, length: Seconds) -> Powers:
     return band_powers(left, samples) + band_powers(right, samples)
 
 
-def _all_but_placed_sounds(cut: Revision, reel: mix.Reel) -> mix.Voices:
-    sources = (mix.song_voice, mix.clip_voices, mix.inset_voices)
-    return mix.join(*(source(cut, reel, []) for source in sources))
-
-
 def measured_sounds(
     cut: Revision, reel: mix.Reel, checks: CheckSettings
 ) -> SoundLevels:
     warnings: list[str] = []
-    voices = {
-        number: voice
+    placed = [
+        (number, use, voice)
         for number, use in enumerate(cut.sounds, 1)
         if (voice := mix.effect_voice_of(number, use, reel, warnings))
-    }
-    each_alone = [mix.Voices([voice]) for voice in voices.values()]
+    ]
+    each_alone = [mix.Voices([voice]) for _, _, voice in placed]
+    everything_else = mix.voices(cut.model_copy(update={"sounds": []}), reel, [])
     with ThreadPoolExecutor(DECODED_AT_ONCE) as pool:
         under, *alone = pool.map(
             lambda heard: _heard_powers(heard, reel.length),
-            [_all_but_placed_sounds(cut, reel), *each_alone],
+            [everything_else, *each_alone],
         )
     found = []
-    for number, effect in zip(voices, alone, strict=True):
-        use = cut.sounds[number - 1]
+    for (number, use, _), effect in zip(placed, alone, strict=True):
         stands_out, louder = compare(effect, under)
         found.append(
             SoundLevel(
