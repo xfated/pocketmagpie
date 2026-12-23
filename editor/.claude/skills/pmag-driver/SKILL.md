@@ -33,7 +33,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 6. When the user says stop, or a newer revision makes a render that you started pointless,
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
-   render of the project, also a waiting one, so ask first if the user may have started one.
+   render of the project, also a waiting one, or the one of another track when yours
+   isn't rendering, so ask first if the user may have started one.
 
 When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
 model or notes, so ask none of the questions above.

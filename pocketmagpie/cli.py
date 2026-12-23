@@ -79,7 +79,6 @@ from pocketmagpie.machines import (
     NeedsApproval,
     answer,
     asked_text,
-    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -119,7 +118,6 @@ from pocketmagpie.presets import (
 from pocketmagpie.project import (
     change_settings,
     clean,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, make_proxies
@@ -2835,7 +2833,7 @@ def render(
         raise Misuse(message, message)
     folder = announced_folder()
     if cancel:
-        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
+        return _print_cancel(pipeline.cancel_renders(folder), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)

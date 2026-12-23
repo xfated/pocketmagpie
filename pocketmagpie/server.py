@@ -57,7 +57,6 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
-from pocketmagpie.machines import cancel_render
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import (
     behind,
@@ -991,7 +990,7 @@ def _stop(asked: InFolder) -> dict[str, Any]:
         stop.set()
         return {}
     with recorded("render --cancel"):
-        found = cancel_render(project / "stamps")
+        found = pipeline.cancel_renders(folder)
         if not found.cancelled:
             raise UserError(found.words)
     return {}

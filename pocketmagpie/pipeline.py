@@ -28,9 +28,12 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.machines import (
     JOB,
+    NOTHING_RENDERS,
     Approval,
+    Cancel,
     Job,
     approvals,
+    cancel_render,
     cancellable,
     last_job,
 )
@@ -84,6 +87,7 @@ from pocketmagpie.state import (
     locked,
     refuse_claude,
     replace_file,
+    saved_tracks,
 )
 
 
@@ -456,6 +460,18 @@ def _cause(
                 found = Cause(
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
+    return found
+
+
+def cancel_renders(folder: Folder) -> Cancel:
+    others = [
+        each for each in saved_tracks(folder.root).open_ids() if each != folder.track
+    ]
+    for track in (folder.track, *others):
+        stamps = project_folder(replace(folder, track=track)) / "stamps"
+        found = cancel_render(stamps)
+        if found.words != NOTHING_RENDERS:
+            break
     return found
 
 
