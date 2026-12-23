@@ -2444,8 +2444,8 @@ def edit_zones(
     clip's whole picture, at the second of the clip they were drawn on, follow scene
     (moves as the picture does), inside (as what is inside it does) or none. To take in
     an edge of the picture fully, put the points beyond it, such as -0.2. object
-    picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft
-    is the width of an edge. A zoned clip is pinned. Look at the masks with pmag
+    picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft,
+    grow}. soft is the width of an edge, and grow moves it outwards. A zoned clip is pinned. Look at the masks with pmag
     contact-sheet --grade --clip <number>."""
     did = f"Set the zones of clip {clip}."
     _edited(as_json, edit.zones, clip, zones, did=did)

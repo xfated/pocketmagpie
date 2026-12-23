@@ -78,10 +78,13 @@
 !/docs/screenshots/*.png
 !/docs/screenshots/demo.webp
 
-# The website's own icon, sharing picture and demo reel (docs/index.html). The reel is made
-# from the owner's clips, with no people and no location
+# The website's own icon, sharing picture, demo reel, planet picture and the stills the
+# planet shows (docs/index.html). The reel and stills are made from the owner's clips, with no
+# people and no location
 !/docs/site/*.png
 !/docs/site/demo.webp
+!/docs/site/photos/*.jpg
+!/docs/site/planet/still.webp
 
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]

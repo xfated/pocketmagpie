@@ -313,6 +313,34 @@ def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
     )
 
 
+def source_size(folder: Folder, file: File, original: bool) -> tuple[int, int]:
+    assert file.video
+    if original:
+        return file.video.width, file.video.height
+    return proxy_size(folder, file)
+
+
+class Still(NamedTuple):
+    rgb: Path
+    chroma_step: tuple[int, int]
+
+    def played(self, frames: int, fps: float) -> str:
+        # In microseconds, the frames would miss those of a zone's mask in maskedmerge.
+        frame_counted = f"loop=loop=-1:size=1,settb=1/{fps},setpts=N"
+        return (
+            f"{colour.movie_filter(self.rgb)},{frame_counted},trim=end_frame={frames},"
+        )
+
+    def crop(self, across: str, down: str, x: str, y: str) -> str:
+        # crop moves to whole chroma samples in YUV, but to any pixel in RGB.
+        wide, high = self.chroma_step
+        parts = [
+            f"'trunc(round({part})/{step})*{step}'"
+            for part, step in [(across, wide), (down, high), (x, wide), (y, high)]
+        ]
+        return f"crop={':'.join(parts)},"
+
+
 class Geometry(NamedTuple):
     cropping: str
     mask_cropping: str
@@ -332,23 +360,24 @@ def geometry(
     span: tuple[int, int],
     shot_moves: Sequence[moves.Use],
     stabilising: Stabilising | None,
+    plate: Still | None = None,
 ) -> Geometry:
     first = span[0]
     left, top, across, down = part
     assert file.video
     inner = inner_size(file, part, size)
-    corner = f"iw*{left:.6f}:ih*{top:.6f}"
+    x, y = f"iw*{left:.6f}", f"ih*{top:.6f}"
+    corner = f"{x}:{y}"
     if playback.follow:
         x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
         corner = f"'{x}':'{y}'"
-    cropping = f"crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
+    wide, high = f"iw*{across:.6f}", f"ih*{down:.6f}"
+    cropping = f"crop={wide}:{high}:{corner},"
     mask_cropping = cropping
+    if plate:
+        cropping = plate.crop(wide, high, x, y)
     if stabilising:
-        whole = (
-            (file.video.width, file.video.height)
-            if reads_original(file, final)
-            else proxy_size(folder, file)
-        )
+        whole = source_size(folder, file, reads_original(file, final))
         scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
         mask_cropping = stabilised(stabilising, first, scaled) + cropping
     working, moving = tuple(inner), ""
@@ -368,6 +397,8 @@ def mask_over_shot(
     fps: float,
     frames: int,
     reverse: bool,
+    bars_too: bool = False,
+    corners: str = "",
 ) -> str:
     filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
     filters += f",{READY_TO_PAD},{HOLD_LAST},trim=end_frame={frames}"
@@ -376,7 +407,14 @@ def mask_over_shot(
     if placed_as.moving:
         wide, high = placed_as.inner
         filters += f",{placed_as.moving},scale={wide}:{high}:flags=bilinear"
-    return f"{filters},{_pad(size, 'black', EVEN_MIDDLE)},format=gray"
+    if bars_too and corners:
+        not_all_picture = "lut=c0='if(lt(val,254),255,0)'"
+        filters += (
+            f",format=gray[on_picture];{corners},{not_all_picture}[round_picture];"
+            f"[on_picture][round_picture]blend=all_mode=lighten:shortest=1,{READY_TO_PAD}"
+        )
+    bars = "#ffffff" if bars_too else "black"
+    return f"{filters},{_pad(size, bars, EVEN_MIDDLE)},format=gray"
 
 
 def out_of_focus(
@@ -427,10 +465,15 @@ def prepare(
     grading: str,
     stabilising: Stabilising | None = None,
     zoned: Zoned | None = None,
+    plate: Still | None = None,
 ) -> tuple[str, list[int]]:
     first = span[0]
-    timed = played(playback, stabilising.span if stabilising else span, fps)
-    prepared, convert = converted(folder, file, final, stabilising)
+    if plate:
+        timed = plate.played(span[1], fps)
+        prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
+    else:
+        timed = played(playback, stabilising.span if stabilising else span, fps)
+        prepared, convert = converted(folder, file, final, stabilising)
     if stabilising:
         timed += stabilised(stabilising, first, prepared)
     shown = geometry(
@@ -444,6 +487,7 @@ def prepare(
         span,
         shot_moves,
         stabilising,
+        plate,
     )
     working, inner = shown.working, shown.inner
     filters = f"{timed}{shown.cropping}"
