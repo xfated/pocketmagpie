@@ -1133,6 +1133,8 @@ def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
     expect(page.locator("#comments-on")).to_have_text("Comments on revision 3")
     newer.click()
     expect(listed).to_have_text(["Newest"])
+    earlier.dblclick()
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r1b-draft-"))
     page.get_by_label("Draft", exact=True).select_option(index=choices.count() - 1)
     expect(earlier).to_be_disabled()
     expect(newer).to_be_enabled()

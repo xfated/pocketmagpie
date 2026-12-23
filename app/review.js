@@ -33,7 +33,8 @@ export async function refresh() {
   if (!found) return false;
   if (location.hash !== asked || wanted !== askedDraft) return true;
   if (wanted === found.newest) wanted = null;
-  draw($("review-which"), [found.drafts, found.shown, found.comments], () => which(found));
+  const choices = found.drafts.map((draft) => [draft.name, choice(draft, found.comments)]);
+  draw($("review-which"), [choices, found.shown], () => which(choices, found.shown));
   now = found.timeline ?? null;
   $("cut").hidden = !now;
   draw($("review-empty"), [found.error, found.shown, found.clips?.working], () => empty(found));
@@ -45,8 +46,9 @@ export async function refresh() {
   const { shown, jobs, clips, ours } = found;
   drafts = found.drafts;
   show(shown);
-  const open = drafts.findIndex(({ name }) => name === shown);
-  const { current } = drafts[open];
+  const place = drafts.findIndex(({ name }) => name === shown);
+  const draft = drafts[place];
+  const { current } = draft;
   draw($("draft-work"), [jobs, clips, ours, current], () => [
     clips.working && work(found),
     !current && el("p", { className: "quiet" }, "This draft is of an earlier cut."),
@@ -54,10 +56,10 @@ export async function refresh() {
   $("export").hidden = !current;
   draw($("clips"), now.clips, () => now.clips.map(card));
   draw($("song"), now.song, () => (now.song ? [bands(now.song), wave(now.song)] : []));
-  remarks = found.comments.filter(sameCut(drafts[open]));
-  $("comments-on").textContent = `Comments on revision ${cutName(drafts[open])}`;
-  $("earlier").disabled = open === drafts.length - 1;
-  $("newer").disabled = open === 0;
+  remarks = found.comments.filter(sameCut(draft));
+  $("comments-on").textContent = `Comments on revision ${cutName(draft)}`;
+  $("earlier").disabled = place === drafts.length - 1;
+  $("newer").disabled = place === 0;
   draw($("comments"), remarks, () => remarks.map(remark));
   follow();
   return true;
@@ -71,7 +73,8 @@ function openDraft(name) {
 }
 
 function stepDraft(by) {
-  const next = drafts[drafts.indexOf(onScreen()) + by];
+  const from = drafts.find(({ name }) => name === wanted) ?? onScreen();
+  const next = drafts[drafts.indexOf(from) + by];
   if (next) openDraft(next.name);
 }
 
@@ -80,16 +83,13 @@ function choice(draft, comments) {
   return [draftLabel(draft), open && count(open, "open comment")].filter(Boolean).join(", ");
 }
 
-function which({ drafts, shown, comments }) {
-  if (!drafts?.length) return [];
-  const earlier = el(
-    "select",
-    { ariaLabel: "Draft" },
-    ...drafts.map((draft) => el("option", { value: draft.name }, choice(draft, comments))),
-  );
-  earlier.value = shown;
-  earlier.addEventListener("change", () => openDraft(earlier.value));
-  return [earlier];
+function which(choices, shown) {
+  if (!choices.length) return [];
+  const options = choices.map(([value, text]) => el("option", { value }, text));
+  const picker = el("select", { ariaLabel: "Draft" }, ...options);
+  picker.value = shown;
+  picker.addEventListener("change", () => openDraft(picker.value));
+  return [picker];
 }
 
 function empty({ error, shown, clips }) {
