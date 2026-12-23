@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -33,6 +34,7 @@ type What = Literal[
     "even_pace",
     "cut_short",
     "repeated",
+    "clip_returns",
     "unused_moments",
     "transitions",
     "uneven_transition",
@@ -98,6 +100,7 @@ def to_fix(
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
+    clip_names: Mapping[str, str] | None = None,
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
@@ -126,6 +129,7 @@ def to_fix(
             if each.people is not False
         ),
         *_repeated(cut.clips, starts, fps),
+        *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
@@ -160,17 +164,25 @@ def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
     if not ids:
         return
     noun = "place" if len(ids) == 1 else "places"
-    named = len(ids)
+    yield _entry(
+        "not_vetted",
+        _naming_what_fits(
+            ids,
+            lambda named: (
+                f"{len(ids)} {noun} nobody has looked at: {named}. Run pmag vet."
+            ),
+        ),
+    )
+
+
+def _naming_what_fits(names: Sequence[str], detail: Callable[[str], str]) -> str:
+    named = len(names)
     while True:
-        more = f" and {len(ids) - named} more" if named < len(ids) else ""
-        detail = (
-            f"{len(ids)} {noun} nobody has looked at: {', '.join(ids[:named])}{more}. "
-            "Run pmag vet."
-        )
-        if named == 1 or _json_characters(detail) <= DETAIL_JSON_CHARACTERS:
-            break
+        more = f" and {len(names) - named} more" if named < len(names) else ""
+        text = detail(f"{', '.join(names[:named])}{more}")
+        if named == 1 or _json_characters(text) <= DETAIL_JSON_CHARACTERS:
+            return text
         named -= 1
-    yield _entry("not_vetted", detail)
 
 
 def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
@@ -257,6 +269,41 @@ def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[
                 starts[number - 1],
                 shots,
             )
+
+
+def _times_on_screen(clips: list[Clip]) -> dict[str, list[list[int]]]:
+    times: dict[str, list[list[int]]] = {}
+    for file, run in groupby(enumerate(clips, 1), key=lambda each: each[1].file):
+        times.setdefault(file, []).append([number for number, _ in run])
+    return times
+
+
+def _clip_returns(
+    clips: list[Clip],
+    starts: list[Seconds],
+    most: int,
+    names: Mapping[str, str],
+) -> Iterator[ToFix]:
+    often = sorted(
+        (
+            (file, runs)
+            for file, runs in _times_on_screen(clips).items()
+            if len(runs) > most
+        ),
+        key=lambda each: len(each[1]),
+        reverse=True,
+    )
+    if not often:
+        return
+    counted = "1 clip is" if len(often) == 1 else f"{len(often)} clips are"
+    times = "time" if most == 1 else "times"
+    detail = _naming_what_fits(
+        [f"{names.get(file, file)} {len(runs)}" for file, runs in often],
+        lambda named: f"{counted} shown more than {most} {times}: {named}.",
+    )
+    runs = often[0][1]
+    shots = [number for run in runs for number in run]
+    yield _entry("clip_returns", detail, starts[runs[most][0] - 1], shots)
 
 
 def _covered(spans: Iterable[tuple[Seconds, Seconds]]) -> Seconds:

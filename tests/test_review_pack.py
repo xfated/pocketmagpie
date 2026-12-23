@@ -700,11 +700,55 @@ def test_what_still_fails_is_listed(cut, facts, found):
     assert [(each.what, each.at, each.shots) for each in entries] == found
 
 
-def listed(cut, **facts):
+def listed(cut, checks=None, **facts):
     nothing = {"warnings": [], "song_parts": [], "cut_short": []}
     nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
     lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
-    return to_fix(cut, FPS, lengths, CheckSettings(), **(nothing | facts))
+    return to_fix(cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts))
+
+
+def shots_of(*files):
+    cut = reel([1] * len(files), [CUT] * len(files))
+    cut.clips = [
+        clip.model_copy(update={"file": file})
+        for clip, file in zip(cut.clips, files, strict=True)
+    ]
+    return cut
+
+
+def clip_returns(entries):
+    return [each for each in entries if each.what == "clip_returns"]
+
+
+def test_a_clip_that_keeps_coming_back_is_named_with_its_shots():
+    cut = shots_of("f0", "f0", "f1", "f0", "f1", "f0")
+    cut.clips[5] = cut.clips[5].model_copy(update={"reverse": True})
+
+    [entry] = clip_returns(listed(cut, clip_names={"f0": "c007", "f1": "c008"}))
+
+    assert entry.detail == "1 clip is shown more than 2 times: c007 3."
+    assert (entry.at, entry.shots) == (5, [1, 2, 4, 6])
+    assert not clip_returns(listed(cut, CheckSettings(clip_returns=3)))
+
+
+def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
+    files = [f"file-{number:02}" for number in range(14)]
+    cut = shots_of(*files * 3, "file-00", "file-13", "file-05", "file-13")
+    cut.clips = [
+        clip.model_copy(update={"in_": 2 * number, "out": 2 * number + 1})
+        for number, clip in enumerate(cut.clips)
+    ]
+    lengths = {file: 100 for file in files}
+    nothing = {"warnings": [], "song_parts": [], "cut_short": []}
+    nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
+
+    [entry] = clip_returns(to_fix(cut, FPS, lengths, CheckSettings(), **nothing))
+
+    assert entry.detail.startswith(
+        "14 clips are shown more than 2 times: file-13 5, file-00 4, file-05 4, file-01 3, "
+    )
+    assert entry.detail.endswith(" more.")
+    assert len(json.dumps(entry.detail)) <= 162
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():
