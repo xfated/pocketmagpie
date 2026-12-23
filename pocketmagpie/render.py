@@ -1282,18 +1282,22 @@ def _filters(
         soft,
         stabilising=stabilising,
     )
+    stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = timed(before, under) if under else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
-        base = f"[0:V:0]{filters}{around},{RGB}[base]"
+        base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if under:
         around = compose.fitted(size, surround, mask=mask)
-        filters += f"{around},{RGB},{timed(before, under)},{OUT}"
+        filters += (
+            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, under)},{OUT}"
+        )
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
+        filters += stop_at_the_last_frame
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
