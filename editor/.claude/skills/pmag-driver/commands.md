@@ -2828,23 +2828,27 @@ Examples:
 
 ### string
 
-A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs straight from both ends of the box to the pulled point, and once let go relaxes back to rest. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused.
+A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
 - `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `line`: {"default": "upright", "description": "upright: white on the right of the line, pulled by x and held at the height y. level: white below the line, pulled by y and held at x. The mask's invert gives the other side.", "enum": ["upright", "level"], "title": "Line", "type": "string"}
-- `rest`: {"default": 0.5, "description": "Where the line stands: a part of the box's width (upright) or height (level).", "maximum": 1, "minimum": 0, "title": "Rest", "type": "number"}
-- `x`: {"default": 0.5, "description": "The point that pulls the line, across the box from its left, 0 to 1, or keys in reel time, as pmag object-keys gives them. On an upright line, keys leave the line at rest until they reach it, then pull it up to the last key, where it is let go; one number holds it there.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The same point down the box from its top. It pulls a level line as x pulls an upright one.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `round`: {"default": 0.01, "description": "How round the corner at the held point is, a part of the box's height.", "maximum": 0.5, "minimum": 0, "title": "Round", "type": "number"}
+- `rest`: {"default": 0.5, "description": "Where the line stands: a part of the box's width (upright) or height (level), 0 to 1, or keys in reel time from -0.5 to 1.5, which move the whole line, also out of the box.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Rest", "type": "number"}
+- `x`: {"default": null, "description": "The point that pulls an upright line, across the box from its left, 0 to 1, or keys in reel time, as pmag object-keys gives them. When x or rest has keys, the line stays at rest until the two meet, then follows x up to its last key, where it is let go; with one number for x it is never let go. Left out: 0.5, or with keys of rest nothing pulls. On a level line it is where the line is held, 0.5 if left out.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
+- `y`: {"default": null, "description": "The same point down the box from its top. It pulls a level line as x pulls an upright one, and holds an upright one.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
+- `round`: {"default": 0.01, "description": "How round the corner at the held point is, a part of the box's height. Not with swell.", "maximum": 0.5, "minimum": 0, "title": "Round", "type": "number"}
 - `settle`: {"default": 0.8, "description": "Seconds the line takes to come to rest after it is let go, without swinging past. 0 is at once.", "maximum": 5, "minimum": 0, "title": "Settle", "type": "number"}
+- `slips`: {"anyOf": [{"exclusiveMinimum": 0, "maximum": 1, "type": "number"}, {"type": "null"}], "default": null, "description": "The line slips off the point once it is pulled this far, a part of the box's height, and settles from there, like a plucked string.", "title": "Slips"}
+- `swell`: {"anyOf": [{"maximum": 1, "minimum": 0.02, "type": "number"}, {"type": "null"}], "default": null, "description": "Pull a soft hump instead of a corner: its width to each side of the held point, a part of the line's length. A wide one, over 0.3, moves the ends of the line too.", "title": "Swell"}
+- `waves`: {"anyOf": [{"$ref": "#/$defs/Waves"}, {"type": "null"}], "default": null, "description": "{height, length, seconds}: a slow ripple along the whole line, pulled or not. height: how far to each side, a part of the box's height, up to 0.05 (0.004). length: between crests, a part of the box's height, 0.02 to 1 (0.15). seconds: a crest moves one length in this time, 0.2 to 20 (2). {} takes the values in brackets."}
 
 Examples:
 
 - `{"x": [{"at": 1, "value": 0.8}, {"at": 2, "value": 0.2}], "y": 0.55}`
 - `{"line": "level", "rest": 0.6, "y": [{"at": 1, "value": 0.8}, {"at": 1.5, "value": 0.3}]}`
+- `{"line": "level", "rest": [{"at": 1, "value": -0.1}, {"at": 3, "value": 0.6}], "waves": {}}`
 
 ### subject
 
