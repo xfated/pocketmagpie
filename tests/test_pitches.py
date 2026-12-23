@@ -574,6 +574,27 @@ def test_a_revised_or_sent_back_pitch_cannot_be_revised_chosen_or_sent_back(fold
     assert "Pitch 2 was sent back. Fix: pmag pitch add a new one" in back.stderr
 
 
+def test_pitching_says_how_many_watched_clips_are_still_unread(folder, monkeypatch):
+    unread = ["c001", "c002"]
+    monkeypatch.setattr("pocketmagpie.watch.unread_results", lambda _: unread)
+    said = {"clips": 2, "read": "pmag watch --results --json"}
+    line = "Not read yet: what the video model saw in 2 clips. Next: " + said["read"]
+
+    assert added(pitch())["watched_unread"] == said
+    made = run("pitch", "revise", 1, json.dumps(pitch()), "--changes", "x", "--json")
+    assert json.loads(made.stdout)["watched_unread"] == said
+    assert listing()["watched_unread"] == said
+    for command in (
+        ("add", json.dumps(pitch())),
+        ("revise", 2, json.dumps(pitch()), "--changes", "y"),
+        ("list",),
+    ):
+        assert line in run("pitch", *command).stdout.splitlines()
+    unread.clear()
+    assert "watched_unread" not in listing()
+    assert "Not read yet" not in run("pitch").stdout
+
+
 def test_a_revision_needs_words_on_what_changed(folder):
     added(pitch())
     empty = revised(1, "")

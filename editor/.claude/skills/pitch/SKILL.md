@@ -9,6 +9,8 @@ description: Two or three ideas for the video that really differ, honest about t
 
 - The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
+- What the video model saw: `pmag watch --results --json`, every page, before the first pitch.
+  `watched_unread` in the answers of `pmag pitch` says how many clips are still unread.
 - The song: `pmag song --json` gives its `duration`, `bars`, the `changes` a listener hears, with
   their reel times, and the loudness `bands` of each bar. Pick the part of the song by its
   changes.

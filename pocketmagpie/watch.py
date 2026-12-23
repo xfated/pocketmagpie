@@ -36,6 +36,7 @@ from pocketmagpie.state import (
     WatchSettings,
     clamp_range,
     file_sha256,
+    fingerprint,
     folder_settings,
     is_locked,
     locked,
@@ -1352,6 +1353,59 @@ def unwatched_clips(folder: Folder) -> list[str]:
 
 def saved_results(folder: Folder, clip: str) -> KeptResults:
     return _kept_results(folder, clip_file(folder, clip), *_saved_view(folder))
+
+
+class ReadResults(State):
+    clips: dict[str, str] = Field(default_factory=dict)
+
+
+def _read_path(folder: Folder) -> Path:
+    return folder.state / "watch-read.json"
+
+
+def _read_results(folder: Folder) -> ReadResults:
+    path = _read_path(folder)
+    return ReadResults.load(path) if path.exists() else ReadResults()
+
+
+def _shown_fingerprint(parts: list[ClipResult]) -> str:
+    return fingerprint(
+        [part.model_dump(mode="json", exclude={"watched"}) for part in parts]
+    )
+
+
+def _fingerprints_of_kept(folder: Folder, files: Iterable[File]) -> dict[str, str]:
+    view = _saved_view(folder)
+    found: dict[str, str] = {}
+    for file in files:
+        assert file.clip
+        try:
+            kept = _kept_results(folder, file, *view)
+        except UserError:
+            continue
+        if kept.parts:
+            found[file.clip] = _shown_fingerprint(kept.parts)
+    return found
+
+
+def note_read(folder: Folder, shown: Iterable[str]) -> None:
+    names = set(shown)
+    made = _fingerprints_of_kept(
+        folder, [file for file in clips(folder) if file.clip in names]
+    )
+    with locked(folder.state / "stamps/watch-read.lock"):
+        read = _read_results(folder)
+        read.clips.update(made)
+        read.save(_read_path(folder))
+
+
+def unread_results(folder: Folder) -> list[str]:
+    try:
+        kept = _fingerprints_of_kept(folder, kept_clips(folder))
+    except UserError:
+        return []
+    read = _read_results(folder).clips
+    return [clip for clip, shown in kept.items() if read.get(clip) != shown]
 
 
 def event_actions(folder: Folder) -> list[Action]:

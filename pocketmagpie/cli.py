@@ -751,7 +751,7 @@ def _print_every_row(result: dict[str, Any]) -> None:
     say(_compact(result))
 
 
-def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
+def _print_page(result: dict[str, Any], page: int, *lists: str) -> dict[str, list[Any]]:
     empty: dict[str, list[Any]] = {name: [] for name in lists}
     around = {"page": 999, "pages": 999} | result | empty
     rows = [(name, row) for name in lists for row in result[name]]
@@ -761,6 +761,7 @@ def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
     shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
     _print_every_row(numbered | result | shown)
+    return shown
 
 
 def _split_into_pages(
@@ -5601,18 +5602,39 @@ def remove_taste_notes(
             say(f"Removed {id}.")
 
 
+READ_RESULTS_COMMAND = "pmag watch --results --json"
+
+
+def _watched_unread(folder: Folder) -> dict[str, Any]:
+    count = len(watching.unread_results(folder))
+    if not count:
+        return {}
+    return {"watched_unread": {"clips": count, "read": READ_RESULTS_COMMAND}}
+
+
+def _say_watched_unread(folder: Folder) -> None:
+    if found := _watched_unread(folder):
+        unread = found["watched_unread"]
+        noun = "clip" if unread["clips"] == 1 else "clips"
+        say(
+            f"Not read yet: what the video model saw in {unread['clips']} {noun}. "
+            f"Next: {unread['read']}"
+        )
+
+
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
     """Show the newest version of every pitch, oldest first, with its state."""
     folder = announced_folder()
     shown = pitch_rows(folder, kept_pitches(folder))
     if as_json:
-        _print_json(shown)
+        _print_json(shown | _watched_unread(folder))
         return
     for each in shown["pitches"]:
         say(list_line(each))
     if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
+    _say_watched_unread(folder)
 
 
 @pitches.command("add")
@@ -5647,6 +5669,7 @@ def add_a_pitch(
                 "state": made.state,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     needs = len(made.needs)
@@ -5656,6 +5679,7 @@ def add_a_pitch(
     )
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("revise")
@@ -5686,11 +5710,13 @@ def revise_a_pitch(
                 "state": made.state,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("show")
@@ -6076,7 +6102,8 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_page(summary.model_dump(mode="json"), page, "clips")
+        shown = _print_page(summary.model_dump(mode="json"), page, "clips")
+        watching.note_read(folder, [row["clip"] for row in shown["clips"]])
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
@@ -6085,6 +6112,7 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
+    watching.note_read(folder, [one.clip for one in summary.clips])
 
 
 def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
@@ -6096,10 +6124,11 @@ def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
                 "missing": kept.missing,
             }
         )
-        return
-    for each in kept.parts:
-        say(watching.summary(each))
-    say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
+    else:
+        for each in kept.parts:
+            say(watching.summary(each))
+        say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
+    watching.note_read(folder, [clip])
 
 
 def _queue_folder(given: Path | None, only_all: bool) -> Folder:
