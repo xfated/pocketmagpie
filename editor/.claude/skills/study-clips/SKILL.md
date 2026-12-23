@@ -48,8 +48,8 @@ those moments, not for everything.
       `camera`, `mood`, `events` (each with `start`, `end`, `what` and `sure`, in order) and
       `awkward`, in seconds of the clip, and `shapes` (`what` and `where` in the frame) and
       `light`, for the "For joins" line of the note. `--results` never starts the model.
-      `owner_says` is the user's own note on the clip: it is right where the two differ, so
-      follow it and leave their note as it is.
+      `owner_says` is the user's own note on the clip: where it differs from the model's text,
+      follow their note, and leave it as it is.
    4. Write each clip's note from that text with `pmag notes set`. Save each moment that
       fits the brief with `pmag moments add`, and check it (the hard rule above).
    5. Look at frames where the model failed, an event has `sure` false or two events could
