@@ -234,7 +234,7 @@ def _painted(
     ]
     background, unseen = _median_of_seen(samples, covered, np.stack(lights))
     unseen &= in_box(shown)
-    _refuse_unseen(filmed, unseen.sum() / max(1, in_box(shown).sum()))
+    _refuse_unseen(filmed, float(unseen.sum()) / float(in_box(shown).sum()))
     here[:] = np.where(covered.all(axis=0), here, background)
     if unseen.any():
         for channel in here:
