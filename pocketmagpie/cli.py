@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 import shlex
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -183,6 +183,7 @@ from pocketmagpie.state import (
     Folder,
     HealthSettings,
     Seconds,
+    State,
     StepStatus,
     UserError,
     active_root,
@@ -207,6 +208,17 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
+from pocketmagpie.tags import (
+    Tag,
+    TaggedClip,
+    TagGroup,
+    add_tags,
+    clips_not_watched,
+    find_clips,
+    remove_tags,
+    tag_groups,
+    tagged_clips,
+)
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
@@ -233,6 +245,9 @@ _KNOWN = {
     "notes",
     "brief",
     "moments",
+    "tags",
+    "groups",
+    "find",
     "taste",
     "edit",
     "--topic",
@@ -298,6 +313,7 @@ _PRIVATE = {
     "notes",
     "brief",
     "moments",
+    "tags",
     "taste",
     "pitch",
     "variant",
@@ -411,6 +427,12 @@ def _usage(group: str) -> str:
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
             "`moments remove <id>`. Fix: quote the text, and put -- before text "
             "that starts with -"
+        )
+    if group == "tags":
+        return (
+            "That isn't `tags [list]`, `tags groups`, `tags find <words>`, "
+            "`tags add <tags> <clips>` or `tags remove <tags> <clips>`. Fix: quote the "
+            "text, and put -- before text that starts with -"
         )
     if group == "taste":
         return (
@@ -637,6 +659,12 @@ moments = typer.Typer(
     help="Timed, tagged moments in clips, to find and use in an edit.",
 )
 app.add_typer(moments, name="moments")
+tag_commands = typer.Typer(
+    cls=ListByDefault,
+    help="Find clips by what is in them. Tags are hints from the video model and "
+    "saved text: check frames before using a shot. Nothing is watched again.",
+)
+app.add_typer(tag_commands, name="tags")
 tastes = typer.Typer(
     cls=ListByDefault,
     help="What the owner likes and dislikes, kept for every folder.",
@@ -6079,6 +6107,134 @@ def remove_clip_moments(
     else:
         for id in removed:
             say(f"Removed {id}.")
+
+
+def _span_words(tag: Tag) -> str:
+    spans = ", ".join(f"{span.start:g}-{span.end:g} s" for span in tag.spans)
+    return f"{tag.tag} {spans}".strip()
+
+
+def _tagged_line(found: TaggedClip) -> str:
+    return f"{found.clip}  {'; '.join(map(_span_words, found.tags))}"
+
+
+def _group_line(group: TagGroup) -> str:
+    count = len(group.clips)
+    noun = "clip" if count == 1 else "clips"
+    return f"{group.tag}  {count} {noun}: {', '.join(group.clips)}"
+
+
+def _not_watched_line(count: int) -> str:
+    have = "clip has" if count == 1 else "clips have"
+    return f"{count} {have} no saved notes yet. Fix: pmag watch --all --background"
+
+
+def _show_tag_rows[Row: State](
+    folder: Folder,
+    name: str,
+    rows: Sequence[Row],
+    line: Callable[[Row], str],
+    page: int,
+    as_json: bool,
+) -> None:
+    not_watched = clips_not_watched(folder)
+    if as_json:
+        shown = {name: [row.model_dump(mode="json") for row in rows]}
+        counted = {"not_watched": not_watched} if not_watched else {}
+        _print_page(counted | shown, page, name)
+        return
+    for row in rows:
+        say(line(row))
+    if not_watched:
+        say(_not_watched_line(not_watched))
+    elif not rows:
+        say("No tags. Fix: pmag tags add <tags> <clips>")
+
+
+@tag_commands.command("list")
+def list_tags(
+    clips: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as c014. Left out: every clip."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Show the tags of each clip, main subject first, with where in the clip.
+
+    Tags come from saved text, so nothing is watched again. They are hints from the
+    video model: check frames before using a shot. A tag without times covers the
+    whole clip.
+    """
+    folder = announced_folder()
+    found = tagged_clips(folder, clips)
+    _show_tag_rows(folder, "clips", found, _tagged_line, page, as_json)
+
+
+@tag_commands.command("groups")
+def list_tag_groups(page: Page = 1, as_json: Json = False) -> None:
+    """Show each tag with its clips, the tag with the most clips first.
+
+    Tags are hints from the video model: check frames before using a shot. Nothing is
+    watched again.
+    """
+    folder = announced_folder()
+    _show_tag_rows(folder, "tags", tag_groups(folder), _group_line, page, as_json)
+
+
+@tag_commands.command("find")
+def find_tagged_clips(
+    words: Annotated[
+        list[str],
+        typer.Argument(help="Such as waterfall walking. A clip must match them all."),
+    ],
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Find the clips that have every word.
+
+    A word that isn't a known tag is looked for in the saved text.
+
+    Tags are hints from the video model: check frames before using a shot. Nothing is
+    watched again.
+    """
+    found = find_clips(announced_folder(), words)
+    if as_json:
+        rows = [each.model_dump(mode="json") for each in found]
+        _print_page({"clips": rows}, page, "clips")
+        return
+    for each in found:
+        say(_tagged_line(each))
+    if not found:
+        say("No clip has all of that. Fix: pmag tags groups, to see the tags")
+
+
+@tag_commands.command("add")
+def add_clip_tags(
+    tags: Annotated[str, typer.Argument(help="Comma-separated, such as car,toast.")],
+    clips: Annotated[list[str], typer.Argument(help="Such as c014.")],
+    as_json: Json = False,
+) -> None:
+    """Add tags to clips, such as one the video model missed."""
+    added = add_tags(announced_folder(), tags, clips)
+    if as_json:
+        _print_json({"added": added, "clips": clips})
+    else:
+        say(f"Added {', '.join(added)} to {', '.join(clips)}.")
+
+
+@tag_commands.command("remove")
+def remove_clip_tags(
+    tags: Annotated[str, typer.Argument(help="Comma-separated, such as car,toast.")],
+    clips: Annotated[list[str], typer.Argument(help="Such as c014.")],
+    as_json: Json = False,
+) -> None:
+    """Take wrong tags off clips. They stay off until added again."""
+    removed = remove_tags(announced_folder(), tags, clips)
+    if as_json:
+        _print_json({"removed": removed, "clips": clips})
+    else:
+        say(f"Removed {', '.join(removed)} from {', '.join(clips)}.")
 
 
 @tastes.command("list")

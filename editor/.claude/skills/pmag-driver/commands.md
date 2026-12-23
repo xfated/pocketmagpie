@@ -985,6 +985,49 @@ Delete moments by id. Their ids are not used again.
 - `<ids>` (list[str], repeatable, required): Such as m7.
 - `--json` (bool): Print a short JSON result.
 
+### pmag tags
+
+Find clips by what is in them. Tags are hints from the video model and saved text: check frames before using a shot. Nothing is watched again.
+
+### pmag tags list
+
+Show the tags of each clip, main subject first, with where in the clip. Tags come from saved text, so nothing is watched again. They are hints from the video model: check frames before using a shot. A tag without times covers the whole clip.
+
+- `<clips>` (list[str], repeatable): Such as c014. Left out: every clip.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag tags groups
+
+Show each tag with its clips, the tag with the most clips first. Tags are hints from the video model: check frames before using a shot. Nothing is watched again.
+
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag tags find
+
+Find the clips that have every word. A word that isn't a known tag is looked for in the saved text. Tags are hints from the video model: check frames before using a shot. Nothing is watched again.
+
+- `<words>` (list[str], repeatable, required): Such as waterfall walking. A clip must match them all.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag tags add
+
+Add tags to clips, such as one the video model missed.
+
+- `<tags>` (str, required): Comma-separated, such as car,toast.
+- `<clips>` (list[str], repeatable, required): Such as c014.
+- `--json` (bool): Print a short JSON result.
+
+### pmag tags remove
+
+Take wrong tags off clips. They stay off until added again.
+
+- `<tags>` (str, required): Comma-separated, such as car,toast.
+- `<clips>` (list[str], repeatable, required): Such as c014.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag taste
 
 What the owner likes and dislikes, kept for every folder.
