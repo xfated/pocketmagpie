@@ -83,7 +83,8 @@ body. Break the chain only on purpose, best where the song changes.
 - Don't jump closer inside a shot to fill time. When a shot has run out, use another moment. A
   punch-in needs something to land on, such as a hit or a reaction.
 - A zoom stays sharp. When render warns that a shot is zoomed in too far, stay under the zoom
-  it names or use a closer shot.
+  it names or use a closer shot. When it says a shot is soft with no zoom, use a closer shot or
+  crop less.
 - A reaction shot after an action shot doubles it: the toast, then the faces.
 - A subject that moves across a wide shot can leave a fixed vertical crop. Turn on
   `framing.follow` so the crop moves with it, and check the draft: a crop that pans too
@@ -115,7 +116,7 @@ body. Break the chain only on purpose, best where the song changes.
     cover a moment where the song opens up. Bring the sound in after it.
   - Two clips of one moment can hold the same laugh or line. Hear it from one of them only.
 - **Long enough to take in.** A shot stays until a viewer has seen what it shows. Only a
-  deliberate burst goes faster, and a hold follows it.
+  deliberate burst goes faster.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
   makes the next one land harder.
 - **Let it breathe.** The best moment deserves a longer shot than the ones around it.

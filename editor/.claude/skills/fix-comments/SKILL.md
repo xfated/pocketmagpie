@@ -64,13 +64,14 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      11 s". Otherwise it is a one-off.
    - About how the user likes videos in general (pacing, how long shots hold, fonts,
      effects, length), such as "the captions are too big". When a skill already says it,
-     follow the skill, say so and sort the comment without `--taste`. Otherwise keep it with
+     follow the skill, say so and sort the comment without `--taste` (a liked one with `--keep`).
+     Otherwise keep it with
      `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
      "<their point, about the style>"` and add `--taste <id>`. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
-     taste (such as "let an action finish before the cut" for craft): ask the user once
+     taste (such as a way to use an effect well): ask the user once
      whether to send it to the builder as a skill change (pmag-driver, "A tool that doesn't
      exist").
    - Say in one line what was kept, such as "Kept as taste: small captions." Sorting

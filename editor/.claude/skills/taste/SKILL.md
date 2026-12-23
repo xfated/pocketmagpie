@@ -23,8 +23,8 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag save-vibe <name>`, so that every folder can start from it. A vibe holds the look from
   `pmag edit look`, but not the reel's grade or effects such as `colour_map`: keep those as a
   taste note with their colours and strengths.
-- When the user says what they like or dislike and no skill already says it, keep it at once, in
-  their words and about the style, never a place:
+- When the user says what they like or dislike, keep it at once, in their words and about
+  the style, never a place:
   `pmag taste add --kind like --topic pacing --source "said in the chat" "slow, warm cuts on faces"`
   (or `--kind dislike`).
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
@@ -51,7 +51,8 @@ There is no fixed style. What the user likes is kept in two places:
 - Give every note a `--topic` and a `--source`, such as "said in the chat" or "comment 4".
 - Read the topic first with `pmag taste --topic <topic> --json`, so that a note is never
   added twice or against another.
-- Keep the list short. What a skill of this kit already says is not a note: follow the skill and
+- Keep the list short. What a skill of this kit already says is never saved as a note, wherever it
+  came up (the chat, a comment or a variant): follow the skill and
   tell the user in one line that it is covered. Save only what is stricter, more specific or
   different.
 - If a note already says it, `pmag taste edit <id>` it to say it better.
