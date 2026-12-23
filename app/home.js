@@ -4,6 +4,7 @@ import { NO_CLIPS, notReady, prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
+import { openTracks } from "./tracks.js";
 
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
@@ -15,9 +16,10 @@ let seen = "";
 let turns = 0;
 let stops = [];
 
-export async function refresh({ folder, recent }) {
+export async function refresh({ folder, recent, track }) {
   view ??= build();
   view.trips.hidden = !folder;
+  view.another.hidden = track?.count !== 1;
   if (!folder) {
     announce("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
       ["Choose a folder", choose],
@@ -129,10 +131,11 @@ const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_
 function build() {
   const hello = el("div", { className: "hello" });
   const planet = el("div", { className: "planet" });
-  const trips = button("plain trips", "Your trips", showTrips, { id: "home-trips" });
-  $("home").replaceChildren(hello, planet, trips);
+  const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
+  const another = button("plain", "Make another video", openTracks, { id: "home-another" });
+  $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
-  return { hello, planet, trips };
+  return { hello, planet, trips, another };
 }
 
 function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {

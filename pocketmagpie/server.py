@@ -379,7 +379,7 @@ def _folders() -> dict[str, Any]:
     saved = config()
     track = None
     with suppress(UserError, OSError, ValidationError):
-        track = saved.active_folder and active_folder().track
+        track = saved.active_folder and tracks.header(active_folder())
     return {
         "folder": saved.active_folder and str(saved.active_folder),
         "track": track,

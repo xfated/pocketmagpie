@@ -410,7 +410,7 @@ def effect[F: Callable[..., str]](
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
                     "something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, "
-                    "light_leak, flare, rain, gate): on effects that change the shot (erase, blur, glitch, "
+                    "light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
                     "normal: the others change little, or tint the shot grey.",
@@ -432,6 +432,12 @@ def effect[F: Callable[..., str]](
 
             if takes_object:
                 named["object"] = object
+            reads_the_shot = registered.extra.get("reads_the_shot")
+            if blend != "normal" and reads_the_shot and reads_the_shot(named):
+                raise UserError(
+                    f"blend {blend} would hide the shot from what reads it, such as "
+                    "a histogram. Fix: leave blend at normal, or leave that part out"
+                )
             chain_on_white = ""
             if blend == "difference":
                 chain_on_white = drawn(on._replace(instance=f"{on.instance}_white"))
@@ -865,13 +871,17 @@ def layers_over_shot(
         f"{layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
-    overlays = []
-    under = "shot"
-    for number, (_, label, _) in enumerate(layers, 1):
-        out = "" if number == len(layers) else f"[{label}_over]"
-        overlays.append(f"[{under}][{label}]{LAYER_MIX}{out}")
+    labels = [label for _, label, _ in layers]
+    return ";".join(["null[shot]", *sources, *overlaid("shot", labels)])
+
+
+def overlaid(under: str, labels: list[str]) -> list[str]:
+    chains = []
+    for number, label in enumerate(labels, 1):
+        out = "" if number == len(labels) else f"[{label}_over]"
+        chains.append(f"[{under}][{label}]{LAYER_MIX}{out}")
         under = f"{label}_over"
-    return ";".join(["null[shot]", *sources, *overlays])
+    return chains
 
 
 def layer_over_shot(

@@ -43,3 +43,13 @@ def test_without_a_ratio_the_matte_has_the_shape_of_the_frame(tmp_path):
 def test_the_gate_matte_refuses_pacing_because_it_is_a_fixed_shape(pace):
     with pytest.raises(ValueError, match="fixed shape.*pace"):
         mattes.check("gate", pace)
+
+
+def test_the_matte_of_a_pair_matches_the_effects(tmp_path):
+    settings = {"ratio": 1, "scale": 0.5, "round": 1, "pair": 0.6}
+    shot = look_frames(
+        "gate", 160, backdrop="white", frame_height=90, cache=tmp_path, **settings
+    )[0, ..., 0]
+    matte = matte_frames(160, 90, tmp_path, **settings)
+    assert np.abs(matte[0] - shot).max() <= ROUNDING
+    assert (matte[0] > 128).any(axis=0).sum() == pytest.approx(72, abs=2)

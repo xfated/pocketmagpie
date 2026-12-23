@@ -4489,7 +4489,9 @@ def frames(
 ) -> None:
     """Make one picture of stills of a clip or of the draft, each with its time.
 
-    With --draft, the stills are of the reel, so that a transition can be checked.
+    For a clip, `taken` is its own date and time where it was filmed, left out when the
+    file doesn't state its local time. With --draft, the stills are of the reel, so that a
+    transition can be checked.
     """
     folder = announced_folder()
     if draft == (clip is not None):

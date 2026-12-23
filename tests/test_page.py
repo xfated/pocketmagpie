@@ -1069,6 +1069,9 @@ OFF_THE_SIDE = """() => {
 
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
+    tracks.new_track(trip.root, "W" * 40, copy=True, chat_running=False)
+    tracks.switch_track(trip.root, "first", chat_running=False)
+    tracks.rename_track(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
     visit(page, address)
     for name in PAGES:
@@ -1733,3 +1736,108 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     expect(button(cards, "Send answer")).to_be_disabled()
     words.press("End")
     expect(words).to_have_value("greener")
+
+
+def tracks_button(page, name):
+    return button(page.get_by_role("banner"), f"Track: {name}")
+
+
+def test_a_second_video_is_started_and_tracks_are_switched(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("Grand & scenic")
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    expect(tracks_button(page, "Grand & scenic")).to_be_visible()
+    expect(page.locator("#home")).to_contain_text("Your clips are ready")
+    expect(button(page, "Make another video")).to_be_hidden()
+    page.goto(f"http://{address}/#watch")
+    tracks_button(page, "Grand & scenic").click()
+    expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")
+    with page.expect_navigation():
+        sheet(page).get_by_role(
+            "button", name=re.compile("First track.*2 drafts")
+        ).click()
+    expect(tracks_button(page, "First track")).to_be_visible()
+    expect(page.locator("#watch")).to_contain_text("Draft 2")
+    assert tracks.listing(trip.root)["tracks"][0]["current"]
+
+
+def test_a_new_track_can_begin_as_a_copy(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("Slower")
+    sheet(page).get_by_label("Begin with a copy").check()
+    with page.expect_navigation():
+        button(sheet(page), "Start").click()
+    expect(tracks_button(page, "Slower")).to_be_visible()
+    copied = load_revision(Folder(trip.root, "slower"))
+    assert copied.clips == load_revision(trip).clips
+
+
+def test_a_track_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("first track")
+    button(sheet(page), "Start").click()
+    expect(sheet(page)).to_contain_text("Another track has that name already")
+    assert len(tracks.listing(trip.root)["tracks"]) == 1
+
+
+def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(
+    page, address, trip, monkeypatch
+):
+    make_another_track(trip)
+    monkeypatch.setattr(chat, "is_running_in_a_terminal", lambda: True)
+    visit(page, address, f"watch/{DRAFT.format(1)}")
+    tracks_button(page, "Grand").click()
+    with page.expect_navigation():
+        sheet(page).get_by_role("button", name=re.compile("First track")).click()
+    expect(page.get_by_role("status")).to_have_text("Claude carries on in Grand.")
+    assert page.url.endswith("#watch")
+
+
+def test_starting_a_track_ends_at_home_even_when_its_answer_is_late(
+    page, address, trip
+):
+    visit(page, address, "watch")
+    make_another_track(trip)
+    tracks_button(page, "Grand").click()
+    sheet(page).get_by_label("Name of the new track").fill("Third")
+    starting = Held(page, "**/api/tracks/new")
+    starting.holding = True
+    page.keyboard.press("Enter")
+    wait_for_in(page, lambda: starting.routes)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    assert len(starting.routes) == 1
+    with page.expect_navigation(url="**/#home"):
+        starting.release()
+    expect(tracks_button(page, "Third")).to_be_visible()
+
+
+def test_the_menu_shows_new_names_after_a_switch_fails(page, address, trip):
+    make_another_track(trip)
+    visit(page, address)
+    tracks_button(page, "Grand").click()
+    old = sheet(page).get_by_role("button", name=re.compile("First track"))
+    expect(old).to_be_visible()
+    tracks.rename_track(trip.root, "first", "Couple")
+    old.click()
+    expect(sheet(page)).to_contain_text("There is no such track")
+    expect(sheet(page)).to_contain_text("Couple")
+
+
+def test_a_failed_switch_does_not_open_a_closed_menu_again(page, address, trip):
+    make_another_track(trip)
+    visit(page, address)
+    tracks_button(page, "Grand").click()
+    switching = Held(page, "**/api/tracks/switch", answered=False)
+    switching.holding = True
+    sheet(page).get_by_role("button", name=re.compile("First track")).click()
+    wait_for_in(page, lambda: switching.routes)
+    page.keyboard.press("Escape")
+    tracks.rename_track(trip.root, "first", "Couple")
+    switching.release()
+    expect(page.get_by_role("status")).to_contain_text("There is no such track")
+    expect(sheet(page)).to_be_hidden()
