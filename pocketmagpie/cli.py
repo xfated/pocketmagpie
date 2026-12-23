@@ -6182,7 +6182,8 @@ def watch_(
 
     For a clip it gives the action, the camera, the mood, the best in and out and the
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
-    kept. Its times and camera words are not measured: check them on frames. For the
+    kept. The camera's moves are measured from the picture. The model's times and names
+    are not: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel. With --story the model instead watches the newest draft cold,
     in parts, without the pitch or the brief, and tells only what happens, who is in it
