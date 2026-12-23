@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import HALF, cut_out_size, grown_matte, load_saved
+from pocketmagpie.cutouts import HALF, cut_out_size, load_saved
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -40,6 +40,7 @@ from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_number,
+    dilated,
     landings,
     saved_paths,
 )
@@ -1044,7 +1045,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
         if not landed:
             return None
         union = np.maximum.reduce([_largest_part(each) for each in landed])
-        union = grown_matte(union, settings.get("dilate", 0))
+        union = dilated(union, settings.get("dilate", 0))
         box = _box_on_frame(inset, scene, frame)
         return _on_the_frame(union, framing.part, held, box, scene.frame)
 
@@ -1152,9 +1153,8 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
 def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
     if not inset.matte or inset.fill or inset.flash:
         return False
-    # A wide blend holds much of the subject's own texture, which the spread would blur.
-    blended = inset.matte.soft or (inset.within and inset.within.soft)
-    return not blended and mattes.edge_is_soft(inset.matte)
+    wide_blend = inset.matte.soft or (inset.within and inset.within.soft)
+    return not wide_blend and mattes.edge_is_soft(inset.matte)
 
 
 def _whole_picture_height(file: File, framing: Through) -> float:

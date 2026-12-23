@@ -234,8 +234,13 @@ def _other_inset_problem(
             f"string: inset {other_number} has no subject matte that shows its "
             "object. Fix: give over an inset whose matte is subject, not inverted"
         )
-    for name in ("ahead", "cells"):
-        if other.matte.settings.get(name) or getattr(other.matte, name, None):
+    shows_another_shape = {
+        "ahead": other.matte.settings.get("ahead"),
+        "cells": other.matte.cells,
+        "within": other.within,
+    }
+    for name, given in shows_another_shape.items():
+        if given:
             return (
                 f"string: inset {other_number} shows more or less than its object, "
                 f"because of {name}, so the line would not lie on what is seen. "
@@ -413,7 +418,8 @@ def _draped_poses(
 ) -> list[Draped]:
     assert source.cut_outs
     across, along = _across_and_along(on, line)
-    assert over.side
+    side = over.side
+    assert side
     gap = over.gap * on.height
     sigma = round_ * on.height
     cut_out_on = source.cut_outs(over.inset)
@@ -422,17 +428,10 @@ def _draped_poses(
     frames = range(begins, begins + source.frames)
     rests = np.array([rest_on(frame) for frame in frames], np.float32)
     edges = np.stack(
-        [
-            drape.outermost(cut_out_on(frame), over.side, along, across)
-            for frame in frames
-        ]
+        [drape.outermost(cut_out_on(frame), side, along, across) for frame in frames]
     )
-    beyond = drape.steadied(
-        drape.beyond_rest(edges, rests * across, over.side, gap), on.fps
-    )
+    beyond = drape.steadied(drape.beyond_rest(edges, rests * across, side, gap), on.fps)
     lets_go = frames.stop if over.until is None else frame_at(over.until, on.fps)
-
-    side = over.side
 
     def pose(slot: int) -> Draped:
         frame = begins + slot

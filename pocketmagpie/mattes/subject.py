@@ -175,16 +175,22 @@ def cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> 
 def _grown_union(
     mattes: list[NDArray[np.uint8]],
     size: tuple[int, int],
-    kernel: NDArray[np.uint8] | None,
+    dilate: float,
 ) -> NDArray[np.uint8]:
     union = np.zeros((size[1], size[0]), np.uint8)
     for each in mattes:
         union = np.maximum(union, each)
-    return union if kernel is None else np.asarray(cv2.dilate(union, kernel), np.uint8)
+    return dilated(union, dilate)
 
 
-# Each piece sets the trim of its own part, or a small one would lose its thin parts when
-# a big one lands. The trim is made on all of them together, so touching pieces get no seam.
+def dilated(matte: NDArray[np.uint8], dilate: float) -> NDArray[np.uint8]:
+    if not dilate:
+        return matte
+    edge = 2 * _grown_pixels(matte.shape[0], dilate) + 1
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge))
+    return np.asarray(cv2.dilate(matte, disc.astype(np.uint8)), np.uint8)
+
+
 def _trimmed_by_piece(
     drawn: NDArray[np.uint8], landed: list[NDArray[np.uint8]]
 ) -> NDArray[np.uint8]:
@@ -195,8 +201,8 @@ def _trimmed_by_piece(
     return trimmed
 
 
-def _grown_pixels(on: Window, dilate: float) -> int:
-    return max(1, round(dilate * on.height)) if dilate else 0
+def _grown_pixels(height: int, dilate: float) -> int:
+    return max(1, round(dilate * height)) if dilate else 0
 
 
 def _landed_frames(
@@ -209,12 +215,6 @@ def _landed_frames(
     fine: bool,
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
-    kernel = None
-    if dilate:
-        edge = 2 * _grown_pixels(on, dilate) + 1
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge)).astype(
-            np.uint8
-        )
     begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
         landed = [
@@ -226,7 +226,7 @@ def _landed_frames(
                 source.flash,
             )
         ]
-        drawn = smooth_edged(_grown_union(landed, size, kernel))
+        drawn = smooth_edged(_grown_union(landed, size, dilate))
         yield (_trimmed_by_piece(drawn, landed) if fine else drawn).tobytes()
 
 
@@ -245,7 +245,7 @@ def _ahead_frames(
     for slot in range(on.frames):
         numbers = [cut_out_number(on, source, cut, slot) for cut in cuts]
         turned = shown_up_to(
-            crossings, numbers, turned_shape, _grown_pixels(on, dilate)
+            crossings, numbers, turned_shape, _grown_pixels(on.height, dilate)
         )
         yield np.rot90(turned, -turns).tobytes()
 
@@ -365,7 +365,7 @@ def subject(
         bool,
         Field(
             exclude_if=lambda trimmed: trimmed,
-            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or within, its colours stay as they are.",
+            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.",
         ),
     ] = True,
 ) -> str:

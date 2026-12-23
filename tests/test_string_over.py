@@ -214,6 +214,12 @@ def line_inset(over, **more):
         ),
         (
             {"inset": 2},
+            {"within": {"matte": "string", "settings": {"line": "level", "rest": 0.6}}},
+            {},
+            "within",
+        ),
+        (
+            {"inset": 2},
             {},
             {
                 "window": False,
