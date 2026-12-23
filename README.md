@@ -1,7 +1,8 @@
 <h1 align="center">PocketMagpie</h1>
 
 <p align="center">
-  <strong>Turn a folder of clips and a song into an edited video, by chatting with Claude.</strong>
+  <strong>An open-source AI video editor for Mac. Turn a folder of clips and a song into an edited
+  video, by chatting with Claude.</strong>
 </p>
 
 <p align="center">
