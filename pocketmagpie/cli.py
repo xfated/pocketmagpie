@@ -119,6 +119,8 @@ from pocketmagpie.pitches import (
     list_line,
     pitch_footage,
     pitch_rows,
+    plain_run_line,
+    plain_runs,
     revise_pitch,
     send_back,
     show_pitch,
@@ -6962,13 +6964,14 @@ def add_a_pitch(
     storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end
     and still are seconds in the clip, sound is the clip's own sound the shot keeps and
     how it sits with the song, and tools are names from pmag effects and pmag
-    transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. What no tool does goes in needs, as {what, shots}, with the numbers of
+    transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
     mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()
     made, sheet = add_pitch(folder, text)
     footage = pitch_footage(folder, made)
+    runs = plain_runs(folder, made)
     if as_json:
         _print_json(
             {
@@ -6979,6 +6982,7 @@ def add_a_pitch(
                 "state": made.state,
             }
             | footage.model_dump()
+            | {"plain_runs": runs}
             | _watched_unread(folder)
         )
         return
@@ -6988,6 +6992,8 @@ def add_a_pitch(
         f"{'' if needs == 1 else 's'}."
     )
     say(footage_line(footage))
+    for shots in runs:
+        say(plain_run_line(shots))
     say(sheet)
     _say_watched_unread(folder)
 
@@ -7012,6 +7018,7 @@ def revise_a_pitch(
     folder = announced_folder()
     made, sheet, kept = revise_pitch(folder, id_, text, changes)
     footage = pitch_footage(folder, made)
+    runs = plain_runs(folder, made)
     if as_json:
         _print_json(
             {
@@ -7024,11 +7031,14 @@ def revise_a_pitch(
                 "kept": kept,
             }
             | footage.model_dump()
+            | {"plain_runs": runs}
             | _watched_unread(folder)
         )
         return
     say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(footage_line(footage))
+    for shots in runs:
+        say(plain_run_line(shots))
     say(sheet)
     _say_watched_unread(folder)
 

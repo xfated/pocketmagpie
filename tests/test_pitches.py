@@ -13,6 +13,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
 from pocketmagpie.looks import Look, Looks, record_looks
 from pocketmagpie.moments import checked_since, footage
+from pocketmagpie.presets import change_folder
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library, scan
@@ -182,6 +183,39 @@ def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
     one_clip = pitch(storyboard=pitch()["storyboard"][:1])
     revised = run("pitch", "revise", 1, json.dumps(one_clip), "--changes", "Less")
     assert "Uses 1 of 2 clips. Unused checked moments: m2, m3" in revised.stdout
+
+
+def joined_by(*tools, clips=("c001", "c002")):
+    [first, second, _] = pitch()["storyboard"]
+    places = [first, second | {"tools": []}]
+    shots = [
+        places[number % 2] | {"clip": clips[number % 2], "link": "so"}
+        for number in range(len(tools) + 1)
+    ]
+    for shot, tool in zip(shots[1:], tools, strict=True):
+        shot["tools"] = [tool] if tool else []
+    return added(pitch(storyboard=shots))["plain_runs"]
+
+
+def test_a_pitch_names_its_runs_of_plain_cuts(folder):
+    assert joined_by("cut", "text") == []
+    assert joined_by("mix", "cut", None, "text", "push", "cut") == [[2, 3, 4, 5]]
+    assert joined_by("cut", "cut", "cut", "path", "cut", "cut", "cut") == [
+        [1, 2, 3, 4],
+        [5, 6, 7, 8],
+    ]
+    assert joined_by("cut", "cut", "cut", clips=("c001", "c001")) == []
+
+
+def test_a_revised_pitch_says_which_shots_have_only_plain_cuts(folder):
+    change_folder(folder, {"checks": {"plain_joins": 1}})
+    joined_by("cut", "mix")
+    [first, second, third] = pitch()["storyboard"]
+    plain = pitch(storyboard=[first, second | {"tools": []}, third])
+    line = "Shots 1 to 3 are joined only by plain cuts."
+    revised = run("pitch", "revise", 1, json.dumps(plain), "--changes", "Plain")
+    assert line in revised.stdout
+    assert line in run("pitch", "add", json.dumps(plain)).stdout
 
 
 def test_a_freeze_uses_footage_but_left_out_clips_and_unchecked_moments_are_not_listed(

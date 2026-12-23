@@ -96,6 +96,12 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - `link` says what ties the shot to the one before (craft, "Linking shots"), or why nothing
   ties them, and where the eye goes across the cut. Every shot after the first needs one. If
   you can't name a link, change the order or the shot.
+- `plain_runs` in the answer lists the shots of each run joined only by plain cuts. A viewer sees
+  the picture, not the link you wrote, and a long run looks like a slideshow. In a creative reel,
+  look at the first and last frames of those shots, let something in them make a move into the
+  next one (craft, **Chain the moves**), and revise the pitch. Do it now: once built, a plain
+  middle tends to stay. A fast burst on the beat, or a simple or cinematic video, may keep its run.
+  The tool of a join goes in the `tools` of the shot it leads into.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
   out, the shot is silent under the song. A photo has no sound.

@@ -44,6 +44,7 @@ WHITE_BALANCE = {"warmth", "tint"}
 DRAWN_OVER_A_CUT = ("path", "trace", "shape", "map", "flare", "light_leak")
 TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
+type ShotNumber = int
 type What = Literal[
     "warning",
     "song_change",
@@ -423,18 +424,23 @@ def _plain_runs(
         and not _drawn_at(cut, borders[number + 1] / fps, fps)
         for number, (clip, later) in enumerate(pairwise(cut.clips))
     ]
-    for is_plain, run in groupby(range(len(plain)), key=plain.__getitem__):
-        numbers = list(run)
-        if not is_plain or len(numbers) <= most:
-            continue
-        shots = [numbers[0] + 1, *(number + 2 for number in numbers)]
+    for shots in shots_in_long_runs(plain, most):
         yield _entry(
             "plain_run",
             f"{len(shots)} shots in a row with only plain cuts. Let something lead from "
             "one to the next, or say why they stay.",
-            borders[numbers[0] + 1] / fps,
+            borders[shots[0]] / fps,
             shots,
         )
+
+
+def shots_in_long_runs(
+    plain_joins: Sequence[bool], most: int
+) -> Iterator[list[ShotNumber]]:
+    for is_plain, run in groupby(range(len(plain_joins)), key=plain_joins.__getitem__):
+        joins = list(run)
+        if is_plain and len(joins) > most:
+            yield [joins[0] + 1, *(join + 2 for join in joins)]
 
 
 def _drawn_at(cut: Revision, at: Seconds, fps: float) -> bool:

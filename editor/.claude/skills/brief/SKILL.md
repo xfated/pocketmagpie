@@ -29,7 +29,9 @@ First decide from the user's words what the video is for:
 - **A standard to reach**, as in "as clean as", "as good as" or "this quality". Look once
   at the `storyboards` of `pmag reference <name> --json`, and at two or three of its joins with
   `pmag frames --reference <name> --start <s> --end <s>`. Write in the brief's `--mood` what makes
-  it good (its finish, its light, why its joins look clean), and save no reference
+  it good (its finish, its light, why its joins look clean) and about how many of its joins and
+  shots do something of their own. That number is part of the standard: "clean" says how well
+  each idea is finished, not that there are few. Save no reference
   (`--reference "" --from-reference ""`). The opening, the words, the shots, the joins and the ending are then yours to invent: a
   viewer who knows that video must not recognize its parts in this one. Using its
   music doesn't make it a plan. Go on with section 2.
