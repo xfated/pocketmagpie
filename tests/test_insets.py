@@ -1570,11 +1570,14 @@ def passer_by(spans=PASSING):
     return area
 
 
-def ahead_frames(folder, ahead, skipped=0, points=(FIRST_PIECE,)):
+def ahead_frames(
+    folder, ahead, skipped=0, points=(FIRST_PIECE,), length=OWN_FRAMES, **more
+):
     pieces = [piece(each, 0.2) for each in points]
-    mask = Mask(matte="subject", settings={"pieces": pieces, "ahead": ahead})
-    source = Source(open_folder(folder.root), GREEN, 0, False, 0.2, OWN_FRAMES, skipped)
-    frames = OWN_FRAMES - skipped
+    settings = {"pieces": pieces, "ahead": ahead} | more
+    mask = Mask(matte="subject", settings=settings)
+    source = Source(open_folder(folder.root), GREEN, 0, False, 0.2, length, skipped)
+    frames = length - skipped
     graph = drawn_matte(mask, (320, 240), FPS, frames, folder.state, source)
     raw = run_tool(
         "ffmpeg", "-filter_complex", graph, "-f", "rawvideo", "-pix_fmt", "gray"
@@ -1594,7 +1597,7 @@ def passing_frames(folder, **more):
 def test_ahead_shows_every_row_up_to_the_far_edge_of_the_passer_by(folder):
     frame = passing_frames(folder)[4]
     above, beside, past = (0.1, 0.1), (0.1, 0.55), (0.95, 0.55)
-    assert white_at(frame, above, beside, (0.85, 0.95), past) == [1, 1, 1, 0]
+    assert white_at(frame, above, beside, (0.8, 0.95), past) == [1, 1, 1, 0]
 
 
 def test_ahead_shows_everything_before_the_passer_by_is_seen_and_nothing_after(folder):
@@ -1603,18 +1606,80 @@ def test_ahead_shows_everything_before_the_passer_by_is_seen_and_nothing_after(f
     assert not frames[12:].any()
 
 
-def test_ahead_holds_the_last_edge_while_the_passer_by_is_missed(folder):
-    frames = passing_frames(folder)
-    assert (frames[6:9] == frames[5]).all()
+WALK_FRAMES = 16
+EVEN_WALK = 300 - 12 * np.arange(WALK_FRAMES)
+JITTER = np.array([6, -6, 4, -5, 6, -4, 5, -6, 6, -3, 4, -6, 5, -5, 6, -6])
+HEAD_ROW, BODY_ROW = 60, 180
 
 
-def test_ahead_holds_the_edge_of_the_last_of_two_while_only_it_is_missed(folder):
-    leader = {number: (0.2, 0.4) for number in range(3, 12)}
+def walking(rights):
+    def area(number):
+        right = rights[number] if number < len(rights) else None
+        if right is None:
+            return area_of(0, 0, 0, 0)
+        return area_of(max(0, right - 100) / 320, 0.4, right / 320, 1)
+
+    return area
+
+
+def walk_edges(folder, rights, row=BODY_ROW, **more):
+    end = len(rights) / FPS
+    cached_cutout(folder, FIRST_PIECE, walking(rights), end=end)
+    frames = ahead_frames(folder, "left", length=len(rights), **more)
+    return frames[:, row].sum(axis=1)
+
+
+def test_ahead_steadies_the_edge_of_a_jittery_walk(folder):
+    edges = walk_edges(folder, list(EVEN_WALK + JITTER))
+    assert np.abs(np.diff(edges) - np.diff(EVEN_WALK)).max() <= 2
+
+
+def test_ahead_draws_the_edge_of_a_jittery_walk_on_the_inside(folder):
+    edges = walk_edges(folder, list(EVEN_WALK + JITTER))
+    assert ((EVEN_WALK - 10 <= edges) & (edges <= EVEN_WALK)).all()
+
+
+def test_ahead_keeps_the_place_of_an_even_walk(folder):
+    edges = walk_edges(folder, list(EVEN_WALK))
+    assert np.abs(edges - EVEN_WALK).max() <= 1
+
+
+@pytest.mark.parametrize("smooth", [0, 0.2])
+def test_ahead_crosses_a_gap_evenly(folder, smooth):
+    rights = [None if 5 <= n < 10 else right for n, right in enumerate(EVEN_WALK)]
+    edges = walk_edges(folder, rights, smooth=smooth)
+    assert np.abs(edges - EVEN_WALK).max() <= 1
+
+
+def test_ahead_without_smoothing_follows_each_frame_but_never_goes_back(folder):
+    rights = [300, 300, 300, 200, 200, 200, 260, 260, 260, 120, 120, 120]
+    edges = walk_edges(folder, rights, smooth=0)
+    assert list(edges) == [300] * 3 + [200] * 6 + [120] * 3
+
+
+def test_ahead_does_not_bring_back_the_rows_above_a_head_that_leaves_first(folder):
+    def area(number):
+        head = 160 - 16 * number
+        body = area_of(0, 0.6, (300 - 12 * number) / 320, 1)
+        return body | area_of(max(0, head - 40) / 320, 0.3, max(0, head) / 320, 0.6)
+
+    end = WALK_FRAMES / FPS
+    cached_cutout(folder, FIRST_PIECE, area, end=end)
+    frames = ahead_frames(folder, "left", length=WALK_FRAMES)
+    above = frames[:, HEAD_ROW].sum(axis=1)
+    assert (np.diff(above) <= 0).all()
+    assert above[-1] == 0
+
+
+def test_ahead_draws_the_edge_of_the_one_of_two_that_is_still_crossing(folder):
     end = OWN_FRAMES / FPS
+    leader = dict.fromkeys(range(3, 9), (0.1, 0.3))
+    follower = dict.fromkeys(range(3, 12), (0.4, 0.6))
     cached_cutout(folder, FIRST_PIECE, passer_by(leader), end=end)
-    cached_cutout(folder, SECOND_PIECE, passer_by(), end=end)
+    cached_cutout(folder, SECOND_PIECE, passer_by(follower), end=end)
     frames = ahead_frames(folder, "left", points=(FIRST_PIECE, SECOND_PIECE))
-    assert (frames[6:9] == frames[5]).all()
+    assert (frames[3:12, BODY_ROW].sum(axis=1) == 192).all()
+    assert not frames[12:].any()
 
 
 @pytest.mark.parametrize("skipped", [7, 13])
@@ -1639,7 +1704,14 @@ def test_ahead_shows_the_side_it_names(folder, ahead, shown, hidden):
 
 def test_a_subject_matte_without_ahead_is_saved_as_before():
     settings = {"pieces": [piece(FIRST_PIECE, 0.3)]}
-    assert "ahead" not in Mask(matte="subject", settings=settings).settings
+    saved = Mask(matte="subject", settings=settings).settings
+    assert not {"ahead", "smooth"} & saved.keys()
+
+
+def test_smooth_without_ahead_is_refused_with_its_fix():
+    settings = {"pieces": [piece(FIRST_PIECE, 0.3)], "smooth": 0.5}
+    with pytest.raises(ValueError, match=r"Fix: leave out smooth"):
+        Mask(matte="subject", settings=settings)
 
 
 @pytest.mark.parametrize(
