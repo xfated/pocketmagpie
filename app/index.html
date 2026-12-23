@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width" />
     <title>PocketMagpie</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="questions.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body>
@@ -23,6 +24,7 @@
       <button id="choose">Choose folder…</button>
       <div id="folders" popover></div>
     </header>
+    <p id="asked" class="ask-asked" hidden><a href="#ask">Claude has a question</a></p>
     <p id="message" role="status"></p>
     <main id="home" hidden>
       <div id="welcome" class="card" hidden>
@@ -40,6 +42,7 @@
       </div>
       <div id="recent"></div>
     </main>
+    <main id="ask" hidden></main>
     <main id="pitches" hidden>
       <div id="ideas"></div>
     </main>
