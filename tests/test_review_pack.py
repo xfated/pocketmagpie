@@ -33,10 +33,11 @@ from pocketmagpie.sheets import (
 )
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
-from pocketmagpie.state import CheckSettings
+from pocketmagpie.state import CheckSettings, UserError
 from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
+CHOSEN_LOOK = {"strength": 1}
 CUT = {"transition": "cut"}
 MIX = {"transition": "mix", "length": 0.1}
 
@@ -66,7 +67,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
     assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
-    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted"]
+    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted", "no_look"]
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -122,6 +123,19 @@ def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
     assert lines[-1] == "Open comments: 1"
 
 
+def test_a_liked_comment_is_kept_with_nothing_to_fix_unless_its_sort_says_no(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("comment", "love this", "--at", 0.2, "--like")
+    pmag("comment", "nice once", "--at", 0.8, "--like")
+    pmag("comments", "--sort", 2)
+    pack = pmag("review-pack")
+    assert pack["open_comments"] == []
+    assert "comment" not in [each["what"] for each in pack["to_fix"]]
+    assert [each["text"] for each in pack["kept_comments"]] == ["love this"]
+
+
 def reel(lengths, thens, effects=(), insets=()):
     clips = [
         Clip.model_validate(
@@ -142,7 +156,7 @@ def reel(lengths, thens, effects=(), insets=()):
         revision=1,
         parent=None,
         command="build",
-        settings=ProjectSettings.model_validate({}),
+        settings=ProjectSettings.model_validate({"look": CHOSEN_LOOK}),
         clips=clips,
         effects=list(effects),
         insets=list(insets),
@@ -198,8 +212,8 @@ def test_a_transition_that_falls_back_to_a_cut_adds_no_moment():
     assert moment_frames(cut, FPS, {"f": 0.5}) == [0, 44]
 
 
-def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
-    shot = {"clip": "a", "until": 1, "why": "x" * 300, "then": CUT}
+def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
+    shot = {"clip": "a", "until": 1, "why": "x" * 1000, "then": CUT}
     pack = ReviewPack(
         revision="1a",
         length=40,
@@ -224,19 +238,28 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         open_comments=[],
         kept_comments=[],
     )
-    cli._print_json(pack.model_dump(mode="json"))
-    shown = json.loads(capsys.readouterr().out)
-    assert "Hello there" in json.dumps(shown["effects"])
-    assert 0 < len(shown["shots"]) < 40
-    assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
-    assert len(shown["to_fix"]) == 20
+
+    def page(number):
+        cli._print_review_pack(pack, number)
+        return json.loads(capsys.readouterr().out)
+
+    first = page(1)
+    pages = [first, *map(page, range(2, first["pages"] + 1))]
+
+    assert first["pages"] > 1 and len(first["to_fix"]) == 20
+    assert not any("left_out" in each for each in pages)
+    assert sum(len(each["shots"]) for each in pages) == 40
+    assert "Hello there" in json.dumps([each["effects"] for each in pages])
+    assert max(len(json.dumps(each, separators=(",", ":"))) for each in pages) <= 30_000
+    with pytest.raises(UserError, match=f"The last page is {len(pages)}"):
+        page(len(pages) + 1)
 
 
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.7)
-    [entry, unseen] = pmag("review-pack")["to_fix"]
-    assert unseen["what"] == "not_vetted"
+    [entry, unseen, unchosen] = pmag("review-pack")["to_fix"]
+    assert (unseen["what"], unchosen["what"]) == ("not_vetted", "no_look")
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
@@ -252,7 +275,7 @@ def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     pack = pmag("review-pack")
     [warning] = pack["warnings"]
     assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
-    [entry, _] = pack["to_fix"]
+    [entry, _, _] = pack["to_fix"]
     assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
 
 
@@ -700,11 +723,180 @@ def test_what_still_fails_is_listed(cut, facts, found):
     assert [(each.what, each.at, each.shots) for each in entries] == found
 
 
-def listed(cut, **facts):
+def listed(cut, checks=None, **facts):
     nothing = {"warnings": [], "song_parts": [], "cut_short": []}
     nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
-    lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
-    return to_fix(cut, FPS, lengths, CheckSettings(), **(nothing | facts))
+    lengths = {clip.file: 100 for clip in cut.clips}
+    return to_fix(cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts))
+
+
+def shots_of(*files):
+    cut = reel([1] * len(files), [CUT] * len(files))
+    cut.clips = [
+        clip.model_copy(update={"file": file})
+        for clip, file in zip(cut.clips, files, strict=True)
+    ]
+    return cut
+
+
+def clip_returns(entries):
+    return [each for each in entries if each.what == "clip_returns"]
+
+
+def test_a_clip_that_keeps_coming_back_is_named_with_its_shots():
+    cut = shots_of("f0", "f0", "f1", "f0", "f1", "f0")
+    cut.clips[5] = cut.clips[5].model_copy(update={"reverse": True})
+
+    [entry] = clip_returns(listed(cut, clip_names={"f0": "c007", "f1": "c008"}))
+
+    assert entry.detail == "1 clip is shown more than 2 times: c007 3."
+    assert (entry.at, entry.shots) == (5, [1, 2, 4, 6])
+    assert not clip_returns(listed(cut, CheckSettings(clip_returns=3)))
+
+
+def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
+    files = [f"file-{number:02}" for number in range(14)]
+    cut = shots_of(*files * 3, "file-00", "file-13", "file-05", "file-13")
+    cut.clips = [
+        clip.model_copy(update={"in_": 2 * number, "out": 2 * number + 1})
+        for number, clip in enumerate(cut.clips)
+    ]
+
+    [entry] = clip_returns(listed(cut))
+
+    assert entry.detail.startswith(
+        "14 clips are shown more than 2 times: file-13 5, file-00 4, file-05 4, file-01 3, "
+    )
+    assert entry.detail.endswith(" more.")
+    assert len(json.dumps(entry.detail)) <= 162
+
+
+def toned(start, end, name="colour_map", **settings):
+    return effect(name, start, end) | {"settings": settings}
+
+
+def dressed(*effects, **settings):
+    cut = reel([1.0], [CUT], effects)
+    cut.settings = ProjectSettings.model_validate(settings)
+    return cut
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        dressed(),
+        dressed(look={"preset": None}),
+        dressed(look={"preset": None, "strength": 1}),
+        dressed(toned(0, 0.4)),
+        dressed(toned(0, 1, mask={"matte": "wipe"})),
+        dressed(toned(0, 1, "tone", object={"shot": "s1"})),
+        dressed(toned(0, 1, "fade")),
+        dressed(toned(0, 0.4), toned(0, 0.4, "tone")),
+        dressed(toned(0.6, 100)),
+        dressed(look={"strength": 0}),
+        dressed(look={"preset": "another", "strength": 0}),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(grade={"warmth": 0.2, "tint": 0.1}),
+        dressed(toned(0, 1, strength=0)),
+        dressed(toned(0, 1, strength=[{"at": 0, "value": 0}])),
+        dressed(toned(0, 1, "tone")),
+        dressed(toned(0, 1, "tone", saturation=0, x=0.5, width=1)),
+        dressed(toned(0, 1, "tone", saturation=-1, width=0.5)),
+        dressed(toned(0, 1, "tone", saturation=-1, x=0.4)),
+        dressed(toned(0, 1, "tone", saturation=-1, y=0.6)),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                saturation=-1,
+                height=[{"at": 0, "value": 1}, {"at": 1, "value": 0.5}],
+            )
+        ),
+    ],
+    ids=[
+        "default-look",
+        "no-preset",
+        "no-preset-at-another-strength",
+        "short-colour-map",
+        "masked",
+        "on-an-object",
+        "another-effect",
+        "overlapping",
+        "past-the-end",
+        "look-at-no-strength",
+        "another-preset-at-no-strength",
+        "look-a-built-in-vibe-brought",
+        "white-balance-only",
+        "colour-map-at-no-strength",
+        "colour-map-keyed-at-no-strength",
+        "tone-as-shot",
+        "tone-with-defaults-written-out",
+        "tone-on-a-narrow-box",
+        "tone-off-centre",
+        "tone-lower",
+        "tone-on-a-box-that-shrinks",
+    ],
+)
+def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
+    [entry] = listed(cut)
+    assert (entry.what, entry.at, entry.shots) == ("no_look", None, [])
+    assert entry.detail.startswith("Nobody chose a look")
+    assert not entry.detail.endswith("…")
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        dressed(grade={"warmth": 0.2, "contrast": 0.1}),
+        dressed(look={"preset": "another"}),
+        dressed(look={"strength": 0.7}),
+        dressed(toned(0, 1)),
+        dressed(toned(0, 0.5, "tone", saturation=-1, mask=None, object=None)),
+        dressed(toned(0, 0.25), toned(0.5, 0.75, "tone", contrast=0.2)),
+        dressed(vibe="cinematic", look={"preset": "muted_film", "strength": 0.7}),
+        dressed(vibe="my_own", look={"preset": "muted_film", "strength": 0.8}),
+        dressed(
+            toned(
+                0,
+                1,
+                "tone",
+                exposure=[{"at": 0, "value": 0}, {"at": 1, "value": 1}],
+                x=0.4,
+                width=1,
+                height=1,
+            ),
+            toned(0, 1, "tone", saturation=-1, x=0.5, width=1),
+        ),
+    ],
+    ids=[
+        "reel-grade",
+        "another-preset",
+        "another-strength",
+        "long-colour-map",
+        "tone-over-half",
+        "short-ones-that-reach-half",
+        "vibe-look-changed",
+        "saved-vibe",
+        "keyed-tone-beside-an-off-centre-one",
+    ],
+)
+def test_a_reel_with_a_look_of_its_own_is_not_listed(cut):
+    assert listed(cut) == []
+
+
+def test_no_look_comes_before_the_song_changes():
+    entries = listed(
+        dressed(),
+        song_parts=[part(0, 2.0, changes=False), part(0.5, 1.8)],
+        cut_short=[short(1)],
+    )
+    assert [each.what for each in entries] == [
+        "no_look",
+        "song_change",
+        "even_pace",
+        "cut_short",
+    ]
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():

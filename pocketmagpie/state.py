@@ -1176,6 +1176,12 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. Editors commonly advise two or three styles at most.",
     )
+    clip_returns: int = Field(
+        default=2,
+        ge=1,
+        description="The most times a clip is shown before the draft check names it. "
+        "A viewer noticed a clip on its third time.",
+    )
     sound_buried: float = Field(
         default=-6,
         description="The draft check names a sound effect as buried when nowhere in "

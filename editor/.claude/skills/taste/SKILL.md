@@ -20,7 +20,9 @@ There is no fixed style. What the user likes is kept in two places:
 - Ask about the video itself with the brief skill. Taste is what carries over between
   videos.
 - When the user settles on pacing or a look they like, offer to keep it as a vibe with
-  `pmag save-vibe <name>`, so that every folder can start from it.
+  `pmag save-vibe <name>`, so that every folder can start from it. A vibe holds the look from
+  `pmag edit look`, but not the reel's grade or effects such as `colour_map`: keep those as a
+  taste note with their colours and strengths.
 - When the user says what they like or dislike, keep it at once, in their words and about
   the style, never a place:
   `pmag taste add --kind like --topic pacing --source "said in the chat" "slow, warm cuts on faces"`

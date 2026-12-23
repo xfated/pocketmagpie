@@ -1,11 +1,12 @@
 import json
+from datetime import datetime
 
 import cv2
 import pytest
 from helpers import ffmpeg
 from typer.testing import CliRunner
 
-from pocketmagpie import edit
+from pocketmagpie import cli, edit
 from pocketmagpie.assemble import HISTORY, Clip, add_revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import (
@@ -14,6 +15,7 @@ from pocketmagpie.comments import (
     describe,
     finish_comment,
     reopen_comment,
+    sorted_since,
 )
 from pocketmagpie.keys import Key
 from pocketmagpie.project import project_folder
@@ -634,3 +636,57 @@ def test_notes_merged_into_one_show_once_and_keeping_stores_the_live_id(folder):
     shown = json.loads(pmag("comments", "--json").stdout)["comments"][0]
     assert shown["sort"]["tastes"] == ["t3"]
     assert keep_comment(folder, 1, True).sort.tastes == ["t3"]
+
+
+def test_a_liked_comment_is_listed_after_the_open_ones_and_is_never_both_done_and_liked(
+    folder,
+):
+    pmag("comment", "love this", "--at", "1", "--like")
+    pmag("comment", "too slow", "--at", "2")
+    pmag("comment", "i like the sky", "--at", "3")
+    refused = pmag("comments", "--done", "2", "--note", "x", "--like", "2")
+    assert refused.exit_code == 1 and "--like" in refused.output
+    pmag("comments", "--like", "3")
+
+    shown = json.loads(pmag("comments", "--json").stdout)["comments"]
+
+    assert [(each["id"], each.get("liked", False)) for each in shown] == [
+        (2, False),
+        (1, True),
+        (3, True),
+    ]
+    assert "1 (liked)" in pmag("comments").stdout
+    saved = json.loads((project_folder(folder) / "comments.json").read_text())
+    assert ["liked" in each for each in saved["comments"]] == [True, False, True]
+
+    done = pmag("comments", "--done", "1", "--note", "x")
+    assert "Comment 1 is liked, so it asks for no change" in done.output
+    pmag("comments", "--done", "2", "--note", "Shorter")
+    pmag("comments", "--like", "2")
+    assert comments(folder)[1].done is None
+
+
+def test_a_newly_liked_moment_counts_as_sorted_since(folder):
+    before = datetime.now().astimezone()
+    pmag("comment", "love this", "--at", "1", "--like")
+    pmag("comment", "nice", "--at", "2")
+    assert sorted_since(folder, before) == [1]
+    pmag("comments", "--like", "2")
+    assert sorted_since(folder, before) == [1, 2]
+
+
+def test_digits_after_a_like_on_a_new_comment_stay_out_of_the_log():
+    assert cli.logged(["comment", "--at", "3", "--like", "90210"]) == (
+        "comment --at 3 --like <text>"
+    )
+    assert cli.logged(["comments", "--like", "3"]) == "comments --like 3"
+
+
+def test_liking_a_comment_again_keeps_it_and_reopening_takes_the_like_back(folder):
+    pmag("comment", "love this", "--at", "1", "--like")
+    pmag("comments", "--sort", "1")
+    pmag("comments", "--like", "1")
+    assert sorted_of(folder).keep is True
+    pmag("comments", "--reopen", "1")
+    [saved] = comments(folder)
+    assert saved.is_open and not saved.is_kept

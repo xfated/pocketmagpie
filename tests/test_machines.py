@@ -102,6 +102,7 @@ def test_claude_renders_a_final_without_asking_and_names_the_revision(folder):
     first = pmag("render", "--final", claude=True)
     assert (first.exit_code, made.read_text()) == (0, "f")
     assert "revision 1" in first.stdout
+    assert "checked" not in first.stdout
     cut(folder, 2)
     assert "revision 2" in pmag("render", "--final", claude=True).stdout
 

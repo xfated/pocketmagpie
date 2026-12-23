@@ -34,8 +34,10 @@ from pocketmagpie.state import (
     State,
     UserError,
     WatchSettings,
+    actor,
     clamp_range,
     file_sha256,
+    fingerprint,
     folder_settings,
     is_locked,
     locked,
@@ -910,6 +912,7 @@ class Everything(NamedTuple):
 
 
 class ClipSummary(State):
+    kept: list[ClipResult] = Field(exclude=True)
     clip: str
     parts: int
     failed: int = OMIT_ZERO
@@ -1354,6 +1357,52 @@ def saved_results(folder: Folder, clip: str) -> KeptResults:
     return _kept_results(folder, clip_file(folder, clip), *_saved_view(folder))
 
 
+class ReadResults(State):
+    parts: list[str] = Field(default_factory=list)
+
+
+def _read_path(folder: Folder) -> Path:
+    return folder.state / "watch-read.json"
+
+
+def _read_results(folder: Folder) -> ReadResults:
+    try:
+        return ReadResults.load(_read_path(folder))
+    except UserError:
+        return ReadResults()
+
+
+def _part_fingerprint(part: ClipResult) -> str:
+    return fingerprint(part.model_dump(mode="json", exclude={"watched"}))
+
+
+def note_read(folder: Folder, parts: Iterable[ClipResult]) -> None:
+    if actor() != "claude":
+        return
+    with locked(folder.state / "stamps/watch-read.lock"):
+        read = _read_results(folder)
+        read.parts = sorted({*read.parts, *map(_part_fingerprint, parts)})
+        read.save(_read_path(folder))
+
+
+def unread_results(folder: Folder) -> list[str]:
+    try:
+        view = _saved_view(folder)
+    except UserError:
+        return []
+    read = set(_read_results(folder).parts)
+    unread = []
+    for file in kept_clips(folder):
+        assert file.clip
+        try:
+            kept = _kept_results(folder, file, *view)
+        except UserError:
+            continue
+        if any(_part_fingerprint(part) not in read for part in kept.parts):
+            unread.append(file.clip)
+    return unread
+
+
 def event_actions(folder: Folder) -> list[Action]:
     found: list[Action] = []
     for file in clips(folder):
@@ -1392,6 +1441,7 @@ def _cut(text: str) -> str:
 
 def _clip_summary(clip: str, kept: KeptResults, reason: str | None) -> ClipSummary:
     return ClipSummary(
+        kept=kept.parts,
         clip=clip,
         parts=len(kept.parts) + kept.missing,
         notes=[_part_note(each) for each in kept.parts],

@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
+from pocketmagpie.colour import Grade
+from pocketmagpie.effects import Use
+from pocketmagpie.presets import built_in_vibes
+from pocketmagpie.project import Look, ProjectSettings
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
     CheckSettings,
@@ -27,12 +32,16 @@ MOST_ENTRIES = 20
 DETAIL_JSON_CHARACTERS = 160
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
+WHITE_BALANCE = {"warmth", "tint"}
+TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type What = Literal[
     "warning",
     "song_change",
     "even_pace",
+    "no_look",
     "cut_short",
+    "clip_returns",
     "repeated",
     "unused_moments",
     "transitions",
@@ -101,6 +110,7 @@ def to_fix(
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
+    clip_names: Mapping[str, str] | None = None,
     sound_levels: Sequence[SoundLevel] = (),
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
@@ -116,6 +126,7 @@ def to_fix(
         ),
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
+        *_no_look(cut, borders[-1] / fps),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *_even_pace(song_parts, checks.even_pace),
         *(
@@ -129,6 +140,7 @@ def to_fix(
             for each in cut_short
             if each.people is not False
         ),
+        *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_repeated(cut.clips, starts, fps),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
@@ -165,17 +177,25 @@ def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
     if not ids:
         return
     noun = "place" if len(ids) == 1 else "places"
-    named = len(ids)
+    yield _entry(
+        "not_vetted",
+        _naming_what_fits(
+            ids,
+            lambda named: (
+                f"{len(ids)} {noun} nobody has looked at: {named}. Run pmag vet."
+            ),
+        ),
+    )
+
+
+def _naming_what_fits(names: Sequence[str], detail: Callable[[str], str]) -> str:
+    named = len(names)
     while True:
-        more = f" and {len(ids) - named} more" if named < len(ids) else ""
-        detail = (
-            f"{len(ids)} {noun} nobody has looked at: {', '.join(ids[:named])}{more}. "
-            "Run pmag vet."
-        )
-        if named == 1 or _json_characters(detail) <= DETAIL_JSON_CHARACTERS:
-            break
+        more = f" and {len(names) - named} more" if named < len(names) else ""
+        text = detail(f"{', '.join(names[:named])}{more}")
+        if named == 1 or _json_characters(text) <= DETAIL_JSON_CHARACTERS:
+            return text
         named -= 1
-    yield _entry("not_vetted", detail)
 
 
 def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
@@ -264,6 +284,65 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         )
 
 
+def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
+    if _graded_for_a_look(cut.settings.grade) or _chose_a_look(cut.settings):
+        return
+    coloured = [
+        (min(use.from_, reel_length), min(use.to, reel_length))
+        for use in cut.effects
+        if _colours_the_whole_frame(use)
+    ]
+    if _covered(coloured) < reel_length / 2:
+        yield _entry(
+            "no_look",
+            "Nobody chose a look: no grade, look, tone or colour_map of yours "
+            "colours half the reel.",
+        )
+
+
+def _graded_for_a_look(grade: Grade) -> bool:
+    return grade.model_dump(exclude=WHITE_BALANCE) != Grade().model_dump(
+        exclude=WHITE_BALANCE
+    )
+
+
+def _chose_a_look(settings: ProjectSettings) -> bool:
+    look = settings.look
+    if look.preset is None or look.strength == 0:
+        return False
+    return look not in (Look(), _built_in_vibe_look(settings.vibe))
+
+
+def _built_in_vibe_look(vibe: str | None) -> Look | None:
+    found = built_in_vibes().get(vibe or "")
+    return Look.model_validate(found["look"]) if found else None
+
+
+def _colours_the_whole_frame(use: Use) -> bool:
+    if use.settings.get("object") or use.settings.get("mask"):
+        return False
+    if use.effect == "colour_map":
+        return any(_keyed_values(use, "strength", 0.5))
+    return use.effect == "tone" and _tone_changes(use) and _box_fills_the_frame(use)
+
+
+def _tone_changes(use: Use) -> bool:
+    return any(any(_keyed_values(use, name, 0)) for name in TONE_CONTROLS)
+
+
+def _box_fills_the_frame(use: Use) -> bool:
+    return all(
+        min(_keyed_values(use, size, 1))
+        >= 1 + 2 * max(abs(at - 0.5) for at in _keyed_values(use, centre, 0.5))
+        for centre, size in (("x", "width"), ("y", "height"))
+    )
+
+
+def _keyed_values(use: Use, name: str, default: float) -> list[float]:
+    given = use.settings.get(name, default)
+    return [key["value"] for key in given] if isinstance(given, list) else [given]
+
+
 def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
     most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
@@ -287,6 +366,41 @@ def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[
                 starts[number - 1],
                 shots,
             )
+
+
+def _times_on_screen(clips: list[Clip]) -> dict[str, list[list[int]]]:
+    times: dict[str, list[list[int]]] = {}
+    for file, run in groupby(enumerate(clips, 1), key=lambda each: each[1].file):
+        times.setdefault(file, []).append([number for number, _ in run])
+    return times
+
+
+def _clip_returns(
+    clips: list[Clip],
+    starts: list[Seconds],
+    most: int,
+    names: Mapping[str, str],
+) -> Iterator[ToFix]:
+    often = sorted(
+        (
+            (file, runs)
+            for file, runs in _times_on_screen(clips).items()
+            if len(runs) > most
+        ),
+        key=lambda each: len(each[1]),
+        reverse=True,
+    )
+    if not often:
+        return
+    counted = "1 clip is" if len(often) == 1 else f"{len(often)} clips are"
+    times = "time" if most == 1 else "times"
+    detail = _naming_what_fits(
+        [f"{names.get(file, file)} {len(runs)}" for file, runs in often],
+        lambda named: f"{counted} shown more than {most} {times}: {named}.",
+    )
+    runs = often[0][1]
+    shots = [number for run in runs for number in run]
+    yield _entry("clip_returns", detail, starts[runs[most][0] - 1], shots)
 
 
 def _covered(spans: Iterable[tuple[Seconds, Seconds]]) -> Seconds:
