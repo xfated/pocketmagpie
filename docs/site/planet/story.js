@@ -1,4 +1,4 @@
-import { THREE, clamp, span } from './models.js';
+import { THREE, clamp, mix, span } from './models.js';
 import { createPlanet } from './scene.js';
 
 const PHONE_WIDTH = 820;
@@ -15,7 +15,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const view = { px: 0, py: 0, tall: false, distance: 12, still: reducedMotion.matches };
 const aim = { x: 0, y: 0 };
 
-let renderer, planet, progress = 0, clock = 3, before = 0;
+let renderer, planet, placements, progress = 0, clock = 3, before = 0;
 
 function createRenderer() {
   try {
@@ -32,14 +32,14 @@ const lastBlockProgress = () => blocks.length - 1;
 const scrolledProgress = () => clamp(-story.getBoundingClientRect().top / pin.clientHeight, 0, lastBlockProgress());
 const storyOnScreen = () => story.getBoundingClientRect().bottom > 0;
 
-function beside(w, h) {
-  const free = Math.max(...blocks.map((b) => b.offsetLeft + b.offsetWidth)) + 24;
+function beside(w, h, shownBlocks) {
+  const free = Math.max(...shownBlocks.map((b) => b.offsetLeft + b.offsetWidth)) + 24;
   const ppu = Math.max(1, Math.min(0.143 * h, (w - free) / 6.6));
   return { ppu, cx: Math.max(0.71 * w, free + 3.8 * ppu), cy: Math.max(h / 2, header.offsetHeight + UNITS_ABOVE_LOOK_AT * ppu) };
 }
 
-function below(w, h) {
-  const free = Math.max(...blocks.map((b) => b.offsetTop + b.offsetHeight)) + 8;
+function below(w, h, shownBlocks) {
+  const free = Math.max(...shownBlocks.map((b) => b.offsetTop + b.offsetHeight)) + 8;
   const ppu = Math.max(1, Math.min(w / 5, (h - free) / 5));
   return { ppu, cx: w / 2, cy: free + 3.3 * ppu };
 }
@@ -49,11 +49,18 @@ function layout() {
   view.tall = w / h < WIDE_ASPECT;
   renderer.setPixelRatio(Math.min(devicePixelRatio, w <= PHONE_WIDTH ? 1.75 : 2));
   renderer.setSize(w, h, false);
-  const { ppu, cx, cy } = view.tall ? below(w, h) : beside(w, h);
-  const { camera } = planet;
+  const place = view.tall ? below : beside;
+  const [hero, ...steps] = blocks;
+  placements = { hero: place(w, h, [hero]), steps: place(w, h, steps) };
+}
+
+function placePlanet() {
+  const w = pin.clientWidth, h = pin.clientHeight, { hero, steps } = placements, { camera } = planet;
+  const afterHeroText = span(progress, 0.46, 0.95);
+  const ppu = mix(hero.ppu, steps.ppu, afterHeroText);
   view.distance = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * ppu);
   camera.aspect = w / h;
-  camera.setViewOffset(w, h, w / 2 - cx, h / 2 - cy, w, h);
+  camera.setViewOffset(w, h, w / 2 - mix(hero.cx, steps.cx, afterHeroText), h / 2 - mix(hero.cy, steps.cy, afterHeroText), w, h);
 }
 
 function showBlocks() {
@@ -68,6 +75,7 @@ function draw() {
   view.still = reducedMotion.matches;
   view.px += ((view.still ? 0 : aim.x) - view.px) * 0.06;
   view.py += ((view.still ? 0 : aim.y) - view.py) * 0.06;
+  placePlanet();
   planet.update(clock, progress, view);
   renderer.render(planet.scene, planet.camera);
 }

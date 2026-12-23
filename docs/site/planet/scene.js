@@ -41,7 +41,7 @@ function plantLandmarks(world, spots) {
   plant(world, mountain(0.8, 0.45, '#9db4c0'), spots.farPeak);
   plant(world, mountain(0.7, 0.42, '#7f9db0'), spots.lastPeak);
   return {
-    boat: plant(world, sized(boat(), 1.3), spots.boat, { turn: 0.1, lift: -0.02, stand: 1.6 }),
+    boat: plant(world, sized(boat(), 1.3), spots.boat, { turn: 0.1, lift: 0.05, stand: 1.6 }),
     roo: plant(world, kangaroo(), spots.roo, { turn: -0.1 }),
   };
 }
