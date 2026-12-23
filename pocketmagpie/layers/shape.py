@@ -81,9 +81,7 @@ def _visible(form: Form, pose: Pose) -> bool:
 Region = tuple[slice, slice]
 
 
-# The ellipse's distance is a first estimate, which shows soft pixels outside the ellipse's
-# own box, so only a box is bounded tightly.
-def _half_reach(form: Form, pose: Pose) -> tuple[float, float]:
+def _half_box_of_every_shown_pixel(form: Form, pose: Pose) -> tuple[float, float]:
     if form.kind == "ellipse":
         far = math.hypot(pose.half_width, pose.half_height) + form.soft_edge
         return far, far
@@ -100,7 +98,7 @@ def _painted(
 ) -> tuple[Region, np.ndarray] | None:
     centre_x, centre_y = _centre(form, pose)
     turn = math.radians(pose.degrees)
-    across, down = _half_reach(form, pose)
+    across, down = _half_box_of_every_shown_pixel(form, pose)
     rows, columns = reached(
         (centre_x - across, centre_y - down), (centre_x + across, centre_y + down), size
     )
@@ -180,8 +178,6 @@ def _thickness(form: Form, pose: Pose) -> float:
     return across if form.fill else min(across, pose.line)
 
 
-# Each sample's soft edge is as wide as the step to the next, so that no edge repeats, and
-# it is soft all round, so a thin shape needs shorter steps to stay as thin and as strong.
 def _samples(form: Form, pose: Pose, movement: float) -> int:
     softening = _thickness(form, pose) * MOST_SOFTENING_OF_THICKNESS
     thick_step = min(movement / SAMPLES_FOR_A_THICK_SHAPE, softening)

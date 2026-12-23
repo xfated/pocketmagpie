@@ -522,8 +522,8 @@ def _largest_picture(
     if not isinstance(scale, list):
         return unkeyed
     scale_on = on_frames(scale, scene.fps, SCALE)
-    # overlay reads a frame ahead of the one it shows, so the chain reaches its scale filter
-    # with frames past the inset's last one, which hold the keys' values up to `to`.
+    # overlay's enable only hides the inset after `to`. Its chain runs on, so its scale filter
+    # also gets later frames, which hold the keys' values at `to`.
     through_to = range(on.layer.first, frame_at(on.layer.inset.to, scene.fps) + 1)
     largest = max(map(scale_on, through_to))
     wide, high = (even_up(edge * largest) for edge in base)
