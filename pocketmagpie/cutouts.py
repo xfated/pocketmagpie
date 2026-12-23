@@ -376,9 +376,10 @@ def pictures_of(
     rate: float,
     pix_fmt: PixelFormat = "rgb24",
     resample: bool = False,
+    chunk_frames: int | None = None,
 ) -> Iterator[NDArray[np.uint8]]:
     width, height = size
-    per_chunk = max(1, round(CHUNK_SECONDS * rate))
+    per_chunk = chunk_frames or max(1, round(CHUNK_SECONDS * rate))
     steady = f"fps={rate:g}:round=up:start_time=0," if resample else ""
     scale = f"{steady}scale={width}:{height}:flags=area"
     raw = ["-vf", scale, "-pix_fmt", pix_fmt, "-f", "rawvideo"]
@@ -491,12 +492,14 @@ def load_saved(path: Path) -> SavedCutouts:
         )
 
 
-def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
+def resized(
+    matte: NDArray[np.uint8],
+    size: tuple[int, int],
+    interpolation: int = cv2.INTER_NEAREST,
+) -> NDArray[np.uint8]:
     if matte.shape == (size[1], size[0]):
         return matte
-    return np.asarray(
-        cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
-    )
+    return np.asarray(cv2.resize(matte, size, interpolation=interpolation), np.uint8)
 
 
 def grown_matte(matte: NDArray[np.uint8], by: Fraction) -> NDArray[np.uint8]:
@@ -525,14 +528,14 @@ def smooth_edged(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
     )
 
 
-# The next five were measured on a giraffe clip, 854x1280. The lengths are parts of the
-# picture's height, and the rim cut drops the faint band that mixes in the old background.
-GUIDE_RADIUS = 8 / 1280
-GUIDE_BLUR = 2 / 1280
-EDGE_BAND = 6 / 1280
+EDGE_TILE_OF_HEIGHT = 0.1
+# Measured on a giraffe clip, 854x1280. The rim cut drops the faint band that mixes in the
+# old background.
+GUIDE_RADIUS_OF_HEIGHT = 8 / 1280
+GUIDE_BLUR_OF_HEIGHT = 2 / 1280
+EDGE_BAND_OF_HEIGHT = 6 / 1280
 GUIDE_FLATNESS = 1e-4
 MIXED_RIM, SOLID_FROM = 0.15, 0.9
-EDGE_TILE = 0.1
 
 
 def guided_edge(
@@ -540,20 +543,21 @@ def guided_edge(
 ) -> NDArray[np.uint8]:
     height = matte.shape[0]
     reach, band_reach = (
-        max(1, round(part * height)) for part in (GUIDE_RADIUS, EDGE_BAND)
+        max(1, round(part * height))
+        for part in (GUIDE_RADIUS_OF_HEIGHT, EDGE_BAND_OF_HEIGHT)
     )
     covered = (matte > HALF).astype(np.uint8)
     square = np.ones((2 * band_reach + 1,) * 2, np.uint8)
     band = np.asarray(
         cv2.dilate(covered, square) - cv2.erode(covered, square), np.uint8
     )
-    margin = 2 * reach + ceil(4 * GUIDE_BLUR * height)
+    blur = GUIDE_BLUR_OF_HEIGHT * height
+    margin = 2 * reach + ceil(4 * blur)
     out = covered * np.uint8(255)
-    for rows, columns in _tiles_around(band, max(1, round(EDGE_TILE * height))):
+    tile_side = max(1, round(EDGE_TILE_OF_HEIGHT * height))
+    for rows, columns in _tiles_around(band, tile_side):
         window = (_widened(rows, margin), _widened(columns, margin))
-        start = cv2.GaussianBlur(
-            matte[window].astype(np.float32) / 255, (0, 0), GUIDE_BLUR * height
-        )
+        start = cv2.GaussianBlur(matte[window].astype(np.float32) / 255, (0, 0), blur)
         colours = picture[window].astype(np.float32) / 255
         followed = _colour_guided(colours, np.asarray(start, np.float32), reach)
         stretched = np.clip(
@@ -567,7 +571,16 @@ def guided_edge(
         out[rows, columns][in_band] = np.round(
             stretched[in_window][in_band] * 255
         ).astype(np.uint8)
+    thin = _too_thin_to_follow(covered, square)
+    out[thin] = np.maximum(out[thin], matte[thin])
     return out
+
+
+def _too_thin_to_follow(
+    covered: NDArray[np.uint8], square: NDArray[np.uint8]
+) -> NDArray[np.bool_]:
+    opened = cv2.morphologyEx(covered, cv2.MORPH_OPEN, square)
+    return np.asarray(covered > opened)
 
 
 def _tiles_around(

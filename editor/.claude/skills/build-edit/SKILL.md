@@ -192,9 +192,8 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   over the whole frame and bend together, give each cell a box a little larger than the cell and
   the same line keys: the cells meet on the lines with no gap, and `outline` follows the lines.
   Such a box can move by `x` and `y` keys and reach outside the frame: the matte stays put on the
-  frame while the box slides under it. So an old scene in a full-frame box can slide up and out
-  while a `string` line bent by a rising balloon stays its lower edge (`invert` shows what is above
-  a level line). It can't scale or turn by keys, and takes no `rotation` or `motion_blur`.
+  frame while the box slides under it (see the effects skill, **Balloon lifts the scene**). It can't
+  scale or turn by keys, and takes no `rotation` or `motion_blur`.
   The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its

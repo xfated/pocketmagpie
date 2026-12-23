@@ -1,11 +1,16 @@
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import cut_out_size
+from pocketmagpie.cutouts import cut_out_size, load_saved
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -32,14 +37,20 @@ from pocketmagpie.insets import (
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
-from pocketmagpie.mattes.subject import landings
+from pocketmagpie.mattes.subject import (
+    Piece,
+    _cut_out_number,
+    _saved_paths,
+    landings,
+)
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, frame_at
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.transitions.base import Source
+from pocketmagpie.transitions.base import CutOutOnFrame, Source
+from pocketmagpie.transitions.base import Window as ReelWindow
 from pocketmagpie.zones import Zoned, shown_mask
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
@@ -67,6 +78,7 @@ class Layer(NamedTuple):
     stop: int
     stabilising: Stabilising | None = None
     follow: FollowPath = ()
+    number: int = 0
 
 
 class Placed(NamedTuple):
@@ -88,6 +100,7 @@ class Scene:
     framing: Framing
     over: Sequence[Placed] = ()
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
+    every: Sequence[Layer] = ()
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -784,17 +797,6 @@ def _cut_to_the_box(on: Placed, scene: Scene, shot_first: int) -> str:
     inset = on.layer.inset
     if inset.matte_over == "box":
         return ""
-    if not _slides_under_its_matte(inset):
-        across, down = _box_spans(inset, scene.frame)
-        inside = all(
-            span.start >= 0 and span.stop <= edge
-            for span, edge in zip((across, down), scene.frame, strict=True)
-        )
-        if inside:
-            return (
-                f",crop={across.stop - across.start}:{down.stop - down.start}"
-                f":{across.start}:{down.start}"
-            )
     return _padded_cut(on, scene, shot_first)
 
 
@@ -910,7 +912,135 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         own_frames,
         skipped,
         flash,
+        partial(_cut_out_on_frame, scene),
     )
+
+
+class PictureInBox(NamedTuple):
+    size: list[int]
+    corner: list[int]
+    seen: tuple[int, int, int, int]
+
+
+def _even_middle(outer: int, inner: int) -> int:
+    return math.trunc((outer - inner) / 4) * 2
+
+
+# Where _framed_like_the_picture puts the picture, in numbers instead of filters.
+def _picture_in_box(
+    file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
+) -> PictureInBox:
+    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    if framing.cut is None:
+        corner = [_even_middle(*each) for each in zip(size, inner, strict=True)]
+        return PictureInBox(inner, corner, (0, 0, *size))
+    seen_from = [int(each) for each in framing.at.split(":")]
+    in_frame = [0, 0]
+    if framing.behind_the_whole_frame:
+        in_frame = [_even_middle(*each) for each in zip(frame, inner, strict=True)]
+    corner = [
+        middle + seen - cut
+        for middle, seen, cut in zip(
+            in_frame, seen_from, framing.cut.corner, strict=True
+        )
+    ]
+    across, down = (
+        start + edge for start, edge in zip(seen_from, framing.cut.size, strict=True)
+    )
+    return PictureInBox(inner, corner, (seen_from[0], seen_from[1], across, down))
+
+
+def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> tuple[list[int], Box]:
+    largest = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    shown = list(largest)
+    if isinstance(inset.box.scale, list):
+        scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
+        shown = [
+            max(2, math.trunc(edge * scale / 2) * 2)
+            for edge in box_pixels(inset, scene.frame, 1)
+        ]
+    left, top = (
+        math.trunc(edge * on_frames(keys, scene.fps, POSITION)(frame) - box / 2)
+        for edge, keys, box in zip(
+            scene.frame, (inset.box.x, inset.box.y), shown, strict=True
+        )
+    )
+    wide, high = (now / full for now, full in zip(shown, largest, strict=True))
+    return [left, top], (0, 0, wide, high)
+
+
+def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        np.asarray(matte > 0, np.uint8)
+    )
+    if count < 2:
+        return np.zeros(matte.shape, np.uint8)
+    largest = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
+    return np.where(labels == largest, np.uint8(255), np.uint8(0))
+
+
+def _on_the_frame(
+    matte: NDArray[np.uint8],
+    part: Box,
+    held: PictureInBox,
+    box: tuple[list[int], Box],
+    frame: tuple[int, int],
+) -> NDArray[np.bool_]:
+    (left, top), (_, _, grown_wide, grown_high) = box
+    rows, columns = matte.shape
+    part_left, part_top, part_wide, part_high = part
+    across = held.size[0] * grown_wide / (part_wide * columns)
+    down = held.size[1] * grown_high / (part_high * rows)
+    x = left + held.corner[0] * grown_wide - part_left * columns * across
+    y = top + held.corner[1] * grown_high - part_top * rows * down
+    placing = np.array(
+        [[across, 0, x + across / 2 - 0.5], [0, down, y + down / 2 - 0.5]]
+    )
+    warped = cv2.warpAffine(matte, placing, frame, flags=cv2.INTER_LINEAR)
+    seen = np.zeros(warped.shape, bool)
+    low_x, low_y, high_x, high_y = held.seen
+    seen[
+        max(0, top + round(low_y * grown_high)) : max(
+            0, top + round(high_y * grown_high)
+        ),
+        max(0, left + round(low_x * grown_wide)) : max(
+            0, left + round(high_x * grown_wide)
+        ),
+    ] = True
+    return np.asarray((warped > 127) & seen, bool)
+
+
+def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
+    layer = next((each for each in scene.every if each.number == number), None)
+    if layer is None:
+        return lambda frame: None
+    inset, file = layer.inset, layer.file
+    assert inset.matte and file.video
+    source = _source(Placed(layer, layer.first, layer.stop), scene, skipped=0)
+    on = ReelWindow(
+        *scene.frame, scene.fps, source.frames, scene.folder.state / "cache/effects"
+    )
+    pieces = [Piece.model_validate(each) for each in inset.matte.settings["pieces"]]
+    cuts = [load_saved(path) for path in _saved_paths(on, source, pieces)]
+    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
+    held = _picture_in_box(file, framing, scene.frame, size)
+
+    def cut_out(frame: int) -> NDArray[np.bool_] | None:
+        if framing.blank or not layer.first <= frame < layer.stop:
+            return None
+        landed = [
+            cut.matte(_cut_out_number(on, source, cut, frame - layer.first))
+            for piece, cut in zip(pieces, cuts, strict=True)
+            if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
+        ]
+        if not landed:
+            return None
+        union = np.maximum.reduce([_largest_part(each) for each in landed])
+        box = _box_on_frame(inset, scene, frame)
+        return _on_the_frame(union, framing.part, held, box, scene.frame)
+
+    return cut_out
 
 
 def _line_pixels(width: float, frame_height: int) -> int:
@@ -1274,5 +1404,13 @@ def layers_of(
             warnings.append(
                 f"Inset {number} is cut short at {total_frames / fps:.2f} s."
             )
-        found.append(Layer(inset, files[inset.file], first, min(stop, total_frames)))
+        found.append(
+            Layer(
+                inset,
+                files[inset.file],
+                first,
+                min(stop, total_frames),
+                number=number,
+            )
+        )
     return found

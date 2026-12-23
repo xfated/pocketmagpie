@@ -3,7 +3,10 @@ import json
 import numpy as np
 import pytest
 from helpers import fails, pmag
-from test_insets import BLUE, GREEN, box, draft_frames, folder, shots, trip
+from test_inset_outline import rendered, white
+from test_inset_within import green
+from test_insets import BLUE, GREEN, box, folder, shots, trip
+from test_string_matte import keys
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -35,20 +38,6 @@ def cells(**more):
     return shots(cell(left, middle, **more), cell(middle, right, **more))
 
 
-def rendered(plan):
-    pmag("build", json.dumps(plan))
-    return draft_frames()
-
-
-def greenness(pixels):
-    values = np.asarray(pixels, int)
-    return (values[..., 1] > 80) & (values[..., 0] < 80) & (values[..., 2] < 80)
-
-
-def white(pixels):
-    return (np.asarray(pixels, int) > 180).all(axis=-1)
-
-
 def line_at(width, height):
     x = (np.arange(width) + 0.5) / width
     bent = np.where(x < 0.5, x / 0.5, (1 - x) / 0.5)
@@ -60,8 +49,8 @@ OVER_EACH_SHOT = (range(7, 15), range(15, 23))
 ABOVE_THE_LINE = {"matte": "string", "settings": LINE, "invert": True}
 
 
-def keys(start, end):
-    return [{"at": 0.2, "value": start}, {"at": 0.8, "value": end}]
+def sweep(start, end):
+    return keys((0.2, start), (0.8, end))
 
 
 def sliding(where, **more):
@@ -86,7 +75,7 @@ def assert_ends_on_the_line(frame, columns):
 
 @pytest.mark.parametrize("shadow", [None, {}])
 def test_a_box_slides_up_over_a_cut_while_the_line_stays_to_the_pixel(folder, shadow):
-    frames = rendered(sliding(box(0.5, keys(0.5, 0.3), 1, 0.7), shadow=shadow))
+    frames = rendered(sliding(box(0.5, sweep(0.5, 0.3), 1, 0.7), shadow=shadow))
     height, width = frames.shape[1:3]
     columns = range(8, width - 8, 13)
     for column in columns:
@@ -100,27 +89,27 @@ def test_a_box_slides_up_over_a_cut_while_the_line_stays_to_the_pixel(folder, sh
 
 
 def test_a_box_slides_out_of_the_frame_and_the_matte_is_not_pushed_back(folder):
-    frames = rendered(sliding(box(0.5, keys(0.5, -0.6), 1, 1)))
+    frames = rendered(sliding(box(0.5, sweep(0.5, -0.6), 1, 1)))
     height, width = frames.shape[1:3]
     column = width // 4
     for number in SHOWN_FRAMES:
         moved = (number / 30 - 0.2) / 0.6
         lower_edge_of_the_box = (1 - 1.1 * moved) * height
-        shown = greenness(frames[number])[:, column]
+        shown = green(frames[number])[:, column]
         ends = min(line_at(width, height)[column], lower_edge_of_the_box)
         assert abs(shown.sum() - max(0, ends)) <= 3, number
 
 
-@pytest.mark.parametrize("x", [0.9, keys(0.5, 1.1)])
+@pytest.mark.parametrize("x", [0.9, sweep(0.5, 1.1)])
 def test_a_box_partly_outside_the_frame_shows_the_matte_where_it_is(folder, x):
     frame = rendered(sliding(box(x, 0.5, 0.6, 1)))[AT + 6]
     width = frame.shape[1]
     assert_ends_on_the_line(frame, range(width - 25, width - 3, 7))
-    assert not greenness(frame)[:, : int(0.15 * width)].any()
+    assert not green(frame)[:, : int(0.15 * width)].any()
 
 
 def test_the_outline_of_a_sliding_box_stays_on_the_line(folder):
-    plan = sliding(box(0.5, keys(0.5, 0.35), 1, 0.7), outline={"width": 0.02})
+    plan = sliding(box(0.5, sweep(0.5, 0.35), 1, 0.7), outline={"width": 0.02})
     frames = rendered(plan)
     height, width = frames.shape[1:3]
     for column in range(8, width - 8, 17):
@@ -139,7 +128,7 @@ def columns_of_the_cells(width):
 
 
 def test_the_cells_of_a_grid_share_one_line_over_the_whole_frame(folder):
-    shown = greenness(rendered(cells())[AT])
+    shown = green(rendered(cells())[AT])
     height, width = shown.shape
     line = line_at(width, height)
     bottom = int(BOTTOM * height) - 2
@@ -177,13 +166,14 @@ def test_the_outline_follows_the_line_with_one_width_and_not_the_box(folder):
         ),
         ({"box": box(0.5, 0.5, 0.4, 0.5) | {"rotation": 10}}, "rotation"),
         ({"box": box(0.5, 0.5, 0.4, 0.5) | {"motion_blur": 0.5}}, "motion_blur"),
-    ]
-    + [
         (
-            {"box": box(0.5, 0.5, 0.4, 0.5) | {name: keys(0.5, 0.6)}},
-            f"keys of {name} are not allowed with matte_over frame",
-        )
-        for name in ("scale", "rotation")
+            {"box": box(0.5, 0.5, 0.4, 0.5) | {"scale": sweep(0.5, 0.6)}},
+            "keys of scale are not allowed with matte_over frame",
+        ),
+        (
+            {"box": box(0.5, 0.5, 0.4, 0.5) | {"rotation": sweep(0, 10)}},
+            "rotation is not allowed with matte_over frame",
+        ),
     ],
 )
 def test_a_matte_over_the_frame_that_cannot_be_drawn_is_refused(folder, more, says):

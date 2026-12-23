@@ -3,17 +3,18 @@ import json
 import numpy as np
 import pytest
 from helpers import fails, pmag
+from test_inset_outline import rendered
 from test_insets import (
     GREEN,
     RED,
     area_of,
     box,
     cached_cutout,
-    draft_frames,
     folder,
     shots,
     trip,
 )
+from test_string_matte import keys
 from typer.testing import CliRunner
 
 from pocketmagpie import techniques
@@ -22,10 +23,6 @@ from pocketmagpie.cli import app
 __all__ = ["folder", "trip"]
 
 WHOLE = box(0.5, 0.5, 1, 1)
-
-
-def keys(*pairs):
-    return [{"at": at, "value": value} for at, value in pairs]
 
 
 def upright(**settings):
@@ -44,11 +41,6 @@ def inset(**more):
 def green(frames):
     pixels = np.asarray(frames, int)
     return (pixels[..., 1] > 80) & (pixels[..., 0] < 80) & (pixels[..., 2] < 80)
-
-
-def rendered(plan):
-    pmag("build", json.dumps(plan))
-    return draft_frames()
 
 
 def test_an_inset_shows_only_where_both_mattes_are_white_and_is_outlined_there(folder):

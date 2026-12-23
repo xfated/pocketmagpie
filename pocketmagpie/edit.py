@@ -998,6 +998,8 @@ def _insets(
             continue
         if made := _inset(each, label, where, found, problems):
             found.append(made)
+    if not problems:
+        problems += mattes.edit_problems(found, beats.fps)
     if not problems and (crowded := insets.crowded(found, beats.fps)):
         problems.append(crowded)
     return found
@@ -1277,14 +1279,6 @@ def _outline_problem(each: Laid) -> str | None:
     return None
 
 
-def _reaches_outside_the_frame(box: insets.InsetBox) -> bool:
-    left, top, right, bottom = box.still_edges()
-    return (
-        min(left, top) < -insets.ROUNDING_NOISE
-        or max(right, bottom) > 1 + insets.ROUNDING_NOISE
-    )
-
-
 def _matte_over_problem(each: Laid) -> str | None:
     if each.matte_over == "box":
         return None
@@ -1304,13 +1298,12 @@ def _matte_over_problem(each: Laid) -> str | None:
             f"the {each.matte.matte} matte is cut from the inset's own clip, so it "
             "lies where the picture does. Fix: leave out matte_over"
         )
-    for name in ("scale", "rotation"):
-        if isinstance(getattr(each.box, name), list):
-            return (
-                f"keys of {name} are not allowed with matte_over frame, because "
-                f"only x and y can move under the matte. Fix: give {name} as one "
-                "number, or leave out matte_over"
-            )
+    if isinstance(each.box.scale, list):
+        return (
+            "keys of scale are not allowed with matte_over frame, because only x and "
+            "y can move under the matte. Fix: give scale as one number, or leave out "
+            "matte_over"
+        )
     for name in ("rotation", "motion_blur"):
         if getattr(each.box, name):
             return (
@@ -1335,7 +1328,11 @@ def _window_problem(each: Laid) -> str | None:
                 f"{name} is not allowed with window, because a window stays in place. "
                 f"Fix: give {name} as one number, or leave out window"
             )
-    if _reaches_outside_the_frame(box):
+    left, top, right, bottom = box.still_edges()
+    if (
+        min(left, top) < -insets.ROUNDING_NOISE
+        or max(right, bottom) > 1 + insets.ROUNDING_NOISE
+    ):
         return (
             "the box reaches outside the frame, and a window shows only what is "
             "under it. Fix: move or shrink the box to lie inside the frame, or "

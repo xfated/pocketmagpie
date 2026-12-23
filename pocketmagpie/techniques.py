@@ -32,7 +32,7 @@ ABOUT_LENGTH = 300
 EXAMPLE_LONG_EDGE = 480
 EXAMPLE_STILLS = 6
 REEL_TIMES = frozenset({"from", "to", "until", "lands", "at"})
-MATTE_TIMES = frozenset({"lands", "at"})
+MATTE_TIMES = frozenset({"lands", "at", "until"})
 MATTE_KEYS = frozenset({"matte", "within"})
 OWN_TIMES = frozenset({"then", "mask"})
 SAME_TIME = 1e-6
@@ -254,6 +254,41 @@ def _overlays(
     return kept
 
 
+def _renumbered_over(
+    part: dict[str, Any], kept: list[int], place: str, left_out: list[str]
+) -> dict[str, Any]:
+    renumbered = dict(part)
+    for key in MATTE_KEYS & part.keys():
+        settings = dict(part[key].get("settings", {}))
+        if not (over := settings.get("over")):
+            continue
+        if over["inset"] in kept:
+            settings["over"] = over | {"inset": kept.index(over["inset"]) + 1}
+        else:
+            del settings["over"]
+            left_out.append(
+                f"{place}: over, because inset {over['inset']} isn't in the technique"
+            )
+        renumbered[key] = part[key] | {"settings": settings}
+    return renumbered
+
+
+def _insets_renumbered(
+    found: list[dict[str, Any]], span: _Span, left_out: list[str]
+) -> list[dict[str, Any]]:
+    kept = [
+        number
+        for number, each in enumerate(found, 1)
+        if _overlays("insets", [each], span, [])
+    ]
+    return [
+        _renumbered_over(each, kept, f"inset {number}", left_out)
+        if number in kept
+        else each
+        for number, each in enumerate(found, 1)
+    ]
+
+
 def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
     clips = plan["clips"]
     starts = [0.0] + [shot["until"] for shot in clips[:-1]]
@@ -262,7 +297,10 @@ def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
     left_out: list[str] = []
     fragment: dict[str, Any] = {"clips": _shots(clips[first - 1 : last], holes)}
     for kind, without_clips in OVERLAYS.items():
-        kept = _overlays(kind, plan.get(kind, []), span, left_out)
+        given = plan.get(kind, [])
+        if kind == "insets":
+            given = _insets_renumbered(given, span, left_out)
+        kept = _overlays(kind, given, span, left_out)
         if kept:
             fragment[kind] = [
                 without_clips(each, number, holes)

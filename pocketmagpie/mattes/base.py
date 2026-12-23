@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import Field, create_model, model_validator
@@ -141,6 +141,18 @@ def progress(on: Window) -> str:
     if isinstance(ease, list):
         shaped = f"min(1,max(0,{shaped}))"
     return f"({start:.6f}+({stop - start:.6f})*{shaped})"
+
+
+def edit_problems(found: "Sequence[Inset]", fps: float) -> list[str]:
+    problems = []
+    for number, inset in enumerate(found, 1):
+        for mask in inset.mattes:
+            check_edit = find(mask.matte).extra.get("for_edit")
+            if check_edit and (
+                problem := check_edit(mask.settings, number, found, fps)
+            ):
+                problems.append(f"Inset {number}: {problem}")
+    return problems
 
 
 def used_versions(names: Iterable[str]) -> dict[str, str]:

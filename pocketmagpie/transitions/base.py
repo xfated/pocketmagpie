@@ -3,6 +3,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import AfterValidator, BeforeValidator, Field
 
 from pocketmagpie.keys import (
@@ -30,6 +32,9 @@ class Pace(NamedTuple):
     to: float = 1
 
 
+type CutOutOnFrame = Callable[[int], NDArray[np.bool_] | None]
+
+
 class Source(NamedTuple):
     folder: Folder
     clip: str
@@ -39,6 +44,7 @@ class Source(NamedTuple):
     frames: int
     skipped: int
     flash: int | None = None
+    cut_outs: Callable[[int], CutOutOnFrame] | None = None
 
 
 class Finished(NamedTuple):

@@ -1,4 +1,5 @@
-from collections.abc import Callable, Iterator
+import hashlib
+from collections.abc import Callable, Iterator, Sequence
 from typing import Annotated, Any, Literal, NamedTuple
 
 import cv2
@@ -11,6 +12,7 @@ from pocketmagpie.effects.base import POSITION
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import FLOAT_NOISE, Key, Keyed, check_within, on_frames
 from pocketmagpie.layers import cached_layer, drawn_once_while_held
+from pocketmagpie.mattes import drape
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.transitions.base import Source, Window
@@ -99,8 +101,27 @@ def _refuse_what_changes_nothing(settings: dict[str, Any], pulled: str) -> None:
         )
 
 
+def _as_saved_over(settings: dict[str, Any]) -> None:
+    pulled = _pulled_axis(settings["line"])
+    for name in (pulled, "slips", "swell"):
+        if settings.get(name) is not None:
+            raise ValueError(
+                f"{name} is not allowed with over, which shapes the line by the "
+                f"cut-out alone. Fix: leave out {name}, or over"
+            )
+    over = settings["over"]
+    over["side"] = drape.checked_side(over["side"], settings["line"])
+    del settings[pulled]
+    held = "y" if pulled == "x" else "x"
+    if settings[held] is None:
+        settings[held] = HELD_IN_THE_MIDDLE
+
+
 def _as_saved(settings: dict[str, Any]) -> None:
     refuse_pacing(settings, "The string matte moves only as its keys pull it")
+    if settings.get("over") is not None:
+        _as_saved_over(settings)
+        return
     if settings.get("swell") is not None and settings["round"] != DEFAULT_ROUND:
         raise ValueError(
             "swell draws a soft hump with no corner, so round would change nothing. "
@@ -139,6 +160,8 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         check_within(settings, inset.from_, inset.to, fps, "inset's time")
     except ValueError as error:
         return f"string: {error}. Fix: give keys inside the inset's time"
+    if over := settings.get("over"):
+        return _over_problem(over, inset, fps)
     name = _pulled_axis(settings["line"])
     pull, rest = settings.get(name), settings["rest"]
     moving_rest = isinstance(rest, list)
@@ -161,6 +184,68 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         f"rest ({rest:g}). Fix: set rest to a place that the keys pass, or give "
         "keys that cross it"
     )
+
+
+def _fills_the_frame(inset: Inset) -> bool:
+    box = inset.box
+    return (box.x, box.y, box.width, box.height, box.scale) == (0.5, 0.5, 1, 1, 1)
+
+
+def _over_problem(over: dict[str, Any], inset: Inset, fps: float) -> str | None:
+    if inset.matte_over != "frame" and not _fills_the_frame(inset):
+        return (
+            "string: over places the line on the frame, but this line lies across a "
+            'box that does not fill it. Fix: set "matte_over": "frame" (a window '
+            "must instead fill the frame)"
+        )
+    until = over.get("until")
+    first, last = frame_at(inset.from_, fps), frame_at(inset.to, fps)
+    if until is not None and not first <= frame_at(until, fps) <= last:
+        return (
+            f"string: until {until:g} is outside the inset's time, {inset.from_:g} "
+            f"to {inset.to:g}. Fix: give a time inside it, or leave until out"
+        )
+    return None
+
+
+def _other_inset_problem(
+    settings: dict[str, Any],
+    number: int,
+    found: "Sequence[Inset]",
+    fps: float,
+) -> str | None:
+    over = settings.get("over")
+    if not over:
+        return None
+    other_number = over["inset"]
+    if not 1 <= other_number <= len(found):
+        return (
+            f"string: there is no inset {other_number}. Fix: give over the number "
+            "of an inset with a subject matte, as pmag build lists them"
+        )
+    if other_number == number:
+        return (
+            "string: the line can't lie over itself. Fix: give over the number of "
+            "another inset"
+        )
+    line, other = found[number - 1], found[other_number - 1]
+    if not other.matte or other.matte.matte != "subject" or other.matte.invert:
+        return (
+            f"string: inset {other_number} has no subject matte that shows its "
+            "object. Fix: give over an inset whose matte is subject, not inverted"
+        )
+    if other.box.rotation or other.steady is not None:
+        return (
+            f"string: inset {other_number} is turned or steadied, so the line can't "
+            f"tell where its object is. Fix: leave out its rotation and steady"
+        )
+    begins = max(frame_at(line.from_, fps), frame_at(other.from_, fps))
+    if begins >= min(frame_at(line.to, fps), frame_at(other.to, fps)):
+        return (
+            f"string: inset {other_number} is never on screen while the line is. "
+            "Fix: make their times overlap"
+        )
+    return None
 
 
 def _calm(seconds: Seconds, settle: Seconds) -> float:
@@ -283,9 +368,9 @@ def _offsets(
 
 
 def _white_past_the_line(
-    pose: Pose, offsets: NDArray[np.float32], across: int
+    rest: float, offsets: NDArray[np.float32], across: int
 ) -> NDArray[np.uint8]:
-    edges = pose.rest * across + (offsets[:-1] + offsets[1:]) / 2
+    edges = rest * across + (offsets[:-1] + offsets[1:]) / 2
     slopes = np.diff(offsets)
     centres = np.arange(across, dtype=np.float32) + 0.5
     away = (centres[None, :] - edges[:, None]) / np.sqrt(1 + slopes**2)[:, None]
@@ -297,16 +382,118 @@ def _frames(on: Window, poses: list[Pose], line: Line, shape: Shape) -> Iterator
 
     def drawn(pose: Pose) -> NDArray[np.uint8]:
         offsets = _offsets(pose, shape, along, on.height)
-        white = _white_past_the_line(pose, offsets, across)
+        white = _white_past_the_line(pose.rest, offsets, across)
         return white if line == "upright" else white.T
 
     return drawn_once_while_held(poses, drawn)
+
+
+class Draped(NamedTuple):
+    rest: float
+    waved_for: Seconds
+    offsets: bytes
+
+
+def _draped_poses(
+    on: Window,
+    source: Source,
+    line: Line,
+    rest: float | list[Key],
+    over: drape.Over,
+    round_: float,
+    settle: Seconds,
+    waves: Waves | None,
+) -> list[Draped]:
+    assert source.cut_outs
+    across, along = _across_and_along(on, line)
+    side = drape.checked_side(over.side, line)
+    gap = over.gap * on.height
+    sigma = round_ * on.height
+    cut_out_on = source.cut_outs(over.inset)
+    rest_on = on_frames(rest, on.fps, POSITION)
+    begins = frame_at(source.starts, on.fps)
+    frames = range(begins, begins + source.frames)
+    rests = np.array([rest_on(frame) for frame in frames], np.float32)
+    edges = np.stack(
+        [drape.outermost(cut_out_on(frame), side, along, across) for frame in frames]
+    )
+    beyond = drape.steadied(drape.beyond_rest(edges, rests * across, side, gap), on.fps)
+    lets_go = frames.stop if over.until is None else frame_at(over.until, on.fps)
+
+    def pose(slot: int) -> Draped:
+        frame = begins + slot
+        offsets = drape.draped(beyond[slot], side, gap, sigma)
+        offsets = _smoothed_with_ends_kept(offsets, sigma)
+        if frame > lets_go:
+            offsets = offsets * np.float32(_calm((frame - lets_go) / on.fps, settle))
+        return Draped(
+            float(rests[slot]),
+            slot / on.fps if waves else 0,
+            np.round(offsets, SAME_DRAWING_DIGITS).astype(np.float32).tobytes(),
+        )
+
+    return [pose(slot) for slot in range(source.skipped, source.skipped + on.frames)]
+
+
+def _draped_frames(
+    on: Window, poses: list[Draped], line: Line, waves: Waves | None
+) -> Iterator[bytes]:
+    across, along = _across_and_along(on, line)
+
+    def drawn(pose: Draped) -> NDArray[np.uint8]:
+        offsets = np.frombuffer(pose.offsets, np.float32)
+        if waves:
+            places = np.arange(along + 1, dtype=np.float32)
+            offsets = offsets + _ripple(waves, pose.waved_for, places, on.height)
+        white = _white_past_the_line(pose.rest, offsets, across)
+        return white if line == "upright" else white.T
+
+    return drawn_once_while_held(poses, drawn)
+
+
+def _draped_line(
+    on: Window,
+    source: Source,
+    line: Line,
+    rest: float | list[Key],
+    over: drape.Over,
+    round_: float,
+    settle: Seconds,
+    waves: Waves | None,
+) -> str:
+    poses = _draped_poses(on, source, line, rest, over, round_, settle, waves)
+    drawing = [
+        find("string").version,
+        (on.width, on.height),
+        on.fps,
+        line,
+        "over",
+        waves and waves.model_dump(),
+        [
+            (pose.rest, pose.waved_for, hashlib.sha1(pose.offsets).hexdigest())
+            for pose in poses
+        ],
+    ]
+    return _movie(on, drawing, _draped_frames(on, poses, line, waves))
+
+
+def _movie(on: Window, drawing: list[Any], frames: Iterator[bytes]) -> str:
+    written = cached_layer(
+        "string",
+        drawing,
+        frames,
+        (on.width, on.height),
+        on.fps,
+        on.cache / "mattes",
+    )
+    return f"{colour.movie_filter(written)},format=gray,setpts=N/({on.fps}*TB)"
 
 
 @matte(
     version=1,
     settled=_as_saved,
     for_inset=_inset_problem,
+    for_edit=_other_inset_problem,
     inset_only="its keys are times of the reel and its line lies across the inset's box",
     examples=[
         {
@@ -323,6 +510,7 @@ def _frames(on: Window, poses: list[Pose], line: Line, shape: Shape) -> Iterator
             "rest": [{"at": 1, "value": -0.1}, {"at": 3, "value": 0.6}],
             "waves": {},
         },
+        {"line": "level", "rest": 0.7, "over": {"inset": 2, "until": 2.5}},
     ],
 )
 def string(
@@ -411,9 +599,25 @@ def string(
             "time, 0.2 to 20 (2). {} takes the values in brackets.",
         ),
     ] = None,
+    over: Annotated[
+        drape.Over | None,
+        Field(
+            exclude_if=lambda over: over is None,
+            description="{inset, side, gap, until}: the line lies over the whole "
+            "outline of the cut-out of another inset, where that inset shows it on "
+            "each frame, instead of being pulled by a point. It is straight from "
+            "each end to the cut-out, and straight again once rest has passed it. "
+            "rest may have keys. Not with the pulled axis (x upright, y level), "
+            "slips or swell. The line's box must fill the frame, or the inset "
+            'has "matte_over": "frame". In a placed technique inset counts the '
+            "technique's own insets.",
+        ),
+    ] = None,
 ) -> str:
-    """A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused."""
+    """A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), or lies over the cut-out of another inset (over), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused."""
     assert on.source
+    if over:
+        return _draped_line(on, on.source, line, rest, over, round, settle, waves)
     pull, held = (x, y) if line == "upright" else (y, x)
     assert held is not None
     poses = list(
@@ -429,12 +633,4 @@ def string(
         waves and waves.model_dump(),
         poses,
     ]
-    written = cached_layer(
-        "string",
-        drawing,
-        _frames(on, poses, line, shape),
-        (on.width, on.height),
-        on.fps,
-        on.cache / "mattes",
-    )
-    return f"{colour.movie_filter(written)},format=gray,setpts=N/({on.fps}*TB)"
+    return _movie(on, drawing, _frames(on, poses, line, shape))

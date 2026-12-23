@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from helpers import ffmpeg, save_fake_cutouts
 
-from pocketmagpie.cutouts import Of, rounded
+from pocketmagpie.cutouts import Of, guided_edge, rounded, smooth_edged
 from pocketmagpie.effects.base import Mask, drawn_matte
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
@@ -113,6 +113,17 @@ def test_a_moving_object_is_guided_by_the_frame_each_slot_shows(folder):
 def test_a_frozen_inset_is_guided_by_the_frame_it_holds(folder):
     for matte in mattes(folder, clip_in=3 / FPS, freeze=True):
         assert off_by(matte, 3) < ONE_GROWN_PIXEL_EACH_SIDE
+
+
+def test_a_thin_pole_keeps_its_width():
+    pole = slice(WIDE // 2, WIDE // 2 + 4)
+    cut_out = np.zeros((HIGH, WIDE), np.uint8)
+    cut_out[TOP : TOP + BOX_HIGH, pole] = 255
+    picture = np.full((HIGH, WIDE, 3), 0x30, np.uint8)
+    picture[cut_out > 0] = 0xD0
+    drawn = guided_edge(smooth_edged(cut_out), picture)
+    across = drawn[TOP + BOX_HIGH // 2].astype(float)
+    assert abs(across.sum() / 255 - 4) < 0.5
 
 
 def test_a_grown_matte_keeps_the_plain_edge(folder):

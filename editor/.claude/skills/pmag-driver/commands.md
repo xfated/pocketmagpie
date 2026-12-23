@@ -2828,7 +2828,7 @@ Examples:
 
 ### string
 
-A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused.
+A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), or lies over the cut-out of another inset (over), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
@@ -2843,12 +2843,14 @@ A dividing line across the inset that a point pulls like a string, such as a wal
 - `slips`: {"anyOf": [{"exclusiveMinimum": 0, "maximum": 1, "type": "number"}, {"type": "null"}], "default": null, "description": "The line slips off the point once it is pulled this far, a part of the box's height, and settles from there, like a plucked string.", "title": "Slips"}
 - `swell`: {"anyOf": [{"maximum": 1, "minimum": 0.02, "type": "number"}, {"type": "null"}], "default": null, "description": "Pull a soft hump instead of a corner: its width to each side of the held point, a part of the line's length. A wide one, over 0.3, moves the ends of the line too.", "title": "Swell"}
 - `waves`: {"anyOf": [{"$ref": "#/$defs/Waves"}, {"type": "null"}], "default": null, "description": "{height, length, seconds}: a slow ripple along the whole line, pulled or not. height: how far to each side, a part of the box's height, up to 0.05 (0.004). length: between crests, a part of the box's height, 0.02 to 1 (0.15). seconds: a crest moves one length in this time, 0.2 to 20 (2). {} takes the values in brackets."}
+- `over`: {"anyOf": [{"$ref": "#/$defs/Over"}, {"type": "null"}], "default": null, "description": "{inset, side, gap, until}: the line lies over the whole outline of the cut-out of another inset, where that inset shows it on each frame, instead of being pulled by a point. It is straight from each end to the cut-out, and straight again once rest has passed it. rest may have keys. Not with the pulled axis (x upright, y level), slips or swell. The line's box must fill the frame, or the inset has \"matte_over\": \"frame\". In a placed technique inset counts the technique's own insets."}
 
 Examples:
 
 - `{"x": [{"at": 1, "value": 0.8}, {"at": 2, "value": 0.2}], "y": 0.55}`
 - `{"line": "level", "rest": 0.6, "y": [{"at": 1, "value": 0.8}, {"at": 1.5, "value": 0.3}]}`
 - `{"line": "level", "rest": [{"at": 1, "value": -0.1}, {"at": 3, "value": 0.6}], "waves": {}}`
+- `{"line": "level", "rest": 0.7, "over": {"inset": 2, "until": 2.5}}`
 
 ### subject
 
@@ -2862,7 +2864,7 @@ Real objects cut out of the inset's own clip, which snap in one by one: a piece 
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
 - `ahead`: {"anyOf": [{"enum": ["left", "right", "up", "down"], "type": "string"}, {"type": "null"}], "default": null, "description": "Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.", "title": "Ahead"}
 - `smooth`: {"default": 0.2, "description": "Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.", "maximum": 1, "minimum": 0, "title": "Smooth", "type": "number"}
-- `fine`: {"default": true, "description": "The edge follows the clip's own picture, by colour, within a few pixels of the cut-out's edge, so that no rim of the old background shows. false keeps the plain cut-out edge, for example where the object and what is behind it have nearly the same colour. With dilate or ahead the edge is always the plain one.", "title": "Fine", "type": "boolean"}
+- `fine`: {"default": true, "description": "The edge follows the clip's own picture, by colour, within a few pixels of the cut-out's edge, so that no rim of the old background shows. false keeps the plain cut-out edge, for example where the object and what is behind it have nearly the same colour, and for water, smoke and very thin things. With dilate or ahead the edge is always the plain one.", "title": "Fine", "type": "boolean"}
 
 Examples:
 

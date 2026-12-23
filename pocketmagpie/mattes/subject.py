@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Iterator, Sequence
-from itertools import chain, repeat
+from itertools import repeat
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -183,15 +183,13 @@ class Guide(NamedTuple):
 
     def pictures(self, numbers: Sequence[int]) -> Iterator[NDArray[np.uint8] | None]:
         end = numbers[-1] + 1
-        decoded = chain.from_iterable(
-            pictures_of(
-                self.proxy,
-                self.size,
-                first,
-                min(GUIDE_FRAMES_AT_A_TIME, end - first),
-                self.rate,
-            )
-            for first in range(numbers[0], end, GUIDE_FRAMES_AT_A_TIME)
+        decoded = pictures_of(
+            self.proxy,
+            self.size,
+            numbers[0],
+            end - numbers[0],
+            self.rate,
+            chunk_frames=GUIDE_FRAMES_AT_A_TIME,
         )
         at, picture = numbers[0] - 1, None
         for number in numbers:
@@ -222,12 +220,6 @@ def _grown_union(
 
 def _grown_pixels(on: Window, dilate: float) -> int:
     return max(1, round(dilate * on.height)) if dilate else 0
-
-
-def _scaled(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
-    if matte.shape == (size[1], size[0]):
-        return matte
-    return np.asarray(cv2.resize(matte, size, interpolation=cv2.INTER_LINEAR), np.uint8)
 
 
 def _landed_frames(
@@ -271,7 +263,10 @@ def _landed_frames(
             edged = smooth_edged(_grown_union(mattes, work_size, kernel))
             if picture is not None:
                 edged = guided_edge(edged, picture)
-            drawn_for, drawn = (numbers[slot], landed), _scaled(edged, size).tobytes()
+            drawn_for, drawn = (
+                (numbers[slot], landed),
+                resized(edged, size, cv2.INTER_LINEAR).tobytes(),
+            )
         yield drawn
 
 
@@ -338,7 +333,6 @@ def _written(
             ),
             *([source.flash] if source.flash else []),
             *([ahead, smooth] if ahead else []),
-            fine,
             guide.fingerprinted() if guide else None,
         ],
         24,
@@ -413,7 +407,7 @@ def subject(
         bool,
         Field(
             exclude_if=lambda followed: followed,
-            description="The edge follows the clip's own picture, by colour, within a few pixels of the cut-out's edge, so that no rim of the old background shows. false keeps the plain cut-out edge, for example where the object and what is behind it have nearly the same colour. With dilate or ahead the edge is always the plain one.",
+            description="The edge follows the clip's own picture, by colour, within a few pixels of the cut-out's edge, so that no rim of the old background shows. false keeps the plain cut-out edge, for example where the object and what is behind it have nearly the same colour, and for water, smoke and very thin things. With dilate or ahead the edge is always the plain one.",
         ),
     ] = True,
 ) -> str:
