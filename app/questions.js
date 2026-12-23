@@ -94,10 +94,13 @@ function draw(question) {
     if (send.disabled) return;
     send.disabled = true;
     const body = { folder: shownFolder(), id, picked: picked(), words: words.value.trim() || null };
-    const result = await askAndWait("/api/question/answer", body);
-    if (!result) return check();
-    say("");
     sent.add(id);
+    const result = await askAndWait("/api/question/answer", body);
+    if (!result) {
+      sent.delete(id);
+      return check();
+    }
+    say("");
     open = Math.max(0, open - 1);
     node.replaceChildren(
       title(question),

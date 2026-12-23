@@ -52,17 +52,18 @@ def answer(address, folder, id_=1, picked=(1,), words=None):
 
 
 def test_only_the_saved_files_of_a_question_are_served(address, folder, tmp_path):
-    asked(folder, tmp_path, COLOURS, ["1.jpg"])
-    (questions.media_folder(folder) / "1/2.jpg").write_bytes(b"not named")
+    media = asked(folder, tmp_path, COLOURS, ["1.jpg"]).media
+    questions.media_path(folder, media, "2.jpg").write_bytes(b"not named")
     [card] = listed(address)["open"]
-    assert card["show"][0]["src"] == "/question/1/1.jpg"
-    assert ask(address, "/question/1/1.jpg")[2] == b"picture"
-    for path in ("/question/1/2.jpg", "/question/2/1.jpg", "/question/1/..%2F1.jpg"):
+    place = f"/question/{media.folder}"
+    assert card["show"][0]["src"] == f"{place}/1.jpg"
+    assert ask(address, f"{place}/1.jpg")[2] == b"picture"
+    for path in (f"{place}/2.jpg", "/question/1/1.jpg", f"{place}/..%2F1.jpg"):
         assert ask(address, path)[0] == 404
-    (questions.media_folder(folder) / "1/1.jpg").unlink()
+    questions.media_path(folder, media, "1.jpg").unlink()
     [card] = listed(address)["open"]
     assert card["show"][0]["src"] is None
-    assert ask(address, "/question/1/1.jpg")[0] == 404
+    assert ask(address, f"{place}/1.jpg")[0] == 404
 
 
 def test_a_waiting_claude_is_told_nothing_more(address, folder, tmp_path, claude):

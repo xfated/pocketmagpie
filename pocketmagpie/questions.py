@@ -1,5 +1,5 @@
 import re
-import shutil
+import secrets
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -154,6 +154,9 @@ class Media(State):
 
 
 class QuestionMedia(State):
+    folder: str = Field(
+        default_factory=lambda: secrets.token_hex(6), pattern=r"^[0-9a-f]{12}$"
+    )
     show: list[Media] = Field(default_factory=list)
     options: list[list[Media]] = Field(default_factory=list)
 
@@ -165,7 +168,7 @@ class Question(QuestionDraft):
     state: Literal["open", "answered", "withdrawn"] = "open"
     answer: Answer | None = None
     read: bool = False
-    media: QuestionMedia = QuestionMedia()
+    media: QuestionMedia
 
 
 class Questions(State):
@@ -209,21 +212,17 @@ def media_folder(folder: Folder) -> Path:
     return folder.state / "cache/questions"
 
 
-def media_path(folder: Folder, id_: int, file: str) -> Path:
-    return media_folder(folder) / str(id_) / file
+def media_path(folder: Folder, media: QuestionMedia, file: str) -> Path:
+    return media_folder(folder) / media.folder / file
 
 
-def saved_media(folder: Folder, id_: int, name: str) -> Path | None:
-    found = next((each for each in questions(folder) if each.id == id_), None)
-    if found is None:
-        return None
-    every = [
-        *found.media.show,
-        *(one for shown in found.media.options for one in shown),
-    ]
-    if not any(each.file == name for each in every):
-        return None
-    return media_path(folder, id_, name)
+def saved_media(folder: Folder, place: str, name: str) -> Path | None:
+    for found in questions(folder):
+        media = found.media
+        every = [*media.show, *(one for shown in media.options for one in shown)]
+        if media.folder == place and any(each.file == name for each in every):
+            return media_path(folder, media, name)
+    return None
 
 
 def add_question(
@@ -231,10 +230,8 @@ def add_question(
 ) -> Question:
     with _changed(folder) as kept:
         id_ = max((each.id for each in kept), default=0) + 1
-        place = media_folder(folder) / str(id_)
+        place = media_folder(folder) / media.folder
         refuse_links(place)
-        if place.is_dir() and not place.is_symlink():
-            shutil.rmtree(place)
         made.rename(place)
         added = Question(
             **dict(draft),

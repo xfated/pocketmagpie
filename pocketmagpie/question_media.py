@@ -435,6 +435,6 @@ def ask(folder: Folder, text: str) -> tuple[Question, Path | None]:
         added = add_question(folder, draft, media, made)
     if sheet is None:
         return added, None
-    path = media_path(folder, added.id, f"question-{added.id}.jpg")
+    path = media_path(folder, added.media, f"question-{added.id}.jpg")
     replace_file(path, sheet)
     return added, share_sheet(folder, path)

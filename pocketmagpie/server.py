@@ -80,6 +80,7 @@ from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thum
 from pocketmagpie.questions import (
     Media,
     Question,
+    QuestionMedia,
     answer_question,
     media_path,
     saved_media,
@@ -294,7 +295,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/variant/pick", PickVariant, _pick_variant),
             _post("/api/question/answer", AnswerQuestion, _answer_question),
             Route("/api/questions", _questions),
-            Route("/question/{id:int}/{name}", _question_media),
+            Route("/question/{place}/{name}", _question_media),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
@@ -727,7 +728,7 @@ def _questions(request: Request) -> Response:
 
 def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
     def shown(media: list[Media]) -> list[dict[str, Any]]:
-        return [_question_picture(folder, found.id, each) for each in media]
+        return [_question_picture(folder, found.media, each) for each in media]
 
     pictures = found.media.options
     card: dict[str, Any] = {
@@ -751,19 +752,21 @@ def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
     return card
 
 
-def _question_picture(folder: Folder, id_: int, media: Media) -> dict[str, Any]:
-    there = media.file is not None and media_path(folder, id_, media.file).is_file()
+def _question_picture(
+    folder: Folder, media: QuestionMedia, shown: Media
+) -> dict[str, Any]:
+    there = shown.file is not None and media_path(folder, media, shown.file).is_file()
     return {
-        "kind": media.kind,
-        "src": f"/question/{id_}/{media.file}" if there else None,
-        "caption": media.caption,
-        "colours": media.colours,
+        "kind": shown.kind,
+        "src": f"/question/{media.folder}/{shown.file}" if there else None,
+        "caption": shown.caption,
+        "colours": shown.colours,
     }
 
 
 def _question_media(request: Request) -> Response:
     folder = active_folder()
-    path = saved_media(folder, request.path_params["id"], request.path_params["name"])
+    path = saved_media(folder, **request.path_params)
     if path is None:
         raise HTTPException(404)
     return _send(folder, path)

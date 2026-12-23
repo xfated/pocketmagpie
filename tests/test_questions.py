@@ -69,7 +69,8 @@ def saved(folder):
 
 
 def media_file(folder, media):
-    return folder.state / "cache/questions/1" / media.file
+    [found] = asked.questions(folder)
+    return asked.media_path(folder, found.media, media.file)
 
 
 def probed(path):
@@ -211,3 +212,15 @@ def test_the_log_keeps_no_words(folder):
     log = (folder.state / "activity.jsonl").read_text()
     assert "secret" not in log
     assert "Which colours" not in log
+
+
+def test_two_projects_of_a_folder_keep_their_pictures_apart(folder):
+    question = {"ask": "This one?", "show": [{"clip": "c001"}]}
+    ask(question)
+    [first] = asked.questions(folder)
+    (project_folder(folder) / "questions.json").unlink()
+    ask(question)
+    [second] = asked.questions(folder)
+    assert first.id == second.id
+    assert first.media.folder != second.media.folder
+    assert asked.media_path(folder, first.media, "1.jpg").is_file()
