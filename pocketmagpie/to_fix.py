@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from itertools import groupby
+from itertools import groupby, pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -41,7 +41,7 @@ DETAIL_JSON_CHARACTERS = 160
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
 WHITE_BALANCE = {"warmth", "tint"}
-DRAWN_LINES = ("path", "trace")
+DRAWN_OVER_A_CUT = ("path", "trace", "shape", "map", "flare", "light_leak")
 TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type What = Literal[
@@ -145,7 +145,11 @@ def to_fix(
         *_no_look(cut, borders[-1] / fps),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
-        *([] if reference else _plain_runs(cut, borders, fps, checks.plain_joins)),
+        *(
+            []
+            if reference
+            else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
+        ),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_repeated(
@@ -407,13 +411,17 @@ def _missed_changes(
 
 
 def _plain_runs(
-    cut: Revision, borders: Sequence[int], fps: float, most: int
+    cut: Revision,
+    borders: Sequence[int],
+    joined: dict[int, Joined],
+    fps: float,
+    most: int,
 ) -> Iterator[ToFix]:
-    joins = zip(cut.clips, cut.clips[1:], borders[1:], strict=False)
     plain = [
-        not _changes_by_itself(clip, later)
-        and not _carried_over(cut, border / fps, fps)
-        for clip, later, border in joins
+        number not in joined
+        and clip.file != later.file
+        and not _drawn_at(cut, borders[number + 1] / fps, fps)
+        for number, (clip, later) in enumerate(pairwise(cut.clips))
     ]
     for is_plain, run in groupby(range(len(plain)), key=plain.__getitem__):
         numbers = list(run)
@@ -429,15 +437,11 @@ def _plain_runs(
         )
 
 
-def _changes_by_itself(clip: Clip, later: Clip) -> bool:
-    return clip.then.transition != "cut" or clip.file == later.file
-
-
-def _carried_over(cut: Revision, at: Seconds, fps: float) -> bool:
+def _drawn_at(cut: Revision, at: Seconds, fps: float) -> bool:
     shown = [
         *((inset.from_, inset.to) for inset in cut.insets),
         *((collage.from_, collage.to) for collage in cut.collages),
-        *((use.from_, use.to) for use in cut.effects if use.effect in DRAWN_LINES),
+        *((use.from_, use.to) for use in cut.effects if use.effect in DRAWN_OVER_A_CUT),
     ]
     a_frame = _over_a_frame(fps)
     return any(start < at + a_frame and end > at - a_frame for start, end in shown)

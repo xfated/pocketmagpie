@@ -761,6 +761,11 @@ def test_a_transition_splits_a_run_of_plain_cuts():
     assert plain_runs(cut) == [(4.0, [4, 5, 6, 7])]
 
 
+def test_a_transition_that_falls_back_to_a_cut_is_a_plain_cut():
+    too_long = separate_files(*[then("push", 5)] * 4)
+    assert plain_runs(too_long) == [(1.0, [1, 2, 3, 4])]
+
+
 def test_a_split_inside_one_clip_is_no_plain_cut():
     assert plain_runs(shots_of("a", "b", "b", "c")) == []
 
@@ -773,25 +778,14 @@ def drawn(effect, from_, to):
     return Use(effect=effect, **{"from": from_}, to=to, settings=settings)
 
 
-def shown_over(from_, to):
-    return Inset(
-        shot="s",
-        file="f9",
-        **{"in": 0, "from": from_},
-        out=to - from_,
-        to=to,
-        box={"width": 1, "height": 1},
-    )
-
-
 @pytest.mark.parametrize(
     ("carried", "named"),
     [
         ({"effects": [drawn("path", 1.5, 2.5)]}, []),
-        ({"insets": [shown_over(1.5, 2.0)]}, []),
-        ({"insets": [shown_over(2.0, 2.5)]}, []),
-        ({"insets": [shown_over(1.2, 1.8)]}, [(1.0, [1, 2, 3, 4])]),
-        ({"insets": [shown_over(2.2, 2.8)]}, [(1.0, [1, 2, 3, 4])]),
+        ({"insets": [inset(1.5, 2.0)]}, []),
+        ({"insets": [inset(2.0, 2.5)]}, []),
+        ({"insets": [inset(1.2, 1.8)]}, [(1.0, [1, 2, 3, 4])]),
+        ({"insets": [inset(2.2, 2.8)]}, [(1.0, [1, 2, 3, 4])]),
         ({"effects": [drawn("text", 0, 4)]}, [(1.0, [1, 2, 3, 4])]),
     ],
     ids=["line", "lands-on-it", "leaves-from-it", "before", "after", "caption"],
@@ -801,10 +795,16 @@ def test_what_is_on_screen_at_a_cut_links_it_but_a_caption_does_not(carried, nam
     assert plain_runs(cut) == named
 
 
+def test_a_link_at_the_first_join_leaves_the_run_after_it():
+    cut = separate_files(*[CUT] * 5).model_copy(update={"insets": [inset(0.9, 1.1)]})
+    assert plain_runs(cut) == [(2.0, [2, 3, 4, 5])]
+
+
 def test_plain_cuts_are_not_named_while_a_reference_is_followed():
     followed = ReferenceCheck(
         name="liked_reel",
         same_song=True,
+        words=None,
         transitions=Transitions(reference={}, draft={}),
     )
     assert plain_runs(separate_files(*[CUT] * 4), reference=followed) == []

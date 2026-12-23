@@ -1376,7 +1376,7 @@ class CheckSettings(State):
         default=2,
         ge=0,
         description="The most joins in a row that are only plain cuts before the draft "
-        "check names the run. In three test reels, blind judges named a run of 4 to 7 as "
+        "check names the run. In three test reels, blind judges named a run of 4 to 7 joins as "
         "the weakest part.",
     )
     reference_cuts: Seconds = Field(
