@@ -7,7 +7,7 @@ import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
@@ -456,7 +456,9 @@ def render_cut(
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
-    segments = _segments_of_the_reel(reel_plan)
+    in_turn = final or reel_plan.reads_finished_shots()
+    with nullcontext() if in_turn else _segments_in_parallel(folder) as make:
+        segments = _segments_of_the_reel(reel_plan, make)
     card_frames = 0
     if found.signoff.end_card and not trial:
         card_frames = round(found.signoff.seconds * style.fps)
@@ -612,8 +614,10 @@ class _ReelPlan(NamedTuple):
             self.shoot.layers, first, shown
         )
 
-    def piece(self, number: int, piece: _Piece) -> transitions.Finished:
-        video = self.shoot.shot(number, piece.first, piece.frames, piece.skip)
+    def piece(
+        self, number: int, piece: _Piece, make: SegmentMaker | None = None
+    ) -> transitions.Finished:
+        video = self.shoot.shot(number, *piece, make)
         return transitions.Finished(video, piece.frames)
 
     def window_frames(self, number: int) -> range:
@@ -638,6 +642,10 @@ class _ReelPlan(NamedTuple):
             finished += [self.piece(earlier, e) for e in pieces[len(pieces) // 2 :][:1]]
         own = self.pieces_of_shot(number)
         return (*finished, *(self.piece(number, each) for each in own[-1:]))
+
+    def reads_finished_shots(self) -> bool:
+        joins = (self.shoot.cut.clips[number].then for number in self.windows)
+        return any(transitions.reads_earlier_shots(each.transition) for each in joins)
 
     def window_segment(self, number: int, make: SegmentMaker | None = None) -> Path:
         name = self.shoot.cut.clips[number].then.transition
@@ -729,7 +737,9 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     return _ReelPlan(shoot, counts, borders, windows, warnings)
 
 
-def _segments_of_the_reel(reel_plan: _ReelPlan) -> list[Path]:
+def _segments_of_the_reel(
+    reel_plan: _ReelPlan, make: SegmentMaker | None
+) -> list[Path]:
     segments: list[Path] = []
     not_ready: dict[str, None] = {}
 
@@ -743,12 +753,12 @@ def _segments_of_the_reel(reel_plan: _ReelPlan) -> list[Path]:
     for number in range(len(reel_plan.shoot.cut.clips)):
         with going_on_past_cut_outs():
             segments += [
-                reel_plan.piece(number, each).video
+                reel_plan.piece(number, each, make).video
                 for each in reel_plan.pieces_of_shot(number)
             ]
         if number in reel_plan.windows:
             with going_on_past_cut_outs():
-                segments.append(reel_plan.window_segment(number))
+                segments.append(reel_plan.window_segment(number, make))
     if not_ready:
         by_itself = "pmag draft makes the missing cut-outs by itself."
         raise CutoutNotReady("\n".join([*not_ready, by_itself]))

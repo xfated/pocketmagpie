@@ -9,9 +9,11 @@ from pocketmagpie.effects.base import (
     KeyedColour,
     KeyedFraction,
     channel_expressions,
-    covered_frames,
     effect,
-    enabled_on,
+    just_before_each_frame,
+    on_reel_time,
+    over_the_shot,
+    shown_frames,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
@@ -57,12 +59,24 @@ def vignette(
     started = expression(size, on.fps, UNIT, variable="T")
     spread = expression(softness, on.fps, SOFTNESS, variable="T")
     share = f"({strength})*pow(clip((({away})-({started}))/({spread}),0,1),2)"
-    levels = channel_expressions(colour, on.fps)
-    faded = ":".join(
-        f"{plane}='{plane}(X,Y)*(1-{share})+({level})*{share}'"
-        for plane, level in zip("rgb", levels, strict=True)
+    red, green, blue = channel_expressions(colour, on.fps)
+    drawn = f"geq=r='{red}':g='{green}':b='{blue}':a='255*{share}+0.5'"
+    shown = shown_frames(on)
+    source = f"color=c=black:s={on.width}x{on.height}:r={on.fps},format=gbrap"
+    timed = on_reel_time(on, shown)
+    moves = any(
+        isinstance(each, list) for each in (amount, x, y, size, softness, colour)
     )
-    return f"format=gbrp,geq={faded}:{enabled_on(covered_frames(on), on.fps)}"
+    if moves:
+        layer = f"{source},trim=end_frame={len(shown)},{timed},{drawn}"
+    else:
+        held = f"loop=loop={len(shown) - 1}:size=1"
+        layer = f"{source},trim=end_frame=1,{drawn},{held},{timed}"
+    return over_the_shot(
+        f"{layer},{just_before_each_frame(on)}",
+        f"{on.instance}_edges",
+        "overlay=format=gbrp:eof_action=pass:repeatlast=0",
+    )
 
 
 def _centre(place: float | list[Key], length: int, fps: float) -> str:
