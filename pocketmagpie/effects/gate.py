@@ -28,6 +28,10 @@ RATIO_HELP = (
     "of this ratio that fits the frame, times scale."
 )
 SCALE_HELP = "Size of the window, as a part of the largest that fits."
+PAIR_HELP = (
+    "Above 0 there are two windows side by side, as through binoculars: the part of "
+    "a window's width that their centres are apart. The open part is both together."
+)
 CentreX = Annotated[
     Fraction, Field(description="Centre of the window, from the left edge.")
 ]
@@ -90,7 +94,40 @@ def _open_share(distance: np.ndarray, soft_edge: float) -> np.ndarray:
     return np.clip(0.5 - distance / soft_edge, 0, 1)
 
 
-def gate_mask(window: Window, size: tuple[int, int]) -> np.ndarray:
+Opening = Window | tuple[Window, Window]
+
+
+def gate_opening(
+    size: tuple[int, int],
+    ratio: float,
+    scale: float,
+    place: tuple[float, float],
+    rounding: float,
+    softness: float,
+    opacity: float,
+    pair: float,
+) -> Opening:
+    def at(x: float) -> Window:
+        return gate_window(
+            size, ratio, scale, (x, place[1]), rounding, softness, opacity
+        )
+
+    if not pair:
+        return at(place[0])
+    wide = min(size[0], ratio * size[1]) * scale
+    apart = pair * wide / 2 / size[0]
+    return at(place[0] - apart), at(place[0] + apart)
+
+
+def gate_mask(opening: Opening, size: tuple[int, int]) -> np.ndarray:
+    if isinstance(opening, Window):
+        return _window_mask(opening, size)
+    first, second = (_window_mask(window, size) for window in opening)
+    both: np.ndarray = np.minimum(first, second)
+    return both
+
+
+def _window_mask(window: Window, size: tuple[int, int]) -> np.ndarray:
     width, height = size
     across = _outside_by(width, window.left, window.right, window.corner)
     down = _outside_by(height, window.top, window.bottom, window.corner)
@@ -110,8 +147,9 @@ def gate_mask(window: Window, size: tuple[int, int]) -> np.ndarray:
 
 @effect(
     examples=[
-        {"ratio": 1.85, "scale": 0.8, "round": 0.1},
+        {"ratio": 1.85, "scale": 0.5, "round": 0.1},
         {"ratio": 1.33, "round": 0.12, "softness": 0.004},
+        {"ratio": 1, "scale": 0.45, "round": 1, "pair": 0.6, "softness": 0.01},
         {"ratio": [{"at": 0, "value": 1.78}, {"at": 0.5, "value": 2.39}]},
     ],
     draws=True,
@@ -131,6 +169,7 @@ def gate(
     opacity: Annotated[
         KeyedFraction, Field(description="0 is no border, 1 is solid.")
     ] = 1,
+    pair: Annotated[KeyedFraction, Field(description=PAIR_HELP)] = 0,
 ) -> str:
     """A border that leaves a window of any ratio open: letterbox bars, a film gate, a small window."""
     if not shown_frames(on) or opacity == 0:
@@ -139,8 +178,9 @@ def gate(
     ratio_on = on_frames(ratio, on.fps, RATIO)
     scale_on = on_frames(scale, on.fps, SCALE)
     opacity_on = on_frames(opacity, on.fps, UNIT)
+    pair_on = on_frames(pair, on.fps, UNIT)
     windows = [
-        gate_window(
+        gate_opening(
             size,
             ratio_on(frame),
             scale_on(frame),
@@ -148,6 +188,7 @@ def gate(
             round,
             softness,
             opacity_on(frame),
+            pair_on(frame),
         )
         for frame in covered_frames(on)
     ]

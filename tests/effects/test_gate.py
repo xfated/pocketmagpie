@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 from looks import look_frames
 
+from pocketmagpie import effects
+
 SIZES = [(90, 160), (540, 960), (320, 180)]
 
 
@@ -98,3 +100,33 @@ def test_the_colour_and_opacity(tmp_path):
     )[0]
     assert frame[0, 0] == pytest.approx([255, 127, 127], abs=2)
     assert (frame[32, 32] == 255).all()
+
+
+@pytest.mark.parametrize(("wide", "tall"), [(160, 90), (90, 160)])
+def test_pair_opens_a_second_window_beside_the_first(wide, tall, tmp_path):
+    settings = {"ratio": 1, "scale": 0.4, "round": 1, "pair": 0.8}
+    frame = covered(wide, tall, tmp_path, **settings)[0]
+    side = 0.4 * min(wide, tall)
+    width, height = window_size(frame)
+    assert width == pytest.approx(1.8 * side, abs=2)
+    assert height == pytest.approx(side, abs=1)
+    row = ~frame[tall // 2]
+    assert row[wide // 2] and row.sum() == pytest.approx(1.8 * side, abs=2)
+    columns = np.where(row)[0]
+    assert (columns.min() + columns.max() + 1) / 2 == pytest.approx(wide / 2, abs=1)
+
+
+def test_a_pair_apart_by_a_whole_window_shows_two_of_them(tmp_path):
+    frame = covered(200, 100, tmp_path, ratio=1, scale=0.4, round=1, pair=1)[0]
+    assert (~frame)[50, 80] and (~frame)[50, 120] and frame[35, 100]
+
+
+def test_no_pair_keeps_the_cached_file_of_before(tmp_path):
+    def made(**settings) -> str:
+        tool = effects.EFFECTS["gate"]
+        on = effects.Canvas(64, 64, 30, 0, 1, tmp_path, 0, 30, "gate")
+        return tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+    # The name that gate gave this layer before it had pair.
+    assert "gate-57725a15915113985a84817f.mkv" in made(ratio=2)
+    assert made(ratio=2) == made(ratio=2, pair=0)
