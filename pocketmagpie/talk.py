@@ -202,7 +202,6 @@ class Talk:
     def send(self, folder: Folder, text: str) -> None:
         text = _checked_message(text)
         chat.require_claude()
-        chat.install_kit()
         item = Queued(folder, _line("you", text))
         with self._lock:
             if self._worker:
@@ -214,6 +213,7 @@ class Talk:
             except UserError:
                 raise UserError(BUSY_IN_A_TERMINAL) from None
             try:
+                chat.install_kit()
                 _add(folder, item.line)
                 self._folder, self._stopped = folder.root, threading.Event()
                 self._worker = threading.Thread(
