@@ -100,3 +100,10 @@ def test_only_the_swap_waits_behind_a_running_model(engine, monkeypatch, install
             install(engine, run)
     assert [command[1] for command, _ in run.calls] == ["venv", "sync"]
     assert not localmodel.packages_folder(engine).exists()
+
+
+def test_only_a_download_gets_the_proxy_settings(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+    assert "HTTPS_PROXY" not in localmodel.environment(offline=True)
+    online = localmodel.environment(offline=False)
+    assert online["HTTPS_PROXY"] == "http://proxy.example:8080"

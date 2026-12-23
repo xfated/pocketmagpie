@@ -7,7 +7,7 @@ setup:
     HOMEBREW_NO_INSTALL_CLEANUP=1 brew bundle install --no-upgrade --file=Brewfile
     uv sync --locked
     uv run --no-sync pmag models fetch
-    uv run --no-sync pre-commit install
+    @if git rev-parse --git-dir > /dev/null 2>&1; then uv run --no-sync pre-commit install; fi
     uv run --no-sync pmag fetch-fonts
     @just doctor
 

@@ -36,6 +36,13 @@ OFFLINE = {
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
 }
 
+# Behind a company's proxy, a download fails without them. Such a network can also refuse
+# Hugging Face's own transfer service, which HF_HUB_DISABLE_XET turns off.
+NETWORK_SETTINGS = (
+    *("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"),
+    *("SSL_CERT_FILE", "HF_HUB_DISABLE_XET"),
+)
+
 
 class ModelList(State):
     repo: str
@@ -62,6 +69,10 @@ def environment(*, offline: bool) -> dict[str, str]:
     env = {"HOME": str(Path.home()), "HF_HUB_DISABLE_TELEMETRY": "1"}
     if offline:
         env |= OFFLINE
+    else:
+        env |= {
+            name: os.environ[name] for name in NETWORK_SETTINGS if name in os.environ
+        }
     if cache := os.environ.get("UV_CACHE_DIR"):
         env["UV_CACHE_DIR"] = cache
     return env
