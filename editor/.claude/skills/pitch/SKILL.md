@@ -27,7 +27,8 @@ get-creative skill before you pitch.
 - Which parts follow the reference, if there is one: `from_reference` in the pitch.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
-- The look, transitions and effects, by their names in the tools.
+- The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
+  lit. Then the transitions and effects, by their names in the tools.
 - Motifs: two to five techniques that come back, each with its sound, if one belongs, and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
   yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
@@ -58,7 +59,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   "length": 45,
   "formats": ["reels_vertical"],
   "song": "From the first bar to the second chorus",
-  "look": "Warm, a little soft",
+  "look": "Candlelight: amber light on faces, the room falls to deep brown, a soft glow round the flames",
   "left_out": "The dancing, which has no steady shots",
   "unsure": "The last shot is a bit shaky",
   "motifs": [{"name": "warm flash on each chorus downbeat", "tools": ["dip"], "sound": "hit", "returns": "every chorus downbeat", "budget": 4}],

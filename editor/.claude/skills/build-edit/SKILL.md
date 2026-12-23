@@ -105,7 +105,8 @@ The values here are made up. Only the keys are fixed.
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
-  everything around it. Use the grade skill for both.
+  everything around it. Use the grade skill for both, and for the look of the whole reel: grade
+  before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
   out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
   cut, and `build` says how much is missing. The last shot can only cut

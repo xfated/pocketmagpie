@@ -40,7 +40,8 @@ do each step; this one says what changes:
 
 ## 3. Build, then improve it in rounds
 
-Build and render a draft (build-edit). Then each round:
+Build the edit (build-edit), grade it and give it the pitch's look (grade), then render a draft.
+Then each round:
 
 1. Look and check as judge-draft says, all of it.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you

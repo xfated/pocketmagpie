@@ -152,7 +152,25 @@ An example, for sun through mist from the top right over a dark wood and a river
   the same side of the picture when the camera faces the same way, the other side when it faces
   back. Where a shot shows its own light, follow that.
 
-## 5. The look, last
+## 5. The look
+
+Correcting is half of the job. The other half is the look the pitch chose (craft, "Look"), and a
+reel without one isn't graded yet. It sits on the whole reel, over clips that already match:
+
+1. **Depth.** `pmag edit grade` without `--clip`: `exposure` down, `contrast` up, `highlights`
+   a little down.
+2. **Colour of the light and of the shadows.** A `colour_map` effect over the whole reel, with
+   the pitch's two colours, or a look from the list below. Take the colours from what the footage
+   has: its sun, its water, its trees.
+3. **Lens and film, only if the look asks for it:** a soft `glow` round bright parts, a
+   `vignette`, fine `grain`, each over the whole reel and too faint to be noticed by itself.
+4. **Then each shot again.** One look never suits all of them. Lift a shot that was dark before,
+   hold back one that turned grey or muddy, and give the shots that stay longest, the opening and
+   the ending a light of their own with zones (section 4).
+
+These effects go first in `effects`, before any text, so that words stay clean. On ordinary
+daylight phone clips, exposure -0.7 with contrast 0.3 and a `colour_map` strength of 0.45 made
+a plain change to a film look, and shots already at dusk went too dark with it.
 
 - `pmag luts list --json` lists the looks: built in, and the user's own.
 - `pmag edit look <name> --strength <0 to 1>` sets the look of the whole reel.
@@ -164,8 +182,10 @@ An example, for sun through mist from the top right over a dark wood and a river
   shots that differ most: bright and dark, day and night, people and landscape.
 - Skin looks healthy, white things look white in their light, the sky keeps its detail.
   `crushed` and `blown` should not have grown much. The eye goes first to what you chose.
-- Compare with the ungraded shot. If the grade is what you notice, take it back by a third.
-  A relit landscape is meant to be noticed more: there, judge whether the light looks real.
+- Compare with the ungraded shot. The look should be plain to see beside it, and by itself look
+  filmed that way. If skin, snow or a white shirt looks wrong, or dark parts lose what matters in
+  them, take back that shot, not the whole reel. If you can hardly tell the two apart, the look
+  isn't there yet.
 - Tell the user what you saw and did, shot by shot, in a line each: "the road shot was
   blue from the shade, so I warmed it and kept the sky cool".
 - Each look you try costs a draft and a sheet, so ask the user before trying many.

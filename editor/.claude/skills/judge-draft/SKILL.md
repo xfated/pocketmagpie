@@ -105,6 +105,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   while the sound is heard without its picture, no line in `pmag captions` starts or
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is
   under it.
+- The look the pitch chose is plain to see on the sheet of shots, in every shot, and no shot is
+  too dark or falls out of it. Put a few beside `pmag contact-sheet --grade`, which shows them
+  before the clip's grade. When it still looks like it came from a phone, grade again (grade,
+  "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
   template, dated or unfinished, and fix it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
