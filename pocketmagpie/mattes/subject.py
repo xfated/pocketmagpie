@@ -1,9 +1,10 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
@@ -24,6 +25,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
+from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
     Seconds,
@@ -36,6 +38,10 @@ from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions.base import Source, Window
 
 MOST_PIECES = 24
+EDGE_SMOOTH_SECONDS = 0.2
+
+Side = Literal["left", "right", "up", "down"]
+QUARTER_TURNS_TO_THE_LEFT: dict[Side, int] = {"left": 0, "up": 1, "right": 2, "down": 3}
 
 
 class Piece(PointedObject):
@@ -47,6 +53,11 @@ class Piece(PointedObject):
 
 def _fixed_pieces(settings: dict[str, Any]) -> None:
     refuse_pacing(settings, "The subject matte lands its pieces at their own times")
+    if "smooth" in settings and not settings.get("ahead"):
+        raise ValueError(
+            "smooth steadies only the edge that ahead draws, so without ahead it "
+            "would change nothing. Fix: leave out smooth, or set ahead"
+        )
 
 
 def _unsupported(reason: str, freezable: bool) -> str:
@@ -60,6 +71,26 @@ def _unsupported(reason: str, freezable: bool) -> str:
     )
 
 
+def _ahead_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | None:
+    if inset.freeze:
+        return (
+            "ahead follows a passer-by, but in a frozen inset nothing moves. "
+            'Fix: leave out "freeze", or leave out ahead'
+        )
+    if inset.flash:
+        return (
+            "ahead shows more than the object, which the inset's flash would paint. "
+            "Fix: leave out flash, or leave out ahead"
+        )
+    for number, each in enumerate(settings["pieces"], 1):
+        if frame_at(each["lands"], fps) > frame_at(inset.from_, fps):
+            return (
+                f"piece {number} lands after the inset starts, but ahead needs the "
+                f"object from the start. Fix: set its lands to {inset.from_:g}"
+            )
+    return None
+
+
 def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | None:
     for number, each in enumerate(settings["pieces"], 1):
         if frame_at(each["lands"], fps) >= frame_at(inset.to, fps):
@@ -68,16 +99,19 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
                 f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
                 "the inset later"
             )
+    if settings.get("ahead") and (problem := _ahead_problem(settings, inset, fps)):
+        return problem
     if inset.moves:
         return _unsupported("moves", False)
     if inset.freeze:
         return None
+    freezable = not settings.get("ahead")
     if inset.speed != 1:
-        return _unsupported(f"speed {inset.speed}", True)
+        return _unsupported(f"speed {inset.speed}", freezable)
     if inset.reverse:
-        return _unsupported("reverse", True)
+        return _unsupported("reverse", freezable)
     if inset.steady is not None:
-        return _unsupported("steady", True)
+        return _unsupported("steady", freezable)
     return None
 
 
@@ -127,7 +161,22 @@ def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) ->
     return cut.number_of(shown)
 
 
-def _frames(
+def _grown_union(
+    mattes: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    kernel: NDArray[np.uint8] | None,
+) -> NDArray[np.uint8]:
+    union = np.zeros((size[1], size[0]), np.uint8)
+    for each in mattes:
+        union = np.maximum(union, resized(each, size))
+    return union if kernel is None else np.asarray(cv2.dilate(union, kernel), np.uint8)
+
+
+def _grown_pixels(on: Window, dilate: float) -> int:
+    return max(1, round(dilate * on.height)) if dilate else 0
+
+
+def _landed_frames(
     on: Window,
     source: Source,
     pieces: list[Piece],
@@ -136,20 +185,44 @@ def _frames(
     size: tuple[int, int],
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
-    grown = None
+    kernel = None
     if dilate:
-        edge = 2 * max(1, round(dilate * on.height)) + 1
-        grown = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge))
+        edge = 2 * _grown_pixels(on, dilate) + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge)).astype(
+            np.uint8
+        )
     begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
-        union = np.zeros((size[1], size[0]), np.uint8)
-        for each, cut in zip(pieces, cuts, strict=True):
-            landing = max(frame_at(each.lands, on.fps), begins)
-            if _drawn_on(first + slot, landing, source.flash):
-                number = _cut_out_number(on, source, cut, slot)
-                union = np.maximum(union, resized(cut.matte(number), size))
-        whole = union if grown is None else cv2.dilate(union, grown)
-        yield smooth_edged(np.asarray(whole, np.uint8)).tobytes()
+        landed = (
+            cut.matte(_cut_out_number(on, source, cut, slot))
+            for each, cut in zip(pieces, cuts, strict=True)
+            if _drawn_on(
+                first + slot,
+                max(frame_at(each.lands, on.fps), begins),
+                source.flash,
+            )
+        )
+        yield smooth_edged(_grown_union(landed, size, kernel)).tobytes()
+
+
+def _ahead_frames(
+    on: Window,
+    source: Source,
+    cuts: list[SavedCutouts],
+    dilate: float,
+    side: Side,
+    smooth: Seconds,
+    size: tuple[int, int],
+) -> Iterator[bytes]:
+    turns = QUARTER_TURNS_TO_THE_LEFT[side]
+    turned_shape = size if turns % 2 else size[::-1]
+    crossings = [crossing(cut, turns, smooth) for cut in cuts]
+    for slot in range(on.frames):
+        numbers = [_cut_out_number(on, source, cut, slot) for cut in cuts]
+        turned = shown_up_to(
+            crossings, numbers, turned_shape, _grown_pixels(on, dilate)
+        )
+        yield np.rot90(turned, -turns).tobytes()
 
 
 def _drawn_on(frame: int, landing: int, flash: int | None) -> bool:
@@ -164,7 +237,14 @@ def landings(settings: dict[str, Any], starts: Seconds, fps: float) -> list[int]
     return sorted(found)
 
 
-def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> Path:
+def _written(
+    on: Window,
+    source: Source,
+    pieces: list[Piece],
+    dilate: float,
+    ahead: Side | None,
+    smooth: Seconds,
+) -> Path:
     paths = _saved_paths(on, source, pieces)
     size = (on.width, on.height)
     made = short_fingerprint(
@@ -182,6 +262,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
                 source.skipped,
             ),
             *([source.flash] if source.flash else []),
+            *([ahead, smooth] if ahead else []),
         ],
         24,
     )
@@ -191,7 +272,11 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     cuts = [load_saved(path) for path in paths]
-    frames = _frames(on, source, pieces, cuts, dilate, size)
+    frames = (
+        _ahead_frames(on, source, cuts, dilate, ahead, smooth, size)
+        if ahead
+        else _landed_frames(on, source, pieces, cuts, dilate, size)
+    )
     encode_frames(frames, size, on.fps, output)
     return output
 
@@ -229,10 +314,26 @@ def subject(
             description="Grows every cut-out's edge, a part of the picture's height. 0 is as cut.",
         ),
     ] = 0,
+    ahead: Annotated[
+        Side | None,
+        Field(
+            exclude_if=lambda side: side is None,
+            description="Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.",
+        ),
+    ] = None,
+    smooth: Annotated[
+        Seconds,
+        Field(
+            ge=0,
+            le=1,
+            exclude_if=lambda seconds: seconds == EDGE_SMOOTH_SECONDS,
+            description="Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.",
+        ),
+    ] = EDGE_SMOOTH_SECONDS,
 ) -> str:
     """Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects."""
     assert on.source
-    written = _written(on, on.source, pieces, dilate)
+    written = _written(on, on.source, pieces, dilate, ahead, smooth)
     return (
         f"{colour.movie_filter(written)},format=gray,"
         f"setpts=N/({on.fps}*TB),trim=end_frame={on.frames}"
