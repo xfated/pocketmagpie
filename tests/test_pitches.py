@@ -628,8 +628,12 @@ def test_a_new_storyboard_needs_the_needs_that_name_its_shots_again(folder):
     change = {"storyboard": pitch()["storyboard"][:1]}
     refused = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
     assert "The needs of pitch 1 name shots of its old storyboard" in refused.stderr
+    run("pitch", "back", 1)
+    back = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    assert "Pitch 1 was sent back" in back.stderr
+    added(pitch(needs=[{"what": "Mask the boat", "shots": [2]}]))
     change["needs"] = []
-    made = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    made = run("pitch", "revise", 2, json.dumps(change), "--changes", "x")
     assert made.exit_code == 0, made.stderr
 
 

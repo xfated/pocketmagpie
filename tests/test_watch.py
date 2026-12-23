@@ -1775,8 +1775,12 @@ def test_a_clip_is_read_once_claude_was_shown_every_part(folder, monkeypatch):
     assert "c001" not in watch.unread_results(folder)
 
 
-def test_an_unreadable_list_of_read_results_does_not_stop_a_pitch(folder, monkeypatch):
+def test_an_unreadable_list_of_read_results_counts_as_empty(folder, monkeypatch):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    watch.watch_all(folder, Fake())
     (folder.state / "watch-read.json").write_text("{")
+    assert watch.unread_results(folder) == ["c001", "c002"]
+    pmag("watch", "--results")
     assert watch.unread_results(folder) == []

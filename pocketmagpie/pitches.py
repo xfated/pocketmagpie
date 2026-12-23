@@ -359,11 +359,7 @@ def add_pitch(
     with _changed(folder) as kept:
         state: PitchState = "open"
         if revising is not None:
-            old = _live(kept, revising, "revise")
-            if old.state == "sent_back":
-                raise UserError(
-                    f"Pitch {revising} was sent back. Fix: pmag pitch add a new one"
-                )
+            old = _revisable(kept, revising)
             state, old.state = old.state, "revised"
         number = max((each.id for each in kept), default=0) + 1
         sheet = storyboard_sheet(folder, _captions(draft), _sheet_path(folder, number))
@@ -415,9 +411,16 @@ def revise_pitch(
     folder: Folder, number: int, text: str, changes: str
 ) -> tuple[Pitch, Path, list[str]]:
     said = checked_text(changes, LONGEST_TEXT, "What changed", minimum=1)
-    merged, kept = _laid_over(_live(pitches(folder), number, "revise"), text)
+    merged, kept = _laid_over(_revisable(pitches(folder), number), text)
     made, sheet = add_pitch(folder, merged, number, said)
     return made, sheet, kept
+
+
+def _revisable(kept: list[Pitch], number: int) -> Pitch:
+    found = _live(kept, number, "revise")
+    if found.state == "sent_back":
+        raise UserError(f"Pitch {number} was sent back. Fix: pmag pitch add a new one")
+    return found
 
 
 def _live(kept: list[Pitch], number: int, command: str) -> Pitch:

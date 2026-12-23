@@ -1366,8 +1366,10 @@ def _read_path(folder: Folder) -> Path:
 
 
 def _read_results(folder: Folder) -> ReadResults:
-    path = _read_path(folder)
-    return ReadResults.load(path) if path.exists() else ReadResults()
+    try:
+        return ReadResults.load(_read_path(folder))
+    except UserError:
+        return ReadResults()
 
 
 def _part_fingerprint(part: ClipResult) -> str:
@@ -1386,9 +1388,9 @@ def note_read(folder: Folder, parts: Iterable[ClipResult]) -> None:
 def unread_results(folder: Folder) -> list[str]:
     try:
         view = _saved_view(folder)
-        read = set(_read_results(folder).parts)
-    except (UserError, OSError, ValidationError):
+    except UserError:
         return []
+    read = set(_read_results(folder).parts)
     unread = []
     for file in kept_clips(folder):
         assert file.clip
