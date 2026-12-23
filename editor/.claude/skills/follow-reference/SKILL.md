@@ -27,13 +27,13 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
 - **How the letters are coloured:** `ink`. With `inverts`, the letters turn the picture behind
   them to its opposite, so one word can be teal over sand and white over dark hair. That is the
   `text` effect with `blend` `difference` and the `colour` that `ink` gives, with no shadow. It is
-  not a see-through teal. `solid` is one colour, and `see_through` lets the picture show. When
-  `ink` is null, look at a word that lies over both a dark and a light part. `ink` is measured from
-  a few frames and can be wrong, so check it there too.
+  not a see-through teal. `solid` is one colour, and `see_through` lets the picture show. `ink` is
+  measured from a few frames and can be wrong or null: check it on a word that lies over both a
+  dark and a light part.
 - **Font:** `fonts` of each text names the set's fonts shaped most like its letters, nearest
-  first. Take the name that comes first for the most words of one look. Before you choose, look at
-  the letters R, G, M and W on the sheet beside the first two names. `alike` under 0.8 is a
-  guess, and a text without `fonts` could not be measured. A title that changes its font at each cut is
+  first. Take the name that comes first for the most words of one look. After the first render, compare
+  the letters on the sheets (R, G, M and W tell most) and try the second name if they differ. `alike` under 0.8 is a
+  guess, and a text without `fonts` could not be measured. A title that changes its font at each cut can be
   read as one text: see the changes on the sheets, and draw each piece as its own `text` effect.
 - **Joins:** its transitions and where they fall on the song.
 - **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
