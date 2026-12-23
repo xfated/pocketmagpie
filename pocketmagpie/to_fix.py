@@ -41,6 +41,7 @@ DETAIL_JSON_CHARACTERS = 160
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
 WHITE_BALANCE = {"warmth", "tint"}
+DRAWN_LINES = ("path", "trace")
 TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type What = Literal[
@@ -51,6 +52,7 @@ type What = Literal[
     "reference_left_out",
     "reference_place",
     "reference_ink",
+    "plain_run",
     "even_pace",
     "no_look",
     "cut_short",
@@ -143,6 +145,7 @@ def to_fix(
         *_no_look(cut, borders[-1] / fps),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
+        *([] if reference else _plain_runs(cut, borders, fps, checks.plain_joins)),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_repeated(
@@ -401,6 +404,43 @@ def _missed_changes(
                 part.start,
                 [bisect_right(borders[:-1], frame)],
             )
+
+
+def _plain_runs(
+    cut: Revision, borders: Sequence[int], fps: float, most: int
+) -> Iterator[ToFix]:
+    joins = zip(cut.clips, cut.clips[1:], borders[1:], strict=False)
+    plain = [
+        not _changes_by_itself(clip, later)
+        and not _carried_over(cut, border / fps, fps)
+        for clip, later, border in joins
+    ]
+    for is_plain, run in groupby(range(len(plain)), key=plain.__getitem__):
+        numbers = list(run)
+        if not is_plain or len(numbers) <= most:
+            continue
+        shots = [numbers[0] + 1, *(number + 2 for number in numbers)]
+        yield _entry(
+            "plain_run",
+            f"{len(shots)} shots in a row with only plain cuts. Let something lead from "
+            "one to the next, or say why they stay.",
+            borders[numbers[0] + 1] / fps,
+            shots,
+        )
+
+
+def _changes_by_itself(clip: Clip, later: Clip) -> bool:
+    return clip.then.transition != "cut" or clip.file == later.file
+
+
+def _carried_over(cut: Revision, at: Seconds, fps: float) -> bool:
+    shown = [
+        *((inset.from_, inset.to) for inset in cut.insets),
+        *((collage.from_, collage.to) for collage in cut.collages),
+        *((use.from_, use.to) for use in cut.effects if use.effect in DRAWN_LINES),
+    ]
+    a_frame = _over_a_frame(fps)
+    return any(start < at + a_frame and end > at - a_frame for start, end in shown)
 
 
 def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[ToFix]:

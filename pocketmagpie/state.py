@@ -1372,6 +1372,13 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. A reel with about 7 was called coherent by the person it was made for.",
     )
+    plain_joins: int = Field(
+        default=2,
+        ge=0,
+        description="The most joins in a row that are only plain cuts before the draft "
+        "check names the run. In three test reels, blind judges named a run of 4 to 7 as "
+        "the weakest part.",
+    )
     reference_cuts: Seconds = Field(
         default=0.05,
         ge=0,

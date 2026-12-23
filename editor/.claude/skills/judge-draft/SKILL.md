@@ -20,7 +20,8 @@ Then read all the sheets in one go.
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, cuts, words and lettering that differ from
-     the reference's (`reference_...`), a song change with nothing on it, an even pace, a reel
+     the reference's (`reference_...`), a song change with nothing on it, a run of shots with nothing
+     that leads from one to the next (`plain_run`: give it a chain, craft), an even pace, a reel
      with no look of its own, actions cut short, a clip that keeps coming back (put another
      clip there; in a loop that the reference has too, only when the user minds repeats),
      repeated footage, unused moments, more kinds of transition than
