@@ -2126,9 +2126,7 @@ def test_keyed_movement_is_blurred_along_the_pieces_own_axes(chrome, drawn, turn
     assert sideways == pytest.approx(0, abs=0.01) and down > 0.5
 
 
-def test_a_piece_without_in_time_or_out_time_is_never_smeared_as_it_cuts(
-    chrome, drawn
-):
+def test_a_piece_without_in_time_or_out_time_is_never_smeared_as_it_cuts(chrome, drawn):
     page = opened(
         chrome,
         words="one two three",
