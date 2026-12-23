@@ -71,7 +71,7 @@ def _line(speaker: Speaker, text: str) -> Line:
 
 
 def _path(folder: Folder) -> Path:
-    return folder.state / "talk.json"
+    return folder.own / "talk.json"
 
 
 def conversation(folder: Folder) -> Conversation:
@@ -81,7 +81,7 @@ def conversation(folder: Folder) -> Conversation:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[Conversation]:
-    with locked(folder.state / "stamps/talk.lock"):
+    with locked(folder.own / "stamps/talk.lock"):
         saved = conversation(folder)
         yield saved
         saved.save(_path(folder))
@@ -117,6 +117,10 @@ def command(session: str | None) -> list[str]:
         PAGE_PROMPT,
         *resume,
     ]
+
+
+def _env(folder: Folder) -> dict[str, str]:
+    return chat.session_env() | {"PMAG_TRACK": folder.track}
 
 
 class Outcome(NamedTuple):
@@ -196,6 +200,7 @@ class Talk:
         self._queue: deque[Queued] = deque()
         self._worker: threading.Thread | None = None
         self._folder: Path | None = None
+        self._own: Path | None = None
         self._process: tools.Streaming | None = None
         self._stopped = threading.Event()
         self._turn_over = threading.Event()
@@ -203,9 +208,9 @@ class Talk:
     def state(self, folder: Folder) -> dict[str, Any]:
         with self._lock:
             queued = [
-                each.line for each in self._queue if each.folder.root == folder.root
+                each.line for each in self._queue if each.folder.own == folder.own
             ]
-            working = self._worker is not None and self._folder == folder.root
+            working = self._worker is not None and self._own == folder.own
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
         return {"lines": said + waiting, "working": working, "waiting": bool(queued)}
@@ -237,7 +242,7 @@ class Talk:
                 raise
 
     def _begin_turn(self, folder: Folder) -> None:
-        self._folder = folder.root
+        self._folder, self._own = folder.root, folder.own
         self._stopped, self._turn_over = threading.Event(), threading.Event()
 
     def _next_or_let_go(self, held: Any) -> Queued | None:
@@ -295,7 +300,7 @@ class Talk:
             if stopped.is_set():
                 return Outcome(None, False)
             self._process = tools.start_streaming(
-                command(session), chat.session_env(), chat.installed_kit(), text
+                command(session), _env(folder), chat.installed_kit(), text
             )
         try:
             tools.stream_lines(self._process, reader.read)

@@ -71,7 +71,9 @@ from pocketmagpie.project import (
     Look,
     ProjectSettings,
     project_folder,
-    project_name,
+    track_of_video,
+    video_prefix,
+    video_stamps,
 )
 from pocketmagpie.proxies import (
     clips,
@@ -220,7 +222,8 @@ def render_step(folder: Folder, *, final: bool) -> Step:
         return render_inputs(folder, load_revision(folder))
 
     name = "final" if final else "draft"
-    return Step(name, project_folder(folder) / "stamps", inputs)
+    stamps = project_folder(folder) / "stamps"
+    return Step(name, stamps, inputs, video_stamps(folder))
 
 
 class Made(State):
@@ -266,6 +269,8 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
         for path in place.glob("*.mp4"):
             parts = name.fullmatch(path.name)
             if not parts or path.is_symlink():
+                continue
+            if track_of_video(folder, path.name) != folder.track:
                 continue
             with suppress(FileNotFoundError):  # It was deleted just now.
                 found[path] = Made(
@@ -525,7 +530,7 @@ def render_cut(
     letter = "" if cut.alternative == "a" else cut.alternative
     output = (
         place
-        / f"{project_name(folder)}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
+        / f"{video_prefix(folder)}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
     )
     if check:
         check()

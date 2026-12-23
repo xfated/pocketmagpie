@@ -157,7 +157,7 @@ def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
 
 
 def brief(folder: Folder) -> Brief:
-    path = folder.state / "brief.json"
+    path = folder.own / "brief.json"
     return Brief.load(path) if path.exists() else Brief()
 
 
@@ -186,5 +186,5 @@ def set_brief(folder: Folder, changes: dict[str, str | list[str] | bool]) -> Bri
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
         made = brief(folder).model_copy(update=checked | stamp)
-        made.save(folder.state / "brief.json")
+        made.save(folder.own / "brief.json")
     return made

@@ -100,7 +100,7 @@ class Defaults(NamedTuple):
 
 
 def _path(folder: Folder) -> Path:
-    return folder.state / "picks.json"
+    return folder.own / "picks.json"
 
 
 def _saved(folder: Folder) -> Picks:
@@ -109,7 +109,7 @@ def _saved(folder: Folder) -> Picks:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[dict[str, Pick]]:
-    with locked(folder.state / "stamps/picks.lock"):
+    with locked(folder.own / "stamps/picks.lock"):
         saved = _saved(folder)
         yield saved.picks
         saved.save(_path(folder))

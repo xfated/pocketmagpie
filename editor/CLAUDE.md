@@ -23,7 +23,8 @@ skill says how, and the other skills cover each part of the work.
   `pmag variant add`, `pmag variant pick`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,
   `pmag picks tick`, `pmag picks untick`, `pmag picks good`, `pmag picks not-good`, `pmag picks undo`,
   `pmag notes remove`, `pmag taste about`, `pmag taste unsure add`, `pmag taste unsure remove`,
-  `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw` and `pmag grades set`.
+  `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`, `pmag track new`,
+  `pmag track switch`, `pmag track rename`, `pmag track remove` and `pmag track restore`.
   After each change, say in one line what changed. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
