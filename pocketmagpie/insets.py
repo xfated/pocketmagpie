@@ -17,8 +17,7 @@ from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 
-MOST_PLAYING_AT_ONCE = 3
-MOST_ON_SCREEN_AT_ONCE = 5
+MOST_AT_ONCE = 6
 POSITION = Keyed(-1, 2)
 SCALE = Keyed(0.01, 4)
 OPACITY = Keyed(0, 1)
@@ -194,6 +193,9 @@ class Paint(State):
     seed: Seed = 0
 
 
+MatteOver = Literal["box", "frame"]
+
+
 class Inset(State):
     shot: str
     file: str
@@ -215,6 +217,8 @@ class Inset(State):
     gamma: Gamma | None = None
     steady: Steady | None = None
     matte: Mask | None = None
+    within: Mask | None = Field(default=None, exclude_if=lambda within: within is None)
+    matte_over: MatteOver = Field(default="box", exclude_if=lambda over: over == "box")
     window: bool = False
     blend: Blend = Field(default="normal", exclude_if=lambda blend: blend == "normal")
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
@@ -229,6 +233,10 @@ class Inset(State):
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
+
+    @property
+    def mattes(self) -> list[Mask]:
+        return [mask for mask in (self.matte, self.within) if mask]
 
     @property
     def playback(self) -> Playback:
@@ -247,30 +255,20 @@ def crowded(found: list[Inset], fps: float) -> str | None:
         {frame_at(edge, fps) for inset in found for edge in (inset.from_, inset.to)}
     )
     for first, last in pairwise(edges):
-        on = {
-            number: inset
+        on = [
+            number
             for number, inset in enumerate(found, 1)
             if frame_at(inset.from_, fps) <= first and last <= frame_at(inset.to, fps)
-        }
-        playing = [number for number, inset in on.items() if not inset.freeze]
-        when = f"from {first / fps:.2f} to {last / fps:.2f} s"
-        if len(playing) > MOST_PLAYING_AT_ONCE:
-            names = ", ".join(map(str, playing))
-            return (
-                f"Insets {names} are on screen together {when}, and only "
-                f"{MOST_PLAYING_AT_ONCE} can be at once that play, the most that a "
-                "final was timed with. Fix: move one so that they don't overlap, or "
-                "freeze one"
-            )
-        if len(on) > MOST_ON_SCREEN_AT_ONCE:
+        ]
+        if len(on) > MOST_AT_ONCE:
             names = ", ".join(map(str, on))
             return (
-                f"Insets {names} are on screen together {when}, and only "
-                f"{MOST_ON_SCREEN_AT_ONCE} can be on screen at once, frozen ones "
-                "included. Fix: move one so that they don't overlap"
+                f"Insets {names} are on screen together from {first / fps:.2f} to "
+                f"{last / fps:.2f} s, and only {MOST_AT_ONCE} can be at once, the most "
+                "that a final was timed with. Fix: move one so that they don't overlap"
             )
     return None
 
 
 def matte_names(found: Iterable[Inset]) -> list[str]:
-    return [each.matte.matte for each in found if each.matte]
+    return [mask.matte for each in found for mask in each.mattes]

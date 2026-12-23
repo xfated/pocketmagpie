@@ -1378,6 +1378,7 @@ class Shoot:
             self.cut.settings.framing,
             over,
             self._painted,
+            self.layers,
         )
 
     def _painted(

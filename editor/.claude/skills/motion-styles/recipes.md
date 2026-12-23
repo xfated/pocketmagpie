@@ -39,8 +39,8 @@ already has: `pmag build` replaces the whole list. Change the words and colours,
   the end of the growth and with an `in` that shows the same moment (inset `in` + the time since its `from`).
 - When a picture lands, the ones beside it move away by about 0.01 (the keys at 1.16). Smaller
   is better than more.
-- Turn them different ways, 3 to 8 degrees, and overlap the corners. At most three insets that play are
-  on screen at once: end one before a fourth, or freeze one.
+- Turn them different ways, 3 to 8 degrees, and overlap the corners. At most six insets are on
+  screen at once: end one before a seventh.
 - In the draft: each picture reads at phone size, the subject is not under another picture, and
   nothing jumps where the growing picture becomes the shot.
 

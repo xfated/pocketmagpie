@@ -223,6 +223,11 @@ def _inset_target(
             f"{name} has moves, steady or window, which {UNFOLLOWED}. Fix: build the "
             "inset without them (pmag build)"
         )
+    if inset.matte_over == "frame":
+        raise UserError(
+            f"{name} has matte_over frame, which {UNFOLLOWED}: the box can't be scaled "
+            "under its matte. Fix: build the inset without it (pmag build)"
+        )
     if inset.box.rotation:
         raise UserError(
             f"{name} has rotation, which {UNFOLLOWED}. Fix: build the inset without "

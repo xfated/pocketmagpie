@@ -1,11 +1,16 @@
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import cut_out_size
+from pocketmagpie.cutouts import HALF, cut_out_size, load_saved
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -32,14 +37,21 @@ from pocketmagpie.insets import (
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
-from pocketmagpie.mattes.subject import landings
+from pocketmagpie.mattes.subject import (
+    Piece,
+    cut_out_number,
+    dilated,
+    landings,
+    saved_paths,
+)
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, frame_at
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.transitions.base import Source
+from pocketmagpie.transitions.base import CutOutOnFrame, Source
+from pocketmagpie.transitions.base import Window as ReelWindow
 from pocketmagpie.zones import Zoned, shown_mask
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
@@ -56,6 +68,13 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
+SNAPS_IN_A_PIXEL = 256
+PAD_SPARE_PIXELS = 2
+# Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
+# the old background.
+SPREAD_BLUR_OF_HEIGHT = 3 / 1280
+SOLID_ABOVE = 250
+SPREAD_WEIGHT_GAIN = 32
 
 
 class Layer(NamedTuple):
@@ -65,6 +84,7 @@ class Layer(NamedTuple):
     stop: int
     stabilising: Stabilising | None = None
     follow: FollowPath = ()
+    number: int = 0
 
 
 class Placed(NamedTuple):
@@ -86,6 +106,7 @@ class Scene:
     framing: Framing
     over: Sequence[Placed] = ()
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
+    inset_layers: Sequence[Layer] = ()
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -598,7 +619,11 @@ def _shadow_chain(
     assert inset.shadow
     label = f"shadow{number}"
     shape = _shadow_cast(inset, scene.frame[1])
-    still = not inset.paint and (not inset.matte or inset.matte.matte == STILL_MATTE)
+    still = (
+        not inset.paint
+        and not _slides_under_its_matte(inset)
+        and all(mask.matte == STILL_MATTE for mask in inset.mattes)
+    )
     if still:
         outline += ",trim=end_frame=1"
     canvas = _canvas(on, scene)
@@ -703,14 +728,15 @@ class Span(NamedTuple):
     stop: int
 
 
+def _even_middle(outer: int, inner: int) -> int:
+    return math.trunc((outer - inner) / 4) * 2
+
+
 def shot_spans(
     file: File, shot: Box, frame: tuple[int, int], surround: Surround
 ) -> tuple[Span, Span]:
     inner = inner_size(file, shot, surround.room(frame))
-    starts = [
-        math.trunc((edge - size) / 4) * 2
-        for edge, size in zip(frame, inner, strict=True)
-    ]
+    starts = [_even_middle(*each) for each in zip(frame, inner, strict=True)]
     return Span(starts[0], starts[0] + inner[0]), Span(starts[1], starts[1] + inner[1])
 
 
@@ -768,6 +794,42 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), surround)
 
 
+def _slides_under_its_matte(inset: Inset) -> bool:
+    box = inset.box
+    keyed = isinstance(box.x, list) or isinstance(box.y, list)
+    return inset.matte_over == "frame" and keyed
+
+
+# crop moves a cut that reaches past an edge back inside, so the matte is padded first.
+def _cut_to_the_box(on: Placed, scene: Scene, shot_first: int) -> str:
+    inset = on.layer.inset
+    if inset.matte_over == "box":
+        return ""
+    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    pads, starts, padded = [], [], []
+    for frame_edge, box_edge, keys in zip(
+        scene.frame, size, (inset.box.x, inset.box.y), strict=True
+    ):
+        at = on_frames(keys, scene.fps, POSITION)
+        reached = [
+            math.trunc(frame_edge * at(frame) - box_edge / 2)
+            for frame in range(on.first, on.stop)
+        ]
+        before = max(0, -min(reached)) + PAD_SPARE_PIXELS
+        after = max(0, max(reached) + box_edge - frame_edge) + PAD_SPARE_PIXELS
+        pads.append(before)
+        padded.append(before + frame_edge + after)
+    time = f"((n+{on.first - shot_first})/{scene.fps}+{shot_first / scene.fps:.6f})"
+    for centre, box_edge, before in zip(
+        _centre_at(inset, scene, scene.frame, time), size, pads, strict=True
+    ):
+        starts.append(f"trunc({centre}-{box_edge}/2)+{before}")
+    return (
+        f",pad={padded[0]}:{padded[1]}:{pads[0]}:{pads[1]},"
+        f"crop={size[0]}:{size[1]}:x='{starts[0]}':y='{starts[1]}'"
+    )
+
+
 def _matted(
     on: Placed,
     scene: Scene,
@@ -778,17 +840,37 @@ def _matted(
 ) -> str:
     inset = on.layer.inset
     assert inset.matte
-    skipped = on.first - on.layer.first
+    drawn_at = scene.frame if inset.matte_over == "frame" else size
     if mattes.cut_from_the_inset(inset.matte.matte):
-        return _cut_out_matte(on, scene, size, framing, file, inset.matte)
+        matte = _cut_out_matte(on, scene, size, framing, file, inset.matte)
+    else:
+        matte = _made_matte(on, scene, drawn_at, inset.matte, label)
+    if not inset.within:
+        return matte
+    limit = _made_matte(on, scene, drawn_at, inset.within, f"{label}_within")
+    return _darker_of(matte, limit, scene.fps, label)
+
+
+def _made_matte(
+    on: Placed, scene: Scene, size: tuple[int, int], mask: Mask, label: str
+) -> str:
+    skipped = on.first - on.layer.first
     cache = scene.folder.state / "cache/effects"
     source = _source(on, scene, skipped=0)
-    drawn = matte_frames(
-        inset.matte, size, scene.fps, source.frames, cache, label, source
-    )
+    drawn = matte_frames(mask, size, scene.fps, source.frames, cache, label, source)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
+    )
+
+
+# `blend` pairs frames by their time, and a matte read from a file keeps the coarse
+# time base of the file, so both are timed again in a fine one.
+def _darker_of(first: str, second: str, fps: float, label: str) -> str:
+    timed = f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+    return (
+        f"{first},{timed}[{label}_own];{second},{timed}[{label}_limit];"
+        f"[{label}_own][{label}_limit]blend=all_mode=darken:shortest=1"
     )
 
 
@@ -832,7 +914,142 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         own_frames,
         skipped,
         flash,
+        partial(_cut_out_on_frame, scene),
     )
+
+
+def _picture_size(file: File, framing: Through) -> list[int]:
+    return inner_size(file, framing.part, framing.surround.room(framing.size))
+
+
+class PictureInBox(NamedTuple):
+    size: list[int]
+    corner: list[int]
+    seen: tuple[int, int, int, int]
+
+
+# Where _framed_like_the_picture puts the picture, in numbers instead of filters.
+def _picture_in_box(
+    file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
+) -> PictureInBox:
+    inner = _picture_size(file, framing)
+    if framing.cut is None:
+        corner = [_even_middle(*each) for each in zip(size, inner, strict=True)]
+        return PictureInBox(inner, corner, (0, 0, *size))
+    seen_from = [int(each) for each in framing.at.split(":")]
+    in_frame = [0, 0]
+    if framing.behind_the_whole_frame:
+        in_frame = [_even_middle(*each) for each in zip(frame, inner, strict=True)]
+    corner = [
+        middle + seen - cut
+        for middle, seen, cut in zip(
+            in_frame, seen_from, framing.cut.corner, strict=True
+        )
+    ]
+    across, down = (
+        start + edge for start, edge in zip(seen_from, framing.cut.size, strict=True)
+    )
+    return PictureInBox(inner, corner, (seen_from[0], seen_from[1], across, down))
+
+
+class BoxOnFrame(NamedTuple):
+    corner: tuple[int, int]
+    grown: tuple[float, float]
+
+
+def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
+    largest = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    shown = list(largest)
+    if isinstance(inset.box.scale, list):
+        scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
+        shown = [
+            max(2, math.trunc(edge * scale / 2) * 2)
+            for edge in box_pixels(inset, scene.frame, 1)
+        ]
+    left, top = (
+        math.trunc(edge * on_frames(keys, scene.fps, POSITION)(frame) - box / 2)
+        for edge, keys, box in zip(
+            scene.frame, (inset.box.x, inset.box.y), shown, strict=True
+        )
+    )
+    wide, high = (now / full for now, full in zip(shown, largest, strict=True))
+    return BoxOnFrame((left, top), (wide, high))
+
+
+def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        np.asarray(matte > 0, np.uint8)
+    )
+    if count < 2:
+        return np.zeros(matte.shape, np.uint8)
+    largest = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
+    return np.where(labels == largest, np.uint8(255), np.uint8(0))
+
+
+def _on_the_frame(
+    matte: NDArray[np.uint8],
+    part: Box,
+    held: PictureInBox,
+    box: BoxOnFrame,
+    frame: tuple[int, int],
+) -> NDArray[np.bool_]:
+    (left, top), (grown_wide, grown_high) = box
+    rows, columns = matte.shape
+    part_left, part_top, part_wide, part_high = part
+    across = held.size[0] * grown_wide / (part_wide * columns)
+    down = held.size[1] * grown_high / (part_high * rows)
+    x = left + held.corner[0] * grown_wide - part_left * columns * across
+    y = top + held.corner[1] * grown_high - part_top * rows * down
+    placing = np.array(
+        [[across, 0, x + across / 2 - 0.5], [0, down, y + down / 2 - 0.5]]
+    )
+    warped = cv2.warpAffine(matte, placing, frame, flags=cv2.INTER_LINEAR)
+    seen = np.zeros(warped.shape, bool)
+    low_x, low_y, high_x, high_y = held.seen
+    seen[
+        max(0, top + round(low_y * grown_high)) : max(
+            0, top + round(high_y * grown_high)
+        ),
+        max(0, left + round(low_x * grown_wide)) : max(
+            0, left + round(high_x * grown_wide)
+        ),
+    ] = True
+    return np.asarray((warped > HALF) & seen, bool)
+
+
+def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
+    layer = next((each for each in scene.inset_layers if each.number == number), None)
+    if layer is None:
+        return lambda frame: None
+    inset, file = layer.inset, layer.file
+    assert inset.matte and file.video
+    source = _source(Placed(layer, layer.first, layer.stop), scene, skipped=0)
+    on = ReelWindow(
+        *scene.frame, scene.fps, source.frames, scene.folder.state / "cache/effects"
+    )
+    settings = inset.matte.settings
+    pieces = [Piece.model_validate(each) for each in settings["pieces"]]
+    cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
+    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
+    held = _picture_in_box(file, framing, scene.frame, size)
+
+    def cut_out(frame: int) -> NDArray[np.bool_] | None:
+        if framing.blank or not layer.first <= frame < layer.stop:
+            return None
+        landed = [
+            cut.matte(cut_out_number(on, source, cut, frame - layer.first))
+            for piece, cut in zip(pieces, cuts, strict=True)
+            if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
+        ]
+        if not landed:
+            return None
+        union = np.maximum.reduce([_largest_part(each) for each in landed])
+        union = dilated(union, settings.get("dilate", 0))
+        box = _box_on_frame(inset, scene, frame)
+        return _on_the_frame(union, framing.part, held, box, scene.frame)
+
+    return cut_out
 
 
 def _line_pixels(width: float, frame_height: int) -> int:
@@ -848,13 +1065,18 @@ def _spread(morphology: str, pixels: int) -> str:
 
 
 def _outlined(
-    picture: str, matte: str, outline: Outline, frame_height: int, label: str
+    picture: str,
+    matte: str,
+    outline: Outline,
+    frame_height: int,
+    label: str,
+    cut_to_box: str,
 ) -> tuple[str, str]:
     pixels = _line_pixels(outline.width, frame_height)
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
-        f"[{label}_to_shrink]{_spread('erosion', pixels)}[{label}_core];"
-        f"[{label}_to_grow]{_spread('dilation', pixels)}"
+        f"[{label}_to_shrink]{_spread('erosion', pixels)}{cut_to_box}[{label}_core];"
+        f"[{label}_to_grow]{_spread('dilation', pixels)}{cut_to_box}"
     )
     painted = (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -911,7 +1133,7 @@ def _framed_like_the_picture(
     file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
 ) -> str:
     left, top, across, down = framing.part
-    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    inner = _picture_size(file, framing)
     whole = f"{fitted(frame, PLAIN)}," if framing.behind_the_whole_frame else ""
     return (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
@@ -925,6 +1147,55 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
     return (
         f"{colour.movie_filter(made)},format=gbrap,"
         f"trim=start_frame={skipped}:end_frame={skipped + frames},setpts=N/({fps}*TB)"
+    )
+
+
+def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
+    if not inset.matte or inset.fill or inset.flash:
+        return False
+    wide_blend = inset.matte.soft or (inset.within and inset.within.soft)
+    return not wide_blend and mattes.edge_is_soft(inset.matte)
+
+
+def _whole_picture_height(file: File, framing: Through) -> float:
+    inner = _picture_size(file, framing)
+    return inner[1] / framing.part[3]
+
+
+# The times are counted in 1/fps, or maskedmerge can pair a frame with the matte of the one
+# before. 8 bits are too coarse to divide by the blurred alpha, hence the 16.
+def solid_colour_spread(
+    picture: str, matte: str, height: float, fps: float, label: str
+) -> str:
+    counted = f"settb=1/{fps},setpts=N"
+    blur = f"gblur=sigma={SPREAD_BLUR_OF_HEIGHT * height:.4f}"
+    levels = colour.SAME_LEVELS_IN_RGB
+    gain = f"lut=c0='clip(val*{SPREAD_WEIGHT_GAIN},0,65535)'"
+
+    def at(name: str) -> str:
+        return f"[{label}_{name}]"
+
+    return ";".join(
+        [
+            f"{picture},{counted},split{at('kept')}{at('own')}",
+            (
+                f"{matte},format=gray,{counted},"
+                f"lut=c0='if(gt(val,{SOLID_ABOVE}),255,0)',"
+                f"split{at('solid')}{at('outside')}"
+            ),
+            f"{at('solid')}format=gray16,split{at('weight')}{at('alpha')}",
+            f"{at('own')}{levels},format=gbrp16{at('wide')}",
+            f"{at('wide')}{at('weight')}premultiply,{blur}{at('sum')}",
+            f"{at('alpha')}{blur},split{at('divisor')}{at('reach')}",
+            f"{at('sum')}{at('divisor')}unpremultiply,{levels},format=gbrp{at('spread')}",
+            f"{at('reach')}{gain},format=gray{at('near')}",
+            f"{at('outside')}negate{at('soft')}",
+            (
+                f"{at('near')}{at('soft')}blend=all_mode=multiply,"
+                f"mergeplanes=0x000000:gbrp{at('share')}"
+            ),
+            f"{at('kept')}{at('spread')}{at('share')}maskedmerge",
+        ]
     )
 
 
@@ -981,10 +1252,31 @@ def _chain(
     outline = f"[inset{number}_outline]null"
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
+        cut_to_box = _cut_to_the_box(on, scene, shot_first)
+        if _takes_its_edge_colour_from_the_solid(inset):
+            tap = f"inset{number}_solid"
+            matte += (
+                f",split[{tap}_alpha][{tap}_uncut];"
+                f"[{tap}_uncut]null{cut_to_box}[{tap}_matte];[{tap}_alpha]null"
+            )
+            picture = solid_colour_spread(
+                picture,
+                f"[{tap}_matte]null",
+                _whole_picture_height(file, framing),
+                scene.fps,
+                tap,
+            )
         if inset.outline:
             picture, matte = _outlined(
-                picture, matte, inset.outline, scene.frame[1], f"inset{number}_edge"
+                picture,
+                matte,
+                inset.outline,
+                scene.frame[1],
+                f"inset{number}_edge",
+                cut_to_box,
             )
+        else:
+            matte += cut_to_box
         if inset.shadow:
             matte += f",split[inset{number}_matte][inset{number}_outline]"
         else:
@@ -1019,12 +1311,26 @@ def _enabled_while_on(on: Placed, scene: Scene, shot_first: int) -> str:
 
 
 def _centre(on: Placed, scene: Scene, shot_first: int) -> tuple[str, str]:
-    box = on.layer.inset.box
     time = f"(t+{shot_first / scene.fps:.6f})"
-    return (
-        f"main_w*({expression(box.x, scene.fps, POSITION, variable=time)})",
-        f"main_h*({expression(box.y, scene.fps, POSITION, variable=time)})",
+    return _centre_at(on.layer.inset, scene, ("main_w", "main_h"), time)
+
+
+def _centre_at(
+    inset: Inset, scene: Scene, frame: tuple[str, str] | tuple[int, int], time: str
+) -> tuple[str, str]:
+    x, y = (
+        f"{edge}*({expression(keys, scene.fps, POSITION, variable=time)})"
+        for edge, keys in zip(frame, (inset.box.x, inset.box.y), strict=True)
     )
+    if not _slides_under_its_matte(inset):
+        return x, y
+    return _snapped(x), _snapped(y)
+
+
+# overlay takes a frame's time from its timestamp and crop counts frames, which can
+# differ in the last bit of a double: enough to truncate a whole-pixel place to two different pixels.
+def _snapped(pixels: str) -> str:
+    return f"round(({pixels})*{SNAPS_IN_A_PIXEL})/{SNAPS_IN_A_PIXEL}"
 
 
 def _overlay_at(x: str, y: str, shown: str) -> str:
@@ -1169,5 +1475,13 @@ def layers_of(
             warnings.append(
                 f"Inset {number} is cut short at {total_frames / fps:.2f} s."
             )
-        found.append(Layer(inset, files[inset.file], first, min(stop, total_frames)))
+        found.append(
+            Layer(
+                inset,
+                files[inset.file],
+                first,
+                min(stop, total_frames),
+                number=number,
+            )
+        )
     return found
