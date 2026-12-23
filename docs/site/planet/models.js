@@ -6,7 +6,6 @@ export const ease = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
 export const span = (v, a, b) => ease((v - a) / (b - a));
 export const mix = (a, b, k) => a + (b - a) * k;
 
-export const PHOTOS = ['balloon', 'roo', 'sea', 'falls', 'ridge', 'birds', 'creek', 'sunset', 'cliff'];
 const UPRIGHT_ASPECTS = { roo: 0.865, falls: 0.79, creek: 0.79 };
 
 export const PLANET_RADIUS = 2.4;
@@ -135,15 +134,15 @@ export function lights(scene, shadowMapSize) {
 
 const distanceFromRoad = (direction) => Math.abs(direction.dot(ROAD_AXIS));
 
-function landNoise(d, places) {
+function landNoise(d, rises) {
   let n = Math.sin(d.x * 3.1 + 1.2) * Math.cos(d.y * 2.7 - 0.4) + Math.sin(d.z * 3.7 + d.x * 2) * 0.7 + Math.sin(d.y * 6 + d.z * 4) * 0.22 + 0.12;
-  for (const [center, amount, width] of places) n += amount * Math.exp(-((1 - d.dot(center)) / width));
+  for (const [center, amount, width] of rises) n += amount * Math.exp(-((1 - d.dot(center)) / width));
   return distanceFromRoad(d) < 0.1 ? Math.max(n, 0.5) : n;
 }
 
-export function landHeight(direction, places) {
+export function landHeight(direction, rises) {
   const onRoad = clamp(1 - (distanceFromRoad(direction) - 0.05) / 0.06);
-  const natural = mix(-0.05, 0.07, clamp((landNoise(direction, places) + 0.02) / 0.16));
+  const natural = mix(-0.05, 0.07, clamp((landNoise(direction, rises) + 0.02) / 0.16));
   return mix(natural, 0.02, onRoad);
 }
 
@@ -153,19 +152,19 @@ function landColour(noise) {
   return noise > 0.05 ? '#f4d9a0' : '#7cc7c9';
 }
 
-export function ground(places) {
+export function ground(rises) {
   const geometry = new THREE.IcosahedronGeometry(PLANET_RADIUS, 56);
   const position = geometry.attributes.position, v = new THREE.Vector3(), corner = new THREE.Vector3(), colour = new THREE.Color(), colours = [];
   for (let i = 0; i < position.count; i++) {
     v.fromBufferAttribute(position, i).normalize();
-    v.multiplyScalar(PLANET_RADIUS + landHeight(v, places));
+    v.multiplyScalar(PLANET_RADIUS + landHeight(v, rises));
     position.setXYZ(i, v.x, v.y, v.z);
   }
   geometry.computeVertexNormals();
   for (let i = 0; i < position.count; i += 3) {
     v.set(0, 0, 0);
     for (let k = 0; k < 3; k++) v.add(corner.fromBufferAttribute(position, i + k));
-    colour.set(landColour(landNoise(v.normalize(), places)));
+    colour.set(landColour(landNoise(v.normalize(), rises)));
     for (let k = 0; k < 3; k++) colours.push(colour.r, colour.g, colour.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));

@@ -1,10 +1,11 @@
 import {
-  THREE, PHOTOS, PLANET_RADIUS, ROAD_AXIS, UP, clamp, ease, span, mix, seeded, directionAt, shadowed, lights,
+  THREE, PLANET_RADIUS, ROAD_AXIS, UP, clamp, ease, span, mix, seeded, directionAt, shadowed, lights,
   ground, landHeight, road, gumTree, palm, mountain, redRock, sailsHouse, tent, camper, balloon, cloud, boat, kangaroo, magpie,
   paperPhoto, speechBubble,
 } from './models.js';
 
 const LOOK_AT = new THREE.Vector3(0, 0.3, 0);
+const PHOTOS = ['balloon', 'roo', 'sea', 'falls', 'ridge', 'birds', 'creek', 'sunset', 'cliff'];
 const FRAME_COUNT = 14;
 
 function scenerySpots() {
@@ -41,17 +42,17 @@ function plantLandmarks(world, spots) {
   plant(world, mountain(0.8, 0.45, '#9db4c0'), spots.farPeak);
   plant(world, mountain(0.7, 0.42, '#7f9db0'), spots.lastPeak);
   return {
-    boat: plant(world, sized(boat(), 1.3), spots.boat, { turn: 0.1, lift: 0.05, stand: 1.6 }),
+    boat: plant(world, sized(boat(), 1.3), spots.boat, { turn: 0.1, stand: 1.6 }),
     roo: plant(world, kangaroo(), spots.roo, { turn: -0.1 }),
   };
 }
 
 function plantTrees(world, spots, random) {
-  const taken = Object.values(spots), places = landRaisedAt(spots);
+  const taken = Object.values(spots), rises = landRaisedAt(spots);
   for (let planted = 0, tries = 0; planted < 46 && tries < 900; tries++) {
     const d = directionAt(Math.asin(random() * 2 - 1) * 57.3, random() * 360);
     if (Math.abs(d.dot(ROAD_AXIS)) < 0.14 || taken.some((t) => t.angleTo(d) < 0.2)) continue;
-    if (landHeight(d, places) < 0.06) continue;
+    if (landHeight(d, rises) < 0.06) continue;
     plant(world, gumTree(random() > 0.3 ? 0.7 + random() * 0.45 : 0.42), d, { turn: random() * 6, stand: d.y > -0.2 ? 0.9 : 0.1 });
     taken.push(d);
     planted++;
