@@ -119,7 +119,8 @@ class Outline(State):
         default=0.0015,
         gt=0,
         le=0.02,
-        description="The width of the line, part of the frame's height.",
+        description="The width of the line, part of the frame's height, at the box's "
+        "largest scale.",
     )
     colour: Colour = "white"
 

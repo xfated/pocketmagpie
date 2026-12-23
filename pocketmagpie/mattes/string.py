@@ -15,8 +15,7 @@ from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.state import Seconds, frame_at
 from pocketmagpie.transitions.base import Source, Window
 
-LEFT_AT_SETTLE = 0.01
-DECAYS_TO_LEAVE_THAT = 6.638352
+DECAYS_TO_ONE_PERCENT = 6.638352
 SETTLING_ROUND_PART = 0.16
 ROUNDED_BY_SETTLE_PART = 0.75
 SIGMAS_PADDED = 4
@@ -32,24 +31,8 @@ class Pose(NamedTuple):
     sigma: float
 
 
-class Axes(NamedTuple):
-    pull: str
-    along: str
-
-
-AXES: dict[str, Axes] = {"upright": Axes("x", "y"), "level": Axes("y", "x")}
-
-
 def _fixed_line(settings: dict[str, Any]) -> None:
     refuse_pacing(settings, "The string matte moves only as its keys pull it")
-
-
-def _on_frames(
-    value: float | list[dict[str, Any]], fps: float
-) -> Callable[[int], float]:
-    if not isinstance(value, list):
-        return lambda _: value
-    return on_frames([Key.model_validate(key) for key in value], fps, POSITION)
 
 
 def _reaching_frame(
@@ -68,12 +51,13 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         check_within(settings, inset.from_, inset.to, fps, "inset's time")
     except ValueError as error:
         return f"string: {error}. Fix: give keys inside the inset's time"
-    name = AXES[settings["line"]].pull
+    name = "x" if settings["line"] == "upright" else "y"
     value, rest = settings[name], settings["rest"]
     if not isinstance(value, list):
         return None
     frames = range(frame_at(inset.from_, fps), frame_at(inset.to, fps))
-    if _reaching_frame(_on_frames(value, fps), rest, frames) is None:
+    keys = [Key.model_validate(key) for key in value]
+    if _reaching_frame(on_frames(keys, fps, POSITION), rest, frames) is None:
         return (
             f"string: the line would never move, because the {name} keys never reach "
             f"rest ({rest:g}). Fix: set rest to a place that the keys pass, or give "
@@ -85,7 +69,7 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
 def _calm(seconds: Seconds, settle: Seconds) -> float:
     if not settle:
         return float(seconds <= 0)
-    decayed = DECAYS_TO_LEAVE_THAT / settle * seconds
+    decayed = DECAYS_TO_ONE_PERCENT / settle * seconds
     return float((1 + decayed) * np.exp(-decayed))
 
 
@@ -95,26 +79,28 @@ def _settling_round(seconds: Seconds, settle: Seconds) -> float:
     return SETTLING_ROUND_PART * min(1, seconds / (ROUNDED_BY_SETTLE_PART * settle))
 
 
+def _across_and_along(on: Window, line: Line) -> tuple[int, int]:
+    return (on.width, on.height) if line == "upright" else (on.height, on.width)
+
+
 def _poses(
     on: Window,
     source: Source,
     line: Line,
     rest: float,
-    values: dict[str, float | list[dict[str, Any]]],
+    pull: float | list[Key],
+    held: float | list[Key],
     round_: float,
     settle: Seconds,
 ) -> Iterator[Pose]:
-    across, along = (
-        (on.width, on.height) if line == "upright" else (on.height, on.width)
-    )
-    axes = AXES[line]
-    pull, held = values[axes.pull], values[axes.along]
-    pull_on, held_on = _on_frames(pull, on.fps), _on_frames(held, on.fps)
+    across, along = _across_and_along(on, line)
+    pull_on = on_frames(pull, on.fps, POSITION)
+    held_on = on_frames(held, on.fps, POSITION)
     begins = frame_at(source.starts, on.fps)
     shown = range(begins + source.skipped, begins + source.skipped + on.frames)
     reaches, lets_go = begins, shown.stop
     if isinstance(pull, list):
-        lets_go = frame_at(pull[-1]["at"], on.fps)
+        lets_go = frame_at(pull[-1].at, on.fps)
         found = _reaching_frame(pull_on, rest, range(begins, shown.stop))
         reaches = shown.stop if found is None else found
     for frame in shown:
@@ -166,17 +152,13 @@ def _white_past_the_line(
 
 
 def _frames(on: Window, poses: list[Pose], line: Line, rest: float) -> Iterator[bytes]:
-    if line == "upright":
-        return drawn_once_while_held(
-            poses,
-            lambda pose: _white_past_the_line(pose, rest, on.width, on.height),
-        )
-    return drawn_once_while_held(
-        poses,
-        lambda pose: np.ascontiguousarray(
-            _white_past_the_line(pose, rest, on.height, on.width).T
-        ),
-    )
+    across, along = _across_and_along(on, line)
+
+    def drawn(pose: Pose) -> NDArray[np.uint8]:
+        white = _white_past_the_line(pose, rest, across, along)
+        return white if line == "upright" else white.T
+
+    return drawn_once_while_held(poses, drawn)
 
 
 @matte(
@@ -250,13 +232,8 @@ def string(
 ) -> str:
     """A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs straight from both ends of the box to the pulled point, and once let go relaxes back to rest. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused."""
     assert on.source
-    values = {
-        name: [key.model_dump(mode="json") for key in value]
-        if isinstance(value, list)
-        else value
-        for name, value in (("x", x), ("y", y))
-    }
-    poses = list(_poses(on, on.source, line, rest, values, round, settle))
+    pull, held = (x, y) if line == "upright" else (y, x)
+    poses = list(_poses(on, on.source, line, rest, pull, held, round, settle))
     written = cached_layer(
         "string",
         [find("string").version, (on.width, on.height), on.fps, line, rest, poses],

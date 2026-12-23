@@ -1848,8 +1848,8 @@ def build(
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
     defaults. It is refused with window or a blend other than normal. `outline` {width,
     colour} draws a line along the edge of the inset's matte, over its picture and under
-    later insets: width is a part of the frame's height (0.0015, at most 0.02), colour
-    white, and {} takes both. No line where the matte meets the edge of the box. It
+    later insets: width is a part of the frame's height at the box's largest scale
+    (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
     needs a matte, without soft.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
@@ -3823,8 +3823,7 @@ def object_keys_(
         int,
         typer.Argument(
             help="The number of the shot in the reel, as for pmag edit, or with "
-            "--inset the number of an inset of the edit, from 1, as build's refusals "
-            "count them."
+            "--inset of the inset, from 1."
         ),
     ],
     at: Annotated[

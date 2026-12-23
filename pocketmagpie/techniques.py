@@ -32,7 +32,8 @@ ABOUT_LENGTH = 300
 EXAMPLE_LONG_EDGE = 480
 EXAMPLE_STILLS = 6
 REEL_TIMES = frozenset({"from", "to", "until", "lands", "at"})
-OWN_TIMES = frozenset({"then", "matte", "mask"})
+MATTE_TIMES = frozenset({"lands", "at"})
+OWN_TIMES = frozenset({"then", "mask"})
 SAME_TIME = 1e-6
 SUFFIXES = (".json", ".mp4", ".jpg")
 SHOTS = re.compile(r"([0-9]+)(?:-([0-9]+))?")
@@ -146,9 +147,11 @@ def _shot_range(text: str, count: int) -> tuple[int, int]:
     return first, last
 
 
-def _moved(value: Any, change: Callable[[float], float]) -> Any:
+def _moved(
+    value: Any, change: Callable[[float], float], times: frozenset[str] = REEL_TIMES
+) -> Any:
     if isinstance(value, list):
-        return [_moved(each, change) for each in value]
+        return [_moved(each, change, times) for each in value]
     if not isinstance(value, dict):
         return value
     return {
@@ -156,8 +159,8 @@ def _moved(value: Any, change: Callable[[float], float]) -> Any:
             each
             if key in OWN_TIMES
             else change(each)
-            if key in REEL_TIMES and isinstance(each, int | float)
-            else _moved(each, change)
+            if key in times and isinstance(each, int | float)
+            else _moved(each, change, MATTE_TIMES if key == "matte" else times)
         )
         for key, each in value.items()
     }

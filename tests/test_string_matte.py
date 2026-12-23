@@ -9,7 +9,6 @@ from test_insets import (
     box,
     draft_frames,
     folder,
-    named_colour,
     shots,
     trip,
 )
@@ -111,10 +110,13 @@ def pulled_inset(**settings):
     )
 
 
-def test_a_window_inset_shows_past_the_line(folder):
-    pmag("build", json.dumps(pulled_inset(x=0.25)))
-    row = draft_frames()[12, 160]
-    assert [named_colour(row[at]) for at in (20, 80)] == ["red", "green"]
+def test_the_pull_goes_on_evenly_over_a_cut_under_the_inset(folder):
+    pmag("build", json.dumps(pulled_inset(rest=0.8, x=keys((0.3, 0.9), (0.7, 0.1)))))
+    green = draft_frames()[14:19, 160, :, 1].astype(int) > 90
+    lines = green.argmax(axis=1) / green.shape[1]
+    assert lines == pytest.approx(
+        [0.9 - 0.8 * (n - 9) / 12 for n in range(14, 19)], abs=0.03
+    )
 
 
 @pytest.mark.parametrize(

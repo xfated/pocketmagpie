@@ -20,7 +20,7 @@ from pocketmagpie.cutouts import (
     rounded,
     saved_cutouts,
 )
-from pocketmagpie.edit import clip_numbered
+from pocketmagpie.edit import clip_numbered, inset_numbered
 from pocketmagpie.effects.base import POSITION
 from pocketmagpie.fits import runs
 from pocketmagpie.framing import Box
@@ -261,14 +261,7 @@ def _keys_of_format(
 
 
 def _window_inset(folder: Folder, cut: Revision, number: int) -> Shot:
-    if not cut.insets:
-        raise UserError("The edit has no insets. Fix: lay one with pmag build")
-    if not 1 <= number <= len(cut.insets):
-        raise UserError(
-            f"There is no inset {number}. Choose from: 1 to {len(cut.insets)}. "
-            "Fix: give one of those"
-        )
-    inset = cut.insets[number - 1]
+    inset = inset_numbered(cut.insets, number)
     if not inset.window:
         raise UserError(
             f"Inset {number} is not a window, so it is framed for its box and keys in "

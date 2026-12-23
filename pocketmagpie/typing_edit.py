@@ -8,7 +8,7 @@ from pydantic import Field
 
 from pocketmagpie import moves, timing
 from pocketmagpie.assemble import Revision, begin
-from pocketmagpie.edit import clip_numbered, reel_spans, revise
+from pocketmagpie.edit import clip_numbered, inset_numbered, reel_spans, revise
 from pocketmagpie.framing import Box, view
 from pocketmagpie.insets import SCALE, Inset, InsetBox, Rest
 from pocketmagpie.object_keys import part_of
@@ -215,12 +215,7 @@ def _rest(box: InsetBox, name: str) -> Rest:
 def _inset_target(
     folder: Folder, cut: Revision, number: int, wanted: Zoom, fps: float
 ) -> Target:
-    if not 1 <= number <= len(cut.insets):
-        raise UserError(
-            f"There is no inset {number}: the cut has {len(cut.insets)}. Fix: give the "
-            "number of one of its insets, as pmag build lists them"
-        )
-    inset = cut.insets[number - 1]
+    inset = inset_numbered(cut.insets, number)
     name = f"Inset {number}"
     _refuse_still_or_backwards(name, inset.freeze, inset.reverse)
     if inset.moves or inset.steady or inset.window:

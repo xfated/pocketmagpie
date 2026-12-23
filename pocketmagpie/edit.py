@@ -310,8 +310,8 @@ class Laid(State):
     outline: insets.Outline | None = Field(
         default=None,
         description="{width, colour}: a line along the edge of the inset's matte, over "
-        "its picture and under later insets. width is a part of the frame's height "
-        "(0.0015, at most 0.02), colour white; {} takes both. None where the matte "
+        "its picture and under later insets. width is a part of the frame's height at "
+        "the box's largest scale (0.0015, at most 0.02), colour white; {} takes both. None where the matte "
         "meets the edge of the box. Needs a matte without soft.",
     )
     grade: Grade = Field(
@@ -1762,6 +1762,15 @@ def clip_numbered(clips: list[Clip], number: int) -> Clip:
             "of those"
         )
     return clips[number - 1]
+
+
+def inset_numbered(found: list[insets.Inset], number: int) -> insets.Inset:
+    if not 1 <= number <= len(found):
+        raise UserError(
+            f"There is no inset {number}: the cut has {len(found)}. Fix: give the "
+            "number of one of its insets, as pmag build lists them"
+        )
+    return found[number - 1]
 
 
 def clip_and_file(
