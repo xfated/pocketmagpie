@@ -203,7 +203,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   `spacing`, or a cell's own `lands`). Behind the cells it is black: `"background": null` shows
   the shot there until they land. A collage is silent and shows at most 48 cells at once.
   A cell with a `box` instead of a column and row goes anywhere, over others and past the
-  frame's edge, and with `until` it ends early, so another clip can take its place. Cells
+  frame's edge. With `until` a cell ends early, so another clip can take its place. Cells
   also take a `border` and a `flash`, and a keyed `scale` grows the whole collage slowly
   from the middle (see the effects skill, **Clip windows**).
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`

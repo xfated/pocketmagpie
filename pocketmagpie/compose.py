@@ -792,7 +792,7 @@ def _flashed(
 ) -> str:
     inset = on.layer.inset
     assert inset.flash
-    frames = max(1, round(inset.flash.seconds * scene.fps))
+    frames = inset.flash.frames(scene.fps)
     skipped = on.first - on.layer.first
     paint = flat_colour(inset.flash.colour)
     cut_out = (

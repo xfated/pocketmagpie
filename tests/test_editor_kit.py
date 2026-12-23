@@ -6,7 +6,7 @@ import map_data
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, effects, transitions, zones
+from pocketmagpie import chat, effects, fonts, transitions, zones
 from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
@@ -209,6 +209,15 @@ def test_the_effects_recipes_are_ones_that_build_reads(
     assert len(recipes) >= 18
     for recipe in recipes:
         check_that_build_reads(recipe, beats)
+
+
+def test_the_recipes_name_fonts_that_pmag_has():
+    named = {
+        font
+        for page in SKILLS.rglob("*.md")
+        for font in re.findall(r'"font": "([^"]+)"', page.read_text())
+    }
+    assert {font for font in named if font not in fonts.styles()} == {"Helvetica"}
 
 
 def test_each_motion_style_has_a_recipe_that_build_reads(library):

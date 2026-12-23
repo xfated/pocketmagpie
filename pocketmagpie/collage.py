@@ -335,14 +335,14 @@ def _over_the_shot(label: str, source: str, position: str) -> str:
 
 
 def cell_chain(
-    on: Canvas, made: Path, box: Pixels, label: str, emphasis: Sequence[str] = ()
+    on: Canvas, made: Path, box: Pixels, label: str, drawn: Sequence[str] = ()
 ) -> str:
     shown = shown_frames(on)
     source = ",".join(
         [
             *_movie(on, made, (box.width, box.height)),
             on_reel_time(on, shown),
-            *emphasis,
+            *drawn,
             just_before_each_frame(on),
         ]
     )
@@ -492,15 +492,11 @@ def _line_pixels(on: Canvas, width: float, grown: float) -> int:
     return max(1, round(width * on.height * grown))
 
 
-def _flash_length(flash: insets.Flash, fps: float) -> int:
-    return max(1, round(flash.seconds * fps))
-
-
 def _framed(on: Canvas, cell: Cell, grown: float) -> list[str]:
     drawn = []
     if flash := cell.flash:
         first = covered_frames(on).start
-        frames = range(first, first + _flash_length(flash, on.fps))
+        frames = range(first, first + flash.frames(on.fps))
         drawn.append(f"{flat_colour(flash.colour)}:{enabled_on(frames, on.fps)}")
     if border := cell.border:
         fill = border.colour.replace("#", "0x")
@@ -941,9 +937,7 @@ def _opening_problems(
                 "a later from or an earlier lands"
             )
         ]
-    if cell.flash and start < frame_at(cell.lands, fps) + _flash_length(
-        cell.flash, fps
-    ):
+    if cell.flash and start < frame_at(cell.lands, fps) + cell.flash.frames(fps):
         return [
             (
                 f"opens: from {opens.from_:.2f} s is before the flash of cell "
