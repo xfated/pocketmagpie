@@ -321,8 +321,7 @@ def test_round_corners_curve_and_keep_their_arms(tmp_path):
 )
 def test_new_settings_left_out_stay_out_of_what_is_saved(part, new):
     saved = effects.check("screen", {"parts": [part]})["parts"][0]
-    dumped = saved if isinstance(saved, dict) else saved.model_dump()
-    assert not new & set(dumped)
+    assert not new & set(saved)
 
 
 def test_a_histogram_can_measure_one_part_of_the_shot(tmp_path):
@@ -399,6 +398,14 @@ def test_a_histogram_refuses_a_blend_with_a_fix(tmp_path):
         ),
         ({"parts": []}, "at least 1"),
         ({"parts": [DOT] * 41}, "at most 40"),
+        ({"parts": [{**DOT, "copies": 3}]}, "copies.*one place.*Fix"),
+        ({"parts": [{**DOT, "step_x": 0.1}]}, "step.*one copy.*Fix"),
+        ({"parts": [{**DOT, "step_y": 0.1}]}, "step.*one copy.*Fix"),
+        ({"parts": [{"part": "histogram", "of_x": 0.2}]}, "of_x.*of_width.*Fix"),
+        (
+            {"parts": [{"part": "histogram", "of_y": 0.2, "of_width": 0.5}]},
+            "of_y.*of_height.*Fix",
+        ),
     ],
 )
 def test_what_cannot_be_drawn_is_refused_with_a_fix(settings, refused):

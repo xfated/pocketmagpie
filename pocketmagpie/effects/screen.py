@@ -165,6 +165,19 @@ class BoxPart(Placed):
     step_x: float = Field(default=0, ge=-1, le=1, exclude_if=lambda step: step == 0)
     step_y: float = Field(default=0, ge=-1, le=1, exclude_if=lambda step: step == 0)
 
+    @model_validator(mode="after")
+    def _copies_and_steps_go_together(self) -> Self:
+        stepped = bool(self.step_x or self.step_y)
+        if self.copies > 1 and not stepped:
+            raise ValueError(
+                f"{self.copies} copies are all in one place. Fix: give step_x or step_y"
+            )
+        if self.copies == 1 and stepped:
+            raise ValueError(
+                "a step does nothing to one copy. Fix: give copies, or leave it out"
+            )
+        return self
+
 
 class LinePart(Placed):
     part: Literal["line"]
@@ -231,6 +244,19 @@ class HistogramPart(Placed):
     def _stays_in_one_place(self) -> Self:
         if any(isinstance(place, list) for place in (self.x, self.y)):
             raise ValueError("a histogram stays in one place. Fix: one x and one y")
+        return self
+
+    @model_validator(mode="after")
+    def _a_centre_has_a_size(self) -> Self:
+        for centre, size, given, share in (
+            ("of_x", "of_width", self.of_x, self.of_width),
+            ("of_y", "of_height", self.of_y, self.of_height),
+        ):
+            if given != 0.5 and share == 1:
+                raise ValueError(
+                    f"{centre} does nothing without {size} under 1. "
+                    f"Fix: give {size}, or leave {centre} out"
+                )
         return self
 
 
