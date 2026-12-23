@@ -77,7 +77,9 @@ def as_claude(monkeypatch):
 
 
 def chat_is_running(monkeypatch):
-    monkeypatch.setattr(chat, "running_chat", lambda: SimpleNamespace(started=None))
+    monkeypatch.setattr(
+        chat, "running_chat", lambda: SimpleNamespace(started=None, page=False)
+    )
 
 
 def test_reading_an_old_project_writes_nothing(pmag, old_project):

@@ -153,7 +153,7 @@ _talk = talk.Talk()
 @asynccontextmanager
 async def _stopping_claude_at_the_end(app: Starlette) -> AsyncIterator[None]:
     yield
-    await run_in_threadpool(_talk.stop, talk.SHUTDOWN_STOP_SECONDS)
+    await run_in_threadpool(_talk.stop, None, talk.SHUTDOWN_STOP_SECONDS)
 
 
 @contextmanager
@@ -757,7 +757,7 @@ def _changed_track(
 
 def _new_track(asked: NewTrack) -> dict[str, Any]:
     words = ["new", asked.name, *(["--copy"] if asked.copied else [])]
-    running = chat.is_running()
+    running = chat.is_running_in_a_terminal()
     make = partial(
         tracks.new_track, name=asked.name, copy=asked.copied, chat_running=running
     )
@@ -765,7 +765,7 @@ def _new_track(asked: NewTrack) -> dict[str, Any]:
 
 
 def _switch_track(asked: OneTrack) -> dict[str, Any]:
-    running = chat.is_running()
+    running = chat.is_running_in_a_terminal()
     switch = partial(tracks.switch_track, asked=asked.name, chat_running=running)
     return _changed_track(asked, ["switch", asked.name], switch)
 
@@ -776,7 +776,7 @@ def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
 
 
 def _remove_track(asked: OneTrack) -> dict[str, Any]:
-    running = chat.is_running()
+    running = chat.is_running_in_a_terminal()
     remove = partial(tracks.remove_track, asked=asked.name, chat_running=running)
     return _changed_track(asked, ["remove", asked.name], remove)
 
@@ -1390,9 +1390,9 @@ def _say(asked: Said) -> dict[str, Any]:
 
 
 def _stop_talk(asked: InFolder) -> dict[str, Any]:
-    asked.open()
+    folder = asked.open()
     with recorded("Stopped Claude"):
-        return {"dropped": _talk.stop()}
+        return {"dropped": _talk.stop(folder)}
 
 
 def _make_draft(asked: InFolder) -> dict[str, Any]:

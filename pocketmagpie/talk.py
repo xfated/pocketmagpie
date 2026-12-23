@@ -3,7 +3,7 @@ import re
 import threading
 from collections import deque
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -288,9 +288,10 @@ class Talk:
             if outcome.problem and not stopped.is_set():
                 _add(folder, _line("pmag", for_page(outcome.problem)))
         except Exception as error:  # noqa: BLE001
-            if unsaved:
-                _add(folder, item.line)
-            _add(folder, _line("pmag", for_page(one_line(error))))
+            with suppress(Exception):
+                if unsaved:
+                    _add(folder, item.line)
+                _add(folder, _line("pmag", for_page(one_line(error))))
 
     def _ask(
         self, folder: Folder, text: str, session: str | None, stopped: threading.Event
@@ -317,10 +318,17 @@ class Talk:
         if process := self._process:
             tools.interrupt(process)
 
-    def stop(self, step_seconds: float | None = None) -> list[str]:
+    def stop(
+        self, only: Folder | None = None, step_seconds: float | None = None
+    ) -> list[str]:
         with self._lock:
-            dropped = [each.line.text for each in self._queue]
-            self._queue.clear()
+            mine = [
+                each for each in self._queue if not only or each.folder.own == only.own
+            ]
+            dropped = [each.line.text for each in mine]
+            self._queue = deque(each for each in self._queue if each not in mine)
+            if only and self._own != only.own:
+                return dropped
             self._stopped.set()
             process = self._process
             turn_over = self._turn_over if self._worker else None

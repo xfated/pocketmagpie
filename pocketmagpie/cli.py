@@ -5865,7 +5865,7 @@ def make_track(
 ) -> None:
     """Make a track and open it. Notes, shots and proxies are shared by all."""
     done = tracks.new_track(
-        active_root(), name, copy=copy, chat_running=chat.is_running()
+        active_root(), name, copy=copy, chat_running=chat.is_running_in_a_terminal()
     )
     _print_track(done, f"Made and opened {done['track']['name']}.", as_json)
 
@@ -5873,7 +5873,9 @@ def make_track(
 @track_group.command("switch")
 def switch_track(name: TrackName, as_json: Json = False) -> None:
     """Open another track."""
-    done = tracks.switch_track(active_root(), name, chat_running=chat.is_running())
+    done = tracks.switch_track(
+        active_root(), name, chat_running=chat.is_running_in_a_terminal()
+    )
     _print_track(done, f"Now on {done['current']['name']}.", as_json)
 
 
@@ -5887,7 +5889,9 @@ def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
 @track_group.command("remove")
 def remove_track(name: TrackName, as_json: Json = False) -> None:
     """Take a track off the list. Nothing on disk is deleted."""
-    done = tracks.remove_track(active_root(), name, chat_running=chat.is_running())
+    done = tracks.remove_track(
+        active_root(), name, chat_running=chat.is_running_in_a_terminal()
+    )
     words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
     _print_track(done, words, as_json)
 

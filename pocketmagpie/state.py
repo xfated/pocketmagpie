@@ -156,6 +156,7 @@ def _without_commands(found: re.Match[str]) -> str:
     if not kept:
         return ""
     said = ", ".join(kept).removeprefix("or ").removeprefix("then ")
+    said = said.removeprefix("and ")
     stop = "." if advice.endswith(".") and not said.endswith(".") else ""
     return f" Fix: {said}{stop}"
 
@@ -651,7 +652,7 @@ def saved_tracks(root: Path) -> Tracks:
     except UserError as error:
         said = str(error).partition(" Fix:")[0]
         raise UserError(
-            f"{said} Fix: move it away, then bring the tracks back from a pmag export "
+            f"{said} Fix: move it away and bring the tracks back from a pmag export "
             "with pmag import <zip> --project"
         ) from None
 
