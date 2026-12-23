@@ -12,11 +12,24 @@ from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
-from helpers import ffmpeg, look_at_every_clip
+from helpers import add_question_of, ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
+from test_talk import claude
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, samples, server, techniques, tools
+from pocketmagpie import (
+    cards,
+    chat,
+    edit,
+    health,
+    questions,
+    samples,
+    server,
+    talk,
+    techniques,
+    tools,
+    tracks,
+)
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -31,7 +44,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
-from pocketmagpie.notes import set_note
+from pocketmagpie.notes import set_brief, set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
@@ -42,6 +55,7 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import make_proxies, proxy_path
+from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, Waveform, analyse_song, song_step
@@ -62,6 +76,8 @@ from pocketmagpie.tools import ToolError
 from pocketmagpie.variants import add_variant
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
+
+__all__ = ["claude"]
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
@@ -581,6 +597,8 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
     assert post(address, "proxies", **project)[0] == 400
+    assert post(address, "tracks/new", **project, name="Grand")[0] == 200
+    assert first()["ours"] is True
     assert post(address, "stop", **project)[0] == 200
     working.join()
     assert answers == [(400, {"error": "Stopped."})]
@@ -920,7 +938,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
     other = load_revision(folder)
-    expect(page.locator("#clip")).to_contain_text(other.clips[-1].why)
+    expect(page.locator("#clip")).to_contain_text(cards.plain_why(other.clips[-1].why))
     edit.pick(folder, "a")
     render(folder, final=False)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
@@ -1910,7 +1928,7 @@ def few_small_samples(monkeypatch):
     monkeypatch.setattr(samples, "WIDTH", 36)
 
 
-def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_says_the_fix(
+def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_is_said(
     address, few_small_samples
 ):
     _, _, body = ask(address, "/api/taste")
@@ -1924,7 +1942,8 @@ def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_p
     assert ask(address, "/sample/nothing")[0] == 404
     assert ask(address, "/sample/..%2Fcut")[0] == 404
     status, _, body = ask(address, "/sample/overlay")
-    assert status == 400 and "pmag pictures add" in json.loads(body)["error"]
+    error = json.loads(body)["error"]
+    assert status == 400 and "picture" in error and "pmag" not in error
 
 
 def test_the_built_in_sections_make_their_videos_only_when_opened_and_keep_them_in_chrome(
@@ -2037,3 +2056,156 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
     assert silent["peaks"] == [0, 0, 0, 0]
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
+
+
+TWO_COLOURS = {
+    "ask": "Which colours?",
+    "options": [{"label": "Warm"}, {"label": "Cool"}],
+}
+
+
+def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome(
+    address, chrome, folder, claude, monkeypatch
+):
+    page, errors = chrome
+    send = server.talk.Talk.send
+
+    def slow_to_tell(*args):
+        time.sleep(0.5)
+        send(*args)
+
+    monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
+    add_question_of(folder, TWO_COLOURS)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    box = page.get_by_placeholder("Type your own answer")
+    box.fill("green")
+    page.wait_for_timeout(300)
+    assert box.input_value() == "green"
+    box.fill("")
+    page.get_by_text("Cool").click()
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(folder, 1).answer.picked == [2]
+
+    add_question_of(folder, TWO_COLOURS)
+    page.get_by_placeholder("Type your own answer").fill("Something greener")
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").nth(1).wait_for()
+    assert questions.question(folder, 2).answer.words == "Something greener"
+    assert not errors
+
+
+def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chrome(
+    address, chrome, folder, monkeypatch
+):
+    page, errors = chrome
+    refusals = [None, None, UserError(talk.NOT_SIGNED_IN)]
+
+    def send(*args):
+        if refusal := refusals.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(server.talk.Talk, "send", send)
+    for _ in range(4):
+        add_question_of(folder, TWO_COLOURS)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    cards = page.locator(".ask-question")
+
+    def pick_on(card):
+        card.get_by_text("Cool").click()
+        card.get_by_role("button", name="Send answer").click()
+
+    telling = [True]
+    monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
+    pick_on(cards.nth(0))
+    expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
+    with questions._changed(folder) as kept:
+        kept[0].read = True
+    expect(cards.nth(0)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(1))
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
+    talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
+    telling[0] = False
+    expect(cards.nth(1)).to_contain_text(
+        f"Your answer is saved, but Claude didn't get it: {talk.ENDED_EARLY}"
+    )
+    telling[0] = True
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    with questions._changed(folder) as kept:
+        kept[1].read = True
+    expect(cards.nth(1)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(2))
+    expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")
+
+    words = cards.nth(3).get_by_placeholder("Type your own answer")
+    words.fill("greener")
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=False)
+    expect(cards.nth(3)).to_contain_text("Claude closed this question.")
+    tracks.switch_track(folder.root, "First track", chat_running=False)
+    expect(cards.nth(3).get_by_role("button", name="Send answer")).to_be_enabled()
+    expect(words).to_have_value("greener")
+    questions.withdraw_question(folder, 4)
+    expect(cards.nth(3)).to_contain_text("Claude closed this question.")
+    expect(cards.nth(3).get_by_role("button", name="Send answer")).to_be_disabled()
+    words.press("End")
+    expect(words).to_have_value("greener")
+    assert not errors
+
+
+def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, folder):
+    here = str(folder.root)
+    assert status(address)["track"] == {
+        "id": "first",
+        "name": "First track",
+        "count": 1,
+    }
+    code, made = post(address, "tracks/new", folder=here, track="first", name="Grand")
+    assert (code, made["current"]["id"]) == (200, "grand")
+    assert status(address)["track"] == {"id": "grand", "name": "Grand", "count": 2}
+    code, answer = post(
+        address, "tracks/switch", folder=here, track="first", name="grand"
+    )
+    assert (code, "reload the page" in answer["error"]) == (400, True)
+    code, _ = post(address, "tracks/switch", folder=here, track="grand", name="first")
+    assert code == 200
+    post(address, "tracks/rename", folder=here, name="grand", to="Big")
+    post(address, "tracks/remove", folder=here, name="Big")
+    post(address, "tracks/restore", folder=here, name="Big", to="Bigger")
+    post(address, "tracks/new", folder=here, name="Copy", copy=True)
+    listed = json.loads(ask(address, "/api/tracks")[2])
+    assert [each["name"] for each in listed["tracks"]] == [
+        "First track",
+        "Bigger",
+        "Copy",
+    ]
+    assert [line.command for line in activities(folder)][:2] == [
+        "track new <text>",
+        "track switch <text>",
+    ]
+
+
+def test_a_long_running_app_follows_every_switch(folder):
+    with recorded("app"):
+        server._follow_the_users_track()
+        assert active_folder().track == "first"
+        tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
+        assert active_folder().track == "grand"
+
+
+def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeypatch):
+    place = references_folder(folder)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / "couple.mp4").touch()
+    monkeypatch.setattr(server, "newest_reference", lambda _: "scenic")
+    assert server._followed_reference(folder) == "scenic"
+    set_brief(folder, {"reference": "couple"})
+    assert server._followed_reference(folder) == "couple"
+    set_brief(folder, {"reference": "a film I like"})
+    assert server._followed_reference(folder) == "scenic"
+    (folder.own / "brief.json").write_text("{")
+    assert server._followed_reference(folder) == "scenic"

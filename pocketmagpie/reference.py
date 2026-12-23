@@ -351,19 +351,22 @@ def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
     return path, video
 
 
+def reference_videos(folder: Folder) -> list[tuple[str, Video]]:
+    found = sorted(references_folder(folder).glob("*.mp4"))
+    return [(path.stem, video) for path in found if (video := read_video(path))]
+
+
+def reference_row(name: str, video: Video) -> dict[str, Any]:
+    return {
+        "name": name,
+        "length": round(video.duration, 2),
+        "width": video.width,
+        "height": video.height,
+    }
+
+
 def list_references(folder: Folder) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for path in sorted(references_folder(folder).glob("*.mp4")):
-        if video := read_video(path):
-            rows.append(
-                {
-                    "name": path.stem,
-                    "length": round(video.duration, 2),
-                    "width": video.width,
-                    "height": video.height,
-                }
-            )
-    return rows
+    return [reference_row(*each) for each in reference_videos(folder)]
 
 
 def newest_reference(folder: Folder) -> str | None:
@@ -374,6 +377,21 @@ def newest_reference(folder: Folder) -> str | None:
     )
     newest = max(added, key=lambda path: path.stat().st_mtime, default=None)
     return newest.stem if newest else None
+
+
+def _name_from(source: Path) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+
+
+def free_reference_name(folder: Folder, source: Path) -> str:
+    wanted = _name_from(source)
+    base = wanted if is_reference_name(wanted) else "inspo"
+    name, number = base, 1
+    while (references_folder(folder) / f"{name}.mp4").exists():
+        number += 1
+        end = f"_{number}"
+        name = base[: 40 - len(end)] + end
+    return name
 
 
 def add_reference(folder: Folder, source: Path, name: str | None) -> str:
@@ -387,7 +405,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     if not source.is_file():
         raise UserError(f"{source.name} is not a file. Fix: give the path of a video")
     refuse_devices(source)
-    name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+    name = name or _name_from(source)
     if not is_reference_name(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "

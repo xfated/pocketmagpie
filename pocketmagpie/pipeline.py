@@ -1,13 +1,23 @@
 import re
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pydantic import Field
+
 from pocketmagpie import colour
-from pocketmagpie.analyse import Shot, Shots, analyse, analyse_step, load_shots
+from pocketmagpie.analyse import (
+    Shot,
+    Shots,
+    analyse,
+    analyse_step,
+    analysed,
+    load_shots,
+)
 from pocketmagpie.assemble import (
     Revision,
     add_revision,
@@ -20,23 +30,30 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.machines import (
     JOB,
+    NOTHING_RENDERS,
     Approval,
+    Cancel,
     Job,
     approvals,
+    cancel_render,
     cancellable,
     last_job,
 )
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
+    PROJECT,
     ProjectSettings,
     change_settings,
     empty_what_a_render_reuses,
     parse_settings,
     project_folder,
     project_settings,
+    track_of_video,
 )
 from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
+from pocketmagpie.questions import Waiting, questions
+from pocketmagpie.questions import waiting as waiting_questions
 from pocketmagpie.recipes import (
     CLIPS_KEY,
     SONG_KEY,
@@ -74,6 +91,7 @@ from pocketmagpie.state import (
     locked,
     refuse_claude,
     replace_file,
+    saved_tracks,
 )
 
 
@@ -86,6 +104,9 @@ class Status(State):
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
+    questions: Waiting | None = Field(
+        default=None, exclude_if=lambda found: found is None
+    )
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -212,7 +233,7 @@ def _check_clips_left_out(
         )
     if not named(new)[0]:
         return
-    if not (project_folder(folder) / "shots.json").exists():
+    if not analysed(folder):
         return
     owners = {file.id: file.clip for file in clips(folder)}
     shots = {shot.id: owners.get(shot.file) for shot in load_shots(folder).shots}
@@ -386,6 +407,7 @@ def status(folder: Folder) -> Status:
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
+        questions=waiting_questions(questions(folder)),
     )
 
 
@@ -411,6 +433,7 @@ def why(folder: Folder, step: str) -> Why:
     state = (found.steps | found.project)[step]
     stamp = steps[step].stamp()
     log = activities(folder)
+    own = project_folder(folder).relative_to(folder.state).as_posix()
     return Why(
         **state.model_dump(),
         step=step,
@@ -419,7 +442,7 @@ def why(folder: Folder, step: str) -> Why:
         causes=[
             Cause(input=changed)
             if step == "scan"
-            else _cause(log, changed, stamp.ran_at)
+            else _cause(log, changed, stamp.ran_at, own)
             for changed in steps[step].changes(stamp)
         ]
         if stamp
@@ -427,21 +450,32 @@ def why(folder: Folder, step: str) -> Why:
     )
 
 
-def _cause(log: list[Activity], input: str, since: datetime) -> Cause:
+def _cause(log: list[Activity], input: str, since: datetime, own: str) -> Cause:
     logged = {
         "files": "library.json",
         "revision": "edits/head.json",
         "song.downbeat_offset": "settings.song",
         "clips": "library.json",
     }.get(input, "library.json" if re.fullmatch("c[0-9]+", input) else input)
+    place = PROJECT if logged == "shots.json" else own
     found = Cause(input=input)
     for entry in log[::-1]:
-        for name in (logged, f"project/{logged}"):
+        for name in (logged, f"{place}/{logged}"):
             at = entry.changed.get(name)
             if at and at > (found.at or since):
                 found = Cause(
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
+    return found
+
+
+def cancel_renders(folder: Folder) -> Cancel:
+    every = [track.id for track in saved_tracks(folder.root).tracks]
+    for track in dict.fromkeys([folder.track, *every]):
+        stamps = project_folder(replace(folder, track=track)) / "stamps"
+        found = cancel_render(stamps)
+        if found.words != NOTHING_RENDERS:
+            break
     return found
 
 
@@ -540,6 +574,7 @@ def rebuild(folder: Folder, target: str, fresh: bool) -> Rebuilt:
             "pmag recipe rebuild --fresh in their own terminal."
         )
     recipe = find_recipe(folder, target)
+    folder = replace(folder, track=track_of_video(folder, recipe.video.name))
     cut = recipe.cut()
     now = render_inputs(folder, cut)
     _refuse_changed_inputs(folder, recipe, now)

@@ -16,10 +16,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import AwareDatetime, ValidationError
+from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie import tools
-from pocketmagpie.project import project_name
+from pocketmagpie.project import video_prefix
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.state import (
     SIGNAL_EXIT_CODES,
@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     refuse_claude,
     replace_file,
     tilde,
+    unpin_claude,
 )
 
 KIT = Path(__file__).parents[1] / "editor"
@@ -45,7 +46,7 @@ COMMAND = [
     "project",
     "--strict-mcp-config",
     "--tools",
-    "Bash,Read,Skill,Agent",
+    "Bash,Read,Skill,Agent,WebSearch",
     "--",
     FIRST_MESSAGE,
 ]
@@ -71,6 +72,10 @@ MAX_LOCK_BYTES = 1000
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
     "Fix: go back to it, or quit it first."
+)
+PAGE_WORKING = (
+    "Claude is working in the PocketMagpie page. "
+    "Fix: wait until it is done, or press Stop there."
 )
 
 
@@ -369,6 +374,11 @@ class RunningChat(State):
     pid: int
     pane: str | None
     started: AwareDatetime | None = None
+    page: bool = Field(default=False, exclude_if=lambda page: not page)
+
+
+def busy_words(running: RunningChat) -> str:
+    return PAGE_WORKING if running.page else ALREADY_RUNNING
 
 
 def _lock_path() -> Path:
@@ -390,6 +400,10 @@ def running_chat() -> RunningChat | None:
         os.close(fd)
 
 
+def is_running() -> bool:
+    return running_chat() is not None
+
+
 def _written_by_holder(fd: int) -> RunningChat:
     try:
         return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))
@@ -403,7 +417,7 @@ def _pane() -> str | None:
 
 
 @contextmanager
-def chat_lock() -> Iterator[None]:
+def chat_lock(*, page: bool = False) -> Iterator[None]:
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -411,9 +425,12 @@ def chat_lock() -> Iterator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise UserError(ALREADY_RUNNING) from None
+            raise UserError(busy_words(_written_by_holder(fd))) from None
         mine = RunningChat(
-            pid=os.getpid(), pane=_pane(), started=datetime.now().astimezone()
+            pid=os.getpid(),
+            pane=None if page else _pane(),
+            started=datetime.now().astimezone(),
+            page=page,
         )
         os.ftruncate(fd, 0)
         os.pwrite(fd, mine.model_dump_json().encode(), 0)
@@ -490,9 +507,17 @@ def require_claude() -> None:
     refuse_stray_instructions()
 
 
+def _start_on_the_track_the_user_is_on() -> None:
+    with suppress(UserError, OSError):
+        found = config()
+        folders = [found.active_folder, *found.recent_folders]
+        unpin_claude(dict.fromkeys(root for root in folders if root))
+
+
 def start(port: int, wait: str | None) -> int:
     require_claude()
     with chat_lock():
+        _start_on_the_track_the_user_is_on()
         app = None
         try:
             say(TRUST_NOTE)
@@ -514,7 +539,7 @@ def start(port: int, wait: str | None) -> int:
 
 def sheet_prefix(folder: Folder) -> str:
     place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    return f"{project_name(folder)}-{place}-"
+    return f"{video_prefix(folder)}-{place}-"
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:

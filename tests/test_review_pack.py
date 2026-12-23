@@ -16,6 +16,7 @@ from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.framing import Subject
 from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action, UnusedMoment
+from pocketmagpie.picks import PickGaps
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings, project_folder
 from pocketmagpie.scan import library
@@ -233,6 +234,7 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
         unused_moments=[],
         insets=[],
         mix={},
+        picks=PickGaps(missing=[], taken_out=[]),
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
         sounds=[],
         open_comments=[],

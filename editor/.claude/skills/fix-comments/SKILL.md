@@ -5,6 +5,8 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 # Fixing comments
 
+A comment about which shots are in is their own ask to change ticks (pmag-driver, **Ticks**).
+
 ## Find the cause first
 
 A note says where something felt wrong. The thing it names is the nearest thing the user could

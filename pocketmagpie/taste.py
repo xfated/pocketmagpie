@@ -20,6 +20,9 @@ KINDS: tuple[Kind, ...] = get_args(Kind)
 Topic = Literal["story", "pacing", "shots", "text", "sound", "look", "effects", "other"]
 TOPICS: tuple[Topic, ...] = get_args(Topic)
 SOURCE_LENGTH = 120
+ABOUT_LENGTH = 400
+QUESTION_LENGTH = 200
+MAX_GUESSES = 10
 
 
 class Taste(State):
@@ -35,11 +38,23 @@ class Taste(State):
     changed_by: str | None = None
 
 
+class Guess(State):
+    id: str
+    question: str
+    kind: Kind
+    topic: Topic
+    text: str
+
+
 class Tastes(State):
     next_number: int = 1
     tastes: list[Taste] = Field(default_factory=list)
     replaced: dict[str, str] = Field(default_factory=dict)
     removed: dict[str, AwareDatetime] = Field(default_factory=dict)
+    about: str = Field(default="", exclude_if=lambda about: not about)
+    next_guess: int = Field(default=1, exclude_if=lambda number: number == 1)
+    unsure: list[Guess] = Field(default_factory=list, exclude_if=lambda all_: not all_)
+    dropped: list[str] = Field(default_factory=list, exclude_if=lambda all_: not all_)
 
 
 class Added(NamedTuple):
@@ -326,3 +341,84 @@ def remove_tastes(ids: list[str]) -> list[str]:
         }
         saved.save(_path())
     return list(dict.fromkeys(ids))
+
+
+def about_style() -> str:
+    return _saved().about
+
+
+def set_about(text: str) -> str:
+    kept = checked_text(text, ABOUT_LENGTH, "The description of a style", minimum=1)
+    with _lock():
+        saved = _saved()
+        saved.about = kept
+        saved.save(_path())
+    return kept
+
+
+def guesses() -> list[Guess]:
+    return _saved().unsure
+
+
+def _found_guess(saved: Tastes, id: str) -> Guess:
+    for each in saved.unsure:
+        if each.id == id:
+            return each
+    what = f"guess {id}" if re.fullmatch(r"u\d+", id) else "such guess"
+    raise UserError(f"There is no {what}. Fix: pmag taste unsure list")
+
+
+def _refuse_a_settled_guess(saved: Tastes, text: str) -> None:
+    said = text.casefold()
+    if said in saved.dropped:
+        raise UserError("The user said no to that before. Fix: don't ask it again")
+    if _other_with_text(saved, text, set()):
+        raise UserError("That is a taste note already. Fix: pmag taste list")
+    if any(each.text.casefold() == said for each in saved.unsure):
+        raise UserError("That is asked already. Fix: pmag taste unsure list")
+
+
+def add_guess(question: str, kind: str, topic: str, text: str) -> Guess:
+    checked_question = checked_text(question, QUESTION_LENGTH, "A question", minimum=1)
+    checked_kind, checked_topic = _one_kind(kind), _one_topic(topic)
+    kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
+    with _lock():
+        saved = _saved()
+        _refuse_a_settled_guess(saved, kept)
+        if len(saved.unsure) >= MAX_GUESSES:
+            raise UserError(
+                f"{MAX_GUESSES} guesses wait for an answer. Fix: wait, or remove one "
+                "with pmag taste unsure remove"
+            )
+        made = Guess(
+            id=f"u{saved.next_guess}",
+            question=checked_question,
+            kind=checked_kind,
+            topic=checked_topic,
+            text=kept,
+        )
+        saved.next_guess += 1
+        saved.unsure.append(made)
+        saved.save(_path())
+    return made
+
+
+def remove_guess(id: str) -> None:
+    with _lock():
+        saved = _saved()
+        saved.unsure.remove(_found_guess(saved, id))
+        saved.save(_path())
+
+
+def answer_guess(id: str, yes: bool) -> str | None:
+    guess = _found_guess(_saved(), id)
+    note = None
+    if yes:
+        note = add_taste(guess.kind, guess.text, guess.topic, "answered question").made
+    with _lock():
+        saved = _saved()
+        saved.unsure = [each for each in saved.unsure if each.id != id]
+        if not yes:
+            saved.dropped.append(guess.text.casefold())
+        saved.save(_path())
+    return note.id if note else None

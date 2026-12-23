@@ -14,10 +14,10 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import IO, Annotated, Any, Literal, Self
+from typing import IO, Annotated, Any, Literal, Protocol, Self, cast
 
 from click.exceptions import Exit as ClickExit
 from pydantic import (
@@ -28,6 +28,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    model_validator,
 )
 from typer import Exit as TyperExit
 
@@ -136,7 +137,51 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 HALF_FRAME_DRIFT_FRAMES = 0.00225
 
 TERMINAL_ACTOR = "you-terminal"
-ACTORS = ("you-ui", TERMINAL_ACTOR, "claude")
+OWNER_ACTORS = ("you-ui", TERMINAL_ACTOR)
+ACTORS = (*OWNER_ACTORS, "claude")
+ADVICE = re.compile(r"\s*Fix: (?P<advice>.*?)(?=; |\s+Fix: |\Z)", re.DOTALL)
+NAMES_A_COMMAND = re.compile(r"\bpmag\b")
+COMMAND_IN_BRACKETS = re.compile(r"\s*\([^()]*\bpmag\b[^()]*\)")
+ALTERNATIVE_JOINT = re.compile(r", (?=(?:or|then|and)\b)")
+
+
+def said_by(actor: str | None) -> Literal["you", "claude"]:
+    return "claude" if actor == "claude" else "you"
+
+
+def _without_commands(found: re.Match[str]) -> str:
+    advice = COMMAND_IN_BRACKETS.sub("", found["advice"])
+    ways = ALTERNATIVE_JOINT.split(advice)
+    kept = [way for way in ways if not NAMES_A_COMMAND.search(way)]
+    if not kept:
+        return ""
+    said = ", ".join(kept).removeprefix("or ").removeprefix("then ")
+    stop = "." if advice.endswith(".") and not said.endswith(".") else ""
+    return f" Fix: {said}{stop}"
+
+
+def for_page(message: str) -> str:
+    return ADVICE.sub(_without_commands, message).lstrip()
+
+
+class Reading(Protocol):
+    def __call__[T](self, load: Callable[[], T], instead: Any) -> T: ...
+
+
+def strictly[T](load: Callable[[], T], instead: Any) -> T:
+    return load()
+
+
+class Forgiving:
+    def __init__(self) -> None:
+        self.problems: list[str] = []
+
+    def __call__[T](self, load: Callable[[], T], instead: Any) -> T:
+        try:
+            return load()
+        except (UserError, OSError, ValidationError) as error:
+            self.problems.append(for_page(str(error)))
+            return cast("T", instead)
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:
@@ -199,6 +244,8 @@ def refuse_devices(path: Path) -> None:
 class _Log:
     root: Path | None
     changed: dict[str, datetime]
+    tracks: dict[Path, str] = field(default_factory=dict)
+    stays_on_one_track: bool = True
 
 
 _log: ContextVar[_Log | None] = ContextVar("log", default=None)
@@ -509,6 +556,7 @@ class Note(State):
     text: str
     actor: str
     at: AwareDatetime
+    instead_of: str | None = None
 
 
 class Notes(State):
@@ -549,9 +597,87 @@ class Brief(State):
     at: AwareDatetime | None = None
 
 
+FIRST_TRACK = "first"
+FIRST_TRACK_NAME = "First track"
+TRACK_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+TrackId = Annotated[str, Field(pattern=TRACK_PATTERN, max_length=40)]
+
+
+class Track(State):
+    id: TrackId
+    name: str
+    made: AwareDatetime | None = None
+    removed: AwareDatetime | None = None
+
+
+class Tracks(State):
+    current: TrackId = FIRST_TRACK
+    claude: TrackId | None = None
+    tracks: list[Track] = [Track(id=FIRST_TRACK, name=FIRST_TRACK_NAME)]
+
+    @model_validator(mode="after")
+    def _refuse_a_list_that_names_no_open_track(self) -> Self:
+        ids = [track.id for track in self.tracks]
+        if len(set(ids)) != len(ids) or FIRST_TRACK not in ids:
+            raise ValueError("each track has its own id, and one is the first")
+        if self.current not in self.open_ids():
+            raise ValueError("current names no track that is here")
+        return self
+
+    def open(self) -> list[Track]:
+        return [track for track in self.tracks if not track.removed]
+
+    def open_ids(self) -> list[str]:
+        return [track.id for track in self.open()]
+
+    def named(self, track_id: str) -> Track:
+        return next(track for track in self.tracks if track.id == track_id)
+
+    def claude_is_on(self) -> str:
+        known = [track.id for track in self.tracks]
+        return self.claude if self.claude in known else self.current
+
+
+def tracks_path(root: Path) -> Path:
+    return root / ".pocketmagpie/tracks.json"
+
+
+def saved_tracks(root: Path) -> Tracks:
+    path = tracks_path(root)
+    if not path.exists():
+        return Tracks()
+    try:
+        return Tracks.load(path)
+    except UserError as error:
+        said = str(error).partition(" Fix:")[0]
+        raise UserError(
+            f"{said} Fix: move it away, then bring the tracks back from a pmag export "
+            "with pmag import <zip> --project"
+        ) from None
+
+
+@contextmanager
+def changed_tracks(root: Path) -> Iterator[Tracks]:
+    with locked(root / ".pocketmagpie/stamps/tracks.lock"):
+        kept = saved_tracks(root)
+        before = kept.model_copy(deep=True)
+        yield kept
+        if kept != before:
+            kept.save(tracks_path(root))
+
+
+def unpin_claude(roots: Iterable[Path]) -> None:
+    for root in roots:
+        with suppress(UserError, OSError):
+            if saved_tracks(Folder(root).root).claude:
+                with changed_tracks(root) as kept:
+                    kept.claude = None
+
+
 @dataclass(frozen=True)
 class Folder:
     root: Path
+    track: str = FIRST_TRACK
 
     def __post_init__(self) -> None:
         if not self.root.is_dir():
@@ -564,10 +690,25 @@ class Folder:
                 f"{self.state} is a link, so originals could be overwritten through "
                 "it. Fix: remove the link."
             )
+        if self.track != FIRST_TRACK:
+            self._refuse_a_track_that_leads_elsewhere()
+
+    def _refuse_a_track_that_leads_elsewhere(self) -> None:
+        if not re.fullmatch(TRACK_PATTERN, self.track):
+            raise UserError("That isn't a track. Fix: pmag track")
+        for path in (self.own.parent, self.own):
+            if path.is_symlink():
+                raise UserError(f"{path} is a link. Fix: remove the link.")
 
     @property
     def state(self) -> Path:
         return self.root / ".pocketmagpie"
+
+    @property
+    def own(self) -> Path:
+        if self.track == FIRST_TRACK:
+            return self.state
+        return self.state / "tracks" / self.track
 
     def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
@@ -623,6 +764,7 @@ def open_folder(path: Path) -> Folder:
         f"or {ask_user_to('open <path>')}."
     )
     folder = Folder(path.expanduser().resolve())
+    current = saved_tracks(folder.root).current
     with locked(config_lock()):
         new = config()
         new.active_folder = folder.root
@@ -631,14 +773,51 @@ def open_folder(path: Path) -> Folder:
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
-    return folder
+        log.tracks[folder.root] = current
+    return Folder(folder.root, current)
 
 
-def active_folder() -> Folder:
+def active_root() -> Path:
     root = config().active_folder
     if not root:
         raise UserError("No folder is open. Fix: pmag open <path>")
-    return Folder(root)
+    return root
+
+
+def active_folder() -> Folder:
+    return on_track(active_root())
+
+
+def follow_every_switch() -> None:
+    if log := _log.get():
+        log.stays_on_one_track = False
+
+
+def on_track(root: Path) -> Folder:
+    first = Folder(root)
+    log = _log.get()
+    kept = log.tracks if log and log.stays_on_one_track else {}
+    if root not in kept:
+        kept[root] = _chosen_track(saved_tracks(first.root))
+    return Folder(root, kept[root])
+
+
+def _chosen_track(kept: Tracks) -> str:
+    if asked := os.environ.get("PMAG_TRACK"):
+        if asked not in kept.open_ids():
+            raise UserError(
+                "PMAG_TRACK names no track of this folder. Fix: unset it, or bring the "
+                "track back with pmag track restore <id>"
+            )
+        return asked
+    if actor() != "claude":
+        return kept.current
+    if kept.claude_is_on() not in kept.open_ids():
+        raise UserError(
+            "The user removed the track you were on, so nothing was changed. Fix: "
+            "tell them, then run pmag track switch with the track to go on in"
+        )
+    return kept.claude_is_on()
 
 
 class Activity(State):
@@ -827,12 +1006,16 @@ SCRATCH_SECONDS = 24 * 3600
 _OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
+def _file_bytes(path: Path) -> int:
+    try:
+        facts = path.lstat()
+    except FileNotFoundError:
+        return 0
+    return facts.st_size if stat.S_ISREG(facts.st_mode) else 0
+
+
 def _bytes_in(path: Path) -> int:
-    return sum(
-        each.lstat().st_size
-        for each in path.rglob("*")
-        if each.is_file() and not each.is_symlink()
-    )
+    return sum(map(_file_bytes, path.rglob("*")))
 
 
 def empty_place(folder: Folder, place: str, inside: str = "") -> int:
@@ -1384,6 +1567,7 @@ class Step:
     name: str
     stamps: Path
     inputs: Callable[[], dict[str, str]]
+    video_stamps: Path | None = None
 
     @property
     def _stamp(self) -> Path:
@@ -1392,7 +1576,9 @@ class Step:
     @property
     def lock(self) -> Path:
         long = self.name in ("proxies", "analyse", "draft", "final", "grades")
-        return self.stamps / ("video.lock" if long else "edit.lock")
+        if long:
+            return (self.video_stamps or self.stamps) / "video.lock"
+        return self.stamps / "edit.lock"
 
     def stamp(self) -> Stamp | None:
         return Stamp.load(self._stamp) if self._stamp.exists() else None

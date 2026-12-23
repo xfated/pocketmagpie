@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shlex
+import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
@@ -44,6 +45,7 @@ from pocketmagpie import (
     screens,
     techniques,
     text_engine,
+    tracks,
     transitions,
 )
 from pocketmagpie import captions as speech
@@ -63,6 +65,7 @@ from pocketmagpie.comments import (
     describe,
     finish_comment,
     like_comment,
+    remove_comment,
     reopen_comment,
     sort_comment,
 )
@@ -78,7 +81,6 @@ from pocketmagpie.machines import (
     NeedsApproval,
     answer,
     asked_text,
-    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -90,8 +92,22 @@ from pocketmagpie.moments import (
     moment_rows,
     remove_moments,
 )
-from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
+from pocketmagpie.notes import (
+    brief,
+    clip_notes,
+    owner_notes,
+    remove_note,
+    set_brief,
+    set_note,
+)
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
+from pocketmagpie.picks import (
+    mark_good,
+    pick_rows,
+    see_changes,
+    tick,
+    undo_changes,
+)
 from pocketmagpie.pictures import list_pictures, read_picture
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
@@ -118,10 +134,20 @@ from pocketmagpie.presets import (
 from pocketmagpie.project import (
     change_settings,
     clean,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, make_proxies
+from pocketmagpie.question_media import ask as ask_question
+from pocketmagpie.questions import (
+    LONGEST_WAIT_SECONDS,
+    Question,
+    answer_question,
+    mark_read,
+    withdraw_question,
+)
+from pocketmagpie.questions import questions as kept_questions
+from pocketmagpie.questions import row as question_row
+from pocketmagpie.questions import wait_for as wait_for_answer
 from pocketmagpie.recipes import (
     difference_lines,
     differences,
@@ -185,6 +211,7 @@ from pocketmagpie.state import (
     State,
     StepStatus,
     UserError,
+    active_root,
     actor,
     and_joined,
     ask_user_to,
@@ -192,6 +219,7 @@ from pocketmagpie.state import (
     folder_settings,
     mark_built,
     merge_settings,
+    on_track,
     open_folder,
     printable,
     recorded,
@@ -220,10 +248,16 @@ from pocketmagpie.tags import (
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
+    about_style,
+    add_guess,
     add_taste,
+    answer_guess,
     edit_taste,
+    guesses,
     newest_tastes,
+    remove_guess,
     remove_tastes,
+    set_about,
     short_taste_row,
     taste_row,
     taste_rows,
@@ -318,11 +352,16 @@ _PRIVATE = {
     "comment",
     "comments",
 }
-_PRIVATE |= {"request-tool", "technique"}
+_PRIVATE |= {"request-tool", "technique", "picks", "track"}
+_PRIVATE |= {"ask", "questions"}
+_TRACK_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
+_TRACK_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
-_NUMBERED |= {"--x", "--y", "--sort"}
+_NUMBERED |= {"--x", "--y", "--sort", "--remove"}
+_NUMBERED |= {"--pick", "--seconds", "--wait"}
 _TAKES_TEXT = {
     "--note",
+    "--words",
     "--changes",
     "--differs",
     "--first-does",
@@ -330,6 +369,7 @@ _TAKES_TEXT = {
     "--source",
     "--replaces",
     "--why",
+    "--question",
     "--tags",
     "--tag",
     "--people",
@@ -344,6 +384,44 @@ _TAKES_TEXT = {
     "--song",
     "--avoid",
 }
+
+
+_KNOWN_IN = {
+    "ask": {"ask", "--wait"},
+    "questions": {
+        "questions",
+        "answer",
+        "wait",
+        "withdraw",
+        "--pick",
+        "--words",
+        "--all",
+        "--seconds",
+    },
+    "picks": {
+        "picks",
+        "tick",
+        "untick",
+        "good",
+        "not-good",
+        "undo",
+        "seen",
+        "--part",
+        "--why",
+        "--asked",
+    },
+    "taste": {
+        "about",
+        "unsure",
+        "answer",
+        "--question",
+        "--yes",
+        "--no",
+    },
+    "notes": {"--asked"},
+    "comments": {"--remove"},
+}
+_SPAN = re.compile(r"[\d.]+-[\d.]+")
 
 
 def _first_word(args: list[str]) -> str:
@@ -365,17 +443,34 @@ def _variant_word(arg: str, previous: str) -> bool:
     )
 
 
+def _logged_track(args: list[str]) -> str:
+    kept = [
+        arg if arg in _TRACK_FLAGS or (not place and arg in _TRACK_WORDS) else "<text>"
+        for place, arg in enumerate(args[1:])
+    ]
+    return shlex.join(["track", *kept]).replace("'<text>'", "<text>")
+
+
 def _logged(args: list[str], commands: list[str]) -> str:
+    if args[:1] == ["track"]:
+        return _logged_track(args)
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
+    own = _KNOWN_IN.get(_first_word(args), set())
     variant = args[:1] == ["variant"] and "--" not in args
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
-            (arg in _KNOWN and previous not in _TAKES_TEXT)
+            ((arg in _KNOWN or arg in own) and previous not in _TAKES_TEXT)
+            or (previous == "--part" and _SPAN.fullmatch(arg))
             or arg in _CHOICES.get(previous, set())
-            or re.fullmatch(r"[cmt]\d+", arg)
+            or re.fullmatch(r"[cmtu]\d+", arg)
             or (variant and _variant_word(arg, previous))
+            or (
+                re.fullmatch(r"\d+", arg)
+                and before == "questions"
+                and previous in {"answer", "wait", "withdraw"}
+            )
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
             or (
@@ -436,11 +531,29 @@ def _usage(group: str) -> str:
             "That isn't `comment <text> --at <seconds>` or `comments`. "
             "Fix: quote the text, and put -- before text that starts with -"
         )
+    if group == "picks":
+        return (
+            "That isn't a picks command. Fix: pmag picks --help, and quote the text "
+            "of --why"
+        )
+    if group == "track":
+        return (
+            "That isn't `track [list]`, `track new <name> [--copy]`, `track switch "
+            "<name>`, `track rename <name> <new name>`, `track remove <name>` or "
+            "`track restore <name>`. Fix: quote a name of more than one word"
+        )
     if group == "variant":
         return (
             "That isn't `variant [list]`, `variant add <draft> <draft> --differs "
             "<text> --first-does <text> --second-does <text>` or `variant pick <id> "
             "<1|2>`. Fix: quote the text, and put -- before text that starts with -"
+        )
+    if group == "ask":
+        return "That isn't `ask <json> [--wait <seconds>]`. Fix: quote the JSON"
+    if group == "questions":
+        return (
+            "That isn't a questions command. Fix: pmag questions --help, and quote "
+            "the text of --words"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -517,7 +630,7 @@ def prints_json(args: Iterable[str]) -> bool:
 def announced_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
     if announce and not _announced.get() and not _printing_json.get():
-        say(f"Folder: {tilde(folder.root)}")
+        say(f"Folder: {tilde(folder.root)}{tracks.folder_line_end(folder)}")
         _announced.set(True)
     return folder
 
@@ -626,6 +739,12 @@ briefs = typer.Typer(
     help="What the owner wants from this folder's video, as they confirmed it.",
 )
 app.add_typer(briefs, name="brief")
+track_group = typer.Typer(
+    cls=ListByDefault,
+    help="Separate videos from the same footage: each track has its own brief, song, "
+    "settings, pitches, cut and drafts.",
+)
+app.add_typer(track_group, name="track")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 moments = typer.Typer(
@@ -644,6 +763,15 @@ tastes = typer.Typer(
     help="What the owner likes and dislikes, kept for every folder.",
 )
 app.add_typer(tastes, name="taste")
+unsure_group = typer.Typer(
+    cls=ListByDefault, help="Guesses about the owner's taste, to ask them about."
+)
+tastes.add_typer(unsure_group, name="unsure")
+picks_group = typer.Typer(
+    cls=ListByDefault,
+    help="Which clips go in the video, ticked by the owner or Claude.",
+)
+app.add_typer(picks_group, name="picks")
 pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
@@ -653,6 +781,10 @@ variant_group = typer.Typer(
     help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
 )
 app.add_typer(variant_group, name="variant")
+questions_group = typer.Typer(
+    cls=ListByDefault, help="What Claude has asked in the app, and the answers."
+)
+app.add_typer(questions_group, name="questions")
 references = typer.Typer(
     cls=ListByDefault,
     help="Videos the user likes, to learn a style from. Only the user adds one.",
@@ -928,7 +1060,9 @@ def _setup_line(label: str, value: Any, default: Any = None) -> str:
 @app.command()
 def active(as_json: Json = False) -> None:
     """Show the folder you are working on, and the settings in use."""
-    setup = _setup(announced_folder().root)
+    folder = announced_folder()
+    shown = tracks.shown_tracks(folder)
+    setup = _setup(folder.root) | (shown if shown["track"] else {})
     if as_json:
         _print_json(setup)
         return
@@ -953,8 +1087,10 @@ def status(as_json: Json = False) -> None:
     watched = watching.status_line(folder)
     memory = health.now(folder).line
     if as_json:
+        track = tracks.shown_tracks(folder)["track"]
         _print_json(
-            result.model_dump(mode="json") | {"watching": watched, "health": memory}
+            result.model_dump(mode="json")
+            | {"watching": watched, "health": memory, "track": track}
         )
         return
     _print_steps(result.steps, "  ")
@@ -976,6 +1112,11 @@ def status(as_json: Json = False) -> None:
         say(
             f"Waiting for you: {request.actor} wants to {asked_text(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
+        )
+    if asked := result.questions:
+        say(
+            f"Questions in the app: {len(asked.open)} open, "
+            f"{len(asked.answers_to_read)} answers to read. See: pmag questions"
         )
     if watched:
         say(watched)
@@ -1735,6 +1876,9 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
+    The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
+    lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses.
+
     Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
     song_start is the song time that is heard first, and song_delay is the seconds of
     silence in the reel before it: beats are counted from where the song is heard, and
@@ -1892,6 +2036,8 @@ def build(
     say(f"{done} {built.clips} clips, {built.length:.1f} s.")
     for warning in built.warnings:
         say(f"  {warning}")
+    if line := built.picks.line():
+        say(f"  {line}")
 
 
 KEYED_NOTE = (
@@ -2827,7 +2973,7 @@ def render(
         raise Misuse(message, message)
     folder = announced_folder()
     if cancel:
-        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
+        return _print_cancel(pipeline.cancel_renders(folder), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -3285,6 +3431,8 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
+    picks compares the draft with the ticks of pmag picks, as pmag build does.
+
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
     to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
@@ -3306,6 +3454,8 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
         if entry.what != "warning":
             say(entry.line())
     say(f"Open comments: {len(pack.open_comments)}")
+    if line := pack.picks.line():
+        say(line)
 
 
 @app.command("request-tool")
@@ -5713,6 +5863,97 @@ def _say_how_to_use_picture(what_happened: str, picture: Path) -> None:
     )
 
 
+TrackName = Annotated[str, typer.Argument(help="Its name, or its id.")]
+
+
+def _print_track(done: dict[str, Any], words: str, as_json: bool) -> None:
+    if as_json:
+        _print_json(done)
+        return
+    say(words)
+    if done["note"]:
+        say(done["note"])
+
+
+def _track_line(row: dict[str, Any]) -> str:
+    facts = [
+        "no cut" if row["clips"] is None else f"{row['clips']} clips",
+        f"{row['drafts'] or 0} drafts",
+        f"song {row['song']}" if row["song"] else "no song",
+    ]
+    if row["reference"]:
+        facts.append(f"reference {row['reference']}")
+    mark = "*" if row["current"] else " "
+    return f"{mark} {row['name']} ({row['id']}): {', '.join(facts)}"
+
+
+@track_group.command("list")
+def list_tracks(as_json: Json = False) -> None:
+    """Show the tracks of the folder, and which one the user is on."""
+    found = tracks.listing(active_root())
+    if as_json:
+        _print_json(found)
+        return
+    for row in found["tracks"]:
+        say(_track_line(row))
+    if found["removed"]:
+        say("Removed: " + ", ".join(each["name"] for each in found["removed"]))
+
+
+@track_group.command("new")
+def make_track(
+    name: str,
+    copy: Annotated[
+        bool,
+        typer.Option(
+            "--copy",
+            help="Start with this track's brief, song, settings, pitches and cut.",
+        ),
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Make a track and open it. Notes, shots and proxies are shared by all."""
+    done = tracks.new_track(
+        active_root(), name, copy=copy, chat_running=chat.is_running()
+    )
+    _print_track(done, f"Made and opened {done['track']['name']}.", as_json)
+
+
+@track_group.command("switch")
+def switch_track(name: TrackName, as_json: Json = False) -> None:
+    """Open another track."""
+    done = tracks.switch_track(active_root(), name, chat_running=chat.is_running())
+    _print_track(done, f"Now on {done['current']['name']}.", as_json)
+
+
+@track_group.command("rename")
+def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
+    """Give a track another name."""
+    done = tracks.rename_track(active_root(), name, new_name)
+    _print_track(done, f"Renamed to {done['track']['name']}.", as_json)
+
+
+@track_group.command("remove")
+def remove_track(name: TrackName, as_json: Json = False) -> None:
+    """Take a track off the list. Nothing on disk is deleted."""
+    done = tracks.remove_track(active_root(), name, chat_running=chat.is_running())
+    words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
+    _print_track(done, words, as_json)
+
+
+@track_group.command("restore")
+def restore_track(
+    name: TrackName,
+    as_name: Annotated[
+        str | None, typer.Option("--as", help="Bring it back under this name.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Bring a removed track back."""
+    done = tracks.restore_track(active_root(), name, as_name)
+    _print_track(done, f"Brought back {done['track']['name']}.", as_json)
+
+
 @pictures.command("from-clip")
 def picture_from_clip(
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
@@ -5872,6 +6113,15 @@ def set_brief_(
         say("Saved the brief.")
 
 
+AskedForNote = Annotated[
+    bool,
+    typer.Option(
+        "--asked",
+        help="The owner asked for this change in words, to a note they wrote.",
+    ),
+]
+
+
 @notes.command("list")
 def list_notes(
     missing: Annotated[
@@ -5882,7 +6132,8 @@ def list_notes(
 ) -> None:
     """Show each clip of the project with its length and note.
 
-    With --json, a clip without a note has no note field.
+    With --json, a clip without a note has no note and no by field. by is "you" for a
+    note the owner wrote and "claude" for one that Claude wrote.
     """
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
@@ -5906,17 +6157,33 @@ def set_clip_note(
     text: Annotated[
         str, typer.Argument(help="One paragraph of 1 to 1,500 characters.")
     ],
+    asked: AskedForNote = False,
     as_json: Json = False,
 ) -> None:
     """Keep what was seen in a clip, in place of its old note.
 
-    A text that starts with `-` goes after `--`.
+    A note that the owner wrote is right, so Claude changes it only with --asked. A
+    text that starts with `-` goes after `--`.
     """
-    made = set_note(announced_folder(), clip, text)
+    made = set_note(announced_folder(), clip, text, asked)
     if as_json:
         _print_json({"clip": clip, "at": made.at.isoformat()})
     else:
         say(f"Noted {clip}.")
+
+
+@notes.command("remove")
+def remove_clip_note(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    asked: AskedForNote = False,
+    as_json: Json = False,
+) -> None:
+    """Delete the note of a clip."""
+    removed = remove_note(announced_folder(), clip, asked)
+    if as_json:
+        _print_json({"clip": clip, "removed": removed})
+    else:
+        say(f"Removed the note of {clip}." if removed else f"{clip} has no note.")
 
 
 def _movement_words(movement: dict[str, Any] | None) -> str:
@@ -6323,6 +6590,186 @@ def remove_taste_notes(
             say(f"Removed {id}.")
 
 
+@picks_group.command("list")
+def list_picks(page: Page = 1, as_json: Json = False) -> None:
+    """Show which clips are ticked to go in the video, and which are good moments.
+
+    Without a saved tick a clip is ticked when the current cut uses it, or with no cut
+    when it is good. A clip is good without a saved choice when it has a saved moment.
+    `by` says who saved the tick ("you" is the owner), `changed` ("added" or
+    "taken_out") marks Claude's changes that the owner hasn't looked at, `part` is the
+    seconds of the clip to use, and `why` is Claude's reason. With --json, empty
+    fields are left out.
+    """
+    rows = pick_rows(announced_folder()).values()
+    if as_json:
+        shown = [_without_empty(row.model_dump(mode="json")) for row in rows]
+        _print_page({"picks": shown}, page, "picks")
+        return
+    for row in rows:
+        parts = [row.clip, "ticked" if row.ticked else "unticked"]
+        parts += ["good"] * row.good + (["in cut"] * row.in_cut)
+        parts += [f"by {row.by}"] if row.by else []
+        parts += [row.changed.replace("_", " ")] if row.changed else []
+        parts += [f"{row.part[0]:g}-{row.part[1]:g} s"] if row.part else []
+        parts += [row.why] if row.why else []
+        say("  ".join(parts))
+    if not rows:
+        say("No clips yet. Fix: pmag scan")
+
+
+PickedClips = Annotated[list[str], typer.Argument(help="Such as c001 c002.")]
+AskedForTick = Annotated[
+    bool,
+    typer.Option(
+        "--asked",
+        help="Only when the owner asked for it in words: change a tick or a part "
+        "they saved.",
+    ),
+]
+
+
+def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
+    if as_json:
+        _print_json({key: names})
+    else:
+        say(f"{key.replace('_', ' ').capitalize()}: {', '.join(names) or 'none'}.")
+
+
+@picks_group.command("tick")
+def tick_clips(
+    names: PickedClips,
+    part: Annotated[
+        str | None,
+        typer.Option(help="START-END in seconds of the one clip, such as 1.2-4.5."),
+    ] = None,
+    why: Annotated[
+        str | None, typer.Option(help="A short reason, about one clip.")
+    ] = None,
+    asked: AskedForTick = False,
+    as_json: Json = False,
+) -> None:
+    """Tick clips to go in the video. Ticking a left-out clip brings it back and
+    makes no new version."""
+    span = _read_span(part) if part else None
+    done = tick(announced_folder(), names, True, part=span, why=why, asked=asked)
+    _say_picked(as_json, "ticked", done)
+
+
+@picks_group.command("untick")
+def untick_clips(
+    names: PickedClips, asked: AskedForTick = False, as_json: Json = False
+) -> None:
+    """Take clips out of the video."""
+    done = tick(announced_folder(), names, False, asked=asked)
+    _say_picked(as_json, "unticked", done)
+
+
+@picks_group.command("good")
+def mark_clips_good(names: PickedClips, as_json: Json = False) -> None:
+    """Mark clips as good moments. It doesn't put them in the video."""
+    _say_picked(as_json, "good", mark_good(announced_folder(), names, True))
+
+
+@picks_group.command("not-good")
+def mark_clips_not_good(names: PickedClips, as_json: Json = False) -> None:
+    """Take the good moment mark off clips."""
+    _say_picked(as_json, "not_good", mark_good(announced_folder(), names, False))
+
+
+@picks_group.command("undo")
+def undo_picks(as_json: Json = False) -> None:
+    """Put back every tick that Claude changed and the owner hasn't looked at."""
+    _say_picked(as_json, "undone", undo_changes(announced_folder()))
+
+
+@picks_group.command("seen")
+def see_picks(as_json: Json = False) -> None:
+    """Keep Claude's changes and stop marking them. Only a person can do this."""
+    _say_picked(as_json, "seen", see_changes(announced_folder()))
+
+
+@tastes.command("about")
+def about_taste(
+    text: Annotated[
+        str | None,
+        typer.Argument(help="One or two sentences. Left out: show what is saved."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Show or save a short description of the owner's style, for every folder.
+
+    Claude writes it from the taste notes, and keeps it true when they change. A text
+    that starts with `-` goes after `--`.
+    """
+    about = about_style() if text is None else set_about(text)
+    if as_json:
+        _print_json({"about": about})
+    else:
+        say(about or "Nothing is saved yet. Fix: pmag taste about <text>")
+
+
+@unsure_group.command("list")
+def list_guesses(as_json: Json = False) -> None:
+    """Show the guesses that wait for the owner's answer."""
+    found = guesses()
+    if as_json:
+        _print_every_row({"unsure": [each.model_dump() for each in found]})
+        return
+    for each in found:
+        say(f"{each.id}  {each.question}  ({each.kind}, {each.topic}: {each.text})")
+    if not found:
+        say("No guesses wait for an answer.")
+
+
+@unsure_group.command("add")
+def add_a_guess(
+    text: Annotated[
+        str, typer.Argument(help="The taste note to keep if the owner says yes.")
+    ],
+    question: Annotated[str, typer.Option(help="What to ask, with a yes or no.")],
+    kind: Annotated[str, typer.Option(help=f"One of {', '.join(KINDS)}.")],
+    topic: Annotated[str, typer.Option(help=f"One of {', '.join(TOPICS)}.")],
+    as_json: Json = False,
+) -> None:
+    """Ask the owner about a guess on their taste, on the page's My style.
+
+    Ask only when the answer would change the next video. What they said no to is not
+    asked again.
+    """
+    made = add_guess(question, kind, topic, text)
+    if as_json:
+        _print_json({"id": made.id})
+    else:
+        say(f"Asked {made.id}.")
+
+
+@unsure_group.command("remove")
+def remove_a_guess(
+    id: Annotated[str, typer.Argument(help="Such as u3.")], as_json: Json = False
+) -> None:
+    """Take back a guess that no longer needs an answer."""
+    remove_guess(id)
+    if as_json:
+        _print_json({"removed": id})
+    else:
+        say(f"Removed {id}.")
+
+
+@unsure_group.command("answer")
+def answer_a_guess(
+    id: Annotated[str, typer.Argument(help="Such as u3.")],
+    yes: Annotated[bool, typer.Option("--yes/--no", help="What the owner said.")],
+    as_json: Json = False,
+) -> None:
+    """Record the owner's answer: yes keeps the taste note, no drops the guess."""
+    note = answer_guess(id, yes)
+    if as_json:
+        _print_json({"id": id, "note": note})
+    else:
+        say(f"Kept {note}." if note else f"Dropped {id}.")
+
+
 READ_RESULTS_COMMAND = "pmag watch --results --json"
 
 
@@ -6552,6 +6999,127 @@ def pick_a_variant(
         say(f"Side {side} of variant {made.id} is picked.")
 
 
+def _print_question(found: Question, extra: dict[str, Any], as_json: bool) -> None:
+    shown = question_row(found) | extra
+    if as_json:
+        _print_json(shown)
+        return
+    say(_question_text(shown))
+    if sheet := shown.get("sheet"):
+        say(sheet)
+
+
+def _question_text(shown: dict[str, Any]) -> str:
+    line = f"Question {shown['id']}, {shown['state']}: {shown['ask']}"
+    if said := shown.get("answer"):
+        picked = [f"{each['number']} {each['label']}" for each in said["picked"]]
+        words = [said["words"]] if said["words"] else []
+        line += f"\n  Answer: {'; '.join([*picked, *words])}"
+    return line
+
+
+def _mark_read_once_shown(folder: Folder, found: list[Question]) -> None:
+    sys.stdout.flush()
+    mark_read(folder, found)
+
+
+@app.command("ask")
+def ask_(
+    text: Annotated[str, typer.Argument(help="The question, as JSON.")],
+    wait: Annotated[
+        int,
+        typer.Option(
+            min=0, max=LONGEST_WAIT_SECONDS, help="Seconds to wait for the answer."
+        ),
+    ] = 0,
+    as_json: Json = False,
+) -> None:
+    """Ask the owner a question in the app, with pictures, and options to pick from.
+
+    The JSON has ask, detail, show, options, several, edit and format. Each option has
+    label, detail and show. show is a list; each entry has one of edit (as pmag build
+    takes), clip, draft, reference, technique, sample, sound, song or colours, and can
+    have caption, and at (a still) or from and to (a stretch). An option's edit is laid
+    over the question's edit key by key. The page always adds Other, so never list it.
+    Look at the answer's sheet before saying that the question is there. A JSON that
+    starts with `-` goes after `--`.
+    """
+    parent = os.getppid()
+    folder = announced_folder()
+    made, sheet = ask_question(folder, text)
+    found = wait_for_answer(folder, made.id, wait, parent)
+    extra = {"sheet": str(sheet) if sheet else None}
+    _print_question(found, extra, as_json)
+    _mark_read_once_shown(folder, [found])
+
+
+@questions_group.command("list")
+def list_questions(
+    everything: Annotated[
+        bool, typer.Option("--all", help="Also the read and the withdrawn ones.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Show the open questions and the answers not read yet."""
+    folder = announced_folder()
+    found = [
+        each
+        for each in kept_questions(folder)
+        if everything or each.state == "open" or each.unread
+    ]
+    rows = [question_row(each) for each in found]
+    if as_json:
+        _print_json({"questions": rows})
+    else:
+        for row in rows:
+            say(_question_text(row))
+        if not rows:
+            say("No questions are waiting.")
+    _mark_read_once_shown(folder, found)
+
+
+@questions_group.command("wait")
+def wait_for_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    seconds: Annotated[
+        int, typer.Option(min=0, max=LONGEST_WAIT_SECONDS, help="How long to wait.")
+    ] = 100,
+    as_json: Json = False,
+) -> None:
+    """Wait for the answer to a question. Its state stays open if none comes."""
+    folder = announced_folder()
+    found = wait_for_answer(folder, id_, seconds, os.getppid())
+    _print_question(found, {}, as_json)
+    _mark_read_once_shown(folder, [found])
+
+
+@questions_group.command("answer")
+def answer_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    pick: Annotated[
+        list[int] | None,
+        typer.Option("--pick", help="The number of an option. Repeat for more."),
+    ] = None,
+    words: Annotated[
+        str | None, typer.Option("--words", help="The owner's words.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Record the answer that the owner gave. Claude: only one given in the chat."""
+    found = answer_question(announced_folder(), id_, pick or [], words)
+    _print_question(found, {}, as_json)
+
+
+@questions_group.command("withdraw")
+def withdraw_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    as_json: Json = False,
+) -> None:
+    """Take an open question off the app."""
+    found = withdraw_question(announced_folder(), id_)
+    _print_question(found, {}, as_json)
+
+
 @app.command("comment")
 def comment_(
     words: Annotated[str, typer.Argument(help="1 to 1,000 characters.")],
@@ -6617,6 +7185,9 @@ def comments_(
         int | None, typer.Option(help="Mark this one as liked: it asks for no change.")
     ] = None,
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    remove: Annotated[
+        int | None, typer.Option(help="Delete this one. Only a person can.")
+    ] = None,
     sort: Annotated[
         int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
     ] = None,
@@ -6659,6 +7230,8 @@ def comments_(
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
+    if remove is not None:
+        remove_comment(folder, remove)
     if sort is not None:
         sort_comment(folder, sort, keep=keep, tastes=taste or [])
     if like is not None:
@@ -6845,8 +7418,21 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
     say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
 
 
+def _owner_says(folder: Folder, clip: str) -> dict[str, str]:
+    note = owner_notes(folder).get(clip)
+    return {} if note is None else {"owner_says": note}
+
+
+def _say_owner(folder: Folder, clip: str) -> None:
+    if note := owner_notes(folder).get(clip):
+        say(f"The owner says: {note}")
+
+
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
+    said = owner_notes(folder)
+    for one in summary.clips:
+        one.owner_says = said.get(one.clip)
     if as_json:
         shown = _print_page(summary.model_dump(mode="json"), page, "clips")
         names = {row["clip"] for row in shown["clips"]}
@@ -6862,13 +7448,16 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
+        if one.owner_says:
+            say(f"  The owner says: {one.owner_says}")
 
 
 def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> None:
     kept = watching.saved_results(folder, clip)
     if as_json:
         parts = [each.model_dump(mode="json") for each in kept.parts]
-        shown = _print_page({"parts": parts, "missing": kept.missing}, page, "parts")
+        answer_ = {"parts": parts, "missing": kept.missing, **_owner_says(folder, clip)}
+        shown = _print_page(answer_, page, "parts")
         watching.note_read(
             folder, map(watching.ClipResult.model_validate, shown["parts"])
         )
@@ -6876,6 +7465,7 @@ def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> N
     for each in kept.parts:
         say(watching.summary(each))
     say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
+    _say_owner(folder, clip)
 
 
 def _queue_folder(given: Path | None, only_all: bool) -> Folder:
@@ -6886,7 +7476,7 @@ def _queue_folder(given: Path | None, only_all: bool) -> Folder:
     root = given.expanduser().resolve()
     if root != config().active_folder:
         raise UserError("Only the user chooses the folder. Fix: pmag open <path>")
-    return Folder(root)
+    return on_track(root)
 
 
 @app.command("watch")
@@ -6973,8 +7563,9 @@ def watch_(
     For a clip it gives the action, the camera, the mood, the best in and out and the
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
     kept. The camera's moves are measured from the picture. The model's times and names
-    are not: check them on frames. For the
-    draft, code lists the stretches of half a second or more that are black or frozen,
+    are not: check them on frames. `owner_says` is the note the owner wrote about a
+    clip: where it differs from what the video model saw, the owner's note is right.
+    For the draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel. With --story the model instead watches the newest draft cold,
     in parts, without the pitch or the brief, and tells only what happens, who is in it
     and the mood, in seconds of the reel. Compare that with what the pitch promised.
@@ -7027,8 +7618,12 @@ def watch_(
     with exiting_on_hangup():
         found = watching.watch_parts(folder, parts)
     if as_json:
-        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        shown = [each.model_dump(mode="json") for each in found]
+        said = {} if clip is None else _owner_says(folder, clip)
+        _print_json({"parts": shown, **said})
         return
     for each in found:
         say(watching.summary(each))
     say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
+    if clip is not None:
+        _say_owner(folder, clip)

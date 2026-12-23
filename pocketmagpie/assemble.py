@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
-from pocketmagpie.analyse import Shot, load_shots, seconds_during
+from pocketmagpie.analyse import Shot, analysed, load_shots, seconds_during
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
@@ -33,6 +33,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
     ProjectSettings,
+    analysis_folder,
     project_folder,
     project_settings,
 )
@@ -305,12 +306,13 @@ def assemble_step(folder: Folder) -> Step:
     place = project_folder(folder)
 
     def inputs() -> dict[str, str]:
-        paths = [place / "shots.json", song_path(folder)]
+        paths = {
+            "shots.json": analysis_folder(folder) / "shots.json",
+            "audio/song.flac": song_path(folder),
+        }
         found = {
-            path.relative_to(place).as_posix(): file_hash(path)
-            if path.exists()
-            else "missing"
-            for path in paths
+            name: file_hash(path) if path.exists() else "missing"
+            for name, path in paths.items()
         }
         settings = project_settings(folder)
         fps = f"{presets(folder).defaults.fps} {output_fps(folder, settings)}"
@@ -325,6 +327,38 @@ def assemble_step(folder: Folder) -> Step:
 def revision_numbers(folder: Folder, alternative: str) -> list[int]:
     paths = (_edits(folder) / alternative).glob("r[0-9]*[0-9].json")
     return sorted(int(path.stem[1:]) for path in paths)
+
+
+def framed_parts(
+    folder: Folder,
+    settings: ProjectSettings,
+    clips: list[Clip],
+    insets: list[Inset],
+    collages: list[Collage],
+) -> tuple[list[Clip], list[Inset], list[Collage]]:
+    insets = [each.model_copy() for each in insets]
+    collages = [each.model_copy(deep=True) for each in collages]
+    cells = [cell for collage in collages for cell in collage.cells]
+    clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
+    if analysed(folder):
+        shots = load_shots(folder)
+        goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
+        for shot in clips:
+            shot.track = (
+                _follow_track(shots.subjects, shot) if settings.framing.follow else []
+            )
+        for inset in insets:
+            inset.track = (
+                _follow_track(shots.subjects, inset) if settings.framing.follow else []
+            )
+        placed: list[Clip | Inset | Cell] = [*clips, *insets, *cells]
+        for clip in placed:
+            clip.subject = main_subject(_seconds(shots.subjects, clip))
+            mine = middle(_seconds(shots.tones, clip))
+            clip.gamma = (
+                match(mine, goal, settings.colour_match) if mine and goal else None
+            )
+    return clips, insets, collages
 
 
 def add_revision(
@@ -343,30 +377,9 @@ def add_revision(
     settings = project_settings(folder)
     if insets is None:
         insets = old.insets if old else []
-    insets = [each.model_copy() for each in insets]
     if collages is None:
         collages = old.collages if old else []
-    collages = [each.model_copy(deep=True) for each in collages]
-    cells = [cell for collage in collages for cell in collage.cells]
-    clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
-    if (project_folder(folder) / "shots.json").exists():
-        shots = load_shots(folder)
-        goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
-        for shot in clips:
-            shot.track = (
-                _follow_track(shots.subjects, shot) if settings.framing.follow else []
-            )
-        for inset in insets:
-            inset.track = (
-                _follow_track(shots.subjects, inset) if settings.framing.follow else []
-            )
-        analysed: list[Clip | Inset | Cell] = [*clips, *insets, *cells]
-        for clip in analysed:
-            clip.subject = main_subject(_seconds(shots.subjects, clip))
-            mine = middle(_seconds(shots.tones, clip))
-            clip.gamma = (
-                match(mine, goal, settings.colour_match) if mine and goal else None
-            )
+    clips, insets, collages = framed_parts(folder, settings, clips, insets, collages)
     if effects is None:
         effects = old.effects if old else []
     if sounds is None:
@@ -442,6 +455,21 @@ def move_head(folder: Folder, new: Revision) -> None:
         _setting_inputs(new.settings),
         [revision_path(folder, new), edits / "head.json"],
     )
+
+
+def files_shown(
+    clips: list[Clip], insets: list[Inset], collages: list[Collage]
+) -> set[str]:
+    cells = (cell for collage in collages for cell in collage.cells)
+    return (
+        {clip.file for clip in clips}
+        | {inset.file for inset in insets}
+        | {cell.file for cell in cells}
+    )
+
+
+def used_files(revision: Revision) -> set[str]:
+    return files_shown(revision.clips, revision.insets, revision.collages)
 
 
 def uses_left_out(

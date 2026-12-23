@@ -58,6 +58,7 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver); cut times are always the full song's.
   To find a song by mood, use `pmag recommend` (pmag-driver); it also matches lyrics, such as a song that mentions the sea.
+  For songs the user doesn't have yet, use suggest-songs.
 - **Real sound.** Whether to keep the clips' own sound where it is worth hearing, such as a
   train going past or chatter at a table, or the song alone. Save the answer in
   `--good-moments`.

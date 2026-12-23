@@ -82,3 +82,13 @@ to that draft with `pmag edit restore <revision> --alternative <letter>`. If the
 the words say something about videos in general, keep it as a taste note as above, with
 `--source "variant <id>"`, and tell the user in one line, such as "I noted that you like
 slower pacing."
+
+## My style, on the page
+
+- After new or changed notes, keep the short description true: `pmag taste about` shows it and
+  `pmag taste about "<one or two sentences>"` saves it. Write it from the notes only.
+- When a guess about their taste would change the next video and they haven't said, ask:
+  `pmag taste unsure add "<the note to keep on yes>" --question "<a yes or no question>"
+  --kind like --topic shots`. They answer on the page. Remove one that no longer matters
+  with `pmag taste unsure remove <id>`. When they answer in words, run
+  `pmag taste unsure answer <id> --yes` or `--no`.

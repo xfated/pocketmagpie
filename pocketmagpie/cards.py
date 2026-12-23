@@ -1,0 +1,173 @@
+import re
+from datetime import datetime
+from typing import Any
+
+from pocketmagpie import tags
+from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_files
+from pocketmagpie.comments import Comment, comments
+from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
+from pocketmagpie.project import project_folder
+from pocketmagpie.render import Made
+from pocketmagpie.scan import library
+from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
+
+NAME_CHARACTERS = 60
+SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
+
+CutKey = tuple[str, int]
+
+AUTOMATIC_REASON = re.compile(
+    r"(?:(?P<first>hero shot|must be in the reel), )?"
+    r"(?:(?P<stars>[1-5]) of 5 stars, )?"
+    r"quality (?P<quality>\d+\.\d\d), "
+    r"(?P<fit>\d+)% fit for a (?P<band>low|mid|high)-energy part"
+    r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
+    r"(?P<slow>, slow motion)?"
+)
+FIRST_REASONS = {"hero shot": "A hero shot.", "must be in the reel": "It must be in."}
+QUALITY_WORDS = (
+    (0.7, "Sharp and steady"),
+    (0.5, "Fairly clear"),
+    (0, "Not the sharpest"),
+)
+GOOD_FIT_PERCENT = 70
+FITTING = {"high": "lively like", "mid": "in step with", "low": "calm like"}
+NOT_FITTING = {
+    "high": "calmer than",
+    "mid": "at another pace than",
+    "low": "livelier than",
+}
+
+
+def plain_why(why: str) -> str:
+    found = AUTOMATIC_REASON.fullmatch(why)
+    if not found:
+        return why
+    quality = float(found["quality"])
+    looks = next(words for least, words in QUALITY_WORDS if quality >= least)
+    fits = FITTING if int(found["fit"]) >= GOOD_FIT_PERCENT else NOT_FITTING
+    said = [
+        FIRST_REASONS.get(found["first"]),
+        found["stars"] and f"{found['stars']} of 5 stars.",
+        f"{looks}, and {fits[found['band']]} this part of the song.",
+        found["shots"] and f"One of {found['shots']} shots from this clip.",
+        found["slow"] and "In slow motion.",
+    ]
+    return " ".join(filter(None, said))
+
+
+def short_name(text: str) -> str:
+    first = SENTENCE_END.split(" ".join(text.split()), maxsplit=1)[0].rstrip(".!?")
+    if len(first) <= NAME_CHARACTERS:
+        return first
+    return f"{first[:NAME_CHARACTERS].rsplit(' ', 1)[0]}…"
+
+
+def _model_words(watched: list[dict[str, Any]]) -> str | None:
+    return next(
+        (words for part in watched if (words := part["notes"].get("action_arc"))), None
+    )
+
+
+def _words(clip: dict[str, Any]) -> dict[str, Any]:
+    note = clip["note"]
+    owner = note["text"] if note and note["actor"] in OWNER_ACTORS else None
+    claude = note["text"] if note and not owner else None
+    moment = next((each["text"] for each in clip["moments"]), None)
+    model = _model_words(clip["watched"])
+    described = next(
+        (
+            (who, text)
+            for who, text in (("you", owner), ("claude", claude), ("model", model))
+            if text
+        ),
+        (None, None),
+    )
+    name = owner or moment or claude or model
+    return {
+        "name": short_name(name) if name else clip["clip"],
+        "described_by": described[0],
+        "description": described[1],
+    }
+
+
+def scene_cards(
+    folder: Folder, facts: list[dict[str, Any]], read: Reading
+) -> list[dict[str, Any]]:
+    rows = pick_rows(folder, read)
+    taken = {file.id: file.taken for file in library(folder).files}
+    days = sorted({at.date() for clip in facts if (at := taken[clip["id"]])})
+    tagged = read(lambda: tags.tagged_clips(folder), [])
+    found_tags = {each.clip: [tag.tag for tag in each.tags] for each in tagged}
+    cards = []
+    for clip in facts:
+        at = taken[clip["id"]]
+        cards.append(
+            {
+                "id": clip["id"],
+                "clip": clip["clip"],
+                **_words(clip),
+                "length": clip["length"],
+                "proxy": clip["proxy"],
+                "day": days.index(at.date()) + 1 if at else None,
+                **rows[clip["id"]].model_dump(mode="json", exclude={"clip"}),
+                "tags": found_tags.get(clip["clip"], []),
+                "moments": clip["moments"],
+                "watched": clip["watched"],
+                "watch_failed": clip["watch_failed"],
+            }
+        )
+    return cards
+
+
+def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
+    made: dict[CutKey, datetime] = {}
+    for line in Edit.load_lines(project_folder(folder) / HISTORY):
+        saved: CutKey = (line.alternative, line.revision)
+        made[saved] = min(line.at, made.get(saved, line.at))
+    rendered_first: dict[CutKey, datetime] = {}
+    for video in drafts:
+        head = (video.alternative, video.revision)
+        rendered_first[head] = min(video.at, rendered_first.get(head, video.at))
+    ordered = sorted(
+        rendered_first, key=lambda head: made.get(head, rendered_first[head])
+    )
+    return {head: number for number, head in enumerate(ordered, 1)}
+
+
+def draft_changes(
+    numbers: dict[CutKey, int], head: CutKey, found: list[Comment]
+) -> str | None:
+    letter, revision = head
+    before = max(
+        (other for alt, other in numbers if alt == letter and other < revision),
+        default=0,
+    )
+    notes = [
+        each.done.note
+        for each in found
+        if each.done
+        and each.done.alternative == letter
+        and before < (each.done.revision or 0) <= revision
+    ]
+    return " ".join(dict.fromkeys(notes)) or None
+
+
+def open_notes(found: list[Comment], head: CutKey | None = None) -> int:
+    return sum(
+        each.is_open and head in (None, (each.alternative, each.revision))
+        for each in found
+    )
+
+
+def scene_summary(folder: Folder, drafts: list[Made], read: Reading) -> dict[str, Any]:
+    cut = last_revision(folder)
+    gaps = read(lambda: pick_gaps(folder, used_files(cut)), None) if cut else None
+    return {
+        "waiting": read(lambda: waiting_changes(folder), 0),
+        "added": len(gaps.missing) if gaps else 0,
+        "taken_out": len(gaps.taken_out) if gaps else 0,
+        "open_notes": read(lambda: open_notes(comments(folder)), 0),
+        "next_draft": len(draft_numbers(folder, drafts)) + 1,
+        "has_cut": cut is not None,
+    }
