@@ -26,11 +26,11 @@ First decide from the user's words what the video is for:
 
 - **A plan to follow**, as in "like this", "in this style", "the same as this", or a video added
   with nothing said about it. Go on below.
-- **A standard to reach**, as in "as clean as", "as good as" or "this quality". Look at its
-  storyboards once and at two or three of its joins with
+- **A standard to reach**, as in "as clean as", "as good as" or "this quality". Look once
+  at the `storyboards` of `pmag reference <name> --json`, and at two or three of its joins with
   `pmag frames --reference <name> --start <s> --end <s>`. Write in the brief's `--mood` what makes
-  it good (its finish, its light, why its joins look clean), and leave `--reference` out of the
-  brief. The opening, the words, the shots, the joins and the ending are then yours to invent: a
+  it good (its finish, its light, why its joins look clean), and save no reference
+  (`--reference "" --from-reference ""`). The opening, the words, the shots, the joins and the ending are then yours to invent: a
   viewer who knows that video must not recognize its parts in this one. Using its
   music doesn't make it a plan. Go on with section 2.
 
