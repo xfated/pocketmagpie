@@ -63,3 +63,10 @@ def test_a_moving_centre_follows_its_keys_and_still_reaches_black_at_the_far_cor
     assert last[64, 102] > last[64, 26] * 1.4
     assert first[-1, -1] < 5
     assert last[-1, 0] < 5
+
+
+def test_a_still_vignette_is_the_same_as_one_with_keys_that_stay_put():
+    stays = [{"at": 0, "value": 0.3}, {"at": 2 / 30, "value": 0.3}]
+    still = look_frames("vignette", 128, amount=0.8, size=0.3, colour="#ff3000")
+    keyed = look_frames("vignette", 128, amount=0.8, size=stays, colour="#ff3000")
+    assert abs(still.astype(int) - keyed).max() <= 1
