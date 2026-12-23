@@ -3610,15 +3610,16 @@ def fits_(
     Needs pmag analyse first. stills: stretches where the camera is still for at least
     fits.still_seconds, with the main subject (a person when people are in enough of
     it, else an object: kind, seen, height and centre as parts of the frame; null when
-    it is in view for too little of it, and always null off a Mac) and the median
-    light. On a Mac each still also has cut_out, measured on the middle
+    it is in view for too little of it, and always null off a Mac without the subject
+    finder, pmag models fetch subjects) and the median
+    light. Each still also has cut_out (not off a Mac without the finder), measured on the middle
     fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip,
     start, end and of to get the matte, which is cached): of (people when the subject
     is a person, else things), matte_share (the share of frames with a matte), cover
     (median share of the frame), box and free, the sides (above, left, right) with at
     least fits.free_share of the frame beside the subject, each with share and detail
     (the share of edge pixels there: low is sky or a wall). busy_scenery is true when
-    no frame has a clear subject: no cut-out effect; it is null off a Mac.
+    no frame has a clear subject: no cut-out effect.
     crossings: a foreground object that enters across one edge of a still and leaves
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
@@ -6017,7 +6018,7 @@ def picture_from_clip(
     The picture is read from the original at its full size, cut to the thing's edges and
     kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that
     one frame, judged good: without one it is refused with the pmag cutouts command to
-    run first (people need a Mac). Choose a frame where the whole thing is in the
+    run first. Choose a frame where the whole thing is in the
     picture, sharp and not covered.
     """
     target = _target(of, at_point, guess, also, without, "--at-point")
@@ -6247,7 +6248,8 @@ def list_moments(
     camera (its first and last move, as pmag motion names them). A camera that follows
     a subject can make it still on screen. A moment has no movement when the clip has
     no saved measurements (pmag motion makes them). It has only camera when the
-    subject's path can't be told, as pmag motion says, so always off a Mac.
+    subject's path can't be told, as pmag motion says, so always off a Mac without the
+    subject finder.
 
     With --json, empty fields are left out.
     """

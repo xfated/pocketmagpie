@@ -83,11 +83,9 @@ def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
 
 
 def optional_notes() -> Iterator[str]:
-    if on_linux():
-        yield (
-            "Optional: these need a Mac: the video model, people cut-outs, faces and "
-            "objects for framing, text on screen, sound labels."
-        )
+    if on_linux() and not find_tool("llama-mtmd-cli"):
+        yield "Optional: there is no llama-mtmd-cli, so `pmag watch` will not work."
+        yield "  Fix: brew install llama.cpp"
     if not find_tool("whisper-cli"):
         yield "Optional: there is no whisper-cli, so `pmag captions` will not work."
         yield f"  Fix: {FIX_WHISPER}"

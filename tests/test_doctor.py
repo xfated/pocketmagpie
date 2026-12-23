@@ -62,19 +62,21 @@ def test_linux_without_lsof_is_told_how_to_get_it(linux, capsys):
     assert line == "lsof is missing. Fix: brew install lsof"
 
 
-def test_linux_names_what_needs_a_mac(linux, capsys):
+def test_linux_without_llama_cpp_is_told_how_to_get_it(linux, capsys):
     assert doctor.main() == 0
-    out = capsys.readouterr().out
-    assert (
-        "Optional: these need a Mac: the video model, people cut-outs, faces and "
-        "objects for framing, text on screen, sound labels." in out
-    )
+    assert "Fix: brew install llama.cpp" in capsys.readouterr().out
 
 
-def test_a_mac_is_not_told_what_needs_a_mac(mac, capsys):
+def test_linux_with_llama_cpp_is_told_of_nothing_missing_for_watching(linux, capsys):
+    linux("llama-mtmd-cli")
+    assert doctor.main() == 0
+    assert "llama.cpp" not in capsys.readouterr().out
+
+
+def test_a_mac_is_not_asked_for_llama_cpp(mac, capsys):
     assert doctor.main() == 0
     out = capsys.readouterr().out
-    assert "need a Mac" not in out
+    assert "llama.cpp" not in out
     assert "This Mac has every tool PocketMagpie needs." in out
 
 

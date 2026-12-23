@@ -50,8 +50,8 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 
-# Linux is only used by CI, which has no GPU. The default Linux wheels bring
-# several GB of CUDA libraries with them.
+# Linux runs on the processor, in CI too. The default Linux wheels bring several GB of
+# CUDA libraries with them.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
