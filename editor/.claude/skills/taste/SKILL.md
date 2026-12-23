@@ -51,6 +51,10 @@ There is no fixed style. What the user likes is kept in two places:
 - Give every note a `--topic` and a `--source`, such as "said in the chat" or "comment 4".
 - Read the topic first with `pmag taste --topic <topic> --json`, so that a note is never
   added twice or against another.
+- Keep the list short. What a skill of this kit already says is never saved as a note, wherever it
+  came up (the chat, a comment or a variant): follow the skill and
+  tell the user in one line that it is covered. Save only what is stricter, more specific or
+  different.
 - If a note already says it, `pmag taste edit <id>` it to say it better.
 - If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
 - Two notes that seem to disagree often speak of different things, such as captions of speech
