@@ -1656,6 +1656,13 @@ def test_ahead_crosses_a_gap_evenly(folder, smooth):
     assert np.abs(edges - EVEN_WALK).max() <= 1
 
 
+def test_ahead_ignores_someone_who_comes_in_once_the_passer_by_has_left(folder):
+    walk = 300 - 20 * np.arange(15)
+    edges = walk_edges(folder, [*walk, None, None, None, *[320] * 4])
+    assert np.abs(edges[:10] - walk[:10]).max() <= 6
+    assert (edges[-4:] == 0).all()
+
+
 def test_ahead_without_smoothing_follows_each_frame_but_never_goes_back(folder):
     rights = [300, 300, 300, 200, 200, 200, 260, 260, 260, 120, 120, 120]
     edges = walk_edges(folder, rights, smooth=0)

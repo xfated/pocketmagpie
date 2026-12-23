@@ -16,6 +16,7 @@ MOST_SHAKE_BACK_WIDTH_PART = 0.04
 NEARLY_OUT = 0.2
 CURVE_TERMS = 3
 FULL_WIDTH = 0.99
+HALFWAY = 0.5
 # On a real passer-by, an edge drawn this far inside the coat isn't noticed, while a line of
 # the old place left behind the back is.
 OVERSHOOT_PERCENTILE = 90
@@ -48,7 +49,8 @@ def _over_the_gaps(numbers: NDArray[np.intp], edges: Edges) -> Edges:
 
 
 def _still_filled(edges: Edges) -> NDArray[np.bool_]:
-    filled = edges >= FULL_WIDTH
+    least = np.minimum.accumulate(edges, axis=0)
+    filled = (edges >= FULL_WIDTH) & (least >= HALFWAY)
     return np.logical_or.accumulate(filled[::-1], axis=0)[::-1]
 
 
@@ -71,7 +73,8 @@ def _local_curve_weights(frames: int, sigma: float) -> NDArray[np.float64]:
 
 def _steadied(edges: Edges, sigma: float) -> Edges:
     leaving = edges < FULL_WIDTH
-    if not sigma or not leaving.any():
+    crossing_rows = leaving & (edges > 0)
+    if not sigma or not crossing_rows.any():
         return edges
     steady = edges.copy()
     starts = (~leaving).sum(axis=0)
@@ -81,7 +84,7 @@ def _steadied(edges: Edges, sigma: float) -> Edges:
             len(edges) - start, max(sigma, NARROWEST_SIGMA_FRAMES)
         )
         steady[start:, rows] = weights @ edges[start:, rows]
-    overshoot = np.percentile((steady - edges)[leaving], OVERSHOOT_PERCENTILE)
+    overshoot = np.percentile((steady - edges)[crossing_rows], OVERSHOOT_PERCENTILE)
     return np.where(leaving, steady - max(0, overshoot), 1).astype(np.float32)
 
 
