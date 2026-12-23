@@ -1,12 +1,15 @@
 import json
+import re
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
 from helpers import fails, pmag
 from test_insets import GREEN, box, draft_frames, shots, trip
 
-from pocketmagpie.state import open_folder
+from pocketmagpie import compose
+from pocketmagpie.state import FolderSettings, open_folder
 
 __all__ = ["trip"]
 
@@ -63,6 +66,31 @@ def grown_by_pixels(mask, reach):
 def middle(mask):
     rows, columns = np.nonzero(mask)
     return float(columns.mean()) + 0.5, float(rows.mean()) + 0.5
+
+
+def drawn_chains(monkeypatch):
+    stack, chains = compose.stack, []
+
+    def seen(*args):
+        parts, label = stack(*args)
+        chains.extend(parts)
+        return parts, label
+
+    monkeypatch.setattr(compose, "stack", seen)
+    pmag("render", "--draft")
+    return ";".join(chains)
+
+
+@pytest.mark.parametrize("shadow", [{}, {"shadow": {}}], ids=["bare", "shadow"])
+def test_an_unturned_unblurred_box_is_drawn_by_the_same_filters_as_before(
+    folder, monkeypatch, shadow
+):
+    built(inset(box=MOVING | {"rotation": 0, "motion_blur": 0}, **shadow))
+    chains = drawn_chains(monkeypatch)
+    for added in ("premultiply", "rotate=", "gblur@", "black@0", "floor("):
+        assert added not in chains
+    over = r"\[inset0\]overlay=x='main_w\*[^']*-overlay_w/2':y='main_h\*[^']*-overlay_h/2':"
+    assert re.search(over, chains)
 
 
 def test_a_turned_box_stands_on_its_end_around_the_same_centre(folder):
@@ -166,6 +194,31 @@ def test_the_shadow_stays_under_an_inset_that_turns_and_grows(folder):
         near = grown_by_pixels(covered, 2)
         white = frames[number].min(axis=-1) > 120
         assert not (white & ~near).any(), number
+
+
+NUDGE = keys((0.2, 0.5), (0.4, 0.52))
+
+
+@pytest.mark.parametrize("shadow", [{}, {"shadow": {}}], ids=["bare", "shadow"])
+@pytest.mark.parametrize(
+    ("to", "scales"),
+    [(0.8, (1, 1.6)), (0.8, (0.3, 1)), (1.1, (0.3, 3))],
+    ids=["grows", "grows to full", "to the reel's end"],
+)
+def test_a_blurred_box_still_fits_its_canvas_on_the_frame_after_its_last(
+    folder, to, scales, shadow
+):
+    FolderSettings(presets={"draft": {"long_edge": 960}}).save(
+        folder.state / "folder.json"
+    )
+    grown = BAR | {
+        "x": NUDGE,
+        "scale": keys((0.2, scales[0]), (to, scales[1])),
+        "motion_blur": 0.5,
+    }
+    built(inset(to=to, box=grown, **shadow))
+    [video] = pmag("render", "--draft")["files"]
+    assert Path(video).exists()
 
 
 @pytest.mark.parametrize(
