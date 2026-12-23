@@ -266,6 +266,24 @@ class Laid(State):
         "of the box's height), and cells ({columns, rows, share, hold}) rounds it to "
         "the cells of a grid over the box. Left out: the whole box is shown.",
     )
+    within: Mask | None = Field(
+        default=None,
+        description="{matte, settings, invert, soft, cells}: a second matte that also "
+        "limits the inset, so it shows only where both mattes are white, as for a cell "
+        "of a grid whose lines bend: a string upright as matte and a string level as "
+        "within. Needs matte. A matte that is cut from the inset's own clip, such as "
+        "subject, can only be matte.",
+    )
+    matte_over: insets.MatteOver = Field(
+        default="box",
+        description="box: matte and within are drawn in the inset's box. frame: they "
+        "are drawn at the frame's size, so every place and size of theirs is a part "
+        "of the frame, and the inset shows the part that lies under its box. So the "
+        "cells of a grid whose lines bend share one line's keys and fit with no gap. "
+        "outline then follows the matte and not the box. Needs matte. The box can't "
+        "move, scale or turn by keys and must lie inside the frame. Not with window, "
+        "or a matte cut from the inset's own clip.",
+    )
     window: bool = Field(
         default=False,
         strict=True,
@@ -611,6 +629,8 @@ def _printed_inset(
         "low_cut": inset.low_cut,
         "steady": inset.steady,
         "matte": inset.matte,
+        "within": inset.within,
+        "matte_over": inset.matte_over,
         "window": inset.window,
         "blend": inset.blend,
         "fill": inset.fill,
@@ -1172,6 +1192,22 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
+def _within_problem(each: Laid) -> str | None:
+    if not each.within:
+        return None
+    if not each.matte:
+        return (
+            "within needs a matte, which it limits. "
+            "Fix: give it as matte, or leave out within"
+        )
+    if mattes.cut_from_the_inset(each.within.matte):
+        return (
+            f"the {each.within.matte} matte is cut from the inset's own clip, so it "
+            "can only be matte. Fix: swap matte and within"
+        )
+    return None
+
+
 def _on_one_line(points: Sequence[tuple[float, float]]) -> bool:
     (x, y), *others = points
     return all(
@@ -1231,10 +1267,53 @@ def _outline_problem(each: Laid) -> str | None:
             "outline draws the edge of the matte, and this inset has none. "
             "Fix: give a matte, or leave out outline"
         )
-    if each.matte.soft:
+    if each.matte.soft or (each.within and each.within.soft):
         return (
             "outline is not allowed with a soft matte, which has no edge to draw. "
             "Fix: leave out soft, or outline"
+        )
+    return None
+
+
+def _reaches_outside_the_frame(box: insets.InsetBox) -> bool:
+    left, top, right, bottom = box.still_edges()
+    return (
+        min(left, top) < -insets.ROUNDING_NOISE
+        or max(right, bottom) > 1 + insets.ROUNDING_NOISE
+    )
+
+
+def _matte_over_problem(each: Laid) -> str | None:
+    if each.matte_over == "box":
+        return None
+    if not each.matte:
+        return (
+            "matte_over frame needs a matte, which it draws over the frame. "
+            "Fix: give a matte, or leave out matte_over"
+        )
+    if each.window:
+        return (
+            "matte_over is not allowed with window, where places in the box and in "
+            "the frame agree only for a box as large as the frame. "
+            "Fix: leave out window"
+        )
+    if mattes.cut_from_the_inset(each.matte.matte):
+        return (
+            f"the {each.matte.matte} matte is cut from the inset's own clip, so it "
+            "lies where the picture does. Fix: leave out matte_over"
+        )
+    for name in ("x", "y", "scale", "rotation"):
+        if isinstance(getattr(each.box, name), list):
+            return (
+                f"keys of {name} are not allowed with matte_over frame, because "
+                f"the matte stays on the frame. Fix: give {name} as one number, or "
+                "leave out matte_over"
+            )
+    if _reaches_outside_the_frame(each.box):
+        return (
+            "the box reaches outside the frame, where a matte over the frame is not "
+            "drawn. Fix: move or shrink the box to lie inside the frame, or leave "
+            "out matte_over"
         )
     return None
 
@@ -1253,11 +1332,7 @@ def _window_problem(each: Laid) -> str | None:
                 f"{name} is not allowed with window, because a window stays in place. "
                 f"Fix: give {name} as one number, or leave out window"
             )
-    left, top, right, bottom = box.still_edges()
-    if (
-        min(left, top) < -insets.ROUNDING_NOISE
-        or max(right, bottom) > 1 + insets.ROUNDING_NOISE
-    ):
+    if _reaches_outside_the_frame(box):
         return (
             "the box reaches outside the frame, and a window shows only what is "
             "under it. Fix: move or shrink the box to lie inside the frame, or "
@@ -1299,7 +1374,12 @@ def _inset(
         )
     if problem := _unseen_flash(each):
         return refuse(problem)
-    if problem := _shadow_problem(each) or _outline_problem(each):
+    if problem := (
+        _within_problem(each)
+        or _matte_over_problem(each)
+        or _shadow_problem(each)
+        or _outline_problem(each)
+    ):
         return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
@@ -1361,6 +1441,8 @@ def _inset(
             "low_cut": each.low_cut,
             "steady": each.steady,
             "matte": each.matte,
+            "within": each.within,
+            "matte_over": each.matte_over,
             "window": each.window,
             "blend": each.blend,
             "fill": each.fill,

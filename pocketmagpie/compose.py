@@ -598,7 +598,7 @@ def _shadow_chain(
     assert inset.shadow
     label = f"shadow{number}"
     shape = _shadow_cast(inset, scene.frame[1])
-    still = not inset.paint and (not inset.matte or inset.matte.matte == STILL_MATTE)
+    still = not inset.paint and all(mask.matte == STILL_MATTE for mask in inset.mattes)
     if still:
         outline += ",trim=end_frame=1"
     canvas = _canvas(on, scene)
@@ -768,6 +768,16 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), surround)
 
 
+def _cut_to_the_box(inset: Inset, frame: tuple[int, int]) -> str:
+    if inset.matte_over == "box":
+        return ""
+    across, down = _box_spans(inset, frame)
+    return (
+        f",crop={across.stop - across.start}:{down.stop - down.start}"
+        f":{across.start}:{down.start}"
+    )
+
+
 def _matted(
     on: Placed,
     scene: Scene,
@@ -778,17 +788,37 @@ def _matted(
 ) -> str:
     inset = on.layer.inset
     assert inset.matte
-    skipped = on.first - on.layer.first
+    drawn_at = scene.frame if inset.matte_over == "frame" else size
     if mattes.cut_from_the_inset(inset.matte.matte):
-        return _cut_out_matte(on, scene, size, framing, file, inset.matte)
+        matte = _cut_out_matte(on, scene, size, framing, file, inset.matte)
+    else:
+        matte = _made_matte(on, scene, drawn_at, inset.matte, label)
+    if not inset.within:
+        return matte
+    limit = _made_matte(on, scene, drawn_at, inset.within, f"{label}_within")
+    return _darker_of(matte, limit, scene.fps, label)
+
+
+def _made_matte(
+    on: Placed, scene: Scene, size: tuple[int, int], mask: Mask, label: str
+) -> str:
+    skipped = on.first - on.layer.first
     cache = scene.folder.state / "cache/effects"
     source = _source(on, scene, skipped=0)
-    drawn = matte_frames(
-        inset.matte, size, scene.fps, source.frames, cache, label, source
-    )
+    drawn = matte_frames(mask, size, scene.fps, source.frames, cache, label, source)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
+    )
+
+
+# `blend` pairs frames by their time, and a matte read from a file keeps the coarse
+# time base of the file, so both are timed again in a fine one.
+def _darker_of(first: str, second: str, fps: float, label: str) -> str:
+    timed = f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+    return (
+        f"{first},{timed}[{label}_own];{second},{timed}[{label}_limit];"
+        f"[{label}_own][{label}_limit]blend=all_mode=darken:shortest=1"
     )
 
 
@@ -848,13 +878,18 @@ def _spread(morphology: str, pixels: int) -> str:
 
 
 def _outlined(
-    picture: str, matte: str, outline: Outline, frame_height: int, label: str
+    picture: str,
+    matte: str,
+    outline: Outline,
+    frame_height: int,
+    label: str,
+    cut_to_box: str,
 ) -> tuple[str, str]:
     pixels = _line_pixels(outline.width, frame_height)
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
-        f"[{label}_to_shrink]{_spread('erosion', pixels)}[{label}_core];"
-        f"[{label}_to_grow]{_spread('dilation', pixels)}"
+        f"[{label}_to_shrink]{_spread('erosion', pixels)}{cut_to_box}[{label}_core];"
+        f"[{label}_to_grow]{_spread('dilation', pixels)}{cut_to_box}"
     )
     painted = (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -981,10 +1016,18 @@ def _chain(
     outline = f"[inset{number}_outline]null"
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
+        cut_to_box = _cut_to_the_box(inset, scene.frame)
         if inset.outline:
             picture, matte = _outlined(
-                picture, matte, inset.outline, scene.frame[1], f"inset{number}_edge"
+                picture,
+                matte,
+                inset.outline,
+                scene.frame[1],
+                f"inset{number}_edge",
+                cut_to_box,
             )
+        else:
+            matte += cut_to_box
         if inset.shadow:
             matte += f",split[inset{number}_matte][inset{number}_outline]"
         else:

@@ -48,6 +48,7 @@ TIME_DIGITS = 6
 
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
+Floats = NDArray[np.floating[Any]]
 CHANNELS: dict[PixelFormat, int] = {"rgb24": 3, "gray": 1}
 
 
@@ -522,6 +523,114 @@ def smooth_edged(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
     return np.asarray(
         cv2.addWeighted(blurred, EDGE_CONTRAST, blurred, 0, keeps_mid_grey), np.uint8
     )
+
+
+# The next five were measured on a giraffe clip, 854x1280. The lengths are parts of the
+# picture's height, and the rim cut drops the faint band that mixes in the old background.
+GUIDE_RADIUS = 8 / 1280
+GUIDE_BLUR = 2 / 1280
+EDGE_BAND = 6 / 1280
+GUIDE_FLATNESS = 1e-4
+MIXED_RIM, SOLID_FROM = 0.15, 0.9
+EDGE_TILE = 0.1
+
+
+def guided_edge(
+    matte: NDArray[np.uint8], picture: NDArray[np.uint8]
+) -> NDArray[np.uint8]:
+    height = matte.shape[0]
+    reach, band_reach = (
+        max(1, round(part * height)) for part in (GUIDE_RADIUS, EDGE_BAND)
+    )
+    covered = (matte > HALF).astype(np.uint8)
+    square = np.ones((2 * band_reach + 1,) * 2, np.uint8)
+    band = np.asarray(
+        cv2.dilate(covered, square) - cv2.erode(covered, square), np.uint8
+    )
+    margin = 2 * reach + ceil(4 * GUIDE_BLUR * height)
+    out = covered * np.uint8(255)
+    for rows, columns in _tiles_around(band, max(1, round(EDGE_TILE * height))):
+        window = (_widened(rows, margin), _widened(columns, margin))
+        start = cv2.GaussianBlur(
+            matte[window].astype(np.float32) / 255, (0, 0), GUIDE_BLUR * height
+        )
+        colours = picture[window].astype(np.float32) / 255
+        followed = _colour_guided(colours, np.asarray(start, np.float32), reach)
+        stretched = np.clip(
+            (followed - MIXED_RIM) / (SOLID_FROM - MIXED_RIM), 0, 1
+        ).astype(np.float32)
+        in_window = tuple(
+            slice(part.start - whole.start, part.stop - whole.start)
+            for part, whole in zip((rows, columns), window, strict=True)
+        )
+        in_band = band[rows, columns] > 0
+        out[rows, columns][in_band] = np.round(
+            stretched[in_window][in_band] * 255
+        ).astype(np.uint8)
+    return out
+
+
+def _tiles_around(
+    band: NDArray[np.uint8], side: int
+) -> Iterator[tuple["slice[int, int, None]", "slice[int, int, None]"]]:
+    for top in range(0, band.shape[0], side):
+        for left in range(0, band.shape[1], side):
+            tile = band[top : top + side, left : left + side]
+            x, y, wide, high = cv2.boundingRect(tile)
+            if wide:
+                yield (
+                    slice(top + y, top + y + high),
+                    slice(left + x, left + x + wide),
+                )
+
+
+def _widened(part: "slice[int, int, None]", by: int) -> "slice[int, int, None]":
+    return slice(max(part.start - by, 0), part.stop + by)
+
+
+def _window_mean(values: Floats, reach: int) -> Floats:
+    side = (2 * reach + 1,) * 2
+    mean = cv2.boxFilter(values, -1, side, borderType=cv2.BORDER_REFLECT)
+    return np.asarray(mean, np.float32)
+
+
+def _colour_guided(colours: Floats, alpha: Floats, reach: int) -> Floats:
+    mean_colour = _window_mean(colours, reach)
+    mean_alpha = _window_mean(alpha, reach)
+    with_alpha = _window_mean(colours * alpha[..., None], reach)
+    with_alpha -= mean_colour * mean_alpha[..., None]
+    squares = _window_mean(colours * colours, reach) - mean_colour * mean_colour
+    red, green, blue = (mean_colour[..., each] for each in range(3))
+    crossed = colours * colours[..., [1, 2, 0]]
+    crosses = _window_mean(crossed, reach) - mean_colour * mean_colour[..., [1, 2, 0]]
+    slope = _solved_symmetric(
+        (squares + GUIDE_FLATNESS, crosses),
+        (with_alpha[..., each] for each in range(3)),
+    )
+    offset = mean_alpha - slope[0] * red - slope[1] * green - slope[2] * blue
+    followed = _window_mean(offset, reach)
+    followed += (_window_mean(np.dstack(slope), reach) * colours).sum(-1)
+    return followed
+
+
+def _solved_symmetric(
+    matrix: tuple[Floats, Floats],
+    wanted: Iterable[Floats],
+) -> tuple[Floats, Floats, Floats]:
+    diagonal, others = matrix
+    s00, s11, s22 = (diagonal[..., each] for each in range(3))
+    s01, s12, s02 = (others[..., each] for each in range(3))
+    first, second, third = wanted
+    low10, low20 = s01 / s00, s02 / s00
+    pivot1 = s11 - low10 * s01
+    low21 = (s12 - low20 * s01) / pivot1
+    pivot2 = s22 - low20 * s02 - low21 * low21 * pivot1
+    second = second - low10 * first
+    third = third - low20 * first - low21 * second
+    x2 = third / pivot2
+    x1 = second / pivot1 - low21 * x2
+    x0 = first / s00 - low10 * x1 - low20 * x2
+    return x0, x1, x2
 
 
 @cache

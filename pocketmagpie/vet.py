@@ -238,6 +238,8 @@ def _drawn(reel: _Reel) -> Iterator[Place]:
 def _insets(reel: _Reel) -> Iterator[Place]:
     for number, inset in enumerate(reel.cut.insets):
         matte = f" with a {inset.matte.matte} matte" if inset.matte else ""
+        if inset.within:
+            matte += f" within a {inset.within.matte} matte"
         yield from _place_over(
             reel,
             f"i{number + 1}",

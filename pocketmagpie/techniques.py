@@ -33,6 +33,7 @@ EXAMPLE_LONG_EDGE = 480
 EXAMPLE_STILLS = 6
 REEL_TIMES = frozenset({"from", "to", "until", "lands", "at"})
 MATTE_TIMES = frozenset({"lands", "at"})
+MATTE_KEYS = frozenset({"matte", "within"})
 OWN_TIMES = frozenset({"then", "mask"})
 SAME_TIME = 1e-6
 SUFFIXES = (".json", ".mp4", ".jpg")
@@ -160,7 +161,7 @@ def _moved(
             if key in OWN_TIMES
             else change(each)
             if key in times and isinstance(each, int | float)
-            else _moved(each, change, MATTE_TIMES if key == "matte" else times)
+            else _moved(each, change, MATTE_TIMES if key in MATTE_KEYS else times)
         )
         for key, each in value.items()
     }

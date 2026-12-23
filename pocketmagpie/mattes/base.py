@@ -119,12 +119,11 @@ def check(
 
 
 def inset_problem(inset: "Inset", fps: float) -> str | None:
-    assert inset.matte
-    check_inset = find(inset.matte.matte).extra.get("for_inset")
-    problem: str | None = (
-        check_inset(inset.matte.settings, inset, fps) if check_inset else None
-    )
-    return problem
+    for mask in inset.mattes:
+        check_inset = find(mask.matte).extra.get("for_inset")
+        if check_inset and (problem := check_inset(mask.settings, inset, fps)):
+            return str(problem)
+    return None
 
 
 def grey_frames(on: Window, lum: str) -> str:
