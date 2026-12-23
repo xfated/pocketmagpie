@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import captions, eyes, models, sam, text_engine
 from pocketmagpie.cli import app
+from pocketmagpie.sound import yamnet
 from pocketmagpie.state import Folder, active_folder, activities
 
 ROOT = Path(__file__).parents[1]
@@ -40,6 +41,7 @@ def offline(tmp_path, monkeypatch):
     monkeypatch.setattr(eyes, "pinned", lambda: False)
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(text_engine, "fetch", lambda: None)
     return tmp_path
 

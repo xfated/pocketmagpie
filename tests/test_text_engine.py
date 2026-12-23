@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import captions, localmodel, sam, text_engine
 from pocketmagpie.cli import app
+from pocketmagpie.sound import yamnet
 from pocketmagpie.state import Config, UserError, config_path
 
 SHELL = ".cache/hyperframes/chrome/chrome-headless-shell/1/mac/chrome-headless-shell"
@@ -274,6 +275,7 @@ def test_models_fetch_gets_the_text_parts_on_every_computer(monkeypatch, args):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0
     assert "The parts that draw text are ready." in result.stdout
