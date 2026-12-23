@@ -126,7 +126,10 @@ def measured_sounds(
         if (voice := mix.effect_voice_of(number, use, reel, warnings))
     ]
     each_alone = [mix.Voices([voice]) for _, _, voice in placed]
-    everything_else = mix.voices(cut.model_copy(update={"sounds": []}), reel, [])
+    spoken = [voice for _, use, voice in placed if use.voice]
+    everything_else = mix.voices(
+        cut.model_copy(update={"sounds": []}), reel, []
+    ).also_ducked_by(spoken)
     with ThreadPoolExecutor(DECODED_AT_ONCE) as pool:
         under, *alone = pool.map(
             lambda heard: _heard_powers(heard, reel.length),
@@ -135,6 +138,9 @@ def measured_sounds(
     found = []
     for (number, use, _), effect in zip(placed, alone, strict=True):
         stands_out, louder = compare(effect, under)
+        found_problem = problem(stands_out, louder, checks)
+        if use.voice and found_problem == "loud":
+            found_problem = None
         found.append(
             SoundLevel(
                 number=number,
@@ -142,7 +148,7 @@ def measured_sounds(
                 at=use.at,
                 stands_out=stands_out,
                 louder=louder,
-                problem=problem(stands_out, louder, checks),
+                problem=found_problem,
             )
         )
     return SoundLevels(sounds=found, warnings=warnings)

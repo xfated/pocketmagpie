@@ -61,6 +61,16 @@ class Voices(NamedTuple):
     duck: Duck | None = None
     keys: tuple[Voice, ...] = ()
     tail: Seconds = 0
+    silent: tuple[Voice, ...] = ()
+
+    def also_ducked_by(self, unheard: list[Voice]) -> "Voices":
+        if not self.duck or not unheard:
+            return self
+        return self._replace(
+            each=[*self.each, *unheard],
+            keys=(*self.keys, *unheard),
+            silent=tuple(unheard),
+        )
 
     @property
     def song(self) -> Voice:
@@ -101,10 +111,26 @@ class Voices(NamedTuple):
             for name, voice in zip(names, self.each, strict=True)
             if voice in self.keys
         ]
+        silent = [
+            name
+            for name, voice in zip(names, self.each, strict=True)
+            if voice in self.silent
+        ]
         if self.duck and keyed:
-            lines += _ducked(self.duck, names[0], keyed, length)
             rest = [name for name in names[1:] if name not in keyed]
-            names = ["[ducked]", "[heard]", *rest]
+            heard = ["[heard]"]
+            if silent:
+                audible = [name for name in keyed if name not in silent]
+                heard = [f"{name[:-1]}_heard]" for name in audible]
+                keyed = [f"{name[:-1]}_key]" for name in audible] + silent
+                lines += [
+                    f"{name}asplit=2{name[:-1]}_key]{name[:-1]}_heard]"
+                    for name in audible
+                ]
+            lines += _ducked(self.duck, names[0], keyed, length)
+            if silent:
+                lines.append("[heard]anullsink")
+            names = ["[ducked]", *heard, *rest]
         stages = [
             _at_least(length, names),
             f"atrim=duration={length:.6f}",

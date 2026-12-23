@@ -1560,11 +1560,14 @@ def captions(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Turn the speech in the cut's clips into text, with its time in the reel.
+    """Turn the speech in the cut's clips and placed voices into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times,
-    its speed, its sound_before or its sound_after change.
+    once. A placed sound with voice has its words too: a generated one brings them, and a
+    recorded one is heard once. With no speech model, a cut whose shots are all silent and
+    whose voices are all generated gets the voices' words, and not_heard names the clips.
+    The text is kept in the project, and is out of date when a clip, its times, its speed,
+    its sound_before, its sound_after or a placed voice change.
     """
     folder = announced_folder()
     if dry_run:
@@ -1572,7 +1575,7 @@ def captions(
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
-            say(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+            say(f"It would listen to {len(needed)}: {' '.join(needed)}")
         return
     made = speech.make_captions(folder, language)
     found = made.captions
@@ -1585,11 +1588,19 @@ def captions(
                 "reused": made.reused,
                 "captions": [each.model_dump() for each in found.captions],
             }
+            | ({"not_heard": made.not_heard} if made.not_heard else {})
         )
         return
     for each in found.captions:
-        say(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
-    say(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
+        say(
+            f"{each.start:7.2f}-{each.end:.2f} s  {each.sound or each.clip:3}  {each.text}"
+        )
+    say(f"{len(found.captions)} captions ({made.transcribed} clips and sounds heard).")
+    if made.not_heard:
+        say(
+            f"Not heard, with no speech model: {' '.join(made.not_heard)}. "
+            "Fix: pmag models fetch whisper"
+        )
 
 
 @app.command()
@@ -3045,7 +3056,7 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
 def sound_levels_(as_json: Json = False) -> None:
     """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
 
-    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
     """
     found = sound_levels(announced_folder())
     if as_json:
