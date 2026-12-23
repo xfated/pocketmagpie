@@ -316,7 +316,7 @@ Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "setti
 white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
 `soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
 too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
-draws (such as flat, paper, shape, path, text, overlay, grid, light_leak, flare, rain, gate) adds to the shot: `add` or
+draws (such as flat, paper, shape, path, text, overlay, grid, light_leak, flare, rain, gate, screen) adds to the shot: `add` or
 `screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
 `soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
 of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that

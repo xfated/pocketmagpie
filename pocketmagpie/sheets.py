@@ -119,7 +119,7 @@ class FrameSheet(State):
 
 
 def _local_wall_time(taken: datetime | None) -> str | None:
-    return taken and taken.replace(tzinfo=None).isoformat(timespec="seconds")
+    return taken.replace(tzinfo=None).isoformat(timespec="seconds") if taken else None
 
 
 def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:

@@ -305,6 +305,10 @@ def test_a_histogram_refuses_a_blend_with_a_fix(tmp_path):
         ({"parts": [words("a\nb")]}, "one line.*Fix"),
         ({"parts": [DOT], "clock": "today"}, "clock.*2026-10-24T11:01:08"),
         ({"parts": [{"part": "histogram"}] * 2}, "one histogram.*Fix"),
+        (
+            {"parts": [{"part": "histogram", "x": [{"at": 0, "value": 0.2}]}]},
+            "histogram stays.*Fix",
+        ),
         ({"parts": [words("a", font="Nope Sans")]}, "font set.*Fix"),
         ({"parts": [{**DOT, "from": 1, "to": 1}]}, "after from.*Fix"),
         (

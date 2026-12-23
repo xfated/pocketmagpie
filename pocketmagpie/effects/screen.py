@@ -215,6 +215,12 @@ class HistogramPart(Placed):
     height: float = Field(default=0.056, gt=0, le=1)
     colour: Colour = "#e1e1e1"
 
+    @model_validator(mode="after")
+    def _stays_in_one_place(self) -> Self:
+        if any(isinstance(place, list) for place in (self.x, self.y)):
+            raise ValueError("a histogram stays in one place. Fix: one x and one y")
+        return self
+
 
 type AnyPart = Annotated[
     TextPart
@@ -277,7 +283,7 @@ PARTS_HELP = (
     "meter: width, height, cells, level (keyed; left out: it moves by itself from "
     "seed), colour, high, high_from. "
     "histogram (one at most): width, height, colour: the brightness of the shot under "
-    "it, frame by frame."
+    "it, frame by frame, in one place: its x and y take no keys."
 )
 
 
