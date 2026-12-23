@@ -37,8 +37,8 @@ PAGE_PROMPT = (
     "comments, render a draft, and say in one or two sentences what changed."
 )
 BUSY_IN_A_TERMINAL = (
-    "Claude is busy in a terminal window on this Mac, so this was not sent. Quit "
-    "Claude there, then send it again."
+    "Claude is open in a terminal window on this Mac, so this was not sent. Quit "
+    "Claude there and open this page again, then send it again."
 )
 NOT_SIGNED_IN = (
     "Claude Code isn't signed in on this Mac. Open Claude Code once, sign in, then "
@@ -213,7 +213,17 @@ class Talk:
             working = self._worker is not None and self._own == folder.own
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
-        return {"lines": said + waiting, "working": working}
+        return {
+            "lines": said + waiting,
+            "working": working,
+            "in_terminal": chat.is_running_in_a_terminal(),
+        }
+
+    def bring_from_terminal(self, folder: Folder) -> None:
+        if session := chat.end_in_terminal_and_give_session():
+            _add(folder, session=session)
+        elif chat.is_running_in_a_terminal():
+            raise UserError(BUSY_IN_A_TERMINAL)
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

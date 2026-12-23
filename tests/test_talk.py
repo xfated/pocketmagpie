@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import time
 
@@ -235,7 +236,11 @@ def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
     until(claude)
     tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
-    assert talking.state(reel) == {"lines": [], "working": False}
+    assert talking.state(reel) == {
+        "lines": [],
+        "working": False,
+        "in_terminal": False,
+    }
     talking.send(reel, "hello")
     claude.go()
     until(lambda: not any("waiting" in line for line in talking.state(reel)["lines"]))
@@ -265,3 +270,60 @@ def test_stop_and_a_broken_talk_leave_the_messages_of_other_tracks(
         ("you", "for the reel"),
         ("claude", "Heard for the reel"),
     ]
+
+
+TERMINAL_CHAT = """
+import sys
+from pocketmagpie import chat
+
+class App:
+    def stop(self):
+        print("app stopped", flush=True)
+
+chat.start_app = lambda *asked: App()
+chat._say_where_the_app_is = lambda app: None
+sys.exit(chat.start(4793, None))
+"""
+WAITING_CLAUDE = f"""#!{sys.executable}
+import json, sys, time
+from pathlib import Path
+
+(Path(__file__).parent / "terminal.json").write_text(json.dumps(sys.argv[1:]))
+time.sleep(60)
+"""
+
+
+def test_the_page_carries_on_the_conversation_of_the_terminal(
+    claude, folder, talking, tmp_path
+):
+    program = tmp_path / "programs/claude"
+    program.write_text(WAITING_CLAUDE)
+    chat.install_kit()
+    terminal = subprocess.Popen(
+        [sys.executable, "-c", TERMINAL_CHAT], stdout=subprocess.PIPE, text=True
+    )
+    started = tmp_path / "programs/terminal.json"
+    until(lambda: started.exists() and started.read_text().endswith("]"))
+    program.write_text(FAKE)
+    assert talking.state(folder)["in_terminal"]
+    with pytest.raises(UserError, match="open in a terminal"):
+        talking.send(folder, "hello")
+
+    talking.bring_from_terminal(folder)
+    out, _ = terminal.communicate(timeout=10)
+    assert (terminal.returncode, chat.MOVED_NOTE in out) == (0, True)
+    assert "app stopped" not in out
+    assert not talking.state(folder)["in_terminal"]
+    talking.send(folder, "hello")
+    assert said(talking, folder)[-1] == ("claude", "Heard hello")
+    args = json.loads(started.read_text())
+    session = args[args.index("--session-id") + 1]
+    [call] = claude()
+    assert call["args"][call["args"].index("--resume") + 1] == session
+
+
+def test_a_terminal_chat_that_cannot_move_is_left_alone(claude, folder, talking):
+    with chat.chat_lock(), pytest.raises(UserError, match="Quit Claude there"):
+        talking.bring_from_terminal(folder)
+    talking.bring_from_terminal(folder)
+    assert talk.conversation(folder).session is None

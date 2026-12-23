@@ -654,11 +654,23 @@ def exiting_on_hangup(
             signal.signal(number, handler)
 
 
+_attached: list[subprocess.Popen[bytes]] = []
+
+
 def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
     process = subprocess.Popen(command, cwd=cwd, env=env)
-    with exiting_on_hangup(ignoring_interrupt=True):
-        code = process.wait()
+    _attached.append(process)
+    try:
+        with exiting_on_hangup(ignoring_interrupt=True):
+            code = process.wait()
+    finally:
+        _attached.remove(process)
     return 128 - code if code < 0 else code
+
+
+def end_attached() -> None:
+    for process in _attached:
+        process.terminate()
 
 
 LOOK_EVERY_SECONDS = 0.25

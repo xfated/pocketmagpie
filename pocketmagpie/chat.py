@@ -7,13 +7,17 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import sys
+import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from types import FrameType
 from typing import NamedTuple
 
 from pydantic import AwareDatetime, Field, ValidationError
@@ -69,6 +73,10 @@ PAGE_PATH = "/api/page"
 APP_TITLE = b"<title>PocketMagpie</title>"
 MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
+MOVE_SIGNAL = signal.SIGUSR1
+MOVE_SECONDS = 15
+MOVED_NOTE = "Claude and this conversation moved to the PocketMagpie page."
+STILL_IN_A_TERMINAL = "Claude is still open in Terminal. Quit it there, then try again."
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
     "Fix: go back to it, or quit it first."
@@ -375,6 +383,7 @@ class RunningChat(State):
     pane: str | None
     started: AwareDatetime | None = None
     page: bool = Field(default=False, exclude_if=lambda page: not page)
+    session: str | None = Field(default=None, exclude_if=lambda session: not session)
 
 
 def busy_words(running: RunningChat) -> str:
@@ -409,6 +418,35 @@ def is_running_in_a_terminal() -> bool:
     return running is not None and not running.page
 
 
+def end_in_terminal_and_give_session() -> str | None:
+    running = running_chat()
+    if not running or running.page or not running.session:
+        return None
+    with suppress(ProcessLookupError):
+        os.kill(running.pid, MOVE_SIGNAL)
+    end = time.monotonic() + MOVE_SECONDS
+    while is_running_in_a_terminal():
+        if time.monotonic() > end:
+            raise UserError(STILL_IN_A_TERMINAL)
+        time.sleep(APP_POLL_SECONDS)
+    return running.session
+
+
+@contextmanager
+def _moving_when_asked() -> Iterator[threading.Event]:
+    moved = threading.Event()
+
+    def move(number: int, frame: FrameType | None) -> None:
+        moved.set()
+        tools.end_attached()
+
+    before = signal.signal(MOVE_SIGNAL, move)
+    try:
+        yield moved
+    finally:
+        signal.signal(MOVE_SIGNAL, before)
+
+
 def _written_by_holder(fd: int) -> RunningChat:
     try:
         return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))
@@ -422,7 +460,7 @@ def _pane() -> str | None:
 
 
 @contextmanager
-def chat_lock(*, page: bool = False) -> Iterator[None]:
+def chat_lock(*, page: bool = False, session: str | None = None) -> Iterator[None]:
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -436,6 +474,7 @@ def chat_lock(*, page: bool = False) -> Iterator[None]:
             pane=None if page else _pane(),
             started=datetime.now().astimezone(),
             page=page,
+            session=session,
         )
         os.ftruncate(fd, 0)
         os.pwrite(fd, mine.model_dump_json().encode(), 0)
@@ -521,7 +560,9 @@ def _start_on_the_track_the_user_is_on() -> None:
 
 def start(port: int, wait: str | None) -> int:
     require_claude()
-    with chat_lock():
+    session = str(uuid.uuid4())
+    command = [COMMAND[0], "--session-id", session, *COMMAND[1:]]
+    with _moving_when_asked() as moved, chat_lock(session=session):
         _start_on_the_track_the_user_is_on()
         app = None
         try:
@@ -529,10 +570,13 @@ def start(port: int, wait: str | None) -> int:
             app = start_app(port, say, "pmag chat", "pmag app --restart")
             if app:
                 _say_where_the_app_is(app)
-            code = tools.run_attached(COMMAND, installed_kit(), session_env())
+            code = tools.run_attached(command, installed_kit(), session_env())
         finally:
-            if app:
+            if app and not moved.is_set():
                 app.stop()
+    if moved.is_set():
+        say(MOVED_NOTE)
+        return 0
     if is_failure_exit(code):
         note = claude_failed_note(code, "/ai" if wait else "pmag chat")
         if wait:
