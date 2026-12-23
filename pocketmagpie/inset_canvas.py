@@ -1,33 +1,17 @@
 import math
 from typing import NamedTuple
 
-from pocketmagpie.effects.base import shown_at
+from pocketmagpie.effects.base import LARGEST_SIGMA, shown_at
 from pocketmagpie.insets import POSITION, ROTATION, InsetBox
-from pocketmagpie.keys import expression, on_frames, sendcmd_script
+from pocketmagpie.keys import expression, moved_in_a_frame, on_frames, sendcmd_script
 from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
 
 # The same as in layers/text.html, so that titles and insets blur alike.
 LEAST_BLURRED_MOVEMENT = 0.5
-# gblur takes 0 to 1024, and a sigma of 0 is never sent to it.
 LEAST_DEVIATION = 0.1
-MOST_DEVIATION = 1024
 SPARE_PIXELS = 1
 
 Deviations = tuple[float, float]
-
-
-def moved_in_a_frame(positions: list[float], number: int) -> float:
-    def step(to: int) -> float | None:
-        if 0 < to < len(positions):
-            return positions[to] - positions[to - 1]
-        return None
-
-    before, after = step(number), step(number + 1)
-    if before is None or after is None:
-        return before or after or 0
-    if before * after <= 0:
-        return 0
-    return min(before, after, key=abs)
 
 
 def deviations(
@@ -53,10 +37,6 @@ def deviations(
     return [on(number) for number in range(len(frames))]
 
 
-def turns(box: InsetBox) -> bool:
-    return box.rotation != 0
-
-
 class Canvas(NamedTuple):
     box: InsetBox
     smear: list[Deviations]
@@ -64,12 +44,16 @@ class Canvas(NamedTuple):
     fps: float
 
     @property
+    def turns(self) -> bool:
+        return self.box.rotation != 0
+
+    @property
     def needed(self) -> bool:
-        return turns(self.box) or any(map(any, self.smear))
+        return self.turns or any(map(any, self.smear))
 
     def size(self, picture: tuple[int, int]) -> tuple[int, int]:
         room = [math.ceil(BLUR_REACH_IN_SIGMAS * max(way)) for way in zip(*self.smear)]
-        held = [math.hypot(*picture)] * 2 if turns(self.box) else picture
+        held = [math.hypot(*picture)] * 2 if self.turns else picture
         wide, high = (
             math.ceil((edge + 2 * (reach + SPARE_PIXELS)) / 2) * 2
             for edge, reach in zip(held, room, strict=True)
@@ -85,7 +69,7 @@ class Canvas(NamedTuple):
         )
 
     def _turned(self, shown: range) -> str:
-        if not turns(self.box):
+        if not self.turns:
             return ""
         time = f"(t+{shown.start / self.fps:.6f})"
         degrees = expression(self.box.rotation, self.fps, ROTATION, variable=time)
@@ -99,7 +83,7 @@ class Canvas(NamedTuple):
 
         def sigmas(number: int) -> dict[str, float]:
             return {
-                option: min(MOST_DEVIATION, max(LEAST_DEVIATION, deviation))
+                option: min(LARGEST_SIGMA, max(LEAST_DEVIATION, deviation))
                 for option, deviation in zip(
                     ("sigma", "sigmaV"), smear[number], strict=True
                 )
