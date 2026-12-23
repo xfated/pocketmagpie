@@ -85,7 +85,8 @@ The values here are made up. Only the keys are fixed.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
-  and lowers the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  and lowers the song by itself while the clips' own sound, or a placed sound with
+  `"voice": true`, is loud. It follows loudness only, so wind
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
   under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
   the dip up to that long before the sound, and keeps the song low across pauses shorter than
@@ -201,9 +202,30 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   photo shot or inset can be any length. Automatic assembly leaves photos out: place them
   with `pmag build`.
 
+## Voiceover
+
+- Ask whose voice it is before you make one: the user's own recording, or a generated voice.
+  For their own, ask them to record it and run `/sounds add <file>` in the `pmag` pane.
+- For a generated one, `pmag sounds voices --json` lists the voices, the best graded first,
+  and `pmag sounds say "<text>" --name <name> --voice <voice>` makes the sound (`--speed` 0.5
+  to 2). It speaks English only, on a Mac, and none of the voices copies a person. If the
+  voice model is missing, ask the user before `pmag models fetch voice`, a download of
+  several hundred MB.
+- The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or
+  a title can meet it. A line break in the text is a longer pause than a full stop.
+- A place name or other name can come out wrong: respell it as it sounds in the text, and
+  write it right in any title. Put a name that a title shows in a sound of its own, so that
+  you can place it to land on the title.
+- Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
+  in `mix`) and `pmag captions` writes its words. `low_cut`, `high_cut` and `echo`
+  (`{"delay": seconds, "strength": 0 to 0.9}`) treat any placed sound. An echo makes it end
+  later.
+- You can't hear it. Ask the user how it sounds, the voice, the names and the level.
+
 ## Speech and captions
 
-`pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
+`pmag captions --json` gives what is said in the clips and by placed voices, with its time in
+the reel. Show it, or any title,
 name or date, with the `text` effect: `pmag effects text` lists its settings.
 
 ## Choosing fonts

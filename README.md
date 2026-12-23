@@ -289,6 +289,20 @@ video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, t
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It uses the speech model that `just setup` downloads.
 
+**Voiceovers.** Record your own voice and add it with `pmag sounds add`, or have your Mac say a
+text in a generated English voice. That needs a model of several hundred MB, which only
+`pmag models fetch voice` downloads:
+
+```bash
+pmag models fetch voice
+pmag sounds voices
+pmag sounds say "Next stop, the harbour." --name stop1 --voice bf_emma
+```
+
+Or just ask Claude for a voiceover. It can dip the song under the voice, and `pmag captions`
+writes its words. A recording can be treated too, with cuts of low and high sound and an echo. The voices
+are fixed ones: none is a copy of a real person's.
+
 **Alternatives.** Ask for up to three different cuts of the same footage with
 `pmag assemble --alternatives 3`, then switch between them with `pmag edit pick b`.
 
@@ -475,7 +489,8 @@ but only to `~/Downloads`.
 
 `just setup` installs only what is missing and never upgrades tools you already have. Models are
 downloaded once and then work offline. Run the check of your Mac again at any time with
-`just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing.
+`just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing,
+except the voice model: get that one with `pmag models fetch voice`.
 
 <details>
 <summary>What gets installed, and why</summary>
@@ -495,6 +510,7 @@ downloaded once and then work offline. Run the check of your Mac again at any ti
 | Speech model | Turns speech into text, for captions |
 | Video model | Watches your clips and writes down what happens (about 3 GB) |
 | Cut-out model | Cuts out and follows things in a shot |
+| Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
 

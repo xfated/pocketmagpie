@@ -19,6 +19,7 @@ are covered by the automatic checks below.
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program with Node 22.19 or newer and its usage reports off. Installed by `pmag models fetch text`, without running any package's own code, with the Chrome headless shell that it downloads. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
 | mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, installed by `pmag models fetch watch`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
 | SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, installed by `pmag models fetch cutouts`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
+| Kokoro-82M (ONNX weights and 15 voices), kokoro-onnx 0.6.1, onnxruntime, phonemizer, espeak-ng (in espeakng-loader) | Speech from text with `pmag sounds say`, in `pocketmagpie/engines/say_onnx.py`. A separate program with its own lock file, installed only by `pmag models fetch voice`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network. phonemizer and espeak-ng are GPL: only that program loads them, and `pmag` never does | hexgrad (Kokoro), onnx-community (ONNX weights), thewh1teagle (kokoro-onnx, espeakng-loader), Microsoft (onnxruntime), bootphon (phonemizer), espeak-ng | Apache 2.0 (Kokoro), MIT (kokoro-onnx, onnxruntime, espeakng-loader), GPL 3.0 (phonemizer, espeak-ng) | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
 | **Development** | | | | |
@@ -59,6 +60,11 @@ The SAM 2.1 program is the same: its packages are locked in
 `~/.pocketmagpie/engines/sam_torch`, and its weights are downloaded only by
 `pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
 
+The voice program is the same: its packages are locked in
+`pocketmagpie/engines/say_onnx.py.lock` and installed into
+`~/.pocketmagpie/engines/say_onnx`, and its weights are downloaded only by
+`pmag models fetch voice`, at the revision and file hashes in `say_models.json`.
+
 HyperFrames and what it brings in are locked in `pocketmagpie/engines/text/package-lock.json`,
 with a hash for each package. To update it: change the version in `package.json` there and
 `VERSION` in `pocketmagpie/text_engine.py`, then in that folder run
@@ -80,8 +86,8 @@ effect and the `text` matte, so that finished videos are drawn again.
 - CI fails on a package with a known vulnerability. It also runs weekly.
 - Tests fail on any deprecation warning.
 
-To update the packages of the video model or of the cut-out model: set `exclude-newer` in the script's header to a date at least 7 days ago, run
-`uv lock --script pocketmagpie/engines/watch_mlx.py` (or `sam_torch.py`), and commit the lock file. A security
+To update the packages of the video, cut-out or voice model: set `exclude-newer` in the script's header to a date at least 7 days ago, run
+`uv lock --script pocketmagpie/engines/watch_mlx.py` (or `sam_torch.py` or `say_onnx.py`), and commit the lock file. A security
 fix less than 7 days old follows step 3 below, with `exclude-newer-package` in the same
 header.
 

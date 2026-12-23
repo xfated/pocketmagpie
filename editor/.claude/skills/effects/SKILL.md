@@ -105,7 +105,7 @@ also lists the recordings (`recordings`).
 |---|---|---|
 | motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
 | cinematic | trailer weight: builds, big arrivals, falls, tension | `impact`, `braam`, `sub_drop`, `downer`, `drone`, `tonal_riser`, `reverse_cymbal`, `ping`, `sting`, `heartbeat`, `whip`, `ringing` |
-| vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer` |
+| vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer`, `chime` |
 | nature and people | the sound of the place, water, weather, birds and insects, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause`, `birds`, `stream`, `waterfall`, `underwater` |
 
 - Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
@@ -213,6 +213,8 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 A recipe with a `subject` matte or an `object` needs a cut-out of each object over the time
 shown, so a Mac (see **Cut-outs**).
 
+- **Station announcer**, two chime notes and then a voice as if from the platform speakers. Make the two sounds first (`pmag sounds make chime --name chime1`, and `pmag sounds say` for the words; build-edit, Voiceover): `{"sounds": [{"sound": "chime1", "at": 1.0, "volume": -8}, {"sound": "announce", "at": 2.8, "voice": true, "low_cut": 300, "high_cut": 3500, "echo": {"delay": 0.18, "strength": 0.3}}], "mix": {"duck": {"threshold": -30, "ratio": 4, "attack": 0.5, "release": 1.0, "lead": 0.5}}}`
+  **Ask:** whether the words are clear; less `echo` and a lower `low_cut` if they aren't.
 - **Flash cut**, a white dip on a downbeat with a hit: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
 - **White flash cut**, the picture jumps to white on the cut and the next shot comes out of it fast: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white", "fade_out": 0, "ease": "cubic-out"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
