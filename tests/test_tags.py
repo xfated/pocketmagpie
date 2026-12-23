@@ -67,6 +67,13 @@ def spans_of(folder, tag, clip="c001"):
         ("A woman presents a cake.", ["cake", "people"]),
         ("This isn't a whale, it's a balloon.", ["balloon"]),
         ("Not a whale but a balloon.", ["balloon"]),
+        ("No way! A balloon.", ["balloon"]),
+        ("People wait by a trail. They walk.", ["walking", "trail", "people"]),
+        (
+            "Two dogs play near people. The dogs sit. They run.",
+            ["dog", "animal", "people"],
+        ),
+        ("A bird's-eye view of a train car and light trails.", ["train"]),
         ("A waterfall fills a pool.", ["waterfall"]),
         ("A bird searches for food.", ["bird", "animal"]),
         ("There is no car, and nobody sees a boat.", ["boat"]),
@@ -258,6 +265,14 @@ def test_left_out_and_unknown_clips_are_refused(folder, watched):
         tags.tagged_clips(folder, ["c009"])
 
 
+def test_a_clip_whose_file_is_missing_is_refused(folder, watched):
+    path = folder.state / "library.json"
+    path.write_text(path.read_text().replace('"missing": false', '"missing": true', 1))
+    for change in (tags.add_tags, tags.remove_tags):
+        with pytest.raises(UserError, match="The file of c001 is missing"):
+            change(folder, "car", ["c001"])
+
+
 def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     empty = pmag("tags").stdout
     assert "Fix: pmag watch --all --background" in empty
@@ -340,6 +355,7 @@ def test_the_owner_can_correct_what_the_model_said(folder, watched, monkeypatch)
         ("Walking along the trail.", ["walking", "trail"]),
         ("Grandma walks on the trail.", ["walking", "trail", "people"]),
         ("The dog walks.", ["dog", "animal"]),
+        ("We hiked to the cave.", ["walking", "cave"]),
     ],
 )
 def test_a_note_can_leave_out_who_does_it(folder, watched, note, expected):

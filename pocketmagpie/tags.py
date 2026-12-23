@@ -8,12 +8,12 @@ from pocketmagpie.notes import clip_file, saved_notes
 from pocketmagpie.proxies import kept_clips, left_out_problem
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
-from pocketmagpie.watch import ClipNotes, ClipResult, saved_parts
+from pocketmagpie.watch import ClipNotes, ClipResult, merged_spans, saved_parts
 
-ANYONE = r"people|persons?|man|men|woman|women|someone|somebody"
+ANYONE = r"people|persons?|man|men|woman|women|someone|somebody|everyone|everybody"
 PERSON = (
     rf"{ANYONE}|child|children|kids?|boys?|girls?|adults?|bab(?:y|ies)|toddlers?"
-    r"|(?:couples?|family|families|crowds?)(?! of)"
+    r"|(?:couples?|family|families|crowds?|groups?)(?! of)|passengers?"
     r"|mums?|moms?|dads?|mothers?|fathers?|parents?|grandmas?|grandpas?"
     r"|sons?|daughters?|brothers?|sisters?"
     r"|guests?|friends?|lady|ladies|guy|bride|groom|visitors?|tourists?"
@@ -22,24 +22,24 @@ PERSON = (
 PRONOUNS = r"he|she|we|i"
 
 ACTIONS = {
-    "walking": r"walk(?:s|ing|ed)?|strol(?:ls?|led|ling)|hik(?:e|es|ing)"
-    r"|wander(?:s|ing)?",
-    "running": r"(?:run|runs|running|jog(?:s|ging)?|sprint(?:s|ing)?)"
+    "walking": r"walk(?:s|ing|ed)?|strol(?:ls?|led|ling)|hik(?:e|es|ing|ed)"
+    r"|wander(?:s|ing|ed)?",
+    "running": r"(?:run|runs|running|ran|jog(?:s|ging|ged)?|sprint(?:s|ing|ed)?)"
     r"(?! (?:water|river|stream|down))",
-    "swimming": r"swim(?:s|ming)?(?![ -](?:pool|trunks|costume))",
+    "swimming": r"(?:swim(?:s|ming)?|swam)(?![ -](?:pool|trunks|costume))",
     "dancing": r"danc(?:e|es|ing|ed)",
-    "eating": r"eat(?:s|ing)?|biting|bites? into|tast(?:es|ing)|din(?:es|ing)"
+    "eating": r"eat(?:s|ing)?|ate|biting|bites? into|tast(?:es|ing|ed)|din(?:es|ing|ed)"
     r"(?![ -](?:room|table))",
-    "cycling": r"cycling|biking|pedal(?:s|ing|ling)?"
-    r"|(?:rides?|riding) (?:a |the |his |her |their )?(?:bikes?|bicycles?)",
-    "laughing": r"laugh(?:s|ing|ed)?|giggl(?:e|es|ing)",
-    "singing": r"sing(?:s|ing)?",
-    "climbing": r"climb(?:s|ing)?",
-    "jumping": r"jump(?:s|ing)?|leap(?:s|ing)?",
-    "hugging": r"hug(?:s|ging)?|embrac(?:e|es|ing)",
-    "clapping": r"clap(?:s|ping)?|applaud(?:s|ing)?",
-    "skiing": r"ski(?:s|ing)",
-    "surfing": r"surf(?:s|ing)",
+    "cycling": r"cycling|biking|cycled|pedal(?:s|ing|ling|ed|led)?"
+    r"|(?:rides?|riding|rode) (?:a |the |his |her |their )?(?:bikes?|bicycles?)",
+    "laughing": r"laugh(?:s|ing|ed)?|giggl(?:e|es|ing|ed)",
+    "singing": r"sing(?:s|ing)?|sang",
+    "climbing": r"climb(?:s|ing|ed)?",
+    "jumping": r"jump(?:s|ing|ed)?|leap(?:s|ing|ed|t)?",
+    "hugging": r"hug(?:s|ging|ged)?|embrac(?:e|es|ing|ed)",
+    "clapping": r"clap(?:s|ping|ped)?|applaud(?:s|ing|ed)?",
+    "skiing": r"ski(?:s|ing|ed)",
+    "surfing": r"surf(?:s|ing|ed)",
 }
 DOING_WITHOUT_A_VERB = {
     "walking": r"hikers?",
@@ -49,7 +49,7 @@ DOING_WITHOUT_A_VERB = {
 }
 ANIMALS = {
     "kangaroo": r"kangaroos?|wallab(?:y|ies)|joeys?",
-    "bird": r"birds?|ducks?(?! (?:under|down|behind))|ducklings?|gulls?|seagulls?|parrots?|geese|goose|swans?"
+    "bird": r"birds?(?!['’]s?[ -]eye)|ducks?(?! (?:under|down|behind))|ducklings?|gulls?|seagulls?|parrots?|geese|goose|swans?"
     r"|pigeons?|chickens?|hens?|roosters?|eagles?|owls?|peacocks?|pelicans?"
     r"|herons?|flamingos?|cockatoos?|ibis|emus?",
     "dog": r"(?<!hot )dogs?|pupp(?:y|ies)",
@@ -64,7 +64,7 @@ ANIMALS = {
     "dolphin": r"dolphins?",
     "seal": r"seals?|sea lions?",
     "giraffe": r"giraffes?",
-    "zebra": r"zebras?",
+    "zebra": r"zebras?(?! crossing)",
     "lion": r"(?<!sea )lions?",
     "tiger": r"tigers?",
     "fish": r"fish|fishes",
@@ -81,7 +81,7 @@ ANIMALS = {
     "butterfly": r"butterfl(?:y|ies)",
 }
 THINGS = {
-    "car": r"(?<!cable )cars?|taxis?|jeeps?|vans?|suvs?",
+    "car": r"(?<!cable[ -])(?<!train )(?<!railway )(?<!tram )cars?|taxis?|jeeps?|vans?|suvs?",
     "bus": r"bus|buses|coaches",
     "train": r"trains?|railways?|railroads?|locomotives?",
     "tram": r"trams?|streetcars?|trolleys?",
@@ -91,7 +91,7 @@ THINGS = {
     "helicopter": r"helicopters?",
     "boat": r"boats?|ferry|ferries|ships?|yachts?|sailboats?|speedboats?",
     "kayak": r"kayak\w*|canoe\w*",
-    "cable car": r"cable cars?|cableways?|gondolas?",
+    "cable car": r"cable[ -]cars?|cableways?|gondolas?",
     "balloon": r"balloons?",
     "waterfall": r"waterfalls?",
     "rainbow": r"rainbows?",
@@ -114,12 +114,12 @@ THINGS = {
 }
 SUBJECTS = THINGS | ANIMALS | ACTIONS
 SETTINGS = {
-    "trail": r"trails?(?! of)|paths?|pathways?|footpaths?|boardwalks?",
+    "trail": r"(?<!light )(?<!vapor )(?<!vapour )(?<!smoke )trails?(?! of)|paths?|pathways?|footpaths?|boardwalks?",
     "road": r"roads?|streets?|highways?|motorways?",
     "bridge": r"bridges?|footbridges?",
     "river": r"rivers?|riverbanks?|streams?(?! (?:of|through|in))|creeks?",
     "lake": r"lakes?|ponds?|lagoons?",
-    "sea": r"seas?(?![ -]lions?)|oceans?",
+    "sea": r"seas?(?![ -]lions?| of)|oceans?",
     "beach": r"beach|beaches|shores?|shorelines?|seashore",
     "pool": r"swimming pools?|poolside",
     "mountain": r"mountains?(?! bik)|mountainsides?|peaks?|hills?|hillsides?",
@@ -184,10 +184,10 @@ _SPELLINGS = (
 _SOMEONE = _whole_words(f"{PERSON}|{PRONOUNS}")
 _AN_ANIMAL = _whole_words("|".join([BROAD["animal"], *ANIMALS.values()]))
 _NEGATED = re.compile(
-    r"\b(?:no|not|without|never|cannot|\w+n['’]t)\b(?:(?!\bbut\b)[^.,;])*",
+    r"\b(?:no|not|without|never|cannot|\w+n['’]t)\b(?:(?!\bbut\b)[^.,;!?])*",
     re.IGNORECASE,
 )
-_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
+_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)(?!\s+they\b)", re.IGNORECASE)
 _CAMERA_MOVES_FORWARD = _whole_words(r"camera\b.*\bmov(?:es|ing)(?: \w+){0,2} forward")
 
 
@@ -235,8 +235,6 @@ class Footage(NamedTuple):
 
 def canonical(word: str) -> str:
     word = word.strip().lower()
-    if word in VOCABULARY:
-        return word
     return next(
         (tag for tag, words in _SPELLINGS.items() if words.fullmatch(word)), word
     )
@@ -345,14 +343,8 @@ def _footage(folder: Folder) -> Footage:
 
 
 def _merged(spans: list[Span]) -> list[Span]:
-    merged: list[Span] = []
-    for span in sorted(spans, key=lambda span: (span.start, span.end)):
-        if merged and span.start <= merged[-1].end:
-            end = max(merged[-1].end, span.end)
-            merged[-1] = Span(start=merged[-1].start, end=end)
-        else:
-            merged.append(span)
-    return merged
+    merged = merged_spans((span.start, span.end) for span in spans)
+    return [Span(start=start, end=end) for start, end in merged]
 
 
 def _spans_by_tag(sources: list[Source], changes: Changes) -> dict[str, list[Span]]:
@@ -390,17 +382,21 @@ def _clip_tags(footage: Footage, file: File) -> list[Tag]:
     return _ordered(spans, changes.added, file.video.duration)
 
 
-def _refuse_left_out(folder: Folder, clips: list[str]) -> dict[str, File]:
+def _kept(folder: Folder, clips: list[str]) -> dict[str, File]:
+    kept = {file.clip: file for file in kept_clips(folder)}
     found = {}
     for clip in clips:
-        found[clip] = clip_file(folder, clip)
+        clip_file(folder, clip)
         if problem := left_out_problem(folder, clip):
             raise UserError(problem)
+        if clip not in kept:
+            raise UserError(f"The file of {clip} is missing. Fix: pmag scan")
+        found[clip] = kept[clip]
     return found
 
 
 def tagged_clips(folder: Folder, clips: list[str] | None = None) -> list[TaggedClip]:
-    asked = _refuse_left_out(folder, clips or [])
+    asked = _kept(folder, clips or [])
     footage = _footage(folder)
     found = [
         TaggedClip(clip=file.clip, tags=_clip_tags(footage, file))
@@ -463,7 +459,7 @@ def _save(folder: Folder, own: OwnTags) -> None:
 
 def add_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
     asked = _asked_tags(tags)
-    files = _refuse_left_out(folder, clips)
+    files = _kept(folder, clips)
     with locked(folder.state / "stamps/tags.lock"):
         own = _own_tags(folder)
         for file in files.values():
@@ -476,7 +472,7 @@ def add_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
 
 def remove_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
     asked = _asked_tags(tags)
-    files = _refuse_left_out(folder, clips)
+    files = _kept(folder, clips)
     with locked(folder.state / "stamps/tags.lock"):
         footage = _footage(folder)
         for clip, file in files.items():

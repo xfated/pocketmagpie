@@ -964,23 +964,29 @@ def _queue_running(folder: Folder) -> bool:
     return is_locked(_lock_path(folder))
 
 
+def merged_spans(
+    spans: Iterable[tuple[Seconds, Seconds]],
+) -> list[tuple[Seconds, Seconds]]:
+    merged: list[tuple[Seconds, Seconds]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def _merged_windows(
     file: File, shots: list[Shot], settings: WatchSettings
 ) -> list[tuple[Seconds, Seconds]]:
     assert file.video
-    around = sorted(
+    spans = merged_spans(
         (
             max(0, shot.in_ - settings.margin),
             min(shot.out + settings.margin, file.video.duration),
         )
         for shot in shots
     )
-    spans: list[tuple[Seconds, Seconds]] = []
-    for start, end in around:
-        if spans and start <= spans[-1][1]:
-            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
-        else:
-            spans.append((start, end))
     return [
         piece
         for start, end in spans

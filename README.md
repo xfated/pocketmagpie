@@ -443,8 +443,9 @@ video model wrote, your moments and notes. Nothing is watched again, and clips n
 have few tags until `pmag watch --all --background` has read them.
 
 Tags are hints and can be wrong, so check a shot before you use it. Fix one with
-`pmag tags add waterfall c014` or `pmag tags remove car c014`. When you describe a clip yourself
-with `pmag notes set`, its tags follow your words instead of the video model's.
+`pmag tags add waterfall c014` or `pmag tags remove car c014`. When your own
+description of a clip (`pmag notes set`) names something that can be tagged, its words replace the
+video model's for that clip.
 
 ## The shell
 
