@@ -1,5 +1,6 @@
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from time import monotonic
@@ -81,8 +82,10 @@ from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     Folder,
+    HealthSettings,
     Seconds,
     State,
+    Step,
     UserError,
     clip_fix,
     folder_settings,
@@ -1088,16 +1091,26 @@ def _draw_pair_sheets(
 ) -> None:
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
+    in_turn = partial(_with_the_render_lock, step, settings)
     with cancellable(step.stamps), vetting(step.stamps):
         for number, each in enumerate(undrawn):
             if number and monotonic() >= deadline:
                 return
-            health.wait_for_room("rendering", settings)
-            with locked(step.lock, holder=VET_HOLDS_THE_RENDER_LOCK):
-                health.require_room(settings)
-                without = _stills_without(folder, cut, each.place)
-                alike = reel_frames(folder, cut, each.place.format, each.place.frames)
-            _draw_pair_sheet(folder, without, alike, drafts[each.place.format], each)
+            draft = drafts[each.place.format]
+            without = in_turn(partial(_stills_without, folder, cut, each.place))
+            alike = in_turn(
+                partial(reel_frames, folder, cut, each.place.format, each.place.frames)
+            )
+            _draw_pair_sheet(folder, without, alike, draft, each)
+
+
+def _with_the_render_lock(
+    step: Step, settings: HealthSettings, draw: Callable[[], dict[int, Still]]
+) -> dict[int, Still]:
+    health.wait_for_room("rendering", settings)
+    with locked(step.lock, holder=VET_HOLDS_THE_RENDER_LOCK):
+        health.require_room(settings)
+        return draw()
 
 
 def _stills_without(folder: Folder, cut: Revision, place: Place) -> dict[int, Still]:
