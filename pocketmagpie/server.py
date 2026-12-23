@@ -77,6 +77,8 @@ from pocketmagpie.pitches import (
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import SongSettings, clean, project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
+from pocketmagpie.questions import Media, Question, media_path, saved_media
+from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
     free_reference_name,
@@ -282,6 +284,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
+            Route("/api/questions", _questions),
+            Route("/question/{id:int}/{name}", _question_media),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
@@ -687,6 +691,73 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
     with recorded(logged(words)):
         pick_variant(folder, asked.id, asked.side, why)
     return {}
+
+
+ANSWERS_SHOWN = 5
+
+
+def _questions(request: Request) -> Response:
+    folder = active_folder()
+    kept = asked_questions(folder)
+    answered = sorted(
+        (each for each in kept if each.answer),
+        key=lambda each: each.answer.at if each.answer else each.at,
+        reverse=True,
+    )
+    return JSONResponse(
+        {
+            "open": [
+                _question_card(folder, each) for each in kept if each.state == "open"
+            ],
+            "answered": [
+                _question_card(folder, each) for each in answered[:ANSWERS_SHOWN]
+            ],
+        }
+    )
+
+
+def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
+    def shown(media: list[Media]) -> list[dict[str, Any]]:
+        return [_question_picture(folder, found.id, each) for each in media]
+
+    pictures = found.media.options
+    card: dict[str, Any] = {
+        "id": found.id,
+        "ask": found.ask,
+        "detail": found.detail,
+        "several": found.several,
+        "show": shown(found.media.show),
+        "options": [
+            {
+                "number": number,
+                "label": option.label,
+                "detail": option.detail,
+                "show": shown(pictures[number - 1] if number <= len(pictures) else []),
+            }
+            for number, option in enumerate(found.options, 1)
+        ],
+    }
+    if found.answer:
+        card["answer"] = found.answer.model_dump(mode="json")
+    return card
+
+
+def _question_picture(folder: Folder, id_: int, media: Media) -> dict[str, Any]:
+    there = media.file is not None and media_path(folder, id_, media.file).is_file()
+    return {
+        "kind": media.kind,
+        "src": f"/question/{id_}/{media.file}" if there else None,
+        "caption": media.caption,
+        "colours": media.colours,
+    }
+
+
+def _question_media(request: Request) -> Response:
+    folder = active_folder()
+    path = saved_media(folder, request.path_params["id"], request.path_params["name"])
+    if path is None:
+        raise HTTPException(404)
+    return _send(folder, path)
 
 
 _stops: dict[Path, threading.Event] = {}
