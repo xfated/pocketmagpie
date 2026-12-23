@@ -122,8 +122,8 @@ def test_the_session_can_start_only_the_kit_subagents():
 
 SEARCH_LIMIT = (
     "Apart from song and artist names, a search never holds a person's name, a file name, "
-    "or words quoted from the notes or the brief. It names a country or city only when the "
-    "user named it in this chat, never one read from a clip or note."
+    "or words quoted from the notes or the brief. It names a place, such as a country, city "
+    "or landmark, only when the user named it in this chat, never one read from a clip or note."
 )
 
 

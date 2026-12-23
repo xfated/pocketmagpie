@@ -433,8 +433,8 @@ offer a cheaper Claude model for the first pass.
 In its editing session, Claude works under firm rules:
 
 - It runs only `pmag` commands, can't change files, and looks only at the sheets of stills that
-  `pmag` makes. On the internet it can only search, not open pages, and is told to do so only to
-  suggest songs.
+  `pmag` makes. Apart from what `pmag` fetches, it can only search the web, not open pages, and is
+  told to search only to suggest songs.
 - A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.

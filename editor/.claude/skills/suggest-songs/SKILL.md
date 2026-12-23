@@ -27,12 +27,13 @@ made it and what it is about.
 
 A search leaves this Mac, so use only general words: mood, theme, kind of music. Apart from song
 and artist names, a search never holds a person's name, a file name, or words quoted from the
-notes or the brief. It names a country or city only when the user named it in this chat, never
-one read from a clip or note. You can't open pages: work from what the search gives.
+notes or the brief. It names a place, such as a country, city or landmark, only when the user
+named it in this chat, never one read from a clip or note. You can't open pages: work from what
+the search gives.
 
 ## 3. Suggest
 
-Give 3 to 5 songs, your first choice first and why. For each one, a line with:
+Give 3 to 5 songs, your first choice first, and say why it is first. For each one, a line with:
 
 - the song and the artist
 - what it is about, and the scenes of this video it suits
@@ -41,8 +42,8 @@ Give 3 to 5 songs, your first choice first and why. For each one, a line with:
 
 You have not heard these songs. Say what you read and what you know, and call the rest a guess.
 Quote at most one short line of lyrics, and only when a result shows it. If two songs could
-follow each other, suggest the pair: after both are kept, `pmag songs match` finds where they
-join on the beat.
+follow each other, suggest the pair: after both are kept, `pmag songs match` finds the bars
+where one can go into the other.
 
 ## 4. Get the song
 
