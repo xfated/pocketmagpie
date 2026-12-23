@@ -144,17 +144,6 @@ def to_fix(
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
         *_even_pace(song_parts, checks.even_pace),
-        *(
-            _entry(
-                "cut_short",
-                f"Shot {each.shot} ends {each.missing:g} s of the reel before this is "
-                f"done: {each.what}",
-                borders[each.shot] / fps,
-                [each.shot],
-            )
-            for each in cut_short
-            if each.people is not False
-        ),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_repeated(
             cut.clips,
@@ -166,6 +155,17 @@ def to_fix(
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
         *_sounds_off(sound_levels),
+        *(
+            _entry(
+                "cut_short",
+                f"Shot {each.shot} ends {each.missing:g} s of the reel before this is "
+                f"done: {each.what}",
+                borders[each.shot] / fps,
+                [each.shot],
+            )
+            for each in cut_short
+            if each.people is not False
+        ),
     ]
     if len(found) <= MOST_ENTRIES:
         return found

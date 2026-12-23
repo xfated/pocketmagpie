@@ -145,6 +145,14 @@ def test_the_driver_names_every_other_skill():
     assert [name for name in others if f"| {name} |" not in driver] == []
 
 
+def test_the_table_of_links_names_only_recipes_there_are():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    table = text.split("### Recipes that link two shots")[1].split("\n### ")[0]
+    named = set(re.findall(r"\*\*([^*]+)\*\*", table))
+    assert named
+    assert named - set(re.findall(r"^- \*\*([^*]+)\*\*", text, re.MULTILINE)) == set()
+
+
 def test_the_example_edit_is_one_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     example = json.loads(re.search(r"```json\n(.+?)```", text, re.DOTALL)[1])

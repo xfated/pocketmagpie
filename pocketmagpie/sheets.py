@@ -72,7 +72,7 @@ from pocketmagpie.render import (
     rendered,
     soft_zooms,
 )
-from pocketmagpie.scan import File, moving_video, read_video
+from pocketmagpie.scan import File, Video, moving_video, read_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
@@ -377,16 +377,19 @@ def draft_sheet(
     folder: Folder, *, start: float, end: float | None, count: int
 ) -> FrameSheet:
     video, size, fps, total = newest_draft(folder)
-    end = total if end is None else min(end, total)
-    first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
-    if start > end or first > last:
-        raise UserError(
-            f"There is no picture from {start:g} to {end:g} s. The draft is {total:.2f} s "
-            "long. Fix: change --start or --end."
-        )
-    frames = np.linspace(first, last, min(count, last - first + 1)).round()
-    file, times = _draft_stills(
-        folder, Path(video), size, fps, [int(frame) for frame in frames], "draft"
+    frames, _, _ = _stills("The draft", fps, total, start, end, count)
+    file, times = _video_stills(folder, Path(video), size, fps, frames, "draft")
+    return FrameSheet(file=file, length=total, times=times, seconds=[])
+
+
+def reference_frames(
+    folder: Folder, name: str, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    path, video = reference_path(folder, name)
+    total = video.duration
+    frames, _, _ = _stills(name, video.fps, total, start, end, count)
+    file, times = _video_stills(
+        folder, path, video, video.fps, frames, f"reference-{name}"
     )
     return FrameSheet(file=file, length=total, times=times, seconds=[])
 
@@ -400,12 +403,12 @@ def _reel_length(cut: Revision, fps: float) -> Seconds:
     return frame_at(sum(clip.length for clip in cut.clips), fps) / fps
 
 
-def _draft_stills(
+def _video_stills(
     folder: Folder,
     video: Path,
-    size: PlannedSize,
+    size: PlannedSize | Video,
     fps: float,
-    frames: list[int],
+    frames: Sequence[float],
     name: str,
 ) -> tuple[str, list[float]]:
     times = [round(frame / fps, 3) for frame in frames]
@@ -837,7 +840,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     shown = cut.model_copy(
         update={"effects": magpie.shown_uses(cut.effects, presets(folder))}
     )
-    file, times = _draft_stills(
+    file, times = _video_stills(
         folder,
         Path(rendered.files[0]),
         size,

@@ -971,6 +971,26 @@ def test_the_brief_keeps_the_reference_and_what_to_take(folder, reel):
     assert shown["reference"] == "liked" and shown["from_reference"] == "its pacing"
 
 
+def test_a_stretch_of_a_reference_is_shown_frame_by_frame(folder, reel):
+    pmag("reference", "add", str(reel), "--name", "liked")
+    stretch = ["--start", "0.5", "--end", "0.7"]
+    shown = json.loads(
+        pmag("frames", "--reference", "liked", *stretch, "--json").output
+    )
+    assert np.diff(shown["times"]).max() < 0.05
+    assert shown["times"][0] == 0.5 and shown["times"][-1] < 0.7
+    assert Path(shown["file"]).is_file()
+
+
+@pytest.mark.parametrize(
+    "asked", [[], ["c001", "--draft"], ["--draft", "--reference", "liked"]]
+)
+def test_frames_shows_one_video_at_a_time(folder, asked):
+    assert "give one of a clip, --draft and --reference" in " ".join(
+        pmag("frames", *asked).output.replace("│", " ").split()
+    )
+
+
 @pytest.mark.parametrize(
     "setting",
     [

@@ -35,7 +35,15 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   the letters on the sheets (R, G, M and W tell most) and try the second name if they differ. `alike` under 0.8 is a
   guess, and a text without `fonts` could not be measured. A title that changes its font at each cut can be
   read as one text: see the changes on the sheets, and draw each piece as its own `text` effect.
-- **Joins:** its transitions and where they fall on the song.
+- **Joins:** its transitions and where they fall on the song. A storyboard has one still for a
+  shot, so it can't show how two shots are joined. Look at each join that isn't a plain cut, and at
+  every stretch with very short or dark shots, with
+  `pmag frames --reference <name> --start <s> --end <s> --count 16`, from about half a second
+  before to half a second after. Write down what is seen on both sides, what goes across and how
+  long it takes.
+- **Thread:** what comes back from the first shot to the last (craft, "One thread through the
+  whole video"), such as a kind of light, a shape, a frame or the words. This is often what the
+  user means by clean or smooth. Follow how it works with a thread from the user's own footage.
 - **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
   opening, its peak and its ending.
 

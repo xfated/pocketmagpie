@@ -55,6 +55,26 @@ A match of shapes works only when a viewer sees it at phone size without being t
 clear outline, about as big and in about the same place in both shots. When you have to look
 for it on the sheet, link the two shots another way and use a plain cut.
 
+**One thread through the whole video.** Links from shot to shot still leave a list when each is
+about something else. What makes a video feel like one hand made it is a thread: one thing from
+this footage that the viewer meets early, meets again changed, and finds at the end. It can be a
+light, a colour, a shape, a line, a movement, a person, an object or the title itself.
+
+- Choose it from what several clips really hold, never from an effect you would like to use, and
+  say it in one line with the places where it returns.
+- The links that matter carry it. Each starts from something the viewer can see in one shot and
+  ends on something they can see in the next, in that thing's own place, size and colour: a
+  red umbrella closes and a red door opens there. A drawn shape or light that starts nowhere, or
+  lands on nothing, is decoration.
+- It changes a little each time, and at the strongest turns of the song most. The same trick
+  again, with nothing new, is a repeat and not a return.
+- Everything else belongs to the same family: words in one type and place, frames and lines of
+  one weight, one light and one pair of colours, sounds of one kind.
+- The ending answers the opening: the same words come back smaller, the shape closes, the light
+  goes out where it came from.
+- Between those links are plain cuts and shots that hold. When every cut carries something, none
+  of them counts.
+
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
 searching, and you lose them:

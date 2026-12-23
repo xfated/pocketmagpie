@@ -100,6 +100,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   `shortest` and `longest`. When they are much the same, recut (craft, "Pacing"), unless the
   pitch chose an even pace.
 - Each shot follows from the one before, as its `link` in the pitch says.
+- The thread can be followed on the sheet of shots alone (craft): it is there early, it comes back
+  changed, and the last shot answers the first. Each link that carries it leaves something seen
+  and lands on something seen, in the same place. Fix one that comes from nowhere.
 - Each strong moment in `unused_moments` has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for

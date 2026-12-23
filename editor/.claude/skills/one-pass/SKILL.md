@@ -34,8 +34,9 @@ do each step; this one says what changes:
   study-clips says.
 - Write two pitches that really differ, compare each with the brief and every taste note, and
   choose with `pmag pitch choose <id>`. The other one stays for the user.
-- Choose the few kinds of transition for this vibe now, each with its job, and write them as
-  motifs. The same job gets the same transition with the same settings through the whole video.
+- Choose the thread first (craft), then the few links that carry it, each for the two shots it
+  joins, and write them as motifs. Different links are fine while they carry the same thread. The
+  same job gets the same transition with the same settings through the whole video.
 - The vibe sets the pace. A calm vibe holds its shots and a punchy one cuts fast, and both
   still turn with the song.
 - Say in one line which you chose and why, and go on.

@@ -53,6 +53,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   peak there, with the cut on the same time. Where the song has neither words nor beats at
   that moment, don't pick a round second in silence: say that the time is a guess and ask the
   owner which word or moment it should hit.
+- To carry something from one shot into the next (craft, "One thread through the whole video"), see
+  **Recipes that link two shots**.
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
@@ -477,6 +479,28 @@ For tutorials and demos. Read the tutorial skill first: when these fit, what to 
 - **Picked clip opens into the shot**, the same grid, and then one picked cell grows until it is the whole frame, and a cut to that clip that nobody sees. `pmag build` answers with `opens`: the `clip` and `in` for the next shot. Give that shot no grade, move or `steady` of its own at the start, or it jumps: `{"collages": [{"from": 10.0, "to": 13.0, "columns": 3, "rows": 3, "gap": 0.012, "background": null, "area": {"width": 0.9, "height": 0.82}, "order": "random", "spacing": 0.05, "cells": [{"clip": "c001", "in": 0.0}, {"clip": "c002", "in": 0.0, "picked": true}, {"clip": "c003", "in": 0.0}, {"clip": "c004", "in": 0.0}, {"clip": "c005", "in": 0.0, "picked": true}, {"clip": "c006", "in": 0.0}, {"clip": "c007", "in": 0.0, "picked": true}, {"clip": "c008", "in": 0.0}, {"clip": "c009", "in": 0.0}], "highlight": {"at": 11.0, "spacing": 0.12, "dim": 0.7}, "opens": {"cell": 7, "from": 12.3}}], "clips": [{"clip": "c007", "in": 3.0, "until": 16.0}], "sounds": [{"sound": "whoosh", "at": 12.9, "align": "peak", "volume": -12}]}`
 - **Drawn screens**, when there is no recording to show: `pmag screens draw ask '<json>'` makes a chat that is typed and answered, a folder of clips that pop in and scroll, or a timeline whose clip gets longer. Each is a clip, so **Floating window**, **Typing zoom** and **Key taps** work on it. How to tell viewers that it is drawn is in the tutorial skill.
 
+### Recipes that link two shots
+
+Start from what the two shots hold, never from the name of a recipe. The rest of the recipes
+decorate one shot, mark a beat or give a look.
+
+| In the first shot | In the next | Recipes |
+| -- | -- | -- |
+| a lamp, flame, sun or glint | a light, a bright subject or room for words | **Light that leaves its source**, **Flying light**, **Passing the light**, **Flying light brings in a title** |
+| a thing with a clear outline | another with a clear outline | **Flying light**, **Flash, then snap**, a plain cut with both in one place and size |
+| someone or something that fills the frame or crosses it, also in a fast pan | anything | **Passer-by wipe**, **Dragged line** |
+| someone who stays | other places | **New places behind a person**, **Title behind a person** with the words held over the cut |
+| anything | objects that can be cut out | **Snap-in**, **Sketch, then pop**. A piece says most when it lands where this shot makes sense of it: beside a person, on the ground, on a line |
+| an opening, a screen or a round thing | the place inside it | **Through an opening**, **Iris open**, **Word opens into the next shot** |
+| a rising or falling thing | the place it leads to | **Balloon lifts the scene**, **Spray lifts the scene**, **Rising peak**, **Water fills the next scene** |
+| water | water or its reflection | **Tide**, **Raindrops**, **Reflection dive** |
+| a move in one direction | the same move | **Whip**, **Zoom-through**, a cut on the move |
+| a strong part of the song | another place | **Flashing tiles**, **Block reveal**, **Snap to colour** on arrival |
+
+Bars that close in one shot can open in a later one, and words can stay up over a cut: both tie
+shots together with no transition at all. A link has to fit its shots. Most of these take under a
+second, and the ones under the next heading 1 to 3.
+
 ### Transitions that need the right two shots
 
 These are showpieces. Each works only between shots that have what it needs, so start from the
@@ -490,7 +514,8 @@ shots and never from the list:
 3. Look at one still of each side of the cut (`pmag frames`) and set the numbers from what
    you see: where the horizon, the subject or the colourful line sits. The numbers below are
    examples.
-4. Use one or two kinds in a video, each once, far apart. Give it its full length on the
+4. Use one or two kinds in a video, each once, far apart. More fit only when all of them carry
+   the video's thread (craft). Give it its full length on the
    song: most last 1 to 2 seconds, and the memory wall nearly 3, so each shot needs about half that
    much spare footage past the cut, and the song needs a phrase that carries it, not a run of
    fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.

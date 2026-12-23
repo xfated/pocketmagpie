@@ -901,6 +901,13 @@ def test_no_look_comes_before_the_song_changes():
     ]
 
 
+def test_many_actions_cut_short_never_hide_what_else_fails():
+    entries = listed(shots_of(*["a", "b"] * 6), cut_short=[short(1)] * 25)
+    kinds = [each.what for each in entries]
+    assert "clip_returns" in kinds
+    assert kinds[-2:] == ["cut_short", "more"]
+
+
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():
     [entry] = listed(
         TWO_FILES,
