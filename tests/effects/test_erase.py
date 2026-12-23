@@ -275,6 +275,13 @@ def test_light_that_changes_is_no_moving_camera(monkeypatch):
     assert views_of(monkeypatch, pictures).background == list(range(7))
 
 
+def test_light_from_one_side_is_no_moving_camera(monkeypatch):
+    soft = cv2.GaussianBlur(scene(1), (0, 0), 5)
+    side = np.linspace(0, 0.2, WIDTH)
+    pictures = [(soft * (1 + side * n / 6) + 2 * n).astype(np.uint8) for n in range(7)]
+    assert views_of(monkeypatch, pictures).background == list(range(7))
+
+
 def test_grain_on_a_plain_wall_is_no_moving_camera(monkeypatch):
     assert views_of(monkeypatch, grain(4)).background == list(range(11))
 

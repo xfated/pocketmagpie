@@ -35,6 +35,7 @@ MOST_CAMERA_SHIFT = 0.002
 GRAIN_SIGMA = 3
 LEAST_CORNER = 2e-5
 LIGHT_AROUND_A_POINT = (9, 9)
+MOST_TIMES_THE_USUAL_ERROR = 3
 MOST_UNSEEN = 0.02
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
@@ -260,11 +261,20 @@ def _camera_shift(points: Points, still: Gray, picture: Gray) -> float | None:
 
 def _lit_as(still: Gray, picture: Gray, points: Points) -> Gray:
     wanted, given = (
-        cv2.blur(each, LIGHT_AROUND_A_POINT)[_pixels(points)].astype(float) + 1
+        cv2.blur(each, LIGHT_AROUND_A_POINT)[_pixels(points)].astype(float)
         for each in (still, picture)
     )
-    gain = float(np.median(wanted / given))
-    return np.asarray(cv2.convertScaleAbs(picture, alpha=gain), np.uint8)
+    across, down = points.reshape(-1, 2).T
+    parts = np.stack([given, given * across, given * down, np.ones_like(given)], 1)
+    fit = np.linalg.lstsq(parts, wanted, rcond=None)[0]
+    off = abs(parts @ fit - wanted)
+    close = off <= np.median(off) * MOST_TIMES_THE_USUAL_ERROR
+    gain, more_across, more_down, haze = np.linalg.lstsq(
+        parts[close], wanted[close], rcond=None
+    )[0]
+    rows, columns = np.ogrid[: picture.shape[0], : picture.shape[1]]
+    lit = picture * (gain + more_across * columns + more_down * rows) + haze
+    return np.asarray(lit.clip(0, 255), np.uint8)
 
 
 def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoReturn:
