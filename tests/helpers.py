@@ -49,15 +49,16 @@ def disc_clip(folder):
 SPATIAL_HERTZ, PLAIN_HERTZ = 440, 1760
 
 
-def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ)):
+def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ), picture=True):
     """ffmpeg can't write iPhone spatial audio (APAC), so an AAC track is renamed to it."""
-    inputs = ["-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=2"]
-    maps = ["-map", "0:v"]
+    video = ["-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=2"]
+    inputs = video if picture else []
+    maps = ["-map", "0:v", "-pix_fmt", "yuv420p"] if picture else []
     for number, pitch in enumerate(hertz):
         inputs += ["-f", "lavfi", "-i", f"sine={pitch}:r=48000:d=2"]
-        maps += ["-map", f"{number + 1}:a"]
+        maps += ["-map", f"{number + picture}:a"]
         maps += [f"-disposition:a:{number}", "0" if number else "default"]
-    ffmpeg(*inputs, *maps, "-pix_fmt", "yuv420p", "-c:a", "aac", path)
+    ffmpeg(*inputs, *maps, "-c:a", "aac", path)
     _rename_first_sound_to_apac(path)
 
 

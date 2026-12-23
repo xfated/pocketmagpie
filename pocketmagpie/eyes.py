@@ -73,12 +73,12 @@ class LocalWatcher:
         return ENGINE_VERSION
 
     def check_ready(self) -> None:
-        localmodel.uv()
         if not (self.model / "config.json").is_file():
             raise UserError(
                 f"The video model is missing: {tilde(self.model)}. Fix: run: "
                 f"{FETCH_COMMAND}"
             )
+        localmodel.ensure_packages(ENGINE, MODEL_NAME, FETCH_COMMAND, self.run)
 
     def watch(self, jobs: list[Job], scratch: Path) -> list[str]:
         request, reply = scratch / "request.json", scratch / "reply.json"

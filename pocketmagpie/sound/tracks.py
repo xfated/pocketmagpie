@@ -21,13 +21,17 @@ def probe_sound(source: Path, run: Callable[..., bytes] = run_tool) -> dict[str,
     return probed
 
 
-def best_track(probed: dict[str, Any]) -> Track | None:
+def is_decodable(track: dict[str, Any]) -> bool:
     # iPhone spatial audio adds an APAC track that ffmpeg can't decode, though
     # ffmpeg 9 names it. ffprobe gives a sample_fmt only where it found a decoder.
+    return "sample_fmt" in track
+
+
+def best_track(probed: dict[str, Any]) -> Track | None:
     tracks = [
         (not track["disposition"]["default"], number, track)
         for number, track in enumerate(probed["streams"])
-        if "sample_fmt" in track
+        if is_decodable(track)
     ]
     if not tracks:
         return None

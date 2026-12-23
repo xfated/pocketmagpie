@@ -76,7 +76,6 @@ from pocketmagpie.reference import (
 )
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
-from pocketmagpie.sheets import grade_sheet
 from pocketmagpie.song import (
     load_song,
     load_source,
@@ -239,7 +238,6 @@ def _app(address: str, key: str) -> Starlette:
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
-            Route("/grade-sheet", _grade_sheet),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
@@ -506,11 +504,6 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     has_song = (project_folder(folder) / "beats.json").exists()
     return {
         "length": length,
-        "graded": any(clip.zones for clip in cut.clips)
-        or any(
-            not grade.is_neutral
-            for grade in [cut.settings.grade, *(clip.grade for clip in cut.clips)]
-        ),
         "clips": [
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
             for clip, at in reel_starts(cut.clips)
@@ -945,21 +938,6 @@ def _still(request: Request) -> Response:
     except ValueError:
         raise HTTPException(404) from None
     return _send(folder, still(folder, _clip(folder, request), at))
-
-
-def _grade_sheet(request: Request) -> Response:
-    folder = active_folder()
-    cut = None
-    if wanted := request.query_params.get("draft"):
-        drafts = {v.name: v for v in rendered(folder, None).values() if not v.final}
-        if wanted not in drafts:
-            raise HTTPException(404)
-        made = drafts[wanted]
-        cut = load_revision(
-            folder,
-            Head.model_validate(made.model_dump(include={"alternative", "revision"})),
-        )
-    return _send(folder, Path(grade_sheet(folder, cut).file))
 
 
 def _part(read: Callable[[], Any]) -> Any:

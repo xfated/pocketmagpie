@@ -50,8 +50,8 @@ those moments, not for everything.
       be mixed up. `camera` is measured from the picture, with seconds of the clip, but a
       `push in` can be a zoom or a step closer. `[name]` stands for a name the model gave,
       which may be wrong: look at a frame or ask the user.
-   If `pmag watch` stops because the model isn't installed, tell the user to run
-   `pmag models fetch watch`, and go on with steps 3 to 7.
+   If `pmag watch` stops because the model, or the parts that run it, are missing or
+   out of date, tell the user to run `pmag models fetch watch`, and go on with steps 3 to 7.
    When the user adds clips later, run `pmag watch --all --background --json` again after
    `pmag proxies` makes their copies. It skips what is saved, and a running queue takes
    new clips by itself. `pmag proxies` leaves out the clips the last queue failed on.
