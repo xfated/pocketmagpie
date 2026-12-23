@@ -28,6 +28,7 @@ from pocketmagpie.state import (
     SCRATCH_PREFIXES,
     Appeared,
     Config,
+    Folder,
     State,
     Tracks,
     UserError,
@@ -41,10 +42,11 @@ from pocketmagpie.state import (
     refuse_devices,
     saved_tracks,
     tilde,
+    tracks_path,
     write_atomically,
     write_new,
 )
-from pocketmagpie.tracks import add_tracks, tracks_only_in
+from pocketmagpie.tracks import add_tracks, holds_work, tracks_only_in
 
 MANIFEST_NAME = "pocketmagpie-export.json"
 CONFIG_NAME = "home/config.json"
@@ -499,7 +501,7 @@ def write_member(
 def _more_tracks(
     archive: zipfile.ZipFile, manifest: Manifest, statuses: dict[str, Status]
 ) -> Tracks | None:
-    if statuses.get(TRACKS_NAME) != "differs":
+    if statuses.get(TRACKS_NAME) not in ("new", "differs"):
         return None
     if manifest.files[TRACKS_NAME].bytes > MAX_STATE_FILE_BYTES:
         raise refuse_zip("The zip's list of tracks is too big")
@@ -507,7 +509,10 @@ def _more_tracks(
         theirs = Tracks.model_validate_json(archive.read(TRACKS_NAME))
     except ValidationError:
         raise refuse_zip("The zip's list of tracks is broken") from None
-    if not tracks_only_in(theirs, saved_tracks(active_root())):
+    folder = Folder(active_root())
+    if not holds_work(folder):
+        theirs.claude = None
+    elif not tracks_only_in(theirs, saved_tracks(folder.root)):
         statuses[TRACKS_NAME] = "same"
         return None
     del statuses[TRACKS_NAME]
@@ -537,6 +542,7 @@ def import_all(
                 stack.enter_context(locked(lock))
         statuses, targets, left_out = planned(archive, manifest, with_project)
         more_tracks = _more_tracks(archive, manifest, statuses)
+        starts_empty = more_tracks and not holds_work(Folder(active_root()))
         result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")
@@ -587,5 +593,8 @@ def import_all(
                 "Fix: deal with that, then run pmag import again."
             ) from error
         if more_tracks:
-            add_tracks(active_root(), more_tracks)
+            if starts_empty:
+                more_tracks.save(tracks_path(active_root()))
+            else:
+                add_tracks(active_root(), more_tracks)
         return result

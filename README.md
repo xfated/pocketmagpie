@@ -104,8 +104,9 @@ Other things you can ask for:
 ## Several videos from the same clips
 
 A track is one direction for your footage, such as a quiet story of two people or a fast, grand
-scenic reel. Each track has its own brief, song, inspiration, settings, pitches, cut and drafts.
-What was seen in your clips is shared, so nothing is watched or measured twice. Ask Claude for a
+scenic reel. Each track has its own brief (with the inspiration video it follows), song, settings,
+pitches, cut and drafts. The videos you added, and what was seen in your clips, are shared, so
+nothing is watched or measured twice. Ask Claude for a
 second video, or type `/track new "Grand scenic"` in the `pmag` pane beside the chat (add
 `--copy` to start from where you are). `/track` lists them and `/track switch <name>` moves
 between them. If you switch while Claude is working, it carries on in the track it was in.

@@ -5715,10 +5715,6 @@ def add_picture(
 TrackName = Annotated[str, typer.Argument(help="Its name, or its id.")]
 
 
-def _chat_is_running() -> bool:
-    return chat.running_chat() is not None
-
-
 def _print_track(done: dict[str, Any], words: str, as_json: bool) -> None:
     if as_json:
         _print_json(done)
@@ -5767,7 +5763,7 @@ def make_track(
 ) -> None:
     """Make a track and open it. Notes, shots and proxies are shared by all."""
     done = tracks.new_track(
-        active_root(), name, copy=copy, chat_running=_chat_is_running()
+        active_root(), name, copy=copy, chat_running=chat.is_running()
     )
     _print_track(done, f"Made and opened {done['track']['name']}.", as_json)
 
@@ -5775,7 +5771,7 @@ def make_track(
 @track_group.command("switch")
 def switch_track(name: TrackName, as_json: Json = False) -> None:
     """Open another track."""
-    done = tracks.switch_track(active_root(), name, chat_running=_chat_is_running())
+    done = tracks.switch_track(active_root(), name, chat_running=chat.is_running())
     _print_track(done, f"Now on {done['current']['name']}.", as_json)
 
 
@@ -5789,7 +5785,7 @@ def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
 @track_group.command("remove")
 def remove_track(name: TrackName, as_json: Json = False) -> None:
     """Take a track off the list. Nothing on disk is deleted."""
-    done = tracks.remove_track(active_root(), name, chat_running=_chat_is_running())
+    done = tracks.remove_track(active_root(), name, chat_running=chat.is_running())
     words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
     _print_track(done, words, as_json)
 

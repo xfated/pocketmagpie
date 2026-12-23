@@ -391,6 +391,10 @@ def running_chat() -> RunningChat | None:
         os.close(fd)
 
 
+def is_running() -> bool:
+    return running_chat() is not None
+
+
 def _written_by_holder(fd: int) -> RunningChat:
     try:
         return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))

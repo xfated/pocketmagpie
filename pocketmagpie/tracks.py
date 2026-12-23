@@ -22,6 +22,7 @@ from pocketmagpie.state import (
     on_track,
     refuse_links,
     saved_tracks,
+    tracks_path,
 )
 
 NAME_LENGTH = 40
@@ -143,6 +144,7 @@ def _checked_name(kept: Tracks, name: str, renamed: str | None = None) -> str:
 def _new_id(folder: Folder, kept: Tracks, name: str) -> str:
     base = slug(name, ID_LENGTH, "track")
     known = {track.id for track in kept.tracks}
+    known |= {track.name.casefold() for track in kept.open()}
     found, number = base, 1
     while found in known or os.path.lexists(folder.state / "tracks" / found):
         number += 1
@@ -166,9 +168,10 @@ def _who_stays_behind(kept: Tracks) -> str | None:
         if asked == kept.current:
             return None
         return "This conversation stays on its track. The user carries on in the page."
-    if actor() == "claude" or kept.claude_is_on() == kept.current:
+    claudes = kept.named(kept.claude_is_on())
+    if actor() == "claude" or claudes.id == kept.current or claudes.removed:
         return None
-    return f"Claude carries on in {kept.named(kept.claude_is_on()).name}."
+    return f"Claude carries on in {claudes.name}."
 
 
 def _answer(kept: Tracks, track: Track, note: str | None = None) -> dict[str, Any]:
@@ -259,6 +262,10 @@ def remove_track(root: Path, asked: str, *, chat_running: bool) -> dict[str, Any
 def restore_track(root: Path, asked: str, name: str | None) -> dict[str, Any]:
     with changed_tracks(Folder(root).root) as kept:
         track = _found((each for each in kept.tracks if each.removed), asked)
+        if track.id in {each.name.casefold() for each in kept.open()}:
+            raise UserError(
+                "Another track is called by this one's id. Fix: rename that one first"
+            )
         try:
             track.name = _checked_name(kept, name or track.name, renamed=track.id)
         except UserError as error:
@@ -270,6 +277,12 @@ def restore_track(root: Path, asked: str, name: str | None) -> dict[str, Any]:
             ) from error
         track.removed = None
     return _answer(kept, track)
+
+
+def holds_work(folder: Folder) -> bool:
+    if tracks_path(folder.root).exists():
+        return True
+    return any((folder.own / name).exists() for name in COPIED_FILES + COPIED_FOLDERS)
 
 
 def tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:

@@ -577,10 +577,19 @@ class InFolder(State):
 
 
 def _followed_reference(folder: Folder) -> str | None:
-    named = brief(folder).reference
-    added = references_folder(folder) / f"{named}.mp4"
-    known = is_reference_name(named) and added.is_file()
-    return named if known else newest_reference(folder)
+    with suppress(UserError, OSError):
+        named = brief(folder).reference
+        if _is_added(folder, named):
+            return named
+    return newest_reference(folder)
+
+
+def _is_added(folder: Folder, name: str) -> bool:
+    return is_reference_name(name) and _reference_file(folder, name).is_file()
+
+
+def _reference_file(folder: Folder, name: str) -> Path:
+    return references_folder(folder) / f"{name}.mp4"
 
 
 def _track_list(request: Request) -> Response:
@@ -613,7 +622,7 @@ def _changed_track(
 
 def _new_track(asked: NewTrack) -> dict[str, Any]:
     words = ["new", asked.name, *(["--copy"] if asked.copied else [])]
-    running = chat.running_chat() is not None
+    running = chat.is_running()
     make = partial(
         tracks.new_track, name=asked.name, copy=asked.copied, chat_running=running
     )
@@ -621,7 +630,7 @@ def _new_track(asked: NewTrack) -> dict[str, Any]:
 
 
 def _switch_track(asked: OneTrack) -> dict[str, Any]:
-    running = chat.running_chat() is not None
+    running = chat.is_running()
     switch = partial(tracks.switch_track, asked=asked.name, chat_running=running)
     return _changed_track(asked, ["switch", asked.name], switch)
 
@@ -632,7 +641,7 @@ def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
 
 
 def _remove_track(asked: OneTrack) -> dict[str, Any]:
-    running = chat.running_chat() is not None
+    running = chat.is_running()
     remove = partial(tracks.remove_track, asked=asked.name, chat_running=running)
     return _changed_track(asked, ["remove", asked.name], remove)
 
@@ -804,8 +813,7 @@ def _saved(folder: Folder) -> dict[str, Any]:
 
 
 def _warnings(folder: Folder) -> list[str]:
-    measured = analysed(folder)
-    tones = load_shots(folder).tones if measured else {}
+    tones = load_shots(folder).tones if analysed(folder) else {}
     return colour.warnings(folder, proxies.clips(folder), tones)
 
 
@@ -1228,10 +1236,9 @@ def _song(request: Request) -> Response:
 def _reference(request: Request) -> Response:
     folder = active_folder()
     name = request.path_params["name"]
-    path = references_folder(folder) / f"{name}.mp4"
-    if not is_reference_name(name) or not path.is_file():
+    if not _is_added(folder, name):
         raise HTTPException(404)
-    return _send(folder, path)
+    return _send(folder, _reference_file(folder, name))
 
 
 def _technique_example(request: Request) -> Response:

@@ -2090,3 +2090,5 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeyp
     assert server._followed_reference(folder) == "couple"
     set_brief(folder, {"reference": "a film I like"})
     assert server._followed_reference(folder) == "scenic"
+    (folder.own / "brief.json").write_text("{")
+    assert server._followed_reference(folder) == "scenic"

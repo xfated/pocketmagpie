@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
-from pocketmagpie.analyse import Shot, load_shots, seconds_during
+from pocketmagpie.analyse import Shot, analysed, load_shots, seconds_during
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
@@ -351,7 +351,7 @@ def add_revision(
     collages = [each.model_copy(deep=True) for each in collages]
     cells = [cell for collage in collages for cell in collage.cells]
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
-    if (analysis_folder(folder) / "shots.json").exists():
+    if analysed(folder):
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
         for shot in clips:
@@ -362,8 +362,8 @@ def add_revision(
             inset.track = (
                 _follow_track(shots.subjects, inset) if settings.framing.follow else []
             )
-        analysed: list[Clip | Inset | Cell] = [*clips, *insets, *cells]
-        for clip in analysed:
+        placed: list[Clip | Inset | Cell] = [*clips, *insets, *cells]
+        for clip in placed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
             mine = middle(_seconds(shots.tones, clip))
             clip.gamma = (

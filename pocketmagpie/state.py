@@ -606,8 +606,8 @@ def saved_tracks(root: Path) -> Tracks:
     except UserError as error:
         said = str(error).partition(" Fix:")[0]
         raise UserError(
-            f"{said} Fix: restore it from a pmag export. Don't delete it, because it "
-            "lists the tracks"
+            f"{said} Fix: move it away, then bring the tracks back from a pmag export "
+            "with pmag import <zip> --project"
         ) from None
 
 

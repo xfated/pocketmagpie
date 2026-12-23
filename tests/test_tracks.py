@@ -226,7 +226,7 @@ def test_removing_a_track_deletes_nothing_and_it_comes_back(pmag, old_project):
     assert "last track" in pmag("track", "remove", "first").stderr
     assert brief(Folder(old_project.root, "grand")).mood == "big"
     assert answered(pmag, "track", "new", "Grand")["track"]["id"] == "grand-2"
-    assert "--as" in pmag("track", "restore", "grand").stderr
+    pmag("track", "rename", "grand-2", "Big two")
     back = answered(pmag, "track", "restore", "grand", "--as", "Grander")
     assert back["track"] == {"id": "grand", "name": "Grander"}
     assert [each["id"] for each in answered(pmag, "track")["tracks"]] == [
@@ -278,7 +278,10 @@ def test_export_and_import_keep_the_tracks(pmag, old_project, tmp_path):
     (old_project.state / "tracks/grand/brief.json").unlink()
     result = pmag("import", zip_path, "--project")
     assert result.exit_code == 0, result.stderr
-    assert files(old_project) == before
+    after = files(old_project)
+    assert after.pop("tracks.json") and before.pop("tracks.json")
+    assert after == before
+    assert saved_tracks(old_project.root).open_ids() == ["first", "grand"]
 
 
 def test_importing_adds_the_tracks_a_folder_does_not_have(pmag, old_project, tmp_path):
@@ -318,3 +321,29 @@ def test_an_id_finds_its_track_before_a_name_does(pmag, old_project):
     assert answered(pmag, "track", "restore", "grand")["track"]["id"] == "grand"
     pmag("track", "rename", "first", "Couple")
     assert "has that name" in pmag("track", "new", "First").stderr
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_an_imported_list_never_hides_a_project_that_was_there(
+    pmag, old_project, tmp_path, empty
+):
+    pmag("track", "new", "Couple")
+    pmag("track", "remove", "first")
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    if empty:
+        shutil.rmtree(old_project.state)
+    tracks_path(old_project.root).unlink(missing_ok=True)
+    assert pmag("import", zip_path, "--project").exit_code == 0
+    kept = saved_tracks(old_project.root)
+    wanted = ("couple", ["couple"]) if empty else ("first", ["first", "couple"])
+    assert (kept.current, kept.open_ids()) == wanted
+
+
+def test_a_restored_id_never_equals_the_name_of_another_track(pmag, old_project):
+    pmag("track", "new", "Grand")
+    pmag("track", "remove", "grand")
+    pmag("track", "new", "Grand")
+    assert "rename that one" in pmag("track", "restore", "grand", "--as", "Old").stderr
+    pmag("track", "rename", "Grand", "Bigger")
+    assert pmag("track", "restore", "grand", "--as", "Old").exit_code == 0
