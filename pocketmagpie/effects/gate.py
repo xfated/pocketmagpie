@@ -55,12 +55,11 @@ class Window(NamedTuple):
 
 
 def _past_the_border_if_on_it(
-    low: float, high: float, length: int, by: float
+    low: float, high: float, length: int, by: float, keeps_what_runs_off: bool
 ) -> tuple[float, float]:
-    return (
-        -by if low < 0.5 else low,
-        length + by if high > length - 0.5 else high,
-    )
+    at_start = abs(low) < 0.5 if keeps_what_runs_off else low < 0.5
+    at_end = abs(high - length) < 0.5 if keeps_what_runs_off else high > length - 0.5
+    return -by if at_start else low, length + by if at_end else high
 
 
 def gate_window(
@@ -71,6 +70,7 @@ def gate_window(
     rounding: float,
     softness: float,
     opacity: float,
+    keeps_what_runs_off: bool,
 ) -> Window:
     width, height = size
     wide = min(width, ratio * height) * scale
@@ -79,8 +79,12 @@ def gate_window(
     left = place[0] * width - wide / 2
     top = place[1] * height - tall / 2
     corner = rounding * min(wide, tall) / 2
-    left, right = _past_the_border_if_on_it(left, left + wide, width, soft_edge / 2)
-    top, bottom = _past_the_border_if_on_it(top, top + tall, height, soft_edge / 2)
+    left, right = _past_the_border_if_on_it(
+        left, left + wide, width, soft_edge / 2, keeps_what_runs_off
+    )
+    top, bottom = _past_the_border_if_on_it(
+        top, top + tall, height, soft_edge / 2, keeps_what_runs_off
+    )
     return Window(left, top, right, bottom, corner, soft_edge, opacity)
 
 
@@ -108,8 +112,9 @@ def gate_opening(
     pair: float,
 ) -> Opening:
     def at(x: float) -> Window:
+        where = (x, place[1])
         return gate_window(
-            size, ratio, scale, (x, place[1]), rounding, softness, opacity
+            size, ratio, scale, where, rounding, softness, opacity, bool(pair)
         )
 
     if not pair:

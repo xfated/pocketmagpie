@@ -3,6 +3,7 @@ import pytest
 from looks import look_frames
 
 from pocketmagpie import effects
+from pocketmagpie.effects.gate import gate_mask, gate_opening
 
 SIZES = [(90, 160), (540, 960), (320, 180)]
 
@@ -130,3 +131,17 @@ def test_no_pair_keeps_the_cached_file_of_before(tmp_path):
     # The name that gate gave this layer before it had pair.
     assert "gate-57725a15915113985a84817f.mkv" in made(ratio=2)
     assert made(ratio=2) == made(ratio=2, pair=0)
+
+
+def test_a_pair_that_runs_off_the_sides_stays_two_whole_circles():
+    size = (1080, 1920)
+    wide = 0.87 * 1080
+    opening = gate_opening(size, 1, 0.87, (0.5, 0.5), 1, 0, 1, 0.425)
+    rows, columns = np.mgrid[0:1920, 0:1080] + 0.5
+
+    def outside(centre: float) -> np.ndarray:
+        return np.clip(0.5 + np.hypot(columns - centre, rows - 960) - wide / 2, 0, 1)
+
+    apart = 0.425 * wide / 2
+    circles = np.minimum(outside(540 - apart), outside(540 + apart)) * 255
+    assert np.abs(gate_mask(opening, size) - circles).max() <= 1
