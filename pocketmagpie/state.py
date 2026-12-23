@@ -1176,6 +1176,18 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. Editors commonly advise two or three styles at most.",
     )
+    sound_buried: float = Field(
+        default=-6,
+        description="The draft check names a sound effect as buried when nowhere in "
+        "time and pitch it is this many dB over everything else or more. Chosen on 13 "
+        "of pmag's own sounds under one song, not yet listened to.",
+    )
+    sound_loud: float = Field(
+        default=9,
+        description="The draft check names a sound effect as too loud when its loudest "
+        "moment is more than this many dB over the usual level of everything else. "
+        "Chosen on 13 of pmag's own sounds under one song, not yet listened to.",
+    )
 
 
 class HealthSettings(State):
