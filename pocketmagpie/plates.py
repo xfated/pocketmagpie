@@ -37,6 +37,9 @@ LEAST_CORNER = 2e-5
 LIGHT_AROUND_A_POINT = (9, 9)
 MOST_TIMES_THE_USUAL_ERROR = 3
 MOST_UNSEEN = 0.02
+# In a MOV with open GOPs, a seek to a frame just before a keyframe lands on that keyframe.
+# Starting from a keyframe also finds the frame that a long gap holds on to.
+SEEK_EARLIER_SECONDS = 1
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 ROWS_AT_A_TIME = 128
@@ -166,13 +169,12 @@ def _decoded(
     filters: str,
     pixels: str,
 ) -> bytes:
-    seek = frames[0] / rate + clip_starts_at
+    seek = max(0.0, frames[0] / rate - SEEK_EARLIER_SECONDS) + clip_starts_at
     from_first_frame = f"setpts=round(PTS-{clip_starts_at:.6f}/TB)"
     counted_as_in_the_proxy = f"{from_first_frame},fps={rate}:start_time=0"
     wanted = "+".join(f"eq(n,{frame})" for frame in frames)
     return run_tool(
         "ffmpeg",
-        # Decoding from the keyframe finds the frame that a long gap holds on to.
         *("-noaccurate_seek", "-ss", f"{seek:.6f}"),
         *("-copyts", "-start_at_zero", "-i", path),
         *("-map", "0:V:0", "-an", "-frames:v", str(len(frames))),

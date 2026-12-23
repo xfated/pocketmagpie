@@ -104,9 +104,16 @@ def test_a_sticker_is_the_thing_alone_at_the_size_of_the_original(folder):
         ("30000/1001", []),
         ("30", ["-vf", "select='mod(n,7)'", "-fps_mode", "vfr"]),
         ("30", ["-vf", "select='not(between(n,20,310))'", "-fps_mode", "vfr"]),
+        ("30", ["-x264-params", "open-gop=1:keyint=40:bframes=4:b-adapt=0:scenecut=0"]),
         ("60", ["-vf", "setsar=4/3"]),
     ],
-    ids=["a rate with many decimals", "dropped frames", "a long gap", "wide pixels"],
+    ids=[
+        "a rate with many decimals",
+        "dropped frames",
+        "a long gap",
+        "open GOPs",
+        "wide pixels",
+    ],
 )
 def test_the_original_gives_the_same_frame_as_the_proxy(
     tmp_path, monkeypatch, rate, encode
@@ -126,7 +133,7 @@ def test_the_original_gives_the_same_frame_as_the_proxy(
         picture.mean()
         for picture in pictures_of(ready_proxy(folder, file), (64, 48), 0, 9999, fps)
     ]
-    for frame in (1, 2, 8, 300, 550, len(shown) - 1):
+    for frame in (1, 2, 8, 38, 299, 300, 550, len(shown) - 1):
         assert abs(picture_at(original, fps, frame).mean() - shown[frame]) < 5
 
 
