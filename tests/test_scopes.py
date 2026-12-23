@@ -6,6 +6,7 @@ import pytest
 from helpers import ffmpeg, pmag, song_and_lengths
 from typer.testing import CliRunner
 
+from pocketmagpie import cli
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, grade, neutralising_balance
 from pocketmagpie.proxies import clips, make_proxies
@@ -92,6 +93,23 @@ def test_scopes_measure_each_clip_before_and_after_its_grade(project):
     assert shot["black"] < 0.02 and shot["white"] > 0.98
     assert 0 < shot["saturation"] < 0.2
     assert set(found["balance"]) == {"greys", "average"}
+
+
+def test_every_clip_arrives_over_the_pages(project, monkeypatch):
+    shots = [{"clip": "c001", "in": n / 8, "until": n / 8 + 0.25} for n in range(12)]
+    pmag("build", json.dumps({"clips": shots}))
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 3000)
+
+    first = pmag("scopes")
+    rest = [pmag("scopes", "--page", n) for n in range(2, first["pages"] + 1)]
+
+    pages = [first, *rest]
+    assert first["pages"] > 1
+    assert [page["page"] for page in pages] == list(range(1, first["pages"] + 1))
+    assert all("left_out" not in page for page in pages)
+    assert [each["clip"] for page in pages for each in page["clips"]] == list(
+        range(1, 13)
+    )
 
 
 def test_the_balance_of_a_point_neutralises_it_when_it_is_graded(project):

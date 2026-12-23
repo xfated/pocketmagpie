@@ -1,7 +1,7 @@
 import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
@@ -238,11 +238,7 @@ def _widest_sine(degrees: float) -> float:
 
 
 def _progress_reached(ease: Ease | OldEase) -> tuple[float, float]:
-    drawn = _page_ease(ease)
-    if isinstance(drawn, str):
-        return 0, 1
-    heights = list(accumulate(drawn, initial=0.0))
-    return min(heights), max(heights)
+    return 0, 1 + ease.settle if isinstance(ease, Settle) else 1
 
 
 def _shares_of_each_way_reached(

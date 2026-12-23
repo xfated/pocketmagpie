@@ -70,7 +70,8 @@ already has: `pmag build` replaces the whole list. Change the words and colours,
   shot, never through a face.
 - The dot starts where the path ends, moves under the title, not across it, and stops on the matte's `x`
   and `y`. The ring has the matte's `ease` and ends one frame before the transition does. Its last `width`
-  is twice the distance from that point to the farthest corner, in parts of the height: 1.41 here.
+  is twice the distance from that point to the farthest corner plus twice its `line`, in parts of
+  the height: 1.41 here.
 - Put the point on what matters in the next shot. When the stroke comes back later, keep its
   colour and thickness.
 - In the draft: stroke, dot and ring read as one thing that never stops, and the colour shows against

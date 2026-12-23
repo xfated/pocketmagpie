@@ -31,6 +31,14 @@ Then act:
   love: show the options with your pick first, and fix the other notes meanwhile.
 - **They say it again after hearing your reason:** do it their way.
 
+## What they like
+
+A comment with `liked` asks for no change. It is not open and is never marked done. Leave that
+moment as it is in later drafts unless another note needs it, and say so when you must change
+it. When its `sort` has `keep` false, they stopped keeping it, so you may change it. A comment in words that only praises, such as "I like this", gets
+`pmag comments --like <number>`. To teach a taste from a liked comment, sort it with `--keep`
+beside `--taste`: a sort without `--keep` takes it out of the kept comments.
+
 ## For each comment
 
 1. Start from `pmag comments --json`, open ones first. A comment can also come in the chat:
@@ -69,7 +77,8 @@ Then act:
    - order: `pmag edit move <number> --to <number>`;
    - speed: `pmag edit speed <number> <speed>`;
    - framing: `pmag edit crop <number> --format <format>`;
-   - colour: `pmag edit look <name> --strength <0 to 1>`;
+   - colour: find what makes it, the shot's own grade or zones, the reel's grade, a `colour_map`
+     over the reel or its look, and change that one (grade);
    - transitions, effects and sounds: `pmag build` with the whole `clips`, `effects` or
      `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
      one-shot reel.

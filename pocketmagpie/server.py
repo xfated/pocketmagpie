@@ -72,6 +72,7 @@ from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thum
 from pocketmagpie.reference import (
     is_reference_name,
     list_references,
+    newest_reference,
     references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
@@ -109,6 +110,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
+from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -484,6 +486,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         remarks = [each.model_dump(mode="json") for each in comments(folder)]
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
+    found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
@@ -493,6 +496,8 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
+        "reference": newest_reference(folder),
+        "vetting": found and found.model_dump(),
         **({"error": " ".join(errors)} if errors else {}),
     }
 
@@ -733,6 +738,7 @@ class NewComment(InFolder):
     alternative: str
     revision: int
     spot: NewSpot | None = None
+    liked: bool = False
 
 
 def _comment(asked: NewComment) -> dict[str, Any]:
@@ -747,6 +753,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
         at_spot = ["--x", str(across), "--y", str(down)]
         at_spot += ["--format", asked.spot.format]
     words = ["comment", "--at", str(asked.start), *part, *of, *at_spot]
+    words += ["--like"] if asked.liked else []
     words += ["--", asked.text]
     with recorded(logged(words)):
         add_comment(
@@ -757,6 +764,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
             asked.revision,
             asked.alternative,
             spot,
+            asked.liked,
         )
     return {}
 
@@ -796,10 +804,11 @@ def _kept_comments(folder: Folder) -> list[dict[str, Any]]:
             "start": each.start,
             "end": each.end,
             "done": each.done is not None,
-            "tastes": live_tastes(each.sort.tastes),
+            "tastes": live_tastes(each.sort.tastes) if each.sort else [],
         }
+        | ({"liked": True} if each.liked else {})
         for each in comments(folder)
-        if each.sort and each.sort.keep
+        if each.is_kept
     ]
 
 

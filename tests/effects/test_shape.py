@@ -243,11 +243,11 @@ def test_a_thin_fast_bar_keeps_its_thickness_and_strength(tmp_path, moving):
         for motion_blur in (0, 1)
     )
     column = 300
-    across, along = (
-        [(picture[:, column] - GREY) / (255 - GREY) for picture in (sharp, blurred)],
-        np.diff(blurred[high // 2, 100:]),
+    sharp_across, blurred_across = (
+        (picture[:, column] - GREY) / (255 - GREY) for picture in (sharp, blurred)
     )
-    assert across[1].max() == pytest.approx(1, abs=0.02)
-    assert (across[1] > 0.5).sum() == (across[0] > 0.5).sum()
-    assert across[1].sum() == pytest.approx(across[0].sum(), rel=0.05)
-    assert np.abs(along).max() < 8
+    steps_along = np.diff(blurred[high // 2, 100:])
+    assert blurred_across.max() == pytest.approx(1, abs=0.02)
+    assert (blurred_across > 0.5).sum() == (sharp_across > 0.5).sum()
+    assert blurred_across.sum() == pytest.approx(sharp_across.sum(), rel=0.05)
+    assert np.abs(steps_along).max() < 8

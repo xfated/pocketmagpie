@@ -136,7 +136,7 @@ function keptCard(kept) {
   return el("section", { className: "card" }, el("h2", {}, "Kept for this video"), body);
 }
 
-function keptRow({ id, text, start, end, done, tastes }) {
+function keptRow({ id, text, start, end, done, liked, tastes }) {
   const stop = () => change("/api/comment/keep", { folder: shownFolder(), id, keep: false });
   const span = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
   return el(
@@ -145,7 +145,7 @@ function keptRow({ id, text, start, end, done, tastes }) {
     el(
       "div",
       { className: "work" },
-      el("span", { className: "kind" }, done ? "done" : "open"),
+      el("span", { className: "kind" }, liked ? "kept" : done ? "done" : "open"),
       el("span", {}, text),
       el("button", { onclick: stop }, "Stop keeping"),
     ),
