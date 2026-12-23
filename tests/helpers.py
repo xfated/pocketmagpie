@@ -2,12 +2,14 @@ import json
 import re
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import questions
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
@@ -315,3 +317,16 @@ def configure_text_parts(tmp_path, **parts):
         config_path()
     )
     return found
+
+
+def add_question_of(folder, question, pictures=()):
+    made = Path(tempfile.mkdtemp(dir=folder.root.parent))
+    for name in pictures:
+        (made / name).write_bytes(b"picture")
+    media = questions.QuestionMedia(
+        show=[questions.Media(kind="picture", file=name) for name in pictures],
+        options=[[] for _ in question.get("options", [])],
+    )
+    questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
+    draft = questions.QuestionDraft.model_validate(question)
+    return questions.add_question(folder, draft, media, made)

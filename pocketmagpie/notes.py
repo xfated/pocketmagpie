@@ -88,6 +88,22 @@ def is_invisible(char: str) -> bool:
     return unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp")
 
 
+def _is_emoji_end(char: str) -> bool:
+    return char == "\ufe0f" or unicodedata.category(char) in ("So", "Sk")
+
+
+def _without_emoji_joiners(text: str) -> str:
+    return "".join(
+        char
+        for before, char, after in zip(f" {text}", text, f"{text[1:]} ", strict=False)
+        if not (
+            char == ZERO_WIDTH_JOINER
+            and _is_emoji_end(before)
+            and unicodedata.category(after) == "So"
+        )
+    )
+
+
 def checked_text(
     text: str, limit: int, noun: str, minimum: int = 0, *, lines: bool = False
 ) -> str:
@@ -95,7 +111,11 @@ def checked_text(
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
     joined = text.replace(ZERO_WIDTH_JOINER, "")
-    seen = joined.translate(str.maketrans("", "", "\r\n\t")) if lines else text
+    seen = (
+        joined.translate(str.maketrans("", "", "\r\n\t"))
+        if lines
+        else _without_emoji_joiners(text)
+    )
     if any(is_invisible(char) for char in seen):
         kind = "visible text" if lines else "one paragraph of visible text"
         ending = "." if lines else ", without line breaks."

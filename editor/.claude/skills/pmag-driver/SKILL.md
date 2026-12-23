@@ -25,7 +25,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
-   and which one is chosen.
+   and which one is chosen. `questions.answers_to_read` in the status means the user answered
+   in the app while you were away: read them with `pmag questions --json` first.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`. When `pmag proxies` names clips in
@@ -68,6 +69,7 @@ A folder can hold several videos from the same clips, one track each. A track ha
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
+| Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
 | Which song would suit the video, or there is no song yet | suggest-songs |
 | Make the chosen idea | build-edit |
 | Colour, in an edit | grade |

@@ -2,12 +2,13 @@ import os
 import re
 import shutil
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import ffmpeg
+from helpers import add_question_of, ffmpeg
 from playwright.sync_api import expect, sync_playwright
 from test_server import (
     SYNTHETIC,
@@ -19,7 +20,16 @@ from test_server import (
 )
 from test_talk import claude
 
-from pocketmagpie import chat, proxies, server, techniques, tools, tracks
+from pocketmagpie import (
+    chat,
+    proxies,
+    questions,
+    server,
+    talk,
+    techniques,
+    tools,
+    tracks,
+)
 from pocketmagpie.assemble import Clip, Head, Revision, load_revision
 from pocketmagpie.comments import (
     add_comment,
@@ -1628,3 +1638,98 @@ def test_a_draft_that_cannot_be_read_can_still_be_left(
 
     expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
     expect(draft).to_be_visible()
+
+
+TWO_COLOURS = {
+    "ask": "Which colours?",
+    "options": [{"label": "Warm"}, {"label": "Cool"}],
+}
+
+
+def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
+    page, address, trip, monkeypatch
+):
+    send = server.talk.Talk.send
+
+    def slow_to_tell(*args):
+        time.sleep(0.5)
+        send(*args)
+
+    monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
+    add_question_of(trip, TWO_COLOURS)
+    visit(page, address)
+    page.get_by_role("link", name="Claude has a question").click()
+    box = page.get_by_placeholder("Type your own answer")
+    box.fill("green")
+    expect(box).to_have_value("green")
+    box.fill("")
+    page.get_by_text("Cool").click()
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(trip, 1).answer.picked == [2]
+
+    add_question_of(trip, TWO_COLOURS)
+    page.get_by_placeholder("Type your own answer").fill("Something greener")
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").nth(1).wait_for()
+    assert questions.question(trip, 2).answer.words == "Something greener"
+
+
+def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
+    page, address, trip, monkeypatch
+):
+    refusals = [None, None, UserError(talk.NOT_SIGNED_IN)]
+
+    def send(*args):
+        if refusal := refusals.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(server.talk.Talk, "send", send)
+    for _ in range(4):
+        add_question_of(trip, TWO_COLOURS)
+    visit(page, address)
+    page.get_by_role("link", name="Claude has a question").click()
+    cards = page.locator(".ask-question")
+
+    def pick_on(card):
+        card.get_by_text("Cool").click()
+        card.get_by_role("button", name="Send answer").click()
+
+    telling = [True]
+    monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
+    pick_on(cards.nth(0))
+    expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
+    with questions._changed(trip) as kept:
+        kept[0].read = True
+    expect(cards.nth(0)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(1))
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    talk._add(trip, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
+    talk._add(trip, talk._line("pmag", talk.ENDED_EARLY))
+    telling[0] = False
+    expect(cards.nth(1)).to_contain_text(
+        f"Your answer is saved, but Claude didn’t get it: {talk.ENDED_EARLY}"
+    )
+    telling[0] = True
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    with questions._changed(trip) as kept:
+        kept[1].read = True
+    expect(cards.nth(1)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(2))
+    expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")
+
+    words = cards.nth(3).get_by_placeholder("Type your own answer")
+    words.fill("greener")
+    tracks.new_track(trip.root, "Reel", copy=False, chat_running=False)
+    expect(cards).to_have_count(0)
+    tracks.switch_track(trip.root, "First track", chat_running=False)
+    words = cards.get_by_placeholder("Type your own answer")
+    expect(words).to_have_value("greener")
+    expect(button(cards, "Send answer")).to_be_enabled()
+    questions.withdraw_question(trip, 4)
+    expect(cards).to_contain_text("Claude closed this question.")
+    expect(button(cards, "Send answer")).to_be_disabled()
+    words.press("End")
+    expect(words).to_have_value("greener")

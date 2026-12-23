@@ -3,12 +3,13 @@ import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
 import * as notices from "./notices.js";
+import * as questions from "./questions.js";
 import * as scenes from "./scenes.js";
 import * as style from "./mystyle.js";
 import * as talk from "./talk.js";
 import * as watch from "./watch.js";
 
-const PAGES = { home, scenes, watch, ideas, finished, style };
+const PAGES = { home, scenes, watch, ideas, finished, style, ask: questions };
 const NEEDS_NO_FOLDER = ["home", "style"];
 let turn = 0;
 let lost = false;
@@ -40,8 +41,10 @@ async function refreshPage(folders) {
   $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
-  const around = path ? [talk.refresh(), notices.refresh()] : [];
+  const onAnotherPage = current() !== "ask";
+  const around = path ? [talk.refresh(), notices.refresh(), ...(onAnotherPage ? [questions.refresh()] : [])] : [];
   const found = await Promise.all([PAGES[current()].refresh(folders), ...around]);
+  $("asked").hidden = !path || current() === "ask" || !questions.waiting();
   return found.every(Boolean);
 }
 
@@ -57,6 +60,7 @@ function open() {
     else link.removeAttribute("aria-current");
   }
   say("");
+  $("asked").hidden = true;
   scrollTo(0, 0);
   refresh();
 }
