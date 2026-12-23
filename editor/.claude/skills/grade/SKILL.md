@@ -170,9 +170,9 @@ ungraded shots makes the odd ones stand out more. Before the first draft:
    `exposure`, `contrast`, `highlights` and `shadows`: down and stronger for a low sun or a night
    feel, up and softer for a bright, airy one. What the video is about decides: spring, a beach day
    or a party in the sun looks brighter than its clips, and a filmed look there comes from soft
-   highlights and few colours. Shot grades, zones, a `colour_map`, a `vignette` and `grain` each
-   take a little light, and `pmag scopes` measures only the first two. The draft check adds them
-   all up (`darker`).
+   highlights and few colours. A `colour_map`, a `vignette` and `grain` can also take
+   light, and `pmag scopes` measures only grades and zones. The draft check measures the finished
+   picture (`darker`).
 2. **Colour of the light and of the shadows.** A `colour_map` effect over the whole reel, with
    the pitch's two colours, or a look from the list below. Take the colours from what the footage
    has: its sun, its water, its trees.

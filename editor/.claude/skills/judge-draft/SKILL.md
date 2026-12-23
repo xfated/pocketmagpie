@@ -23,7 +23,7 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a run of shots with nothing
      that leads from one to the next (`plain_run`: give it a chain, craft), an even pace, a reel
-     with no look of its own, a draft darker than its clips as filmed (`darker`: lift the reel, or say
+     with no look of its own, a draft that its grading made darker (`darker`: lift the reel, or say
      why this video should be dark), actions cut short, a clip that keeps coming back (put another
      clip there; in a loop that the reference has too, only when the user minds repeats),
      repeated footage, unused moments, more kinds of transition than

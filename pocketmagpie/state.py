@@ -1388,8 +1388,8 @@ class CheckSettings(State):
         default=0.05,
         ge=0,
         le=1,
-        description="The draft check names a draft whose average light is lower than that "
-        "of its clips as filmed by more than this part of it. Of three test reels of one "
+        description="The draft check names a draft whose average light is lower than "
+        "without its grading by more than this part of it. Of three test reels of one "
         "sunny trip, blind judges called the one at 0.1 too dark for spring.",
     )
     transition_kinds: int = Field(

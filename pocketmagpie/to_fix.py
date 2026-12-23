@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
-from pocketmagpie.brightness import Brightness
 from pocketmagpie.colour import Grade
 from pocketmagpie.effects import Use
 from pocketmagpie.presets import built_in_vibes
@@ -71,6 +70,11 @@ type What = Literal[
     "sound_loud",
     "more",
 ]
+
+
+class Brightness(NamedTuple):
+    as_filmed: float
+    draft: float
 
 
 class ToFix(State):
@@ -498,11 +502,11 @@ def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
 
 
 def _darker(measured: Brightness | None, most: float) -> Iterator[ToFix]:
-    if measured and measured.draft < measured.clips * (1 - most):
+    if measured and measured.draft < measured.as_filmed * (1 - most):
         yield _entry(
             "darker",
-            f"The draft's light averages {measured.draft:.2f} of 1, and its clips as "
-            f"filmed {measured.clips:.2f}. Lift it, or say why it is meant to be darker.",
+            f"The draft's light averages {measured.draft:.2f} of 1, and without its "
+            f"grading {measured.as_filmed:.2f}. Lift it, or say why it is meant to be darker.",
         )
 
 
