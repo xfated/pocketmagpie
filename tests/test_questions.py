@@ -153,7 +153,7 @@ def test_a_trial_is_checked_in_the_format_it_is_drawn_in(folder):
     assert "gaps leave no room" in fails("ask", json.dumps(question))
 
 
-def test_the_trial_scratch_is_locked_where_every_project_sees_it(folder):
+def test_the_trial_scratch_is_locked_where_every_track_sees_it(folder):
     with partial_drafts(folder, "trials"):
         assert is_locked(folder.state / "project/stamps/video.lock")
 

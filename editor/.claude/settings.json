@@ -1,7 +1,7 @@
 {
   "permissions": {
     "defaultMode": "dontAsk",
-    "allow": ["Bash(pmag *)"],
+    "allow": ["Bash(pmag *)", "WebSearch"],
     "deny": [
       "Bash(pmag approve *)",
       "Bash(pmag -* approve *)",
@@ -15,8 +15,7 @@
       "Edit",
       "Write",
       "NotebookEdit",
-      "WebFetch",
-      "WebSearch"
+      "WebFetch"
     ],
     "blockReadsOutsideWorkingDirectories": true,
     "blockWritesOutsideWorkingDirectories": true,

@@ -70,6 +70,7 @@ A folder can hold several videos from the same clips, one track each. A track ha
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
 | Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
+| Which song would suit the video, or there is no song yet | suggest-songs |
 | Make the chosen idea | build-edit |
 | Colour, in an edit | grade |
 | Grade every photo and video of a folder, with no video to make | grade-folder |
@@ -190,7 +191,7 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
   above.
-- Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
+- Check `pmag recommend "<words>" --json` before looking online (suggest-songs for songs, `pmag sounds find` for sounds). It ranks kept songs and
   sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
   is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
