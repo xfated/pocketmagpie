@@ -122,6 +122,19 @@ def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
     assert lines[-1] == "Open comments: 1"
 
 
+def test_a_liked_comment_is_kept_with_nothing_to_fix_unless_its_sort_says_no(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    pmag("comment", "love this", "--at", 0.2, "--like")
+    pmag("comment", "nice once", "--at", 0.8, "--like")
+    pmag("comments", "--sort", 2)
+    pack = pmag("review-pack")
+    assert pack["open_comments"] == []
+    assert "comment" not in [each["what"] for each in pack["to_fix"]]
+    assert [each["text"] for each in pack["kept_comments"]] == ["love this"]
+
+
 def reel(lengths, thens, effects=(), insets=()):
     clips = [
         Clip.model_validate(

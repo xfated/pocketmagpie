@@ -483,14 +483,16 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 - `--x` (float): A spot on the picture: parts of its width from the left.
 - `--y` (float): And parts of its height from the top.
 - `--format` (str): The format of the draft the spot is on.
+- `--like` (bool): Something they like, to keep as it is.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comments
 
-List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count. Sort each comment once with --sort: --keep makes it a rule for every later draft of this video, --taste names the taste note it taught (pmag taste add first), and neither marks a one-off.
+List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. A liked comment asks for no change, so it is not open. --reopen takes the like back. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count. Sort each comment once with --sort: --keep makes it a rule for every later draft of this video, --taste names the taste note it taught (pmag taste add first), and neither marks a one-off.
 
 - `--done` (int): Mark this one as done in the current revision.
 - `--note` (str): With --done: what changed, in 1 to 1,000 characters.
+- `--like` (int): Mark this one as liked: it asks for no change.
 - `--reopen` (int): Open this one again.
 - `--sort` (int): Sort this one: what it keeps and teaches.
 - `--keep` (bool): With --sort: a rule for later drafts.

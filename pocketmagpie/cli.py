@@ -61,6 +61,7 @@ from pocketmagpie.comments import (
     comments,
     describe,
     finish_comment,
+    like_comment,
     reopen_comment,
     sort_comment,
 )
@@ -273,6 +274,7 @@ _KNOWN = {
     "--y",
     "--format",
     "--done",
+    "--like",
     "--reopen",
     "--note",
     "--sort",
@@ -350,6 +352,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or re.fullmatch(r"[cmt]\d+", arg)
             or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
+            or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -5898,6 +5901,9 @@ def comment_(
         str | None,
         typer.Option("--format", help="The format of the draft the spot is on."),
     ] = None,
+    like: Annotated[
+        bool, typer.Option("--like", help="Something they like, to keep as it is.")
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
@@ -5912,7 +5918,7 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot)
+    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -5936,6 +5942,9 @@ def comments_(
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
+    like: Annotated[
+        int | None, typer.Option(help="Mark this one as liked: it asks for no change.")
+    ] = None,
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
     sort: Annotated[
         int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
@@ -5954,6 +5963,8 @@ def comments_(
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
 
+    A liked comment asks for no change, so it is not open. --reopen takes the like back.
+
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
 
@@ -5966,6 +5977,8 @@ def comments_(
         raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
+    if done is not None and like is not None:
+        raise UserError("Choose one. Fix: use --done or --like, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
     if done is not None and not note:
@@ -5977,7 +5990,9 @@ def comments_(
         reopen_comment(folder, reopen)
     if sort is not None:
         sort_comment(folder, sort, keep=keep, tastes=taste or [])
-    found = sorted(comments(folder), key=lambda each: each.done is not None)
+    if like is not None:
+        like_comment(folder, like)
+    found = sorted(comments(folder), key=lambda each: not each.is_open)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
         for each in found
@@ -5989,8 +6004,9 @@ def comments_(
         end = "" if each["end"] is None else f" to {each['end']:.1f}"
         slots = ", ".join(str(clip["slot"]) for clip in each["clips"])
         place = f", slot {slots}" if slots else ""
+        status = "done" if each["done"] else "liked" if each.get("liked") else "open"
         say(
-            f"{each['id']} ({'done' if each['done'] else 'open'}) at "
+            f"{each['id']} ({status}) at "
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )

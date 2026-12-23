@@ -61,6 +61,15 @@ class Comment(Head):
     format: str | None = None
     done: Done | None = None
     sort: Sort | None = None
+    liked: bool = Field(False, exclude_if=lambda liked: not liked)
+
+    @property
+    def is_open(self) -> bool:
+        return self.done is None and not self.liked
+
+    @property
+    def is_kept(self) -> bool:
+        return self.sort is not None and self.sort.keep
 
 
 class Comments(State):
@@ -141,6 +150,7 @@ def add_comment(
     revision: int | None = None,
     alternative: str | None = None,
     spot: tuple[float, float, str | None] | None = None,
+    liked: bool = False,
 ) -> Comment:
     if spot and end is not None:
         raise UserError("A spot is at one moment. Fix: leave out --to")
@@ -169,8 +179,11 @@ def add_comment(
             start=round(start, 3),
             end=None if end is None else round(end, 3),
             text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
+            liked=liked,
             **(placed._asdict() if placed else {}),
         )
+        if liked:
+            _set_keep(made, True)
         found.append(made)
     return made
 
@@ -204,6 +217,11 @@ def finish_comment(folder: Folder, number: int, note: str) -> Comment:
     checked = checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1)
     with _changed(folder) as found:
         comment = _find(found, number)
+        if comment.liked:
+            raise UserError(
+                f"Comment {number} is liked, so it asks for no change. "
+                f"Fix: pmag comments --reopen {number} first"
+            )
         head = load_revision(folder)
         if actor() == "claude":
             _require_new_edit(number, _made_at(folder, head), comment.at)
@@ -219,7 +237,17 @@ def finish_comment(folder: Folder, number: int, note: str) -> Comment:
 def reopen_comment(folder: Folder, number: int) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
-        comment.done = None
+        if comment.liked:
+            _set_keep(comment, False)
+        comment.done, comment.liked = None, False
+        return comment
+
+
+def like_comment(folder: Folder, number: int) -> Comment:
+    with _changed(folder) as found:
+        comment = _find(found, number)
+        comment.liked, comment.done = True, None
+        _set_keep(comment, True)
         return comment
 
 
@@ -256,16 +284,20 @@ def live_tastes(ids: list[str]) -> list[str]:
     return list(dict.fromkeys(each for each in live if each))
 
 
+def _set_keep(comment: Comment, keep: bool) -> None:
+    if comment.sort is None:
+        comment.sort = Sort(
+            at=datetime.now().astimezone(), actor=actor(), keep=keep, tastes=[]
+        )
+    else:
+        comment.sort.keep = keep
+        comment.sort.tastes = live_tastes(comment.sort.tastes)
+
+
 def keep_comment(folder: Folder, number: int, keep: bool) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
-        if comment.sort is None:
-            comment.sort = Sort(
-                at=datetime.now().astimezone(), actor=actor(), keep=keep, tastes=[]
-            )
-        else:
-            comment.sort.keep = keep
-            comment.sort.tastes = live_tastes(comment.sort.tastes)
+        _set_keep(comment, keep)
         return comment
 
 

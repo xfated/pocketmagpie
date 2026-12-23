@@ -2,12 +2,15 @@ import { $, ask, count, cutName, draftLabel, draw, el, seconds, shownFolder } fr
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
+const inspo = $("inspo");
 let now = null;
 let wanted = null;
 let part = null;
 let spot = null;
 let remarks = [];
 let drafts = [];
+let reference = null;
+let heldKey = null;
 
 function decoded(text) {
   try {
@@ -37,6 +40,7 @@ export async function refresh() {
   draw($("review-which"), choices, () => which(choices));
   if (choices.length) $("review-which").firstChild.value = found.shown;
   now = found.timeline ?? null;
+  offer(found.reference);
   $("cut").hidden = !now;
   draw($("review-empty"), [found.error, found.shown, found.clips?.working], () => empty(found));
   if (!now) {
@@ -66,6 +70,10 @@ export async function refresh() {
   return true;
 }
 
+const isOpen = ({ done, liked }) => !done && !liked;
+
+const isKept = ({ sort }) => Boolean(sort?.keep);
+
 const sameCut = (one) => (other) => one.revision === other.revision && one.alternative === other.alternative;
 
 function openDraft(name) {
@@ -85,7 +93,7 @@ function checkedWord({ not_vetted, bad }) {
 }
 
 function choice(draft, comments, vetting) {
-  const open = comments.filter(sameCut(draft)).filter(({ done }) => !done).length;
+  const open = comments.filter(sameCut(draft)).filter(isOpen).length;
   const checked = draft.current && vetting && checkedWord(vetting);
   return [draftLabel(draft), open && count(open, "open comment"), checked].filter(Boolean).join(", ");
 }
@@ -127,6 +135,25 @@ function card(clip) {
   const src = `/still/${clip.file}?at=${(clip.in + clip.out) / 2}`;
   const shown = el("button", { onclick, ariaLabel: `Clip ${clip.slot}, ${clip.shot}` }, el("img", { src, alt: "", draggable: false }));
   return wide(el("li", {}, shown), clip.length);
+}
+
+function spreadPictures() {
+  const strip = $("clips");
+  strip.classList.add("crowded");
+  let free = 0;
+  let crowded = false;
+  for (const item of strip.children) {
+    const picture = item.querySelector("img");
+    const width = picture.offsetWidth + 2 * picture.parentElement.clientLeft;
+    const past = Math.min(0, strip.clientWidth - item.offsetLeft - width);
+    const left = item.offsetLeft + past;
+    const room = picture.offsetWidth > 0 && left >= free;
+    picture.style.left = `${past}px`;
+    item.classList.toggle("bare", !room);
+    if (room) free = left + width;
+    else if (picture.naturalWidth) crowded = true;
+  }
+  strip.classList.toggle("crowded", crowded);
 }
 
 const bands = ({ bands }) =>
@@ -179,9 +206,9 @@ function point({ clientX, clientY }) {
 function markers(at) {
   const draft = onScreen();
   if (!draft || !video.videoWidth) return [];
-  const here = ({ done, x, start, format }) =>
-    !done && x !== null && format === draft.format && Math.abs(start - at) < 0.5;
-  return [...remarks.filter(here), ...(spot ? [spot] : [])];
+  const here = ({ x, start, format }) => x !== null && format === draft.format && Math.abs(start - at) < 0.5;
+  const marked = (comment) => !comment.done && (!comment.liked || isKept(comment));
+  return [...remarks.filter(marked).filter(here), ...(spot ? [spot] : [])];
 }
 
 function mark({ x, y, text }, box) {
@@ -202,7 +229,7 @@ function choose(chosen, pointed = null) {
 }
 
 function remark(comment) {
-  const { id, start, end, text, x, format, done } = comment;
+  const { id, start, end, text, x, format, done, liked } = comment;
   const moments = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
   const about = x === null ? moments : `${moments}, on a spot`;
   const go = () => {
@@ -216,22 +243,32 @@ function remark(comment) {
     refresh();
   };
   const reopen = () => ask("/api/reopen", { folder: shownFolder(), id }).then(refresh);
+  const kept = isKept(comment);
+  const keep = () => ask("/api/comment/keep", { folder: shownFolder(), id, keep: !kept }).then(refresh);
+  const state = liked
+    ? [
+        kept ? el("b", { className: "kept" }, "Kept") : el("span", { className: "quiet" }, "Not kept"),
+        el("button", { onclick: keep }, kept ? "Stop keeping" : "Keep again"),
+      ]
+    : [
+        done ? el("span", { className: "quiet" }, `Done: ${done.note}`) : el("b", {}, "Open"),
+        done && el("button", { onclick: reopen }, "Open again"),
+      ];
   return el(
     "li",
-    { className: done ? "done" : "" },
+    { className: done || (liked && !kept) ? "done" : "" },
     el("button", { className: "link", onclick: go }, about),
     el("span", { className: "words" }, text),
-    done ? el("span", { className: "quiet" }, `Done: ${done.note}`) : el("b", {}, "Open"),
-    done && el("button", { onclick: reopen }, "Open again"),
+    ...state,
   );
 }
 
-async function comment(event) {
-  event.preventDefault();
+async function comment(liked) {
   const draft = onScreen();
   if (!draft) return;
   const [start, end] = moment();
-  const about = { text: $("words").value, start, end, alternative: draft.alternative, revision: draft.revision };
+  const text = $("words").value.trim() || (liked ? "Keep this" : "");
+  const about = { text, start, end, liked, alternative: draft.alternative, revision: draft.revision };
   if (spot) about.spot = { x: spot.x, y: spot.y, format: draft.format };
   if (!(await ask("/api/comment", { folder: shownFolder(), ...about }))) return;
   $("comment").reset();
@@ -240,8 +277,40 @@ async function comment(event) {
   refresh();
 }
 
+function offer(name) {
+  reference = name && `/reference/${encodeURIComponent(name)}`;
+  $("compare").hidden = !reference;
+  if (!inspo.hasAttribute("src") || inspo.getAttribute("src") === reference) return;
+  uncover();
+  inspo.removeAttribute("src");
+  inspo.load();
+}
+
+function cover() {
+  if (!reference || !now || !inspo.hidden) return;
+  if (!inspo.getAttribute("src")) inspo.src = reference;
+  inspo.hidden = false;
+  keepInStep();
+}
+
+function uncover() {
+  inspo.hidden = true;
+  inspo.pause();
+}
+
+function keepInStep() {
+  if (inspo.hidden) return;
+  const at = Math.min(video.currentTime, inspo.duration || video.currentTime);
+  const playing = !video.paused && !(at >= inspo.duration);
+  const drift = Math.abs(inspo.currentTime - at);
+  if (drift > (playing ? 0.3 : 0.01) && !inspo.seeking) inspo.currentTime = at;
+  if (!playing) inspo.pause();
+  else if (inspo.paused && !inspo.ended) inspo.play().catch(() => {});
+}
+
 function follow() {
   if (!now) return;
+  keepInStep();
   const at = Math.min(video.currentTime, now.length);
   const clip = now.clips.findLast(({ start }) => start <= at + 1e-3) ?? now.clips[0];
   $("playhead").style.left = `${(100 * at) / now.length}%`;
@@ -298,15 +367,30 @@ video.addEventListener("play", () => {
   $("play").textContent = "Pause";
   animate();
 });
-video.addEventListener("pause", () => ($("play").textContent = "Play"));
+video.addEventListener("pause", () => {
+  $("play").textContent = "Play";
+  keepInStep();
+});
 video.addEventListener("seeked", () => {
   if (spot && Math.abs(video.currentTime - spot.at) > 0.01) spot = null;
   follow();
 });
 video.addEventListener("loadeddata", follow);
+inspo.addEventListener("loadedmetadata", keepInStep);
+inspo.addEventListener("seeked", keepInStep);
+$("compare").addEventListener("pointerdown", cover);
+$("compare").addEventListener("contextmenu", (event) => event.preventDefault());
+for (const released of ["pointerup", "pointercancel", "blur", "pagehide", "hashchange", "visibilitychange"]) {
+  window.addEventListener(released, uncover);
+}
+document.addEventListener("keyup", ({ code, key }) => {
+  if (code === heldKey || key === "Meta") uncover();
+});
 window.addEventListener("resize", follow);
+new ResizeObserver(spreadPictures).observe($("clips"));
+$("clips").addEventListener("load", spreadPictures, true);
 document.addEventListener("keydown", (event) => {
-  const { key, target, ctrlKey, metaKey, altKey } = event;
+  const { key, code, target, ctrlKey, metaKey, altKey } = event;
   if ($("review").hidden || !now || ctrlKey || metaKey || altKey) return;
   const leaving = key === "Escape" && target === $("words") && !event.isComposing;
   if (!leaving && target.closest("input, select, textarea, dialog")) return;
@@ -319,7 +403,12 @@ document.addEventListener("keydown", (event) => {
     $("words").blur();
     follow();
   };
-  const act = { Escape: leave, " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write, C: write }[key];
+  const moves = { ArrowLeft: () => step(-1), ArrowRight: () => step(1) };
+  const peek = () => {
+    heldKey = code;
+    cover();
+  };
+  const act = { Escape: leave, " ": toggle, c: write, C: write, r: peek, R: peek, ...moves }[key];
   if (!act) return;
   event.preventDefault(); // Space would also press the button that has the focus.
   act();
@@ -349,4 +438,8 @@ window.addEventListener("pointerup", ({ clientX }) => {
   follow();
   $("words").focus();
 });
-$("comment").addEventListener("submit", comment);
+$("comment").addEventListener("submit", (event) => {
+  event.preventDefault();
+  comment(false);
+});
+$("keep").addEventListener("click", ({ detail }) => detail < 2 && comment(true));

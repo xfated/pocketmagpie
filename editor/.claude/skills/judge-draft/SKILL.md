@@ -37,8 +37,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      and the `longest`;
    - `clips_used` of `usable_clips`, and `unused_moments`: the checked moments the draft leaves
      out;
-   - the open comments, and `kept_comments`: the done ones that the user's sort says must
-     hold in every draft;
+   - the open comments, and `kept_comments`: what must hold in every draft, which is the
+     done ones that the user's sort keeps and the liked moments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
 2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for

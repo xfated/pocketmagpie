@@ -7,11 +7,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
-from helpers import look_at_every_clip
+from helpers import ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
@@ -1142,6 +1143,188 @@ def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
     expect(listed).to_have_count(0)
     page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(newer).to_be_disabled()
+    assert errors == []
+
+
+def test_keep_marks_a_moment_as_liked_until_it_is_stopped_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    listed = page.locator("#comments li")
+
+    page.get_by_role("button", name="Keep", exact=True).dblclick()
+
+    expect(listed).to_contain_text("Keep this")
+    expect(listed).to_contain_text("Kept")
+    expect(listed).not_to_contain_text("Open")
+    choices = page.get_by_label("Draft", exact=True).locator("option")
+    expect(choices.first).not_to_contain_text("open comment")
+    [kept] = json.loads(ask(address, "/api/taste")[2])["kept"]
+    assert (kept["text"], kept["liked"]) == ("Keep this", True)
+    commands = [line.command for line in activities(trip)]
+    assert "comment --at 0.0 --revision 4 --alternative a --like -- <text>" in commands
+    page.get_by_role("link", name="Taste").click()
+    expect(page.locator("#taste .kind").filter(has_text="kept")).to_be_visible()
+    page.get_by_role("link", name="Review").click()
+    expect(listed).to_have_count(1)
+    listed.get_by_role("button", name="Stop keeping").click()
+    expect(listed).to_contain_text("Not kept")
+    listed.get_by_role("button", name="Keep again").click()
+    expect(listed.get_by_role("button", name="Stop keeping")).to_be_visible()
+    assert comments(trip)[0].sort.keep is True
+    assert errors == []
+
+
+def add_reference_file(folder, name, seconds_long, added):
+    path = folder.state / f"references/{name}.mp4"
+    path.parent.mkdir(exist_ok=True)
+    source = f"color=c=red:s=64x36:r=30:d={seconds_long}"
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", path)
+    os.utime(path, (added, added))
+
+
+def test_the_review_names_the_reference_that_was_added_last(address, trip):
+    assert json.loads(ask(address, "/api/review")[2])["reference"] is None
+    add_reference_file(trip, "zebra", 1, added=1)
+    add_reference_file(trip, "ant", 1, added=2)
+    assert json.loads(ask(address, "/api/review")[2])["reference"] == "ant"
+
+
+def test_the_reference_covers_the_draft_only_while_r_is_held_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    draft = trip.state / "renders/trip-square-r4-draft-0123abcd.mp4"
+    shutil.copy(SYNTHETIC / "landscape.mp4", draft)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/{draft.name}")
+    video, inspo = page.locator("#draft"), page.locator("#inspo")
+    button = page.get_by_role("button", name="Inspo (R)")
+    expect(video).to_have_js_property("readyState", 4)
+    expect(button).to_be_hidden()
+
+    add_reference_file(trip, "ref", 1, added=1)
+    expect(button).to_be_visible()
+    assert inspo.get_attribute("src") is None
+    video.evaluate("video => (video.currentTime = 0.5)")
+    page.keyboard.down("r")
+    expect(inspo).to_be_visible()
+    expect(inspo).to_have_js_property("currentTime", 0.5)
+    page.keyboard.down("Shift")
+    page.keyboard.up("Shift")
+    expect(inspo).to_be_visible()
+    page.keyboard.up("r")
+    expect(inspo).to_be_hidden()
+    expect(video).to_have_js_property("currentTime", 0.5)
+
+    video.evaluate("video => (video.currentTime = 2)")
+    button.hover()
+    page.mouse.down()
+    expect(inspo).to_have_js_property("currentTime", 1)
+    page.mouse.up()
+    expect(inspo).to_be_hidden()
+
+    video.evaluate("video => { video.currentTime = 0; video.play(); }")
+    page.keyboard.down("r")
+    expect(inspo).to_have_js_property("paused", False)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    expect(inspo).to_be_hidden()
+    expect(video).to_have_js_property("paused", False)
+
+    page.locator("#words").press("r")
+    expect(inspo).to_be_hidden()
+    assert errors == []
+
+
+def cut_in_shots(trip, revision, lengths):
+    path = trip.state / f"project/edits/a/r{revision:04}.json"
+    cut = Revision.load(path)
+    cut.clips = [
+        Clip(slot=n, shot="s", file="f_1", **{"in": 0, "out": length}, why="")
+        for n, length in enumerate(lengths, 1)
+    ]
+    cut.save(path)
+
+
+PICTURES = """() => [...document.querySelectorAll("#clips img")]
+    .filter((picture) => getComputedStyle(picture).visibility === "visible")
+    .map((picture) => picture.getBoundingClientRect())
+    .map(({ left, right }) => [left, right])"""
+
+
+def test_crowded_shots_show_only_the_pictures_that_have_room_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    cut_in_shots(trip, 4, [0.1] * 60)
+    cut_in_shots(trip, 3, [1, 1, 1])
+    page, errors = chrome
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"/>'
+    page.route(
+        "**/still/**",
+        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
+    )
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    expect(page.locator("#clips li.bare").first).to_be_attached()
+
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(200)
+        shown = page.evaluate(PICTURES)
+        strip = page.locator("#clips").bounding_box()
+        assert 1 < len(shown) < 60
+        assert all(a[1] <= b[0] + 0.5 for a, b in pairwise(shown))
+        assert shown[-1][1] <= strip["x"] + strip["width"] + 0.5
+
+    page.locator("#clips button").nth(1).press("Enter")
+    expect(page.locator("#clips li.here")).to_have_class(re.compile("bare"))
+    expect(page.locator("#clips li.here img")).to_be_visible()
+
+    page.get_by_role("button", name="Earlier draft").click()
+    expect(page.locator("#clips li")).to_have_count(3)
+    expect(page.locator("#clips li.bare")).to_have_count(0)
+    assert errors == []
+
+
+def test_a_picture_that_fails_to_load_does_not_crowd_the_timeline_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    cut_in_shots(trip, 4, [1, 1, 1])
+    page, _ = chrome
+    page.route("**/still/**", lambda route: route.fulfill(status=404))
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    expect(page.locator("#clips li")).to_have_count(3)
+    page.wait_for_timeout(200)
+    expect(page.locator("#clips")).not_to_have_class(re.compile("crowded"))
+
+
+def test_nothing_on_review_runs_off_a_narrow_window_in_chrome(address, trip, chrome):
+    readable_drafts(trip)
+    add_reference_file(trip, "ref", 1, added=1)
+    long = {"text": "a" * 200, "start": 0.5, "end": None, "revision": 4}
+    post(address, "comment", folder=str(trip.root), alternative="a", **long)
+    page, errors = chrome
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    expect(page.locator("#comments li")).to_have_count(1)
+    expect(page.get_by_role("button", name="Inspo (R)")).to_be_visible()
+
+    off = page.evaluate(
+        """[...document.querySelectorAll("body *")]
+            .filter((part) => !part.closest("#timeline"))
+            .filter((part) => part.getBoundingClientRect().right > innerWidth + 0.5)
+            .map((part) => part.outerHTML.slice(0, 60))"""
+    )
+
+    assert off == []
     assert errors == []
 
 

@@ -738,7 +738,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     )
     parts, beat = _song_parts(folder, cut, fps, footage_lengths)
     open_comments = [
-        comment_view(folder, each) for each in comments(folder) if each.done is None
+        comment_view(folder, each) for each in comments(folder) if each.is_open
     ]
     reel_ends = list(accumulate(clip.length for clip in cut.clips))
     warnings = [
@@ -790,7 +790,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         kept_comments=[
             comment_view(folder, each)
             for each in comments(folder)
-            if each.done and each.sort and each.sort.keep
+            if each.is_kept and not each.is_open
         ],
     )
 

@@ -51,11 +51,13 @@
         <div id="screen">
           <video id="draft" playsinline></video>
           <div id="spots"></div>
+          <video id="inspo" muted playsinline hidden></video>
         </div>
         <div class="work">
           <button id="play" class="main">Play</button>
           <span id="clock"></span>
           <div id="clip" class="heading"></div>
+          <button id="compare" tabindex="-1" aria-keyshortcuts="R" hidden>Inspo (R)</button>
           <button id="export">Export…</button>
         </div>
         <div id="timeline">
@@ -68,6 +70,7 @@
           <span id="moment"></span>
           <input id="words" aria-label="Comment" placeholder="Comment (C). Click the picture for a spot, drag the timeline for a part." maxlength="1000" autocomplete="off" required />
           <button>Add comment</button>
+          <button type="button" id="keep">Keep</button>
         </form>
         <div class="heading">
           <h3 id="comments-on"></h3>
