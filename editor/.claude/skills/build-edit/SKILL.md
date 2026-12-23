@@ -152,8 +152,9 @@ A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own pic
 An inset is a second clip on its own track over the shots, in `insets` next to `effects`.
 It has `clip`, `in` (seconds, or `"follow"`), `from` and `to` (reel times or beats), a `box`
 and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` (the centre),
-`width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
-`y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
+`width` and `height` (parts of the frame, so its shape is fixed), `scale`, `opacity` and `rotation` (degrees
+clockwise). `x`, `y`, `scale`, `opacity` and `rotation` can be keys in reel times, and
+`motion_blur` (0.5) smears a box along its keyed `x` and `y`. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
 as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. `fill` paints an
@@ -180,7 +181,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
   shot: `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "window": true, "box": {"x": 0.7, "y": 0.35, "width": 0.4, "height": 0.3}}`.
   Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
-  `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
+  `scale`, a `rotation` or `motion_blur`, and must lie inside the frame; `opacity` can still be keyed. A window is framed
   and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
 - **Blend:** `blend` on an inset joins its picture with what is under it, by the names of an
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
@@ -236,10 +237,12 @@ A search that finds many answers with names by kind and the moods to narrow it b
 
 Starting points for the settings of a `text` effect. Add `words`, `font`, `size` and `colour`,
 which have no default. Every value can be changed, and none is used unless you choose it.
+When the video has a motion style (motion-styles), its recipe and its times come first.
 The times must fit inside the effect's length, or the render says how long it needs to be.
 
 - Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
 - A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
+- A title with weight, each word passing its place a little and settling, then leaving faster than it came: `{"piece": "word", "gap": 0.05, "in_time": 0.5, "out_time": 0.25, "from_y": 0.6, "to_y": -0.7, "ease": {"settle": 0.1}, "trail": 0.04, "from_turn": 6, "fade": false, "motion_blur": 0.5}`
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
 - A masked title, the words rising from behind the edge of their own line: `{"piece": "line", "gap": 0.1, "in_time": 0.4, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false}`
 - A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`; keep it short or small enough to fit at its widest

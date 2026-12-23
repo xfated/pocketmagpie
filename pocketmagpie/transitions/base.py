@@ -3,15 +3,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Field
 
 from pocketmagpie.keys import (
     UNIT,
     Ease,
     Key,
+    NamedOrCurve,
     eased,
     eased_value,
     expression,
+    refuse_settle,
 )
 from pocketmagpie.state import Folder, Seconds, State
 from pocketmagpie.toolkit import Registry
@@ -146,7 +148,11 @@ def _part_way_at_the_cut(ease: Ease | None) -> Ease | None:
     return ease
 
 
-CutEase = Annotated[Ease | None, AfterValidator(_part_way_at_the_cut)]
+CutEase = Annotated[
+    NamedOrCurve | None,
+    BeforeValidator(refuse_settle),
+    AfterValidator(_part_way_at_the_cut),
+]
 
 
 def clamped_ease(ease: Ease, progress: float) -> float:

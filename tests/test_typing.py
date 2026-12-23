@@ -335,6 +335,12 @@ def test_an_inset_that_already_moves_is_refused(screen_clip, monkeypatch):
     assert "Fix: give the entrance an inset of its own" in refused
 
 
+def test_an_inset_that_is_turned_is_refused(screen_clip, monkeypatch):
+    turned = screen_inset(box=BOX | {"rotation": 10})
+    over_another_clip(screen_clip, monkeypatch, insets=[turned])
+    assert "has rotation" in fails("edit", "typing", 1, "--inset")
+
+
 def test_taps_of_an_earlier_run_go_and_a_hand_placed_sound_stays(
     screen_clip, library_of_taps, monkeypatch
 ):

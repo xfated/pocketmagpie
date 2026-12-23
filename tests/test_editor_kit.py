@@ -173,6 +173,30 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
         effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
 
 
+def check_that_build_reads(recipe, beats):
+    kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
+    assert set(recipe) <= kinds
+    if "then" in recipe:
+        Then.model_validate(recipe["then"])
+        transitions.check(
+            recipe["then"]["transition"], recipe["then"].get("settings", {})
+        )
+    for use in recipe.get("effects", []):
+        added = Added.model_validate(use, context=beats)
+        assert added.to > added.from_
+        effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
+    for use in recipe.get("sounds", []):
+        Heard.model_validate(use, context=beats)
+    for use in recipe.get("clips", []):
+        Part.model_validate(use, context=beats)
+    for use in recipe.get("insets", []):
+        laid = Laid.model_validate(use, context=beats)
+        check_within(laid.box.keyed(), laid.from_, laid.to, beats.fps, "inset")
+    for use in recipe.get("collages", []):
+        Gathered.model_validate(use, context=beats)
+    Mix.model_validate(recipe.get("mix", {}))
+
+
 @pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
 def test_the_effects_recipes_are_ones_that_build_reads(
     library, monkeypatch, beat_seconds
@@ -184,29 +208,18 @@ def test_the_effects_recipes_are_ones_that_build_reads(
     beats = Beats([beat_seconds * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
-        kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
-        assert set(recipe) <= kinds
-        if "then" in recipe:
-            Then.model_validate(recipe["then"])
-            transitions.check(
-                recipe["then"]["transition"], recipe["then"].get("settings", {})
-            )
-        for use in recipe.get("effects", []):
-            added = Added.model_validate(use, context=beats)
-            assert added.to > added.from_
-            effects.check(
-                added.effect, added.settings, within=(added.from_, added.to, 30)
-            )
-        for use in recipe.get("sounds", []):
-            Heard.model_validate(use, context=beats)
-        for use in recipe.get("clips", []):
-            Part.model_validate(use, context=beats)
-        for use in recipe.get("insets", []):
-            laid = Laid.model_validate(use, context=beats)
-            check_within(laid.box.keyed(), laid.from_, laid.to, beats.fps, "inset")
-        for use in recipe.get("collages", []):
-            Gathered.model_validate(use, context=beats)
-        Mix.model_validate(recipe.get("mix", {}))
+        check_that_build_reads(recipe, beats)
+
+
+def test_each_motion_style_has_a_recipe_that_build_reads(library):
+    index = (SKILLS / "motion-styles/SKILL.md").read_text()
+    styles = re.findall(r"^\| \*\*(.+?)\*\* \|", index, re.MULTILINE)
+    sections = (SKILLS / "motion-styles/recipes.md").read_text().split("\n## ")[1:]
+    assert [section.split("\n")[0] for section in sections] == styles
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
+    for section in sections:
+        [recipe] = re.findall(r"^`(\{.+\})`$", section, re.MULTILINE)
+        check_that_build_reads(json.loads(recipe), beats)
 
 
 def test_the_grading_recipes_are_zones_that_an_edit_takes():

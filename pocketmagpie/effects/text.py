@@ -20,6 +20,7 @@ from pocketmagpie.effects.base import (
     effect,
     held_frames,
     layer_over_shot,
+    refuse_blur_of_held_pictures,
     shown_frames,
 )
 from pocketmagpie.effects.glass import LIGHT
@@ -30,6 +31,7 @@ from pocketmagpie.keys import (
     Ease,
     Key,
     Keyed,
+    Settle,
     ease_rises,
     on_frames,
 )
@@ -50,6 +52,7 @@ Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
 Blur = Annotated[float, Field(ge=0, le=0.1)]
+Shutter = Annotated[float, Field(ge=0, le=1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 Tilt = Annotated[float | list[Key], TURN]
 POSITION = Keyed(-2, 2)
@@ -186,6 +189,7 @@ def _refuse_clashing_glass(settings: dict[str, Any]) -> None:
 
 
 def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
+    refuse_blur_of_held_pictures(settings["motion_blur"], settings["motion_fps"])
     _refuse_clashing_glass(settings)
     _refuse_clashing_reveal(settings)
     _refuse_clashing_hollow(settings)
@@ -233,17 +237,44 @@ def _widest_sine(degrees: float) -> float:
     return 1 if abs(degrees) >= 90 else math.sin(math.radians(abs(degrees)))
 
 
+def _progress_reached(ease: Ease | OldEase) -> tuple[float, float]:
+    return 0, 1 + ease.settle if isinstance(ease, Settle) else 1
+
+
+def _shares_of_each_way_reached(
+    settings: dict[str, Any],
+) -> dict[str, tuple[float, float]]:
+    low, high = _progress_reached(settings["ease"])
+    coming = (1 - high, 1 - low)
+    leaving = _leaving_ease(settings)
+    gone = coming if leaving is None else _progress_reached(leaving)
+    return {"from": coming, "to": gone}
+
+
 def _refuse_passing_the_viewer(on: Canvas, settings: dict[str, Any]) -> None:
-    ways = [
-        way for way, time in (("from", "in_time"), ("to", "out_time")) if settings[time]
-    ]
-    scale = max([1, *(settings[f"{way}_scale"] for way in ways)])
+    moving = {"from": _arriving_time(settings), "to": settings["out_time"]}
+    ways = [way for way, time in moving.items() if time]
+    shares = _shares_of_each_way_reached(settings)
+    furthest = {way: max(map(abs, shares[way])) for way in ways}
+    scales = (
+        1 + share * (settings[f"{way}_scale"] - 1)
+        for way in ways
+        for share in shares[way]
+    )
+    scale = max([1, *scales])
     own_x, own_y = (
-        max([0, *(_widest_sine(settings[f"{way}_tilt_{axis}"]) for way in ways)])
+        max(
+            [0]
+            + [
+                _widest_sine(furthest[way] * settings[f"{way}_tilt_{axis}"])
+                for way in ways
+            ]
+        )
         for axis in "xy"
     )
     move_x, move_y = (
-        max([0, *(abs(settings[f"{way}_{axis}"]) for way in ways)]) for axis in "xy"
+        max([0, *(furthest[way] * abs(settings[f"{way}_{axis}"]) for way in ways)])
+        for axis in "xy"
     )
     (width, height), (piece_width, piece_height) = (
         _text_and_piece_boxes_guessed_without_the_font(on, settings)
@@ -280,6 +311,10 @@ def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> No
         )
 
 
+def _arriving_time(settings: dict[str, Any]) -> Seconds:
+    return float(settings["in_time"] + settings["trail"])
+
+
 def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
     piece, times, gap = settings["piece"], settings["times"], settings["gap"]
     pieces = pieces_of(settings["words"], piece)
@@ -301,26 +336,28 @@ def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
             "Fix: set piece to line, word or letter"
         )
     arrivals = _starts(settings, pieces)
-    in_time, out_time = settings["in_time"], settings["out_time"]
+    arriving, out_time = _arriving_time(settings), settings["out_time"]
+    parts_of_arriving = "in_time + trail" if settings["trail"] else "in_time"
     if settings["one_at_a_time"]:
         for n, (earlier, later) in enumerate(pairwise(arrivals)):
             whole_frames = _page_frame(later, on.fps) - _page_frame(earlier, on.fps)
-            if whole_frames < 1 or later - earlier < in_time + out_time - SLACK:
+            if whole_frames < 1 or later - earlier < arriving + out_time - SLACK:
                 raise UserError(
                     f"With one_at_a_time each piece must arrive and leave before the "
                     f"next: the step from arrival {n + 1} to {n + 2} is "
-                    f"{later - earlier:.2f} s, and it needs in_time + out_time "
-                    f"({in_time + out_time:.2f} s) and at least one frame. "
-                    "Fix: a longer step, or shorter in_time and out_time"
+                    f"{later - earlier:.2f} s, and it needs {parts_of_arriving} + "
+                    f"out_time ({arriving + out_time:.2f} s) and at least one frame. "
+                    f"Fix: a longer step, or shorter {parts_of_arriving} and out_time"
                 )
     delays = settings["delay"] * (2 if out_time > 0 else 1)
-    needed = delays + arrivals[-1] + in_time + out_time
+    needed = delays + arrivals[-1] + arriving + out_time
     available = (len(covered_frames(on)) - 1) / on.fps
     _refuse_bad_plate_timing(settings, available)
     if needed > available + SLACK:
         raise UserError(
             f"The text is too long for its time: its {pieces} pieces need "
-            f"{needed:.2f} s from the last arrival, delay, in_time and out_time, and the "
+            f"{needed:.2f} s from the last arrival, delay, {parts_of_arriving} and "
+            "out_time, and the "
             f"effect has {available:.2f} s. Fix: make the effect longer, or these "
             "times shorter"
         )
@@ -339,8 +376,24 @@ def _page_ease(ease: Ease | OldEase) -> str | list[float]:
     return ease_rises(cast(Ease, ease))
 
 
-def _with_page_ease(settings: dict[str, Any]) -> dict[str, Any]:
-    return {**settings, "ease": _page_ease(settings["ease"])}
+def _leaving_ease(settings: dict[str, Any]) -> Ease | OldEase | None:
+    if settings["out_ease"] is None and isinstance(settings["ease"], Settle):
+        return "cubic-in"
+    return cast(Ease | OldEase | None, settings["out_ease"])
+
+
+def _with_page_eases(settings: dict[str, Any]) -> dict[str, Any]:
+    leaving = _leaving_ease(settings)
+    page = {
+        **settings,
+        "ease": _page_ease(settings["ease"]),
+        "out_ease": None if leaving is None else _page_ease(leaving),
+    }
+    if isinstance(settings["ease"], Settle):
+        page["fade_in_without_swing"] = True
+    if isinstance(leaving, Settle):
+        page["fade_out_without_swing"] = True
+    return page
 
 
 def _starts(settings: dict[str, Any], pieces: int) -> list[float]:
@@ -416,7 +469,7 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     if settings["motion_fps"]:
         held = held_frames(on, settings["motion_fps"])
         made["held"] = [frame - covered.start for frame in held]
-    return _with_page_ease(made)
+    return _with_page_eases(made)
 
 
 def still_layer(
@@ -426,7 +479,7 @@ def still_layer(
     frames: int,
     cache: Path,
 ) -> Path:
-    page = _with_page_ease(_for_the_page(settings))
+    page = _with_page_eases(_for_the_page(settings))
     return drawing.layer(page, size, fps, frames, cache)
 
 
@@ -706,9 +759,25 @@ def text(
         Ease | OldEase,
         Field(
             description=f"How a piece arrives: {EASES_LISTED} It leaves with the "
-            "mirror. The old none and power1 to power4 still work."
+            "mirror, or as out_ease says. The old none and power1 to power4 still "
+            "work."
         ),
     ] = "cubic-out",
+    out_ease: Annotated[
+        Ease | OldEase | None,
+        Field(
+            description="How a piece leaves, as the progress of leaving: cubic-in "
+            "starts slow and ends fast. Takes what ease takes. Left out, the mirror "
+            "of ease, and cubic-in after an ease that settles."
+        ),
+    ] = None,
+    trail: Annotated[
+        Duration,
+        Field(
+            description="Seconds by which a piece's size, turn, tilt and blur start "
+            "and end after its position as it arrives, so they follow through."
+        ),
+    ] = 0,
     reveal_in: Annotated[
         Reveal,
         Field(
@@ -809,6 +878,15 @@ def text(
         Field(description="clock shows seconds as m:ss, or h:mm:ss from an hour."),
     ] = "plain",
     motion_fps: MotionFps = 0,
+    motion_blur: Annotated[
+        Shutter,
+        Field(
+            description="Blurs each piece along its own movement: from_x, from_y, "
+            "to_x, to_y, reveals and keyed x and y. The part of a frame that the "
+            "shutter is open: 0.5 is as on a film camera. A slanted movement blurs "
+            "softer, in both of the piece's directions. Not with motion_fps."
+        ),
+    ] = 0,
     glass: Annotated[
         bool,
         Field(

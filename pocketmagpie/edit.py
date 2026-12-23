@@ -292,7 +292,8 @@ class Laid(State):
     shadow: insets.Shadow | None = Field(
         default=None,
         description="{size, opacity, colour, x, y}: a soft shadow under the inset, in "
-        "the shape its matte or paint leaves, that moves, scales and fades with it. "
+        "the shape its matte or paint leaves, that moves, scales, turns and fades with "
+        "it, its x and y turning too. "
         "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
         "scale 1, opacity 0.5, colour black; {} takes the defaults. Not with window "
         "or a blend other than normal.",
@@ -1076,6 +1077,12 @@ def _shadow_problem(each: Laid) -> str | None:
 
 def _window_problem(each: Laid) -> str | None:
     box = each.box
+    for name in ("rotation", "motion_blur"):
+        if getattr(box, name):
+            return (
+                f"{name} is not allowed with window, because the picture there is "
+                f"fixed to the frame. Fix: leave out {name}, or window"
+            )
     for name in ("x", "y", "scale"):
         if isinstance(getattr(box, name), list):
             return (

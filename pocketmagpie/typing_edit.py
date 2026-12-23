@@ -228,6 +228,11 @@ def _inset_target(
             f"{name} has moves, steady or window, which {UNFOLLOWED}. Fix: build the "
             "inset without them (pmag build)"
         )
+    if inset.box.rotation:
+        raise UserError(
+            f"{name} has rotation, which {UNFOLLOWED}. Fix: build the inset without "
+            "it (pmag build)"
+        )
     rest = _rest(inset.box, name)
     if rest.scale * wanted.zoom > SCALE.high:
         raise UserError(

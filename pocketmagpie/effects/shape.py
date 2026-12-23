@@ -16,6 +16,7 @@ from pocketmagpie.effects.base import (
     effect,
     held_frames,
     layer_over_shot,
+    refuse_blur_of_held_pictures,
     shown_frames,
 )
 from pocketmagpie.keys import TURN, UNIT, on_frames
@@ -173,8 +174,18 @@ def shape(
         Field(ge=0, le=0.2, description="Width of a soft edge, part of the height."),
     ] = 0,
     motion_fps: MotionFps = 0,
+    motion_blur: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="Blurs the shape along its movement: the part of a frame "
+            "that the shutter is open, 0.5 as on a film camera. Not with motion_fps.",
+        ),
+    ] = 0,
 ) -> str:
     """A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes."""
+    refuse_blur_of_held_pictures(motion_blur, motion_fps)
     shown = shown_frames(on)
     if not shown:
         return "null"
@@ -198,5 +209,6 @@ def shape(
         "opacity": opacity,
     }
     poses = _poses(on, moving, held_frames(on, motion_fps))
-    made = drawing.layer(form, poses, (on.width, on.height), on.fps, on.cache)
+    size = (on.width, on.height)
+    made = drawing.layer(form, poses, motion_blur, size, on.fps, on.cache)
     return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))

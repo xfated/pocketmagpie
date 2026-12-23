@@ -14,7 +14,12 @@ from pocketmagpie.effects.base import (
     blue_green_red,
     looped_still,
 )
-from pocketmagpie.keys import EASES_LISTED, FIRST_FREE_REGISTER, Ease
+from pocketmagpie.keys import (
+    EASES_THAT_STAY_LISTED,
+    FIRST_FREE_REGISTER,
+    Ease,
+    EaseThatStays,
+)
 from pocketmagpie.layers import paper as drawing
 from pocketmagpie.layers import tear as torn
 from pocketmagpie.order import Seed
@@ -74,8 +79,10 @@ def tear(
         Fraction, Field(description="How dark the soft shadow of each piece is.")
     ] = 0.6,
     ease: Annotated[
-        Ease,
-        Field(description=f"How the pieces speed up as they leave: {EASES_LISTED}"),
+        EaseThatStays,
+        Field(
+            description=f"How the pieces speed up as they leave: {EASES_THAT_STAY_LISTED}"
+        ),
     ] = [0.4, 0.0, 0.8, 0.6],  # noqa: B006
     turn: Annotated[
         float,
