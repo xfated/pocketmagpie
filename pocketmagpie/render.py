@@ -102,6 +102,7 @@ from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
+    CutoutNotReady,
     Folder,
     Seconds,
     State,
@@ -448,11 +449,7 @@ def render_cut(
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
-    segments = []
-    for number in range(len(cut.clips)):
-        segments += [piece.video for piece in reel_plan.shot_pieces(number)]
-        if number in reel_plan.windows:
-            segments.append(reel_plan.window_segment(number))
+    segments = _segments_of_the_reel(reel_plan)
     card_frames = 0
     if found.signoff.end_card and not trial:
         card_frames = round(found.signoff.seconds * style.fps)
@@ -716,6 +713,29 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         readings,
     )
     return _ReelPlan(shoot, counts, borders, windows, warnings)
+
+
+def _segments_of_the_reel(reel_plan: _ReelPlan) -> list[Path]:
+    segments: list[Path] = []
+    not_ready: dict[str, None] = {}
+
+    @contextmanager
+    def going_on_past_cut_outs() -> Iterator[None]:
+        try:
+            yield
+        except CutoutNotReady as error:
+            not_ready.update(dict.fromkeys(str(error).splitlines()))
+
+    for number in range(len(reel_plan.shoot.cut.clips)):
+        with going_on_past_cut_outs():
+            segments += [piece.video for piece in reel_plan.shot_pieces(number)]
+        if number in reel_plan.windows:
+            with going_on_past_cut_outs():
+                segments.append(reel_plan.window_segment(number))
+    if not_ready:
+        by_itself = "pmag draft makes the missing cut-outs by itself."
+        raise CutoutNotReady("\n".join([*not_ready, by_itself]))
+    return segments
 
 
 class Still(NamedTuple):

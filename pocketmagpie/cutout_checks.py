@@ -6,7 +6,14 @@ import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie.notes import checked_text
-from pocketmagpie.state import Folder, State, UserError, actor, locked
+from pocketmagpie.state import (
+    CutoutNotReady,
+    Folder,
+    State,
+    UserError,
+    actor,
+    locked,
+)
 
 TEXT_LENGTH = 500
 ID = re.compile(r"[0-9a-f]{24}")
@@ -75,12 +82,12 @@ def require_good(
 ) -> None:
     check = check_of(folder, cutout)
     if check is None:
-        raise UserError(
+        raise CutoutNotReady(
             f"{named} has a cut-out nobody has checked. Fix: run {command}, look at "
             f"its sheet, then {check_command(cutout)}, then {afterwards}"
         )
     if not check.good:
-        raise UserError(
+        raise CutoutNotReady(
             f"The cut-out of {named} was judged bad: {check.seen}. Fix: make a better "
             "one (another point, --also, --without, --guess largest, or --of people or "
             "things instead; or another moment of the clip), put the same choice in the "

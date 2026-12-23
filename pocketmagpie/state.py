@@ -49,6 +49,9 @@ class Busy(UserError):
     code = 3
 
 
+class CutoutNotReady(UserError): ...
+
+
 def _few(names: list[str]) -> str:
     more = f" and {len(names) - 5:,} more" if len(names) > 5 else ""
     return ", ".join(names[:5]) + more
@@ -71,7 +74,14 @@ def one_line(error: BaseException) -> str:
     return _squeezed(f"{type(error).__name__}: {error}")
 
 
-USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
+USER_ERROR_NAMES = (
+    "UserError",
+    "ToolError",
+    "Busy",
+    "NeedsApproval",
+    "Misuse",
+    "CutoutNotReady",
+)
 CLASS_NAMES_IN_OLD_RESULTS = (
     "Exit",
     "Abort",

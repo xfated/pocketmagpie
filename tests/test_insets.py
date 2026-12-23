@@ -411,9 +411,9 @@ def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
         calls[-1] += (made, sources, options)
         return make(folder, made, sources, options, timeout)
 
-    def spy_fed(folder, found, options, versions, final, timeout):
+    def spy_fed(folder, found, options, versions, final, timeout, make=None):
         calls.append([versions])
-        return fed(folder, found, options, versions, final, timeout)
+        return fed(folder, found, options, versions, final, timeout, make)
 
     def old_name(versions, sources, options):
         named = [item for path, start, _ in sources for item in (path.name, start)]
