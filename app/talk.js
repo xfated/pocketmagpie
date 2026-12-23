@@ -10,7 +10,8 @@ const KEYBOARD = window.matchMedia("(pointer: fine)");
 let state = { lines: [], working: false, in_terminal: false };
 let view = null;
 let suggestedFor = null;
-let onceHere = null;
+let afterBringing = null;
+let bringing = false;
 
 export const talkIsWorking = () => state.working;
 export const lastWords = () => {
@@ -22,6 +23,7 @@ export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
   state = found;
+  if (!found.in_terminal && !bringing) afterBringing = null;
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
   $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
   if (isOpen()) render();
@@ -29,8 +31,11 @@ export async function refresh() {
 }
 
 export function askClaude(action) {
-  if (!state.in_terminal) return action();
-  onceHere = action;
+  if (!state.in_terminal) {
+    afterBringing = null;
+    return action();
+  }
+  afterBringing = action;
   openTalk();
   view.bring.focus({ preventScroll: true });
 }
@@ -43,10 +48,13 @@ export function openWithProblem() {
 async function bringClaude({ target }) {
   view.problem.textContent = "";
   await whileBusy([target], async () => {
-    if (!(await post("/api/talk/bring"))) return openWithProblem();
+    bringing = true;
+    const brought = await post("/api/talk/bring");
+    bringing = false;
+    if (!brought) return openWithProblem();
     state.in_terminal = false;
-    const action = onceHere;
-    onceHere = null;
+    const action = afterBringing;
+    afterBringing = null;
     await action?.();
     await refreshNow();
   });
@@ -78,7 +86,7 @@ async function stopClaude() {
 }
 
 function closeTalk() {
-  onceHere = null;
+  afterBringing = null;
   $("talk").hidden = true;
   document.body.classList.remove("chatting");
   $("open-talk").ariaExpanded = "false";
@@ -141,9 +149,10 @@ function build() {
   return { close, lines, working, elsewhere, bring, ideas, problem, box, typing };
 }
 
-const send = (text, fromBox) => text.trim() && askClaude(() => sendNow(text, fromBox));
+const send = (text, fromBox) => text.trim() && askClaude(() => sendNow(fromBox ? view.box.value : text, fromBox));
 
 async function sendNow(text, fromBox) {
+  if (!text.trim()) return;
   view.problem.textContent = "";
   if (fromBox) view.box.value = "";
   view.typing.save();

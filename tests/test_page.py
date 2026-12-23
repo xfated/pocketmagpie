@@ -1920,3 +1920,34 @@ def test_make_draft_shows_why_it_failed_in_claudes_panel(
     visit(page, address, "scenes")
     page.locator("#make-draft").click()
     expect(panel(page).get_by_role("alert")).to_contain_text("isn't installed")
+
+
+def test_a_message_waiting_for_the_terminal_is_sent_once_as_last_typed(
+    page, address, trip, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: sent.append(text))
+    monkeypatch.setattr(server._talk, "bring_from_terminal", lambda folder: None)
+    bring = button(panel(page), "Bring Claude here")
+    visit(page, address, "scenes")
+    button(page, "Ask Claude").click()
+    box = message_box(page)
+    with chat.chat_lock():
+        expect(bring).to_be_visible()
+        box.fill("Shorter")
+        box.press("Enter")
+        box.fill("Shorter, but keep the dog")
+        bring.click()
+        wait_for(lambda: sent == ["Shorter, but keep the dog"])
+        expect(box).to_have_value("")
+
+        expect(bring).to_be_visible()
+        box.fill("More animals")
+        box.press("Enter")
+    expect(bring).to_be_hidden()
+    box.press("Enter")
+    wait_for(lambda: len(sent) == 2)
+    with chat.chat_lock():
+        bring.click()
+        expect(bring).to_be_enabled()
+    assert sent[1:] == ["More animals"]

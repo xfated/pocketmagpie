@@ -22,6 +22,18 @@
     "disableBypassPermissionsMode": "disable"
   },
   "env": { "PMAG_ACTOR": "claude" },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat > \"$HOME/.pocketmagpie/chat-session.json\""
+          }
+        ]
+      }
+    ]
+  },
   "autoMemoryEnabled": false,
   "disableBundledSkills": true
 }

@@ -20,6 +20,7 @@ from pocketmagpie.state import (
     for_page,
     locked,
     one_line,
+    saved_tracks,
 )
 
 MESSAGE_LENGTH = 4000
@@ -38,7 +39,7 @@ PAGE_PROMPT = (
 )
 BUSY_IN_A_TERMINAL = (
     "Claude is open in a terminal window on this Mac, so this was not sent. Quit "
-    "Claude there and open this page again, then send it again."
+    "Claude there, run pmag app, then send it again."
 )
 NOT_SIGNED_IN = (
     "Claude Code isn't signed in on this Mac. Open Claude Code once, sign in, then "
@@ -220,10 +221,9 @@ class Talk:
         }
 
     def bring_from_terminal(self, folder: Folder) -> None:
+        where = Folder(folder.root, saved_tracks(folder.root).claude_is_on())
         if session := chat.end_in_terminal_and_give_session():
-            _add(folder, session=session)
-        elif chat.is_running_in_a_terminal():
-            raise UserError(BUSY_IN_A_TERMINAL)
+            _add(where, session=session)
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

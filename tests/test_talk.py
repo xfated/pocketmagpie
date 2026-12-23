@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -293,18 +294,28 @@ time.sleep(60)
 """
 
 
-def test_the_page_carries_on_the_conversation_of_the_terminal(
-    claude, folder, talking, tmp_path
-):
+@pytest.fixture
+def terminal(claude, tmp_path):
     program = tmp_path / "programs/claude"
     program.write_text(WAITING_CLAUDE)
     chat.install_kit()
-    terminal = subprocess.Popen(
+    running = subprocess.Popen(
         [sys.executable, "-c", TERMINAL_CHAT], stdout=subprocess.PIPE, text=True
     )
-    started = tmp_path / "programs/terminal.json"
-    until(lambda: started.exists() and started.read_text().endswith("]"))
+    args = tmp_path / "programs/terminal.json"
+    until(lambda: args.exists() and args.read_text().endswith("]"))
     program.write_text(FAKE)
+    given = json.loads(args.read_text())
+    running.session = given[given.index("--session-id") + 1]
+    yield running
+    running.kill()
+    if not running.stdout.closed:
+        running.communicate()
+
+
+def test_the_page_carries_on_the_conversation_of_the_terminal(
+    claude, folder, talking, terminal
+):
     assert talking.state(folder)["in_terminal"]
     with pytest.raises(UserError, match="open in a terminal"):
         talking.send(folder, "hello")
@@ -316,14 +327,51 @@ def test_the_page_carries_on_the_conversation_of_the_terminal(
     assert not talking.state(folder)["in_terminal"]
     talking.send(folder, "hello")
     assert said(talking, folder)[-1] == ("claude", "Heard hello")
-    args = json.loads(started.read_text())
-    session = args[args.index("--session-id") + 1]
     [call] = claude()
-    assert call["args"][call["args"].index("--resume") + 1] == session
+    assert call["args"][call["args"].index("--resume") + 1] == terminal.session
 
 
-def test_a_terminal_chat_that_cannot_move_is_left_alone(claude, folder, talking):
-    with chat.chat_lock(), pytest.raises(UserError, match="Quit Claude there"):
+def test_a_conversation_cleared_in_the_terminal_is_not_the_one_carried_on(
+    folder, talking, terminal
+):
+    settings = json.loads((chat.KIT / ".claude/settings.json").read_text())
+    [[hook]] = [each["hooks"] for each in settings["hooks"]["SessionStart"]]
+    after_clear = json.dumps({"session_id": "after-clear", "source": "clear"})
+    subprocess.run(
+        hook["command"], shell=True, input=after_clear, text=True, check=True
+    )
+    talking.bring_from_terminal(folder)
+    assert talk.conversation(folder).session == "after-clear"
+
+
+def test_the_conversation_goes_to_the_track_that_claude_was_on(
+    folder, talking, terminal
+):
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    assert reel.track != folder.track
+    talking.bring_from_terminal(reel)
+    assert talk.conversation(reel).session is None
+    assert talk.conversation(folder).session == terminal.session
+
+
+def test_a_move_asked_for_before_claude_starts_starts_no_claude(
+    claude, tmp_path, monkeypatch, capsys
+):
+    def ask_to_move(*asked):
+        os.kill(os.getpid(), chat.MOVE_SIGNAL)
+
+    chat.install_kit()
+    monkeypatch.setattr(chat, "start_app", ask_to_move)
+    monkeypatch.setattr(
+        tools, "run_attached", lambda *asked: pytest.fail("started Claude")
+    )
+    assert chat.start(4793, None) == 0
+    assert chat.MOVED_NOTE in capsys.readouterr().out
+
+
+def test_a_chat_of_an_older_pmag_is_left_alone(claude, folder, talking):
+    with chat.chat_lock(), pytest.raises(UserError, match="older pmag"):
         talking.bring_from_terminal(folder)
     talking.bring_from_terminal(folder)
     assert talk.conversation(folder).session is None

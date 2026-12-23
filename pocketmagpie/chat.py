@@ -20,7 +20,7 @@ from pathlib import Path
 from types import FrameType
 from typing import NamedTuple
 
-from pydantic import AwareDatetime, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import video_prefix
@@ -75,7 +75,12 @@ MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
 MOVE_SIGNAL = signal.SIGUSR1
 MOVE_SECONDS = 15
+MOVE_AGAIN_SECONDS = 2
 MOVED_NOTE = "Claude and this conversation moved to the PocketMagpie page."
+CANNOT_MOVE = (
+    "Claude in Terminal was started by an older pmag, so it can't move here. Quit "
+    "Claude there, run pmag app, then try again."
+)
 STILL_IN_A_TERMINAL = "Claude is still open in Terminal. Quit it there, then try again."
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
@@ -420,15 +425,40 @@ def is_running_in_a_terminal() -> bool:
 
 def end_in_terminal_and_give_session() -> str | None:
     running = running_chat()
-    if not running or running.page or not running.session:
+    if not running or running.page:
         return None
+    if not running.session:
+        raise UserError(CANNOT_MOVE)
+    begun = asked = time.monotonic()
+    _ask_to_move(running)
+    while is_running_in_a_terminal():
+        now = time.monotonic()
+        if now > begun + MOVE_SECONDS:
+            raise UserError(STILL_IN_A_TERMINAL)
+        if now > asked + MOVE_AGAIN_SECONDS:
+            asked = now
+            _ask_to_move(running)
+        time.sleep(APP_POLL_SECONDS)
+    return _latest_session(running)
+
+
+def _ask_to_move(running: RunningChat) -> None:
     with suppress(ProcessLookupError):
         os.kill(running.pid, MOVE_SIGNAL)
-    end = time.monotonic() + MOVE_SECONDS
-    while is_running_in_a_terminal():
-        if time.monotonic() > end:
-            raise UserError(STILL_IN_A_TERMINAL)
-        time.sleep(APP_POLL_SECONDS)
+
+
+class HookFacts(BaseModel):
+    session_id: str
+
+
+def _latest_session(running: RunningChat) -> str | None:
+    # /clear and /resume start another session. The kit's SessionStart hook saves its id.
+    saved = Path.home() / ".pocketmagpie/chat-session.json"
+    try:
+        if running.started and saved.stat().st_mtime >= running.started.timestamp():
+            return HookFacts.model_validate_json(saved.read_text()).session_id
+    except (OSError, ValidationError):
+        pass
     return running.session
 
 
@@ -570,7 +600,9 @@ def start(port: int, wait: str | None) -> int:
             app = start_app(port, say, "pmag chat", "pmag app --restart")
             if app:
                 _say_where_the_app_is(app)
-            code = tools.run_attached(command, installed_kit(), session_env())
+            code = 0
+            if not moved.is_set():
+                code = tools.run_attached(command, installed_kit(), session_env())
         finally:
             if app and not moved.is_set():
                 app.stop()
