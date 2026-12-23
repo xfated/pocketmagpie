@@ -3,8 +3,9 @@ from typing import Annotated, Any
 from pydantic import Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
-from pocketmagpie.effects.base import Fraction, soft_edge
-from pocketmagpie.state import State, UserError
+from pocketmagpie.effects.base import Fraction, flat_colour, soft_edge
+from pocketmagpie.insets import Flash
+from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.transitions.base import Window, transition
 
 
@@ -37,9 +38,27 @@ class MatteUse(State):
         return checked
 
 
+def _flash_frames(seconds: Seconds, on: Window) -> int:
+    return min(max(1, round(seconds * on.fps)), on.frames // 2)
+
+
+def _flashing(on: Window, flash: Flash, matte: str, ahead: int) -> str:
+    named = f"{on.label}_flash"
+    return (
+        f"{matte},split[{named}_early][{named}_late];"
+        f"[{named}_early]tpad=stop={ahead}:stop_mode=clone[{named}_colour];"
+        f"[{named}_late]tpad=start={ahead}:color=black[{named}_next];"
+        f"[a]split[{named}_under][{named}_painted];"
+        f"[{named}_painted]{flat_colour(flash.colour)}[{named}_flat];"
+        f"[{named}_under][{named}_flat][{named}_colour]maskedmerge[{named}_shot];"
+        f"[{named}_shot][b][{named}_next]maskedmerge"
+    )
+
+
 @transition(
     examples=[
         {"matte": {"matte": "wipe"}},
+        {"matte": {"matte": "tiles"}, "flash": {}},
         {
             "matte": {"matte": "shape", "settings": {"shape": "box"}},
             "soft": 0.1,
@@ -57,8 +76,23 @@ def reveal(
         Fraction,
         Field(description="How soft the edge is, as a part of the frame's height."),
     ] = 0,
+    flash: Annotated[
+        Flash | None,
+        Field(
+            exclude_if=lambda flash: flash is None,
+            description="{colour, seconds}: where the matte turns white it shows this "
+            "colour for that long before the next shot, so tiles flash one by one and "
+            "a wipe has a coloured edge. {} is white for 0.04 s. At least one frame "
+            "and at most half the window.",
+        ),
+    ] = None,
 ) -> str:
     """Shows the next shot where a matte is white, over spare footage of both. Place it with align."""
     found = mattes.find(matte.matte)
-    drawn = found.make(on, **dict(found.settings.model_validate(matte.settings)))
-    return f"{drawn}{soft_edge(soft, on.height)},format=gbrp[m];[a][b][m]maskedmerge"
+    ahead = _flash_frames(flash.seconds, on) if flash else 0
+    shown = on._replace(frames=on.frames - ahead)
+    drawn = found.make(shown, **dict(found.settings.model_validate(matte.settings)))
+    finished = f"{drawn}{soft_edge(soft, on.height)},format=gbrp"
+    if flash:
+        return _flashing(on, flash, finished, ahead)
+    return f"{finished}[m];[a][b][m]maskedmerge"
