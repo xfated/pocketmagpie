@@ -444,33 +444,39 @@ def test_a_stopped_program_is_named_in_the_message(tmp_path, monkeypatch):
         run(online=True)
 
 
-def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
-    table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome\n 5 4 other\n"
+def test_a_program_and_all_below_it_are_watched_but_an_exempt_launcher(monkeypatch):
+    table = " 1 0 init\n 7 1 node a\n 8 7 npm exec x y\n 9 8 chrome\n 5 4 other\n"
     listing = []
-    failing = []
 
-    def run(name, command, timeout):
+    def run(name, command, timeout, **kwargs):
         assert timeout == tools.LOOK_UP_SECONDS
-        assert name in {"ps", "lsof"}
-        if name == "lsof":
-            if failing:
-                raise ToolError("none")
-            listing.append(command[-1])
-            return b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
-        assert command[0] == "/bin/ps"
-        return table.encode()
+        if name == "ps":
+            assert command[0] == "/bin/ps"
+            return table.encode()
+        listing.append(command[-1])
+        return b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
 
     monkeypatch.setattr(tools, "_run", run)
-    assert tools._below(7) == {8: "node a b", 9: "chrome"}
+    assert tools._below(7) == {8: "npm exec x y", 9: "chrome"}
     assert tools._remote(7, "npm exec ") == ["8.8.8.8"]
-    assert listing == ["8,9"]
-    assert tools._remote(5) == []
-    table = " 7 1 npm exec x y\n"
-    assert tools._remote(1, "npm exec ") == []
-    assert tools._remote(1) == ["8.8.8.8"]
-    failing.append(1)
-    table = " 1 0 init\n 8 1 node\n"
-    assert tools._remote(1) == []
+    assert tools._remote(7) == ["8.8.8.8"]
+    assert tools._remote(5) == ["8.8.8.8"]
+    assert listing == ["7,9", "7,8,9", "5"]
+
+
+@pytest.mark.parametrize(
+    "listed, seen",
+    [
+        ("echo p9; echo 'n1.1.1.1:5->8.8.8.8:443'; exit 1", ["8.8.8.8"]),
+        ("exit 2", []),
+    ],
+)
+def test_connections_are_read_when_lsof_ends_with_1_but_not_after_an_error(
+    tmp_path, monkeypatch, listed, seen
+):
+    monkeypatch.setattr(tools, "LSOF", script(tmp_path / "lsof", listed))
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    assert tools._remote(7) == seen
 
 
 def test_what_the_engine_started_is_stopped_with_it(monkeypatch):
@@ -649,3 +655,17 @@ def test_decoding_frames_leaves_standard_input_alone(tmp_path):
             os.dup2(kept, 0)
             os.close(kept)
     assert read == 0
+
+
+def test_copying_gives_pbcopy_utf8_text_and_says_when_it_fails(tmp_path, monkeypatch):
+    fake = tmp_path / "pbcopy"
+    got = tmp_path / "got"
+    fake.write_text(f'#!/bin/sh\ncat > "{got}"\necho "$LC_ALL" >> "{got}"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(tools, "find_tool", lambda name: str(fake))
+    monkeypatch.setenv("LC_ALL", "C")
+    tools.copy_to_mac_clipboard("Zürich …")
+    assert got.read_bytes() == "Zürich …en_US.UTF-8\n".encode()
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    with pytest.raises(UserError, match="Couldn't copy"):
+        tools.copy_to_mac_clipboard("lost")

@@ -32,8 +32,7 @@ from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
-from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
     ToolError,
@@ -663,12 +662,12 @@ def test_a_grade_sheet_outlives_its_files_and_zones_say_how_to_go_on_without_the
 ):
     build_mix(project, monkeypatch)
     drawn = pmag("contact-sheet", "--grade")
-    without_files = load_revision(project).model_copy(deep=True)
+    with monkeypatch.context() as files_gone:
+        files_gone.setattr("pocketmagpie.sheets.clips", lambda folder: [])
+        assert pmag("contact-sheet", "--grade") == drawn
+    pmag("edit", "zones", 1, json.dumps([{"grade": GREYED, "key": {"light": [0, 1]}}]))
     monkeypatch.setattr("pocketmagpie.sheets.clips", lambda folder: [])
-    assert pmag("contact-sheet", "--grade") == drawn
-    without_files.clips[0].zones = [a_zone(key={"light": [0, 1]})]
-    with pytest.raises(UserError, match="Fix: pmag assemble"):
-        grade_sheet(project, without_files)
+    assert "Fix: pmag assemble" in fails("contact-sheet", "--grade")
 
 
 def test_a_missing_cut_out_holds_back_only_its_own_clip(project, monkeypatch):

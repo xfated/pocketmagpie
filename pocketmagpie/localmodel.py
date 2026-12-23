@@ -9,6 +9,7 @@ from pathlib import Path
 
 from pocketmagpie import health
 from pocketmagpie.state import (
+    Busy,
     HealthSettings,
     State,
     UserError,
@@ -19,6 +20,10 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_program
 
 SETUP_SECONDS = 1800
+# uv's cache holds only the packages that fit the Python they were downloaded for, so a
+# rebuild with no network must use the same one.
+PYTHON_VERSION = "3.12"
+INSTALLED_LOCK = "installed-lock.txt"
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
 # use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
@@ -66,6 +71,75 @@ def model_lock() -> Path:
     return Path.home() / ".pocketmagpie/models.lock"
 
 
+# `uv run --script` keeps a program's packages only in uv's cache, so `uv cache clean`, or a
+# new Python, left them missing with no network to get them.
+def packages_folder(engine: Path) -> Path:
+    return Path.home() / ".pocketmagpie/engines" / engine.stem
+
+
+def packages_python(engine: Path) -> Path:
+    return packages_folder(engine) / "bin/python"
+
+
+def lock_sha256(engine: Path) -> str:
+    return file_sha256(engine.with_name(f"{engine.name}.lock"))
+
+
+def packages_ready(engine: Path) -> bool:
+    marker = packages_folder(engine) / INSTALLED_LOCK
+    return (
+        packages_python(engine).is_file()
+        and marker.is_file()
+        and marker.read_text() == lock_sha256(engine)
+    )
+
+
+def install_packages(
+    engine: Path, what: str, run: Callable[..., None], *, online: bool
+) -> None:
+    program, folder = uv(), packages_folder(engine)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder.parent) as made:
+        partial = Path(made, folder.name)
+        offline = [] if online else ["--offline"]
+        for command in (
+            ["venv", "--python", PYTHON_VERSION, partial],
+            ["sync", "--locked", "--active", "--script", engine],
+        ):
+            run(
+                [program, *command, *offline],
+                env=environment(offline=not online) | {"VIRTUAL_ENV": str(partial)},
+                cwd=Path(made),
+                timeout=SETUP_SECONDS,
+                what=f"{what} setup",
+                failure="could not be installed",
+                online=online,
+            )
+        (partial / INSTALLED_LOCK).write_text(lock_sha256(engine))
+        with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
+            if folder.exists():
+                folder.replace(Path(made, "replaced"))
+            partial.replace(folder)
+
+
+def ensure_packages(
+    engine: Path, what: str, fetch_command: str, run: Callable[..., None]
+) -> None:
+    if packages_ready(engine):
+        return
+    uv()
+    try:
+        install_packages(engine, what, run, online=False)
+    except Busy:
+        raise
+    except UserError as error:
+        raise UserError(
+            f"The parts that run the {what} are missing or out of date, and "
+            "could not be installed again without the internet. Fix: connect to "
+            f"it and run: {fetch_command}"
+        ) from error
+
+
 def run_engine(
     run: Callable[..., None],
     engine: Path,
@@ -77,12 +151,11 @@ def run_engine(
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
-    command: list[str | Path] = [uv(), "run", "--script", "--locked", "--offline"]
     health.wait_for_room(f"the {what}", settings)
     with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
-            [*command, engine, *arguments],
+            [packages_python(engine), engine, *arguments],
             env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
@@ -109,7 +182,6 @@ def fetch_pinned(
             f"The {what} isn't pinned yet, so it can't be fetched. "
             "Fix: ask the builder to pin it in its models list"
         )
-    program = uv()
     with tempfile.TemporaryDirectory(prefix="pmag-fetch-") as made:
         scratch = Path(made)
         request = scratch / "request.json"
@@ -119,24 +191,15 @@ def fetch_pinned(
             "folder": str(folder),
         }
         request.write_text(json.dumps(asked))
-        common = {
-            "env": environment(offline=False),
-            "cwd": scratch,
-            "online": True,
-        }
+        install_packages(engine, what, run, online=True)
         run(
-            [program, "sync", "--locked", "--script", engine],
-            timeout=SETUP_SECONDS,
-            what=f"{what} setup",
-            failure="could not be installed",
-            **common,
-        )
-        run(
-            [program, "run", "--script", "--locked", engine, "fetch", request],
+            [packages_python(engine), engine, "fetch", request],
+            env=environment(offline=False),
+            cwd=scratch,
             timeout=SETUP_SECONDS,
             what=f"{what} download",
             failure="could not be downloaded",
-            **common,
+            online=True,
         )
     check_files(folder, listed.files, what, fetch_command)
 

@@ -24,7 +24,7 @@ from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Folder, folder_settings, open_folder
+from pocketmagpie.state import Config, Folder, config_path, folder_settings, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -44,6 +44,44 @@ def disc_clip(folder):
     ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
     scan(open_folder(folder))
     pmag("proxies")
+
+
+SPATIAL_HERTZ, PLAIN_HERTZ = 440, 1760
+
+
+def spatial_clip(path, hertz=(SPATIAL_HERTZ, PLAIN_HERTZ), picture=True):
+    """ffmpeg can't write iPhone spatial audio (APAC), so an AAC track is renamed to it."""
+    video = ["-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=2"]
+    inputs = video if picture else []
+    maps = ["-map", "0:v", "-pix_fmt", "yuv420p"] if picture else []
+    for number, pitch in enumerate(hertz):
+        inputs += ["-f", "lavfi", "-i", f"sine={pitch}:r=48000:d=2"]
+        maps += ["-map", f"{number + picture}:a"]
+        maps += [f"-disposition:a:{number}", "0" if number else "default"]
+    ffmpeg(*inputs, *maps, "-c:a", "aac", path)
+    _rename_first_sound_to_apac(path)
+
+
+def _rename_first_sound_to_apac(path):
+    data = bytearray(path.read_bytes())
+    for table in re.finditer(b"stsd", bytes(data)):
+        size_at, type_at = table.start() + 12, table.start() + 16
+        if data[type_at : type_at + 4] == b"mp4a":
+            end = size_at + int.from_bytes(data[size_at:type_at], "big")
+            config = data.index(b"esds", type_at, end)
+            data[config : config + 4] = b"dapa"
+            data[type_at : type_at + 4] = b"apac"
+            path.write_bytes(data)
+            return
+    raise ValueError(f"{path} has no AAC track")
+
+
+def loudest_hertz(path):
+    rate = 48000
+    decode = ["-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "f32le"]
+    raw = run_tool("ffmpeg", "-i", path, *decode)
+    spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)))
+    return float(np.fft.rfftfreq(len(raw) // 4, 1 / rate)[spectrum.argmax()])
 
 
 SOUND_HEAD_START_SECONDS = 0.5
@@ -264,3 +302,16 @@ def script(path, text):
     path.write_text("#!/bin/sh\n" + text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
+
+
+def configure_text_parts(tmp_path, **parts):
+    node = script(tmp_path / "node", "echo v22.19.0")
+    found = {
+        "node": node,
+        "launcher": script(tmp_path / "launcher", ""),
+        "browser": script(tmp_path / "browser", ""),
+    } | parts
+    Config(**{f"graphics_{key}": path for key, path in found.items()}).save(
+        config_path()
+    )
+    return found

@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 import json
+import os
 import re
 import secrets
 import shlex
@@ -40,7 +41,9 @@ from pocketmagpie import (
     sam,
     samples,
     scopes,
+    screens,
     techniques,
+    text_engine,
     transitions,
 )
 from pocketmagpie import captions as speech
@@ -204,6 +207,8 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.typing_edit import Zoom, zoom_on_typing
+from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
 from pocketmagpie.vet import set_verdicts
@@ -417,6 +422,12 @@ class Misuse(UserError):
         self.shown = shown
 
 
+def _typed_path(typed: Path) -> Path:
+    # The pmag pane runs no shell, so ~ arrives as typed. Path.expanduser raises on a
+    # file whose name starts with ~.
+    return Path(os.path.expanduser(typed)).absolute()
+
+
 def _is_folder(word: str) -> bool:
     with suppress(OSError):
         return bool(word) and Path(word).expanduser().is_dir()
@@ -568,6 +579,12 @@ maps_group = typer.Typer(
     "location.",
 )
 app.add_typer(maps_group, name="maps")
+screens_group = typer.Typer(
+    no_args_is_help=True,
+    help="Made-up screens drawn as clips, such as a chat, to show how something is "
+    "done. They are illustrations, not recordings.",
+)
+app.add_typer(screens_group, name="screens")
 briefs = typer.Typer(
     invoke_without_command=True,
     help="What the owner wants from this folder's video, as they confirmed it.",
@@ -1601,7 +1618,8 @@ def build(
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
-    middle: one number, or [from, to] to move evenly over its whole length. A clip's `then` is how
+    middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks
+    a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. `length` can be left out, and is then the transition's default, which
     `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's
@@ -1615,6 +1633,9 @@ def build(
     A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where
     that moment starts, from `pmag moments`. Leave `until` out and the shot runs to
     the moment's end (at the shot's speed); a keyed speed needs `until`.
+    A clip's `soft` is how far out of focus its own picture is, a part of the frame's
+    height, 0 (the default) to 0.1: a number, or keys as for `speed`. Insets, collages,
+    effects and text over the shot stay sharp.
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
@@ -1624,11 +1645,12 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, shadow, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
-    and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
+    and opacity can be keys in reel times. The box's `rest` {x, y, scale} is written by
+    pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
     effects. `fill`
@@ -1650,7 +1672,11 @@ def build(
     widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
     paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
     0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
-    `grade` is a clip's grade for the inset alone.
+    `grade` is a clip's grade for the inset alone. `shadow` {size, opacity, colour, x, y}
+    is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
+    blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
+    to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
+    defaults. It is refused with window or a blend other than normal.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
@@ -1671,14 +1697,23 @@ def build(
     shows each inset's `out` in its clip.
     A collage is many clips at once in a grid, over the shots and insets and under the
     effects, silent: {from, to, columns, rows, area, gap, background, order, reverse,
-    seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column,
-    row, across, down, lands, speed, freeze, crops}, filled around its clip's subject,
-    at most 48 cells. A cell gives both column and row, or neither to take the next free
+    seed, x, y, sequence, together, spacing, cells, highlight, opens}. Each cell is
+    {clip, in, column, row, across, down, lands, speed, freeze, crops, picked}, filled
+    around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free
     place; one without `lands` lands by the order (as the `tiles` matte's), `together`
     at a time, `spacing` seconds apart from `from`. Without `collages` the ones there
     are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row,
     `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same
     x, y, width and height covers.
+    A collage's `highlight` is {at, spacing, fade, dim, line, colour}. From `at` the cells
+    without `picked` true dim over `fade` seconds (0.25) by `dim` (0.65, the share of the
+    background colour, or black, laid over them), and the picked ones get an outline of
+    `line` (part of the frame's height, 0.004, 0 for none) in `colour` (white), one
+    after another `spacing` seconds apart (0: together), in the order of cells.
+    A collage's `opens` is {cell, from}: from `from` that cell (its number in cells, from
+    1) grows over everything until it fills the frame on the collage's last frame. The
+    answer's `opens` gives {collage, clip, in}: start the next shot with that clip and
+    `in` and it carries on without a jump. It needs formats that fill the frame.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
@@ -2305,6 +2340,60 @@ def edit_making_of(
     so the first zone still lands at start + every. A clip with making-of is pinned."""
     did = f"Set the making-of of clip {clip}."
     _edited(as_json, edit.set_making_of, clip, settings, did=did)
+
+
+@edits.command("typing")
+def edit_typing(
+    number: Annotated[
+        int,
+        typer.Argument(
+            help="The number of the clip in the reel, or with --inset of the inset."
+        ),
+    ],
+    inset: Annotated[
+        bool, typer.Option(help="Grow an inset box instead of zooming a clip.")
+    ] = False,
+    zoom: Annotated[float, typer.Option(help="How much closer, from 1.1 to 4.")] = 2,
+    ease: Annotated[
+        float, typer.Option(min=0, help="Seconds to go in and to come back.")
+    ] = 0.6,
+    taps: Annotated[
+        str | None,
+        typer.Option(help="Sounds of the library, comma separated, one a key."),
+    ] = None,
+    enter: Annotated[
+        str | None,
+        typer.Option(help="A sound of the library for when the line is sent."),
+    ] = None,
+    volume: Annotated[float, typer.Option(help="The taps and enter, in dB.")] = 0,
+    as_json: Json = False,
+) -> None:
+    """Zoom in on the typing of a screen recording and follow the caret, with key taps.
+
+    It finds the typing as pmag typing does and writes a new revision. It replaces the
+    clip's frame move with keys of zoom, x and y, or with --inset the box's x, y and
+    scale, so that a whole window grows over the background and past the frame; --zoom
+    is then times the box's own scale. The view is at rest until --ease before the first
+    key, follows the caret, holds 0.4 s after the last key or until the line is sent,
+    and eases back. Bursts closer than two eases plus 1 s are glided across. --taps
+    places one sound a key, never the same twice in a row when more than one is given,
+    each 0 to 4 dB under --volume. Its sounds are marked typing_of with the clip. A run
+    with --taps or --enter removes that clip's marked sounds, except those in the time
+    of another shot or inset of the clip; a sound placed by hand stays. --inset writes
+    the box's rest, {x, y, scale}, and a run again starts from it: a box with keyed x, y
+    or scale and no rest is refused, so give an entrance an inset of its own. Typing
+    outside the shown part is not followed. Freeze, reverse, other moves, steady, a crop
+    that follows its subject and formats that crop differently are refused. A progress
+    bar can look like typing: check on pmag frames.
+    """
+    names = [name for each in (taps or "").split(",") if (name := each.strip())]
+    wanted = Zoom(zoom, ease, names, enter, volume)
+    done = zoom_on_typing(announced_folder(), number, inset, wanted)
+    if as_json:
+        _print_json(done.model_dump(mode="json", by_alias=True))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    say(f"Zoomed on {len(done.bursts)} bursts with {done.taps} taps. Now at {where}.")
 
 
 @edits.command("pin")
@@ -3607,6 +3696,104 @@ def positions_(
     _print_positions(found)
 
 
+@screens_group.command("draw")
+def draw_screen(
+    name: Annotated[
+        str, typer.Argument(help="Names the file: small letters, digits and _.")
+    ],
+    spec: Annotated[str, typer.Argument(help="The screen, as JSON.")],
+    as_json: Json = False,
+) -> None:
+    """Draw a simple made-up window as a video and add it to the folder as a clip.
+
+    It writes Exports/Screens/<name>.mp4, scans it, makes its proxy and, when the
+    project has been analysed, analyses it, so insets, pmag typing and pmag edit typing
+    work on it as on a recording. It never overwrites a file it didn't make. A changed
+    screen gets a new clip id: replaced names the old one.
+
+    Every kind takes kind, width (1080), height, fps (30), seconds (left out: 1.5 s after
+    the last move), title, controls (the three round buttons), font (Inter) and the
+    colours background, bar, text and accent, as #rrggbb.
+
+    chat: lines of {from, text, at}. from null is you: the text is typed into the box from
+    at over typing seconds, then sent at send and shown as a bubble (bubble is its
+    colour, bubble_text that of its words, #ffffff). Others appear at at under their name. seed changes the rhythm of the keys.
+    The answer's lines say when each is typed and sent, in seconds of the clip.
+
+    folder: clips (ids, at most 60) as a grid of small pictures from the proxies that pop
+    in pop seconds apart, columns (5), scroll {from, to, rows}, names (true shows file
+    names, which can be private).
+
+    timeline: clips of {clip, in, length} as a strip whose widths are the lengths,
+    playhead {from, to} crossing it, stretch {clip, length, from, to} making the clip of
+    that number (from 1) longer while it pushes the others, and levels (0 to 1) as bars.
+
+    Example: pmag screens draw ask '{"kind": "chat", "lines": [{"text": "make a reel of
+    my trip", "at": 0.5}, {"from": "Claude", "text": "On it.", "at": 4}]}'
+    """
+    made = screens.draw(announced_folder(), name, spec)
+    if as_json:
+        _print_json(made.model_dump(mode="json", by_alias=True))
+        return
+    say(f"{made.clip}: {made.file}, {made.width}x{made.height}, {made.seconds:g} s.")
+    if made.replaced:
+        say(f"It replaces {made.replaced}. An edit that uses that clip needs this one.")
+    for line in made.lines:
+        typed = (
+            f"typed {line.typing.from_:g}-{line.typing.to:g} s, " if line.typing else ""
+        )
+        say(f"  Line {line.line}: {typed}sent {line.sent:g} s")
+
+
+@screens_group.command("list")
+def list_screens(as_json: Json = False) -> None:
+    """List the screens drawn in this folder and their clips."""
+    found = screens.listed(announced_folder())
+    if as_json:
+        _print_json({"screens": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(
+            f"{each.name}: {each.kind}, {each.clip or 'missing'}, {each.width}x"
+            f"{each.height}, {each.seconds:g} s"
+        )
+    if not found:
+        say("No screens yet. Fix: pmag screens draw --help")
+
+
+@app.command("typing")
+def typing_(
+    clip: Annotated[str, typer.Argument(help="A clip, such as c001.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds of the clip.")] = 0,
+    end: Annotated[
+        float | None,
+        typer.Option(min=0, help="Seconds of the clip. Left out: its end."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Find what was typed in a screen recording, where and when.
+
+    It reads the clip's proxy, so run pmag proxies first. typing lists the bursts of
+    keys: from and to (the first and last key), sent (when the typed line was cleared or
+    moved, such as after Enter, or null), box (the typed text) and keys, each {at, x, y}
+    with x, y where the caret is. Times are seconds of the clip and places parts of its
+    picture from 0 to 1. A burst has at least 5 keys and ends after 1.5 s without one.
+    A blinking cursor, a spinner, scrolling and a reply that streams in words are left
+    out, but a progress bar or a counter that grows a little at a time can look like
+    typing: check on pmag frames. pmag edit typing zooms in on it and sounds the keys.
+    """
+    found = typed_in(announced_folder(), clip, start, end)
+    shown = found.model_dump(mode="json", by_alias=True)
+    if as_json:
+        _print_page(shown, page, "typing")
+        return
+    say(f"{found.clip}, {found.start:g}-{found.end:g} s: {len(found.typing)} bursts.")
+    for burst in found.typing:
+        sent = "not sent" if burst.sent is None else f"sent at {burst.sent:g} s"
+        say(f"{burst.from_:g}-{burst.to:g} s, {len(burst.keys)} keys, {sent}.")
+
+
 @app.command("motion")
 def motion_(
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
@@ -4023,7 +4210,7 @@ def add_lut(
     as_json: Json = False,
 ) -> None:
     """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this."""
-    made = colour.add_lut(file.absolute(), kind, name)
+    made = colour.add_lut(_typed_path(file), kind, name)
     shown = tilde(made)
     if as_json:
         _print_json({"kind": kind, "name": made.stem, "file": shown})
@@ -4123,7 +4310,7 @@ def add_a_reference(
 ) -> None:
     """Keep a small copy of a video you like, without its location, in this folder's
     .pocketmagpie. Names are never reused. Only a person can do this."""
-    made = add_reference(announced_folder(), file.absolute(), name)
+    made = add_reference(announced_folder(), _typed_path(file), name)
     if as_json:
         _print_json({"name": made})
         return
@@ -4439,7 +4626,8 @@ def export_everything(
             "Claude can export only to the default place. "
             f"Fix: {ask_user_to('export <zip>')}, or run pmag export without a name."
         )
-    made = backup.export_all(zip_file, project=project, everything=everything)
+    target = None if zip_file is None else _typed_path(zip_file)
+    made = backup.export_all(target, project=project, everything=everything)
     if as_json:
         _print_json({**asdict(made), "zip": tilde(made.zip)})
         return
@@ -4472,7 +4660,7 @@ def import_everything(
     """Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this."""
     refuse_claude(f"Only a person can import. Fix: {ask_user_to('import <zip>')}.")
     found = backup.import_all(
-        zip_file, with_project=project, replace=replace, dry_run=dry_run
+        _typed_path(zip_file), with_project=project, replace=replace, dry_run=dry_run
     )
     if as_json:
         _print_json({**asdict(found), "backup": found.backup and tilde(found.backup)})
@@ -4520,7 +4708,7 @@ def add_sound(
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
     made = library.add_sound(
-        file.absolute(), name, licence=licence, credit=credit, cleared=cleared
+        _typed_path(file), name, licence=licence, credit=credit, cleared=cleared
     )
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
@@ -4957,7 +5145,7 @@ def add_picture(
     as_json: Json = False,
 ) -> None:
     """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this."""
-    made = pictures_library.add(file.absolute(), name)
+    made = pictures_library.add(_typed_path(file), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
@@ -5735,7 +5923,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "text", "watch", "whisper")
 
 
 @models.command()
@@ -5747,7 +5935,7 @@ def fetch(
         ),
     ] = None,
 ) -> None:
-    """Download the model weights once, so that everything else works offline."""
+    """Download the model weights and the parts that draw text once, so that everything else works offline."""
     if what is not None and what not in FETCHABLE:
         raise typer.BadParameter(f"choose from {', '.join(FETCHABLE)}")
     if what in (None, "beat"):
@@ -5759,6 +5947,9 @@ def fetch(
     if what == "whisper" or (what is None and config().whisper_model is None):
         speech.fetch_model(config())
         say("The captions model is ready.")
+    if what in (None, "text"):
+        text_engine.fetch()
+        say("The parts that draw text are ready.")
     if what is None and not localmodel.runs_here():
         say(
             "Skipped the video model and the cut-out model: they need a Mac with "
@@ -5825,13 +6016,13 @@ def _start_queue(folder: Folder, as_json: bool) -> None:
         _print_json(started.model_dump(mode="json"))
     elif started.started:
         say(
-            f"Watching {started.total} clips in the background, one at a time. "
+            f"Watching {started.total} clips in the background, the best part of each first. "
             "pmag watch --progress shows how far."
         )
     else:
         say(
             f"Clips are already being watched in the background ({started.total} "
-            "clips, one at a time). pmag watch --progress shows how far."
+            "clips). pmag watch --progress shows how far."
         )
 
 
@@ -5945,8 +6136,8 @@ def watch_(
         bool,
         typer.Option(
             "--all",
-            help="Watch every clip, one at a time, using the parts of its shots. "
-            "Parts that were watched are not watched again.",
+            help="Watch every clip, using the parts of its shots: the best part of "
+            "each clip first, then the rest. Parts that were watched are not watched again.",
         ),
     ] = False,
     background: Annotated[
@@ -5991,7 +6182,8 @@ def watch_(
 
     For a clip it gives the action, the camera, the mood, the best in and out and the
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
-    kept. Its times and camera words are not measured: check them on frames. For the
+    kept. The camera's moves are measured from the picture. The model's times and names
+    are not: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel. With --story the model instead watches the newest draft cold,
     in parts, without the pitch or the brief, and tells only what happens, who is in it

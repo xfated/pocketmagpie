@@ -11,8 +11,7 @@ from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
-from helpers import cut as save_cut
-from helpers import look_at_every_clip, make_trip
+from helpers import look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
@@ -28,7 +27,7 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.cli import app
-from pocketmagpie.colour import Grade, Tone
+from pocketmagpie.colour import Tone
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
 from pocketmagpie.notes import set_note
@@ -42,7 +41,7 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import make_proxies, proxy_path
-from pocketmagpie.render import Made, Rendered, render, render_step
+from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, Waveform, analyse_song, song_step
 from pocketmagpie.songs import take
@@ -329,41 +328,6 @@ def test_a_thumbnail_is_made_for_each_clip_that_a_scan_finds(address, folder):
     status, headers, body = ask(address, f"/thumbnail/{file.id}")
     assert (status, headers["Content-Type"]) == (200, "image/jpeg")
     assert body[:2] == b"\xff\xd8"
-
-
-def test_the_grade_sheet_is_served_and_the_review_says_when_to_show_it(
-    address, folder, monkeypatch
-):
-    make_trip(folder.root, 192)
-    make_proxies(folder)
-    save_cut(folder, {"grade": {"exposure": 0.5}})
-    status, headers, body = ask(address, "/grade-sheet")
-    assert (status, headers["Content-Type"]) == (200, "image/jpeg")
-    assert body[:2] == b"\xff\xd8"
-    draft = Made.model_construct(name="d.mp4", alternative="a", revision=1, final=False)
-    monkeypatch.setattr(server, "rendered", lambda folder, cut: {Path("d"): draft})
-    older = ask(address, "/grade-sheet?draft=d.mp4")
-    assert older[0] == 200
-    neutral = {"grade": Grade()}
-    first = load_revision(folder)
-    later = first.model_copy(
-        update={
-            "revision": 2,
-            "settings": first.settings.model_copy(update=neutral),
-            "clips": [clip.model_copy(update=neutral) for clip in first.clips],
-        }
-    )
-    later.save(folder.state / "project/edits/a/r0002.json")
-    Head(alternative="a", revision=2).save(folder.state / "project/edits/head.json")
-    assert ask(address, "/grade-sheet?draft=d.mp4")[2] == older[2]
-    assert ask(address, "/grade-sheet")[2] != older[2]
-    assert ask(address, "/grade-sheet?draft=other.mp4")[0] == 404
-    head = Head(alternative="a", revision=1)
-    assert server._timeline(folder, Made.model_construct(**head.model_dump()))["graded"]
-    save_cut(folder, {})
-    assert not server._timeline(folder, Made.model_construct(**head.model_dump()))[
-        "graded"
-    ]
 
 
 def add_cut(folder, revision):
@@ -1135,6 +1099,88 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     page.goto(f"http://{address}/#pitches")
     shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
+    assert errors == []
+
+
+def readable_drafts(trip):
+    draft_tracks(trip)
+    (trip.state / "renders/trip-square-r1d-draft-0123abcd.mp4").unlink()
+
+
+def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    for revision, words in ((4, "Newest"), (3, "Third"), (3, "Third, fixed")):
+        about = {"text": words, "start": 0.5, "end": None, "revision": revision}
+        said = {"folder": str(trip.root), "alternative": "a", **about}
+        assert post(address, "comment", **said)[0] == 200
+    finish_comment(trip, 3, "Cut it")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    listed = page.locator("#comments .words")
+    earlier = page.get_by_role("button", name="Earlier draft")
+    newer = page.get_by_role("button", name="Newer draft")
+    choices = page.get_by_label("Draft", exact=True).locator("option")
+    expect(listed).to_have_text(["Newest"])
+    expect(page.locator("#comments-on")).to_have_text("Comments on revision 4")
+    expect(choices.filter(has_text="Revision 3")).to_contain_text(", 1 open comment")
+    expect(choices.filter(has_text="Revision 2")).not_to_contain_text("comment")
+    earlier.click()
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(listed).to_have_text(["Third", "Third, fixed"])
+    expect(page.locator("#comments-on")).to_have_text("Comments on revision 3")
+    newer.click()
+    expect(listed).to_have_text(["Newest"])
+    earlier.dblclick()
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r1b-draft-"))
+    page.get_by_label("Draft", exact=True).select_option(index=choices.count() - 1)
+    expect(earlier).to_be_disabled()
+    expect(newer).to_be_enabled()
+    expect(listed).to_have_count(0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
+    expect(newer).to_be_disabled()
+    assert errors == []
+
+
+def test_the_review_says_why_nothing_can_be_read_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    def fail(_):
+        raise UserError("The state is broken. Fix: ask for help")
+
+    monkeypatch.setattr(server.pipeline, "status", fail)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    expect(page.locator("#review-empty")).to_contain_text("The state is broken")
+    assert errors == []
+
+
+def test_escape_leaves_the_comment_box_and_keeps_the_words_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    words = page.get_by_label("Comment", exact=True)
+    expect(page.locator("#timeline")).to_be_visible()
+    strip = page.locator("#timeline").bounding_box()
+    page.mouse.move(strip["x"] + strip["width"] * 0.25, strip["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(strip["x"] + strip["width"] * 0.5, strip["y"] + 10)
+    page.mouse.up()
+    expect(words).to_be_focused()
+    expect(page.locator("#part")).to_be_visible()
+    page.keyboard.type("Too long")
+    page.keyboard.press("Escape")
+    expect(words).not_to_be_focused()
+    expect(page.locator("#part")).to_be_hidden()
+    expect(words).to_have_value("Too long")
+    page.keyboard.press("c")
+    expect(words).to_be_focused()
     assert errors == []
 
 

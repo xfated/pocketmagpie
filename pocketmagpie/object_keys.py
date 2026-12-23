@@ -109,12 +109,14 @@ def _not_an_offset(text: str) -> UserError:
     )
 
 
-def _part(cut: Revision, shot: Shot, planned: PlannedSize) -> Box:
+def part_of(
+    cut: Revision, shot: Shot, planned: PlannedSize, unfollowed: str = UNFOLLOWED
+) -> Box:
     size = planned.width, planned.height
     crop = shot.clip.crops.get(planned.format)
     shape = planned.width / planned.height
     path = followed(shot.clip, shot.file, shape, crop, planned.mode, cut)
-    return visible_part(shot, planned.format, size, planned.mode, path, UNFOLLOWED)
+    return visible_part(shot, planned.format, size, planned.mode, path, unfollowed)
 
 
 def _clip_range(shot: Shot, span: Span, rate: float, fps: float) -> Span:
@@ -162,7 +164,7 @@ def _filled(anchors: Positions) -> Positions:
     )
 
 
-def _smoothed(positions: Positions, reach: int) -> Positions:
+def smoothed(positions: Positions, reach: int) -> Positions:
     last = len(positions) - 1
     reaches = (min(reach, at, last - at) for at in range(len(positions)))
     means = [
@@ -238,7 +240,7 @@ def _keys_of_format(
         ]
     )
     shown = in_frame(_filled(anchors), shot, part, frame, surround)
-    smooth = _smoothed(shown, int(tracking.smooth * fps / 2))
+    smooth = smoothed(shown, int(tracking.smooth * fps / 2))
     shifted = (smooth + tracking.offset).round(POSITION_DIGITS)
     placed = np.clip(shifted, POSITION.low, POSITION.high)
     kept = thinned(placed, tracking.tolerance)
@@ -270,7 +272,7 @@ def object_keys(
     default_fps = found.defaults.fps
     span = _span(shot, from_, to, default_fps)
     framed = [
-        (planned, _part(cut, shot, planned))
+        (planned, part_of(cut, shot, planned))
         for planned in planned_sizes(folder, final=True)
     ]
     assert shot.file.clip

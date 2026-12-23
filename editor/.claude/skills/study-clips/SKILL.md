@@ -26,11 +26,13 @@ those moments, not for everything.
    clip in the background, so you don't:
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
       one line that memory is short. Otherwise run `pmag watch --all --background --json`
-      and tell the user it runs on their Mac, one clip at a time. If it says
-      `started: false`, a queue is already running.
+      and tell the user it runs on their Mac. If it says `started: false`, a queue is already
+      running.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
-      and repeat it until `finished` is set. Don't check `pmag health` in between: the queue
-      waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
+      and repeat it until `seen` equals `total`: the best part of every clip has been
+      watched, which is enough to start planning. Go on with 3. The rest is watched in the
+      background; read the results again before you choose the final moments. Don't check
+      `pmag health` in between: the queue waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
       for memory, not failed: tell the user, and run the queue again once memory is free.
       If `error` is set, or `running` is false and `finished` is null, the queue stopped:
       tell the user the error, and once it is fixed, run
@@ -45,9 +47,12 @@ those moments, not for everything.
    4. Write each clip's note from that text with `pmag notes set`. Save each moment that
       fits the brief with `pmag moments add`, and check it (the hard rule above).
    5. Look at frames where the model failed, an event has `sure` false or two events could
-      be mixed up. Its times and camera words are not measured yet.
-   If `pmag watch` stops because the model isn't installed, tell the user to run
-   `pmag models fetch watch`, and go on with steps 3 to 7.
+      be mixed up. `camera` with seconds in it is measured from the picture, but a `push in`
+      can be a zoom or a step closer. Without seconds it is the model's guess. `[name]`
+      stands for a name the model gave, which may be wrong: look at a frame or ask the user.
+      A name at the start of a sentence can slip through, so never copy a name into a note.
+   If `pmag watch` stops because the model, or the parts that run it, are missing or
+   out of date, tell the user to run `pmag models fetch watch`, and go on with steps 3 to 7.
    When the user adds clips later, run `pmag watch --all --background --json` again after
    `pmag proxies` makes their copies. It skips what is saved, and a running queue takes
    new clips by itself. `pmag proxies` leaves out the clips the last queue failed on.
@@ -56,12 +61,12 @@ those moments, not for everything.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can
-   take a while on many clips. Run it after the video model has watched the clips (step
-   2): each kind is checked against what it saw. The classifier often mistakes the
-   car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
+   take a while on many clips. Run it once step 2's queue has finished (`finished` is
+   set), or at once if no queue can run: each kind is checked against what the video model
+   saw. The classifier often mistakes the car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
    use a sound when `seen` is true, or null once you have checked it on stills. Kinds in
    `unseen` were heard where nothing that makes them was seen: never use them. If nothing
-   is seen, check that step 2's queue has finished: it also watches again clips watched
+   is seen, run step 2's queue again: it also watches again clips watched
    before this check. For a clip with a kind worth keeping,
    `pmag sound-timeline <clip> --json` gives the spans with their `seen`. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind

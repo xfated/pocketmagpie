@@ -8,11 +8,6 @@ from pocketmagpie import localmodel, sam
 from pocketmagpie.state import HealthSettings, UserError
 
 
-@pytest.fixture
-def uv(monkeypatch):
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
-
-
 def fake_model():
     folder = sam.model_path()
     folder.mkdir(parents=True)
@@ -27,14 +22,15 @@ def test_the_model_needs_apple_silicon_and_names_both_fixes(monkeypatch):
         sam.check_ready()
 
 
-def test_a_model_that_is_not_fetched_names_both_fixes(mac, uv):
+def test_a_model_that_is_not_fetched_names_both_fixes(mac, installed, never_run):
     with pytest.raises(
         UserError,
         match="missing.*pmag models fetch cutouts, or.*pmag set-folder cutouts.engine=vision",
     ):
-        sam.check_ready()
+        sam.check_ready(never_run)
     fake_model()
-    sam.check_ready()
+    installed(sam.ENGINE)
+    sam.check_ready(never_run)
 
 
 def cut(tmp_path, run, count=2, detail="fast"):
@@ -100,6 +96,8 @@ def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(mac, uv):
 
     def program(command, **options):
         commands.append(command)
+        if "venv" in command:
+            Path(command[-1]).mkdir(parents=True)
         if "fetch" in command:
             asked = json.loads(Path(command[-1]).read_text())
             assert asked["folder"] == str(sam.model_path())
@@ -108,7 +106,17 @@ def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(mac, uv):
 
     with pytest.raises(UserError, match="stop here"):
         sam.fetch_model(program)
-    assert commands[0][1:4] == ["sync", "--locked", "--script"]
+    assert commands[0][1] == "venv"
+
+
+def test_parts_that_cannot_be_installed_stop_the_cut_out(mac, uv):
+    fake_model()
+
+    def program(command, **options):
+        raise UserError("not in the cache")
+
+    with pytest.raises(UserError, match="cut-out model are missing.*fetch cutouts"):
+        sam.check_ready(program)
 
 
 def test_the_pinned_files_are_safe_ones_to_load():

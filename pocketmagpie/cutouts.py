@@ -560,14 +560,14 @@ class Located(NamedTuple):
 
 
 def clip_video(folder: Folder, clip: str) -> Video:
-    return moving_video(_clip_file(folder, clip))
+    return moving_video(clip_file(folder, clip))
 
 
 def proxy_rate(folder: Folder, clip: str) -> float:
-    return proxy_fps(folder, _clip_file(folder, clip))
+    return proxy_fps(folder, clip_file(folder, clip))
 
 
-def _clip_file(folder: Folder, clip: str) -> File:
+def clip_file(folder: Folder, clip: str) -> File:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
@@ -582,7 +582,7 @@ def _located(
     target: Target,
     shorter_fix: str,
 ) -> Located:
-    file = _clip_file(folder, clip)
+    file = clip_file(folder, clip)
     video = moving_video(file)
     start, end = clamp_range(
         start, end, video.duration, "no cut-out", clip, shorter_fix

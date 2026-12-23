@@ -16,7 +16,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Annotated, Any, Literal, Self
 
 from click.exceptions import Exit as ClickExit
@@ -37,6 +37,7 @@ PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".w
 RAW_PHOTO = {".dng"}
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 ROUNDED_TIME_SECONDS = 1e-3
+SCREENS = PurePosixPath("Exports/Screens")
 
 
 class UserError(Exception):
@@ -357,6 +358,7 @@ class State(BaseModel):
 DEFAULT_TRANSCRIBER = "whisper_cli"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 DEFAULT_WATCHER = "local"
+WATCH_PARTS_PER_RUN = 6
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -573,13 +575,11 @@ class Folder:
 
         found, links = [], []
         for parent, folders, files in self.root.walk(on_error=stop):
-            folders[:] = [
-                name
-                for name in folders
-                if not name.startswith(".")
-                # The same folder as Exports on a normal Mac disk.
-                and not (parent == self.root and name.lower() == "exports")
-            ]
+            folders[:] = [name for name in folders if not name.startswith(".")]
+            # The same folder as Exports on a normal Mac disk.
+            if parent.parent == self.root and parent.name.lower() == "exports":
+                folders[:] = [n for n in folders if n.lower() == SCREENS.name.lower()]
+                continue
             for name in files:
                 path = parent / name
                 if name.startswith(".") or path.suffix.lower() not in (
@@ -1184,6 +1184,13 @@ class HealthSettings(State):
         description="The memory pressure level the Mac reports at which heavy steps "
         "wait. Critical is the level the system itself reports last; warn is not "
         "measured on a Mac yet.",
+    )
+    parts_at_once: int = Field(
+        default=2,
+        ge=1,
+        le=WATCH_PARTS_PER_RUN,
+        description="How many parts the video model watches at once. More is faster "
+        "and needs more memory.",
     )
     stop_at_critical: bool = Field(
         default=True,

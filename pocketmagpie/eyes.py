@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
@@ -20,7 +20,7 @@ DEFAULT_MODEL = Path("~/.pocketmagpie/models/watch/qwen3-vl-4b-instruct-4bit")
 FETCH_COMMAND = "pmag models fetch watch"
 ENGINE = Path(__file__).parent / "engines/watch_mlx.py"
 MODEL_LIST = Path(__file__).parent / "engines/watch_models.json"
-ENGINE_VERSION = "2"
+ENGINE_VERSION = "3"
 LOAD_SECONDS = 300
 SECONDS_PER_JOB = 180
 MODEL_NAME = "video model"
@@ -32,6 +32,7 @@ class Job(NamedTuple):
     prompt: str
     max_tokens: int
     temperature: float = 0
+    schema: dict[str, Any] | None = None
 
 
 class Watcher(Protocol):
@@ -72,26 +73,32 @@ class LocalWatcher:
         return ENGINE_VERSION
 
     def check_ready(self) -> None:
-        localmodel.uv()
         if not (self.model / "config.json").is_file():
             raise UserError(
                 f"The video model is missing: {tilde(self.model)}. Fix: run: "
                 f"{FETCH_COMMAND}"
             )
+        localmodel.ensure_packages(ENGINE, MODEL_NAME, FETCH_COMMAND, self.run)
 
     def watch(self, jobs: list[Job], scratch: Path) -> list[str]:
         request, reply = scratch / "request.json", scratch / "reply.json"
-        asked = [
+        asked_jobs = [
             {
                 "video": str(job.video),
                 "fps": job.fps,
                 "prompt": job.prompt,
                 "max_tokens": job.max_tokens,
                 "temperature": job.temperature,
+                "schema": job.schema,
             }
             for job in jobs
         ]
-        request.write_text(json.dumps({"model": str(self.model), "jobs": asked}))
+        asked = {
+            "model": str(self.model),
+            "at_once": self.health.parts_at_once,
+            "jobs": asked_jobs,
+        }
+        request.write_text(json.dumps(asked))
         localmodel.run_engine(
             self.run,
             ENGINE,

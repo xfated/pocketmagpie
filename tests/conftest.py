@@ -38,7 +38,8 @@ def time_budget() -> int:
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
-    return 30 + 4 * (len(command_tree().commands) + sum(map(len, registries)))
+    # GitHub's computers took 444 to 767 s for about the same tests in December 2026.
+    return 30 + 5 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -157,9 +158,42 @@ def mac(monkeypatch):
     monkeypatch.setattr(localmodel, "runs_here", lambda: True)
 
 
+@pytest.fixture
+def uv(monkeypatch):
+    from pocketmagpie import localmodel
+
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+
+
+@pytest.fixture
+def never_run():
+    return lambda command, **options: pytest.fail(f"started {command}")
+
+
+@pytest.fixture
+def installed():
+    from pocketmagpie import localmodel
+
+    def install(engine):
+        python = localmodel.packages_python(engine)
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.touch()
+        marker = localmodel.packages_folder(engine) / localmodel.INSTALLED_LOCK
+        marker.write_text(localmodel.lock_sha256(engine))
+
+    return install
+
+
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture(autouse=True)
+def no_homebrew_node(tmp_path, monkeypatch):
+    from pocketmagpie import text_engine
+
+    monkeypatch.setattr(text_engine, "NODE_BIN", str(tmp_path / "no-node"))
 
 
 @pytest.fixture(autouse=True)
@@ -206,13 +240,14 @@ def scratch_tools():
 def drawn(monkeypatch):
     from helpers import stand_in_layer
 
+    from pocketmagpie import text_engine
     from pocketmagpie.layers import text
 
     found: list[tuple[int, int, int]] = []
     monkeypatch.setattr(text.font_set, "file_of", lambda name: None)
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
-    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
+    monkeypatch.setattr(text_engine, "tools", lambda: ("node", "launcher", "browser"))
     return found
 
 

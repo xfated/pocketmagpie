@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import (
+    fails,
     ffmpeg,
     pmag,
     prepare_two_shots,
@@ -45,6 +46,7 @@ COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
 FPS = 30
 LONG_EDGE = 320
 STEP = 8
+WHOLE = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
 
 
 def solid(path, colour):
@@ -1520,3 +1522,35 @@ def test_a_flash_that_an_inverted_cut_out_would_never_show_is_refused(folder):
     assert "Fix:" in refusal
     plan["insets"][0]["matte"]["cells"] = {"columns": 6, "rows": 12}
     pmag("build", json.dumps(plan))
+
+
+YELLOW = "c007"
+NEW_SHOT = {"clip": YELLOW, "in": 0, "until": 0.5}
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"clips": [NEW_SHOT]},
+        {"insets": [{"clip": YELLOW, "in": 0, "from": 0, "to": 0.5, "box": WHOLE}]},
+        {
+            "collages": [
+                {
+                    "from": 0,
+                    "to": 0.5,
+                    "columns": 1,
+                    "rows": 1,
+                    "cells": [{"clip": YELLOW, "in": 0}],
+                }
+            ]
+        },
+    ],
+    ids=["shot", "inset", "collage"],
+)
+def test_build_asks_for_analyse_for_a_clip_scanned_after_it(folder, part):
+    solid(folder.root / "g_yellow.mp4", "yellow")
+    scan(folder)
+    plan = json.dumps(shots() | part)
+    assert f"{YELLOW} was added since pmag analyse last ran. Fix: pmag analyse" in (
+        fails("build", plan)
+    )

@@ -93,6 +93,9 @@ The values here are made up. Only the keys are fixed.
   if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
   `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near
   them. Where no line has to be heard clearly, a steady lower `song_volume` is enough.
+- `soft` puts the shot's own picture out of focus, to set it back behind a sharp inset or
+  text. It is a part of the frame's height, 0 to 0.1, or keys with reel times inside the
+  shot. What is drawn over the shot stays sharp, unlike under the `blur` effect.
 - `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
@@ -107,8 +110,9 @@ The values here are made up. Only the keys are fixed.
   out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
   cut, and `build` says how much is missing. The last shot can only cut
   or dip.
-  `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising peak recipe suit only some pairs of shots: read
-  "Transitions that need the right two shots" in the effects skill before you use one.
+  `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
+  peak recipe suit only some pairs of shots: read "Transitions that need the right two shots"
+  in the effects skill before you use one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.

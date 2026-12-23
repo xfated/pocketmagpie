@@ -71,6 +71,7 @@ class Placement(NamedTuple):
     sounds: list[Placed]
     thens: dict[int, Then]
     moves: dict[int, list[dict[str, Any]]]
+    softs: dict[int, Any]
     dropped: list[Dropped]
 
 
@@ -156,29 +157,29 @@ def _lay_thens(
     return kept, dropped
 
 
-def _lay_moves(
-    moves_by_span: dict[tuple[int, int], list[dict[str, Any]]],
+def _lay_on_shots[Setting](
+    by_span: dict[tuple[int, int], Setting],
     frames: list[tuple[int, int]],
     fps: float,
-) -> tuple[dict[int, list[dict[str, Any]]], list[Dropped]]:
+    named: Callable[[Setting], list[str]],
+) -> tuple[dict[int, Setting], list[Dropped]]:
     clips_by_span = {span: number for number, span in enumerate(frames)}
     why = "no shot of the new reel has the same time"
-    kept: dict[int, list[dict[str, Any]]] = {}
+    kept: dict[int, Setting] = {}
     dropped: list[Dropped] = []
-    for span, found in moves_by_span.items():
+    for span, found in by_span.items():
         if span in clips_by_span:
             kept[clips_by_span[span]] = found
             continue
         dropped += [
-            _dropped(
-                f"move {each['move']}",
-                round(span[0] / fps, 6),
-                round(span[1] / fps, 6),
-                why,
-            )
-            for each in found
+            _dropped(what, round(span[0] / fps, 6), round(span[1] / fps, 6), why)
+            for what in named(found)
         ]
     return kept, dropped
+
+
+def _move_names(found: list[dict[str, Any]]) -> list[str]:
+    return [f"move {each['move']}" for each in found]
 
 
 def lay(
@@ -192,13 +193,15 @@ def lay(
     laid_effects, lost_effects = _lay_effects(parts.effects, old_end, new_length, fps)
     laid_sounds, lost_sounds = _lay_sounds(parts.sounds, new_length, fps)
     laid_thens, lost_thens = _lay_thens(parts.thens, frames, fps)
-    laid_moves, lost_moves = _lay_moves(parts.moves, frames, fps)
+    laid_moves, lost_moves = _lay_on_shots(parts.moves, frames, fps, _move_names)
+    laid_softs, lost_softs = _lay_on_shots(parts.softs, frames, fps, lambda _: ["soft"])
     return Placement(
         laid_effects,
         laid_sounds,
         laid_thens,
         laid_moves,
-        lost_effects + lost_sounds + lost_thens + lost_moves,
+        laid_softs,
+        lost_effects + lost_sounds + lost_thens + lost_moves + lost_softs,
     )
 
 
@@ -210,6 +213,8 @@ def _with_placement(
         shots[number]["then"] = edit.printed_then(then)
     for number, found in placed.moves.items():
         shots[number]["moves"] = found
+    for number, soft in placed.softs.items():
+        shots[number]["soft"] = soft
     return plan | {
         "clips": shots,
         "effects": [edit.printed_effect(use, use.to, None) for use in placed.effects],

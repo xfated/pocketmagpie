@@ -242,6 +242,7 @@ def parts(**changes):
         "mix": Mix(),
         "thens": {},
         "moves": {},
+        "softs": {},
     }
     return edit.ReelParts(**(found | changes))
 
@@ -399,3 +400,10 @@ def test_a_recipe_whose_length_is_not_on_a_frame_is_applied_once(source, target)
     assert load_revision(target).revision == revision
     assert again["revision"] == revision
     assert set(again["steps"].values()) <= {"ready"}
+
+
+def test_a_softness_goes_to_the_shot_with_the_same_time():
+    softs = {(0, 30): 0.05, (30, 90): 0.02}
+    placed = recipe_apply.lay([(0.0, 1.0), (1.0, 2.0)], parts(softs=softs), 2.0, 30)
+    assert placed.softs == {0: 0.05}
+    assert [(each.what, each.from_) for each in placed.dropped] == [("soft", 1.0)]

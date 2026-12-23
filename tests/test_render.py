@@ -1812,7 +1812,7 @@ def test_a_render_with_text_checks_the_text_tools_before_any_work(monkeypatch):
     def no_node():
         raise UserError("node is missing")
 
-    monkeypatch.setattr(render.text_layer, "tools", no_node)
+    monkeypatch.setattr(render.text_engine, "tools", no_node)
     with pytest.raises(UserError, match="node is missing"):
         render.render_cut(
             None,

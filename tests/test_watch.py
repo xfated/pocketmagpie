@@ -14,10 +14,11 @@ import pytest
 from helpers import build_two_shots, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import eyes, state, watch
+from pocketmagpie import analyse, eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
+from pocketmagpie.motion import MotionStep
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
@@ -213,12 +214,82 @@ def test_an_event_with_a_missing_time_or_words_is_dropped_and_the_rest_are_kept(
     assert [(e.what, e.sure) for e in found.notes.events] == [("Kept.", True)]
 
 
-def test_only_eight_events_are_kept(folder):
+def test_only_five_events_are_kept(folder):
     many = [{"start": 0.1, "end": 0.2, "what": f"Step {n}."} for n in range(12)]
     [found] = watch_clip(
         folder, "c001", 0, 1, Fake(lambda job: notes_reply(events=many))
     )
-    assert [e.what for e in found.notes.events] == [f"Step {n}." for n in range(8)]
+    assert [e.what for e in found.notes.events] == [f"Step {n}." for n in range(5)]
+
+
+def test_events_with_the_same_words_that_follow_at_once_become_one():
+    events = [
+        {"start": 0, "end": 0.2, "what": "A man waves.", "sure": True},
+        {"start": 0.2, "end": 0.4, "what": "a man waves", "sure": False},
+        {"start": 0.4, "end": 0.6, "what": "He sits.", "sure": True},
+        {"start": 0.6, "end": 0.8, "what": "A man waves.", "sure": True},
+        {"start": 1.2, "end": 1.5, "what": "A man waves.", "sure": True},
+    ]
+    found = watch.read_reply(notes_reply(events=events), part()).notes.events
+    assert [(e.start, e.end, e.what, e.sure) for e in found] == [
+        (0, 0.4, "A man waves.", False),
+        (0.4, 0.6, "He sits.", True),
+        (0.6, 0.8, "A man waves.", True),
+        (1.2, 1.5, "A man waves.", True),
+    ]
+
+
+def test_a_time_is_one_of_the_marks_two_frames_apart_or_the_end_of_the_part():
+    assert watch.time_marks(3.4, 2) == [0, 1, 2, 3.4]
+    assert watch.time_marks(3.6, 2) == [0, 1, 2, 3, 3.6]
+    assert watch.time_marks(4, 2) == [0, 1, 2, 3, 4]
+    assert watch.time_marks(1.5, 4) == [0, 0.5, 1, 1.5]
+    assert watch.time_marks(0.3, 2) == [0, 0.3]
+
+
+def test_the_schema_holds_the_reply_to_the_keys_and_the_bounds():
+    def shape(schema):
+        assert schema["required"] == list(schema["properties"])
+        assert schema["additionalProperties"] is False
+        return schema["properties"]
+
+    clip = shape(watch.clip_schema(watch.time_marks(2.5, 2)))
+    assert list(clip) == list(watch.ClipNotes.model_fields)
+    assert clip["action_arc"] == {"type": "string", "maxLength": 300}
+    assert clip["events"]["maxItems"] == watch.MAX_EVENTS
+    assert clip["awkward"]["maxItems"] == watch.MAX_AWKWARD
+    assert clip["shapes"]["maxItems"] == watch.MAX_SHAPES
+    event = shape(clip["events"]["items"])
+    assert (event["start"], event["end"]) == (
+        {"enum": [0, 1, 2]},
+        {"enum": [1, 2, 2.5]},
+    )
+    assert shape(clip["awkward"]["items"])["at"] == {"enum": [0, 1, 2, 2.5]}
+    assert event["what"]["maxLength"] == 160
+    assert clip["camera_in"] == {"enum": list(watch.CAMERA_PLACES)}
+    assert clip["sound_sources"]["items"] == {"enum": list(watch.SOUND_SOURCES)}
+    assert clip["sound_sources"]["maxItems"] == 6
+    where = shape(clip["shapes"]["items"])["where"]
+    assert where == {"enum": list(watch.FRAME_PLACES)}
+    story = shape(watch.story_schema(watch.time_marks(2.5, 2)))
+    assert list(story) == list(watch.StoryNotes.model_fields)
+    assert story["events"] == clip["events"]
+
+
+def test_good_replies_are_kept_when_asking_again_for_a_bad_one_stops(folder):
+    pmag("set-folder", "watch.max_seconds=1")
+
+    class Stops(Fake):
+        def watch(self, jobs, scratch):
+            if self.batches:
+                raise ShortOfMemory(SHORT_OF_MEMORY)
+            return super().watch(jobs, scratch)
+
+    stops = Stops(lambda job: "?" if job.video.name == "part-0.mp4" else notes_reply())
+    with pytest.raises(ShortOfMemory):
+        watch_clip(folder, "c001", 0, 2, stops)
+    again = watch_clip(folder, "c001", 0, 2, Fake())
+    assert [each.watched for each in again] == [True, False]
 
 
 def test_an_old_note_without_events_still_loads(folder):
@@ -247,7 +318,7 @@ def test_a_reply_that_is_not_valid_is_asked_again_once_and_is_not_saved_as_faile
     assert first.failed == "The model's reply was not JSON."
     assert first.notes is None
     assert second.failed is None
-    assert second.notes.camera == "static"
+    assert second.notes.camera.startswith("static ")
     assert len(list((folder.state / "cache/watch").glob("*.json"))) == 1
     again = watch_clip(folder, "c001", 0, 2, Fake())
     assert [each.failed for each in again] == [None, None]
@@ -268,17 +339,17 @@ def test_the_same_part_twice_is_watched_once_and_each_result_is_kept_by_its_part
     folder,
 ):
     def reply(job):
-        return notes_reply(camera=f"{job.prompt.split()[3]} s")
+        return notes_reply(mood=f"{job.prompt.split()[3]} s")
 
     short = watch.clip_parts(folder, "c001", 0, 1)
     long = watch.clip_parts(folder, "c002", 0, 1.5)
     fake = Fake(reply)
     found = watch.watch_parts(folder, [*short, *long, *short], fake)
-    assert [each.notes.camera for each in found] == ["1.0 s", "1.5 s", "1.0 s"]
+    assert [each.notes.mood for each in found] == ["1.0 s", "1.5 s", "1.0 s"]
     assert [len(batch) for batch in fake.batches] == [2]
     for path in (folder.state / "cache/watch").glob("*.json"):
         saved = watch.ClipResult.load(path)
-        assert saved.notes.camera == (
+        assert saved.notes.mood == (
             "1.0 s" if "-0.000-1.000-" in path.name else "1.5 s"
         )
     assert len(list((folder.state / "cache/watch").glob("*.json"))) == 2
@@ -378,7 +449,8 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
 
 
 def test_the_prompt_asks_for_json_and_never_for_places():
-    text = watch.clip_prompt(4)
+    text = watch.clip_prompt([0, 1, 2.5])
+    assert "Every time is one of: 0; 1; 2.5." in text
     assert "JSON" in text
     assert f"at most {watch.MAX_EVENTS} objects" in text
     assert f"at most {watch.MAX_AWKWARD} objects" in text
@@ -390,8 +462,8 @@ def test_the_prompt_asks_for_json_and_never_for_places():
         "written text",
     ):
         assert word in text
-    assert "at most 8 objects" in text
-    assert "at most 5 objects" in text
+    assert "under 15 words" in text
+    assert "under 15 words" in watch.story_prompt([0, 4])
     assert "something" in text
 
 
@@ -518,7 +590,8 @@ def test_a_time_at_the_edge_of_the_part_is_kept_and_one_beyond_it_is_dropped():
     assert [(e.start, e.end) for e in read(-edge, 2 + edge)] == [(10, 12)]
     assert read(-edge * 2, 2) == []
     assert read(0, 2 + edge * 2) == []
-    assert read(1, 1) == []
+    assert [(e.start, e.end) for e in read(1, 1)] == [(11, 12)]
+    assert [(e.start, e.end) for e in read(1.5, 1.5)] == [(11.5, 12)]
 
 
 @pytest.mark.parametrize("text", ["no braces", "} then {", "{", '{"a": 1} tail }'])
@@ -560,7 +633,8 @@ def test_a_part_asks_for_the_clip_notes(folder):
     watch_clip(folder, "c001", 0, 1, fake)
     [[(job, _, _)]] = fake.batches
     assert job.max_tokens == watch.CLIP_MAX_TOKENS
-    assert job.prompt == watch.clip_prompt(1)
+    assert job.prompt == watch.clip_prompt([0, 1])
+    assert job.schema == watch.clip_schema([0, 1])
 
 
 def test_the_cache_name_has_the_part_and_twelve_characters_of_what_it_depends_on(
@@ -715,7 +789,7 @@ def test_all_watches_every_clip_once_with_the_parts_of_its_shots(folder):
     found = watch.watch_all(folder, fake)
     length = {file.clip: file.video.duration for file in library(folder).files}
     assert clip_names(folder) == ["c001", "c002"]
-    assert len(fake.batches) == 2
+    assert [len(batch) for batch in fake.batches] == [3]
     assert spans(found.parts) == [
         ("c001", 0.4, 1.2),
         ("c001", 2, 3),
@@ -742,19 +816,22 @@ def test_all_skips_cached_parts_and_returns_at_once(folder):
     assert [each.watched for each in again.parts] == [False] * 3
 
 
-def test_all_records_a_clip_that_fails_and_goes_on(folder):
+def test_a_run_that_breaks_is_tried_clip_by_clip_so_one_clip_fails_alone(folder):
     calls = []
 
     class Breaks(Fake):
         def watch(self, jobs, scratch):
-            calls.append(1)
-            if len(calls) == 1:
+            calls.append(len(jobs))
+            if len(calls) <= 2:
                 raise UserError("The video model stopped.")
             return super().watch(jobs, scratch)
 
     found = watch.watch_all(folder, Breaks())
     assert found.failed == {"c001": "The video model stopped."}
     assert {each.clip for each in found.parts} == {"c002"}
+    assert calls == [2, 1, 1]
+    saved = json.loads(queue_file(folder).read_text())
+    assert (saved["done"], saved["seen"]) == (2, 2)
 
 
 def test_a_part_the_model_could_not_read_counts_as_a_failed_clip(folder):
@@ -764,7 +841,8 @@ def test_a_part_the_model_could_not_read_counts_as_a_failed_clip(folder):
     assert all(each.failed for each in found.parts)
 
 
-def test_all_writes_progress_as_it_goes(folder):
+def test_all_writes_progress_as_it_goes(folder, monkeypatch):
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     seen = []
 
     class Looks(Fake):
@@ -780,6 +858,66 @@ def test_all_writes_progress_as_it_goes(folder):
     last = json.loads(queue_file(folder).read_text())
     assert (last["total"], last["done"], last["current"]) == (2, 2, None)
     assert last["finished"] and last["failed"] == {}
+
+
+def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
+    folder, monkeypatch
+):
+    pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
+    saved_shots = project_folder(folder) / "shots.json"
+    shots = Shots.load(saved_shots)
+    shots.shots[1].in_, shots.shots[1].out = 0.6, 1.8
+    shots.save(saved_shots)
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 3)
+    runs, progress = [], []
+    real = watch.watch_parts
+
+    def spy(folder, parts, watcher):
+        saved = json.loads(queue_file(folder).read_text())
+        progress.append((saved["done"], saved.get("seen", 0), saved["current"]))
+        runs.append([(each.clip, each.start) for each in parts])
+        return real(folder, parts, watcher)
+
+    monkeypatch.setattr(watch, "watch_parts", spy)
+    found = watch.watch_all(folder, Fake())
+    assert runs == [[("c001", 0.4), ("c002", 0.6), ("c001", 2)], [("c002", 1.2)]]
+    assert progress == [(0, 0, "c001"), (1, 2, "c002")]
+    assert [(each.clip, each.start) for each in found.parts] == [
+        ("c001", 0.4),
+        ("c001", 2),
+        ("c002", 0.6),
+        ("c002", 1.2),
+    ]
+    last = json.loads(queue_file(folder).read_text())
+    assert (last["done"], last["seen"]) == (2, 2)
+
+
+def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
+    (project_folder(folder) / "shots.json").unlink()
+    pmag("set", "exclude_clips=c002")
+    pmag("set-folder", "watch.max_seconds=1")
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
+    fake = Fake(lambda job: notes_reply(mood=str(len(fake.batches))))
+    found = watch.watch_all(folder, fake)
+    order = [each.notes.mood for each in found.parts]
+    assert len(order) == 3
+    assert order == ["2", "1", "3"]
+
+
+def test_the_other_parts_of_a_clip_that_broke_are_not_tried(folder, monkeypatch):
+    pmag("set", "exclude_clips=c002")
+    pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
+    calls = []
+
+    class Breaks(Fake):
+        def watch(self, jobs, scratch):
+            calls.append(len(jobs))
+            raise UserError("The video model stopped.")
+
+    found = watch.watch_all(folder, Breaks())
+    assert calls == [1]
+    assert found.failed == {"c001": "The video model stopped."}
 
 
 def test_a_queue_is_refused_while_another_holds_the_lock(folder, detached, running):
@@ -887,7 +1025,7 @@ def test_background_starts_one_detached_queue_and_says_where_to_look(folder, det
     assert not queue_file(folder).exists()
     plain = CliRunner().invoke(app, ["watch", "--all", "--background"])
     assert plain.stdout.splitlines()[-1] == (
-        "Watching 2 clips in the background, one at a time. "
+        "Watching 2 clips in the background, the best part of each first. "
         "pmag watch --progress shows how far."
     )
 
@@ -913,6 +1051,17 @@ def test_progress_shows_how_far_the_queue_is(folder, running):
     plain = CliRunner().invoke(app, ["watch", "--progress"])
     assert plain.stdout.splitlines()[-1] == (
         "Watched 12 of 40 clips (c013 now). 1 failed: c004."
+    )
+
+
+def test_progress_counts_the_clips_of_which_only_the_best_part_is_watched(
+    folder, running
+):
+    write_queue(folder, seen=30)
+    line = "12 of 40 clips, and the best part of 18 more (c013 now)"
+    assert watch.progress_line(watch.progress(folder)) == f"Watched {line}."
+    assert watch.status_line(folder) == (
+        "Watching clips: 12 of 40, and the best part of 18 more (c013 now)"
     )
 
 
@@ -1193,7 +1342,8 @@ def memory_gate(monkeypatch, *, give_up_at=None):
     return asked
 
 
-def test_the_queue_waits_for_room_before_each_clip(folder, monkeypatch):
+def test_the_queue_waits_for_room_before_each_run(folder, monkeypatch):
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     asked = memory_gate(monkeypatch)
     watch.watch_all(folder, Fake())
     assert asked == ["watching c001", "watching c002"]
@@ -1202,6 +1352,7 @@ def test_the_queue_waits_for_room_before_each_clip(folder, monkeypatch):
 def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
     folder, monkeypatch
 ):
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     memory_gate(monkeypatch, give_up_at=2)
     with pytest.raises(ShortOfMemory):
         watch.watch_all(folder, Fake())
@@ -1217,6 +1368,7 @@ def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
 
 
 def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monkeypatch):
+    monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
     asked = memory_gate(monkeypatch)
     calls = []
 
@@ -1298,7 +1450,9 @@ def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
     assert all(each.end - each.start <= 6 for each in found)
     [batch] = fake.batches
     for (job, _, _), each in zip(batch, found):
-        assert job.prompt == watch.story_prompt(each.end - each.start)
+        times = watch.time_marks(each.end - each.start, 2)
+        assert job.prompt == watch.story_prompt(times)
+        assert job.schema == watch.story_schema(times)
     second = found[1].notes
     assert second.what_happens == "A person walks across a field."
     assert second.who == ""
@@ -1493,9 +1647,79 @@ def test_a_part_with_an_answer_off_the_list_is_not_complete(folder, monkeypatch)
 
 
 def test_the_prompt_offers_every_choice():
-    prompt = watch.clip_prompt(3)
+    prompt = watch.clip_prompt([0, 3])
     assert f"at most {watch.MAX_EVENTS} objects" in prompt
     assert f"at most {watch.MAX_AWKWARD} objects" in prompt
     assert f"at most {watch.MAX_SHAPES} objects" in prompt
     choices = watch.CAMERA_PLACES + watch.SOUND_SOURCES + watch.FRAME_PLACES
     assert all(name in prompt for name in choices)
+
+
+def test_camera_words_are_measured_and_keep_the_shake_the_model_saw(
+    folder, monkeypatch
+):
+    steps = [
+        MotionStep(start=0, dx=0, dy=0, zoom=0, jitter=0),
+        MotionStep(start=0.5, dx=0, dy=0, zoom=1, jitter=0),
+    ]
+    monkeypatch.setattr(analyse, "_steps_around", lambda *_: steps)
+    fake = Fake(lambda job: notes_reply(camera="static, handheld"))
+    [found] = watch_clip(folder, "c001", 0, 1, fake)
+    assert found.notes.camera == "static 0-0.5 s, push in 0.5-1 s, handheld"
+    assert watch_clip(folder, "c001", 0, 1, fake)[0].notes == found.notes
+
+
+def test_the_model_answers_for_the_camera_when_it_cannot_be_measured(
+    folder, monkeypatch
+):
+    def unreadable(*_):
+        raise UserError("The copy can't be read.")
+
+    monkeypatch.setattr(analyse, "_steps_around", unreadable)
+    [found] = watch_clip(folder, "c001", 0, 1, Fake())
+    assert found.notes.camera == "static"
+
+
+def test_a_reply_is_saved_before_its_camera_is_measured(folder, monkeypatch):
+    def broken(*_):
+        raise RuntimeError
+
+    monkeypatch.setattr(watch, "camera_segments", broken)
+    with pytest.raises(RuntimeError):
+        watch_clip(folder, "c001", 0, 1, Fake())
+    [found] = watch_clip(folder, "c001", 0, 1, Fake())
+    assert (found.watched, found.notes.mood) == (False, "calm")
+
+
+def test_moves_of_a_part_match_those_of_the_whole_clip(folder):
+    file = next(each for each in library(folder).files if each.clip == "c001")
+    alone = analyse._steps_around(folder, file, 1, 3)
+    whole = analyse.clip_features(folder, file).steps
+    assert alone == [each for each in whole if 1 <= each.start < 3]
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("A boat passes the Sydney Opera House.", "A boat passes the [name]."),
+        ("Bondi Beach is busy, and Sam waves.", "[name] is busy, and [name] waves."),
+        (
+            "A man in a T-shirt waves. He laughs.",
+            "A man in a T-shirt waves. He laughs.",
+        ),
+        ("A TV shows a game.", "A TV shows a game."),
+        ("A view of Mt. Fuji at dawn", "A view of [name]. [name] at dawn"),
+        ("A sign (St. Pancras) glows", "A sign [name]. [name]) glows"),
+        ("A sign says “Paris” on a wall", "A sign says [name]” on a wall"),
+        ("A sign reads 48.8584 North, 2.2945 East", ""),
+    ],
+)
+def test_names_are_left_out_of_what_the_model_says(said, kept):
+    assert watch.Cleaner().text(said) == kept
+
+
+def test_capitalised_moods_are_kept():
+    reply = notes_reply(mood="Warm, Nostalgic", light="Low, Golden")
+    part = watch.Part("k", Path("x"), "c001", 0, 1, (64, 64))
+    notes = watch.read_reply(reply, part).notes
+    assert (notes.mood, notes.light) == ("Warm, Nostalgic", "Low, Golden")

@@ -16,9 +16,9 @@ are covered by the automatic checks below.
 | Textual | The pmag shell: a live status view in the terminal | Textualize | MIT | Many edge cases (terminal input, drawing) |
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
-| HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
-| mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
-| SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
+| HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program with Node 22.19 or newer and its usage reports off. Installed by `pmag models fetch text`, without running any package's own code, with the Chrome headless shell that it downloads. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
+| mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, installed by `pmag models fetch watch`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
+| SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, installed by `pmag models fetch cutouts`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
 | **Development** | | | | |
@@ -30,6 +30,7 @@ are covered by the automatic checks below.
 | actions/checkout, astral-sh/setup-uv | CI setup | GitHub, Astral | MIT | Standard tools |
 | **Homebrew** | | | | |
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
+| node@24 | Runs the program that draws text, and npm installs it. Keg-only, so it never replaces a Node you have | OpenJS Foundation | MIT; run as a separate program | JavaScript runtime |
 | whisper.cpp | Speech to text with the time of each word | ggml-org (github.com/ggml-org/whisper.cpp) | MIT; run as a separate program | Captions and lyrics |
 | exiftool | Camera details | Phil Harvey | Artistic or GPL; run as a separate program | Media formats |
 | tmux | Splits the terminal for the shell's AI mode | Nicholas Marriott and contributors | ISC; run as a separate program | Terminal handling |
@@ -44,20 +45,35 @@ in the repo or needed.
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`
 in `pocketmagpie/models.py`.
 
-mlx-vlm and what it brings in are locked in `pocketmagpie/engines/watch_mlx.py.lock`, which
-`pmag` runs with `uv run --script --locked --offline`. Its model weights are downloaded only
-by `pmag models fetch watch`, at the revision and file hashes in `watch_models.json`.
+mlx-vlm and what it brings in are locked in `pocketmagpie/engines/watch_mlx.py.lock`.
+`pmag models fetch watch` installs them with `uv sync --script --locked` into
+`~/.pocketmagpie/engines/watch_mlx`, on Python 3.12, and `pmag` runs that
+folder's Python without uv. So emptying uv's cache doesn't break the model. When the lock
+file changes or the folder's Python is gone, `pmag` rebuilds it from uv's cache with
+`--offline`.
+The model weights are downloaded only by `pmag models fetch watch`, at the revision and file
+hashes in `watch_models.json`.
 
 The SAM 2.1 program is the same: its packages are locked in
-`pocketmagpie/engines/sam_torch.py.lock`, and its weights are downloaded only by
+`pocketmagpie/engines/sam_torch.py.lock` and installed into
+`~/.pocketmagpie/engines/sam_torch`, and its weights are downloaded only by
 `pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
+
+HyperFrames and what it brings in are locked in `pocketmagpie/engines/text/package-lock.json`,
+with a hash for each package. To update it: change the version in `package.json` there and
+`VERSION` in `pocketmagpie/text_engine.py`, then in that folder run
+`npm install --package-lock-only --ignore-scripts --before=DATE`, with a date at least 7 days
+ago, and commit both files. Dependabot doesn't update it. A headless shell already there
+is kept, so when the new version pins another build, delete `~/.cache/hyperframes/chrome` and
+run `pmag models fetch text`.
 
 To change a pinned font in `pocketmagpie/fonts.json`, also raise the version of the `text`
 effect and the `text` matte, so that finished videos are drawn again.
 
 ## Automatic checks
 
-- `uv.lock` fixes every version and file hash. Actions are fixed to a commit.
+- `uv.lock` and the text engine's `package-lock.json` fix every version and file hash. Actions
+  are fixed to a commit.
 - When uv updates the lock file, it ignores releases less than 7 days old. It never runs a package's own build code.
 - CI uses a fixed version of uv. Homebrew has no waiting period, so read what an upgrade
   changes before accepting it.

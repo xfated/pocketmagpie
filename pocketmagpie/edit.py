@@ -27,7 +27,7 @@ from pocketmagpie import (
     timing,
     transitions,
 )
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, footage_length, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST_SECONDS,
@@ -55,6 +55,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
+from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.making_of import MakingOf
@@ -153,6 +154,14 @@ class Part(State):
         Annotated[float, Field(strict=True, gt=0)] | list[Key],
         Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
     ] = 1
+    soft: Annotated[
+        float | list[Key],
+        BLUR_AMOUNT,
+        Field(
+            description="How far out of focus the shot's own picture is, as a part of "
+            "the frame's height. What is drawn over the shot stays sharp."
+        ),
+    ] = 0
     freeze: bool = Field(default=False, strict=True)
     reverse: bool = Field(default=False, strict=True)
     why: str = ""
@@ -280,6 +289,14 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    shadow: insets.Shadow | None = Field(
+        default=None,
+        description="{size, opacity, colour, x, y}: a soft shadow under the inset, in "
+        "the shape its matte or paint leaves, that moves, scales and fades with it. "
+        "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
+        "scale 1, opacity 0.5, colour black; {} takes the defaults. Not with window "
+        "or a blend other than normal.",
+    )
     paint: insets.Paint | None = Field(
         default=None,
         description="{kind, tier, subject, canvas, line, sketch, brush, loose, relief, "
@@ -349,6 +366,12 @@ class CellFacts(State):
     boxes: dict[str, dict[str, float]]
 
 
+class OpensFacts(State):
+    collage: int
+    clip: str
+    in_: float = Field(alias="in")
+
+
 class Built(State):
     alternative: str
     revision: int | None
@@ -358,6 +381,7 @@ class Built(State):
     insets: int = 0
     collages: int = 0
     cells: list[CellFacts] = Field(default_factory=list)
+    opens: list[OpensFacts] = Field(default_factory=list)
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
@@ -382,6 +406,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "in": clip.in_,
                     "until": until,
                     "speed": timing.shifted(clip.speed, began),
+                    "soft": timing.shifted(clip.soft, began),
                     "freeze": clip.freeze,
                     "reverse": clip.reverse,
                     "why": clip.why,
@@ -453,6 +478,7 @@ class ReelParts(NamedTuple):
     mix: Mix
     thens: dict[int, transitions.Then]
     moves: dict[tuple[int, int], list[dict[str, Any]]]
+    softs: dict[tuple[int, int], Any]
 
 
 def reel_length(cut: Revision) -> Seconds:
@@ -477,7 +503,7 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
     return ReelParts(
         length=reel_length(cut),
         effects=cut.effects,
-        sounds=cut.sounds,
+        sounds=[use.model_copy(update={"typing_of": None}) for use in cut.sounds],
         mix=cut.mix,
         thens={
             until: clip.then
@@ -489,7 +515,19 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
             for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
             if clip.moves
         },
+        softs={
+            frame: _reel_keys(clip.soft, began)
+            for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
+            if clip.soft
+        },
     )
+
+
+def _reel_keys(amount: float | list[Key], began: Seconds) -> Any:
+    moved = timing.shifted(amount, began)
+    if not isinstance(moved, list):
+        return moved
+    return [key.model_dump(exclude_defaults=True) for key in moved]
 
 
 def _printed_collage(
@@ -504,6 +542,8 @@ def _printed_collage(
             "area": shown.area,
             "gap": shown.gap,
             "background": shown.background,
+            "highlight": shown.highlight and shown.highlight.model_dump(),
+            "opens": shown.opens and shown.opens.model_dump(by_alias=True),
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
@@ -516,6 +556,7 @@ def _printed_collage(
                     "speed": cell.speed,
                     "freeze": cell.freeze,
                     "crops": cell.crops,
+                    "picked": cell.picked,
                 }
                 for cell in shown.cells
             ],
@@ -551,6 +592,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "shadow": inset.shadow,
         "paint": inset.paint,
         "grade": inset.grade,
         "crops": inset.crops,
@@ -668,6 +710,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
+            opens=_opens_facts(kept),
         )
         if dry_run:
             return built
@@ -824,6 +867,7 @@ def _collages(
         problems += [f"{label}: {text}" for text in wrong]
         if made:
             problems += _crowded_by_gaps(folder, made, label)
+            problems += _opens_into_bars(folder, made, label)
             found.append(made)
     return found
 
@@ -834,6 +878,36 @@ def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[
         "gap, fewer columns or rows, or a bigger area"
         for name, shape in _format_shapes(folder).items()
         if not collage.gaps_leave_room(made, shape)
+    ]
+
+
+def _opens_into_bars(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+    if not made.opens:
+        return []
+    cell = made.cells[made.opens.cell - 1]
+    styles, settings = presets(folder).formats, project_settings(folder)
+    return [
+        f"{label}: in {name} the clip fits the frame, and a cell can only open into "
+        "one that fills it. Fix: use a format or crop that fills, or leave out opens"
+        for name in _format_shapes(folder)
+        if fits_whole(
+            cell.crops.get(name),
+            styles[name].mode or settings.framing.default_mode,
+        )
+    ]
+
+
+def _opens_facts(found: list[collage.Collage]) -> list[OpensFacts]:
+    return [
+        OpensFacts.model_validate(
+            {
+                "collage": number,
+                "clip": each.cells[each.opens.cell - 1].shot,
+                "in": each.cells[each.opens.cell - 1].out,
+            }
+        )
+        for number, each in enumerate(found, 1)
+        if each.opens
     ]
 
 
@@ -984,6 +1058,22 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
     return None
 
 
+def _shadow_problem(each: Laid) -> str | None:
+    if not each.shadow:
+        return None
+    if each.window:
+        return (
+            "shadow is not allowed with window, because a window is a part of the "
+            "frame and doesn't lie over it. Fix: leave out shadow or window"
+        )
+    if each.blend != "normal":
+        return (
+            f"shadow is not allowed with blend {each.blend}. Fix: leave out shadow, "
+            "or blend normal"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -1038,6 +1128,8 @@ def _inset(
         )
     if problem := _unseen_flash(each):
         return refuse(problem)
+    if problem := _shadow_problem(each):
+        return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
@@ -1067,7 +1159,7 @@ def _inset(
     span = round(end_time - start_time, 6)
     speed = timing.shifted(each.speed, -start_time)
     out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
-    end = where.lengths[file.id]
+    end = footage_length(where.lengths, file)
     limit = slowest(file.video, where.output_fps)
     if timing.slowest(speed) < limit / TOLERANCE:
         return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
@@ -1102,6 +1194,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "shadow": each.shadow,
             "paint": each.paint,
             "grade": each.grade,
             "crops": each.crops,
@@ -1179,6 +1272,7 @@ KEPT_ONLY_IF_GIVEN = (
     "grade",
     "zones",
     "making_of",
+    "soft",
     "crops",
     "steady",
     "clean",
@@ -1434,7 +1528,7 @@ def _clips(
         else:
             start = part.in_ if isinstance(part.in_, float) else follow
             speed = timing.shifted(part.speed, -last)
-            end = lengths[file.id]
+            end = footage_length(lengths, file)
             out = round(start + timing.clip_time(speed, length), 6)
             limit = slowest(file.video, output)
             if timing.slowest(speed) < limit / TOLERANCE:
@@ -1465,6 +1559,7 @@ def _clips(
                         file=file.id,
                         **times,
                         speed=speed,
+                        soft=timing.shifted(part.soft, -last),
                         freeze=part.freeze,
                         reverse=part.reverse,
                         why=part.why,
@@ -1524,6 +1619,18 @@ def _needs_sound(given: Part | Laid, label: str) -> str | None:
     return None
 
 
+def _key_outside_the_shot(
+    name: str, amount: float | list[Key], label: str, start: Seconds, end: Seconds
+) -> str | None:
+    for number, key in enumerate(amount if isinstance(amount, list) else [], 1):
+        if not start - 1e-6 <= key.at <= end + 1e-6:
+            return (
+                f"{label}: {name} key {number} (at {key.at:g}) is outside the shot, "
+                f"{start:g} to {end:g}. Fix: give it a time in the shot"
+            )
+    return None
+
+
 def _part_problem(
     part: Part,
     label: str,
@@ -1543,19 +1650,15 @@ def _part_problem(
                 f"{label}: sound is not allowed with freeze, because a frozen shot is "
                 "silent. Fix: leave out sound"
             )
-    if isinstance(part.speed, list):
-        for number, key in enumerate(part.speed, 1):
-            if not start - 1e-6 <= key.at <= end + 1e-6:
-                return (
-                    f"{label}: speed key {number} (at {key.at:g}) is outside the "
-                    f"shot, {start:g} to {end:g}"
-                )
-        if part.sound is not None:
-            return (
-                f"{label}: sound is not allowed with keyed speed, because how it "
-                "should sound when the speed changes is not measured yet. Fix: "
-                "leave out sound"
-            )
+    for name, amount in (("speed", part.speed), ("soft", part.soft)):
+        if problem := _key_outside_the_shot(name, amount, label, start, end):
+            return problem
+    if isinstance(part.speed, list) and part.sound is not None:
+        return (
+            f"{label}: sound is not allowed with keyed speed, because how it "
+            "should sound when the speed changes is not measured yet. Fix: "
+            "leave out sound"
+        )
     if problem := _needs_sound(part, label):
         return problem
     if part.in_ != "follow":
@@ -1575,6 +1678,14 @@ def _edit(
     command: str,
     change: Callable[[list[Clip]], list[Clip]],
 ) -> Revision:
+    return revise(folder, command, lambda old: {"clips": change([*old.clips])})
+
+
+def revise(
+    folder: Folder,
+    command: str,
+    change: Callable[[Revision], dict[str, Any]],
+) -> Revision:
     with locked(assemble_step(folder).lock):
         old = load_revision(folder)
         if not same_cut(old.settings, project_settings(folder)):
@@ -1582,9 +1693,10 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        clips = change([*old.clips])
-        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
-        return add_revision(folder, old, command, clips)
+        changed = {"clips": [*old.clips], **change(old)}
+        fps = presets(folder).defaults.fps
+        _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
+        return add_revision(folder, old, command, **changed)
 
 
 def _refuse_unshowable_making_of(
@@ -1723,9 +1835,10 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
         old = clip_numbered(clips, number)
         _forward(old, number)
         rate = _plain_speed(old, number)
-        if moves.keyed(old.moves):
+        keyed = {"moves": moves.keyed(old.moves), "soft": isinstance(old.soft, list)}
+        if named := [name for name, has_keys in keyed.items() if has_keys]:
             raise UserError(
-                f"Clip {number} has keyed moves, which a trim would leave outside "
+                f"Clip {number} has keyed {named[0]}, which a trim would leave outside "
                 "the shot. Fix: change the shot with pmag build"
             )
         in_ = old.in_ + (seconds(start) if start else 0) * rate

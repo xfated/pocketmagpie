@@ -59,8 +59,6 @@ of your Mac and says how to fix anything that is wrong. If a step fails, run `ju
 echo "alias pmag='uv run --project \"$PWD\" pmag'" >> ~/.zshrc && source ~/.zshrc
 ```
 
-Want titles or other words on your video? That needs [one more step](#titles-and-text).
-
 ## Make your first video
 
 Put your clips and a song in one folder, then:
@@ -97,6 +95,8 @@ Other things you can ask for:
 
 - "Colour grade all the photos and videos in this folder." ([more](#grade-a-whole-folder))
 - "Make it feel like a video I love." Claude tells you how to add that video.
+- "Get creative." Claude names the edit most people would make, then looks for something only
+  your clips have. It lasts for that video.
 - "Give me a square version too."
 - "Slow the jump down and put a whoosh on it."
 
@@ -149,7 +149,9 @@ words on why. Claude sees your choice and your words the next time it looks.
 Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
 says which part of which file it uses and why it was picked. Click or tap anywhere on the
 picture to comment on that spot, press **C** to comment on the moment that you are at, or
-drag along the timeline to comment on a part. Claude reads your comments, sees the spot
+drag along the timeline to comment on a part. **Escape** leaves the comment box. The list shows
+the comments on the draft that is open, and **Earlier draft** and **Newer draft** above it switch
+between drafts. Claude reads your comments, sees the spot
 you clicked, and says what it changed.
 
 <picture>
@@ -415,7 +417,9 @@ error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 se
 opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
-finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
+finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits. To copy text, such as an
+error, drag over it with the mouse; it is on the clipboard as soon as you let go. Holding still for
+about a second ends the drag and copies too.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
 when several names fit it fills the shared start and lists them under the line. After an
@@ -470,7 +474,7 @@ but only to `~/Downloads`.
 
 `just setup` installs only what is missing and never upgrades tools you already have. Models are
 downloaded once and then work offline. Run the check of your Mac again at any time with
-`just doctor`. `pmag models fetch` gets any model that is missing.
+`just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing.
 
 <details>
 <summary>What gets installed, and why</summary>
@@ -480,6 +484,7 @@ downloaded once and then work offline. Run the check of your Mac again at any ti
 | [just](https://just.systems) | Runs the project's commands, such as `just setup` |
 | ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
 | whisper.cpp | Turns speech and song lyrics into text, with the time of each word |
+| node@24 | Runs the program that draws text. Kept apart from any Node you have |
 | exiftool | Reads the camera and lens details of a clip |
 | tmux | Splits the terminal, so you can watch Claude work beside it |
 | uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
@@ -489,6 +494,7 @@ downloaded once and then work offline. Run the check of your Mac again at any ti
 | Speech model | Turns speech into text, for captions |
 | Video model | Watches your clips and writes down what happens (about 3 GB) |
 | Cut-out model | Cuts out and follows things in a shot |
+| HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
 
 ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
@@ -505,8 +511,10 @@ your Mac has one with the same name. All are under the SIL Open Font License or 
 free to use in videos you post.
 
 `pmag chat` has the video model watch your clips. To start that yourself, run `pmag watch --all
---background`. It works through the clips one at a time, and `pmag watch --progress` shows how
-far it is. Claude then reads what it wrote instead of watching the clips itself.
+--background`. It watches the best part of every clip first, then the rest, and `pmag watch
+--progress` shows how far it is. Claude then reads what the video model wrote instead of
+watching the clips itself. A clip is watched in parts of a few seconds, two at once. More at
+once can be faster but needs more memory: `pmag set-folder health.parts_at_once=3`.
 
 The video model, renders and proxies wait while your Mac reports that memory is short,
 and stop with an error if it stays short. The video model's run also ends when the Mac
@@ -518,27 +526,10 @@ folder (`pmag set-folder`), which are placeholders until they are measured on a 
 
 ### Titles and text
 
-Words on a video are drawn by [HyperFrames](https://github.com/heygen-com/hyperframes), which
-`just setup` doesn't install. PocketMagpie uses one exact version of it. In the `pocketmagpie`
-folder:
-
-```bash
-brew install node
-npm install --prefix ~/.pocketmagpie/hyperframes --ignore-scripts hyperframes@0.10.46
-export HYPERFRAMES_NO_TELEMETRY=1
-node ~/.pocketmagpie/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs browser ensure --force
-uv run python -c "
-from pathlib import Path
-from pocketmagpie.state import config, config_path
-new = config()
-new.graphics_launcher = Path.home() / '.pocketmagpie/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'
-new.save(config_path())"
-```
-
-The third line turns off its usage reports, and the fourth downloads the browser it draws with
-(about 300 MB). It needs Node 22.19 or newer. If yours are somewhere else, set
-`graphics_launcher`, `graphics_node` and `graphics_browser` in `~/.pocketmagpie/config.json`.
-Without this, a shot with text says what is missing.
+Words on a video are drawn by [HyperFrames](https://github.com/heygen-com/hyperframes), with its
+usage reports turned off. `just setup` installs it. If a shot with text says that something is
+missing, the message says how to fix it. To use your own copies, set `graphics_launcher`,
+`graphics_node` (22.19 or newer) and `graphics_browser` in `~/.pocketmagpie/config.json`.
 
 ## Command cheat sheet
 
@@ -565,6 +556,7 @@ Without this, a shot with text says what is missing.
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
 | `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |

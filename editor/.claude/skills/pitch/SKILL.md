@@ -17,6 +17,9 @@ description: Two or three ideas for the video that really differ, honest about t
   `pmag songs --json`.
 - For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver); it also matches song lyrics.
 
+When the user asked you to get creative, or the brief's `mood` says "get creative", read the
+get-creative skill before you pitch.
+
 ## Each pitch
 
 - One line: the idea, and its mode (craft).
@@ -50,7 +53,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```json
 {
   "title": "Candlelight",
-  "idea": "Slow warm details, then the cake on the drop, ending on Mia laughing.",
+  "idea": "The candles carry it: lit in quiet, blown out by Mia on the drop, and her laugh in the dark after.",
   "shape": "slow build, peak on the cake, calm landing",
   "length": 45,
   "formats": ["reels_vertical"],
@@ -93,6 +96,19 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
+
+## Does a stranger get it
+
+Someone who scrolls onto this video knows nothing about the user or the pitch. Read each
+storyboard as that person, with only the pictures, the words on screen and the song:
+
+- By the end of the opening they can say what this video is about.
+- The idea comes back in the middle, so that part isn't a row of nice shots about nothing.
+- The ending gives them something for staying: an answer, a turn, the opening seen again with
+  a new meaning, or the strongest moment held.
+
+When the idea lives only in the pitch, show it more plainly in the shots themselves or in a few
+words on screen, or choose a simpler idea.
 
 ## The storyboard
 

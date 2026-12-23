@@ -50,6 +50,12 @@ class Placed(State):
         f"its first {MEASURED_SECONDS} s is at `at`, or for a kit sound the moment "
         "it is meant to meet the picture.",
     )
+    typing_of: str | None = Field(
+        default=None,
+        exclude_if=lambda clip: clip is None,
+        description="The clip whose typing this sounds: written by pmag edit typing, "
+        "which replaces such sounds when run again.",
+    )
     pan: Pan = Field(
         default=0.0,
         exclude_if=lambda pan: pan == 0,
