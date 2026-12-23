@@ -1,14 +1,16 @@
+import json
 import shutil
 
 import numpy as np
 import pytest
-from helpers import ffmpeg, save_fake_cutouts
+from helpers import ffmpeg, pmag, save_fake_cutouts, song_and_lengths
 
-from pocketmagpie.cutouts import Of, guided_edge, rounded, smooth_edged
+from pocketmagpie import compose
+from pocketmagpie.cutouts import Of, rounded, trimmed_and_soft
 from pocketmagpie.effects.base import Mask, drawn_matte
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import open_folder
 from pocketmagpie.transitions.base import Source
 
 FPS = 30
@@ -55,13 +57,6 @@ def grown_cut_out(frame):
     return area
 
 
-def the_box(frame):
-    left = LEFT + STEP * frame
-    area = np.zeros((HIGH, WIDE))
-    area[TOP : TOP + BOX_HIGH, left : left + BOX_WIDE] = 255
-    return area
-
-
 def mattes(folder, *, clip_in=0.0, freeze=False, **settings):
     piece = {"at": list(AT), "lands": 0}
     mask = Mask(matte="subject", settings={"pieces": [piece], **settings})
@@ -75,55 +70,30 @@ def mattes(folder, *, clip_in=0.0, freeze=False, **settings):
     out = folder.root.parent / "matte.gray"
     ffmpeg("-y", "-f", "lavfi", "-i", drawn, "-pix_fmt", "gray", "-f", "rawvideo", out)
     raw = out.read_bytes()
-    high, wide = (
-        (HIGH, WIDE) if len(raw) == frames * WIDE * HIGH else (CUT_HIGH, CUT_WIDE)
-    )
-    return np.frombuffer(raw, np.uint8).reshape(frames, high, wide)
+    return np.frombuffer(raw, np.uint8).reshape(frames, CUT_HIGH, CUT_WIDE)
 
 
-def off_by(matte, frame):
-    return np.abs(matte - the_box(frame)).sum() / 255
-
-
-ONE_GROWN_PIXEL_EACH_SIDE = 2 * (BOX_WIDE + BOX_HIGH) * GROWN_BY
-
-
-def test_the_edge_of_a_grown_cut_out_is_drawn_back_onto_the_real_edge(folder):
-    fine = mattes(folder)[0]
-    plain = mattes(folder, fine=False)[0]
-    plain_at_full_size = plain.repeat(2, axis=0).repeat(2, axis=1)
-    assert off_by(fine, 0) < 0.5 * off_by(plain_at_full_size, 0)
-
-
-def test_away_from_the_edge_the_fine_matte_is_exactly_black_and_white(folder):
-    fine = mattes(folder)[0]
-    far = 16
-    inside = fine[TOP + far : TOP + BOX_HIGH - far, LEFT + far : LEFT + BOX_WIDE - far]
-    outside = fine.copy()
-    outside[TOP - far : TOP + BOX_HIGH + far, LEFT - far : LEFT + BOX_WIDE + far] = 0
-    assert inside.min() == 255
-    assert outside.max() == 0
-
-
-def test_a_moving_object_is_guided_by_the_frame_each_slot_shows(folder):
-    for frame, matte in enumerate(mattes(folder, clip_in=1 / FPS), 1):
-        assert off_by(matte, frame) < ONE_GROWN_PIXEL_EACH_SIDE
-
-
-def test_a_frozen_inset_is_guided_by_the_frame_it_holds(folder):
-    for matte in mattes(folder, clip_in=3 / FPS, freeze=True):
-        assert off_by(matte, 3) < ONE_GROWN_PIXEL_EACH_SIDE
+def test_the_edge_is_trimmed_and_soft_and_the_inside_stays_solid(folder):
+    fine, plain = (mattes(folder, **given)[0] for given in ({}, {"fine": False}))
+    row = (TOP + BOX_HIGH // 2) // 2
+    assert fine.sum() < plain.sum()
+    assert np.count_nonzero((fine[row] > 0) & (fine[row] < 255)) > 2
+    assert fine[row, (LEFT + BOX_WIDE // 2) // 2] == 255
+    assert fine[plain == 0].max() < 40
 
 
 def test_a_thin_pole_keeps_its_width():
-    pole = slice(WIDE // 2, WIDE // 2 + 4)
-    cut_out = np.zeros((HIGH, WIDE), np.uint8)
-    cut_out[TOP : TOP + BOX_HIGH, pole] = 255
-    picture = np.full((HIGH, WIDE, 3), 0x30, np.uint8)
-    picture[cut_out > 0] = 0xD0
-    drawn = guided_edge(smooth_edged(cut_out), picture)
-    across = drawn[TOP + BOX_HIGH // 2].astype(float)
-    assert abs(across.sum() / 255 - 4) < 0.5
+    pole = np.zeros((HIGH, WIDE), np.uint8)
+    pole[TOP : TOP + BOX_HIGH, WIDE // 2 : WIDE // 2 + 4] = 255
+    assert np.array_equal(trimmed_and_soft(pole), pole)
+
+
+def test_an_object_cut_off_by_the_picture_stays_solid_there():
+    half = np.zeros((HIGH, WIDE), np.uint8)
+    half[HIGH // 2 :] = 255
+    drawn = trimmed_and_soft(half)
+    assert drawn[-1].min() == 255
+    assert drawn[HIGH // 2 + 20 :, 0].min() == 255
 
 
 def test_a_grown_matte_keeps_the_plain_edge(folder):
@@ -139,12 +109,127 @@ def test_fine_is_saved_only_when_it_is_turned_off():
     assert off.settings["fine"] is False
 
 
-def test_a_proxy_smaller_than_the_matte_still_guides_it(folder):
-    FolderSettings(presets={"proxy": {"long_edge": HIGH // 4}}).save(
-        folder.state / "folder.json"
+SIDE = 160
+TALL = 1280
+ROWS, COLUMNS = np.mgrid[0:SIDE, 0:SIDE]
+RED_DISC = np.array([220, 30, 30])
+BRIGHT_GREEN = np.array([20, 230, 20])
+BLUE_GROUND = np.array([0, 0, 255])
+PURPLE = (160, 20, 200)
+RADIUS = 30
+SOFT_PIXELS = 4
+
+
+def disc(centre):
+    far = np.hypot(COLUMNS - centre, ROWS - SIDE // 2)
+    return np.clip((RADIUS - far) / SOFT_PIXELS + 0.5, 0, 1)
+
+
+def over(ground, colour, alpha):
+    mixed = colour * alpha[..., None] + ground * (1 - alpha[..., None])
+    return np.round(mixed).astype(np.uint8)
+
+
+def spread(folder, pictures, alphas):
+    given = []
+    for name, kind, frames in (("p", "rgb24", pictures), ("a", "gray", alphas)):
+        (folder / name).write_bytes(np.stack(frames).astype(np.uint8).tobytes())
+        given += ["-f", "rawvideo", "-pix_fmt", kind, "-s", f"{SIDE}x{SIDE}"]
+        given += ["-r", "30000/1001", "-i", folder / name]
+    graph = compose.solid_colour_spread(
+        "[0:v]format=gbrp", "[1:v]null", TALL, 30000 / 1001, "edge"
     )
-    make_proxies(folder)
-    matte = mattes(folder)
-    assert matte.shape == (SLOTS, CUT_HIGH, CUT_WIDE)
-    assert matte[0, (TOP + BOX_HIGH // 2) // 2, (LEFT + BOX_WIDE // 2) // 2] == 255
-    assert matte[0, 0, 0] == 0
+    out = folder / "out.rgb"
+    ffmpeg(
+        *("-y", *given, "-filter_complex", f"{graph}[v]", "-map", "[v]"),
+        *("-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", out),
+    )
+    return np.fromfile(out, np.uint8).reshape(-1, SIDE, SIDE, 3)
+
+
+def test_soft_edge_pixels_lose_the_old_background_and_inner_pixels_stay(tmp_path):
+    alpha = disc(SIDE // 2)
+    picture = over(BRIGHT_GREEN, RED_DISC, alpha)
+    [cleaned] = spread(tmp_path, [picture], [np.round(alpha * 255)])
+    edge = (alpha > 0.2) & (alpha < 0.8)
+    green = [
+        over(BLUE_GROUND, each, alpha)[edge][:, 1].mean() for each in (picture, cleaned)
+    ]
+    assert green[1] < 0.3 * green[0]
+    inner = disc(SIDE // 2) == 1
+    inner &= np.hypot(COLUMNS - SIDE // 2, ROWS - SIDE // 2) < RADIUS - 2 * SOFT_PIXELS
+    assert np.array_equal(cleaned[inner], picture[inner])
+
+
+@pytest.mark.parametrize("width", [2, 3])
+def test_a_thin_part_keeps_its_own_colour(tmp_path, width):
+    alpha = disc(SIDE // 4)
+    picture = over(BRIGHT_GREEN, RED_DISC, alpha)
+    thin = (slice(20, SIDE - 20), slice(SIDE - 30, SIDE - 30 + width))
+    picture[thin] = PURPLE
+    alpha[thin] = 1
+    [cleaned] = spread(tmp_path, [picture], [np.round(alpha * 255)])
+    assert np.abs(cleaned[thin].astype(int) - PURPLE).max() <= 2
+
+
+def test_each_frame_takes_the_colour_of_its_own_frame(tmp_path):
+    centres = range(40, 40 + 12 * 8, 12)
+    colours = [np.array([250, 0, 30 * each]) for each in range(len(centres))]
+    alphas = [disc(centre) for centre in centres]
+    pictures = [
+        over(BRIGHT_GREEN, colour, alpha)
+        for colour, alpha in zip(colours, alphas, strict=True)
+    ]
+    cleaned = spread(tmp_path, pictures, [np.round(each * 255) for each in alphas])
+    assert len(cleaned) == len(pictures)
+    for frame, colour, alpha in zip(cleaned, colours, alphas, strict=True):
+        edge = (alpha > 0.3) & (alpha < 0.7)
+        assert np.abs(frame[edge].astype(int) - colour).mean(axis=0).max() < 12
+
+
+@pytest.mark.parametrize(
+    ("settings", "extra", "cleaned"),
+    [
+        ({}, {}, True),
+        ({"fine": False}, {}, False),
+        ({"dilate": 0.01}, {}, False),
+        ({}, {"fill": "white"}, False),
+    ],
+)
+def test_only_a_fine_subject_edge_over_its_own_picture_is_cleaned(
+    folder, monkeypatch, settings, extra, cleaned
+):
+    called = []
+    spreading = compose.solid_colour_spread
+
+    def recorded(*given):
+        called.append(given)
+        return spreading(*given)
+
+    monkeypatch.setattr(compose, "solid_colour_spread", recorded)
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    song_and_lengths(folder)
+    shape = (CUT_HIGH, CUT_WIDE)
+    held = rounded(1 / FPS)
+    save_fake_cutouts(folder, "c001", 0, held, Of.things, AT, shape, grown_cut_out)
+    matte = {
+        "matte": "subject",
+        "settings": {"pieces": [{"at": list(AT), "lands": 0}], **settings},
+    }
+    inset = {
+        "clip": "c001",
+        "in": 0,
+        "freeze": True,
+        "from": 0,
+        "to": 0.5,
+        "box": {"x": 0.5, "y": 0.5, "width": 0.8, "height": 0.8},
+        "matte": matte,
+        "outline": {},
+        "shadow": {},
+        **extra,
+    }
+    shot = {"clip": "c001", "in": 0, "freeze": True, "until": 1.2}
+    plan = {"clips": [shot], "insets": [inset]}
+    pmag("build", json.dumps(plan))
+    pmag("render", "--draft")
+    assert bool(called) == cleaned

@@ -69,6 +69,13 @@ BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
 PAD_SPARE_PIXELS = 2
+# Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
+# the old background.
+SOLID_ERODE_OF_HEIGHT = 1 / 1280
+SOLID_SOFTEN_OF_HEIGHT = 0.7 / 1280
+SPREAD_BLUR_OF_HEIGHT = 3 / 1280
+SOLID_ABOVE = 250
+SPREAD_WEIGHT_GAIN = 32
 
 
 class Layer(NamedTuple):
@@ -1141,6 +1148,60 @@ def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
     )
 
 
+def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
+    repainted = inset.fill or inset.flash or inset.paint
+    return bool(inset.matte and not repainted and mattes.edge_is_soft(inset.matte))
+
+
+def _whole_picture_height(file: File, framing: Through) -> float:
+    inner = inner_size(file, framing.part, framing.surround.room(framing.size))
+    return inner[1] / framing.part[3]
+
+
+# A soft edge pixel still has the old background mixed into its colour, so it is given the
+# colour of the solid part spread outwards. Where no solid part is near, as around thin
+# things, the spread gets no weight. The times are counted in 1/fps, or maskedmerge can
+# pair a frame with the matte of the one before. 8 bits are too coarse to divide by the
+# blurred alpha, hence the 16.
+def solid_colour_spread(
+    picture: str, matte: str, height: float, fps: float, label: str
+) -> str:
+    counted = f"settb=1/{fps},setpts=N"
+    erosion = _spread("erosion", max(1, round(SOLID_ERODE_OF_HEIGHT * height)))
+    soften = f"gblur=sigma={SOLID_SOFTEN_OF_HEIGHT * height:.4f}"
+    blur = f"gblur=sigma={SPREAD_BLUR_OF_HEIGHT * height:.4f}"
+    levels = colour.SAME_LEVELS_IN_RGB
+    gain = f"lut=c0='clip(val*{SPREAD_WEIGHT_GAIN},0,65535)'"
+
+    def at(name: str) -> str:
+        return f"[{label}_{name}]"
+
+    return ";".join(
+        [
+            f"{picture},{counted},split{at('kept')}{at('own')}",
+            (
+                f"{matte},format=gray,{counted},"
+                f"lut=c0='if(gt(val,{SOLID_ABOVE}),255,0)',"
+                f"{erosion},split{at('hard')}{at('to_soften')}"
+            ),
+            f"{at('to_soften')}{soften}{at('softened')}",
+            f"{at('softened')}{at('hard')}blend=all_mode=darken,split{at('solid')}{at('outside')}",
+            f"{at('solid')}format=gray16,split{at('weight')}{at('alpha')}",
+            f"{at('own')}{levels},format=gbrp16{at('wide')}",
+            f"{at('wide')}{at('weight')}premultiply,{blur}{at('sum')}",
+            f"{at('alpha')}{blur},split{at('divisor')}{at('reach')}",
+            f"{at('sum')}{at('divisor')}unpremultiply,{levels},format=gbrp{at('spread')}",
+            f"{at('reach')}{gain},format=gray{at('near')}",
+            f"{at('outside')}negate{at('soft')}",
+            (
+                f"{at('near')}{at('soft')}blend=all_mode=multiply,"
+                f"mergeplanes=0x000000:gbrp{at('share')}"
+            ),
+            f"{at('kept')}{at('spread')}{at('share')}maskedmerge",
+        ]
+    )
+
+
 def _chain(
     on: Placed, scene: Scene, number: int, shot_first: int
 ) -> tuple[str, str | None]:
@@ -1195,6 +1256,19 @@ def _chain(
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
         cut_to_box = _cut_to_the_box(on, scene, shot_first)
+        if _takes_its_edge_colour_from_the_solid(inset):
+            tap = f"inset{number}_solid"
+            matte += (
+                f",split[{tap}_alpha][{tap}_uncut];"
+                f"[{tap}_uncut]null{cut_to_box}[{tap}_matte];[{tap}_alpha]null"
+            )
+            picture = solid_colour_spread(
+                picture,
+                f"[{tap}_matte]null",
+                _whole_picture_height(file, framing),
+                scene.fps,
+                tap,
+            )
         if inset.outline:
             picture, matte = _outlined(
                 picture,

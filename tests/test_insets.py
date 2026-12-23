@@ -1298,6 +1298,7 @@ def test_a_playing_cut_out_is_the_clip_frame_the_picture_shows_at_any_reel_rate(
     plan = snapping(piece((0.5, 0.5), 0.3), frozen=False, **{"in": look})
     plan["insets"][0]["clip"] = STEPS
     plan["insets"][0]["window"] = False
+    plan["insets"][0]["matte"]["settings"]["fine"] = False
     pmag("build", json.dumps(plan))
     command = re.search(r"--start (\S+) --end (\S+)", render_refusal())
     assert command

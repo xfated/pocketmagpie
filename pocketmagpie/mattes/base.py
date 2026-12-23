@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import Field, create_model, model_validator
 
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import Fraction, Mask
 from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, eased
 from pocketmagpie.state import Folder, State, UserError
 from pocketmagpie.toolkit import Registry
@@ -161,6 +161,11 @@ def used_versions(names: Iterable[str]) -> dict[str, str]:
 
 def cut_from_the_inset(name: str) -> bool:
     return bool(find(name).extra.get("cut_from_the_inset"))
+
+
+def edge_is_soft(mask: Mask) -> bool:
+    soft = find(mask.matte).extra.get("edge_is_soft")
+    return bool(soft and soft(mask.settings))
 
 
 def refuse_outside_an_inset(name: str) -> str:

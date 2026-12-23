@@ -1,7 +1,6 @@
-from collections.abc import Iterable, Iterator, Sequence
-from itertools import repeat
+from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal
 
 import cv2
 import numpy as np
@@ -11,27 +10,24 @@ from pydantic import Field
 from pocketmagpie import colour
 from pocketmagpie.cutouts import (
     SavedCutouts,
-    clip_file,
     clip_video,
     cut_out_hash,
     cutout_inputs,
     frame_at_or_before,
-    guided_edge,
     load_saved,
     picture_frame,
-    pictures_of,
     proxy_rate,
     resized,
     rounded,
     saved_cutouts,
     smooth_edged,
+    trimmed_and_soft,
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
 from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
-from pocketmagpie.proxies import proxy_size, ready_proxy
 from pocketmagpie.state import (
     Seconds,
     UserError,
@@ -44,7 +40,6 @@ from pocketmagpie.transitions.base import Source, Window
 
 MOST_PIECES = 24
 EDGE_SMOOTH_SECONDS = 0.2
-GUIDE_FRAMES_AT_A_TIME = 30
 
 Side = Literal["left", "right", "up", "down"]
 QUARTER_TURNS_TO_THE_LEFT: dict[Side, int] = {"left": 0, "up": 1, "right": 2, "down": 3}
@@ -64,6 +59,16 @@ def _fixed_pieces(settings: dict[str, Any]) -> None:
             "smooth steadies only the edge that ahead draws, so without ahead it "
             "would change nothing. Fix: leave out smooth, or set ahead"
         )
+
+
+def _trims_its_edge(fine: bool, dilate: float, ahead: str | None) -> bool:
+    return fine and not dilate and not ahead
+
+
+def _edge_is_soft(settings: dict[str, Any]) -> bool:
+    return _trims_its_edge(
+        settings.get("fine", True), settings.get("dilate", 0), settings.get("ahead")
+    )
 
 
 def _unsupported(reason: str, freezable: bool) -> str:
@@ -159,52 +164,12 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def _proxy_frame(on: Window, source: Source, rate: float, slot: int) -> int:
-    if source.freeze:
-        return picture_frame(0, _seek(source), rate, on.fps)
-    seek = _seek(source) + source.skipped / on.fps
-    return picture_frame(slot, seek, rate, on.fps)
-
-
 def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
-    return cut.number_of(_proxy_frame(on, source, cut.fps, slot))
-
-
-class Guide(NamedTuple):
-    proxy: Path
-    size: tuple[int, int]
-    rate: float
-
-    def fingerprinted(self) -> list[Any]:
-        stat = self.proxy.stat()
-        return [self.proxy.name, stat.st_size, stat.st_mtime_ns]
-
-    def pictures(self, numbers: Sequence[int]) -> Iterator[NDArray[np.uint8] | None]:
-        end = numbers[-1] + 1
-        decoded = pictures_of(
-            self.proxy,
-            self.size,
-            numbers[0],
-            end - numbers[0],
-            self.rate,
-            chunk_frames=GUIDE_FRAMES_AT_A_TIME,
-        )
-        at, picture = numbers[0] - 1, None
-        for number in numbers:
-            while at < number:
-                at, picture = at + 1, next(decoded, picture)
-            yield picture
-
-
-def _guide(source: Source) -> Guide:
-    file = clip_file(source.folder, source.clip)
-    return Guide(
-        ready_proxy(source.folder, file),
-        proxy_size(source.folder, file),
-        proxy_rate(source.folder, source.clip),
-    )
+    seek = _seek(source) + source.skipped / on.fps
+    shown = picture_frame(slot, seek, cut.fps, on.fps)
+    return cut.number_of(shown)
 
 
 def _grown_union(
@@ -229,7 +194,7 @@ def _landed_frames(
     cuts: list[SavedCutouts],
     dilate: float,
     size: tuple[int, int],
-    guide: Guide | None,
+    fine: bool,
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
     kernel = None
@@ -239,35 +204,18 @@ def _landed_frames(
             np.uint8
         )
     begins = frame_at(source.starts, on.fps)
-    work_size = guide.size if guide else size
-    pictures: Iterator[NDArray[np.uint8] | None] = repeat(None, on.frames)
-    numbers = [0] * on.frames
-    if guide:
-        numbers = [
-            _proxy_frame(on, source, guide.rate, slot) for slot in range(on.frames)
-        ]
-        pictures = guide.pictures(numbers)
-    drawn_for, drawn = None, b""
-    for slot, picture in enumerate(pictures):
-        landed = [
-            (index, _cut_out_number(on, source, cut, slot))
-            for index, (each, cut) in enumerate(zip(pieces, cuts, strict=True))
+    for slot in range(on.frames):
+        landed = (
+            cut.matte(_cut_out_number(on, source, cut, slot))
+            for each, cut in zip(pieces, cuts, strict=True)
             if _drawn_on(
                 first + slot,
                 max(frame_at(each.lands, on.fps), begins),
                 source.flash,
             )
-        ]
-        if (numbers[slot], landed) != drawn_for:
-            mattes = (cuts[index].matte(number) for index, number in landed)
-            edged = smooth_edged(_grown_union(mattes, work_size, kernel))
-            if picture is not None:
-                edged = guided_edge(edged, picture)
-            drawn_for, drawn = (
-                (numbers[slot], landed),
-                resized(edged, size, cv2.INTER_LINEAR).tobytes(),
-            )
-        yield drawn
+        )
+        drawn = smooth_edged(_grown_union(landed, size, kernel))
+        yield (trimmed_and_soft(drawn) if fine else drawn).tobytes()
 
 
 def _ahead_frames(
@@ -311,12 +259,9 @@ def _written(
     smooth: Seconds,
     fine: bool,
 ) -> Path:
+    fine = _trims_its_edge(fine, dilate, ahead)
     paths = _saved_paths(on, source, pieces)
     size = (on.width, on.height)
-    guide = _guide(source) if fine and not dilate and not ahead else None
-    drawn_size = size
-    if guide and guide.size[1] > on.height:
-        drawn_size = guide.size
     made = short_fingerprint(
         [
             find("subject").version,
@@ -333,7 +278,7 @@ def _written(
             ),
             *([source.flash] if source.flash else []),
             *([ahead, smooth] if ahead else []),
-            guide.fingerprinted() if guide else None,
+            fine,
         ],
         24,
     )
@@ -346,18 +291,19 @@ def _written(
     frames = (
         _ahead_frames(on, source, cuts, dilate, ahead, smooth, size)
         if ahead
-        else _landed_frames(on, source, pieces, cuts, dilate, drawn_size, guide)
+        else _landed_frames(on, source, pieces, cuts, dilate, size, fine)
     )
-    encode_frames(frames, drawn_size, on.fps, output)
+    encode_frames(frames, size, on.fps, output)
     return output
 
 
 @matte(
-    version=4,
+    version=7,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
     cut_from_the_inset=True,
+    edge_is_soft=_edge_is_soft,
     inputs=cutout_inputs,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},
@@ -406,8 +352,8 @@ def subject(
     fine: Annotated[
         bool,
         Field(
-            exclude_if=lambda followed: followed,
-            description="The edge follows the clip's own picture, by colour, within a few pixels of the cut-out's edge, so that no rim of the old background shows. false keeps the plain cut-out edge, for example where the object and what is behind it have nearly the same colour, and for water, smoke and very thin things. With dilate or ahead the edge is always the plain one.",
+            exclude_if=lambda trimmed: trimmed,
+            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill, flash or paint its colours stay as they are.",
         ),
     ] = True,
 ) -> str:
