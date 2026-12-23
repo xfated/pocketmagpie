@@ -22,6 +22,10 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
   "what the sheet shows"`. The `subject` matte, `object-keys`, grade zones and `object` refuse one
   that is not judged good. `check` in the answer is the verdict already given: don't look again.
+- **Cut a little more than the shot shows,** such as half a second on each side. Once that one is
+  judged good, a new range inside it is taken from it at once, with its verdict, so a small
+  move or trim of the shot costs nothing. With `--at`, the point must be on the subject on
+  the new range's first frame too, else it is cut anew. `--of things` with no `--at` always is.
 - Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
   held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
   front of it, specks), and no flicker between neighbouring cells (an edge or a thin part

@@ -477,7 +477,11 @@ def _keyed_path(
 
 
 def save(
-    path: Path, kept: list[Packed | None], shape: tuple[int, int], report: CutoutsReport
+    path: Path,
+    kept: list[Packed | None],
+    shape: tuple[int, int],
+    report: CutoutsReport,
+    **more: Any,
 ) -> None:
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
     bits = np.stack([empty if each is None else each for each in kept])
@@ -490,6 +494,7 @@ def save(
         fps=report.fps,
         start=report.start,
         report=report.model_dump_json(),
+        **more,
     )
 
 
@@ -715,6 +720,80 @@ def _saved_report(path: Path) -> CutoutsReport:
         return CutoutsReport.model_validate_json(str(saved["report"]))
 
 
+def _taken_from_longer(folder: Folder, wanted: Located, target: Target) -> bool:
+    if target.of is Of.things and target.at is None:
+        return False
+    for cutout in cutout_checks.judged_good(folder):
+        path = cutout_checks.masks_folder(folder) / f"{cutout}.npz"
+        if not path.exists() or not _cut_alike(path, folder, wanted, target):
+            continue
+        longer = load_saved(path)
+        if part := _part_wanted(longer, wanted, target.at):
+            _save_part(folder, wanted, longer, part, path)
+            return True
+    return False
+
+
+def _cut_alike(path: Path, folder: Folder, wanted: Located, target: Target) -> bool:
+    with np.load(path) as saved:
+        if "asked_start" not in saved:
+            return False
+        start = float(saved["asked_start"])
+        end = CutoutsReport.model_validate_json(str(saved["report"])).end
+    settings = folder_settings(folder).cutouts
+    return cache_path(folder, wanted.proxy, start, end, target, settings) == path
+
+
+def _part_wanted(
+    longer: SavedCutouts, wanted: Located, at: Point | None
+) -> slice | None:
+    first, total = frame_range(wanted.start, wanted.end, wanted.rate)
+    skipped = first - round(longer.start * longer.fps)
+    part = slice(skipped, skipped + total)
+    if skipped < 0 or part.stop > len(longer.present):
+        return None
+    if not longer.present[part].any():
+        return None
+    if at and _under([longer.matte(skipped) > 0], at) is None:
+        return None
+    return part
+
+
+def _save_part(
+    folder: Folder, wanted: Located, longer: SavedCutouts, part: slice, path: Path
+) -> None:
+    whole = _saved_report(path)
+    with np.load(path) as saved:
+        was_found = saved["was_found"][part]
+    bits = longer.bits[part]
+    kept = _where(longer.present[part], bits)
+    report = report_of(
+        _where(was_found, bits),
+        kept,
+        longer.shape,
+        int(np.count_nonzero(longer.present[part] & ~was_found)),
+        longer.fps,
+        clip=whole.clip,
+        start=rounded(longer.start + part.start / longer.fps),
+        end=wanted.end,
+        of=whole.of,
+        path=str(wanted.path.relative_to(folder.root)),
+    )
+    save(
+        wanted.path,
+        kept,
+        longer.shape,
+        report,
+        asked_start=wanted.start,
+        was_found=was_found,
+        part_of=path.stem,
+    )
+
+
+def _where(shown: NDArray[np.bool_], bits: Packed) -> list[Packed | None]:
+    return [each if is_shown else None for is_shown, each in zip(shown, bits)]
+
+
 class Unjudged(NamedTuple):
     report: CutoutsReport
     at: Point | None
@@ -748,6 +827,8 @@ def saved_cutouts(
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
     unjudged = _unjudged.get()
+    if not found.path.exists():
+        _taken_from_longer(folder, found, target)
     if not found.path.exists() and unjudged is not None:
         clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
@@ -889,7 +970,7 @@ def clip_cutouts(
 ) -> CutoutsReport:
     settings = folder_settings(folder).cutouts
     found = _located(folder, clip, start, end, target, "change --start or --end.")
-    if found.path.exists():
+    if found.path.exists() or _taken_from_longer(folder, found, target):
         return _saved_report(found.path)
     point = sam_point(target, settings)
     finder = point is None and sys.platform != "darwin"
@@ -941,5 +1022,13 @@ def clip_cutouts(
     except NoSubject as refusal:
         save_no_subject(found.path, str(refusal))
         raise
-    save(found.path, filled, shape, report)
+    was_found = np.array([each is not None for each in kept])
+    save(
+        found.path,
+        filled,
+        shape,
+        report,
+        asked_start=found.start,
+        was_found=was_found,
+    )
     return report

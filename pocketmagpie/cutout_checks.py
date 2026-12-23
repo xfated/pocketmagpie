@@ -41,7 +41,20 @@ def _checks(folder: Folder) -> CutoutChecks:
 
 
 def check_of(folder: Folder, cutout: str) -> CutoutCheck | None:
-    return _checks(folder).checks.get(cutout)
+    checks = _checks(folder).checks
+    return checks.get(cutout) or checks.get(_longer_one(folder, cutout))
+
+
+def _longer_one(folder: Folder, cutout: str) -> str:
+    path = masks_folder(folder) / f"{cutout}.npz"
+    if not path.is_file():
+        return ""
+    with np.load(path) as saved:
+        return str(saved["part_of"]) if "part_of" in saved else ""
+
+
+def judged_good(folder: Folder) -> list[str]:
+    return [cutout for cutout, check in _checks(folder).checks.items() if check.good]
 
 
 def check_command(cutout: str) -> str:
