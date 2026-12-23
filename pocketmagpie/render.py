@@ -24,6 +24,7 @@ from pocketmagpie import (
     making_of,
     mattes,
     moves,
+    plates,
     recipes,
     shape_follow,
     signoff,
@@ -1281,6 +1282,7 @@ class Shoot:
         first: int,
         frames: int,
         matte_of: Callable[[SoftObject], str] | None = None,
+        plate_of: Callable[..., str] | None = None,
     ) -> tuple[list[str], dict[str, int | str]]:
         width, height = self.size
         canvases = [
@@ -1298,6 +1300,7 @@ class Shoot:
                     f"effect{number}",
                     matte_of,
                     partial(self._object_in_shot, use),
+                    plate_of and partial(plate_of, f"effect{number}"),
                 ),
             )
             for number, use in enumerate(self.uses)
@@ -1554,6 +1557,74 @@ class Shoot:
             playback.reverse,
         )
 
+    def _plate(
+        self,
+        number: int,
+        clip: Clip,
+        file: File,
+        playback: Playback,
+        span: tuple[int, int],
+        instance: str,
+        thing: SoftObject,
+        empty: effects.Stretch | None,
+        shown: range,
+    ) -> str:
+        if clip.steady is not None:
+            raise UserError(
+                "erase can't be used on a shot with steady, because it needs a camera "
+                "that stands still. Fix: take steady off the shot, or take erase out"
+            )
+        fps, size = self.style.fps, self.size
+        filmed = zones.Filmed.of(self.folder, file, clip)
+        played = frames_of_shot(clip, file, fps, playback, span, None, filmed)
+        in_reel_order = played[::-1] if playback.reverse else played
+        path, start, _ = _source_of(
+            self.folder, compose.Fed(0.0, file, 0.0, 1), self.final
+        ).played
+        source = plates.Source(
+            path,
+            float(start),
+            compose.converted(self.folder, file, self.final, None)[1],
+            compose.source_size(self.folder, file, self.final),
+        )
+        last = len(in_reel_order) - 1
+        needed = {in_reel_order[min(slot, last)] for slot in shown}
+        plate = plates.clean_plate(filmed, thing, empty, needed, source)
+        without = clip.model_copy(
+            update={"zones": zones.with_object_gone(clip.zones, thing)}
+        )
+        graded = clip_grading(
+            self.folder,
+            without,
+            file,
+            self.cut,
+            fps,
+            lambda _: played,
+            instance,
+            amounts=self._amounts(number, span),
+        )
+        surround = self._surround(clip)
+        chain, inner = compose.prepare(
+            self.folder,
+            file,
+            self._part(clip, file),
+            surround.room(size),
+            fps,
+            self.cut.settings.look,
+            self.final,
+            playback,
+            span,
+            clip.gamma,
+            clip.moves,
+            grading=graded.grading,
+            zoned=graded.zoned,
+            plate=compose.Still(plate, plates.chroma_step(path)),
+        )
+        chain += compose.out_of_focus(clip.soft, inner, size[1], fps, span, instance)
+        corners = compose.corner_mask(surround, inner, size[1], fps, self.folder.state)
+        around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
+        return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
+
     def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
@@ -1562,7 +1633,8 @@ class Shoot:
         matte_of = partial(
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
-        under, versions = self._under(first, frames, matte_of)
+        plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
+        under, versions = self._under(first, frames, matte_of, plate_of)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(clip)
         graded = clip_grading(

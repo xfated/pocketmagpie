@@ -207,6 +207,9 @@ MotionFps = Annotated[
 ]
 
 
+type Stretch = tuple[Annotated[Seconds, Field(ge=0)], Annotated[Seconds, Field(ge=0)]]
+
+
 class ObjectInShot(NamedTuple):
     made_from: object
     region: "Box"
@@ -226,6 +229,7 @@ class Canvas(NamedTuple):
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
     objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
+    plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
 
 
 class Use(State):
@@ -353,6 +357,18 @@ class EffectObject(SoftObject):
     invert: bool = False
 
 
+OPTIONAL_OBJECT = (
+    EffectObject | None,
+    Field(
+        None,
+        description="{at, of, guess, also, without, soft, grow, invert}: the effect "
+        "shows only on this object of the shot, or with invert everywhere but on it, so "
+        "that a title stands behind a person. It reads the cut-out that pmag cutouts "
+        "saved and pmag check-cutout called good; a render without one prints the "
+        "command. The effect must start and end inside one shot, outside its "
+        "transitions. It works with mask and blend.",
+    ),
+)
 EffectMask = Annotated[Mask | None, AfterValidator(_matte_of_effect)]
 
 
@@ -362,6 +378,8 @@ def effect[F: Callable[..., str]](
     def add(make: F) -> F:
         EFFECTS.register(examples=examples, version=version, **extra)(make)
         registered = EFFECTS[make.__name__]
+        takes_object = "object" in registered.settings.model_fields
+        optional: dict[str, Any] = {} if takes_object else {"object": OPTIONAL_OBJECT}
         settings = create_model(
             make.__name__,
             __base__=registered.settings,
@@ -387,25 +405,13 @@ def effect[F: Callable[..., str]](
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
                     "something new (flat, paper, shape, path, trace, map, text, overlay, grid, "
-                    "light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, "
+                    "light_leak, flare, rain, gate): on effects that change the shot (erase, blur, glitch, "
                     "rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, "
                     "colour_map, mirror, pixelate, halftone, echo, step, tape) use "
                     "normal: the others change little, or tint the shot grey.",
                 ),
             ),
-            object=(
-                EffectObject | None,
-                Field(
-                    None,
-                    description="{at, of, guess, also, without, soft, invert}: the "
-                    "effect shows only on this object of the shot, or with invert "
-                    "everywhere but on it, so that a title stands behind a person. It "
-                    "reads the cut-out that pmag cutouts saved and pmag check-cutout "
-                    "called good; a render without one prints the command. The effect "
-                    "must start and end inside one shot, outside its transitions. It "
-                    "works with mask and blend.",
-                ),
-            ),
+            **optional,
         )
 
         def with_mask_and_blend(
@@ -419,6 +425,8 @@ def effect[F: Callable[..., str]](
             def drawn(canvas: Canvas) -> str:
                 return make(canvas, *given, **named)
 
+            if takes_object:
+                named["object"] = object
             chain_on_white = ""
             if blend == "difference":
                 chain_on_white = drawn(on._replace(instance=f"{on.instance}_white"))
@@ -650,10 +658,19 @@ def _mask_on_reel(on: Canvas, mask: Mask) -> str:
     )
 
 
+def _ellipse_at(on: Canvas, thing: SoftObject) -> str:
+    x, y = thing.at
+    ellipse = f"255*lte(hypot((X/W-{x})/0.15,(Y/H-{y})/0.3),1)"
+    return (
+        f"color=black:s={on.width}x{on.height}:r={on.fps},trim=end_frame=1,format=gray,"
+        f"geq=lum='{ellipse}',{looped_still(on.fps)},trim=end_frame={on.shot_frames}"
+    )
+
+
 def _object_on_reel(on: Canvas, thing: EffectObject) -> str:
-    assert on.matte_of
+    drawn = on.matte_of(thing) if on.matte_of else _ellipse_at(on, thing)
     inverted = ",negate" if thing.invert else ""
-    return f"{on.matte_of(thing)}{inverted},{_shown_part(on, on.shot_first_frame)}"
+    return f"{drawn}{inverted},{_shown_part(on, on.shot_first_frame)}"
 
 
 def _shown_where(on: Canvas, mask: Mask | None, thing: EffectObject | None) -> str:

@@ -22,6 +22,7 @@ from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import (
     CutoutsSettings,
     Folder,
+    Fraction,
     Seconds,
     State,
     UserError,
@@ -495,6 +496,15 @@ def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8
     return np.asarray(
         cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
     )
+
+
+def grown_matte(matte: NDArray[np.uint8], by: Fraction) -> NDArray[np.uint8]:
+    reach = round(abs(by) * matte.shape[0])
+    if not reach:
+        return matte
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2)
+    change = cv2.dilate if by > 0 else cv2.erode
+    return np.asarray(change(matte, disc.astype(np.uint8)), np.uint8)
 
 
 # Measured on slanted edges, 640 px cut-outs enlarged 3 to 11 times for a 1080x1920 or 4K

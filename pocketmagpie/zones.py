@@ -16,6 +16,7 @@ from pocketmagpie.cutouts import (
     cut_out_size,
     first_frame_from,
     frame_shown,
+    grown_matte,
     load_saved,
     picture_frame,
     resized,
@@ -393,8 +394,9 @@ class Window(NamedTuple):
             found *= _polygon(points, self.size, shape.soft * height / SIGMAS_PER_EDGE)
         if (thing := self.object) and self.cut_out:
             matte = self.cut_out.matte(self.cut_out.number_of(proxy_frame))
+            matte = grown_matte(resized(matte, self.size), thing.grow)
             sigma = thing.soft * height / SIGMAS_PER_EDGE
-            found *= _softened(smooth_edged(resized(matte, self.size)), sigma)
+            found *= _softened(smooth_edged(matte), sigma)
         return np.asarray(np.round(found * 255), np.uint8)
 
 
@@ -551,6 +553,21 @@ def _drawn(window: Window, frames: list[int]) -> Iterator[bytes]:
         if frame != last:
             last, picture = frame, window.at(frame).tobytes()
         yield picture
+
+
+def with_object_gone(zones: Sequence[Zone], gone: PointedObject) -> list[Zone]:
+    return [
+        _where_the_object_was(zone)
+        if zone.object and zone.object.target == gone.target
+        else zone
+        for zone in zones
+    ]
+
+
+def _where_the_object_was(zone: Zone) -> Zone:
+    whole = {"object": None, "shape": None, "key": None, "invert": False}
+    ungraded = {} if zone.invert else {"grade": Grade()}
+    return zone.model_copy(update=whole | ungraded)
 
 
 def stages(
