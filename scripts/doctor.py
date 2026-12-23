@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 
-from pocketmagpie import tools
+from pocketmagpie import machine, standout, tools
 from pocketmagpie.tools import find_tool
 
 FILTERS = {
@@ -86,6 +86,9 @@ def optional_notes() -> Iterator[str]:
     if on_supported_linux() and not find_tool("llama-mtmd-cli"):
         yield "Optional: there is no llama-mtmd-cli, so `pmag watch` will not work."
         yield "  Fix: brew install llama.cpp"
+    if on_supported_linux() and machine.strong_models() and not standout.installed():
+        yield "Optional: the stand-out model is missing, so cut-outs of things with no"
+        yield f"  point find less. Fix: {standout.FETCH_COMMAND}"
     if not find_tool("whisper-cli"):
         yield "Optional: there is no whisper-cli, so `pmag captions` will not work."
         yield f"  Fix: {FIX_WHISPER}"

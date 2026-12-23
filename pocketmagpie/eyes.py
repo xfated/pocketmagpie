@@ -1,7 +1,6 @@
 import json
 import sys
 from collections.abc import Callable
-from http.client import HTTPException
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
@@ -9,7 +8,6 @@ import cv2
 import numpy as np
 
 from pocketmagpie import localmodel
-from pocketmagpie.download import keep_pinned
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.scan import read_video
 from pocketmagpie.state import (
@@ -35,7 +33,6 @@ LLAMA_NAME = "llama"
 LLAMA_PROGRAM = "llama-mtmd-cli"
 LLAMA_DEFAULT_MODEL = Path("~/.pocketmagpie/models/watch/qwen3-vl-4b-instruct-gguf")
 LLAMA_MODEL_LIST = Path(__file__).parent / "engines/watch_gguf_models.json"
-LLAMA_MODEL_URL = "https://huggingface.co/{repo}/resolve/{revision}/{name}"
 LLAMA_ENGINE_VERSION = "1"
 # A 3.5 s clip took about 100 s on 4 busy cores of a PC without a graphics chip.
 LLAMA_SECONDS_PER_JOB = 900
@@ -280,21 +277,6 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Non
 
 
 def fetch_llama_model(settings: Config) -> None:
-    listed, folder = llama_model_list(), llama_model_path(settings)
-    try:
-        for name, expected in listed.files.items():
-            url = LLAMA_MODEL_URL.format(
-                repo=listed.repo, revision=listed.revision, name=name
-            )
-            keep_pinned(
-                url,
-                folder / name,
-                expected,
-                FETCH_COMMAND,
-                mismatch=f"The downloaded {name} is not the pinned file",
-            )
-    except (OSError, HTTPException) as error:
-        raise UserError(
-            f"The video model could not be downloaded ({error}). Fix: check the "
-            f"internet connection and disk space, then run: {FETCH_COMMAND}"
-        ) from None
+    localmodel.download_files(
+        llama_model_list(), llama_model_path(settings), MODEL_NAME, FETCH_COMMAND
+    )

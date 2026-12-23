@@ -431,6 +431,7 @@ class Config(State):
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
     watcher: str = DEFAULT_WATCHER
     watch_model: Path | None = None
+    models: Literal["auto", "light", "strong"] = "auto"
     freesound_key: str | None = None
 
     def file_bytes(self) -> bytes:
@@ -457,6 +458,7 @@ MACHINE_SETTINGS = (
     "graphics_node",
     "graphics_browser",
     "watch_model",
+    "models",
     "freesound_key",
 )
 

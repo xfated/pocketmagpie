@@ -21,9 +21,10 @@ are covered by the automatic checks below.
 | SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, installed by `pmag models fetch cutouts`, not by the project's `uv sync`; it runs with no network, on the graphics chip of a Mac with Apple silicon or on the processor elsewhere. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
 | Kokoro-82M (ONNX weights and seven voices), kokoro-onnx 0.6.1, onnxruntime, phonemizer, espeak-ng (in espeakng-loader) | Speech from text with `pmag sounds say`, in `pocketmagpie/engines/say_onnx.py`. A separate program with its own lock file, installed only by `pmag models fetch voice`, not by the project's `uv sync`; it runs with no network. phonemizer and espeak-ng are GPL: only that program loads them, and `pmag` never does | hexgrad (Kokoro), onnx-community (ONNX weights), thewh1teagle (kokoro-onnx, espeakng-loader), Microsoft (onnxruntime), bootphon (phonemizer), espeak-ng | Apache 2.0 (Kokoro), MIT (kokoro-onnx, onnxruntime, espeakng-loader), GPL 3.0 (phonemizer, espeak-ng) | Machine learning |
 | RapidOCR 3.10.1, with the PP-OCR models inside its package | Reads text on screen where there is no Apple Vision. Not installed on a Mac | RapidAI; models by PaddlePaddle | Apache 2.0 | Machine learning |
-| onnxruntime (in the app) | Runs the RapidOCR models. Not installed on a Mac | Microsoft | MIT | Machine learning |
+| onnxruntime (in the app) | Runs the RapidOCR models and BiRefNet. Not installed on a Mac | Microsoft | MIT | Machine learning |
 | ai-edge-litert 2.4.1 and YAMNet (`yamnet.tflite`) | Names sounds where there is no Apple Sound Analysis. The model is Google's own file, downloaded only by `pmag models fetch` from `storage.googleapis.com` and checked against a pinned SHA-256. Not on a Mac | Google | Apache 2.0 | Machine learning |
 | D-FINE small (COCO weights, `ustc-community/dfine-small-coco`) | Finds people and things where there is no Apple Vision; SAM 2.1 cuts them out. It runs in the SAM 2.1 program, with no new package. Not fetched on a Mac | D-FINE's authors at USTC | Apache 2.0 | Machine learning |
+| BiRefNet (ONNX weights, `onnx-community/BiRefNet-ONNX`) | Finds what stands out where there is no Apple Vision, on a computer with the memory for it (about 8 GB at its peak); SAM 2.1 follows it. Runs in `pocketmagpie/engines/standout_onnx.py`, a separate program in the app's own environment, with the app's onnxruntime, numpy and OpenCV and no new package, and with no network. Not fetched on a Mac | Peng Zheng and co-authors (BiRefNet), onnx-community (ONNX weights) | MIT | Machine learning |
 | Qwen3-VL-4B-Instruct (GGUF weights) | Watches clips on Linux, run by llama.cpp | Qwen (Alibaba) | Apache 2.0 | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
@@ -75,7 +76,8 @@ PyPI's bring several GB of CUDA libraries.
 On Linux the detector's weights are downloaded only by `pmag models fetch subjects`, at the
 revision and file hashes in `find_models.json`, and the video model's only by
 `pmag models fetch watch`, at those in `watch_gguf_models.json`. Both lists are in
-`pocketmagpie/engines/`.
+`pocketmagpie/engines/`. BiRefNet's weights are downloaded only by
+`pmag models fetch subjects`, at the revision and file hash in `standout_models.json`.
 
 The voice program is the same: its packages are locked in
 `pocketmagpie/engines/say_onnx.py.lock` and installed into

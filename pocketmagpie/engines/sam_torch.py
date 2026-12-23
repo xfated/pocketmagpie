@@ -178,12 +178,34 @@ def cut(request: Path, reply: Path) -> None:
     )
     seed = choose(masks, scores, asked["guess"])
     free(device)
+    follow_and_save(folder, frames, count, seed, asked["edge"], device, dtype, reply)
+
+
+def follow_and_save(
+    folder: Path,
+    frames: Any,
+    count: int,
+    seed: Any,
+    edge: int,
+    device: str,
+    dtype: Any,
+    reply: Path,
+) -> None:
     found = [np.packbits(seed)]
     if count > 1:
-        found = follow(folder, frames, count, seed, asked["edge"], device, dtype)
+        found = follow(folder, frames, count, seed, edge, device, dtype)
     np.savez(
         reply, bits=np.stack(found), present=np.array([each.any() for each in found])
     )
+
+
+def follow_from(request: Path, reply: Path) -> None:
+    asked = json.loads(request.read_text())
+    frames = np.load(asked["frames"], mmap_mode="r")
+    device, dtype = device_and_dtype()
+    seed, edge = np.load(asked["seed"]), asked["edge"]
+    model = Path(asked["model"])
+    follow_and_save(model, frames, asked["count"], seed, edge, device, dtype, reply)
 
 
 def detect(folder: Path, frames: Any, count: int, device: str) -> list[list[Any]]:
@@ -306,6 +328,8 @@ if __name__ == "__main__":
     mode, request, *rest = sys.argv[1:]
     if mode == "cut":
         cut(Path(request), Path(rest[0]))
+    elif mode == "follow":
+        follow_from(Path(request), Path(rest[0]))
     elif mode == "find":
         find(Path(request), Path(rest[0]))
     elif mode == "boxes":
