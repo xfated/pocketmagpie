@@ -46,7 +46,7 @@ The values here are made up. Only the keys are fixed.
      "then": {"transition": "dip", "length": 1.0}}
   ],
   "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
-  "sounds": [{"sound": "whoosh", "at": "8b", "volume": -6}]
+  "sounds": [{"sound": "whoosh", "at": "8b", "volume": -12}]
 }
 ```
 
