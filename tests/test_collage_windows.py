@@ -88,7 +88,11 @@ def colour_at(frames, number, x, y):
 
 
 def lit_width(frames, number, row=HEIGHT // 2):
-    return frames[number, row].mean(axis=-1).sum() / 255
+    light = frames[number, row].mean(axis=-1)
+    # `premultiply` and `unpremultiply` of ffmpeg 8.0 make white 253, not 255.
+    white = np.median(light[light > 200])
+    assert white >= 252
+    return light.sum() / white
 
 
 def lit_height(frames, number, column=WIDTH // 2):
