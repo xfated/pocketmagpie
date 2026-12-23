@@ -16,6 +16,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   const quick = el(
     "div",
     { className: "quick", hidden: true, ariaLabel: "Quick notes" },
+    button("chip", "× Cancel", cancel, { ariaLabel: "Cancel this note" }),
     ...QUICK.map((text) => button("chip", text, () => sendNote(text))),
     button("chip keep", "Keep this bit", () => keep()),
   );
@@ -37,6 +38,27 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     spot = null;
     from = null;
   };
+
+  function cancel() {
+    emptyBox();
+    leave();
+    onMark();
+  }
+
+  const reveal = () => form.scrollIntoView({ block: "nearest" });
+
+  function leave() {
+    clear();
+    words.blur();
+    quick.hidden = true;
+  }
+
+  function cancelIfEmpty() {
+    if (words.value.trim()) return;
+    quick.hidden = true;
+    spot = null;
+    onMark();
+  }
 
   function mark() {
     from = from === null ? now().at : null;
@@ -91,8 +113,9 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     if (await send(typed.trim() || "Keep this bit", true, ...moment("", on), on)) emptyIfStill(typed);
   }
 
-  function emptyIfStill(sent) {
-    if (words.value !== sent) return;
+  const emptyIfStill = (sent) => words.value === sent && emptyBox();
+
+  function emptyBox() {
     words.value = "";
     writtenOn = null;
     add.hidden = true;
@@ -115,13 +138,16 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   });
   words.addEventListener("focus", () => {
     quick.hidden = false;
+    reveal();
     onStart();
   });
   // A press on a quick note must not take the focus from the box, which would hide the notes first.
   quick.addEventListener("mousedown", (event) => event.preventDefault());
+  form.addEventListener("mousedown", (event) => event.target === form && event.preventDefault());
   for (const place of [words, quick, form]) {
     place.addEventListener("focusout", ({ relatedTarget }) => {
-      if (!form.contains(relatedTarget) && !quick.contains(relatedTarget) && !words.value.trim()) quick.hidden = true;
+      const switchedWindow = !document.hasFocus();
+      if (!switchedWindow && !form.contains(relatedTarget) && !quick.contains(relatedTarget)) cancelIfEmpty();
     });
   }
 
@@ -179,11 +205,9 @@ export function noteBox({ now, onStart, onGo, onMark }) {
       writtenOn = on;
       add.hidden = false;
     },
-    leave() {
-      clear();
-      words.blur();
-      quick.hidden = true;
-    },
+    leave,
+    reveal,
+    cancelIfEmpty,
     show(notes, format) {
       draw(list, [notes, format], () => notes.map((note) => row(note, format)));
     },

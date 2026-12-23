@@ -49,12 +49,15 @@ const empty = el("div", { className: "empty" });
 const topRow = el("div", { className: "top" });
 const work = el("div", { className: "work-place" });
 const spots = el("div", { className: "spots", ariaHidden: "true" });
-const draftScreen = el("div", { className: "screen mine" }, draftVideo, spots, el("span", { className: "label" }));
+const draftLabel = el("span", { className: "label" });
+const largeButton = button("large", "", toggleLarge);
+const draftScreen = el("div", { className: "screen mine" }, draftVideo, spots, draftLabel, largeButton);
 const theirs = el("div", { className: "screen theirs", hidden: true }, inspoVideo, el("span", { className: "label" }, "Your inspo"));
 const duo = el("div", { className: "duo" }, draftScreen, theirs);
 const playButton = button("playpause", "", toggle);
 const strip = timeline({ onSeek: seek, onDrag: halt });
 const road = el("div", { className: "road" }, playButton, strip.node);
+const watching = el("div", { className: "watching" }, duo, road);
 const line = el("p", { className: "shot" });
 const film = filmStrip({ onFrame: (frame) => seek(middleOfFrame(frame, state.data.fps), film), onGrab: halt });
 const speedButton = button("chip", SPEEDS[0][1], () => setSpeed((speed + 1) % SPEEDS.length));
@@ -83,8 +86,7 @@ keysLink.append(" ", el("kbd", {}, "?"));
 const viewer = el(
   "div",
   { className: "viewer" },
-  duo,
-  road,
+  watching,
   el("div", { className: "under-road" }, line, framesLink),
   frames,
   notes.quick,
@@ -112,7 +114,7 @@ function openDraft(name) {
   else refreshNow();
 }
 
-const holding = () => draft.playing || framing || notes.busy;
+const holding = () => draft.playing || framing || isLarge() || notes.busy;
 const staying = () => !linkedDraft() && !openingNewest && loaded;
 const review = (video) => ask(`/api/review?${new URLSearchParams(video && { video })}`);
 
@@ -154,11 +156,14 @@ export async function refresh() {
     showNotes();
     load(shown, data);
     notes.restore();
-  } else unload();
+  } else {
+    leaveLarge();
+    unload();
+  }
   if (!menu) return true;
   if (found.shown === found.newest) openingNewest = false;
   drawTop(topRow, menu, chooseDraft);
-  draftScreen.lastChild.textContent = draftTitle(shown);
+  draftLabel.textContent = draftTitle(shown);
   drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
@@ -245,7 +250,7 @@ function layout() {
 }
 
 function fitPicture() {
-  if (page.hidden || stage.hidden || notes.typing || peeking) return;
+  if (isLarge() || page.hidden || stage.hidden || notes.typing || peeking) return;
   const gap = parseFloat(getComputedStyle(stage).rowGap) || 0;
   const quickNotes = notes.quick.hidden ? 0 : notes.quick.offsetHeight + gap;
   const noteBoxEnd = notes.form.getBoundingClientRect().bottom + scrollY - quickNotes;
@@ -430,6 +435,40 @@ function showSpots() {
   );
 }
 
+const isLarge = () => document.fullscreenElement === watching;
+
+function toggleLarge() {
+  if (isLarge()) return document.exitFullscreen();
+  notes.cancelIfEmpty();
+  // An iPhone lets only a video fill the screen, with its own controls.
+  if (watching.requestFullscreen) return watching.requestFullscreen().catch(() => {});
+  draftVideo.webkitEnterFullscreen?.();
+}
+
+async function writeNote() {
+  notes.write();
+  if (!isLarge()) return;
+  await leaveLarge();
+  notes.write();
+  notes.reveal();
+}
+
+async function leaveLarge() {
+  if (isLarge()) await document.exitFullscreen();
+}
+
+function onLargeChange() {
+  largeButton.replaceChildren(icon(isLarge() ? "shrink" : "expand"));
+  largeButton.ariaLabel = isLarge() ? "Leave full screen" : "Full screen";
+  layout();
+  refit();
+}
+
+function pressPicture(event) {
+  if (isLarge()) toggle();
+  else point(event);
+}
+
 function point({ clientX, clientY }) {
   if (!state || !draftVideo.videoWidth) return;
   if (draft.waking) draft.stopWaking({ pause: true });
@@ -437,7 +476,7 @@ function point({ clientX, clientY }) {
   const outer = draftScreen.getBoundingClientRect();
   const x = (clientX - outer.left - draftScreen.clientLeft - box.left) / box.width;
   const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return document.activeElement.blur();
   halt();
   notes.point({ x, y, at });
   follow();
@@ -457,7 +496,11 @@ function uncover() {
   layout();
 }
 
-draftVideo.addEventListener("click", point);
+// A press must not take the focus from the note box, which would move the picture before the click lands.
+draftVideo.addEventListener("mousedown", (event) => event.preventDefault());
+draftVideo.addEventListener("click", pressPicture);
+document.addEventListener("fullscreenchange", onLargeChange);
+onLargeChange();
 draftVideo.addEventListener("play", () => draft.waking || animate());
 draftVideo.addEventListener("pause", () => draft.waking || follow());
 draftVideo.addEventListener("timeupdate", () => {
@@ -482,6 +525,7 @@ window.addEventListener("hashchange", () => {
   if (location.hash.slice(1).split("/")[0] === "watch") return;
   halt();
   notes.leave();
+  leaveLarge();
 });
 window.addEventListener("resize", refit);
 window.addEventListener("pmag:sheet", () => page.hidden || halt());
@@ -493,12 +537,13 @@ const SHORTCUTS = [
   ["← →", "Back or forward one beat", { ArrowLeft: () => stepBeat(-1), ArrowRight: () => stepBeat(1) }, "repeats"],
   [", .", "Back or forward one frame", { ",": () => stepFrame(-1), ".": () => stepFrame(1) }, "repeats"],
   ["[ ]", "Previous or next shot", { "[": () => stepShot(-1), "]": () => stepShot(1) }, "repeats"],
-  ["F", "Frame by frame on or off", { f: toggleFrames }],
+  ["L", "Full screen on or off", { l: toggleLarge }],
+  ["F", "Frame by frame on or off", { f: () => leaveLarge().then(toggleFrames) }],
   ["R", "Hold to see your inspo over the draft", { r: cover }],
-  ["C", "Write a note", { c: () => notes.write() }],
-  ["X", "Take this shot out", { x: () => notes.takeOut() }],
-  ["K", "Keep this bit", { k: () => notes.keep() }],
-  ["Esc", "Leave the note box", {}],
+  ["C", "Write a note", { c: writeNote }],
+  ["X", "Take this shot out", { x: () => leaveLarge().then(notes.takeOut) }],
+  ["K", "Keep this bit", { k: () => leaveLarge().then(notes.keep) }],
+  ["Esc", "Leave the note box or full screen", {}],
   ["?", "This list", { "?": showKeys }],
 ];
 const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));

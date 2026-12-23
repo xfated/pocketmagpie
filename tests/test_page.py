@@ -552,6 +552,54 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
     assert at["y"] + at["height"] / 2 == pytest.approx(box["y"] + spot["y"], abs=2)
 
 
+def test_a_note_started_by_accident_is_cancelled(page, address, trip):
+    draft = watch(page, address)
+    words, pin = note_box(page), page.locator("#watch i.pin")
+    draft.click()
+    expect(pin).to_have_count(1)
+    expect(words).to_be_in_viewport(ratio=1)
+    words.fill("Not this")
+    button(page, "Cancel this note").click()
+    expect(pin).to_have_count(0)
+    expect(words).to_have_value("")
+    expect(button(page, "Cancel this note")).to_be_hidden()
+    page.reload()
+    expect(words).to_have_value("")
+
+    draft.click()
+    expect(pin).to_have_count(1)
+    page.locator("#watch .shot").click()
+    expect(pin).to_have_count(0)
+    expect(button(page, "Cancel this note")).to_be_hidden()
+    assert not comments(trip)
+
+
+def test_the_draft_fills_the_screen_where_a_press_plays_it(page, address, trip):
+    draft = watch(page, address)
+    small = draft.bounding_box()["height"]
+    button(page, "Full screen").click()
+    expect(button(page, "Leave full screen")).to_be_visible()
+    page.wait_for_function(
+        "small => document.querySelector('#watch .mine video').clientHeight > small",
+        arg=small * 1.3,
+    )
+    expect(button(page, "Play")).to_be_in_viewport(ratio=1)
+    draft.click()
+    expect(button(page, "Pause")).to_be_visible()
+    draft.click()
+    expect(button(page, "Play")).to_be_visible()
+    expect(page.locator("#watch i.pin")).to_have_count(0)
+
+    page.keyboard.press("c")
+    expect(note_box(page)).to_be_focused()
+    assert page.evaluate("document.fullscreenElement") is None
+    note_box(page).press("Escape")
+    page.keyboard.press("l")
+    expect(button(page, "Leave full screen")).to_be_visible()
+    page.keyboard.press("l")
+    expect(button(page, "Full screen")).to_be_visible()
+
+
 def test_only_the_open_drafts_notes_are_listed_and_words_survive_the_switch(
     page, address, trip
 ):
