@@ -33,8 +33,8 @@ type What = Literal[
     "song_change",
     "even_pace",
     "cut_short",
-    "repeated",
     "clip_returns",
+    "repeated",
     "unused_moments",
     "transitions",
     "uneven_transition",
@@ -128,8 +128,8 @@ def to_fix(
             for each in cut_short
             if each.people is not False
         ),
-        *_repeated(cut.clips, starts, fps),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
+        *_repeated(cut.clips, starts, fps),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
