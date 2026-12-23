@@ -5,13 +5,16 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from functools import cache
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol
 
+import numpy as np
 from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.scan import File, library, moving_video, original
+from pocketmagpie.sound import yamnet
 from pocketmagpie.sound.tracks import Track, best_track, probe_sound
 from pocketmagpie.state import (
     DEFAULT_SOUND_CLASSIFIER,
@@ -114,6 +117,11 @@ OVERLAP = 0.5
 SILENCE_LUFS = -70
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 1
+YAMNET_NAME = "yamnet"
+# The model takes exactly this many samples at this rate.
+YAMNET_RATE = 16000
+YAMNET_SAMPLES = 15600
+YAMNET_HOP_SAMPLES = YAMNET_RATE // 2
 CMTIME_RATE = 48000
 LOUDNESS_KEY = "lavfi.r128.M"
 LOUDNESS_LINE = re.compile(
@@ -253,13 +261,90 @@ def _observer_class() -> Any:
     return PmagSoundObserver
 
 
+class YamnetClassifier:
+    name = YAMNET_NAME
+
+    @property
+    def version(self) -> str:
+        return f"v1-{yamnet.MODEL_SHA256[:12]}-{YAMNET_HOP_SAMPLES}"
+
+    def check_ready(self) -> None:
+        if find_spec("ai_edge_litert") is None:
+            raise UserError("YAMNet's runtime is not installed. Fix: just setup")
+        if not yamnet.model_path().is_file():
+            raise UserError(
+                f"The sound model is missing. Fix: run: {yamnet.FETCH_COMMAND}"
+            )
+
+    def classify(self, wav: Path) -> list[Window]:
+        raw = ["-ac", "1", "-ar", str(YAMNET_RATE), "-f", "f32le"]
+        samples = np.frombuffer(run_tool("ffmpeg", "-i", wav, *raw), np.float32)
+        model = yamnet.model_path()
+        names = [yamnet.apple_name(each) for each in yamnet.labels(model)]
+        score = _yamnet_scorer(model)
+        return [
+            Window(
+                start / YAMNET_RATE,
+                min(start + YAMNET_SAMPLES, len(samples)) / YAMNET_RATE,
+                _highest_by_name(names, score(_padded(samples[start:]))),
+            )
+            for start in _window_starts(len(samples))
+        ]
+
+
+def _window_starts(samples: int) -> range:
+    if not samples:
+        return range(0)
+    after_last_whole = max(samples - YAMNET_SAMPLES, 0) + YAMNET_HOP_SAMPLES
+    return range(0, after_last_whole, YAMNET_HOP_SAMPLES)
+
+
+def _padded(samples: np.ndarray) -> np.ndarray:
+    window = np.zeros(YAMNET_SAMPLES, np.float32)
+    window[: len(samples[:YAMNET_SAMPLES])] = samples[:YAMNET_SAMPLES]
+    return window
+
+
+def _highest_by_name(names: list[str], scores: Sequence[float]) -> dict[str, float]:
+    found: dict[str, float] = {}
+    for name, score in zip(names, scores, strict=True):
+        found[name] = max(found.get(name, 0.0), float(score))
+    return found
+
+
+def _yamnet_scorer(model: Path) -> Callable[[np.ndarray], Sequence[float]]:
+    # Imported here because it takes long to load, and a Mac doesn't install it.
+    from ai_edge_litert.interpreter import Interpreter
+
+    network = Interpreter(model_path=str(model))
+    network.allocate_tensors()
+    taken = network.get_input_details()[0]["index"]
+    given = network.get_output_details()[0]["index"]
+
+    def score(window: np.ndarray) -> Sequence[float]:
+        network.set_tensor(taken, window)
+        network.invoke()
+        scores: list[float] = network.get_tensor(given).ravel().tolist()
+        return scores
+
+    return score
+
+
 CLASSIFIERS: dict[str, Callable[[], SoundClassifier]] = {
-    DEFAULT_SOUND_CLASSIFIER: AppleSoundAnalysis
+    DEFAULT_SOUND_CLASSIFIER: AppleSoundAnalysis,
+    YAMNET_NAME: YamnetClassifier,
 }
 
 
-def chosen_classifier() -> SoundClassifier:
+def _classifier_name() -> str:
     name = config().sound_classifier
+    if name == DEFAULT_SOUND_CLASSIFIER and sys.platform != "darwin":
+        return YAMNET_NAME
+    return name
+
+
+def chosen_classifier() -> SoundClassifier:
+    name = _classifier_name()
     if name not in CLASSIFIERS:
         raise UserError(
             f"There is no sound classifier {name}. Choose from: {', '.join(CLASSIFIERS)}"

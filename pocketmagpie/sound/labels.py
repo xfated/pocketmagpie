@@ -1,3 +1,4 @@
+import sys
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -5,6 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from pocketmagpie.describe import Described
+from pocketmagpie.sound import yamnet
 from pocketmagpie.sound.timeline import chosen_classifier
 from pocketmagpie.state import Seconds, UserError, config
 from pocketmagpie.tools import run_tool, scratch_folder
@@ -18,9 +20,12 @@ def heard_labels(source: Path) -> list[str]:
     try:
         classifier.check_ready()
     except UserError:
+        fix = "just setup"
+        if sys.platform != "darwin":
+            fix = f"{fix} and {yamnet.FETCH_COMMAND}"
         raise UserError(
-            "The sound classifier is not ready. Fix: run listen on a Mac after "
-            "just setup; recommend works without it"
+            f"The sound classifier is not ready. Fix: run listen after {fix}; "
+            "recommend works without it"
         ) from None
     sure = config().sound_min_confidence
     with scratch_folder("pmag-heard-") as scratch:

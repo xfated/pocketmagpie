@@ -13,6 +13,7 @@ from pocketmagpie import captions, eyes, health, localmodel, sam, text_engine
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher
 from pocketmagpie.localmodel import ModelList
+from pocketmagpie.sound import yamnet
 from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 
 
@@ -20,6 +21,7 @@ from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 def no_other_downloads(monkeypatch):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(text_engine, "fetch", lambda: None)
 
 
@@ -153,6 +155,7 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
     monkeypatch.setattr(eyes, "pinned", lambda: True)
     monkeypatch.setattr(eyes, "fetch_model", lambda settings: None)
+    monkeypatch.setattr(sys, "platform", "darwin")
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.stdout.splitlines() == [
         "The model weights are ready.",

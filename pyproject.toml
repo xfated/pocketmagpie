@@ -6,6 +6,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = "==3.12.*"
 dependencies = [
+    "ai-edge-litert==2.4.1; sys_platform != 'darwin'",
     "beat-this>=1.1",
     "numpy>=2",
     "onnxruntime>=1.20; sys_platform != 'darwin'",
@@ -116,6 +117,7 @@ module = [
   "Quartz",
   "SoundAnalysis",
   "Vision",
+  "ai_edge_litert.*",
   "huggingface_hub",
   "kokoro_onnx",
   "mlx_vlm.*",
