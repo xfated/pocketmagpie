@@ -51,7 +51,7 @@ from pocketmagpie.notes import brief
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
-from pocketmagpie.reference import reference_path
+from pocketmagpie.reference import ReferenceShot, reference_path
 from pocketmagpie.reference_check import (
     Compared,
     Moment,
@@ -1199,16 +1199,26 @@ def reference_sheet(
     name: str,
     video: Path,
     size: tuple[int, int],
-    shots: list[tuple[Seconds, Seconds]],
-) -> tuple[str, int]:
-    shown = shots[:MAX_STILLS]
-    columns, box = _grid(len(shown), *size)
-    moments = [
-        (video, (start + end) / 2, f"{start:.2f}-{end:.2f}s") for start, end in shown
-    ]
-    path = project_folder(folder) / "sheets" / f"reference-{name}.jpg"
-    replace_file(path, _jpg(_sheet(moments, columns, box)))
-    return str(share_sheet(folder, path)), len(shown)
+    shots: Sequence[ReferenceShot],
+) -> tuple[list[str], int]:
+    first_of_each: dict[int, ReferenceShot] = {}
+    for shot in shots:
+        first_of_each.setdefault(shot.clip, shot)
+    stills = list(first_of_each.values())
+    columns, box = _grid(min(len(stills), MAX_STILLS), *size)
+    files = []
+    for number, group in enumerate(batched(stills, MAX_STILLS), 1):
+        cells = [
+            (
+                f"clip {shot.clip}  {shot.start:.2f}s",
+                _thumbnail(video, (shot.start + shot.end) / 2, box),
+            )
+            for shot in group
+        ]
+        part = "" if number == 1 else f"-{number}"
+        picture = _cells(cells, columns, box)
+        files.append(write_sheet(folder, f"reference-{name}{part}.jpg", picture))
+    return files, len(stills)
 
 
 CUTOUT_FRAMES = 8

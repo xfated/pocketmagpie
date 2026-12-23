@@ -755,14 +755,17 @@ def _print_every_row(result: dict[str, Any]) -> None:
 
 
 def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
-    empty: dict[str, list[Any]] = {name: [] for name in lists}
+    listed = [name for name in lists if result[name] is not None]
+    empty: dict[str, list[Any]] = {name: [] for name in listed}
     around = {"page": 999, "pages": 999} | result | empty
-    rows = [(name, row) for name in lists for row in result[name]]
+    rows = [(name, row) for name in listed for row in result[name]]
     pages = _split_into_pages(rows, PAGE_LIMIT - len(_compact(around)))
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
-    shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
+    shown = {
+        name: [row for of, row in pages[page - 1] if of == name] for name in listed
+    }
     _print_every_row(numbered | result | shown)
 
 
@@ -4251,40 +4254,58 @@ def show_references(
             "the song can't be matched.",
         ),
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """List the reference videos, or read one to learn its style.
 
-    A reading has the shots, each with its start, end, length, look (light, contrast
-    and saturation from 0 to 1, and warmth, above 0 warmer), then (the transition
-    into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip, with its
-    start, end and how sure it is, 0 to 1; a zoom or whip has the start, end and
-    sureness of the cut or mix under it) and cut_out (a flat colour behind a cut-out
-    subject: its colour, the share of the picture it covers and when it shows); the
-    pace (cuts and average shot length in each part of reference.pace_seconds); the
-    rhythm (tempo, and for each cut its seconds from the nearest beat and whether that
-    is within reference.on_beat); the sounds that stand out from the music and line up
-    with a picture change, each with a role (tick, click, hit or whoosh), the shot it
-    leads into, the kind of change and from_beat (its seconds from the nearest beat,
-    null without beats; when the beats are known, only sounds off the beat are
-    listed); the text on screen (on a Mac); the speech as text; the loudness in each
-    second; and storyboard, a sheet with one still per shot (at most
-    48). missing says which parts could not be read, and why. The limits are the
-    reference settings (pmag set-folder).
+    A reading has the shots, each with its start, end, length, clip, look (light,
+    contrast and saturation from 0 to 1, and warmth, above 0 warmer), then (the
+    transition into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip,
+    with its start, end and how sure it is, 0 to 1; a zoom or whip has the start, end
+    and sureness of the cut or mix under it) and cut_out (a flat colour behind a
+    cut-out subject: its colour, the share of the picture it covers and when it
+    shows). clip is a number, the same for shots that show the same picture, so a
+    loop of a few clips can be seen; another moment of one video file, framed
+    elsewhere, can get its own number. Words that swap over a picture that stays are
+    not a cut.
+
+    runs groups the shots that follow each other at about one length (within a frame
+    and a half, or 15 % of the first): start, end, first_shot, shots, length (the
+    median), beats (length in beats, null without beats) and clips (the clip of each
+    shot, in order). Every shot is in one run. Follow the reference run by run.
+
+    A reading also has the pace (cuts and average shot length in each part of
+    reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
+    nearest beat and whether that is within reference.on_beat); the sounds that stand
+    out from the music and line up with a picture change, each with a role (tick,
+    click, hit or whoosh), the shot it leads into, the kind of change and from_beat
+    (its seconds from the nearest beat, null without beats; when the beats are known,
+    only sounds off the beat are listed); the text on screen (on a Mac); the speech
+    as text; the loudness in each second; and storyboards, sheets with one still for
+    each clip, from its first shot. missing says which parts could not be read, and
+    why. The limits are the reference settings (pmag set-folder).
+
+    With --json a long reading comes in pages: shots, sounds, text and speech are
+    split over them and the rest is on every page. Read every page (--page).
 
     Each text has start and end, found to the frame, and x, y (its middle, 0 to 1
     from the top left, as in the text effect) and height (part of the frame's height).
-    A text shown for less than reference.text_every can be missed. song says whether
-    the reference's sound is the project's song, at the same speed: at (the song
-    seconds where the reference starts, negative when it starts before the song),
-    start and end (the reference's seconds that are the song) and reel (at on the
-    reel, from the project's song start; can be negative). Of several places that
-    match equally, such as a repeated chorus, it is the one the reel covers most.
-    Then each text that starts between start and end also has reel and reel_end, its
-    start and end on the reel, unless it starts before the reel does. Look at the
-    storyboard before you trust a transition. Use what you learn to shape the brief:
-    never copy a reference's footage or text, except the lyrics when song says it is
-    the same song. Use its song only when the owner asks for it (pmag song
+    A text shown for less than reference.text_every can be missed. A handle (text that
+    starts with @) is left out. A title whose font changes, read a little differently
+    three times or more in a row, is one text.
+
+    song says whether the reference's sound is the project's song, at the same speed:
+    at (the song seconds where the reference starts, negative when it starts before
+    the song), start and end (the reference's seconds that are the song) and reel (at
+    on the reel, from the project's song start; can be negative). Of several places
+    that match equally, such as a repeated chorus, it is the one the reel covers
+    most. Then each text that starts between start and end also has reel and reel_end,
+    its start and end on the reel, unless it starts before the reel does.
+
+    Look at the storyboards before you trust a transition. Use what you learn to shape
+    the brief: never copy a reference's footage or text, except the lyrics when song
+    says it is the same song. Use its song only when the owner asks for it (pmag song
     --reference).
 
     With --draft the answer is not a reading: it compares the current draft with the
@@ -4322,7 +4343,7 @@ def show_references(
         _print_comparison(compare_draft(folder, name, starts_at), as_json)
         return
     if name is not None:
-        _print_reading(read_reference(folder, name), as_json)
+        _print_reading(read_reference(folder, name), as_json, page)
         return
     rows = list_references(folder)
     if as_json:
@@ -4352,11 +4373,20 @@ def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
         say(sheet)
 
 
-def _print_reading(found: Reading, as_json: bool) -> None:
+def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:
     if as_json:
-        _print_json(found.model_dump(mode="json"), limit=PAGE_LIMIT)
+        lists = ("shots", "sounds", "text", "speech")
+        _print_page(found.model_dump(mode="json"), page, *lists)
         return
-    say(found.storyboard)
+    for sheet in found.storyboards:
+        say(sheet)
+    for run in found.runs:
+        beats = "" if run.beats is None else f" ({run.beats:g} beats)"
+        say(
+            f"Run {run.start:g}-{run.end:g} s: {run.shots} shots from shot "
+            f"{run.first_shot} of {run.length:g} s{beats}, clips "
+            f"{' '.join(map(str, run.clips))}"
+        )
     for shot in found.shots:
         look = " ".join(f"{name} {value:g}" for name, value in shot.look)
         then = f"  then {shot.then.kind} ({shot.then.sure:g})" if shot.then else ""
