@@ -1,7 +1,6 @@
 import math
 import sys
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -11,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects, health, timing
+from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
@@ -38,7 +37,6 @@ from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
-from pocketmagpie.machines import cancellable
 from pocketmagpie.moments import (
     Action,
     UnusedMoment,
@@ -67,10 +65,10 @@ from pocketmagpie.reference_check import (
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
+    partial_drafts,
     planned_sizes,
     render,
     render_cut,
-    render_step,
     rendered,
     soft_zooms,
 )
@@ -85,10 +83,8 @@ from pocketmagpie.state import (
     State,
     UserError,
     clip_fix,
-    empty_place,
     folder_settings,
     frame_at,
-    locked,
     replace_file,
     short_fingerprint,
 )
@@ -988,7 +984,7 @@ def _draw_sheets(
             sheet_of |= {each.place.id: path for each in group}
     paired = [each for each in wanted if each.place.removable]
     if paired:
-        with _cache_for_partial_drafts(folder) as cache:
+        with partial_drafts(folder, "vet") as cache:
             for each in paired:
                 draft = drafts[each.place.format]
                 without = _draft_without(folder, cut, each.place, cache)
@@ -1040,24 +1036,6 @@ def _still_sheet(folder: Folder, draft: DraftVideo, group: list[Vetted]) -> str:
     path = project_folder(folder) / "sheets" / f"vet-{group[0].place.id}-{key}.jpg"
     replace_file(path, _jpg(_cells(cells, VET_COLUMNS, box, VET_GREY)))
     return str(share_sheet(folder, path))
-
-
-@contextmanager
-def _cache_for_partial_drafts(folder: Folder) -> Iterator[Path]:
-    """Never `renders`, where the app and pmag would list them as drafts."""
-    step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
-    with cancellable(step.stamps):
-        health.wait_for_room("rendering", settings)
-        with locked(step.lock):
-            health.require_room(settings)
-            empty_place(folder, "cache", "vet")
-            cache = folder.state / "cache/vet"
-            cache.mkdir(parents=True, exist_ok=True)
-            try:
-                yield cache
-            finally:
-                empty_place(folder, "cache", "vet")
 
 
 def _draft_without(folder: Folder, cut: Revision, place: Place, into: Path) -> Path:
@@ -1637,6 +1615,29 @@ def clip_frame(
     time = sum(footage_span(clip)) / 2 if time is None else time
     options = frame_options(folder, cut, planned, clip, file, size, time)
     return first_frame(ready_proxy(folder, file), time, options, size)
+
+
+def labelled_sheet(cells: list[tuple[str, Picture]], box: tuple[int, int]) -> bytes:
+    columns, fitted = _grid(len(cells), *box)
+    return _jpg(
+        _cells(
+            [(caption, _padded(picture, fitted)) for caption, picture in cells],
+            columns,
+            fitted,
+        )
+    )
+
+
+def _padded(picture: Picture, size: tuple[int, int]) -> Picture:
+    width, height = size
+    tall, wide = picture.shape[:2]
+    scale = min(width / wide, height / tall)
+    across = min(width, max(1, round(wide * scale)))
+    down = min(height, max(1, round(tall * scale)))
+    left, top = (width - across) // 2, (height - down) // 2
+    padded = np.zeros((height, width, 3), np.uint8)
+    padded[top : top + down, left : left + across] = cv2.resize(picture, (across, down))
+    return padded
 
 
 def stills_sheet(video: Path, size: tuple[int, int], times: list[float]) -> bytes:

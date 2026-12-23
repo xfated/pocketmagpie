@@ -105,7 +105,8 @@ def test_a_message_goes_on_stdin_to_claude_in_the_kit_and_the_answer_is_kept(
     assert first["actor"] == "claude" and first["cwd"] == str(chat.installed_kit())
     for flag in chat.COMMAND[1 : chat.COMMAND.index("--")]:
         assert flag in first["args"]
-    assert "Bash(pmag *)" in first["args"] and "dontAsk" in first["args"]
+    allowed = first["args"][first["args"].index("--allowedTools") + 1]
+    assert "Bash(pmag *)" in allowed.split(",") and "dontAsk" in first["args"]
     assert "--resume" not in first["args"]
     assert second["args"][-2:] == ["--resume", "s1"]
 

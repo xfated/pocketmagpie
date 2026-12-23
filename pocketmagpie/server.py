@@ -1,5 +1,6 @@
 """The local server behind the UI. Only its own page, on this Mac, may use it."""
 
+import fcntl
 import logging
 import os
 import re
@@ -9,6 +10,7 @@ import shutil
 import signal
 import socket
 import threading
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
@@ -88,6 +90,17 @@ from pocketmagpie.proxies import (
     still,
     thumbnail,
 )
+from pocketmagpie.questions import (
+    Media,
+    Question,
+    QuestionMedia,
+    answer_question,
+    media_path,
+    question,
+    saved_media,
+    wait_lock,
+)
+from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
     free_reference_name,
@@ -126,6 +139,7 @@ from pocketmagpie.state import (
     follow_every_switch,
     for_page,
     frame_at,
+    is_locked,
     open_folder,
     recorded,
     storage,
@@ -329,6 +343,9 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
+            _post("/api/question/answer", AnswerQuestion, _answer_question),
+            Route("/api/questions", _questions),
+            Route("/question/{place}/{name}", _question_media),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
@@ -853,6 +870,166 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
     with recorded(logged(words)):
         pick_variant(folder, asked.id, asked.side, why)
     return {}
+
+
+ANSWERS_SHOWN = 5
+NOT_READ = "it stopped before reading. It reads your answer when you next write to it."
+
+
+def _questions(request: Request) -> Response:
+    folder = active_folder()
+    telling = _is_telling(folder)
+    kept = asked_questions(folder)
+    answered = sorted(
+        (each for each in kept if each.answer),
+        key=lambda each: each.answer.at if each.answer else each.at,
+        reverse=True,
+    )
+    return JSONResponse(
+        {
+            "open": [
+                _question_card(folder, each) for each in kept if each.state == "open"
+            ],
+            "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN], telling),
+        }
+    )
+
+
+def _is_telling(folder: Folder) -> bool:
+    now = _talk.state(folder)
+    return bool(now["working"] or now["waiting"])
+
+
+def _answered_cards(
+    folder: Folder, answered: list[Question], telling: bool
+) -> list[dict[str, Any]]:
+    said = talk.conversation(folder).lines
+    return [
+        _question_card(folder, each)
+        | {
+            "read": each.read,
+            "problem": _telling_problem(said, each)
+            if each.unread and not telling
+            else None,
+        }
+        for each in answered
+    ]
+
+
+def _telling_problem(said: list[talk.Line], found: Question) -> str:
+    assert found.answer
+    message = ANSWERED_MESSAGE.format(found.id)
+    telling = False
+    for line in said:
+        if line.from_ == "you":
+            telling = line.text == message and line.at >= found.answer.at
+        elif telling and line.from_ == "pmag":
+            return line.text
+    return NOT_READ
+
+
+def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
+    def shown(media: list[Media]) -> list[dict[str, Any]]:
+        return [_question_picture(folder, found.media, each) for each in media]
+
+    card: dict[str, Any] = {
+        "id": found.id,
+        "key": found.media.folder,
+        "ask": found.ask,
+        "detail": found.detail,
+        "several": found.several,
+        "show": shown(found.media.show),
+        "options": [
+            {
+                "number": number,
+                "label": option.label,
+                "detail": option.detail,
+                "show": shown(media),
+            }
+            for number, (option, media) in enumerate(
+                zip(found.options, found.media.options, strict=True), 1
+            )
+        ],
+    }
+    if found.answer:
+        card["answer"] = found.answer.model_dump(mode="json")
+    return card
+
+
+def _question_picture(
+    folder: Folder, media: QuestionMedia, shown: Media
+) -> dict[str, Any]:
+    there = shown.file is not None and media_path(folder, media, shown.file).is_file()
+    return {
+        "kind": shown.kind,
+        "src": f"/question/{media.folder}/{shown.file}" if there else None,
+        "caption": shown.caption,
+        "colours": shown.colours,
+    }
+
+
+def _question_media(request: Request) -> Response:
+    folder = active_folder()
+    path = saved_media(folder, **request.path_params)
+    if path is None:
+        raise HTTPException(404)
+    return _send(folder, path)
+
+
+class AnswerQuestion(InFolder):
+    id: int
+    key: str
+    picked: list[int]
+    words: str | None = None
+
+
+ANSWERED_MESSAGE = (
+    "I answered question {} on the page. Read it with `pmag questions --json` and "
+    "carry on from it."
+)
+SAVED_FOR_A_TERMINAL = (
+    "Your answer is saved. Claude is busy in a terminal window on this Mac, and "
+    "reads it when you next write there."
+)
+
+
+def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["questions", "answer", str(asked.id)]
+    words += [part for number in asked.picked for part in ("--pick", str(number))]
+    words += ["--words", asked.words] if asked.words else []
+    was_waiting = _claude_waits(folder, asked.id)
+    with recorded(logged(words)):
+        answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
+    return _tell_claude(folder, asked.id, was_waiting)
+
+
+WAITER_PRINTS_SECONDS = 1.0
+
+
+def _claude_waits(folder: Folder, id_: int) -> bool:
+    return is_locked(wait_lock(folder, id_), fcntl.LOCK_EX)
+
+
+def _read_soon(folder: Folder, id_: int) -> bool:
+    end = time.monotonic() + WAITER_PRINTS_SECONDS
+    while not question(folder, id_).read:
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _tell_claude(folder: Folder, id_: int, was_waiting: bool) -> dict[str, str]:
+    if _claude_waits(folder, id_) or (was_waiting and _read_soon(folder, id_)):
+        return {"claude": "waiting"}
+    try:
+        _talk.send(folder, ANSWERED_MESSAGE.format(id_))
+    except UserError as error:
+        busy = str(error) == talk.BUSY_IN_A_TERMINAL
+        why = SAVED_FOR_A_TERMINAL if busy else f"Your answer is saved. {error}"
+        return {"claude": "later", "why": why}
+    return {"claude": "told"}
 
 
 _stops: dict[Path, threading.Event] = {}

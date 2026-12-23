@@ -12,8 +12,9 @@ from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
-from helpers import ffmpeg, look_at_every_clip
+from helpers import add_question_of, ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
+from test_talk import claude
 from typer.testing import CliRunner
 
 from pocketmagpie import (
@@ -21,8 +22,10 @@ from pocketmagpie import (
     chat,
     edit,
     health,
+    questions,
     samples,
     server,
+    talk,
     techniques,
     tools,
     tracks,
@@ -73,6 +76,8 @@ from pocketmagpie.tools import ToolError
 from pocketmagpie.variants import add_variant
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
+
+__all__ = ["claude"]
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
@@ -2051,6 +2056,105 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
     assert silent["peaks"] == [0, 0, 0, 0]
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
+
+
+TWO_COLOURS = {
+    "ask": "Which colours?",
+    "options": [{"label": "Warm"}, {"label": "Cool"}],
+}
+
+
+def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome(
+    address, chrome, folder, claude, monkeypatch
+):
+    page, errors = chrome
+    send = server.talk.Talk.send
+
+    def slow_to_tell(*args):
+        time.sleep(0.5)
+        send(*args)
+
+    monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
+    add_question_of(folder, TWO_COLOURS)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    box = page.get_by_placeholder("Type your own answer")
+    box.fill("green")
+    page.wait_for_timeout(300)
+    assert box.input_value() == "green"
+    box.fill("")
+    page.get_by_text("Cool").click()
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(folder, 1).answer.picked == [2]
+
+    add_question_of(folder, TWO_COLOURS)
+    page.get_by_placeholder("Type your own answer").fill("Something greener")
+    page.get_by_role("button", name="Send answer").click()
+    page.locator(".ask-next").nth(1).wait_for()
+    assert questions.question(folder, 2).answer.words == "Something greener"
+    assert not errors
+
+
+def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chrome(
+    address, chrome, folder, monkeypatch
+):
+    page, errors = chrome
+    refusals = [None, None, UserError(talk.NOT_SIGNED_IN)]
+
+    def send(*args):
+        if refusal := refusals.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(server.talk.Talk, "send", send)
+    for _ in range(4):
+        add_question_of(folder, TWO_COLOURS)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    cards = page.locator(".ask-question")
+
+    def pick_on(card):
+        card.get_by_text("Cool").click()
+        card.get_by_role("button", name="Send answer").click()
+
+    telling = [True]
+    monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
+    pick_on(cards.nth(0))
+    expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
+    with questions._changed(folder) as kept:
+        kept[0].read = True
+    expect(cards.nth(0)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(1))
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
+    talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
+    telling[0] = False
+    expect(cards.nth(1)).to_contain_text(
+        f"Your answer is saved, but Claude didn't get it: {talk.ENDED_EARLY}"
+    )
+    telling[0] = True
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    with questions._changed(folder) as kept:
+        kept[1].read = True
+    expect(cards.nth(1)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(2))
+    expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")
+
+    words = cards.nth(3).get_by_placeholder("Type your own answer")
+    words.fill("greener")
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=False)
+    expect(cards.nth(3)).to_contain_text("Claude closed this question.")
+    tracks.switch_track(folder.root, "First track", chat_running=False)
+    expect(cards.nth(3).get_by_role("button", name="Send answer")).to_be_enabled()
+    expect(words).to_have_value("greener")
+    questions.withdraw_question(folder, 4)
+    expect(cards.nth(3)).to_contain_text("Claude closed this question.")
+    expect(cards.nth(3).get_by_role("button", name="Send answer")).to_be_disabled()
+    words.press("End")
+    expect(words).to_have_value("greener")
+    assert not errors
 
 
 def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, folder):

@@ -7,6 +7,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pydantic import Field
+
 from pocketmagpie import colour
 from pocketmagpie.analyse import (
     Shot,
@@ -50,6 +52,8 @@ from pocketmagpie.project import (
     track_of_video,
 )
 from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
+from pocketmagpie.questions import Waiting, questions
+from pocketmagpie.questions import waiting as waiting_questions
 from pocketmagpie.recipes import (
     CLIPS_KEY,
     SONG_KEY,
@@ -100,6 +104,9 @@ class Status(State):
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
+    questions: Waiting | None = Field(
+        default=None, exclude_if=lambda found: found is None
+    )
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -400,6 +407,7 @@ def status(folder: Folder) -> Status:
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
+        questions=waiting_questions(questions(folder)),
     )
 
 

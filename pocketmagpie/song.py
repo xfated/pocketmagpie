@@ -316,12 +316,12 @@ def song_facts(samples: Samples) -> SongFacts:
     return SongFacts(beats, downbeats, found.duration, tempo, bands)
 
 
-def _analysis_path(folder: Folder) -> Path:
+def analysis_path(folder: Folder) -> Path:
     return project_folder(folder) / "beats.json"
 
 
 def _saved_analysis(folder: Folder) -> Song | None:
-    path = _analysis_path(folder)
+    path = analysis_path(folder)
     if not path.exists():
         return None
     try:
@@ -336,7 +336,7 @@ def _saved_analysis(folder: Folder) -> Song | None:
 
 def _write_audio_while_the_stamp_proves_it(folder: Folder) -> None:
     if saved := _saved_analysis(folder):
-        saved.save(_analysis_path(folder))
+        saved.save(analysis_path(folder))
 
 
 def analysis_of_placed_song(folder: Folder) -> Song | None:
@@ -367,7 +367,7 @@ def analyse_song(
         song = measure(samples, beats, shift(beats, downbeats, offset))
         song.beats_moved = moved
         song.audio = file_hash(path)
-        made = [_analysis_path(folder), project_folder(folder) / "waveform.json"]
+        made = [analysis_path(folder), project_folder(folder) / "waveform.json"]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made

@@ -481,6 +481,14 @@ Find kept songs and sounds that match some words, by their tags, role, descripti
 - `--count` (int range, default 10): Most items to show.
 - `--json` (bool): Print a short JSON result.
 
+### pmag ask
+
+Ask the owner a question in the app, with pictures, and options to pick from. The JSON has ask, detail, show, options, several, edit and format. Each option has label, detail and show. show is a list; each entry has one of edit (as pmag build takes), clip, draft, reference, technique, sample, sound, song or colours, and can have caption, and at (a still) or from and to (a stretch). An option's edit is laid over the question's edit key by key. The page always adds Other, so never list it. Look at the answer's sheet before saying that the question is there. A JSON that starts with `-` goes after `--`.
+
+- `<text>` (str, required): The question, as JSON.
+- `--wait` (int range): Seconds to wait for the answer.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag comment
 
 Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.
@@ -1268,6 +1276,41 @@ Record the side that the owner picked, with their words. The edit doesn't change
 - `<id>` (int, required): The variant.
 - `<side>` (int, required): 1 or 2.
 - `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
+### pmag questions
+
+What Claude has asked in the app, and the answers.
+
+### pmag questions list
+
+Show the open questions and the answers not read yet.
+
+- `--all` (bool): Also the read and the withdrawn ones.
+- `--json` (bool): Print a short JSON result.
+
+### pmag questions wait
+
+Wait for the answer to a question. Its state stays open if none comes.
+
+- `<id>` (int, required): The question.
+- `--seconds` (int range, default 100): How long to wait.
+- `--json` (bool): Print a short JSON result.
+
+### pmag questions answer
+
+Record the answer that the owner gave. Claude: only one given in the chat.
+
+- `<id>` (int, required): The question.
+- `--pick` (list[int]): The number of an option. Repeat for more.
+- `--words` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
+### pmag questions withdraw
+
+Take an open question off the app.
+
+- `<id>` (int, required): The question.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag reference

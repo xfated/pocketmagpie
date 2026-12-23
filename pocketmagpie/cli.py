@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shlex
+import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
@@ -136,6 +137,17 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import clips, make_proxies
+from pocketmagpie.question_media import ask as ask_question
+from pocketmagpie.questions import (
+    LONGEST_WAIT_SECONDS,
+    Question,
+    answer_question,
+    mark_read,
+    withdraw_question,
+)
+from pocketmagpie.questions import questions as kept_questions
+from pocketmagpie.questions import row as question_row
+from pocketmagpie.questions import wait_for as wait_for_answer
 from pocketmagpie.recipes import (
     difference_lines,
     differences,
@@ -341,12 +353,15 @@ _PRIVATE = {
     "comments",
 }
 _PRIVATE |= {"request-tool", "technique", "picks", "track"}
+_PRIVATE |= {"ask", "questions"}
 _TRACK_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
 _TRACK_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort", "--remove"}
+_NUMBERED |= {"--pick", "--seconds", "--wait"}
 _TAKES_TEXT = {
     "--note",
+    "--words",
     "--changes",
     "--differs",
     "--first-does",
@@ -372,6 +387,17 @@ _TAKES_TEXT = {
 
 
 _KNOWN_IN = {
+    "ask": {"ask", "--wait"},
+    "questions": {
+        "questions",
+        "answer",
+        "wait",
+        "withdraw",
+        "--pick",
+        "--words",
+        "--all",
+        "--seconds",
+    },
     "picks": {
         "picks",
         "tick",
@@ -440,6 +466,11 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or arg in _CHOICES.get(previous, set())
             or re.fullmatch(r"[cmtu]\d+", arg)
             or (variant and _variant_word(arg, previous))
+            or (
+                re.fullmatch(r"\d+", arg)
+                and before == "questions"
+                and previous in {"answer", "wait", "withdraw"}
+            )
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
             or (
@@ -516,6 +547,13 @@ def _usage(group: str) -> str:
             "That isn't `variant [list]`, `variant add <draft> <draft> --differs "
             "<text> --first-does <text> --second-does <text>` or `variant pick <id> "
             "<1|2>`. Fix: quote the text, and put -- before text that starts with -"
+        )
+    if group == "ask":
+        return "That isn't `ask <json> [--wait <seconds>]`. Fix: quote the JSON"
+    if group == "questions":
+        return (
+            "That isn't a questions command. Fix: pmag questions --help, and quote "
+            "the text of --words"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -743,6 +781,10 @@ variant_group = typer.Typer(
     help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
 )
 app.add_typer(variant_group, name="variant")
+questions_group = typer.Typer(
+    cls=ListByDefault, help="What Claude has asked in the app, and the answers."
+)
+app.add_typer(questions_group, name="questions")
 references = typer.Typer(
     cls=ListByDefault,
     help="Videos the user likes, to learn a style from. Only the user adds one.",
@@ -1070,6 +1112,11 @@ def status(as_json: Json = False) -> None:
         say(
             f"Waiting for you: {request.actor} wants to {asked_text(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
+        )
+    if asked := result.questions:
+        say(
+            f"Questions in the app: {len(asked.open)} open, "
+            f"{len(asked.answers_to_read)} answers to read. See: pmag questions"
         )
     if watched:
         say(watched)
@@ -6948,6 +6995,127 @@ def pick_a_variant(
         _print_json(made.model_dump(mode="json"))
     else:
         say(f"Side {side} of variant {made.id} is picked.")
+
+
+def _print_question(found: Question, extra: dict[str, Any], as_json: bool) -> None:
+    shown = question_row(found) | extra
+    if as_json:
+        _print_json(shown)
+        return
+    say(_question_text(shown))
+    if sheet := shown.get("sheet"):
+        say(sheet)
+
+
+def _question_text(shown: dict[str, Any]) -> str:
+    line = f"Question {shown['id']}, {shown['state']}: {shown['ask']}"
+    if said := shown.get("answer"):
+        picked = [f"{each['number']} {each['label']}" for each in said["picked"]]
+        words = [said["words"]] if said["words"] else []
+        line += f"\n  Answer: {'; '.join([*picked, *words])}"
+    return line
+
+
+def _mark_read_once_shown(folder: Folder, found: list[Question]) -> None:
+    sys.stdout.flush()
+    mark_read(folder, found)
+
+
+@app.command("ask")
+def ask_(
+    text: Annotated[str, typer.Argument(help="The question, as JSON.")],
+    wait: Annotated[
+        int,
+        typer.Option(
+            min=0, max=LONGEST_WAIT_SECONDS, help="Seconds to wait for the answer."
+        ),
+    ] = 0,
+    as_json: Json = False,
+) -> None:
+    """Ask the owner a question in the app, with pictures, and options to pick from.
+
+    The JSON has ask, detail, show, options, several, edit and format. Each option has
+    label, detail and show. show is a list; each entry has one of edit (as pmag build
+    takes), clip, draft, reference, technique, sample, sound, song or colours, and can
+    have caption, and at (a still) or from and to (a stretch). An option's edit is laid
+    over the question's edit key by key. The page always adds Other, so never list it.
+    Look at the answer's sheet before saying that the question is there. A JSON that
+    starts with `-` goes after `--`.
+    """
+    parent = os.getppid()
+    folder = announced_folder()
+    made, sheet = ask_question(folder, text)
+    found = wait_for_answer(folder, made.id, wait, parent)
+    extra = {"sheet": str(sheet) if sheet else None}
+    _print_question(found, extra, as_json)
+    _mark_read_once_shown(folder, [found])
+
+
+@questions_group.command("list")
+def list_questions(
+    everything: Annotated[
+        bool, typer.Option("--all", help="Also the read and the withdrawn ones.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Show the open questions and the answers not read yet."""
+    folder = announced_folder()
+    found = [
+        each
+        for each in kept_questions(folder)
+        if everything or each.state == "open" or each.unread
+    ]
+    rows = [question_row(each) for each in found]
+    if as_json:
+        _print_json({"questions": rows})
+    else:
+        for row in rows:
+            say(_question_text(row))
+        if not rows:
+            say("No questions are waiting.")
+    _mark_read_once_shown(folder, found)
+
+
+@questions_group.command("wait")
+def wait_for_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    seconds: Annotated[
+        int, typer.Option(min=0, max=LONGEST_WAIT_SECONDS, help="How long to wait.")
+    ] = 100,
+    as_json: Json = False,
+) -> None:
+    """Wait for the answer to a question. Its state stays open if none comes."""
+    folder = announced_folder()
+    found = wait_for_answer(folder, id_, seconds, os.getppid())
+    _print_question(found, {}, as_json)
+    _mark_read_once_shown(folder, [found])
+
+
+@questions_group.command("answer")
+def answer_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    pick: Annotated[
+        list[int] | None,
+        typer.Option("--pick", help="The number of an option. Repeat for more."),
+    ] = None,
+    words: Annotated[
+        str | None, typer.Option("--words", help="The owner's words.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Record the answer that the owner gave. Claude: only one given in the chat."""
+    found = answer_question(announced_folder(), id_, pick or [], words)
+    _print_question(found, {}, as_json)
+
+
+@questions_group.command("withdraw")
+def withdraw_a_question(
+    id_: Annotated[int, typer.Argument(help="The question.")],
+    as_json: Json = False,
+) -> None:
+    """Take an open question off the app."""
+    found = withdraw_question(announced_folder(), id_)
+    _print_question(found, {}, as_json)
 
 
 @app.command("comment")

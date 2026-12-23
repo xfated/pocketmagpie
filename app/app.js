@@ -5,12 +5,14 @@ import * as exports from "./exports.js";
 import * as folders from "./folders.js";
 import * as home from "./home.js";
 import * as pitches from "./pitches.js";
+import * as questions from "./questions.js";
 import * as review from "./review.js";
 import * as taste from "./taste.js";
 
 const SCREENS = {
   home: { refresh: home.refresh, live: true },
   pitches: { refresh: pitches.refresh, live: true },
+  ask: { refresh: questions.refresh, live: true },
   review: { refresh: review.refresh, live: true },
   exports: { refresh: exports.refresh, live: true },
   details: { refresh: details.refresh },
@@ -44,10 +46,17 @@ async function refresh() {
     const found = folder && (await refresh(folder));
     if (found && lost) say("");
     lost = !found;
+    await showAsked(folder);
     if (!live || document.hidden) return;
     // tests/test_server.py shortens exactly this 1000 ms wait; change both together.
     await new Promise((done) => setTimeout(done, 1000));
   }
+}
+
+async function showAsked(folder) {
+  const elsewhere = current() !== "ask";
+  if (elsewhere && folder?.folder) await questions.refresh();
+  $("asked").hidden = !elsewhere || !questions.waiting();
 }
 
 function open() {
@@ -58,6 +67,7 @@ function open() {
     else link.removeAttribute("aria-current");
   }
   say("");
+  $("asked").hidden = true;
   home.restart();
   refresh();
 }
