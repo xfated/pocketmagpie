@@ -105,7 +105,8 @@ The values here are made up. Only the keys are fixed.
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
-  everything around it. Use the grade skill for both.
+  everything around it. Use the grade skill for both, and for the look of the whole reel: grade
+  before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
   out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
   cut, and `build` says how much is missing. The last shot can only cut
@@ -303,7 +304,8 @@ times to fit the reel, or build something else from the same effects.
    `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
    round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
    edge (see the effects skill, **Rounded frame**).
-2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
+2. Grade every shot and give the reel its look (grade), if that isn't done.
+3. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.
 

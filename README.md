@@ -153,7 +153,10 @@ picture to comment on that spot, press **C** to comment on the moment that you a
 drag along the timeline to comment on a part. **Escape** leaves the comment box. The list shows
 the comments on the draft that is open, and **Earlier draft** and **Newer draft** above it switch
 between drafts. Claude reads your comments, sees the spot
-you clicked, and says what it changed.
+you clicked, and says what it changed. **Keep** marks a moment, part or spot that you
+like: it asks for no change, and Claude leaves it as it is in later drafts. With a
+reference video in the project, hold **R** (or press and hold **Inspo (R)**) to see it over the draft
+at the same second.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />

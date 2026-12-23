@@ -6,7 +6,7 @@ import re
 import secrets
 import shlex
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -62,6 +62,7 @@ from pocketmagpie.comments import (
     comments,
     describe,
     finish_comment,
+    like_comment,
     reopen_comment,
     sort_comment,
 )
@@ -144,6 +145,7 @@ from pocketmagpie.scan import scanned_videos
 from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    ReviewPack,
     check_sheet,
     clip_grade_sheet,
     comment_view,
@@ -167,6 +169,7 @@ from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
+from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -213,7 +216,7 @@ from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
-from pocketmagpie.vet import set_verdicts
+from pocketmagpie.vet import Vetting, set_verdicts, vetting_if_readable
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -273,6 +276,7 @@ _KNOWN = {
     "--y",
     "--format",
     "--done",
+    "--like",
     "--reopen",
     "--note",
     "--sort",
@@ -350,6 +354,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or re.fullmatch(r"[cmt]\d+", arg)
             or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
+            or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -753,7 +758,7 @@ def _print_every_row(result: dict[str, Any]) -> None:
     say(_compact(result))
 
 
-def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
+def _print_page(result: dict[str, Any], page: int, *lists: str) -> dict[str, list[Any]]:
     empty: dict[str, list[Any]] = {name: [] for name in lists}
     around = {"page": 999, "pages": 999} | result | empty
     rows = [(name, row) for name in lists for row in result[name]]
@@ -763,6 +768,7 @@ def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
     shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
     _print_every_row(numbered | result | shown)
+    return shown
 
 
 def _split_into_pages(
@@ -2732,7 +2738,7 @@ def render(
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
-    _print_videos(render_reel(folder, final=final), as_json)
+    _print_videos(folder, render_reel(folder, final=final), as_json)
 
 
 @app.command()
@@ -2993,11 +2999,26 @@ def _print_cancel(found: Cancel, as_json: bool) -> None:
     say(found.words)
 
 
-def _print_videos(result: Rendered, as_json: bool) -> None:
+def _unchecked_lines(found: Vetting) -> Iterator[str]:
+    def places(count: int) -> str:
+        return f"{count} place{'' if count == 1 else 's'}"
+
+    if found.not_vetted:
+        yield (
+            f"Not checked yet: {found.not_vetted} of {places(found.places)}. "
+            "Next: pmag vet"
+        )
+    if found.bad:
+        yield f"Judged bad: {places(found.bad)}. Next: pmag review-pack"
+
+
+def _print_videos(folder: Folder, result: Rendered, as_json: bool) -> None:
+    found = vetting_if_readable(folder)
     if as_json:
-        _print_json(result.model_dump())
+        _print_json(result.model_dump() | {"vetting": found and found.model_dump()})
         return
-    for line in [*result.warnings, *result.files]:
+    unchecked = _unchecked_lines(found) if found else []
+    for line in [*result.warnings, *result.files, *unchecked]:
         say(line)
     say(f"Cut: revision {result.revision}")
     if result.credits:
@@ -3036,7 +3057,7 @@ def make_reel(
         given = "song" if song else "assemble" if changes else None
         return _print_steps_to_run(steps, as_json, given)
     result = pipeline.make_reel(folder, song=song, changes=changes)
-    _print_videos(result, as_json)
+    _print_videos(folder, result, as_json)
 
 
 @app.command()
@@ -3049,9 +3070,9 @@ def contact_sheet(
         bool,
         typer.Option(
             "--grade",
-            help="The clips of the reel instead, each without and with its grade "
-            "and the grade of the reel, in rows of clips and in the shape of the "
-            "first draft format.",
+            help="The clips of the reel instead, each before, without its grade, "
+            "the grade of the reel and the look, and after, with them, in rows of "
+            "clips and in the shape of the first draft format.",
         ),
     ] = False,
     clip: Annotated[
@@ -3105,24 +3126,68 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
         say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
+@app.command("sound-levels")
+def sound_levels_(as_json: Json = False) -> None:
+    """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
+
+    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    """
+    found = sound_levels(announced_folder())
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for each in found.sounds:
+        louder = "nothing else is heard"
+        if each.louder is not None:
+            louder = f"louder {each.louder:g} dB"
+        say(
+            f"{each.number} {each.sound} at {each.at:g} s: stands_out "
+            f"{each.stands_out:g} dB, {louder}, {each.problem or 'fine'}"
+        )
+    for warning in found.warnings:
+        say(f"warning: {warning}")
+    if not found.sounds and not found.warnings:
+        say("The edit has no sound effects.")
+
+
+REVIEW_PACK_LISTS = (
+    "to_fix",
+    "open_comments",
+    "warnings",
+    "cut_short",
+    "song_parts",
+    "unused_moments",
+    "kept_comments",
+    "shots",
+    "cuts",
+    "effects",
+    "insets",
+    "sounds",
+)
+
+
+def _print_review_pack(pack: ReviewPack, page: int) -> None:
+    _print_page(pack.model_dump(mode="json"), page, *REVIEW_PACK_LISTS)
+
+
 @app.command("review-pack")
-def review_pack_(as_json: Json = False) -> None:
+def review_pack_(page: Page = 1, as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
     moments_sheet shows the first and last frame and the middle of each transition, effect and inset, and for a dip also the frames just before and after it.
 
     song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest, longest and average (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
-    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits.
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
-        _print_json(pack.model_dump(mode="json"))
+        _print_review_pack(pack, page)
         return
     say(f"Revision {pack.revision}, {pack.length:.2f} s")
     say(pack.shots_sheet)
@@ -3482,9 +3547,11 @@ def scopes_of_files(
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
-    _print_scopes(
-        file_grades.file_scopes(announced_folder(), clips or [], spot), as_json
-    )
+    answer = file_grades.file_scopes(announced_folder(), clips or [], spot)
+    if as_json:
+        _print_json(answer)
+    else:
+        _say_scopes(answer)
 
 
 @graded.command("export")
@@ -3550,6 +3617,7 @@ def scopes_(
             help="With --at: the second of the clip. Default the middle of the shot."
         ),
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Measure the light and colour of the clips of the reel. It changes nothing.
@@ -3568,20 +3636,23 @@ def scopes_(
     warmth and tint for one spot of the shot. project gives the light, black, white,
     grey, red and blue of every analysed clip that isn't left out, in the reel or
     not, before any match or grade, and their median (typical), so that a shot can be
-    brought to the look of the others; it is null before pmag analyse.
+    brought to the look of the others; it is null before pmag analyse. With --json, a
+    long answer has page and pages: read the rest of clips with --page. project is
+    the same on every page.
     """
     if time is not None and at is None:
         raise UserError("--time is the second to read --at. Fix: add --at x,y")
     spot = None if at is None else scopes.Spot(at=parse_point(at), time=time)
     made = scopes.scopes(announced_folder(), clip, spot)
     unasked = None if at is not None else {"clips": {"__all__": {"point"}}}
-    _print_scopes(made.model_dump(exclude=unasked), as_json)
-
-
-def _print_scopes(answer: dict[str, Any], as_json: bool) -> None:
+    answer = made.model_dump(exclude=unasked)
     if as_json:
-        _print_json(answer)
-        return
+        _print_page(answer, page, "clips")
+    else:
+        _say_scopes(answer)
+
+
+def _say_scopes(answer: dict[str, Any]) -> None:
     for each in answer["clips"]:
         footage = f" ({each['footage']})" if "footage" in each else ""
         say(f"Clip {each['clip']}{footage}")
@@ -5654,18 +5725,38 @@ def remove_taste_notes(
             say(f"Removed {id}.")
 
 
+READ_RESULTS_COMMAND = "pmag watch --results --json"
+
+
+def _watched_unread(folder: Folder) -> dict[str, Any]:
+    count = len(watching.unread_results(folder))
+    if not count:
+        return {}
+    return {"watched_unread": {"clips": count, "read": READ_RESULTS_COMMAND}}
+
+
+def _say_watched_unread(folder: Folder) -> None:
+    if count := len(watching.unread_results(folder)):
+        noun = "clip" if count == 1 else "clips"
+        say(
+            f"Not read yet: what the video model saw in {count} {noun}. "
+            f"Next: {READ_RESULTS_COMMAND}"
+        )
+
+
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
     """Show the newest version of every pitch, oldest first, with its state."""
     folder = announced_folder()
     shown = pitch_rows(folder, kept_pitches(folder))
     if as_json:
-        _print_json(shown)
+        _print_json(shown | _watched_unread(folder))
         return
     for each in shown["pitches"]:
         say(list_line(each))
     if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
+    _say_watched_unread(folder)
 
 
 @pitches.command("add")
@@ -5700,6 +5791,7 @@ def add_a_pitch(
                 "state": made.state,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     needs = len(made.needs)
@@ -5709,24 +5801,28 @@ def add_a_pitch(
     )
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("revise")
 def revise_a_pitch(
     id_: Annotated[int, typer.Argument(help="The pitch to refine.")],
-    text: Annotated[str, typer.Argument(help="The whole pitch, as JSON.")],
+    text: Annotated[str, typer.Argument(help="The keys that change, as JSON.")],
     changes: Annotated[
         str, typer.Option("--changes", help="What changed, in one line.")
     ],
     as_json: Json = False,
 ) -> None:
-    """Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`.
+    """Keep a new version of a pitch, from the keys of `pmag pitch add` that change.
 
-    The newest version stands for the pitch, a chosen pitch stays chosen, and the
-    earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+    A key that is given replaces the old one whole, storyboard too; a key left out keeps
+    its value; an empty string, an empty list or null clears one. Give needs again with a
+    new storyboard when they name shots. The answer's kept names the keys left out that
+    held something. The newest version stands for the pitch, a chosen pitch stays chosen,
+    and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()
-    made, sheet = revise_pitch(folder, id_, text, changes)
+    made, sheet, kept = revise_pitch(folder, id_, text, changes)
     footage = pitch_footage(folder, made)
     if as_json:
         _print_json(
@@ -5737,13 +5833,16 @@ def revise_a_pitch(
                 "shots": len(made.storyboard),
                 "needs": [need.model_dump() for need in made.needs],
                 "state": made.state,
+                "kept": kept,
             }
             | footage.model_dump()
+            | _watched_unread(folder)
         )
         return
     say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(footage_line(footage))
     say(sheet)
+    _say_watched_unread(folder)
 
 
 @pitches.command("show")
@@ -5875,6 +5974,9 @@ def comment_(
         str | None,
         typer.Option("--format", help="The format of the draft the spot is on."),
     ] = None,
+    like: Annotated[
+        bool, typer.Option("--like", help="Something they like, to keep as it is.")
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
@@ -5889,7 +5991,7 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot)
+    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -5913,6 +6015,9 @@ def comments_(
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
+    like: Annotated[
+        int | None, typer.Option(help="Mark this one as liked: it asks for no change.")
+    ] = None,
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
     sort: Annotated[
         int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
@@ -5931,6 +6036,8 @@ def comments_(
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
 
+    A liked comment asks for no change, so it is not open. --reopen takes the like back.
+
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
 
@@ -5943,6 +6050,8 @@ def comments_(
         raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
+    if done is not None and like is not None:
+        raise UserError("Choose one. Fix: use --done or --like, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
     if done is not None and not note:
@@ -5954,7 +6063,9 @@ def comments_(
         reopen_comment(folder, reopen)
     if sort is not None:
         sort_comment(folder, sort, keep=keep, tastes=taste or [])
-    found = sorted(comments(folder), key=lambda each: each.done is not None)
+    if like is not None:
+        like_comment(folder, like)
+    found = sorted(comments(folder), key=lambda each: not each.is_open)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
         for each in found
@@ -5966,8 +6077,9 @@ def comments_(
         end = "" if each["end"] is None else f" to {each['end']:.1f}"
         slots = ", ".join(str(clip["slot"]) for clip in each["clips"])
         place = f", slot {slots}" if slots else ""
+        status = "done" if each["done"] else "liked" if each.get("liked") else "open"
         say(
-            f"{each['id']} ({'done' if each['done'] else 'open'}) at "
+            f"{each['id']} ({status}) at "
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
@@ -6129,7 +6241,12 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_page(summary.model_dump(mode="json"), page, "clips")
+        shown = _print_page(summary.model_dump(mode="json"), page, "clips")
+        names = {row["clip"] for row in shown["clips"]}
+        watching.note_read(
+            folder,
+            [part for one in summary.clips if one.clip in names for part in one.kept],
+        )
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
@@ -6140,14 +6257,13 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         say(f"{line}: " + " | ".join(one.notes))
 
 
-def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
+def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> None:
     kept = watching.saved_results(folder, clip)
     if as_json:
-        _print_json(
-            {
-                "parts": [each.model_dump(mode="json") for each in kept.parts],
-                "missing": kept.missing,
-            }
+        parts = [each.model_dump(mode="json") for each in kept.parts]
+        shown = _print_page({"parts": parts, "missing": kept.missing}, page, "parts")
+        watching.note_read(
+            folder, map(watching.ClipResult.model_validate, shown["parts"])
         )
         return
     for each in kept.parts:
@@ -6269,14 +6385,14 @@ def watch_(
         wait=wait,
         results=results,
     )
-    if page > 1 and not (results and clip is None):
-        raise typer.BadParameter("--page goes with --results and no clip")
+    if page > 1 and not results:
+        raise typer.BadParameter("--page goes with --results")
     folder = _queue_folder(folder_path, all_alone)
     if results:
         if clip is None:
             _show_summary(folder, as_json, page)
         else:
-            _show_clip_results(folder, clip, as_json)
+            _show_clip_results(folder, clip, as_json, page)
         return
     if progress:
         _show_progress(folder, wait, as_json)

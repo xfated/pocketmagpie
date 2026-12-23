@@ -273,6 +273,16 @@ def list_references(folder: Folder) -> list[dict[str, Any]]:
     return rows
 
 
+def newest_reference(folder: Folder) -> str | None:
+    added = (
+        path
+        for path in references_folder(folder).glob("*.mp4")
+        if is_reference_name(path.stem) and path.is_file()
+    )
+    newest = max(added, key=lambda path: path.stat().st_mtime, default=None)
+    return newest.stem if newest else None
+
+
 def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     # An editor session that added a file from anywhere on this Mac could then look at a
     # private file through the storyboard, which sends it to the model.

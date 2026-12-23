@@ -194,8 +194,12 @@ def _built_in(name: str) -> dict[str, Any]:
     return found
 
 
+def built_in_vibes() -> dict[str, dict[str, Any]]:
+    return _built_in("vibes")
+
+
 def vibes() -> dict[str, dict[str, Any]]:
-    return merge_settings(_built_in("vibes"), config().vibes)
+    return merge_settings(built_in_vibes(), config().vibes)
 
 
 def save_vibe(name: str, settings: dict[str, Any]) -> None:

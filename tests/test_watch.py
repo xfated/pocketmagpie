@@ -14,7 +14,7 @@ import pytest
 from helpers import build_two_shots, every_page, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import analyse, eyes, state, watch
+from pocketmagpie import analyse, cli, eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
@@ -1723,3 +1723,64 @@ def test_capitalised_moods_are_kept():
     part = watch.Part("k", Path("x"), "c001", 0, 1, (64, 64))
     notes = watch.read_reply(reply, part).notes
     assert (notes.mood, notes.light) == ("Warm, Nostalgic", "Low, Golden")
+
+
+def test_a_clip_is_unread_until_its_results_were_shown_and_again_when_they_change(
+    folder, monkeypatch
+):
+    pmag("set-folder", "watch.margin=0")
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    assert watch.unread_results(folder) == []
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    watch.watch_all(folder, Fake())
+    assert watch.unread_results(folder) == ["c001", "c002"]
+    pmag("watch", "--results", "c001")
+    assert watch.unread_results(folder) == ["c002"]
+    pmag("watch", "--results")
+    assert watch.unread_results(folder) == []
+    pmag("set-folder", "watch.margin=0.2")
+    watch.watch_all(folder, Fake())
+    assert watch.unread_results(folder) == ["c001", "c002"]
+    pmag("set", "exclude_clips=c002")
+    assert watch.unread_results(folder) == ["c001"]
+
+
+def test_only_the_clips_on_the_page_of_results_that_was_shown_are_read(
+    folder, monkeypatch
+):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    watch.watch_all(folder, Fake())
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
+    assert [row["clip"] for row in pmag("watch", "--results")["clips"]] == ["c001"]
+    assert watch.unread_results(folder) == ["c002"]
+
+
+def test_a_clip_is_read_once_claude_was_shown_every_part(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.max_seconds=1", "watch.margin=0")
+    watch.watch_all(folder, Fake())
+    pmag("watch", "--results", "c001")
+    assert "c001" in watch.unread_results(folder)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
+    pages = pmag("watch", "--results", "c001")["pages"]
+    assert pages > 1
+    for page in range(pages, 1, -1):
+        assert "c001" in watch.unread_results(folder)
+        pmag("watch", "--results", "c001", "--page", str(page))
+    assert "c001" not in watch.unread_results(folder)
+
+
+def test_an_unreadable_list_of_read_results_counts_as_empty(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    watch.watch_all(folder, Fake())
+    (folder.state / "watch-read.json").write_text("{")
+    assert watch.unread_results(folder) == ["c001", "c002"]
+    pmag("watch", "--results")
+    assert watch.unread_results(folder) == []
