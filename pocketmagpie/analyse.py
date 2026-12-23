@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Iterator, Sequence
 from itertools import count, pairwise
 from math import ceil
@@ -9,8 +10,9 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie import subjects
 from pocketmagpie.colour import Tone, measure_tone
-from pocketmagpie.framing import Subject, can_find_subjects, find_subjects
+from pocketmagpie.framing import Subject, can_find_subjects, find_subjects_in
 from pocketmagpie.motion import (
     MotionReport,
     MotionStep,
@@ -254,9 +256,12 @@ def _average(seconds: list[Scores]) -> Scores:
 def _features_path(folder: Folder, file: File) -> Path:
     cache = folder.state / "cache/features"
     name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}"
-    with_subjects = cache / f"{name}.json"
-    if can_find_subjects() or with_subjects.exists():
-        return with_subjects
+    apples = cache / f"{name}.json"
+    if sys.platform == "darwin" or apples.exists():
+        return apples
+    detected = cache / f"{name}-dfine-{subjects.model_list().revision}.json"
+    if can_find_subjects() or detected.exists():
+        return detected
     return cache / f"{name}-no-subjects.json"
 
 
@@ -272,10 +277,11 @@ def clip_features(folder: Folder, file: File) -> Features:
             tracks = track(frames)
             seconds.append(measure(frames, fps, tracks))
             steps += _second_moves(frames, tracks, fps, second)
-        seen = [
-            (find_subjects(p), measure_tone(p))
-            for p in pictures_per_second(proxy, file)
-        ]
+        tones: list[Tone] = []
+        found = find_subjects_in(
+            _toned(pictures_per_second(proxy, file), tones),
+            folder_settings(folder).health,
+        )
         show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
         length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
     except ToolError as error:
@@ -283,12 +289,17 @@ def clip_features(folder: Folder, file: File) -> Features:
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
         ) from None
-    subjects, tones = [each[0] for each in seen], [each[1] for each in seen]
     features = Features(
-        seconds=seconds, length=length, subjects=subjects, tones=tones, steps=steps
+        seconds=seconds, length=length, subjects=found, tones=tones, steps=steps
     )
     features.save(path)
     return features
+
+
+def _toned(pictures: Iterator[Frames], tones: list[Tone]) -> Iterator[Frames]:
+    for picture in pictures:
+        tones.append(measure_tone(picture))
+        yield picture
 
 
 def saved_movements(

@@ -1139,8 +1139,8 @@ class CutoutsSettings(State):
         default="sam",
         description="What cuts out a thing at --at: sam (the SAM 2.1 model, which "
         "also finds trees and cars; needs `pmag models fetch cutouts`) or vision "
-        "(Apple Vision, which needs a Mac and misses scenery). People are always cut "
-        "out by Apple Vision.",
+        "(Apple Vision, or off a Mac the subject finder; both miss scenery). People "
+        "are never cut out by sam.",
     )
     detail: Literal["fast", "careful"] = Field(
         default="fast",

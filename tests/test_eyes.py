@@ -9,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, eyes, health, localmodel, sam, text_engine
+from pocketmagpie import captions, eyes, health, localmodel, sam, subjects, text_engine
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher
 from pocketmagpie.localmodel import ModelList
@@ -22,6 +22,7 @@ def no_other_downloads(monkeypatch):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
     monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
+    monkeypatch.setattr(subjects, "fetch_model", lambda: None)
     monkeypatch.setattr(text_engine, "fetch", lambda: None)
 
 

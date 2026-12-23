@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import sam
+from pocketmagpie import sam, subjects
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
@@ -172,7 +172,13 @@ def test_steadying_reaches_at_most_a_quarter_second_each_way():
         CutoutsSettings(steady=0.26)
 
 
+@pytest.fixture
+def on_a_mac(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+
 @pytest.mark.parametrize("change", VISION_CHANGES)
+@pytest.mark.usefixtures("on_a_mac")
 def test_every_setting_the_range_and_the_choice_make_another_vision_cache_file(
     tmp_path, change
 ):
@@ -193,6 +199,7 @@ def test_the_vision_settings_do_not_throw_sam_cut_outs_away(tmp_path, change):
     assert where(at=(0.5, 0.5)) == where(at=(0.5, 0.5), by=CutoutsSettings(**change))
 
 
+@pytest.mark.usefixtures("on_a_mac")
 def test_the_model_detail_and_guess_make_another_cache_file_only_where_they_are_used(
     tmp_path,
 ):
@@ -230,14 +237,14 @@ def test_more_points_are_in_the_command_that_makes_the_cut_out():
         ["--of", "people", "--at", "0.4,0.5"],
     ],
 )
-def test_off_a_mac_what_apple_vision_cuts_out_is_refused_and_a_point_is_offered(
+def test_off_a_mac_without_the_subject_finder_the_cut_out_says_how_to_get_it(
     pmag_in_folder, monkeypatch, arguments
 ):
+    disc_clip(pmag_in_folder)
     monkeypatch.setattr(sys, "platform", "linux")
     result = pmag("cutouts", "c001", *arguments)
     assert result.exit_code != 0
-    assert "People and Apple Vision cut-outs need a Mac." in result.stderr
-    assert "pmag cutouts <clip> --of things --at x,y" in result.stderr
+    assert "pmag models fetch subjects" in result.stderr
 
 
 def test_off_a_mac_a_thing_at_a_point_is_cut_out(pmag_in_folder, monkeypatch):
@@ -255,10 +262,10 @@ def test_off_a_mac_a_thing_at_a_point_is_cut_out(pmag_in_folder, monkeypatch):
     [
         ("darwin", Of.things, "on a Mac, run pmag"),
         ("linux", Of.things, "Fix: run pmag"),
-        ("linux", Of.people, "on a Mac, run pmag"),
+        ("linux", Of.people, "Fix: run pmag models fetch subjects, run pmag"),
     ],
 )
-def test_a_missing_cut_out_asks_for_a_mac_only_when_making_it_needs_one(
+def test_a_missing_cut_out_says_what_has_to_be_run_to_make_it(
     pmag_in_folder, monkeypatch, platform, of, start
 ):
     disc_clip(pmag_in_folder)
@@ -536,3 +543,62 @@ def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps():
     assert np.ptp(edge - straight) < 0.3 * times
     blended = (large > 0.1) & (large < 0.9)
     assert blended.sum(axis=1).max() <= 2 * times
+
+
+def finder_finds(monkeypatch, found):
+    asked = []
+
+    def mattes(frames, count, edge, limits):
+        pictures = np.load(frames, mmap_mode="r")
+        asked.append((count, edge))
+        return [found(pictures[n][..., 0] > 200) for n in range(count)]
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(subjects, "installed", lambda: True)
+    monkeypatch.setattr(subjects, "check_ready", lambda: None)
+    monkeypatch.setattr(subjects, "mattes", mattes)
+    monkeypatch.setattr(
+        "pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("asked Vision")
+    )
+    return asked
+
+
+def disc_and_corner(disc):
+    corner = np.zeros_like(disc)
+    corner[:40, :40] = True
+    return [(np.packbits(disc), True), (np.packbits(corner), False)]
+
+
+@pytest.mark.parametrize(
+    ("of", "corner_is_cut_out"), [("people", False), ("things", True)]
+)
+def test_off_a_mac_the_finder_cuts_out_people_together_or_one_thing(
+    pmag_in_folder, monkeypatch, of, corner_is_cut_out
+):
+    disc_clip(pmag_in_folder)
+    asked = finder_finds(monkeypatch, disc_and_corner)
+    at = ["--at", "0.02,0.02"] if corner_is_cut_out else []
+    pmag("set-folder", "cutouts.engine=vision")
+    where = ["cutouts", "c001", "--of", of, "--end", 0.5, *at, "--json"]
+
+    result = pmag(*where)
+
+    assert result.exit_code == 0, result.stderr
+    saved = load_saved(pmag_in_folder / json.loads(result.stdout)["path"])
+    assert bool(saved.matte(0)[:30, :30].any()) is corner_is_cut_out
+    assert asked == [(5, 512)]
+
+
+def test_off_a_mac_a_cut_out_saved_on_a_mac_is_still_the_one_used(
+    tmp_path, monkeypatch
+):
+    where, _ = cache_in(tmp_path)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    apples = where()
+    monkeypatch.setattr(sys, "platform", "linux")
+    own = where()
+    assert own != apples
+    assert own != where(by=CutoutsSettings(detail="careful"))
+    apples.parent.mkdir(parents=True)
+    apples.touch()
+    assert where() == apples

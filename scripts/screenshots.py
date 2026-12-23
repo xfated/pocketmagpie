@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 from unittest.mock import patch
@@ -168,8 +169,8 @@ def fixed_beats(_: object) -> tuple[list[float], list[float]]:
     return beats, beats[::4]
 
 
-def no_subjects(_: object) -> list[object]:
-    return []
+def no_subjects(pictures: Iterable[object], _: object) -> list[list[object]]:
+    return [[] for _ in pictures]
 
 
 def pmag(*args: str, actor: str = "you-terminal", exit_code: int = 0) -> None:
@@ -288,7 +289,7 @@ def make_reel(folder: Path, song: Path) -> Path:
     # Vision exists only on macOS.
     with (
         patch("pocketmagpie.song.find_beats", fixed_beats),
-        patch("pocketmagpie.analyse.find_subjects", no_subjects),
+        patch("pocketmagpie.analyse.find_subjects_in", no_subjects),
         sync_playwright() as playwright,
     ):
         chrome = playwright.chromium.launch(channel="chrome")

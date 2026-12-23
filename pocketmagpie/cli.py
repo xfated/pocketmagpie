@@ -43,6 +43,7 @@ from pocketmagpie import (
     samples,
     scopes,
     screens,
+    subjects,
     techniques,
     text_engine,
     tracks,
@@ -4300,9 +4301,10 @@ def cutouts_(
     are only hints. No effect or command that draws from a cut-out takes it until it
     is judged with pmag check-cutout under its id; check is that verdict, or null.
 
-    People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
-    out and followed by the SAM 2.1 model, which needs `pmag models fetch cutouts`; off
-    a Mac, only this works, because people and Apple Vision need a Mac. It never refuses
+    People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model,
+    which needs `pmag models fetch subjects`, and which "Apple Vision" below and in the
+    settings stands for. Things at --at, such as trees and cars, are cut out and followed
+    by the SAM 2.1 model, which needs `pmag models fetch cutouts`. It never refuses
     a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky
     between bare branches stays in, a thing that is covered or leaves the picture has
     empty frames that are never filled, and one that a crowd covers is lost.
@@ -7296,7 +7298,10 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "sounds", "text", "voice", "watch", "whisper")
+FETCHABLE = (
+    *("beat", "cutouts", "sounds", "subjects", "text", "voice", "watch"),
+    "whisper",
+)
 
 
 @models.command()
@@ -7338,6 +7343,11 @@ def fetch(
     if what in (None, "cutouts"):
         sam.fetch_model()
         say("The cut-out model is ready.")
+    if sys.platform != "darwin" and what in (None, "subjects"):
+        subjects.fetch_model()
+        say("The subject finder is ready.")
+    elif what == "subjects":
+        say("Nothing to fetch for subjects: a Mac uses Apple's own.")
     if sys.platform != "darwin" and what in (None, "sounds"):
         yamnet.fetch_model()
         say("The sound model is ready.")

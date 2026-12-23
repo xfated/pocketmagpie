@@ -185,7 +185,11 @@ PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
 def computer(monkeypatch, *, finds_subjects):
     found = [PERSON] if finds_subjects else []
     monkeypatch.setattr(analyse, "can_find_subjects", lambda: finds_subjects)
-    monkeypatch.setattr(analyse, "find_subjects", lambda picture: found)
+    monkeypatch.setattr(
+        analyse,
+        "find_subjects_in",
+        lambda pictures, limits: [found for _ in pictures],
+    )
 
 
 def people_seen(folder):

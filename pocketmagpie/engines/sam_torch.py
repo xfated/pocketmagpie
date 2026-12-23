@@ -32,6 +32,7 @@ import numpy as np
 
 DOWNLOAD_PATTERNS = ["*.safetensors", "*.json"]
 FIRST_EDGE = 1024
+SUREST_DETECTION = 0.5
 
 
 def device_and_dtype() -> tuple[str, Any]:
@@ -185,6 +186,118 @@ def cut(request: Path, reply: Path) -> None:
     )
 
 
+def detect(folder: Path, frames: Any, count: int, device: str) -> list[list[Any]]:
+    import torch
+    from transformers import AutoImageProcessor, AutoModelForObjectDetection
+
+    processor = AutoImageProcessor.from_pretrained(folder, local_files_only=True)
+    model = AutoModelForObjectDetection.from_pretrained(folder, local_files_only=True)
+    model = model.to(device).eval()
+    height, width = frames.shape[1:3]
+    found = []
+    with torch.inference_mode():
+        for number in range(count):
+            picture = np.array(frames[number])
+            inputs = processor(images=picture, return_tensors="pt").to(device)
+            [result] = processor.post_process_object_detection(
+                model(**inputs),
+                threshold=SUREST_DETECTION,
+                target_sizes=[(height, width)],
+            )
+            found.append(
+                [
+                    {
+                        "kind": kind_of(model.config.id2label[label]),
+                        "box": inside(box, width, height),
+                    }
+                    for label, box in zip(
+                        result["labels"].tolist(), result["boxes"].tolist()
+                    )
+                ]
+            )
+    return found
+
+
+# The detector's name for anything but a person can be wrong, so it is not passed on.
+def kind_of(label: str) -> str:
+    return "person" if label == "person" else "object"
+
+
+def inside(box: list[float], width: int, height: int) -> list[float]:
+    limits = (width, height, width, height)
+    return [min(max(0.0, edge), limit) for edge, limit in zip(box, limits)]
+
+
+def cut_boxes(
+    folder: Path,
+    frames: Any,
+    found: list[list[Any]],
+    edge: int,
+    device: str,
+    dtype: Any,
+) -> list[Any]:
+    import torch
+    from transformers import Sam2Config, Sam2Model, Sam2Processor
+
+    config = Sam2Config.from_pretrained(folder, local_files_only=True)
+    processor = Sam2Processor.from_pretrained(folder, local_files_only=True)
+    if edge != FIRST_EDGE:
+        with_edge(config, processor, edge)
+        processor.target_size = edge
+    model = Sam2Model.from_pretrained(
+        folder, config=config, dtype=dtype, local_files_only=True
+    )
+    model = model.to(device).eval()
+    mattes = []
+    with torch.inference_mode():
+        for number, each in enumerate(found):
+            # The processor raises on an empty list of boxes.
+            if not each:
+                continue
+            inputs = processor(
+                images=np.array(frames[number]),
+                input_boxes=[[one["box"] for one in each]],
+                return_tensors="pt",
+            ).to(device)
+            inputs["pixel_values"] = inputs["pixel_values"].to(dtype)
+            inputs["input_boxes"] = inputs["input_boxes"].to(dtype)
+            made = model(**inputs, multimask_output=False)
+            masks = processor.post_process_masks(
+                made.pred_masks.float(), inputs["original_sizes"]
+            )[0][:, 0]
+            mattes += [np.packbits(mask) for mask in masks.cpu().numpy().astype(bool)]
+    return mattes
+
+
+def find(request: Path, reply: Path) -> None:
+    asked = json.loads(request.read_text())
+    frames = np.load(asked["frames"], mmap_mode="r")
+    device, _ = device_and_dtype()
+    found = detect(Path(asked["detector"]), frames, asked["count"], device)
+    reply.write_text(json.dumps({"frames": found}))
+
+
+def boxes(request: Path, reply: Path) -> None:
+    asked = json.loads(request.read_text())
+    frames = np.load(asked["frames"], mmap_mode="r")
+    device, dtype = device_and_dtype()
+    found = detect(Path(asked["detector"]), frames, asked["count"], device)
+    free(device)
+    mattes = cut_boxes(
+        Path(asked["model"]), frames, found, asked["edge"], device, dtype
+    )
+    height, width = frames.shape[1:3]
+    empty = np.empty((0, -(-height * width // 8)), np.uint8)
+    np.savez(
+        reply,
+        bits=np.stack(mattes) if mattes else empty,
+        per_frame=np.array([len(each) for each in found]),
+        people=np.array(
+            [one["kind"] == "person" for each in found for one in each], dtype=bool
+        ),
+    )
+
+
 def fetch(request: Path) -> None:
     from huggingface_hub import snapshot_download
 
@@ -201,6 +314,10 @@ if __name__ == "__main__":
     mode, request, *rest = sys.argv[1:]
     if mode == "cut":
         cut(Path(request), Path(rest[0]))
+    elif mode == "find":
+        find(Path(request), Path(rest[0]))
+    elif mode == "boxes":
+        boxes(Path(request), Path(rest[0]))
     elif mode == "fetch":
         fetch(Path(request))
     else:

@@ -521,7 +521,7 @@ def test_contact_sheets(folder, monkeypatch):
 
 def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch):
     # Apple Vision crashes in the processes that mutmut forks, and isn't needed here.
-    monkeypatch.setattr("pocketmagpie.analyse.find_subjects", lambda picture: [])
+    monkeypatch.setattr("pocketmagpie.framing.find_subjects", lambda picture: [])
 
     def frames(*args):
         made = pmag("frames", "c001", *args)
