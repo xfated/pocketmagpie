@@ -177,12 +177,12 @@ What you changed waits in the bar at the top. **Make draft** asks Claude for a n
 ### Watch: see the draft and say what to change
 
 Drag along the timeline to move through the draft. Press the picture to leave a note on a spot, or
-press the time in the note box to choose a longer part. **Keep this bit** tells Claude to leave
-something as it is. The menu on the draft's name holds every earlier draft, and your ideas for
-other videos.
+press the time in the note box to choose a longer part. **Cancel** drops a note that you started
+by accident. **Keep this bit** tells Claude to leave something as it is. The menu on the draft's
+name holds every earlier draft, and your ideas for other videos.
 
 The button on the picture's corner shows the draft on the full screen. There, a press on the
-picture plays or pauses. **Cancel** drops a note that you started by accident.
+picture plays or pauses.
 
 **Frame by frame** lays out the real frames of the draft, with your inspiration video at the same
 moment beside it.

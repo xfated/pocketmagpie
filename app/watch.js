@@ -114,7 +114,7 @@ function openDraft(name) {
   else refreshNow();
 }
 
-const holding = () => draft.playing || framing || notes.busy;
+const holding = () => draft.playing || framing || isLarge() || notes.busy;
 const staying = () => !linkedDraft() && !openingNewest && loaded;
 const review = (video) => ask(`/api/review?${new URLSearchParams(video && { video })}`);
 
@@ -156,7 +156,10 @@ export async function refresh() {
     showNotes();
     load(shown, data);
     notes.restore();
-  } else unload();
+  } else {
+    leaveLarge();
+    unload();
+  }
   if (!menu) return true;
   if (found.shown === found.newest) openingNewest = false;
   drawTop(topRow, menu, chooseDraft);
@@ -442,11 +445,19 @@ function toggleLarge() {
   draftVideo.webkitEnterFullscreen?.();
 }
 
+async function writeNote() {
+  notes.write();
+  if (!isLarge()) return;
+  await leaveLarge();
+  notes.write();
+  notes.reveal();
+}
+
 async function leaveLarge() {
   if (isLarge()) await document.exitFullscreen();
 }
 
-function showLarge() {
+function onLargeChange() {
   largeButton.replaceChildren(icon(isLarge() ? "shrink" : "expand"));
   largeButton.ariaLabel = isLarge() ? "Leave full screen" : "Full screen";
   layout();
@@ -465,7 +476,7 @@ function point({ clientX, clientY }) {
   const outer = draftScreen.getBoundingClientRect();
   const x = (clientX - outer.left - draftScreen.clientLeft - box.left) / box.width;
   const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return document.activeElement.blur();
   halt();
   notes.point({ x, y, at });
   follow();
@@ -485,9 +496,11 @@ function uncover() {
   layout();
 }
 
+// A press must not take the focus from the note box, which would move the picture before the click lands.
+draftVideo.addEventListener("mousedown", (event) => event.preventDefault());
 draftVideo.addEventListener("click", pressPicture);
-document.addEventListener("fullscreenchange", showLarge);
-showLarge();
+document.addEventListener("fullscreenchange", onLargeChange);
+onLargeChange();
 draftVideo.addEventListener("play", () => draft.waking || animate());
 draftVideo.addEventListener("pause", () => draft.waking || follow());
 draftVideo.addEventListener("timeupdate", () => {
@@ -527,9 +540,9 @@ const SHORTCUTS = [
   ["L", "Full screen on or off", { l: toggleLarge }],
   ["F", "Frame by frame on or off", { f: () => leaveLarge().then(toggleFrames) }],
   ["R", "Hold to see your inspo over the draft", { r: cover }],
-  ["C", "Write a note", { c: () => leaveLarge().then(notes.write) }],
-  ["X", "Take this shot out", { x: () => notes.takeOut() }],
-  ["K", "Keep this bit", { k: () => notes.keep() }],
+  ["C", "Write a note", { c: writeNote }],
+  ["X", "Take this shot out", { x: () => leaveLarge().then(notes.takeOut) }],
+  ["K", "Keep this bit", { k: () => leaveLarge().then(notes.keep) }],
   ["Esc", "Leave the note box or full screen", {}],
   ["?", "This list", { "?": showKeys }],
 ];
