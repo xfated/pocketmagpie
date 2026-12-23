@@ -1,3 +1,4 @@
+import contextlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from itertools import count
@@ -10,15 +11,16 @@ import test_transitions
 from helpers import build_two_shots, fails, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import beat_cuts, effects, health, sheets
+from pocketmagpie import beat_cuts, effects, health, sheets, state
 from pocketmagpie import draft as drafting
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.draft import make_draft
 from pocketmagpie.presets import change_folder
-from pocketmagpie.render import render
+from pocketmagpie.render import render, render_step
 from pocketmagpie.sheets import changed_box, parts_to_show
 from pocketmagpie.song import load_song
+from pocketmagpie.state import locked
 from pocketmagpie.vet import vetted
 
 CUT = {"transition": "cut"}
@@ -568,3 +570,27 @@ def test_a_render_gets_its_turn_while_vet_is_between_places(folder, monkeypatch)
 
     assert [status["vetting"] for status in meanwhile] == [True, True]
     assert "vetting" not in pmag("status")
+
+
+def test_vet_gives_what_it_drew_when_another_render_takes_over(folder, monkeypatch):
+    two_boxes(folder, monkeypatch)
+    pmag("render")
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    step = render_step(folder, final=False)
+    draw = sheets._draw_pair_sheet
+
+    with ThreadPoolExecutor(1) as another, contextlib.ExitStack() as held:
+
+        def draw_then_lose_the_lock(*given):
+            draw(*given)
+            lock = locked(step.lock)
+            another.submit(lock.__enter__).result()
+            held.callback(
+                lambda: another.submit(lock.__exit__, None, None, None).result()
+            )
+
+        monkeypatch.setattr(sheets, "_draw_pair_sheet", draw_then_lose_the_lock)
+        shown = pmag("vet")
+
+    assert shown["left"] == 1
+    assert "e1" in [each["id"] for each in shown["places"]]

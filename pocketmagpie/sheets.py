@@ -1,5 +1,6 @@
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
@@ -81,6 +82,7 @@ from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
+    Busy,
     Folder,
     HealthSettings,
     Seconds,
@@ -1097,10 +1099,16 @@ def _draw_pair_sheets(
             if number and monotonic() >= deadline:
                 return
             draft = drafts[each.place.format]
-            without = in_turn(partial(_stills_without, folder, cut, each.place))
-            alike = in_turn(
-                partial(reel_frames, folder, cut, each.place.format, each.place.frames)
+            as_in_the_draft = partial(
+                reel_frames, folder, cut, each.place.format, each.place.frames
             )
+            try:
+                without = in_turn(partial(_stills_without, folder, cut, each.place))
+                alike = in_turn(as_in_the_draft)
+            except Busy:
+                if not number:
+                    raise
+                return
             _draw_pair_sheet(folder, without, alike, draft, each)
 
 
@@ -1192,14 +1200,16 @@ def _draw_pair_sheet(
     def picture(still: Still) -> Picture:
         return first_frame(still.video, _moment(still.frame, fps), [], whole)
 
-    pictures = [
-        [picture(without[frame]), picture(Still(video, frame))]
-        for frame in each.place.frames
-    ]
+    frames = each.place.frames
+    with ThreadPoolExecutor() as threads:
+        plain = threads.map(picture, [without[frame] for frame in frames])
+        drafted = threads.map(picture, [Still(video, frame) for frame in frames])
+        redrawn = threads.map(picture, [alike[frame] for frame in frames])
+    pictures = list(zip(plain, drafted, strict=True))
     # The draft is encoded in longer pieces, so its own noise would count as a change.
     changes = [
-        changed_box(picture(without[frame]), picture(alike[frame]))
-        for frame in each.place.frames
+        changed_box(without_it, with_it)
+        for (without_it, _), with_it in zip(pictures, redrawn, strict=True)
     ]
     boxes = [box for box in changes if box]
     parts = parts_to_show(boxes, *whole)
