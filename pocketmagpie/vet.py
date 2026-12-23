@@ -363,7 +363,7 @@ def _fingerprint(reel: _Reel, place: Place) -> str:
             del found["from"], found["to"]
         return found
 
-    uses = on_screen(cut.effects)
+    uses = on_screen(magpie.shown_uses(cut.effects, found))
     insets = on_screen(cut.insets)
     collages = on_screen(cut.collages)
     cells = [cell for each in collages for cell in each.cells]
