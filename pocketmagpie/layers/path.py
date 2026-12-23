@@ -28,6 +28,9 @@ SOLID = 255
 ROUND_JOIN_DEGREES = 20
 LINES_CLEAR_OF_AN_ARROW_TIP = 1.2
 LINE_STOPS_INSIDE_THE_ARROW = 0.8
+GLOW_BESIDE_THE_LINE = 0.6
+GLOW_SIGMAS = 3
+GLOW_SHRINK = 4
 
 type Point = tuple[float, float]
 Closing = Literal["open", "closed", "filled"]
@@ -50,6 +53,14 @@ class Form(NamedTuple):
     @property
     def closed(self) -> bool:
         return self.closing != "open"
+
+
+class Finish(NamedTuple):
+    taper: float = 0
+    glow: float = 0
+
+
+PLAIN = Finish()
 
 
 class Pose(NamedTuple):
@@ -403,8 +414,31 @@ def _stops_short(
     return _where_it_leaves(course, at, back, inside)[1]
 
 
+def _stroke_tapered(
+    brush: Brush,
+    course: Course,
+    trimmed: Point,
+    part: Point,
+    line: float,
+    taper: float,
+) -> None:
+    first, last = trimmed
+    start, stop = part
+    bends = np.clip(course.along, first, last)
+    cuts = np.union1d(np.arange(first, last, SAMPLE_PIXELS), bends)
+    for low, high in pairwise(cuts):
+        towards_the_start = (stop - (low + high) / 2) / (stop - start)
+        width = line * (1 - taper * towards_the_start)
+        brush.stroke(course.at(np.array([low, high])), width, round_ends=True)
+
+
 def _stroke_the_part(
-    brush: Brush, form: Form, course: Course, part: Point, line: float
+    brush: Brush,
+    form: Form,
+    course: Course,
+    part: Point,
+    line: float,
+    taper: float,
 ) -> None:
     start, stop = part
     thinnest = 1 / SUPERSAMPLING
@@ -412,7 +446,9 @@ def _stroke_the_part(
     size = form.head_in_lines * head_line
     first = start + _stops_short(form.start, course, start, 1, head_line, size)
     last = stop - _stops_short(form.end, course, stop, -1, head_line, size)
-    if last > first and not form.dash:
+    if last > first and taper:
+        _stroke_tapered(brush, course, (first, last), part, line, taper)
+    elif last > first and not form.dash:
         brush.stroke(course.between(first, last), line, round_ends=True)
     elif last > first:
         for near_from, near_to in _stretches_in_reach(brush, course, first, last, line):
@@ -434,7 +470,13 @@ def shows(form: Form, pose: Pose) -> bool:
     )
 
 
-def inked(course: Course, form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
+def inked(
+    course: Course,
+    form: Form,
+    pose: Pose,
+    size: tuple[int, int],
+    taper: float = 0,
+) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
     margin = max(pose.line, 1 / SUPERSAMPLING) * (form.head_in_lines + 1) + 2
@@ -453,26 +495,71 @@ def inked(course: Course, form: Form, pose: Pose, size: tuple[int, int]) -> np.n
         brush.any_polygon(course.points)
     else:
         part = (pose.draw_from * course.length, pose.draw_to * course.length)
-        _stroke_the_part(brush, form, course, part, pose.line)
+        _stroke_the_part(brush, form, course, part, pose.line, taper)
     drawn[rows, columns] = np.rint(brush.shrunk() * pose.opacity).astype(np.uint8)
     return drawn
 
 
-def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
+def _halo(core: np.ndarray, line: float, reach: float) -> np.ndarray:
+    sigma = reach / GLOW_SIGMAS
+    height, width = core.shape
+    small = cv2.resize(
+        core.astype(np.float32),
+        (math.ceil(width / GLOW_SHRINK), math.ceil(height / GLOW_SHRINK)),
+        interpolation=cv2.INTER_AREA,
+    )
+    kernel = 2 * math.ceil(reach / GLOW_SHRINK) + 1
+    blurred = cv2.GaussianBlur(
+        small, (kernel, kernel), sigma / GLOW_SHRINK, borderType=cv2.BORDER_CONSTANT
+    )
+    peak_beside_a_long_line = math.erf(line / (2 * math.sqrt(2) * sigma))
+    gain = GLOW_BESIDE_THE_LINE / peak_beside_a_long_line
+    grown = cv2.resize(blurred, (width, height), interpolation=cv2.INTER_LINEAR)
+    return np.asarray(np.minimum(grown * gain / SOLID, 1))
+
+
+def _glowing(
+    course: Course,
+    form: Form,
+    pose: Pose,
+    size: tuple[int, int],
+    finish: Finish,
+) -> np.ndarray:
+    width, height = size
+    margin = GLOW_SHRINK * math.ceil(finish.glow / GLOW_SHRINK)
+    wider = (width + 2 * margin, height + 2 * margin)
+    moved = Course(course.points + margin, course.along)
+    core = inked(moved, form, pose, wider, finish.taper)
+    line = math.inf if form.closing == "filled" else pose.line
+    unlit = (1 - core / SOLID) * (1 - _halo(core, line, finish.glow))
+    lit = np.rint(SOLID * (1 - unlit)).astype(np.uint8)
+    return np.asarray(lit[margin : margin + height, margin : margin + width])
+
+
+def alpha(
+    form: Form, pose: Pose, size: tuple[int, int], finish: Finish = PLAIN
+) -> np.ndarray:
     width, height = size
     course = _drawn_course(form, pose, height) if shows(form, pose) else None
     if course is None:
         return np.zeros((height, width), np.uint8)
-    return inked(course, form, pose, size)
+    if finish.glow:
+        return _glowing(course, form, pose, size, finish)
+    return inked(course, form, pose, size, finish.taper)
 
 
 def layer(
-    form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
+    form: Form,
+    poses: list[Pose],
+    size: tuple[int, int],
+    fps: float,
+    cache: Path,
+    finish: Finish = PLAIN,
 ) -> Path:
     return cached_layer(
         "path",
-        [form, poses, size, fps, VERSION],
-        drawn_once_while_held(poses, lambda pose: alpha(form, pose, size)),
+        [form, poses, size, fps, VERSION, *([finish] if finish != PLAIN else [])],
+        drawn_once_while_held(poses, lambda pose: alpha(form, pose, size, finish)),
         size,
         fps,
         cache,

@@ -166,6 +166,7 @@ from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
+from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -3038,6 +3039,30 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
         say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
 
 
+@app.command("sound-levels")
+def sound_levels_(as_json: Json = False) -> None:
+    """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
+
+    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    """
+    found = sound_levels(announced_folder())
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for each in found.sounds:
+        louder = "nothing else is heard"
+        if each.louder is not None:
+            louder = f"louder {each.louder:g} dB"
+        say(
+            f"{each.number} {each.sound} at {each.at:g} s: stands_out "
+            f"{each.stands_out:g} dB, {louder}, {each.problem or 'fine'}"
+        )
+    for warning in found.warnings:
+        say(f"warning: {warning}")
+    if not found.sounds and not found.warnings:
+        say("The edit has no sound effects.")
+
+
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
@@ -3050,7 +3075,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
