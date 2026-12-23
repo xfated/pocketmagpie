@@ -1,4 +1,5 @@
 from bisect import bisect_right
+from collections.abc import Callable
 from functools import cache
 from typing import NamedTuple
 
@@ -6,7 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import timing
+from pocketmagpie import shape_follow, timing
 from pocketmagpie.assemble import Clip, Revision, begin, reel_starts
 from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
@@ -17,10 +18,10 @@ from pocketmagpie.cutouts import (
     picture_frame,
     rounded,
 )
-from pocketmagpie.effects.base import ObjectInShot
+from pocketmagpie.effects.base import ObjectInShot, Patch, Scenery
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.pointed import PointedObject
-from pocketmagpie.proxies import clips
+from pocketmagpie.proxies import clips, proxy_size, ready_proxy
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import Folder, Seconds, UserError, frame_at
 from pocketmagpie.timing import FollowPath
@@ -53,27 +54,49 @@ class Shot(NamedTuple):
         return self.first_picture + played
 
 
-def shot_numbered(folder: Folder, cut: Revision, number: int) -> Shot:
+def shot_numbered(
+    folder: Folder,
+    cut: Revision,
+    number: int,
+    video_of: Callable[[File], Video] = moving_video,
+) -> Shot:
     clip = cut.clips[number - 1]
     starts = reel_starts(cut.clips)[number - 1][1]
     file = next((each for each in clips(folder) if each.id == clip.file), None)
     if file is None:
         raise UserError(f"The file of shot {number} is gone. Fix: pmag assemble")
-    return Shot(number, clip, file, moving_video(file), starts)
+    return Shot(number, clip, file, video_of(file), starts)
 
 
-def shot_shown_at(folder: Folder, cut: Revision, at: Seconds, fps: float) -> Shot:
+def shot_shown_at(
+    folder: Folder,
+    cut: Revision,
+    at: Seconds,
+    fps: float,
+    video_of: Callable[[File], Video] = moving_video,
+) -> Shot:
+    return shot_numbered(folder, cut, shot_number_at(cut, at, fps), video_of)
+
+
+def shot_number_at(cut: Revision, at: Seconds, fps: float) -> int:
     firsts = [frame_at(starts, fps) for _, starts in reel_starts(cut.clips)]
-    return shot_numbered(folder, cut, bisect_right(firsts, frame_at(at, fps)))
+    return bisect_right(firsts, frame_at(at, fps))
 
 
-def refuse_past_shot(shot: Shot, from_: Seconds, to: Seconds, fps: float) -> None:
+def refuse_past_shot(
+    shot: Shot,
+    from_: Seconds,
+    to: Seconds,
+    fps: float,
+    why: str = "the line follows one object of one shot",
+    then: str = "and trace the next shot on its own",
+) -> None:
     if frame_at(to, fps) > frame_at(shot.ends, fps):
         raise UserError(
             f"{from_:g} to {to:g} s runs past shot {shot.number}, which runs from "
             f"{rounded(shot.starts):g} to {rounded(shot.ends):g} s of the reel, and "
-            "the line follows one object of one shot. Fix: give times inside "
-            f"{from_:g} to {rounded(shot.ends):g} s, and trace the next shot on its own"
+            f"{why}. Fix: give times inside "
+            f"{from_:g} to {rounded(shot.ends):g} s, {then}"
         )
 
 
@@ -197,6 +220,14 @@ def object_in_shot(
     return ObjectInShot(made_from, region, matte)
 
 
+def _filmed_frames(shot: Shot, filmed: Filmed, fps: float) -> list[int]:
+    slots = range(frame_at(shot.ends, fps) - frame_at(shot.starts, fps))
+    return [
+        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
+        for slot in slots
+    ]
+
+
 def zone_in_shot(
     folder: Folder,
     shot: Shot,
@@ -209,10 +240,7 @@ def zone_in_shot(
     zone = _outlined_zone(shot, number)
     filmed = Filmed.of(folder, shot.file, shot.clip)
     first = frame_at(shot.starts, fps)
-    frames = [
-        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
-        for slot in range(frame_at(shot.ends, fps) - first)
-    ]
+    frames = _filmed_frames(shot, filmed, fps)
     shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
     thing = zone.object and zone.object.model_copy(update={"soft": 0})
     window = window_of(filmed, shape, thing, frames)
@@ -225,6 +253,55 @@ def zone_in_shot(
 
     made_from = [*window.made_from, *_placed(shot, part, region, frame, fps)]
     return ObjectInShot(made_from, region, matte, zone.object is None)
+
+
+def scenery_in_shot(
+    folder: Folder,
+    shot: Shot,
+    patch: Patch | None,
+    part: Box,
+    frame: tuple[int, int],
+    surround: Surround,
+    start: Seconds,
+    fps: float,
+) -> Scenery:
+    if shot.file.kind == "photo" or shot.clip.freeze:
+        return lambda reel_frame: np.eye(3)
+    filmed = Filmed.of(folder, shot.file, shot.clip)
+    first = frame_at(shot.starts, fps)
+    frames = _filmed_frames(shot, filmed, fps)
+    whole_source = np.array([[0.0, 0.0], [1.0, 1.0]])
+    low, high = in_frame(whole_source, shot, part, frame, surround) * frame
+    followed_size = proxy_size(folder, shot.file)
+    across, down = (high - low) / followed_size
+    to_frame = np.array([[across, 0, low[0]], [0, down, low[1]], [0, 0, 1]])
+    from_frame = np.linalg.inv(to_frame)
+    inside = None
+    if patch:
+        left, top, right, bottom = patch
+        corners = np.array(
+            [[left, top], [right, top], [right, bottom], [left, bottom]], float
+        )
+        inside = shape_follow.moved(corners, from_frame)
+    footage = shape_follow.Footage(
+        ready_proxy(folder, shot.file),
+        followed_size,
+        filmed.rate,
+        min(frames),
+        max(frames),
+    )
+    track = shape_follow.follow(
+        folder.state / "cache/zones",
+        footage,
+        frames[frame_at(start, fps) - first],
+        inside,
+    )
+
+    def moved(reel_frame: int) -> Positions:
+        matrix = track.matrix(frames[reel_frame - first])
+        return np.asarray(to_frame @ matrix @ from_frame, np.float64)
+
+    return moved
 
 
 def _outlined_zone(shot: Shot, number: int) -> Zone:

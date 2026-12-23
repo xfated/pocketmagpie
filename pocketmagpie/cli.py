@@ -69,6 +69,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.cutout_checks import check_command, check_of, set_check
 from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
+from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
@@ -108,7 +109,7 @@ from pocketmagpie.presets import (
     CardBackground,
     CardLook,
     change_folder,
-    change_signoff,
+    change_presets,
     presets,
     save_vibe,
     signoff_answered,
@@ -161,6 +162,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
+from pocketmagpie.shot_object import shot_number_at
 from pocketmagpie.song import Song, analyse_song, analysis_of_placed_song
 from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_changes
 from pocketmagpie.song_cuts import TALKING_CHECK
@@ -1489,9 +1491,9 @@ def signoff_(
         "background": background,
     }
     changes = {name: value for name, value in given.items() if value is not None}
-    used = change_signoff(
-        folder, changes, every_video=every_video, save=not dry_run
-    ).model_dump()
+    used = change_presets(
+        folder, "signoff", changes, every_video=every_video, save=not dry_run
+    ).signoff.model_dump()
     kept_here = [name for name, value in changes.items() if used[name] != value]
     answered = signoff_answered(folder)
     if as_json:
@@ -1509,6 +1511,69 @@ def signoff_(
         say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
     if changes and not dry_run and (used["end_card"] or "end_card" in changes):
         say("A new render shows it: pmag render")
+
+
+@app.command("magpie")
+def magpie_(
+    hide: Annotated[
+        bool | None,
+        typer.Option(
+            "--hide/--no-hide",
+            help="Show the magpie that the edit has put in a shot, or leave it out "
+            "of the render.",
+        ),
+    ] = None,
+    every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="For all videos, not only this folder's."),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """A black magpie that flies into one shot, perches and may fly out: an easter egg
+    that is off unless you turn it on. Shows whether it is on and where the cut has one,
+    if no option is given."""
+    folder = announced_folder()
+    changes = {} if hide is None else {"hidden_in_videos": hide}
+    used = change_presets(
+        folder, "magpie", changes, every_video=every_video, save=not dry_run
+    )
+    found = used.magpie.model_dump()
+    kept_here = [name for name, value in changes.items() if found[name] != value]
+    placed = _placed_magpies(folder, used.defaults.fps)
+    if as_json:
+        answer = {"magpie": found, "folder_overrides": kept_here, "placed": placed}
+        _print_json(answer)
+        return
+    if changes:
+        where = "every video" if every_video else "this video"
+        options = " ".join(f"{name}={value}" for name, value in changes.items())
+        say(f"{'Would change' if dry_run else 'Changed'} {options} for {where}.")
+    _print_settings(found, "magpie.")
+    for each in placed:
+        times = f"{each['from']:g} to {each['to']:g} s"
+        say(f"Shot {each['shot']}, {times}: x {each['x']:g}, y {each['y']:g}.")
+    if not placed:
+        say("The cut has no magpie.")
+    if kept_here:
+        say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
+    if changes and not dry_run and placed:
+        say("A new render shows it: pmag render")
+
+
+def _placed_magpies(folder: Folder, fps: float) -> list[dict[str, Any]]:
+    cut = last_revision(folder)
+    if not cut:
+        return []
+    settings = effects.find(magpie.NAME).settings
+    found = []
+    for use in cut.effects:
+        if use.effect != magpie.NAME:
+            continue
+        perch = settings.model_validate(use.settings).model_dump(include={"x", "y"})
+        shot = shot_number_at(cut, use.from_, fps)
+        found.append({"from": use.from_, "to": use.to, "shot": shot, **perch})
+    return found
 
 
 @app.command("save-vibe")

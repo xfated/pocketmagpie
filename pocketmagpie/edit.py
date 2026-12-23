@@ -54,6 +54,7 @@ from pocketmagpie.assemble import (
     sound_reach,
 )
 from pocketmagpie.colour import Grade, look_path
+from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
@@ -708,6 +709,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     )
                 ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
+                *magpie.build_warnings(added or [], presets(folder)),
             ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),

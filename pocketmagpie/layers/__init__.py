@@ -2,12 +2,18 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
 
 from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_frames
+
+
+def smooth(low: float, high: float, at: Any) -> Any:
+    along = np.clip((at - low) / (high - low), 0, 1)
+    return along * along * (3 - 2 * along)
 
 
 def cached_layer(
