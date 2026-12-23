@@ -977,7 +977,7 @@ def test_many_actions_cut_short_never_hide_what_else_fails():
     assert kinds[-2:] == ["cut_short", "more"]
 
 
-def test_a_draft_is_named_when_it_is_darker_than_its_clips_by_more_than_the_setting():
+def test_a_draft_is_named_when_its_grading_darkens_it_by_more_than_the_setting():
     assert listed(TWO_FILES, brightness=Brightness(0.4, 0.381)) == []
     [entry] = listed(TWO_FILES, brightness=Brightness(0.4, 0.379))
     assert (entry.what, entry.at, entry.shots) == ("darker", None, [])

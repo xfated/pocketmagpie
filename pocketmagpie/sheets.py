@@ -37,6 +37,7 @@ from pocketmagpie.edit import (
 )
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
+from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.machines import cancellable, vetting
@@ -878,6 +879,11 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         *moves_past_the_picture(folder, cut.clips, reel_ends),
     ]
     soft = soft_zooms(folder, cut.clips, cut.insets, cut.collages, cut.settings)
+    light = None
+    try:
+        light = brightness(folder, cut, Path(rendered.files[0]))
+    except (Busy, ShortOfMemory) as error:
+        warnings.append(f"The light of the draft was not measured. {error}")
     return ReviewPack(
         picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
@@ -900,7 +906,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
-            brightness=brightness(folder, cut, Path(rendered.files[0])),
+            brightness=light,
         ),
         shots_sheet=str(
             contact_sheet(
@@ -1673,6 +1679,9 @@ def _without_grading(cut: Revision) -> Revision:
     return plain.model_copy(
         update={
             "clips": [ungraded(clip) for clip in cut.clips],
+            "insets": [
+                inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
+            ],
             "effects": [
                 use for use in cut.effects if use.effect not in GRADING_EFFECTS
             ],
@@ -1685,7 +1694,7 @@ MEASURING_HOLDS_THE_RENDER_LOCK = (
 )
 
 
-def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness | None:
+def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness:
     size, fps = _draft_format(folder)
     counts, borders = shot_frames(cut.clips, fps)
     middles = [
@@ -1693,16 +1702,13 @@ def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness | None:
     ]
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
-    try:
-        with (
-            cancellable(step.stamps),
-            render_lock(step, settings, MEASURING_HOLDS_THE_RENDER_LOCK),
-        ):
-            plain = reel_frames(folder, _without_grading(cut), size.format, middles)
-    except Busy:
-        return None
+    with (
+        cancellable(step.stamps),
+        render_lock(step, settings, MEASURING_HOLDS_THE_RENDER_LOCK),
+    ):
+        plain = reel_frames(folder, _without_grading(cut), size.format, middles)
     return Brightness(
-        as_filmed=_average_light([plain[frame] for frame in middles], fps, counts),
+        ungraded=_average_light([plain[frame] for frame in middles], fps, counts),
         draft=_average_light([Still(draft, frame) for frame in middles], fps, counts),
     )
 
