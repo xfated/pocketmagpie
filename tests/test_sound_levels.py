@@ -147,19 +147,51 @@ def test_wide_and_panned_sounds_count_with_all_their_power(
     assert over_opposite["louder"] is not None
 
 
-def test_a_buried_sound_that_the_end_cuts_stays_buried_when_a_shot_has_sound(
+def test_a_shot_sound_nobody_hears_leaves_a_sound_at_the_end_as_it_was(
     folder, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    pmag("sounds", "make", "waterfall", "--name", "long")
+    pmag("sounds", "make", "reverse_cymbal", "--name", "swell")
     noise_song(folder, monkeypatch)
+    placed = {"sounds": [{"sound": "swell", "at": 0.1, "volume": -10}]}
+    build_two_shots(folder, monkeypatch, **placed)
+    [alone] = pmag("sound-levels")["sounds"]
     clips = [
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1, "sound": -60},
     ]
-    sounds = [{"sound": "long", "at": 0.2, "volume": -30}]
-    build_two_shots(folder, monkeypatch, clips=clips, sounds=sounds)
-    assert pmag("sound-levels")["sounds"][0]["problem"] == "buried"
+    build_two_shots(folder, monkeypatch, clips=clips, **placed)
+    [with_shot] = pmag("sound-levels")["sounds"]
+    assert with_shot["stands_out"] == pytest.approx(alone["stands_out"], abs=0.3)
+    assert alone["problem"] == with_shot["problem"] == "buried"
+
+
+def test_placed_sounds_do_not_cover_each_other(folder, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for kind in ("tick", "impact"):
+        pmag("sounds", "make", kind, "--name", kind)
+    noise_song(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
+    assert pmag("sound-levels") == {"sounds": [], "warnings": []}
+
+    tick = {"sound": "tick", "at": 0.6}
+    build_two_shots(folder, monkeypatch, sounds=[tick])
+    [alone] = pmag("sound-levels")["sounds"]
+    over = {"sound": "impact", "at": 0.4, "volume": 12}
+    late = {"sound": "tick", "at": 9}
+    build_two_shots(folder, monkeypatch, sounds=[tick, over, late])
+    found = pmag("sound-levels")
+    assert found["sounds"][0] == alone
+    assert found["sounds"][1]["problem"] == "loud"
+    assert found["warnings"][-1].startswith("Sound 3, tick is left out")
+
+
+def test_a_faint_part_of_a_sound_in_an_empty_band_does_not_save_it():
+    under = 20 * noise_below(2400)
+    amplitude = amplitude_below_its_band(under, 600, 1200, -10)
+    sound = tone(900, amplitude) + tone(7000, amplitude / 50)
+    stands_out, _ = compared(at(sound, 1), under)
+    assert stands_out == pytest.approx(-10, abs=3)
 
 
 def test_a_sound_too_quiet_to_hear_is_buried_in_silence_too():

@@ -102,7 +102,8 @@ def problem(
 def _heard_powers(voices: mix.Voices, length: Seconds) -> Powers:
     # ffmpeg turns mono into stereo at 3 dB less on each side, so both sides of a comparison
     # go through stereo.
-    last = ",".join([mix.fade_tail(length), limiter(), mix.STEREO])
+    as_mixed = [] if voices.mixed else [mix.fade_tail(length), limiter()]
+    last = ",".join([*as_mixed, mix.STEREO])
     raw = run_tool(
         "ffmpeg",
         *voices.inputs,
