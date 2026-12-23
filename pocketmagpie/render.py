@@ -758,19 +758,22 @@ class _Enlarged(NamedTuple):
         return self.before_moves * self.zoom
 
 
-def soft_zooms(
+class _FormatFrame(NamedTuple):
+    name: str
+    style: Format
+    mode: Mode
+    size: tuple[int, int]
+
+
+def _format_frames(
     folder: Folder,
     shots: list[Clip],
-    over: list[Inset],
-    collages: list[collage.Collage],
+    files: dict[str, File],
     settings: ProjectSettings,
-) -> list[SoftZooms]:
+) -> Iterator[_FormatFrame]:
     found = presets(folder)
-    files = {file.id: file for file in clips(folder)}
     here = [clip for clip in shots if clip.file in files]
-    worst: dict[tuple[str, int], tuple[float, _Soft]] = {}
-    names = settings.formats or found.defaults.formats
-    for name in names:
+    for name in settings.formats or found.defaults.formats:
         if name not in found.formats or not here:
             continue
         style = found.formats[name]
@@ -778,8 +781,45 @@ def soft_zooms(
         width, height, _ = frame_size(
             style, _shown_parts(style, name, here, files, mode)
         )
+        yield _FormatFrame(name, style, mode, (width, height))
+
+
+def oversized_cells(
+    folder: Folder,
+    shots: list[Clip],
+    collages: list[collage.Collage],
+    settings: ProjectSettings,
+) -> list[str]:
+    files = {file.id: file for file in clips(folder)}
+    problems: dict[tuple[int, int], str] = {}
+    for name, style, _, frame in _format_frames(folder, shots, files, settings):
+        for number, shown in enumerate(collages, 1):
+            for place, cell in enumerate(shown.cells, 1):
+                made = collage.made_pixels(shown, cell, frame, style.fps)
+                if collage.too_big_to_make(made, frame):
+                    problems.setdefault(
+                        (number, place),
+                        f"Collage {number} cell {place}: in {name} it would be made "
+                        f"at {made.width}x{made.height} pixels, too big for a "
+                        f"{frame[0]}x{frame[1]} frame. Fix: a smaller box or area, "
+                        "or a smaller scale",
+                    )
+    return list(problems.values())
+
+
+def soft_zooms(
+    folder: Folder,
+    shots: list[Clip],
+    over: list[Inset],
+    collages: list[collage.Collage],
+    settings: ProjectSettings,
+) -> list[SoftZooms]:
+    files = {file.id: file for file in clips(folder)}
+    worst: dict[tuple[str, int], tuple[float, _Soft]] = {}
+    names = settings.formats or presets(folder).defaults.formats
+    for name, style, mode, size in _format_frames(folder, shots, files, settings):
         for each in _enlargements(
-            (width, height),
+            size,
             name,
             style.fps,
             mode,
@@ -1366,8 +1406,7 @@ class Shoot:
             )
             if not effects.touches(whole):
                 continue
-            if each.background:
-                chains.append(collage.background_chain(whole, each.background))
+            cells = []
             for place, cell in enumerate(each.cells):
                 on = whole._replace(
                     start=cell.lands,
@@ -1375,21 +1414,29 @@ class Shoot:
                     instance=f"collage{number}cell{place}",
                 )
                 if effects.touches(on):
-                    chains.append(self._laid_cell(on, each, place))
+                    cells.append(self._laid_cell(on, each, place))
+            if each.background:
+                background = collage.background_chain(
+                    whole, each.background, cells_follow=bool(cells)
+                )
+                chains.append(background)
+            chains += cells
             chains += self._opening(number, each, whole)
         return chains
 
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
-        cell = shown.cells[place]
+        cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
-        made = self.cell(shown, cell)
+        movie = self.cell(shown, cell)
         if not collage.is_scaled(shown):
             drawn = collage.drawn_on_cell(on, shown, place, 1)
-            return collage.cell_chain(on, made, box, on.instance, drawn)
-        largest = collage.largest_scale(shown, self.style.fps)
+            return collage.cell_chain(on, movie, box, on.instance, drawn)
+        made = collage.made_pixels(shown, cell, self.size, fps)
+        largest = collage.largest_scale(shown, cell, fps)
         drawn = collage.drawn_on_cell(on, shown, place, largest)
+        size = made.width, made.height
         return collage.moving_chain(
-            on, made, box, shown.scale, largest, on.instance, drawn
+            on, movie, box, size, shown.scale, on.instance, drawn
         )
 
     def _opening(

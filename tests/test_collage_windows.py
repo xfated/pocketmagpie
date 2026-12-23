@@ -7,6 +7,7 @@ import pytest
 from helpers import fails, ffmpeg, pmag, prepare_two_shots
 
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.collage import largest_scale
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder
@@ -299,3 +300,56 @@ def test_a_cell_counts_as_shown_at_its_largest_scale(folder):
     )["warnings"]
     assert not any("Collage 1 cell" in each for each in plain)
     assert any("Collage 1 cell 1" in each for each in grown)
+
+
+def test_a_shot_under_the_background_with_no_cell_on_screen_renders(folder):
+    frames = built_draft([window(WHITE, until=0.4)])
+    assert colour_at(frames, 20, 90, 160) == "black"
+
+
+@pytest.mark.parametrize(
+    ("size", "cell", "scale", "refused"),
+    [
+        (None, box(width=2, height=2), 1, False),
+        (None, box(width=2, height=0.25), 1.1, True),
+        ("2160x3840", box(width=2, height=0.25), 1, True),
+        ("2160x3840", box(width=1, height=1), 1, False),
+    ],
+)
+def test_a_cell_too_big_to_make_is_refused(folder, size, cell, scale, refused):
+    if size:
+        pmag("set-folder", f"presets.formats.reels_vertical.size={size}")
+    given = edit([window(RED, cell)], scale=scale)
+    if not refused:
+        pmag("build", given, "--dry-run")
+        return
+    said = fails("build", given, "--dry-run")
+    assert "Collage 1 cell 1: in reels_vertical" in said
+    assert "Fix:" in said
+
+
+def test_the_largest_scale_is_taken_while_the_cell_shows(folder):
+    cells = [window(WHITE, box(width=0.25, height=0.25), until=0.2)]
+    scale = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 4}]
+    built = pmag("build", edit(cells, scale=scale))
+    assert not any("Collage 1 cell" in each for each in built["warnings"])
+    [collage] = load_revision(folder).collages
+    assert largest_scale(collage, collage.cells[0], 2) == 1
+
+
+@pytest.mark.parametrize(("first", "second"), [(0.5, 0.9), (0.9, 0.7)])
+def test_a_picked_cell_that_ends_before_its_outline_is_refused(folder, first, second):
+    cells = [
+        window(RED, picked=True, until=first),
+        window(BLUE, picked=True, until=second),
+        window(WHITE),
+    ]
+    given = edit(cells, highlight={"at": 0.5, "spacing": 0.2})
+    assert "until" in fails("build", given)
+
+
+def test_a_cell_cant_open_before_its_flash_ends(folder):
+    cells = [window(WHITE, flash={"seconds": 0.5})]
+    early = edit(cells, opens={"cell": 1, "from": 0.4})
+    assert "flash" in fails("build", early)
+    pmag("build", edit(cells, opens={"cell": 1, "from": 0.5}))

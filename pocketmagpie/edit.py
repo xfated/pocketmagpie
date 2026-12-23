@@ -71,7 +71,7 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.proxies import kept_clips as videos
-from pocketmagpie.render import soft_zooms
+from pocketmagpie.render import oversized_cells, soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     LONGEST_TIME_SECONDS,
@@ -552,7 +552,11 @@ def _printed_collage(
                 {
                     "clip": names[cell.file] or cell.shot,
                     "in": cell.in_,
-                    **_printed_place(cell),
+                    "column": cell.column,
+                    "row": cell.row,
+                    "across": cell.across,
+                    "down": cell.down,
+                    "box": cell.box,
                     "lands": cell.lands,
                     "until": cell.until,
                     "border": cell.border,
@@ -567,17 +571,6 @@ def _printed_collage(
         }
     )
     return given.model_dump(exclude_defaults=True, context=beats)
-
-
-def _printed_place(cell: collage.Cell) -> dict[str, Any]:
-    if cell.box:
-        return {"box": cell.box}
-    return {
-        "column": cell.column,
-        "row": cell.row,
-        "across": cell.across,
-        "down": cell.down,
-    }
 
 
 def _printed_inset(
@@ -668,9 +661,12 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         )
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
+        kept = gathered if gathered is not None else old.collages if old else []
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
             problems += _out_of_reach(folder, clips, cuts)
+        if not problems:
+            problems += oversized_cells(folder, clips, kept, settings)
         warnings: list[str] = []
         if not problems:
             astray = _astray(folder, clips, cuts, kept_effects)
@@ -697,7 +693,6 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - heard.reel_start < length
         ]
-        kept = gathered if gathered is not None else old.collages if old else []
         built = Built(
             alternative=old.alternative if old else "a",
             revision=None,
