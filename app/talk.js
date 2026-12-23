@@ -23,7 +23,7 @@ export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
   state = found;
-  if (!mustBring() && !bringing) afterBringing = null;
+  if (!mustBring() && !bringing) runOrDropWhatWaited();
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
   $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
   if (isOpen()) render();
@@ -40,6 +40,12 @@ export function askClaude(action) {
   afterBringing = action;
   openTalk();
   view.bring.focus({ preventScroll: true });
+}
+
+function runOrDropWhatWaited() {
+  const action = afterBringing;
+  afterBringing = null;
+  if (state.terminal_listens) action?.();
 }
 
 export function openWithProblem() {
@@ -188,7 +194,7 @@ function render() {
   let changed = false;
   const shown = state.lines.length ? state.lines : [null];
   shown.forEach((line, at) => {
-    const key = JSON.stringify(line);
+    const key = JSON.stringify([line, line?.waiting && state.terminal_listens]);
     const old = lines.children[at];
     if (old?.drawn === key) return;
     const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you’d like different, or ask a question.");

@@ -566,6 +566,7 @@ def test_a_note_started_by_accident_is_cancelled(page, address, trip):
     expect(button(page, "Cancel this note")).to_be_hidden()
     page.reload()
     expect(words).to_have_value("")
+    expect(draft).to_have_js_property("readyState", 4)
 
     draft.click()
     expect(pin).to_have_count(1)

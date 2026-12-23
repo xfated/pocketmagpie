@@ -17,6 +17,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     active_folder,
+    config,
     for_page,
     locked,
     one_line,
@@ -95,27 +96,27 @@ def _add(folder: Folder, line: Line | None = None, session: str | None = None) -
         saved.session = session or saved.session
 
 
+def _keep(message: inbox.Message, problem: str | None = None) -> None:
+    folder = Folder(message.folder, message.track)
+    _add(folder, _line("you", message.text, message.at))
+    if problem:
+        _add(folder, _line("pmag", for_page(problem)))
+
+
 def read_from_page() -> list[inbox.Message]:
     read = []
     for message in inbox.take():
+        is_open = config().active_folder == message.folder
+        if is_open:
+            read.append(message)
         with suppress(UserError, OSError):
-            folder = Folder(message.folder, message.track)
-            _add(folder, _line("you", message.text, message.at))
-            if active_folder().root == message.folder:
-                read.append(message)
-            else:
-                _add(folder, _line("pmag", ANOTHER_FOLDER))
+            _keep(message, None if is_open else ANOTHER_FOLDER)
     return read
 
 
-def say_what_was_not_read() -> None:
-    if chat.is_running_in_a_terminal():
-        return
-    for message in inbox.take():
-        with suppress(UserError, OSError):
-            folder = Folder(message.folder, message.track)
-            _add(folder, _line("you", message.text, message.at))
-            _add(folder, _line("pmag", CLOSED_IN_TERMINAL))
+def _say_what_closed_chats_left(folder: Folder) -> None:
+    for message in inbox.take_left_by_closed_chats(folder):
+        _keep(message, CLOSED_IN_TERMINAL)
 
 
 def _forget_session(folder: Folder) -> None:
@@ -231,6 +232,7 @@ class Talk:
         self._turn_over = threading.Event()
 
     def state(self, folder: Folder) -> dict[str, Any]:
+        _say_what_closed_chats_left(folder)
         with self._lock:
             queued = [
                 each.line for each in self._queue if each.folder.own == folder.own
@@ -261,7 +263,14 @@ class Talk:
         if session:
             _add(where, session=session)
         for each in unread:
-            self.send(Folder(each.folder, each.track), each.text)
+            self._send_here(each)
+
+    def _send_here(self, message: inbox.Message) -> None:
+        try:
+            self.send(Folder(message.folder, message.track), message.text)
+        except UserError as error:
+            with suppress(UserError, OSError):
+                _keep(message, str(error))
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

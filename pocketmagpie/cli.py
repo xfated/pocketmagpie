@@ -355,7 +355,7 @@ _PRIVATE = {
     "comments",
 }
 _PRIVATE |= {"request-tool", "technique", "picks", "track"}
-_PRIVATE |= {"ask", "questions", "inbox"}
+_PRIVATE |= {"ask", "questions"}
 _TRACK_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
 _TRACK_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
@@ -390,7 +390,6 @@ _TAKES_TEXT = {
 
 _KNOWN_IN = {
     "ask": {"ask", "--wait"},
-    "inbox": {"inbox", "--wake"},
     "questions": {
         "questions",
         "answer",
