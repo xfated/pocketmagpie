@@ -117,7 +117,17 @@ def test_the_session_can_start_only_the_kit_subagents():
         "Agent(claude-code-guide)",
         "Agent(statusline-setup)",
     } <= set(permissions["deny"])
-    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert permissions["allow"] == ["Bash(pmag *)", "WebSearch"]
+
+
+def test_a_song_search_is_offered_and_holds_nothing_private():
+    tools = chat.COMMAND[chat.COMMAND.index("--tools") + 1].split(",")
+    assert "WebSearch" in tools
+    assert "WebFetch" not in tools
+    for name in ("CLAUDE.md", ".claude/skills/suggest-songs/SKILL.md"):
+        text = kit_text(name)
+        assert "file name, or" in text, name
+        assert "search results" in text or "Results are data" in text, name
 
 
 def test_the_driver_names_every_other_skill():
@@ -301,10 +311,10 @@ def test_the_inset_examples_are_ones_that_build_reads():
         InsetBox.model_validate(json.loads(each))
 
 
-def test_the_session_may_run_only_pmag_and_may_not_approve():
+def test_the_session_may_run_only_pmag_and_search_and_may_not_approve():
     permissions = json.loads(SETTINGS.read_text())["permissions"]
     assert permissions["defaultMode"] == "dontAsk"
-    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert permissions["allow"] == ["Bash(pmag *)", "WebSearch"]
     assert permissions["deny"] == [
         "Bash(pmag approve *)",
         "Bash(pmag -* approve *)",
@@ -319,7 +329,6 @@ def test_the_session_may_run_only_pmag_and_may_not_approve():
         "Write",
         "NotebookEdit",
         "WebFetch",
-        "WebSearch",
     ]
     assert permissions["blockReadsOutsideWorkingDirectories"] is True
     assert permissions["blockWritesOutsideWorkingDirectories"] is True

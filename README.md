@@ -105,7 +105,8 @@ Other things you can ask for:
 
 Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent
 small sheets of stills from your clips and text about them. It isn't sent the location saved
-in your clips. PocketMagpie has no account and no usage tracking of its own.
+in your clips. To suggest songs, Claude searches the web with general words, such as a mood or an
+artist, and is told to leave out names and places from your clips. PocketMagpie has no account and no usage tracking of its own.
 
 ## More in this page
 
@@ -429,8 +430,8 @@ offer a cheaper Claude model for the first pass.
 
 In its editing session, Claude works under firm rules:
 
-- It runs only `pmag` commands, can't change files or use the internet, and looks only at
-  the sheets of stills that `pmag` makes.
+- It runs only `pmag` commands, can't change files, and looks only at the sheets of stills that
+  `pmag` makes. On the internet it can only search, to suggest songs. It can't open web pages.
 - A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
@@ -595,6 +596,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
+| "Which song would suit this video?" in `pmag chat` | Claude searches the web for songs by what they are about, their lyrics or what is trending. Put a recording of the one you like in your folder |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |

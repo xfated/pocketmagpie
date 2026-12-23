@@ -23,7 +23,7 @@ do each step; this one says what changes:
   their message doesn't support, with `""`.
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
-  said can't both be done.
+  said can't both be done. With no song, ask with 3 suggestions (suggest-songs).
 - With a reference, follow it closely (follow-reference) and save that in `--from-reference`.
   If its captions are the song's lyrics, following it is the yes to lyrics on screen.
 - A song that isn't there, or footage that can't be read, stops the work: say what you need.
