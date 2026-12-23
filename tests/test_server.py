@@ -582,6 +582,8 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
     assert post(address, "proxies", **project)[0] == 400
+    assert post(address, "tracks/new", **project, name="Grand")[0] == 200
+    assert first()["ours"] is True
     assert post(address, "stop", **project)[0] == 200
     working.join()
     assert answers == [(400, {"error": "Stopped."})]

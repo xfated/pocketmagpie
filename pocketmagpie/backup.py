@@ -499,7 +499,10 @@ def write_member(
 
 
 def _more_tracks(
-    archive: zipfile.ZipFile, manifest: Manifest, statuses: dict[str, Status]
+    archive: zipfile.ZipFile,
+    manifest: Manifest,
+    statuses: dict[str, Status],
+    starts_empty: bool,
 ) -> Tracks | None:
     if statuses.get(TRACKS_NAME) not in ("new", "differs"):
         return None
@@ -509,12 +512,10 @@ def _more_tracks(
         theirs = Tracks.model_validate_json(archive.read(TRACKS_NAME))
     except ValidationError:
         raise refuse_zip("The zip's list of tracks is broken") from None
-    folder = Folder(active_root())
-    if not holds_work(folder):
-        theirs.claude = None
-    elif not tracks_only_in(theirs, saved_tracks(folder.root)):
+    if not starts_empty and not tracks_only_in(theirs, saved_tracks(active_root())):
         statuses[TRACKS_NAME] = "same"
         return None
+    theirs.claude = None
     del statuses[TRACKS_NAME]
     return theirs
 
@@ -541,8 +542,8 @@ def import_all(
             for lock in locks_of(manifest, with_project):
                 stack.enter_context(locked(lock))
         statuses, targets, left_out = planned(archive, manifest, with_project)
-        more_tracks = _more_tracks(archive, manifest, statuses)
-        starts_empty = more_tracks and not holds_work(Folder(active_root()))
+        starts_empty = with_project and not holds_work(Folder(active_root()))
+        more_tracks = _more_tracks(archive, manifest, statuses, starts_empty)
         result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")

@@ -245,7 +245,7 @@ def video_stamps(folder: Folder) -> Path:
 
 
 @contextmanager
-def every_track_held(folder: Folder) -> Iterator[None]:
+def _every_track_held(folder: Folder) -> Iterator[None]:
     with ExitStack() as held:
         for known in saved_tracks(folder.root).tracks:
             each = Folder(folder.root, known.id)
@@ -261,7 +261,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}
     refuse_claude(f"Only the user cleans up. Fix: {ask_user_to('clean')}.")
-    with every_track_held(folder):
+    with _every_track_held(folder):
         return {place: empty_place(folder, place) for place in chosen}
 
 
@@ -269,7 +269,7 @@ RENDER_CACHES = ("segments", "effects", "grades", "filters", "steady", "zones")
 
 
 def empty_what_a_render_reuses(folder: Folder, *, proxies: bool) -> None:
-    with every_track_held(folder):
+    with _every_track_held(folder):
         for inside in RENDER_CACHES:
             empty_place(folder, "cache", inside)
         if proxies:

@@ -347,3 +347,29 @@ def test_a_restored_id_never_equals_the_name_of_another_track(pmag, old_project)
     assert "rename that one" in pmag("track", "restore", "grand", "--as", "Old").stderr
     pmag("track", "rename", "Grand", "Bigger")
     assert pmag("track", "restore", "grand", "--as", "Old").exit_code == 0
+
+
+@pytest.mark.parametrize("names", [["Work trip"], ["Work", "Work"]])
+def test_an_export_holds_a_track_whose_name_looks_like_scratch(
+    pmag, old_project, tmp_path, names
+):
+    for name in names:
+        pmag("track", "remove", name)
+        assert pmag("track", "new", name).exit_code == 0
+    set_brief(active_folder(), {"mood": "wild"})
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    shutil.rmtree(old_project.state)
+    assert pmag("import", zip_path, "--project").exit_code == 0
+    assert brief(active_folder()).mood == "wild"
+
+
+def test_a_lost_list_gets_the_first_tracks_name_back(pmag, old_project, tmp_path):
+    pmag("track", "rename", "first", "Couple story")
+    pmag("track", "new", "Grand")
+    zip_path = tmp_path / "kept.zip"
+    assert pmag("export", zip_path, "--project").exit_code == 0
+    tracks_path(old_project.root).unlink()
+    assert pmag("import", zip_path, "--project").exit_code == 0
+    kept = saved_tracks(old_project.root)
+    assert [track.name for track in kept.tracks] == ["Couple story", "Grand"]

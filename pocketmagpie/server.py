@@ -68,7 +68,12 @@ from pocketmagpie.pitches import (
     still_time,
 )
 from pocketmagpie.presets import FORMAT_NAME, presets
-from pocketmagpie.project import SongSettings, project_folder, project_settings
+from pocketmagpie.project import (
+    SongSettings,
+    analysis_folder,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.reference import (
     is_reference_name,
@@ -339,7 +344,7 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [job.model_dump(mode="json") for job in found.jobs],
         "clips": progress(folder).model_dump(),
-        "ours": project_folder(folder) in _stops,
+        "ours": analysis_folder(folder) in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
     }
@@ -505,7 +510,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
-        "ours": project_folder(folder) in _stops,
+        "ours": analysis_folder(folder) in _stops,
         "drafts": [video.model_dump(mode="json") for video in drafts],
         "shown": shown and shown.name,
         "newest": newest and newest.name,
@@ -716,7 +721,7 @@ def _make_proxies(asked: InFolder) -> dict[str, Any]:
         with recorded("proxies"):
             return make_proxies(folder).model_dump()
 
-    return _stoppable(project_folder(folder), work)
+    return _stoppable(analysis_folder(folder), work)
 
 
 class Render(InFolder):
@@ -733,7 +738,7 @@ def _render(asked: Render) -> dict[str, Any]:
             made = render(folder, final=final, confirmed=asked.confirmed)
         return made.model_dump()
 
-    return _stoppable(project_folder(folder), work)
+    return _stoppable(analysis_folder(folder), work)
 
 
 def _made(name: str) -> tuple[Folder, Path]:
@@ -1006,8 +1011,7 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    project = project_folder(folder)
-    if stop := _stops.get(project):
+    if stop := _stops.get(analysis_folder(folder)):
         stop.set()
         return {}
     with recorded("render --cancel"):

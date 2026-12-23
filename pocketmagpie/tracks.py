@@ -11,6 +11,8 @@ from pocketmagpie.project import project_folder, slug
 from pocketmagpie.render import rendered
 from pocketmagpie.song import load_source, song_path
 from pocketmagpie.state import (
+    FIRST_TRACK,
+    SCRATCH_PREFIXES,
     Folder,
     Track,
     Tracks,
@@ -143,6 +145,8 @@ def _checked_name(kept: Tracks, name: str, renamed: str | None = None) -> str:
 
 def _new_id(folder: Folder, kept: Tracks, name: str) -> str:
     base = slug(name, ID_LENGTH, "track")
+    if f"{base}-".startswith(SCRATCH_PREFIXES):
+        base = slug(f"track {name}", ID_LENGTH, "track")
     known = {track.id for track in kept.tracks}
     known |= {track.name.casefold() for track in kept.open()}
     found, number = base, 1
@@ -291,7 +295,10 @@ def tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
 
 
 def add_tracks(root: Path, theirs: Tracks) -> None:
+    unnamed = not tracks_path(root).exists()
     with changed_tracks(root) as kept:
+        if unnamed:
+            kept.named(FIRST_TRACK).name = theirs.named(FIRST_TRACK).name
         for track in tracks_only_in(theirs, kept):
             try:
                 track.name = _checked_name(kept, track.name)
