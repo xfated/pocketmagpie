@@ -220,11 +220,11 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
 - The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or
   a title can meet it. A line break in the text is a longer pause than a full stop.
 - A place name or other name can come out wrong: respell it as it sounds in the text, and
-  write it right in any title. Put a name that a title shows in a sound of its own, so that
+  write it right in any title. Write short forms out (Saint Kilda, not St. Kilda). Put a name that a title shows in a sound of its own, so that
   you can place it to land on the title. A second announcer sound takes `--no-chime`.
 - Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
   in `mix`) and `pmag captions` writes its words.
-- This user wants clean sound with no grain: keep any treatment light. For the user's own
+- Keep any treatment light, so that the voice stays clean. For the user's own
   recording, or for other settings than a style's, `pmag sounds treat <sound> --name <new>`
   makes a treated copy and keeps the original: `--low-cut` and `--high-cut` (Hz) trim the low and high
   sound, and `--room` (0 to 1, keep it low) adds a room's soft echo that fades over

@@ -118,5 +118,5 @@ module = [
   "kokoro_onnx",
   "mlx_vlm.*",
   "transformers",
-] # They have no type hints, or are only installed for the separate video model program.
+] # They have no type hints, or are only installed for the separate model programs.
 ignore_missing_imports = true

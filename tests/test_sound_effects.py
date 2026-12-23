@@ -634,7 +634,7 @@ def test_only_a_placed_voice_keys_the_ducking_of_the_song(home, tmp_path):
     assert found.keys == (found.each[0],)
 
 
-def test_a_sound_without_voice_or_treatment_is_saved_as_before():
+def test_a_sound_without_voice_is_saved_as_before():
     assert set(Placed(sound="w", at=1).model_dump()) == {
         "sound",
         "at",

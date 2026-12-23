@@ -22,7 +22,7 @@ from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.sound import Placed, Spoken
 from pocketmagpie.sound.library import read_record, read_sound, sounds
-from pocketmagpie.sound.mix import Timing, timing_of
+from pocketmagpie.sound.mix import PlacedSpan, span_of
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     AUTO_LANGUAGE,
@@ -63,10 +63,7 @@ DTW_PRESETS = (
 )
 
 
-class Segment(State):
-    start: Seconds = Field(ge=0)
-    end: Seconds = Field(ge=0)
-    text: str
+class Segment(Spoken):
     words: list[Word] = Field(default_factory=list)
 
 
@@ -446,14 +443,14 @@ def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Cap
 
 
 def _voice_captions(
-    voice: _Voice, timing_in_reel: Timing, lines: list[Spoken], end: Seconds
+    voice: _Voice, span: PlacedSpan, lines: Sequence[Spoken]
 ) -> list[Caption]:
-    begins, head, played = timing_in_reel
+    begins, head, played = span
     found = []
     for line in lines:
         first, last = max(line.start, head), min(line.end, played)
         start = round(begins + first - head, 3)
-        stop = round(min(begins + last - head, end), 3)
+        stop = round(begins + last - head, 3)
         if stop > start:
             found.append(
                 Caption(start=start, end=stop, text=line.text, sound=voice.use.sound)
@@ -472,7 +469,7 @@ def _unheard(
     }
 
 
-def _all_speech_is_generated(cut: Revision, voices: list[_Voice]) -> bool:
+def _only_generated_voices_are_audible(cut: Revision, voices: list[_Voice]) -> bool:
     return (
         bool(voices)
         and all(each.lines for each in voices)
@@ -544,7 +541,7 @@ def make_captions(
         try:
             transcriber.check_ready()
         except UserError:
-            if not _all_speech_is_generated(cut, voices):
+            if not _only_generated_voices_are_audible(cut, voices):
                 raise
             not_heard = [file.clip or id for id, (file, _) in todo.items()]
             todo = {}
@@ -577,21 +574,20 @@ def make_captions(
                 )
             for key, voice in unheard.items():
                 transcribe(key, voice.path, 0, read_sound(voice.path))
-    end = round(sum(clip.length for clip in cut.clips), 3)
     spoken = []
     for voice in voices:
-        lines = voice.lines or [
-            Spoken(start=each.start, end=each.end, text=each.text)
-            for each in Transcript.load(
+        lines: Sequence[Spoken] = (
+            voice.lines
+            or Transcript.load(
                 _cache_path(folder, voice.cache_key, transcriber, language)
             ).segments
-        ]
-        spoken += _voice_captions(voice, timing_of(voice.use, voice.path), lines, end)
+        )
+        spoken += _voice_captions(voice, span_of(voice.use, voice.path), lines)
     found = Captions(
         timing=_timing(cut.clips, voices),
         language=language,
         model=transcriber.model.stem,
-        source=f"{source} without clips" if not_heard else source,
+        source="" if not_heard else source,
         captions=to_reel(cut.clips, heard, spoken),
     )
     found.save(_captions_path(folder))

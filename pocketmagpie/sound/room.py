@@ -19,11 +19,12 @@ from pocketmagpie.sound.library import (
     store_sound,
 )
 from pocketmagpie.sound.synth import REVERB_DECAY_60_DB, SILENT_BELOW
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
 TREATED_RATE = 48000
-LONGEST_TREATED_SECONDS = 600
+LONGEST_TREATED_SECONDS = 300
 PEAK_LIMIT_DECIBELS = -1
 ROOM_STARTS_SECONDS = 0.012
 ROOM_RAMP_SECONDS = 0.02
@@ -60,15 +61,6 @@ class Treatment(State):
         return self.low_cut is None and self.high_cut is None and not self.room
 
 
-def _channels(source: Path) -> int:
-    found = run_tool(
-        "ffprobe",
-        *("-select_streams", "a:0", "-show_entries", "stream=channels"),
-        *("-of", "csv=p=0", source),
-    )
-    return int(found.split()[0])
-
-
 def _gentle_cuts(treatment: Treatment) -> list[str]:
     # One filter each, 12 dB an octave, as in the sample the user chose. The cuts of
     # `sounds clean` are two, which takes audibly more off a voice.
@@ -77,7 +69,9 @@ def _gentle_cuts(treatment: Treatment) -> list[str]:
 
 
 def _cut(source: Path, treatment: Treatment) -> np.ndarray:
-    channels = _channels(source)
+    track = best_track(probe_sound(source))
+    if track is None:
+        raise UserError(f"{source.stem} has no sound that can be used")
     # In the file's own 16 bits a filter that rings past full scale would clip.
     chain = [
         f"aformat=sample_fmts=dblp:sample_rates={TREATED_RATE}",
@@ -85,10 +79,10 @@ def _cut(source: Path, treatment: Treatment) -> np.ndarray:
     ]
     raw = run_tool(
         "ffmpeg",
-        *("-i", source, "-map", "0:a:0", "-af", ",".join(chain)),
+        *("-i", source, "-map", f"0:a:{track.number}", "-af", ",".join(chain)),
         *("-c:a", "pcm_f64le", "-f", "f64le"),
     )
-    return np.frombuffer(raw, dtype="<f8").reshape(-1, channels)
+    return np.frombuffer(raw, dtype="<f8").reshape(-1, track.channels)
 
 
 def _band_limited_noise(count: int) -> np.ndarray:

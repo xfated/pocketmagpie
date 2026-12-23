@@ -42,9 +42,9 @@ ACCENTS = {"a": "US", "b": "UK"}
 LANGUAGES = {"US": "en-us", "UK": "en-gb"}
 MOST_CHARACTERS = 5000
 SLOWEST, FASTEST = 0.5, 2.0
+SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\b(?:St|Dr|Mr|Ms)\.)(?<!\bMrs\.)\s+")
 SENTENCE_PAUSE_SECONDS = 0.25
 LINE_PAUSE_SECONDS = 0.5
-PEAK_DECIBELS = -3
 # The four levels and times below are those of the sample the user heard and chose.
 SPEECH_RMS = 0.11
 QUIET_BELOW_PEAK = 0.02
@@ -123,7 +123,7 @@ def sentences(text: str) -> list[Sentence]:
     found: list[Sentence] = []
     for line in text.splitlines():
         pause = LINE_PAUSE_SECONDS
-        for part in re.split(r"(?<=[.!?])\s+", line.strip()):
+        for part in SENTENCE_END.split(line.strip()):
             if re.search(r"\w", part):
                 found.append(Sentence(part, pause if found else 0))
                 pause = SENTENCE_PAUSE_SECONDS
@@ -233,7 +233,6 @@ def say_sound(
             "voice": model,
             "lang": LANGUAGES[ACCENTS[model[0]]],
             "speed": speed,
-            "peak_decibels": PEAK_DECIBELS,
             "sentences": [each._asdict() for each in spoken],
         }
         request.write_text(json.dumps(asked))

@@ -58,7 +58,7 @@ def say(request: Path, target: Path, reply: Path) -> None:
             }
         )
     speech = faded_ends(np.concatenate(parts), rate)
-    write_wav(target, speech, rate, asked["peak_decibels"])
+    write_wav(target, speech, rate)
     reply.write_text(json.dumps({"lines": lines}))
 
 
@@ -71,9 +71,9 @@ def faded_ends(samples: np.ndarray, rate: int) -> np.ndarray:
     return faded
 
 
-def write_wav(target: Path, samples: np.ndarray, rate: int, peak: float) -> None:
+def write_wav(target: Path, samples: np.ndarray, rate: int) -> None:
     loudest = max(float(np.abs(samples).max()), 1e-9)
-    scaled = samples * (10 ** (peak / 20) / loudest)
+    scaled = samples / loudest
     with wave.open(str(target), "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)

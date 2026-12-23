@@ -140,4 +140,15 @@ def test_a_taken_name_is_refused(add):
 
 def test_a_sound_over_10_minutes_is_refused(add):
     add("anullsrc=r=4000:d=601", rate=4000)
-    assert "10 minutes" in refused("--room", "0.3")
+    assert "5 minutes" in refused("--room", "0.3")
+
+
+def test_a_recording_with_volume_tags_is_treated(tmp_path):
+    path = tmp_path / "tagged.mp3"
+    tags = ["REPLAYGAIN_TRACK_GAIN=-3 dB", "REPLAYGAIN_TRACK_PEAK=0.9"]
+    metadata = [part for tag in tags for part in ("-metadata", tag)]
+    plain = tmp_path / "plain.mp3"
+    ffmpeg("-f", "lavfi", "-i", tone(440), plain)
+    ffmpeg("-i", plain, *metadata, "-c", "copy", path)
+    pmag("sounds", "add", path, "--name", "dry")
+    assert len(treat("--room", "0.3"))

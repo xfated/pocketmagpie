@@ -98,7 +98,6 @@ def test_speech_is_asked_sentence_by_sentence_and_stored_with_its_lines(ready):
     asked = seen["asked"]
     assert (asked["voice"], asked["lang"], asked["speed"]) == ("bf_emma", "en-gb", 0.9)
     assert asked["model"] == str(say.model_path())
-    assert asked["peak_decibels"] == say.PEAK_DECIBELS
     assert [(each["text"], each["pause"]) for each in asked["sentences"]] == [
         ("Now arriving.", 0),
         ("Sydney!", say.SENTENCE_PAUSE_SECONDS),
@@ -109,6 +108,13 @@ def test_speech_is_asked_sentence_by_sentence_and_stored_with_its_lines(ready):
     assert record.lines == made.lines
     assert [line.text for line in made.lines][1] == "Sydney!"
     assert made.path == sounds.path("hello")
+
+
+def test_a_short_form_of_a_title_does_not_end_a_sentence():
+    said = [
+        each.text for each in say.sentences("Next stop, St. Kilda. Dr. Lee is here.")
+    ]
+    assert said == ["Next stop, St. Kilda.", "Dr. Lee is here."]
 
 
 def test_the_announcer_adds_a_chime_and_a_room_that_plain_has_not(ready):
@@ -197,7 +203,6 @@ def test_each_preset_voice_is_pinned_and_nothing_else_is():
     wanted = {f"voices/{each.model}.bin" for each in voices.values()}
     files = say.model_list().files
     assert set(files) == wanted | {"onnx/model.onnx"}
-    assert all(name.endswith((".onnx", ".bin")) for name in files)
 
 
 class FakeKokoro:
@@ -209,9 +214,7 @@ class FakeKokoro:
         return np.full(2400 * len(text), 0.1, np.float32), 24000
 
 
-def test_the_program_joins_sentences_with_pauses_at_the_wanted_peak(
-    tmp_path, monkeypatch
-):
+def test_the_program_joins_sentences_with_pauses_at_full_scale(tmp_path, monkeypatch):
     package = ModuleType("kokoro_onnx")
     package.Kokoro = FakeKokoro
     monkeypatch.setitem(sys.modules, "kokoro_onnx", package)
@@ -230,7 +233,6 @@ def test_the_program_joins_sentences_with_pauses_at_the_wanted_peak(
                 "voice": "af_heart",
                 "lang": "en-us",
                 "speed": 1,
-                "peak_decibels": -6,
                 "sentences": [
                     {"text": "ab", "pause": 0},
                     {"text": "abc", "pause": 0.5},
@@ -248,4 +250,4 @@ def test_the_program_joins_sentences_with_pauses_at_the_wanted_peak(
         samples = np.frombuffer(made.readframes(made.getnframes()), "<i2")
     assert len(samples) == 24000
     assert samples[0] == 0 and samples[-1] == 0
-    assert np.abs(samples).max() == pytest.approx(32767 * 10 ** (-6 / 20), abs=2)
+    assert np.abs(samples).max() == 32767

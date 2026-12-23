@@ -275,7 +275,7 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     )
 
 
-class Timing(NamedTuple):
+class PlacedSpan(NamedTuple):
     begins: Seconds
     head: Seconds
     played: Seconds
@@ -285,20 +285,20 @@ class Timing(NamedTuple):
         return self.played - self.head
 
 
-def timing_of(use: Placed, path: Path) -> Timing:
+def span_of(use: Placed, path: Path) -> PlacedSpan:
     whole = read_sound(path)
     played = min(whole, use.length or whole)
     lead = facts_of(path).peak if use.align == "peak" else 0
-    return Timing(max(use.at - lead, 0), max(lead - use.at, 0), played)
+    return PlacedSpan(max(use.at - lead, 0), max(lead - use.at, 0), played)
 
 
 def effect_voice_of(
     number: int, use: Placed, reel: Reel, warnings: list[str]
 ) -> Voice | None:
     path = sounds.check(use.sound)
-    timing = timing_of(use, path)
-    begins, head = timing.begins, timing.head
-    if timing.heard <= 0:
+    span = span_of(use, path)
+    begins, head = span.begins, span.head
+    if span.heard <= 0:
         warnings.append(
             f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
         )
@@ -308,11 +308,11 @@ def effect_voice_of(
             f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
         )
         return None
-    if begins + timing.heard > reel.length:
+    if begins + span.heard > reel.length:
         warnings.append(
             f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
         )
-    chain = effect_voice(use, timing.heard, head, begins)
+    chain = effect_voice(use, span.heard, head, begins)
     return Voice(["-i", path], chain, hash_of(path))
 
 
@@ -323,7 +323,7 @@ def voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = join(*(source(cut, reel, warnings) for source in VOICE_SOURCES))
     if found.duck and not found.keys:
         warnings.append(
-            "The song is not ducked: no shot has sound and no placed sound is a voice."
+            "The song is not ducked: no shot has sound and no placed voice is heard."
         )
     return found
 

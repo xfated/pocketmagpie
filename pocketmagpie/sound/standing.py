@@ -138,9 +138,6 @@ def measured_sounds(
     found = []
     for (number, use, _), effect in zip(placed, alone, strict=True):
         stands_out, louder = compare(effect, under)
-        found_problem = problem(stands_out, louder, checks)
-        if use.voice and found_problem == "loud":
-            found_problem = None
         found.append(
             SoundLevel(
                 number=number,
@@ -148,7 +145,7 @@ def measured_sounds(
                 at=use.at,
                 stands_out=stands_out,
                 louder=louder,
-                problem=found_problem,
+                problem=problem(stands_out, None if use.voice else louder, checks),
             )
         )
     return SoundLevels(sounds=found, warnings=warnings)
