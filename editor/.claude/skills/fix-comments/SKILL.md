@@ -63,7 +63,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      if it must hold in every later draft, such as "first caption on the lyric at about
      11 s". Otherwise it is a one-off.
    - About how the user likes videos in general (pacing, how long shots hold, fonts,
-     effects, length), such as "cuts too fast, I can't focus on a scene": keep it with
+     effects, length), such as "the captions are too big". When a skill already says it,
+     follow the skill, say so and sort the comment without `--taste`. Otherwise keep it with
      `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
      "<their point, about the style>"` and add `--taste <id>`. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
@@ -72,8 +73,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      taste (such as "let an action finish before the cut" for craft): ask the user once
      whether to send it to the builder as a skill change (pmag-driver, "A tool that doesn't
      exist").
-   - Say in one line what was kept, such as "Kept as taste: hold a shot long enough to
-     follow it." Sorting again replaces the old sort.
+   - Say in one line what was kept, such as "Kept as taste: small captions." Sorting
+     again replaces the old sort.
 5. Make the smallest change that removes the cause:
    - another shot: `pmag edit swap <number> <shot>`;
    - longer or shorter: `pmag edit trim <number> --out <change>`;
