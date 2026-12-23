@@ -8,8 +8,9 @@ import shlex
 import socket
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterable
-from contextlib import suppress
+from collections.abc import AsyncIterator, Callable, Iterable
+from contextlib import asynccontextmanager, suppress
+from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -27,15 +28,20 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from pocketmagpie import (
+    cards,
     chat,
     colour,
+    edit,
+    film,
     health,
     pipeline,
     proxies,
     samples,
+    talk,
     techniques,
     tools,
 )
+from pocketmagpie import songs as song_library
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -53,10 +59,12 @@ from pocketmagpie.comments import (
     comments,
     keep_comment,
     live_tastes,
+    remove_comment,
     reopen_comment,
 )
-from pocketmagpie.machines import cancel_render
-from pocketmagpie.notes import brief
+from pocketmagpie.machines import Approval, answer, cancel_render
+from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
+from pocketmagpie.picks import mark_good, see_changes, tick, undo_changes
 from pocketmagpie.pitches import (
     behind,
     choose_pitch,
@@ -67,17 +75,21 @@ from pocketmagpie.pitches import (
     still_time,
 )
 from pocketmagpie.presets import FORMAT_NAME, presets
-from pocketmagpie.project import SongSettings, project_folder, project_settings
+from pocketmagpie.project import SongSettings, clean, project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.reference import (
+    add_reference,
+    free_reference_name,
     is_reference_name,
     list_references,
     newest_reference,
+    reference_path,
     references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
-from pocketmagpie.scan import File, library
+from pocketmagpie.scan import File, library, scan, scan_step
 from pocketmagpie.song import (
+    analyse_song,
     load_song,
     load_source,
     load_waveform,
@@ -96,6 +108,7 @@ from pocketmagpie.state import (
     actor,
     config,
     folder_settings,
+    frame_at,
     open_folder,
     recorded,
     storage,
@@ -103,17 +116,35 @@ from pocketmagpie.state import (
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
+    about_style,
     add_taste,
+    answer_guess,
     edit_taste,
+    guesses,
     remove_tastes,
     taste_rows,
 )
-from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.tools import (
+    choose_file,
+    choose_folder,
+    open_in_finder,
+    show_in_finder,
+)
 from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
+SONG_TYPES = ("public.audio", "public.movie")
+INSPO_TYPES = ("public.movie",)
+
+_talk = talk.Talk()
+
+
+@asynccontextmanager
+async def _stopping_claude_at_the_end(app: Starlette) -> AsyncIterator[None]:
+    yield
+    await run_in_threadpool(_talk.stop)
 
 
 def refuse_claude_start() -> None:
@@ -211,6 +242,25 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
+            Route("/api/scenes", _scenes),
+            _post("/api/picks", Picked, _pick),
+            _post("/api/picks/good", MarkedGood, _mark_good),
+            _post("/api/picks/undo", InFolder, _undo_picks),
+            _post("/api/picks/seen", InFolder, _see_picks),
+            _post("/api/describe", Described, _describe),
+            _post("/api/tag", Tagged, _tag),
+            Route("/api/talk", _talk_state),
+            _post("/api/talk", Said, _say),
+            _post("/api/talk/stop", InFolder, _stop_talk),
+            _post("/api/draft/make", InFolder, _make_draft),
+            _post("/api/draft/restore", Restored, _restore),
+            _post("/api/song/add", InFolder, _add_song),
+            _post("/api/song/from-inspo", Named, _song_from_inspo),
+            _post("/api/inspo/add", InFolder, _add_inspo),
+            _post("/api/clips/show", InFolder, _show_clips),
+            _post("/api/prepare", InFolder, _prepare),
+            _post("/api/approve", Answered, _approve),
+            _post("/api/clean", InFolder, _clean),
             Route("/api/status", _status),
             _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
@@ -218,9 +268,11 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/stop", InFolder, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
+            _post("/api/comment/remove", Removed, _remove_comment),
             _post("/api/reopen", Reopen, _reopen),
             Route("/api/taste", _taste),
             _post("/api/taste/add", NewTaste, _add_taste),
+            _post("/api/taste/answer", GuessAnswer, _answer_guess),
             _post("/api/taste/edit", EditedTaste, _edit_taste),
             _post("/api/taste/remove", RemovedTaste, _remove_taste),
             _post("/api/technique/rename", RenamedTechnique, _rename_technique),
@@ -242,9 +294,12 @@ def _app(address: str, key: str) -> Starlette:
             Route("/still/{id}", _still),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
+            Route("/poster/{name}", _poster),
+            Route("/film/{name}/{sheet:int}", _film),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
+        lifespan=_stopping_claude_at_the_end,
         exception_handlers={
             UserError: _explain,
             OSError: _explain,
@@ -290,7 +345,8 @@ class Open(State):
 
 def _open_folder(asked: Open) -> dict[str, Any]:
     with recorded(shlex.join(["open", str(asked.path)])):
-        open_folder(asked.path)
+        opened = open_folder(asked.path)
+    _talk.stop_work_elsewhere(opened.root)
     return _folders()
 
 
@@ -335,8 +391,19 @@ def _status(request: Request) -> Response:
             "project": project_status,
             "health": _health(folder),
             "claude": _claude_working(folder),
+            "requests": [
+                _request(each) for each in found.approvals if each.state == "pending"
+            ],
         }
     )
+
+
+def _request(asked: Approval) -> dict[str, Any]:
+    if asked.command == "sounds get":
+        words = f"Claude wants to download the sound {asked.inputs}."
+    else:
+        words = f"Claude asks to run pmag {asked.command} {asked.inputs}."
+    return {"id": asked.id, "words": words}
 
 
 def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
@@ -472,6 +539,22 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     return tracks
 
 
+def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]:
+    numbers = _part(lambda: cards.draft_numbers(folder, drafts))
+    found = _part(lambda: comments(folder))
+    shown = []
+    for video in drafts:
+        head = (video.alternative, video.revision)
+        facts = video.model_dump(mode="json")
+        if head in numbers:
+            facts["number"] = numbers[head]
+        if isinstance(found, list):
+            facts["changed"] = cards.draft_changes(numbers, head, found)
+            facts["open_notes"] = cards.open_notes(found, head)
+        shown.append(facts)
+    return shown
+
+
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     drafts = _unfinished(folder)
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
@@ -491,7 +574,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
         "ours": project_folder(folder) in _stops,
-        "drafts": [video.model_dump(mode="json") for video in drafts],
+        "drafts": _numbered_drafts(folder, drafts),
         "shown": shown and shown.name,
         "newest": newest and newest.name,
         "timeline": timeline,
@@ -507,7 +590,13 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     cut = load_revision(folder, head)
     length = sum(clip.length for clip in cut.clips)
     has_song = (project_folder(folder) / "beats.json").exists()
+    found = presets(folder)
+    known = found.formats.get(video.format)
+    fps = known.fps if known else found.defaults.fps
     return {
+        "fps": fps,
+        "frames": frame_at(length, fps),
+        "film": film.film_facts(),
         "length": length,
         "clips": [
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
@@ -830,6 +919,8 @@ def _taste(request: Request) -> Response:
             "kept": kept,
             "techniques": _technique_rows(),
             "samples": samples.listed(),
+            "about": about_style(),
+            "unsure": [each.model_dump() for each in guesses()],
         }
     )
 
@@ -1096,7 +1187,12 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
 
 def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     return [
-        {**each, "sheet": _if_listed(f"reference-{each['name']}.jpg", sheets)}
+        {
+            **each,
+            "sheet": _if_listed(f"reference-{each['name']}.jpg", sheets),
+            "fps": round(reference_path(folder, each["name"])[1].fps, 3),
+            "film": film.film_facts(),
+        }
         for each in list_references(folder)
     ]
 
@@ -1185,3 +1281,258 @@ def _send(folder: Folder, path: Path, media_type: str | None = None) -> Response
     if path.is_file() and path.resolve() == inside:
         return FileResponse(path, media_type=media_type)
     raise HTTPException(404)
+
+
+def _scenes(request: Request) -> Response:
+    folder = active_folder()
+    facts = _clip_facts(folder, [])
+    return JSONResponse(
+        {
+            "scenes": cards.scene_cards(folder, facts),
+            **cards.scene_summary(folder, _unfinished(folder)),
+        }
+    )
+
+
+class Picked(InFolder):
+    clips: Annotated[list[str], Field(min_length=1)]
+    ticked: bool
+    part: tuple[float, float] | None = None
+
+
+def _pick(asked: Picked) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["picks", "tick" if asked.ticked else "untick", *asked.clips]
+    if asked.part:
+        words += ["--part", f"{asked.part[0]:g}-{asked.part[1]:g}"]
+    with recorded(logged(words)):
+        tick(folder, asked.clips, asked.ticked, part=asked.part)
+    return {}
+
+
+class MarkedGood(InFolder):
+    clip: str
+    good: bool
+
+
+def _mark_good(asked: MarkedGood) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(logged(["picks", "good" if asked.good else "not-good", asked.clip])):
+        mark_good(folder, [asked.clip], asked.good)
+    return {}
+
+
+def _undo_picks(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("picks undo"):
+        undo_changes(folder)
+    return {}
+
+
+def _see_picks(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("picks seen"):
+        see_changes(folder)
+    return {}
+
+
+class Described(InFolder):
+    clip: str
+    text: str
+
+
+def _describe(asked: Described) -> dict[str, Any]:
+    folder = asked.open()
+    if not asked.text.strip():
+        clip_file(folder, asked.clip)
+        with recorded(logged(["notes", "remove", asked.clip])):
+            if asked.clip in owner_notes(folder):
+                remove_note(folder, asked.clip)
+        return {}
+    with recorded(logged(["notes", "set", asked.clip, "--", asked.text])):
+        set_note(folder, asked.clip, asked.text)
+    return {}
+
+
+class Tagged(InFolder):
+    clip: str
+    tag: str
+    on: bool
+
+
+def _tag(asked: Tagged) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["tags", "add" if asked.on else "remove", asked.tag, asked.clip]
+    with recorded(logged(words)):
+        cards.set_tag(folder, asked.clip, asked.tag, asked.on)
+    return {}
+
+
+def _talk_state(request: Request) -> Response:
+    return JSONResponse(_talk.state(active_folder()))
+
+
+class Said(InFolder):
+    text: str
+
+
+def _say(asked: Said) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("talk"):
+        _talk.send(folder, asked.text)
+    return {}
+
+
+def _stop_talk(asked: InFolder) -> dict[str, Any]:
+    asked.open()
+    with recorded("talk --stop"):
+        _talk.stop()
+    return {}
+
+
+def _make_draft(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("draft make"):
+        _talk.send(folder, talk.NEXT_DRAFT_MESSAGE)
+    return {}
+
+
+class Restored(InFolder):
+    alternative: str
+    revision: int
+
+
+def _restore(asked: Restored) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["edit", "restore", str(asked.revision)]
+    with recorded(logged([*words, "--alternative", asked.alternative])):
+        edit.restore(folder, asked.revision, asked.alternative)
+    return {}
+
+
+def _use_song(
+    folder: Folder, words: list[str], place: Callable[[], object], *, afresh: bool
+) -> None:
+    with recorded(logged(["song", *words])):
+        place()
+        known = partial(song_library.known_beats, folder)
+        analyse_song(folder, known, afresh=afresh)
+
+
+def _add_song(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    chosen = choose_file("Choose a song, or a video with its sound", SONG_TYPES)
+    if chosen:
+        asked.open()
+        take = partial(song_library.take, folder, chosen, None)
+        _use_song(folder, [str(chosen)], take, afresh=True)
+    return {}
+
+
+class Named(InFolder):
+    name: str
+
+
+def _song_from_inspo(asked: Named) -> dict[str, Any]:
+    folder = asked.open()
+    source, _ = reference_path(folder, asked.name)
+    take = partial(song_library.take_reference, folder, source, asked.name, None)
+    _use_song(folder, ["--reference", asked.name], take, afresh=False)
+    return {}
+
+
+def _add_inspo(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    chosen = choose_file("Choose a video you like", INSPO_TYPES)
+    if chosen:
+        asked.open()
+        name = free_reference_name(folder, chosen)
+        words = ["reference", "add", str(chosen), "--name", name]
+        with recorded(logged(words)):
+            add_reference(folder, chosen, name)
+    return {}
+
+
+def _show_clips(asked: InFolder) -> dict[str, Any]:
+    open_in_finder(asked.open().root)
+    return {}
+
+
+def _prepare(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+
+    def work() -> dict[str, Any]:
+        if scan_step(folder).status(needs={}).status != "ready":
+            with recorded("scan"):
+                scan(folder)
+        with recorded("proxies"):
+            return make_proxies(folder).model_dump()
+
+    return _stoppable(project_folder(folder), work)
+
+
+class Removed(InFolder):
+    id: int
+
+
+def _remove_comment(asked: Removed) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(logged(["comments", "--remove", str(asked.id)])):
+        remove_comment(folder, asked.id)
+    return {}
+
+
+class Answered(InFolder):
+    id: str
+    yes: bool
+
+
+def _approve(asked: Answered) -> dict[str, Any]:
+    folder = asked.open()
+    words = ["approve", asked.id, *([] if asked.yes else ["--decline"])]
+    with recorded(logged(words)):
+        answer(folder, asked.id, approve=asked.yes)
+    return {}
+
+
+def _clean(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded("clean"):
+        return {"freed": clean(folder, [], False)}
+
+
+class GuessAnswer(State):
+    id: str
+    yes: bool
+
+
+def _answer_guess(asked: GuessAnswer) -> dict[str, Any]:
+    said = "--yes" if asked.yes else "--no"
+    with recorded(logged(["taste", "unsure", "answer", asked.id, said])):
+        note = answer_guess(asked.id, asked.yes)
+    return {"note": note}
+
+
+def _source_video(request: Request) -> tuple[Folder, Path]:
+    name = request.path_params["name"]
+    if request.query_params.get("kind") != "inspo":
+        return _made(name)
+    folder = active_folder()
+    path = references_folder(folder) / f"{name}.mp4"
+    inside = folder.root.resolve() / path.relative_to(folder.root)
+    if not is_reference_name(name) or not path.is_file() or path.resolve() != inside:
+        raise HTTPException(404)
+    return folder, path
+
+
+def _poster(request: Request) -> Response:
+    folder, source = _source_video(request)
+    return _send(folder, film.poster(folder, source))
+
+
+def _film(request: Request) -> Response:
+    folder, source = _source_video(request)
+    path = film.frame_sheet(folder, source, request.path_params["sheet"])
+    if not path:
+        raise HTTPException(404)
+    return _send(folder, path)
