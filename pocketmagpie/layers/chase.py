@@ -297,8 +297,7 @@ def _fill(
     cv2.fillPoly(drawn, [exact], value, cv2.LINE_8, SUBPIXEL_BITS)
 
 
-def _painted(fills: list[Fill], light: Colour, window: tuple[int, ...]) -> Patch | None:
-    """Premultiplied RGBA of the fills, as far as they lie inside the window."""
+def _premultiplied(fills: list[Fill], light: Colour, window: tuple[int, ...]) -> Patch | None:
     everything = np.concatenate([fill.outline for fill in fills])
     low = np.maximum(np.floor(everything.min(0)) - 1, window[:2]).astype(int)
     high = np.minimum(np.ceil(everything.max(0)) + 1, window[2:]).astype(int)
@@ -329,7 +328,6 @@ def _painted(fills: list[Fill], light: Colour, window: tuple[int, ...]) -> Patch
 
 
 def _over(under: Picture, top: Picture) -> Picture:
-    """Both premultiplied."""
     showing = 255 - top[..., 3:].astype(np.uint16)
     below = (under.astype(np.uint16) * showing + 127) // 255
     return np.asarray(np.minimum(top + below, 255), np.uint8)
@@ -367,7 +365,6 @@ def _row_knots(seed: int) -> NDArray[np.float64]:
 
 
 def smeared(patch: Patch, back: Outline, stage: Stage, ground: float) -> Patch:
-    """Dry-brush trails: every row is dragged back by its own length, with hard ends."""
     length = math.hypot(*back)
     if length < LEAST_TRAIL_UNITS * stage.ppu:
         return patch
@@ -394,7 +391,6 @@ def smeared(patch: Patch, back: Outline, stage: Stage, ground: float) -> Patch:
 
 
 def _world(stage: Stage, scene: Affine) -> Matrix:
-    """From cat units, y down from the ground, to pixels of the picture."""
     camera = np.array([*scene, 0, 0, 1], float).reshape(3, 3)
     across = stage.way * stage.ppu
     return np.asarray(camera @ _move(*stage.ground) @ _scale(across, stage.ppu))
@@ -427,7 +423,7 @@ def _animal(
     trail = math.ceil(math.hypot(*back)) + 2
     height, width = page.shape[:2]
     reachable = (-trail, -trail, width + trail, height + trail)
-    if patch := _painted(fills, stage.light, reachable):
+    if patch := _premultiplied(fills, stage.light, reachable):
         ground = float(_placed(world, np.zeros((1, 2)))[0, 1])
         _put(page, smeared(patch, back, stage, ground))
 
@@ -444,7 +440,7 @@ def _shadows(page: Picture, stage: Stage, world: Matrix, frame: Frame) -> None:
         wide = width * (1 - 0.3 * height)
         flat = _ellipse(body.x, SHADOW_BELOW, wide, SHADOW_HIGH)
         fills = [Fill("ink", _placed(world, flat))]
-        _put(page, _painted(fills, stage.light, window), strength)
+        _put(page, _premultiplied(fills, stage.light, window), strength)
 
 
 def _dust_fills(puff: Puff, world: Matrix, seed: int) -> list[Fill]:
@@ -477,7 +473,7 @@ def picture(frame: Frame, stage: Stage, size: tuple[int, int]) -> Picture:
         lost = world @ _move(feather.x, -feather.height) @ _turn(feather.turn)
         extras += _shapes(assets().feather, lost)
     if extras:
-        _put(page, _painted(extras, stage.light, window))
+        _put(page, _premultiplied(extras, stage.light, window))
     bird = _actor(world, frame.bird.body, assets().magpie.size)
     _animal(
         page,

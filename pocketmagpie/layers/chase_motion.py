@@ -139,8 +139,7 @@ def _slopes(keys: Track) -> list[float]:
     return [start, *inner, end]
 
 
-def travelling(keys: Track, at: Seconds) -> float:
-    """Smooth through the keys without overshoot, and on at the end speeds outside them."""
+def smoothly_through(keys: Track, at: Seconds) -> float:
     slopes = _slopes(keys) if len(keys) > 1 else [0.0]
     if at <= keys[0][0]:
         return keys[0][1] + slopes[0] * (at - keys[0][0])
@@ -168,8 +167,8 @@ def stepped(keys: Track, at: Seconds) -> float:
 
 def body_at(mover: Mover, at: Seconds) -> Body:
     return Body(
-        travelling(mover.x, at),
-        travelling(mover.height, at),
+        smoothly_through(mover.x, at),
+        smoothly_through(mover.height, at),
         eased(mover.turn, at),
         eased(mover.stretch, at),
         eased(mover.smear, at),
@@ -180,21 +179,20 @@ def body_at(mover: Mover, at: Seconds) -> Body:
 def _moved(mover: Mover, at: Seconds, smear_seconds: Seconds) -> tuple[float, float]:
     before = at - smear_seconds
     return (
-        travelling(mover.x, at) - travelling(mover.x, before),
-        travelling(mover.height, at) - travelling(mover.height, before),
+        smoothly_through(mover.x, at) - smoothly_through(mover.x, before),
+        smoothly_through(mover.height, at) - smoothly_through(mover.height, before),
     )
 
 
-def ran(mover: Mover, at: Seconds) -> float:
-    """How far it has run forwards since its first key: turning round keeps the legs going the right way."""
+def run_forwards(mover: Mover, at: Seconds) -> float:
     total, since = 0.0, mover.x[0][0]
     facing = mover.facing[0][1]
     for time, turned in mover.facing[1:]:
         if at < time:
             break
-        total += facing * (travelling(mover.x, time) - travelling(mover.x, since))
+        total += facing * (smoothly_through(mover.x, time) - smoothly_through(mover.x, since))
         since, facing = time, turned
-    return total + facing * (travelling(mover.x, at) - travelling(mover.x, since))
+    return total + facing * (smoothly_through(mover.x, at) - smoothly_through(mover.x, since))
 
 
 def pose_points(pose: Pose) -> np.ndarray:
@@ -214,7 +212,6 @@ def pose_points(pose: Pose) -> np.ndarray:
 
 
 def gallop(strides: float) -> np.ndarray:
-    """A closed Catmull-Rom curve through the drawings of one stride."""
     cat = assets().cat
     drawings = [pose_points(cat.poses[name]) for name in cat.gallop]
     position = (strides % 1) * len(drawings)
@@ -234,7 +231,7 @@ def gallop(strides: float) -> np.ndarray:
 
 def cat_pose(tracks: CatTracks, at: Seconds, varied: Variation) -> Points:
     cat = assets().cat
-    pose = gallop(ran(tracks, at) / cat.stride + varied.stride_phase)
+    pose = gallop(run_forwards(tracks, at) / cat.stride + varied.stride_phase)
     weights = {name: eased(keys, at) for name, keys in tracks.poses.items()}
     pose = pose * (1 - sum(weights.values()))
     for name, weight in weights.items():
@@ -333,7 +330,6 @@ def seen(chase: Chase, at: Seconds, pace: float, varied: Variation, view: View) 
 def shown_between(
     chase: Chase, pace: float, varied: Variation, view: View
 ) -> tuple[Seconds, Seconds] | None:
-    """From when the first animal enters the view until the last one has left it."""
 
     def visible(step: int) -> bool:
         return seen(chase, step * SEARCH_STEP, pace, varied, view)
