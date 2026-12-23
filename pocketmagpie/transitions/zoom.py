@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
-from pocketmagpie.keys import EASES_LISTED
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED
 from pocketmagpie.layers.radial import Aim, aim_at, radial_zoom
 from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
@@ -52,7 +52,7 @@ def zoom(
         CutEase,
         Field(
             description="How the zoom runs over the whole length, into the cut and "
-            f"out of it as one move: {EASES_LISTED} linear keeps one speed through "
+            f"out of it as one move: {EASES_THAT_STAY_LISTED} linear keeps one speed through "
             "the cut. Left out, it speeds up into the cut and slows down after it."
         ),
     ] = None,

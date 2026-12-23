@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import LUMA_AS_GREY, Fraction
-from pocketmagpie.keys import EASES_LISTED, Ease, eased
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED, Ease, EaseThatStays, eased
 from pocketmagpie.layers.threshold import opened_through
 from pocketmagpie.transitions.base import Window, eased_weights, transition
 
@@ -15,8 +15,10 @@ SOFT = 0.3
 def mix(
     on: Window,
     ease: Annotated[
-        Ease,
-        Field(description=f"How the blend moves over its length: {EASES_LISTED}"),
+        EaseThatStays,
+        Field(
+            description=f"How the blend moves over its length: {EASES_THAT_STAY_LISTED}"
+        ),
     ] = "linear",
     first: Annotated[
         First,
