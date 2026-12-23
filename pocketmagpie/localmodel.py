@@ -36,6 +36,13 @@ OFFLINE = {
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
 }
 
+# Behind a company's proxy, a download fails without them. Such a network can also refuse
+# Hugging Face's own transfer service, which HF_HUB_DISABLE_XET turns off.
+NETWORK_SETTINGS = (
+    *("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"),
+    *("SSL_CERT_FILE", "HF_HUB_DISABLE_XET"),
+)
+
 
 class ModelList(State):
     repo: str
@@ -47,7 +54,7 @@ class ModelList(State):
         return self.revision is not None and bool(self.files)
 
 
-def runs_here() -> bool:
+def on_apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
@@ -62,6 +69,10 @@ def environment(*, offline: bool) -> dict[str, str]:
     env = {"HOME": str(Path.home()), "HF_HUB_DISABLE_TELEMETRY": "1"}
     if offline:
         env |= OFFLINE
+    else:
+        env |= {
+            name: os.environ[name] for name in NETWORK_SETTINGS if name in os.environ
+        }
     if cache := os.environ.get("UV_CACHE_DIR"):
         env["UV_CACHE_DIR"] = cache
     return env
@@ -151,17 +162,40 @@ def run_engine(
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
+    run_model(
+        run,
+        [packages_python(engine), engine, *arguments],
+        what=what,
+        failure=failure,
+        timeout=timeout,
+        scratch=scratch,
+        settings=settings,
+    )
+
+
+def run_model(
+    run: Callable[..., None],
+    command: list[str | Path],
+    *,
+    what: str,
+    failure: str,
+    timeout: float,
+    scratch: Path,
+    settings: HealthSettings,
+    **options: Path,
+) -> None:
     health.wait_for_room(f"the {what}", settings)
     with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
-            [packages_python(engine), engine, *arguments],
+            command,
             env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
             what=what,
             failure=failure,
             guard=health.critical_guard(settings),
+            **options,
         )
 
 
@@ -173,10 +207,6 @@ def fetch_pinned(
     fetch_command: str,
     run: Callable[..., None] = run_program,
 ) -> None:
-    if not runs_here():
-        raise UserError(
-            f"The {what} runs only on a Mac with Apple silicon, so it isn't fetched here."
-        )
     if not listed.pinned:
         raise UserError(
             f"The {what} isn't pinned yet, so it can't be fetched. "

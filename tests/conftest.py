@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import presets
+from pocketmagpie import presets, reference
 
 LIMIT = int(os.environ.get("PMAG_TEST_MEMORY_MB", "2048")) << 20
 finished = threading.Event()
@@ -88,6 +88,12 @@ def software_video(request, monkeypatch):
         monkeypatch.setattr(presets, "HARDWARE", False)
 
 
+@pytest.fixture(autouse=True)
+def no_rapidocr(monkeypatch):
+    """Off a Mac, a reading with RapidOCR made a test 40 times slower."""
+    monkeypatch.setattr(reference, "find_spec", lambda name: None)
+
+
 def real_config() -> Path:
     return Path.home() / ".pocketmagpie/config.json"
 
@@ -155,7 +161,7 @@ def memory_is_normal(monkeypatch):
 def mac(monkeypatch):
     from pocketmagpie import localmodel
 
-    monkeypatch.setattr(localmodel, "runs_here", lambda: True)
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: True)
 
 
 @pytest.fixture

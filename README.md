@@ -21,8 +21,12 @@ changes often, so expect some rough edges.
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows,
-  Linux or Intel Macs.
+- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows or
+  Intel Macs. It also works on Linux x86_64, where other models that run on the processor
+  stand in for Apple's: llama.cpp watches clips, D-FINE and SAM 2.1 find and cut out people
+  and things, RapidOCR reads text on screen and YAMNet names sounds. They find less than on a
+  Mac (no faces for framing, for one), and watching takes a minute or two for each part of
+  a clip. The app and `pmag chat` are still written for a Mac.
 - A paid Claude plan (Pro, Max or Team, for example) or an Anthropic API account. Claude does
   the editing through [Claude Code](https://code.claude.com/docs/en/setup), which the free
   plan doesn't include.
@@ -59,6 +63,12 @@ of your Mac and says how to fix anything that is wrong. If a step fails, run `ju
 ```bash
 echo "alias pmag='uv run --project \"$PWD\" pmag'" >> ~/.zshrc && source ~/.zshrc
 ```
+
+### On Linux
+
+On Linux x86_64, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) and follow step 2
+above, which runs `just setup`. Install Claude Code as
+[its own docs](https://code.claude.com/docs/en/setup) say.
 
 ## Make your first video
 
@@ -550,8 +560,9 @@ except the voice model: get that one with `pmag models fetch voice`.
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song |
 | Speech model | Turns speech into text, for captions |
-| Video model | Watches your clips and writes down what happens (about 3 GB) |
+| Video model | Watches your clips and writes down what happens (about 3 GB; run by llama.cpp on Linux) |
 | Cut-out model | Cuts out and follows things in a shot |
+| Subject finder and sound model (Linux only) | Find people and things, and name sounds; a Mac has Apple's own |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |

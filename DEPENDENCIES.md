@@ -18,8 +18,13 @@ are covered by the automatic checks below.
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program with Node 22.19 or newer and its usage reports off. Installed by `pmag models fetch text`, without running any package's own code, with the Chrome headless shell that it downloads. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
 | mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, installed by `pmag models fetch watch`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
-| SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, installed by `pmag models fetch cutouts`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
-| Kokoro-82M (ONNX weights and seven voices), kokoro-onnx 0.6.1, onnxruntime, phonemizer, espeak-ng (in espeakng-loader) | Speech from text with `pmag sounds say`, in `pocketmagpie/engines/say_onnx.py`. A separate program with its own lock file, installed only by `pmag models fetch voice`, not by the project's `uv sync`; it runs only on a Mac with Apple silicon, and with no network. phonemizer and espeak-ng are GPL: only that program loads them, and `pmag` never does | hexgrad (Kokoro), onnx-community (ONNX weights), thewh1teagle (kokoro-onnx, espeakng-loader), Microsoft (onnxruntime), bootphon (phonemizer), espeak-ng | Apache 2.0 (Kokoro), MIT (kokoro-onnx, onnxruntime, espeakng-loader), GPL 3.0 (phonemizer, espeak-ng) | Machine learning |
+| SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, installed by `pmag models fetch cutouts`, not by the project's `uv sync`; it runs with no network, on the graphics chip of a Mac with Apple silicon or on the processor elsewhere. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
+| Kokoro-82M (ONNX weights and seven voices), kokoro-onnx 0.6.1, onnxruntime, phonemizer, espeak-ng (in espeakng-loader) | Speech from text with `pmag sounds say`, in `pocketmagpie/engines/say_onnx.py`. A separate program with its own lock file, installed only by `pmag models fetch voice`, not by the project's `uv sync`; it runs with no network. phonemizer and espeak-ng are GPL: only that program loads them, and `pmag` never does | hexgrad (Kokoro), onnx-community (ONNX weights), thewh1teagle (kokoro-onnx, espeakng-loader), Microsoft (onnxruntime), bootphon (phonemizer), espeak-ng | Apache 2.0 (Kokoro), MIT (kokoro-onnx, onnxruntime, espeakng-loader), GPL 3.0 (phonemizer, espeak-ng) | Machine learning |
+| RapidOCR 3.10.1, with the PP-OCR models inside its package | Reads text on screen where there is no Apple Vision. Not installed on a Mac | RapidAI; models by PaddlePaddle | Apache 2.0 | Machine learning |
+| onnxruntime (in the app) | Runs the RapidOCR models. Not installed on a Mac | Microsoft | MIT | Machine learning |
+| ai-edge-litert 2.4.1 and YAMNet (`yamnet.tflite`) | Names sounds where there is no Apple Sound Analysis. The model is Google's own file, downloaded only by `pmag models fetch` from `storage.googleapis.com` and checked against a pinned SHA-256. Not on a Mac | Google | Apache 2.0 | Machine learning |
+| D-FINE small (COCO weights, `ustc-community/dfine-small-coco`) | Finds people and things where there is no Apple Vision; SAM 2.1 cuts them out. It runs in the SAM 2.1 program, with no new package. Not fetched on a Mac | D-FINE's authors at USTC | Apache 2.0 | Machine learning |
+| Qwen3-VL-4B-Instruct (GGUF weights) | Watches clips on Linux, run by llama.cpp | Qwen (Alibaba) | Apache 2.0 | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
 | **Website** | | | | |
@@ -36,7 +41,9 @@ are covered by the automatic checks below.
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
 | node@24 | Runs the program that draws text, and npm installs it. Keg-only, so it never replaces a Node you have | OpenJS Foundation | MIT; run as a separate program | JavaScript runtime |
 | whisper.cpp | Speech to text with the time of each word | ggml-org (github.com/ggml-org/whisper.cpp) | MIT; run as a separate program | Captions and lyrics |
+| llama.cpp (Linux only) | Runs the video model that watches clips, with no network | ggml-org (github.com/ggml-org/llama.cpp) | MIT; run as a separate program | Machine learning |
 | exiftool | Camera details | Phil Harvey | Artistic or GPL; run as a separate program | Media formats |
+| lsof | Sees whether a program `pmag` started connects to the internet. A Mac has it; installed only on Linux, when missing | Victor Abell and the lsof-org maintainers | The lsof licence, permissive | Operating system interface |
 | tmux | Splits the terminal for the shell's AI mode | Nicholas Marriott and contributors | ISC; run as a separate program | Terminal handling |
 | Google Chrome | Shows the app | Google | Proprietary; installed only if missing | Browser |
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
@@ -61,7 +68,14 @@ hashes in `watch_models.json`.
 The SAM 2.1 program is the same: its packages are locked in
 `pocketmagpie/engines/sam_torch.py.lock` and installed into
 `~/.pocketmagpie/engines/sam_torch`, and its weights are downloaded only by
-`pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
+`pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`. On Linux
+its torch and torchvision come from PyTorch's CPU index, as the project's torch does, because
+PyPI's bring several GB of CUDA libraries.
+
+On Linux the detector's weights are downloaded only by `pmag models fetch subjects`, at the
+revision and file hashes in `find_models.json`, and the video model's only by
+`pmag models fetch watch`, at those in `watch_gguf_models.json`. Both lists are in
+`pocketmagpie/engines/`.
 
 The voice program is the same: its packages are locked in
 `pocketmagpie/engines/say_onnx.py.lock` and installed into

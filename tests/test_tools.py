@@ -465,6 +465,36 @@ def test_a_program_and_all_below_it_are_watched_but_an_exempt_launcher(monkeypat
 
 
 @pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        ("darwin", "/opt/homebrew/opt/node@24/bin"),
+        ("linux", "/home/linuxbrew/.linuxbrew/opt/node@24/bin"),
+    ],
+)
+def test_homebrew_formulas_are_where_the_platform_puts_them(
+    monkeypatch, platform, expected
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert tools.homebrew_bin("node@24") == expected
+
+
+@pytest.mark.parametrize(
+    ("platform", "on_path", "expected"),
+    [
+        ("darwin", "/elsewhere/lsof", "/usr/sbin/lsof"),
+        ("linux", "/elsewhere/lsof", "/elsewhere/lsof"),
+        ("linux", None, "/usr/bin/lsof"),
+    ],
+)
+def test_lsof_is_found_where_the_platform_puts_it(
+    monkeypatch, platform, on_path, expected
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(tools.shutil, "which", lambda name: on_path)
+    assert tools.lsof_path() == expected
+
+
+@pytest.mark.parametrize(
     "listed, seen",
     [
         ("echo p9; echo 'n1.1.1.1:5->8.8.8.8:443'; exit 1", ["8.8.8.8"]),

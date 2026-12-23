@@ -237,7 +237,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   <style>` makes the sound. `plain` (the default) is the voice as it is. `announcer` is a
   two-note chime and then the voice as in a station hall, all in one sound, with the words
   1.35 s in. `--speed` (0.5 to 2), `--chime` and `--no-chime` change the style. It speaks
-  English only, on a Mac. The voices are the model's own fixed set, and there is no way to
+  English only. The voices are the model's own fixed set, and there is no way to
   copy someone's voice with them. If the voice model is missing, ask the user before
   `pmag models fetch voice`, a download of several hundred MB.
 - The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or

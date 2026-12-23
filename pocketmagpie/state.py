@@ -1137,10 +1137,10 @@ class MotionSettings(State):
 class CutoutsSettings(State):
     engine: Literal["sam", "vision"] = Field(
         default="sam",
-        description="What cuts out a thing at --at: sam (the SAM 2.1 model, which "
-        "also finds trees and cars; needs Apple silicon and `pmag models fetch "
-        "cutouts`) or vision (Apple Vision, which misses scenery). People are always "
-        "cut out by Apple Vision.",
+        description="What cuts out a thing at --at (it doesn't apply to people): "
+        "sam (the SAM 2.1 model, which also finds trees and cars; needs `pmag models "
+        "fetch cutouts`) or vision (Apple Vision, or off a Mac the subject finder; "
+        "both miss scenery).",
     )
     detail: Literal["fast", "careful"] = Field(
         default="fast",

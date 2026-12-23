@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import cutout_checks, sam
+from pocketmagpie import cutout_checks, sam, subjects
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
@@ -42,6 +42,10 @@ FORMAT_VERSION = 2
 LAND_EARLIER_FIX = "land the piece earlier, move `in` earlier, or end the inset earlier"
 NO_SUBJECT_FIX = "try the other --of, or another range."
 NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
+NEEDS_SUBJECT_FINDER = (
+    "Cutting out people, or a thing that no point names, needs the subject finder. "
+    f"Fix: run: {subjects.FETCH_COMMAND}"
+)
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
@@ -399,9 +403,15 @@ def sam_point(target: Target, settings: CutoutsSettings) -> Point | None:
     return None
 
 
-def _engine_key(target: Target, settings: CutoutsSettings) -> list[Any]:
-    if sam_point(target, settings) is None:
-        engine: list[Any] = ["vision", settings.quality, settings.follow, settings.fill]
+def _engine_key(
+    target: Target, settings: CutoutsSettings, finder: bool = False
+) -> list[Any]:
+    if sam_point(target, settings) is None and finder:
+        revisions = [subjects.model_list().revision, sam.model_list().revision]
+        engine: list[Any] = ["dfine+sam2", *revisions, settings.follow]
+        engine += [settings.fill]
+    elif sam_point(target, settings) is None:
+        engine = ["vision", settings.quality, settings.follow, settings.fill]
     else:
         revision = sam.model_list().revision
         engine = ["sam", revision, settings.detail, target.guess.value]
@@ -417,6 +427,25 @@ def cache_path(
     target: Target,
     settings: CutoutsSettings,
 ) -> Path:
+    made = (folder, proxy, start, end, target)
+    vision_or_sam = _keyed_path(*made, _engine_key(target, settings))
+    if (
+        sys.platform == "darwin"
+        or sam_point(target, settings)
+        or vision_or_sam.exists()
+    ):
+        return vision_or_sam
+    return _keyed_path(*made, _engine_key(target, settings, finder=True))
+
+
+def _keyed_path(
+    folder: Folder,
+    proxy: Path,
+    start: Seconds,
+    end: Seconds,
+    target: Target,
+    engine_key: list[Any],
+) -> Path:
     stat = proxy.stat()
     wanted = [
         FORMAT_VERSION,
@@ -427,7 +456,7 @@ def cache_path(
         rounded(end),
         target.of.value,
         target.at,
-        _engine_key(target, settings),
+        engine_key,
     ]
     name = f"{short_fingerprint(wanted, 24)}.npz"
     return cutout_checks.masks_folder(folder) / name
@@ -685,8 +714,14 @@ def saved_cutouts(
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
     if not found.path.exists():
+        point = sam_point(target, folder_settings(folder).cutouts)
+        first = ""
+        if sys.platform == "darwin":
+            first = "on a Mac, "
+        elif point is None and not subjects.installed():
+            first = f"run {subjects.FETCH_COMMAND}, "
         raise UserError(
-            f"{named} has no saved cut-out. Fix: on a Mac, run {command}, "
+            f"{named} has no saved cut-out. Fix: {first}run {command}, "
             f"then {afterwards}"
         )
     _saved_report(found.path)
@@ -753,6 +788,37 @@ def _steadied(
     )
 
 
+def _finder_mattes(
+    folder: Folder,
+    pictures: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    total: int,
+    of: Of,
+) -> Iterator[list[Matte]]:
+    with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
+        frames = Path(made) / "frames.npy"
+        count = _write_pictures(pictures, frames, total, size)
+        if not count:
+            return
+        limits = folder_settings(folder).health
+        found = subjects.mattes(frames, count, limits)
+    shape = (size[1], size[0])
+    for each in found:
+        yield _mattes_of(each, of, shape)
+
+
+def _mattes_of(
+    found: list[tuple[Packed, bool]], of: Of, shape: tuple[int, int]
+) -> list[Matte]:
+    if of is Of.things:
+        return [unpack(bits, shape) for bits, _ in found]
+    people = [bits for bits, person in found if person]
+    if not people:
+        return []
+    together = unpack(np.bitwise_or.reduce(people), shape)
+    return [together] if together.any() else []
+
+
 def clip_cutouts(
     folder: Folder,
     clip: str,
@@ -760,22 +826,28 @@ def clip_cutouts(
     end: Seconds | None,
     target: Target,
 ) -> CutoutsReport:
-    if sys.platform != "darwin":
-        raise UserError("Cut-outs need a Mac (Apple Vision).")
+    settings = folder_settings(folder).cutouts
     found = _located(folder, clip, start, end, target, "change --start or --end.")
     if found.path.exists():
         return _saved_report(found.path)
-    settings = folder_settings(folder).cutouts
+    point = sam_point(target, settings)
+    finder = point is None and sys.platform != "darwin"
+    if finder and not subjects.installed():
+        raise UserError(NEEDS_SUBJECT_FINDER)
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
     pictures = pictures_of(found.proxy, size, first, total, found.rate)
-    point = sam_point(target, settings)
     if point is not None:
         sam.check_ready()
         kept = _sam_mattes(folder, pictures, size, total, target, settings)
     else:
+        if finder:
+            subjects.check_ready()
+            mattes = _finder_mattes(folder, pictures, size, total, target.of)
+        else:
+            mattes = mattes_in(pictures, target.of, settings.quality)
         kept = follow(
-            mattes_in(pictures, target.of, settings.quality),
+            mattes,
             target.at,
             settings.follow,
             settings.fill,

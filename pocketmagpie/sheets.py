@@ -1,5 +1,4 @@
 import math
-import sys
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
@@ -34,7 +33,7 @@ from pocketmagpie.edit import (
     starts_before_the_end,
 )
 from pocketmagpie.effects import Use, magpie
-from pocketmagpie.framing import Box, Subject, view
+from pocketmagpie.framing import Box, Subject, can_find_subjects, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import (
@@ -690,7 +689,7 @@ def _people_in(action: Action, subjects: SavedSubjects) -> bool | None:
     if action.names_people:
         return True
     seconds = subjects.get(action.file)
-    if sys.platform != "darwin" or not seconds:
+    if not can_find_subjects() or not seconds:
         return None
     during = seconds_during(list(seconds), action.start, action.end)
     return any(subject.kind == "person" for second in during for subject in second)

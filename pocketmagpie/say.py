@@ -188,11 +188,6 @@ def styled(
 
 
 def check_ready(voice: str, run: Callable[..., None] = run_program) -> None:
-    if not localmodel.runs_here():
-        raise UserError(
-            "Speech from text needs a Mac with Apple silicon. Fix: record the words "
-            "and add them with: pmag sounds add <file>"
-        )
     needed = ["onnx/model.onnx", f"voices/{voice}.bin"]
     if not all((model_path() / each).is_file() for each in needed):
         raise UserError(

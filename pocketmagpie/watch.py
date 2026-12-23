@@ -702,10 +702,13 @@ def _whole_if_it_can_be(number: float) -> float:
 
 
 def _older_sources(watcher: Watcher, settings: WatchSettings) -> list[str]:
-    asked_now = Asked(watcher.version, CLIP_VIEWING.version)
     return [
-        _asked_source(watcher, settings, asked, written_as)
-        for asked in (asked_now, *CLIP_NOTES_STILL_GOOD)
+        _asked_source(asked_of, settings, asked, written_as)
+        for asked_of in (watcher, *eyes.others_whose_notes_count(watcher))
+        for asked in (
+            Asked(asked_of.version, CLIP_VIEWING.version),
+            *CLIP_NOTES_STILL_GOOD,
+        )
         for written_as in (_whole_if_it_can_be, float)
     ]
 

@@ -1,4 +1,5 @@
 import json
+import sys
 from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -36,16 +37,17 @@ def model_path() -> Path:
     return MODEL_FOLDER.expanduser().resolve()
 
 
+def _vision_instead() -> str:
+    if sys.platform != "darwin":
+        return ""
+    return f", or use Apple Vision instead: {USE_VISION}"
+
+
 def check_ready(run: Callable[..., None] = run_program) -> None:
-    if not localmodel.runs_here():
-        raise UserError(
-            "Cutting out things at a point needs a Mac with Apple silicon. "
-            f"Fix: use Apple Vision instead: {USE_VISION}"
-        )
     if not (model_path() / "config.json").is_file():
         raise UserError(
             f"The cut-out model is missing: {tilde(model_path())}. Fix: run: "
-            f"{FETCH_COMMAND}, or use Apple Vision instead: {USE_VISION}"
+            f"{FETCH_COMMAND}{_vision_instead()}"
         )
     localmodel.ensure_packages(ENGINE, MODEL_NAME, FETCH_COMMAND, run)
 

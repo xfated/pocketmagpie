@@ -1,5 +1,4 @@
 import io
-import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from itertools import combinations
@@ -27,7 +26,7 @@ from pocketmagpie.cutouts import (
     frame_range,
     pictures_of,
 )
-from pocketmagpie.framing import Box, Kind, Subject
+from pocketmagpie.framing import Box, Kind, Subject, can_find_subjects
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder, project_settings
@@ -63,9 +62,9 @@ MOST_FRAMES_APART = 2
 MOST_OF_THE_PICTURE = 0.5
 CANNY_BAND = 0.33
 CANNY_FLOOR = 25
-NEEDS_A_MAC = (
-    "Needs a Mac (Apple Vision) for a matte on most frames, free space beside the "
-    "subject and one clear close object."
+NEEDS_CUT_OUTS = (
+    "Needs the subject finder for a matte on most frames, free space beside the "
+    "subject and one clear close object. Fix: run: pmag models fetch subjects"
 )
 
 
@@ -268,7 +267,7 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
         file.id: file for file in clips(folder) if file.id in kept or file.clip == clip
     }
     settings = folder_settings(folder)
-    on_a_mac = sys.platform == "darwin"
+    cuts_out = can_find_subjects()
     stills: list[Still] = []
     crossings: list[Crossing] = []
     for file in files.values():
@@ -278,7 +277,7 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
             str(file.clip), clip_features(folder, file), settings.motion, settings.fits
         ):
             stills.append(
-                still_cut_out(folder, file, found, settings.fits) if on_a_mac else found
+                still_cut_out(folder, file, found, settings.fits) if cuts_out else found
             )
             crossings += _crossings(folder, file, found, settings.fits)
     looks = [
@@ -292,8 +291,8 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     missing = {}
     if not song:
         missing["song"] = "Run pmag song <file> for the song facts."
-    if not on_a_mac:
-        missing["cut_outs"] = NEEDS_A_MAC
+    if not cuts_out:
+        missing["cut_outs"] = NEEDS_CUT_OUTS
     return Fits(
         stills=stills,
         crossings=crossings,

@@ -43,6 +43,7 @@ from pocketmagpie import (
     samples,
     scopes,
     screens,
+    subjects,
     techniques,
     text_engine,
     tracks,
@@ -194,7 +195,7 @@ from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_change
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
-from pocketmagpie.sound import extract, kit, library, online, recordings
+from pocketmagpie.sound import extract, kit, library, online, recordings, yamnet
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound import room as sound_room
 from pocketmagpie.sound.cleanup import Cleanup
@@ -3621,15 +3622,16 @@ def fits_(
     Needs pmag analyse first. stills: stretches where the camera is still for at least
     fits.still_seconds, with the main subject (a person when people are in enough of
     it, else an object: kind, seen, height and centre as parts of the frame; null when
-    it is in view for too little of it, and always null off a Mac) and the median
-    light. On a Mac each still also has cut_out, measured on the middle
+    it is in view for too little of it, and always null off a Mac without the subject
+    finder, pmag models fetch subjects) and the median
+    light. Each still also has cut_out (not off a Mac without the finder), measured on the middle
     fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip,
     start, end and of to get the matte, which is cached): of (people when the subject
     is a person, else things), matte_share (the share of frames with a matte), cover
     (median share of the frame), box and free, the sides (above, left, right) with at
     least fits.free_share of the frame beside the subject, each with share and detail
     (the share of edge pixels there: low is sky or a wall). busy_scenery is true when
-    no frame has a clear subject: no cut-out effect; it is null off a Mac.
+    no frame has a clear subject: no cut-out effect.
     crossings: a foreground object that enters across one edge of a still and leaves
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
@@ -4312,10 +4314,11 @@ def cutouts_(
     are only hints. No effect or command that draws from a cut-out takes it until it
     is judged with pmag check-cutout under its id; check is that verdict, or null.
 
-    People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
-    out and followed by the SAM 2.1 model, which needs Apple silicon and
-    `pmag models fetch cutouts`. It never refuses a point, so look at the result: a
-    point can give only a part of the thing (try --guess largest or another point), sky
+    People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model,
+    which needs `pmag models fetch subjects`. Below, and in the settings, "Apple Vision"
+    means this detector when off a Mac. Things at --at, such as trees and cars, are cut out and followed
+    by the SAM 2.1 model, which needs `pmag models fetch cutouts`. It never refuses
+    a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky
     between bare branches stays in, a thing that is covered or leaves the picture has
     empty frames that are never filled, and one that a crowd covers is lost.
 
@@ -4335,7 +4338,7 @@ def cutouts_(
     Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
     yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
-    the saved cut-outs. Needs a Mac.
+    the saved cut-outs.
     """
     target = _target(of, at, guess, also, without)
     folder = announced_folder()
@@ -4700,7 +4703,7 @@ def show_references(
     out from the music and line up with a picture change, each with a role (tick,
     click, hit or whoosh), the shot it leads into, the kind of change and from_beat
     (its seconds from the nearest beat, null without beats; when the beats are known,
-    only sounds off the beat are listed); the text on screen (on a Mac); the speech
+    only sounds off the beat are listed); the text on screen; the speech
     as text; the loudness in each second; and storyboards, sheets with one still for
     each clip, from its first shot. missing says which parts could not be read, and
     why. The limits are the reference settings (pmag set-folder).
@@ -4770,7 +4773,7 @@ def show_references(
 
     The text of both videos is read the same way, the draft's from its rendered
     picture, so a fade or a mask shows in the times. words is null when text can't be
-    read (it needs a Mac), and missing.words says why. Else matched counts the words
+    read, and missing.words says why. Else matched counts the words
     that both show, paired in order. off lists those that start or end more than
     `checks.reference_words` from the reference's, each with word, reference and draft
     (reel seconds where it first shows), off (draft minus reference) and until (the
@@ -5604,7 +5607,7 @@ def say_a_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs `pmag models fetch voice`."""
     folder = _open_folder_or_none()
     limits = folder_settings(folder).health if folder else HealthSettings()
     made = voiceover.say_sound(
@@ -5750,7 +5753,7 @@ def listen_to_a_song(
     again: Again = False,
     as_json: Json = False,
 ) -> None:
-    """Save what the sound classifier hears in the first two minutes of a song. It needs a Mac. It is done once."""
+    """Save what the sound classifier hears in the first two minutes of a song. It is done once."""
     _say_heard(name, song_library.listen_to_song(name, again=again), as_json)
 
 
@@ -5768,7 +5771,7 @@ def lyrics_of_a_song(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model. They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
     found = lyrics_of_song(name, language, again=again)
     if as_json:
         _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})
@@ -5799,7 +5802,7 @@ def listen_to_a_sound(
     again: Again = False,
     as_json: Json = False,
 ) -> None:
-    """Save what the sound classifier hears in a sound. It needs a Mac. It is done once."""
+    """Save what the sound classifier hears in a sound. It is done once."""
     _say_heard(name, library.listen_to_sound(name, again=again), as_json)
 
 
@@ -6027,8 +6030,8 @@ def picture_from_clip(
     The picture is read from the original at its full size, cut to the thing's edges and
     kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that
     one frame, judged good: without one it is refused with the pmag cutouts command to
-    run first, on a Mac. Choose a frame where the whole thing is in the picture, sharp
-    and not covered.
+    run first. Choose a frame where the whole thing is in the
+    picture, sharp and not covered.
     """
     target = _target(of, at_point, guess, also, without, "--at-point")
     made = sticker_from_clip(announced_folder(), clip, at, target, name, grow)
@@ -6257,7 +6260,8 @@ def list_moments(
     camera (its first and last move, as pmag motion names them). A camera that follows
     a subject can make it still on screen. A moment has no movement when the clip has
     no saved measurements (pmag motion makes them). It has only camera when the
-    subject's path can't be told, as pmag motion says, so always off a Mac.
+    subject's path can't be told, as pmag motion says, so always off a Mac without the
+    subject finder.
 
     With --json, empty fields are left out.
     """
@@ -7308,7 +7312,10 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "text", "voice", "watch", "whisper")
+FETCHABLE = (
+    *("beat", "cutouts", "sounds", "subjects", "text", "voice", "watch"),
+    "whisper",
+)
 
 
 @models.command()
@@ -7339,13 +7346,13 @@ def fetch(
         voiceover.fetch_model()
         say("The voice model is ready.")
         return
-    if what is None and not localmodel.runs_here():
-        say(
-            "Skipped the video model and the cut-out model: they need a Mac with "
-            "Apple silicon."
-        )
-        return
-    if what == "watch" or (what is None and eyes.pinned()):
+    skip_watch = what is None and not localmodel.on_apple_silicon()
+    if sys.platform == "linux" and what in (None, "watch"):
+        eyes.fetch_llama_model(config())
+        say("The video model is ready.")
+    elif skip_watch:
+        say("Skipped the video model: it needs a Mac with Apple silicon.")
+    elif what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())
         say("The video model is ready.")
     elif what is None:
@@ -7353,6 +7360,16 @@ def fetch(
     if what in (None, "cutouts"):
         sam.fetch_model()
         say("The cut-out model is ready.")
+    if sys.platform != "darwin" and what in (None, "subjects"):
+        subjects.fetch_model()
+        say("The subject finder is ready.")
+    elif what == "subjects":
+        say("Nothing to fetch for subjects: a Mac uses Apple's own.")
+    if sys.platform != "darwin" and what in (None, "sounds"):
+        yamnet.fetch_model()
+        say("The sound model is ready.")
+    elif what == "sounds":
+        say("Nothing to fetch for sounds: a Mac uses Apple's own.")
     if what is None:
         say(
             "Skipped the voice model, to save memory and disk. For voiceovers from "

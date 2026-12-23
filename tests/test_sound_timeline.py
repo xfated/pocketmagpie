@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -17,13 +18,14 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, watch
+from pocketmagpie import cli, download, watch
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
-from pocketmagpie.sound import sight, timeline
+from pocketmagpie.sound import sight, timeline, yamnet
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
     Window,
+    YamnetClassifier,
     events,
     loudness,
     parse_loudness,
@@ -251,6 +253,104 @@ APPLE_CLASSES = set(
 def test_every_group_names_only_classes_that_apple_has():
     named = {name for names in timeline.GROUPS.values() for name in names}
     assert named - APPLE_CLASSES == set()
+
+
+# The class names inside Google's yamnet.tflite, in its order.
+YAMNET_CLASSES = (
+    (Path(__file__).parent / "yamnet_sound_classes.txt").read_text().splitlines()
+)
+
+
+def test_yamnet_names_every_class_of_the_groups_that_audioset_has():
+    named = {name for names in timeline.GROUPS.values() for name in names}
+    assert set(yamnet.APPLE_NAMES) - set(YAMNET_CLASSES) == set()
+    assert named - set(yamnet.APPLE_NAMES.values()) == {"coyote_howl", "elk_bugle"}
+
+
+def test_a_mac_hears_with_apple_by_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(timeline.sys, "platform", "darwin")
+    assert isinstance(timeline.chosen_classifier(), AppleSoundAnalysis)
+
+
+@pytest.mark.parametrize("saved", [None, "apple_sound_analysis", "yamnet"])
+def test_off_a_mac_the_default_and_apples_name_mean_yamnet(
+    monkeypatch, tmp_path, saved
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(timeline.sys, "platform", "linux")
+    if saved:
+        Config(sound_classifier=saved).save(config_path())
+    assert isinstance(timeline.chosen_classifier(), YamnetClassifier)
+
+
+def yamnet_model(tmp_path, monkeypatch, classes):
+    model = tmp_path / "yamnet.tflite"
+    with zipfile.ZipFile(model, "w") as made:
+        made.writestr(yamnet.LABEL_ENTRY, "\n".join(classes))
+    monkeypatch.setattr(yamnet, "MODEL", model)
+
+
+def test_yamnet_hears_each_half_second_and_pads_the_last_window(tmp_path, monkeypatch):
+    yamnet_model(tmp_path, monkeypatch, ["Crow", "Caw", "Wind instrument, horn"])
+    heard_by_model = []
+
+    def scorer(model):
+        def score(window):
+            heard_by_model.append((len(window), float(abs(window[-1000:]).max())))
+            return [0.2, 0.7, 0.1]
+
+        return score
+
+    monkeypatch.setattr(timeline, "_yamnet_scorer", scorer)
+    wav = tmp_path / "tone.wav"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1.6", str(wav)],
+        check=True,
+    )
+
+    windows = YamnetClassifier().classify(wav)
+
+    assert [(w.start, w.end) for w in windows] == [(0, 0.975), (0.5, 1.475), (1, 1.6)]
+    assert [length for length, _ in heard_by_model] == [15600] * 3
+    assert heard_by_model[0][1] > 0 and heard_by_model[-1][1] == 0
+    assert windows[0].scores == {
+        "crow_caw": pytest.approx(0.7),
+        "wind_instrument_horn": pytest.approx(0.1),
+    }
+
+
+def test_yamnet_says_how_to_get_a_missing_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(yamnet, "MODEL", tmp_path / "none.tflite")
+    monkeypatch.setattr(timeline, "find_spec", lambda name: True)
+    with pytest.raises(UserError, match="pmag models fetch sounds"):
+        YamnetClassifier().check_ready()
+
+
+def test_a_sound_model_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypatch):
+    target = tmp_path / "models/yamnet.tflite"
+    monkeypatch.setattr(yamnet, "MODEL", target)
+    monkeypatch.setattr(
+        download, "download", lambda url, part, longest: part.write_bytes(b"other")
+    )
+    with pytest.raises(UserError, match="not the pinned file"):
+        yamnet.fetch_model()
+    assert not target.exists()
+
+
+def test_off_a_mac_fetch_gets_the_sound_model(monkeypatch):
+    fetched = []
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: fetched.append(True))
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    assert CliRunner().invoke(app, ["models", "fetch", "sounds"]).exit_code == 0
+    assert fetched == [True]
+
+
+def test_a_mac_fetches_no_sound_model_and_says_so_when_asked(monkeypatch):
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: pytest.fail("fetched"))
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    result = CliRunner().invoke(app, ["models", "fetch", "sounds"])
+    assert "a Mac uses Apple's own" in result.stdout
 
 
 def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(folder):
