@@ -1,6 +1,5 @@
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from difflib import SequenceMatcher
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -18,15 +17,17 @@ from pocketmagpie.reference import (
     pace,
     reference_path,
     text_key,
-    with_reel_times,
 )
 from pocketmagpie.scan import Video, read_video
+from pocketmagpie.song_place import SongPlace
 from pocketmagpie.state import Folder, Seconds, State, folder_settings
 from pocketmagpie.to_fix import kind_of
 from pocketmagpie.windows import shot_frames
 
-# Two texts read from the same video frame can differ by this much after rounding.
-TOUCHING_SECONDS: Seconds = 0.002
+# A line that builds up can be unreadable for a couple of frames while a word arrives. The
+# rounding is what two times read from the same frame can differ by.
+TOUCHING_FRAMES = 2
+ROUNDED_SECONDS: Seconds = 0.002
 
 
 class WordOff(State):
@@ -64,12 +65,12 @@ class PaceSide(State):
 class PaceCompared(State):
     start: Seconds
     end: Seconds
-    reference: PaceSide
+    reference: PaceSide | None
     draft: PaceSide
 
 
 class Transitions(State):
-    reference: dict[str, int]
+    reference: dict[str, int] | None
     draft: dict[str, int]
 
 
@@ -102,7 +103,7 @@ class Compared(NamedTuple):
     check: ReferenceCheck
     reference: Path
     video: Video
-    later: Seconds
+    reference_reel: Seconds
     moments: list[Moment]
 
 
@@ -118,10 +119,12 @@ def check_reference(
     path, video = reference_path(folder, name)
     settings = folder_settings(folder)
     parts = Parts(folder, path)
-    song = parts.song(folder, cut.settings.song.reel_start)
-    later = starts_at if starts_at is not None else song.reel if song else 0
+    song = parts.song(folder, cut.settings.song.reel_start, length)
+    reference_reel = starts_at if starts_at is not None else song.reel if song else 0
     shots = parts.shots(video, settings.reference)
     missing: dict[str, str] = {}
+    if not shots:
+        missing["shots"] = parts.missing["shots"]
     theirs: list[ShownWord] = []
     words = None
     if song is None and starts_at is None:
@@ -131,73 +134,74 @@ def check_reference(
         )
     else:
         every = settings.reference.text_every
+        drafted = read_video(draft)
+        assert drafted
+        draft_parts = Parts(folder, draft)
         read = parts.text(video, every)
-        ours = None if read is None else _draft_texts(folder, draft, every, missing)
-        if read is None:
-            missing["words"] = parts.missing["text"]
-        elif ours is not None:
-            placed = (
-                with_reel_times(read, song)
-                if starts_at is None
-                else _moved(read, starts_at)
+        ours = None if read is None else draft_parts.text(drafted, every)
+        if read is None or ours is None:
+            missing["words"] = parts.missing.get("text") or draft_parts.missing["text"]
+        else:
+            heard = song if starts_at is None else None
+            theirs = shown_words(
+                _on_the_reel(read, reference_reel, heard), length, video.fps
             )
-            theirs = shown_words(placed, length)
+            last_frame = (round(video.duration * video.fps) - 0.5) / video.fps
             words = compare_words(
                 theirs,
-                shown_words(ours, length),
+                shown_words(_on_the_reel(ours, 0, None), length, drafted.fps),
                 settings.checks.reference_words,
-                length,
+                min(length, reference_reel + last_frame),
             )
-    draft_shots = _draft_shots(cut, fps)
-    moved = [ShotSpan(s.start + later, s.end + later, s.length) for s in shots]
+    moved = [
+        ShotSpan(s.start + reference_reel, s.end + reference_reel, s.length)
+        for s in shots
+    ]
     check = ReferenceCheck(
         name=name,
         same_song=song is not None,
         words=words,
         pace=pace_side_by_side(
-            moved, draft_shots, length, settings.reference.pace_seconds
+            moved or None,
+            _draft_shots(cut, fps),
+            length,
+            settings.reference.pace_seconds,
         ),
         transitions=Transitions(
-            reference=_kinds_of_the_reference(shots),
+            reference=_kinds_of_the_reference(shots) if shots else None,
             draft=dict(Counter(kind_of(clip.then) for clip in cut.clips[:-1])),
         ),
         missing=missing,
     )
     moments = _word_moments(theirs, length) or _shot_moments(moved, length)
-    return Compared(check, path, video, later, moments)
+    return Compared(check, path, video, reference_reel, moments)
 
 
-def _draft_texts(
-    folder: Folder, draft: Path, every: Seconds, missing: dict[str, str]
-) -> list[OnScreenText] | None:
-    video = read_video(draft)
-    assert video
-    parts = Parts(folder, draft)
-    read = parts.text(video, every)
-    if read is None:
-        missing["words"] = parts.missing["text"]
-        return None
-    return _moved(read, 0)
+def _on_the_reel(
+    texts: Sequence[OnScreenText], reference_reel: Seconds, heard: SongPlace | None
+) -> list[OnScreenText]:
+    found = []
+    for each in texts:
+        start = max(each.start, round(-reference_reel, 3))
+        if each.end > start and (heard is None or heard.start <= start < heard.end):
+            update = {"start": start, "reel": round(start + reference_reel, 3)}
+            found.append(each.model_copy(update=update))
+    return found
 
 
-def _moved(texts: Sequence[OnScreenText], later: Seconds) -> list[OnScreenText]:
-    return [
-        each.model_copy(update={"reel": reel if reel >= 0 else None})
-        for each in texts
-        for reel in [round(each.start + later, 3)]
-    ]
-
-
-def shown_words(texts: Sequence[OnScreenText], length: Seconds) -> list[ShownWord]:
+def shown_words(
+    texts: Sequence[OnScreenText], length: Seconds, fps: float
+) -> list[ShownWord]:
+    gap = TOUCHING_FRAMES / fps + ROUNDED_SECONDS
     found = []
     spans = sorted(
         (each for each in texts if each.text != HIDDEN_PLACE),
         key=lambda each: (each.start, each.y, each.x),
     )
     for span in spans:
-        for word in _new_words(span, spans):
+        for word in _new_words(span, spans, gap):
             if span.reel is not None and span.reel < length:
-                until = _carried_until(word, span, spans) + span.reel - span.start
+                until = _carried_until(word, span, spans, gap) + span.reel - span.start
                 found.append(
                     ShownWord(
                         word,
@@ -211,11 +215,13 @@ def shown_words(texts: Sequence[OnScreenText], length: Seconds) -> list[ShownWor
     return found
 
 
-def _new_words(span: OnScreenText, spans: Sequence[OnScreenText]) -> Iterator[str]:
+def _new_words(
+    span: OnScreenText, spans: Sequence[OnScreenText], gap: Seconds
+) -> Iterator[str]:
     showing = Counter(
         text_key(word)
         for other in spans
-        if other.start < span.start <= other.end + TOUCHING_SECONDS
+        if other.start < span.start <= other.end + gap
         for word in other.text.split()
     )
     for word in span.text.split():
@@ -228,11 +234,11 @@ def _new_words(span: OnScreenText, spans: Sequence[OnScreenText]) -> Iterator[st
 # A line that builds up is read as a new text with each word, so the earlier words
 # stay up in the texts that follow.
 def _carried_until(
-    word: str, span: OnScreenText, spans: Sequence[OnScreenText]
+    word: str, span: OnScreenText, spans: Sequence[OnScreenText], gap: Seconds
 ) -> Seconds:
     key, end = text_key(word), span.end
     for other in spans:
-        touches = other.start <= end + TOUCHING_SECONDS and other.end > end
+        touches = other.start <= end + gap and other.end > end
         if touches and key in map(text_key, other.text.split()):
             end = other.end
     return end
@@ -244,18 +250,11 @@ def compare_words(
     allowed: Seconds,
     length: Seconds,
 ) -> WordCheck:
-    pairs = SequenceMatcher(
-        None,
-        [text_key(each.word) for each in theirs],
-        [text_key(each.word) for each in ours],
-        autojunk=False,
-    ).get_matching_blocks()
-    matched = [
-        (theirs[a + n], ours[b + n]) for a, b, size in pairs for n in range(size)
-    ]
+    pairs = _paired(theirs, ours)
+    matched = [(theirs[a], ours[b]) for a, b in pairs]
     off = [_word_off(their, our, length) for their, our in matched]
-    paired_theirs = {a + n for a, _, size in pairs for n in range(size)}
-    paired_ours = {b + n for _, b, size in pairs for n in range(size)}
+    paired_theirs = {a for a, _ in pairs}
+    paired_ours = {b for _, b in pairs}
     return WordCheck(
         matched=len(matched),
         off=[
@@ -273,6 +272,36 @@ def compare_words(
         if matched
         else None,
     )
+
+
+# The most words in the same order, and of those pairings the one nearest in time: a
+# word that is sung again is not paired with an earlier time it was sung.
+def _paired(
+    theirs: Sequence[ShownWord], ours: Sequence[ShownWord]
+) -> list[tuple[int, int]]:
+    best = [[(0, 0.0)] * (len(ours) + 1) for _ in range(len(theirs) + 1)]
+
+    def together(a: int, b: int) -> tuple[int, float] | None:
+        if text_key(theirs[a].word) != text_key(ours[b].word):
+            return None
+        count, nearness = best[a + 1][b + 1]
+        return count + 1, nearness - abs(theirs[a].at - ours[b].at)
+
+    for a in reversed(range(len(theirs))):
+        for b in reversed(range(len(ours))):
+            apart = max(best[a + 1][b], best[a][b + 1])
+            best[a][b] = max(apart, together(a, b) or apart)
+    pairs = []
+    a = b = 0
+    while a < len(theirs) and b < len(ours):
+        if together(a, b) == best[a][b]:
+            pairs.append((a, b))
+            a, b = a + 1, b + 1
+        elif best[a + 1][b] == best[a][b]:
+            a += 1
+        else:
+            b += 1
+    return pairs
 
 
 def _word_off(theirs: ShownWord, ours: ShownWord, length: Seconds) -> WordOff:
@@ -303,26 +332,27 @@ def _word_moments(words: Sequence[ShownWord], length: Seconds) -> list[Moment]:
 
 
 def _shot_moments(shots: Sequence[ShotSpan], length: Seconds) -> list[Moment]:
-    middles = ((shot.start + shot.end) / 2 for shot in shots)
-    return [Moment(reel, "") for reel in middles if 0 <= reel < length]
+    inside = ((max(shot.start, 0), min(shot.end, length)) for shot in shots)
+    return [Moment((first + end) / 2, "") for first, end in inside if first < end]
 
 
 def pace_side_by_side(
-    theirs: Sequence[ShotSpan],
+    theirs: Sequence[ShotSpan] | None,
     ours: Sequence[ShotSpan],
     length: Seconds,
     part: Seconds,
 ) -> list[PaceCompared]:
+    found = pace(theirs or [], length, part)
     return [
         PaceCompared(
-            start=their.start,
-            end=their.end,
-            reference=PaceSide(cuts=their.cuts, average_shot=their.average_shot),
+            start=our.start,
+            end=our.end,
+            reference=None
+            if theirs is None
+            else PaceSide(cuts=their.cuts, average_shot=their.average_shot),
             draft=PaceSide(cuts=our.cuts, average_shot=our.average_shot),
         )
-        for their, our in zip(
-            pace(theirs, length, part), pace(ours, length, part), strict=True
-        )
+        for their, our in zip(found, pace(ours, length, part), strict=True)
     ]
 
 

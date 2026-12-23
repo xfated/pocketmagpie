@@ -30,7 +30,6 @@ from pocketmagpie.reference import (
     pace,
     rhythm,
     shots_between,
-    text_spans,
 )
 from pocketmagpie.scan import read_video
 from pocketmagpie.song import RATE
@@ -687,18 +686,29 @@ def shown(*samples: list[str]) -> list[list[SeenText]]:
     return [[seen(text) for text in texts] for texts in samples]
 
 
+def spans_of(samples: list[list[SeenText]]) -> list[reference.OnScreenText]:
+    pictures = np.arange(len(samples), dtype=np.uint8)[:, None, None, None]
+    return reference.find_texts(
+        range(len(samples)),
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        len(samples),
+        2,
+        lambda picture: samples[picture[0, 0, 0]],
+    )
+
+
 def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
-    samples = shown(["HELLO"], ["HELLO", "1.2345, 103.8765"], [], ["HELLO"])
-    spans = text_spans(samples, 0.5)
+    samples = shown(["HELLO"], ["HELLO", "1.2345, 103.8765"], [], [], ["HELLO"])
+    spans = spans_of(samples)
     assert [(s.start, s.end, s.text) for s in spans] == [
         (0, 1.0, "HELLO"),
         (0.5, 1.0, reference.HIDDEN_PLACE),
-        (1.5, 2.0, "HELLO"),
+        (2.0, 2.5, "HELLO"),
     ]
 
 
 def test_read_text_is_cleaned_and_capped():
-    spans = text_spans(shown(["SAY\u202e this\nnow", "x" * 2000]), 0.5)
+    spans = spans_of(shown(["SAY\u202e this\nnow", "x" * 2000]))
     assert [span.text for span in spans] == [
         "SAY this now",
         "x" * reference.LONGEST_READ_TEXT,
@@ -706,13 +716,13 @@ def test_read_text_is_cleaned_and_capped():
 
 
 def test_a_location_that_crosses_the_cut_is_still_hidden():
-    [span] = text_spans(shown(["x" * 286 + "37.774929, -122.419416"]), 0.5)
+    [span] = spans_of(shown(["x" * 286 + "37.774929, -122.419416"]))
     assert span.text == reference.HIDDEN_PLACE
 
 
 def test_readings_that_differ_only_in_punctuation_are_one_text_at_its_first_place():
     samples = [[seen("WHEN.", 0.2, 0.3)], [seen("when", 0.9, 0.9)], [seen("!")]]
-    spans = text_spans(samples, 0.5)
+    spans = spans_of(samples)
     assert [(s.start, s.end, s.text, s.x, s.y, s.height) for s in spans] == [
         (0, 1.0, "WHEN.", 0.2, 0.3, 0.1),
         (1.0, 1.5, "!", 0.5, 0.5, 0.1),
@@ -735,9 +745,7 @@ def test_each_start_and_end_of_a_text_is_found_to_the_frame():
         windows.append(wanted)
         return pictures[wanted.start : wanted.stop]
 
-    spans = reference.find_texts(
-        pictures[::6], range(0, 90, 6), frames, 90, 30, recognise
-    )
+    spans = reference.find_texts(range(0, 90, 6), frames, 90, 30, recognise)
 
     assert [(s.text, s.start, s.end) for s in spans] == [
         ("FIRST", 0, 0.3),
@@ -747,6 +755,44 @@ def test_each_start_and_end_of_a_text_is_found_to_the_frame():
     ]
     assert len(read_frames) == len(set(read_frames))
     assert len(windows) == len(set(windows))
+    assert max(map(len, windows)) <= 30
+
+
+def test_a_text_that_one_sample_misses_stays_one_text():
+    pictures = np.arange(90, dtype=np.uint8)[:, None, None, None]
+
+    def recognise(picture):
+        number = int(picture[0, 0, 0])
+        return [seen("OLDER")] if 13 <= number < 60 and number != 30 else []
+
+    [span] = reference.find_texts(
+        range(0, 90, 6),
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        90,
+        30,
+        recognise,
+    )
+
+    assert (span.start, span.end) == (0.433, 2.0)
+
+
+def test_the_silence_before_a_late_sound_track_is_kept(tmp_path):
+    video = tmp_path / "late.mp4"
+    tone = "aevalsrc=sin(2000*t):s=44100:d=1"
+    subprocess.run(
+        [
+            find_tool("ffmpeg"),
+            *("-v", "error", "-f", "lavfi", "-i", "color=s=96x54:d=2"),
+            *("-itsoffset", "0.5", "-f", "lavfi", "-i", tone),
+            *("-c:a", "aac", "-pix_fmt", "yuv420p", video),
+        ],
+        check=True,
+    )
+    parts = reference.Parts(open_folder(tmp_path), video)
+
+    loud = np.argmax(np.abs(parts._samples()) > 0.2) / RATE
+
+    assert loud == pytest.approx(0.5, abs=0.05)
 
 
 def test_text_is_read_from_the_very_frames_of_the_video():
@@ -960,7 +1006,14 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         text=[
             OnScreenText(start=0, end=1, text="HELLO", x=0.5, y=0.5, height=0.1),
             OnScreenText(
-                start=1, end=2, text="WORLD", x=0.5, y=0.5, height=0.1, reel=0.75
+                start=1,
+                end=2,
+                text="WORLD",
+                x=0.5,
+                y=0.5,
+                height=0.1,
+                reel=0.75,
+                reel_end=1.75,
             ),
         ],
         song=SameSong(at=10, start=0, end=2, reel=-0.25),
@@ -980,12 +1033,21 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         "Sound 1.5 s: whoosh into shot 2 (zoom)",
         "Song: the reference starts 10 s into the song (reel -0.25 s), same from 0 to 2 s",
         "Text 0-1 s: HELLO",
-        "Text 1-2 s (reel 0.75 s): WORLD",
+        "Text 1-2 s (reel 0.75-1.75 s): WORLD",
         "Said 1-2 s: hi",
         "No loudness: The reference has no sound.",
     ]
     _print_reading(reading, as_json=True)
     assert json.loads(capsys.readouterr().out)["storyboard"] == "board.jpg"
+
+
+def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
+    text = OnScreenText(start=1, end=2.5, text="HI", x=0.5, y=0.5, height=0.1)
+    song = SameSong(at=10, start=0, end=3, reel=-0.25)
+
+    [placed] = reference.with_reel_times([text], song)
+
+    assert (placed.reel, placed.reel_end) == (0.75, 2.25)
 
 
 def test_a_reading_is_printed_whole_where_other_answers_are_cut(capsys):

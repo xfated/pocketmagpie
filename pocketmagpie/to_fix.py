@@ -19,7 +19,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
-    from pocketmagpie.reference_check import ReferenceCheck, WordOff
+    from pocketmagpie.reference_check import Places, ReferenceCheck, WordOff
     from pocketmagpie.sheets import CutShort, SongPart
     from pocketmagpie.vet import Vetted
 
@@ -32,6 +32,8 @@ type What = Literal[
     "warning",
     "song_change",
     "reference_words",
+    "reference_left_out",
+    "reference_place",
     "even_pace",
     "cut_short",
     "repeated",
@@ -116,7 +118,7 @@ def to_fix(
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
         *_missed_changes(song_parts, borders, joined, beat, fps),
-        *filter(None, [reference_words_entry(reference)]),
+        *reference_entries(reference, checks),
         *_even_pace(song_parts, checks.even_pace),
         *(
             _entry(
@@ -186,6 +188,48 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
                 place.at,
                 place.shots,
             )
+
+
+def reference_entries(
+    check: ReferenceCheck | None, checks: CheckSettings
+) -> list[ToFix]:
+    if not check or not check.words or check.words.matched < 2:
+        return []
+    found = [
+        reference_words_entry(check),
+        _left_out_entry(check.name, check.words.left_out),
+        _place_entry(check.name, check.words.place, checks),
+    ]
+    return [each for each in found if each]
+
+
+def _left_out_entry(name: str, words: Sequence[str]) -> ToFix | None:
+    if not words:
+        return None
+    detail = (
+        f"{len(words)} words of {name} that the draft doesn't show, or that can't be "
+        f"read in it: {', '.join(words)}"
+    )
+    return _entry("reference_left_out", detail)
+
+
+def _place_entry(
+    name: str, places: Places | None, checks: CheckSettings
+) -> ToFix | None:
+    if not places:
+        return None
+    theirs, ours = places.reference, places.draft
+    moved = round(max(abs(ours.x - theirs.x), abs(ours.y - theirs.y)), 3)
+    resized = round(abs(ours.height - theirs.height), 3)
+    allowed_resize = round(checks.reference_size * theirs.height, 3)
+    if moved <= checks.reference_place and resized <= allowed_resize:
+        return None
+    there, here = (f"{p.x:g}, {p.y:g}, {p.height:g}" for p in (theirs, ours))
+    detail = (
+        f"captions not where or as large as in {name} (x, y, height): {there} there, "
+        f"{here} in the draft"
+    )
+    return _entry("reference_place", detail)
 
 
 def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:

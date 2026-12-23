@@ -731,10 +731,7 @@ def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
             break
         name = max(
             cuttable,
-            key=lambda name: (
-                -KEPT_WHOLE.index(name) if name in KEPT_WHOLE else 1,
-                len(json.dumps(result[name])),
-            ),
+            key=lambda name: (name not in KEPT_WHOLE, len(json.dumps(result[name]))),
         )
         items = result[name]
         keep = len(items) * 9 // 10
@@ -3058,12 +3055,12 @@ def review_pack_(as_json: Json = False) -> None:
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the pace, the transitions and side-by-side sheets. Look at the sheets before you say the words are in time.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
-        _print_json(pack.model_dump(mode="json"))
+        _print_json(pack.model_dump(mode="json"), limit=PAGE_LIMIT)
         return
     say(f"Revision {pack.revision}, {pack.length:.2f} s")
     say(pack.shots_sheet)
@@ -4281,11 +4278,13 @@ def show_references(
     the reference's sound is the project's song, at the same speed: at (the song
     seconds where the reference starts, negative when it starts before the song),
     start and end (the reference's seconds that are the song) and reel (at on the
-    reel, from the project's song start; can be negative). Then each text that starts
-    between start and end also has reel, its time on the reel, unless that is before
-    the reel starts. Look at the storyboard before you trust a
-    transition. Use what you learn to shape the brief: never copy a reference's
-    footage or text. Use its song only when the owner asks for it (pmag song
+    reel, from the project's song start; can be negative). Of several places that
+    match equally, such as a repeated chorus, it is the one the reel covers most.
+    Then each text that starts between start and end also has reel and reel_end, its
+    start and end on the reel, unless it starts before the reel does. Look at the
+    storyboard before you trust a transition. Use what you learn to shape the brief:
+    never copy a reference's footage or text, except the lyrics when song says it is
+    the same song. Use its song only when the owner asks for it (pmag song
     --reference).
 
     With --draft the answer is not a reading: it compares the current draft with the
@@ -4304,7 +4303,8 @@ def show_references(
     takes in text in the footage. place has x, y and height of the matched words in
     each video, as medians. pace gives for each part of reference.pace_seconds of the
     reel the cuts and average_shot of both, and transitions counts each kind in both,
-    cuts too. sheets are pictures of pairs, the reference left and the draft right at
+    cuts too. When the reference's shots can't be read, its side of pace and
+    transitions is null and missing.shots says why. sheets are pictures of pairs, the reference left and the draft right at
     the same reel time: where each word of the reference first shows and in the middle
     of its time, or without words the middle of each shot of the reference.
     pairs_left_out counts the pairs that fit on no sheet. A text shown for less than
@@ -4381,7 +4381,7 @@ def _print_reading(found: Reading, as_json: bool) -> None:
             f"{song.reel:g} s), same from {song.start:g} to {song.end:g} s"
         )
     for text in found.text or []:
-        reel = "" if text.reel is None else f" (reel {text.reel:g} s)"
+        reel = "" if text.reel is None else f" (reel {text.reel:g}-{text.reel_end:g} s)"
         say(f"Text {text.start:g}-{text.end:g} s{reel}: {text.text}")
     for line in found.speech or []:
         say(f"Said {line.start:g}-{line.end:g} s: {line.text}")

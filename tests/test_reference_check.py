@@ -8,13 +8,15 @@ import pytest
 import test_transitions
 from helpers import pmag
 
-from pocketmagpie import reference, sheets
+from pocketmagpie import cli, reference, reference_check, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import _print_json
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
 from pocketmagpie.reference_check import (
     PaceSide,
+    Place,
+    Places,
     ReferenceCheck,
     ShownWord,
     Transitions,
@@ -24,8 +26,8 @@ from pocketmagpie.reference_check import (
     pace_side_by_side,
     shown_words,
 )
-from pocketmagpie.state import open_folder
-from pocketmagpie.to_fix import reference_words_entry
+from pocketmagpie.state import CheckSettings, UserError, open_folder
+from pocketmagpie.to_fix import reference_entries, reference_words_entry
 from pocketmagpie.tools import find_tool
 
 trip = test_transitions.trip
@@ -51,7 +53,7 @@ def test_a_line_that_builds_up_is_read_word_by_word_at_its_reel_time():
         span(8, 9, "PAST THE REEL", 7),
         span(9, 10, reference.HIDDEN_PLACE, 5),
     ]
-    found = shown_words(texts, 6)
+    found = shown_words(texts, 6, 30)
     assert [(each.word, each.at) for each in found] == [
         ("WHEN", 0),
         ("YOU", 1),
@@ -62,11 +64,113 @@ def test_a_line_that_builds_up_is_read_word_by_word_at_its_reel_time():
 
 def test_a_word_stays_up_until_no_text_carries_it_on():
     texts = [span(1, 2, "WHEN", 0), span(2, 3, "WHEN YOU", 1), span(4, 5, "WHEN", 3)]
-    assert [(each.word, each.at, each.until) for each in shown_words(texts, 9)] == [
+    found = shown_words(texts, 9, 30)
+    assert [(each.word, each.at, each.until) for each in found] == [
         ("WHEN", 0, 2),
         ("YOU", 1, 2),
         ("WHEN", 3, 4),
     ]
+
+
+def test_a_line_that_builds_up_over_a_gap_of_two_frames_repeats_no_word():
+    texts = [span(1, 1.933, "WHEN I", 1), span(2, 3, "I AM", 2)]
+    assert [each.word for each in shown_words(texts, 6, 30)] == ["WHEN", "I", "AM"]
+
+
+def test_a_word_already_up_when_the_reel_starts_is_compared_from_there():
+    texts = [span(0.2, 0.8, "GONE", None), span(0.5, 1.5, "WHEN", None)]
+
+    found = reference_check._on_the_reel(texts, -1, None)
+
+    assert [(w.word, w.at, w.until) for w in shown_words(found, 6, 30)] == [
+        ("WHEN", 0, 0.5)
+    ]
+
+
+def test_each_shot_of_the_reference_is_shown_at_the_middle_of_its_part_of_the_reel():
+    def shot(start: float, end: float):
+        return reference.ShotSpan(start, end, end - start)
+
+    theirs = [shot(-3, -1), shot(-1, 2), shot(2, 9), shot(9, 12)]
+
+    assert [each.reel for each in reference_check._shot_moments(theirs, 6)] == [1, 4]
+
+
+def test_a_pair_is_taken_from_the_first_draft_frame_from_the_word_on():
+    moments = [reference_check.Moment(0.517, "WHEN"), reference_check.Moment(1, "YOU")]
+
+    assert sheets._one_for_each_frame(moments, 30) == [
+        (16, 0.517, ["WHEN"]),
+        (30, 1, ["YOU"]),
+    ]
+
+
+def test_a_repeated_word_is_paired_with_the_one_nearest_in_time():
+    theirs = words(("NA", 1, 2, 0.5), ("NA", 3, 4, 0.5), ("NA", 5, 6, 0.5))
+    ours = words(("NA", 3, 4, 0.5), ("NA", 5, 6, 0.5))
+
+    found = compare_words(theirs, ours, 0.05, 10)
+
+    assert (found.matched, found.off, found.left_out) == (2, [], ["NA"])
+
+
+def test_the_words_left_out_and_a_caption_elsewhere_are_entries_of_their_own():
+    check = a_check([], 2)
+    assert check.words is not None
+    check.words.left_out = ["FLAG", "OLDER"]
+    check.words.place = Places(
+        reference=Place(x=0.5, y=0.5, height=0.1),
+        draft=Place(x=0.5, y=0.6, height=0.1),
+    )
+
+    found = reference_entries(check, CheckSettings())
+
+    left_out, place = (each.line() for each in found)
+    assert left_out == (
+        "reference_left_out: 2 words of kai_reel that the draft doesn't show, or that "
+        "can't be read in it: FLAG, OLDER"
+    )
+    assert place == (
+        "reference_place: captions not where or as large as in kai_reel (x, y, height): "
+        "0.5, 0.5, 0.1 there, 0.5, 0.6, 0.1 in the draft"
+    )
+    check.words.matched = 1
+    assert reference_entries(check, CheckSettings()) == []
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "height", "named"),
+    [
+        (0.54, 0.54, 0.119, False),
+        (0.56, 0.5, 0.1, True),
+        (0.5, 0.44, 0.1, True),
+        (0.5, 0.5, 0.079, True),
+    ],
+)
+def test_a_caption_is_named_only_beyond_the_allowed_place_and_size(x, y, height, named):
+    check = a_check([], 2)
+    assert check.words is not None
+    check.words.place = Places(
+        reference=Place(x=0.5, y=0.5, height=0.1),
+        draft=Place(x=x, y=y, height=height),
+    )
+    assert bool(reference_entries(check, CheckSettings())) is named
+
+
+def test_the_review_pack_is_printed_up_to_a_page(monkeypatch, tmp_path):
+    class Pack:
+        def model_dump(self, mode):
+            return {"shots": ["a long reason"] * 600}
+
+    monkeypatch.setattr(cli, "announced_folder", lambda: open_folder(tmp_path))
+    monkeypatch.setattr(cli, "make_review_pack", lambda folder, events: Pack())
+    monkeypatch.setattr(cli.watching, "event_actions", lambda folder: [])
+    printed = []
+    monkeypatch.setattr(cli, "say", lambda text="", err=False: printed.append(text))
+
+    cli.review_pack_(as_json=True)
+
+    assert "left_out" not in json.loads(printed[0])
 
 
 def a_clip(length: float) -> Clip:
@@ -192,7 +296,7 @@ def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
     assert pmag("review-pack")["reference"] is None
     pmag("brief", "set", "--reference", "kai_reel")
     place = SameSong(at=0, start=0, end=6, reel=0)
-    monkeypatch.setattr(reference.Parts, "song", lambda self, folder, at: place)
+    monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
 
     found = pmag("review-pack")["reference"]
 
@@ -309,3 +413,29 @@ def test_a_long_review_pack_is_cut_elsewhere_before_its_comparison(capsys):
     printed = json.loads(capsys.readouterr().out)
     assert len(printed["reference"]["left_out"]) == 300
     assert printed["left_out"].keys() == {"shots"}
+
+
+def test_a_word_up_when_the_reference_ends_is_not_judged_on_its_end(two_videos):
+    folder, draft = two_videos
+    theirs = references_folder(folder) / "kai_reel.mp4"
+    theirs.unlink()
+    a_video_of_words(theirs, [(0, 15, 30), (2, 60, 90)])
+    a_video_of_words(draft.with_name("longer.mp4"), [(0, 15, 30), (2, 66, 80)])
+
+    found = compared(folder, draft.with_name("longer.mp4"))
+
+    assert found.words is not None
+    assert [(w.word, w.off, w.until) for w in found.words.off] == [("FLAG", 0.2, None)]
+
+
+def test_shots_of_the_reference_that_cant_be_read_are_said_so(two_videos, monkeypatch):
+    def unreadable(*given):
+        raise UserError("broken")
+
+    monkeypatch.setattr(reference, "find_shots", unreadable)
+
+    found = compared(*two_videos)
+
+    assert found.missing["shots"] == "broken"
+    assert [part.reference for part in found.pace] == [None]
+    assert found.transitions.reference is None

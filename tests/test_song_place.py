@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pocketmagpie.song import RATE
-from pocketmagpie.song_place import same_song
+from pocketmagpie.song_place import SongPlace, nearest_the_reel, same_song
 from pocketmagpie.tools import find_tool
 
 NOTE_SECONDS = 0.25
@@ -65,12 +65,16 @@ def aac_again(samples: np.ndarray, folder) -> np.ndarray:
     return np.frombuffer(raw, np.float32)
 
 
+def only_place(reference: np.ndarray, song: np.ndarray) -> SongPlace:
+    [place] = same_song(reference, song)
+    return place
+
+
 def test_a_re_encoded_quieter_part_of_the_song_is_found_where_it_starts(song, tmp_path):
     reference = aac_again(part_of(song, 7.3031, 8) * 0.3, tmp_path)
 
-    place = same_song(reference, song)
+    place = only_place(reference, song)
 
-    assert place is not None
     assert place.at == pytest.approx(7.3031, abs=0.005)
     assert (place.start, place.end) == pytest.approx((0, 8), abs=0.05)
 
@@ -79,9 +83,8 @@ def test_a_part_with_a_voice_over_it_is_still_found(song):
     reference = part_of(song, 4, 8).copy()
     reference[2 * RATE : 5 * RATE] += voice_like(3, reference.std())
 
-    place = same_song(reference, song)
+    place = only_place(reference, song)
 
-    assert place is not None
     assert place.at == pytest.approx(4, abs=0.005)
     assert (place.start, place.end) == pytest.approx((0, 8), abs=0.05)
 
@@ -90,9 +93,8 @@ def test_a_reference_may_start_before_the_song_and_run_on_after_it(song):
     early = np.concatenate([silence(3), part_of(song, 0, 6)])
     late = np.concatenate([part_of(song, 15, 5), silence(4)])
 
-    before, after = same_song(early, song), same_song(late, song)
+    before, after = only_place(early, song), only_place(late, song)
 
-    assert before is not None and after is not None
     assert before.at == pytest.approx(-3, abs=0.005)
     assert (before.start, before.end) == pytest.approx((3, 9), abs=0.05)
     assert after.at == pytest.approx(15, abs=0.005)
@@ -100,7 +102,7 @@ def test_a_reference_may_start_before_the_song_and_run_on_after_it(song):
 
 
 def test_another_song_is_not_found(song):
-    assert same_song(part_of(music(2), 3, 8), song) is None
+    assert same_song(part_of(music(2), 3, 8), song) == []
 
 
 def test_the_same_song_at_another_speed_is_not_found(song):
@@ -108,9 +110,46 @@ def test_the_same_song_at_another_speed_is_not_found(song):
     faster = np.interp(
         np.arange(0, len(reference) - 1, 1.05), np.arange(len(reference)), reference
     )
-    assert same_song(faster.astype(np.float32), song) is None
+    assert same_song(faster.astype(np.float32), song) == []
 
 
 def test_sounds_too_short_to_tell_are_not_found(song):
-    assert same_song(part_of(song, 3, 1.5), song) is None
-    assert same_song(silence(8), song) is None
+    assert same_song(part_of(song, 3, 1.5), song) == []
+    assert same_song(silence(8), song) == []
+
+
+def test_a_short_loop_that_matches_perfectly_does_not_beat_the_longer_match():
+    loop = part_of(music(9), 0, 2)
+    parts = [loop, part_of(music(1), 0, 14), loop, part_of(music(3), 0, 6)]
+    song = np.concatenate(parts)
+    reference = song[10 * RATE : 18 * RATE].copy()
+    reference[: 6 * RATE] += voice_like(6, reference.std() * 0.3)
+
+    assert only_place(reference, song).at == pytest.approx(10, abs=0.005)
+
+
+def test_each_place_of_a_repeated_chorus_is_found(song):
+    chorus = part_of(music(4), 0, 8)
+    repeated = np.concatenate(
+        [part_of(song, 0, 8), chorus, part_of(song, 8, 8), chorus]
+    )
+
+    places = same_song(chorus, repeated)
+
+    assert sorted(each.at for each in places) == pytest.approx([8, 24], abs=0.005)
+
+
+@pytest.mark.parametrize(("reel_start", "at"), [(0, 8), (20, 24), (30, 24)])
+def test_the_place_that_the_reel_covers_most_is_taken(reel_start, at):
+    places = [SongPlace(at=each, start=0, end=8) for each in (8, 24)]
+    assert nearest_the_reel(places, reel_start, 8).at == at
+
+
+def test_less_than_half_a_second_at_an_edge_still_counts(song):
+    early = np.concatenate([silence(0.7), part_of(song, 0, 6)])
+
+    before = only_place(early, song)
+    long = only_place(part_of(song, 4, 6.4), song)
+
+    assert (before.start, before.end) == pytest.approx((0.7, 6.7), abs=0.05)
+    assert (long.start, long.end) == pytest.approx((0, 6.4), abs=0.05)

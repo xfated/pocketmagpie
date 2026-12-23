@@ -458,13 +458,21 @@ def _against_reference(
     )
 
 
-def _one_for_each_frame(
-    moments: Sequence[Moment], fps: float
-) -> list[tuple[int, list[str]]]:
-    words: dict[int, list[str]] = {}
+class Pair(NamedTuple):
+    frame: int
+    reel: Seconds
+    words: list[str]
+
+
+def _one_for_each_frame(moments: Sequence[Moment], fps: float) -> list[Pair]:
+    pairs: dict[int, Pair] = {}
     for moment in moments:
-        words.setdefault(round(moment.reel * fps), []).append(moment.word)
-    return sorted(words.items())
+        # The first draft frame from the moment on, so that it doesn't show the frame
+        # before a word. A moment is rounded to a millisecond.
+        frame = math.ceil((moment.reel - 0.001) * fps)
+        pair = pairs.setdefault(frame, Pair(frame, moment.reel, []))
+        pair.words.append(moment.word)
+    return sorted(pairs.values())
 
 
 def _side_by_side_sheet(
@@ -472,7 +480,7 @@ def _side_by_side_sheet(
     found: Compared,
     draft: Path,
     fps: float,
-    pairs: Sequence[tuple[int, list[str]]],
+    pairs: Sequence[Pair],
     number: int,
 ) -> str:
     drafted = read_video(draft)
@@ -482,14 +490,14 @@ def _side_by_side_sheet(
     width = SHEET_PIXELS // columns - GAP_PIXELS
     box = width, round(width * drafted.height / drafted.width)
     cells = []
-    for frame, words in pairs:
+    for frame, moment, words in pairs:
         reel = frame / fps
         sides = [
             (
                 " ".join(["ref", *filter(None, words)]),
                 found.reference,
                 found.video,
-                reel - found.later,
+                moment - found.reference_reel,
             ),
             (f"draft {reel:.2f}s", draft, drafted, reel),
         ]

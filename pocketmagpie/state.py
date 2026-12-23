@@ -1181,6 +1181,20 @@ class CheckSettings(State):
         description="How far a word of the draft may start or end from its times in "
         "the reference before the draft check names it. Not measured on real edits yet.",
     )
+    reference_place: float = Field(
+        default=0.05,
+        ge=0,
+        description="How far, as a part of the frame across or down, the middle of the "
+        "draft's captions may be from the reference's before the draft check names it. "
+        "Not measured on real edits yet.",
+    )
+    reference_size: float = Field(
+        default=0.2,
+        ge=0,
+        description="How much the height of the draft's captions may differ from the "
+        "reference's, as a part of the reference's, before the draft check names it. "
+        "Not measured on real edits yet.",
+    )
 
 
 class HealthSettings(State):
