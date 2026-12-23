@@ -27,6 +27,7 @@ from pocketmagpie.state import (
     actor,
     frame_at,
     locked,
+    refuse_claude,
     replace_file,
 )
 from pocketmagpie.taste import current_taste, taste_rows
@@ -241,6 +242,12 @@ def reopen_comment(folder: Folder, number: int) -> Comment:
             _set_keep(comment, False)
         comment.done, comment.liked = None, False
         return comment
+
+
+def remove_comment(folder: Folder, number: int) -> None:
+    refuse_claude("Only the user removes a comment. Fix: ask them to do it in the app")
+    with _changed(folder) as found:
+        found.remove(_find(found, number))
 
 
 def like_comment(folder: Folder, number: int) -> Comment:

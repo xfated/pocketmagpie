@@ -61,6 +61,7 @@ from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
+from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
 from pocketmagpie.project import (
@@ -388,6 +389,7 @@ class Built(State):
     cuts: list[Seconds]
     bars: list[int]
     warnings: list[str] = Field(default_factory=list)
+    picks: PickGaps | None = None
 
 
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
@@ -715,6 +717,17 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             cells=_cell_facts(folder, kept),
             opens=_opens_facts(kept),
         )
+        planned = Revision(
+            alternative=old.alternative if old else "a",
+            revision=old.revision if old else 1,
+            parent=None,
+            command=command,
+            settings=settings,
+            clips=clips,
+            insets=laid if laid is not None else old.insets if old else [],
+            collages=kept,
+        )
+        built.picks = pick_gaps(folder, planned)
         if dry_run:
             return built
         changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}

@@ -136,7 +136,8 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 HALF_FRAME_DRIFT_FRAMES = 0.00225
 
 TERMINAL_ACTOR = "you-terminal"
-ACTORS = ("you-ui", TERMINAL_ACTOR, "claude")
+OWNER_ACTORS = ("you-ui", TERMINAL_ACTOR)
+ACTORS = (*OWNER_ACTORS, "claude")
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:

@@ -6,6 +6,7 @@ from typing import Any
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
+    OWNER_ACTORS,
     Brief,
     Folder,
     Note,
@@ -27,6 +28,19 @@ def _notes(folder: Folder) -> Notes:
     return Notes.load(path) if path.exists() else Notes()
 
 
+def noted_by(note: Note) -> str:
+    return "you" if note.actor in OWNER_ACTORS else "claude"
+
+
+def owner_notes(folder: Folder) -> dict[str, str]:
+    found = _notes(folder).notes
+    return {
+        file.clip: found[file.id].text
+        for file in clips(folder)
+        if file.clip and file.id in found and found[file.id].actor in OWNER_ACTORS
+    }
+
+
 def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     notes = _notes(folder).notes
     rows = [
@@ -34,6 +48,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
             "clip": file.clip,
             "length": round(file.video.duration, 2),
             "note": notes[file.id].text if file.id in notes else None,
+            "by": noted_by(notes[file.id]) if file.id in notes else None,
         }
         for file in clips(folder)
         if file.video
@@ -94,15 +109,35 @@ def clip_file(folder: Folder, clip: str) -> File:
     return files[clip]
 
 
-def set_note(folder: Folder, clip: str, text: str) -> Note:
+def _refuse_over_the_owners_note(clip: str, old: Note | None, asked: bool) -> None:
+    if old and old.actor in OWNER_ACTORS and actor() == "claude" and not asked:
+        raise UserError(
+            f"The user wrote the note on {clip}. Fix: leave it, or add --asked only "
+            "if the user asked for the change in words"
+        )
+
+
+def set_note(folder: Folder, clip: str, text: str, asked: bool = False) -> Note:
     file = clip_file(folder, clip)
     text = checked_text(text, NOTE_LENGTH, "A note", minimum=1)
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):
         notes = _notes(folder)
+        _refuse_over_the_owners_note(clip, notes.notes.get(file.id), asked)
         notes.notes[file.id] = made
         notes.save(folder.state / "notes.json")
     return made
+
+
+def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
+    file = clip_file(folder, clip)
+    with locked(folder.state / "stamps/notes.lock"):
+        notes = _notes(folder)
+        old = notes.notes.pop(file.id, None)
+        _refuse_over_the_owners_note(clip, old, asked)
+        if old:
+            notes.save(folder.state / "notes.json")
+    return old is not None
 
 
 def brief(folder: Folder) -> Brief:

@@ -376,6 +376,21 @@ def newest_reference(folder: Folder) -> str | None:
     return newest.stem if newest else None
 
 
+def _name_from(source: Path) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+
+
+def free_reference_name(folder: Folder, source: Path) -> str:
+    wanted = _name_from(source)
+    base = wanted if is_reference_name(wanted) else "inspo"
+    name, number = base, 1
+    while (references_folder(folder) / f"{name}.mp4").exists():
+        number += 1
+        end = f"_{number}"
+        name = base[: 40 - len(end)] + end
+    return name
+
+
 def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     # An editor session that added a file from anywhere on this Mac could then look at a
     # private file through the storyboard, which sends it to the model.
@@ -387,7 +402,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     if not source.is_file():
         raise UserError(f"{source.name} is not a file. Fix: give the path of a video")
     refuse_devices(source)
-    name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+    name = name or _name_from(source)
     if not is_reference_name(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "

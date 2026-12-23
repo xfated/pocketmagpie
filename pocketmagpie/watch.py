@@ -919,6 +919,7 @@ class ClipSummary(State):
     unwatched: int = OMIT_ZERO
     notes: list[str] = OMIT_EMPTY
     reason: str | None = OMIT_NONE
+    owner_says: str | None = OMIT_NONE
 
 
 class Summary(State):
