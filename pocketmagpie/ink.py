@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import cv2
 import numpy as np
@@ -19,6 +19,13 @@ ONE_COLOUR_TRIES = 3
 # what changed on that draft, and 0.22 where letters that invert swapped.
 LEAVING_COLOUR_SHARE = 0.6
 EVEN_LEVELS = 12
+# The next four were chosen on inverting, solid and see-through words drawn over 35 pairs
+# of frames of moving footage. The picture moves when the pixels away from the letters
+# change this much, and a colour must then cover this much of what changed to be theirs.
+NEAR_LETTER_PIXELS = 5
+STILL_LEVELS = 6
+STILL_PERCENTILE = 90
+MOVING_COLOUR_SHARE = 0.6
 FOLLOWS = 0.5
 SEE_THROUGH_SLOPE = 0.15
 DIFFERENCE_MISFIT_LEVELS = 12
@@ -29,10 +36,18 @@ class Ink(State):
     colour: str | None
 
 
+class OneColour(NamedTuple):
+    colour: str
+    share: float
+
+
 def ink_of(
     behind: NDArray[np.uint8], shown: NDArray[np.uint8], rows: slice
 ) -> Ink | None:
-    changed = cv2.absdiff(behind[rows], shown[rows]).max(axis=-1) > CHANGED_A_LOT_LEVELS
+    difference = np.asarray(
+        cv2.absdiff(behind[rows], shown[rows]).max(axis=-1), np.uint8
+    )
+    changed = difference > CHANGED_A_LOT_LEVELS
     inside = cv2.erode(changed.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     if inside.sum() < LEAST_LETTER_PIXELS:
         return None
@@ -48,15 +63,27 @@ def ink_of(
     colour = _difference_colour(before, after)
     if varying.any() and _explains_as_difference(before, after, colour):
         return Ink(kind="inverts", colour=hex_colour(colour))
-    if solid := _one_colour(before, after, ONE_COLOUR_SHARE) or _one_colour(
-        after, before, LEAVING_COLOUR_SHARE
-    ):
-        return solid
+    moving = _moves_away_from(changed, difference)
+    solid = _one_colour(before, after, ONE_COLOUR_SHARE)
+    if moving and solid and solid.share < MOVING_COLOUR_SHARE:
+        return None
+    if not moving:
+        solid = solid or _one_colour(after, before, LEAVING_COLOUR_SHARE)
+    if solid:
+        return Ink(kind="solid", colour=solid.colour)
     if any(r < -FOLLOWS for r, _ in follows):
         return Ink(kind="inverts", colour=hex_colour(colour))
     if any(rises):
         return Ink(kind="see_through", colour=None)
     return None
+
+
+def _moves_away_from(letters: NDArray[np.bool_], difference: NDArray[np.uint8]) -> bool:
+    reach = np.ones((NEAR_LETTER_PIXELS, NEAR_LETTER_PIXELS), np.uint8)
+    away = difference[cv2.dilate(letters.astype(np.uint8), reach) == 0]
+    if away.size < LEAST_LETTER_PIXELS:
+        return True
+    return bool(np.percentile(away, STILL_PERCENTILE) > STILL_LEVELS)
 
 
 def _follows(
@@ -98,7 +125,7 @@ def _explains_as_difference(
 
 def _one_colour(
     before: NDArray[np.float64], after: NDArray[np.float64], least_share: float
-) -> Ink | None:
+) -> OneColour | None:
     bins = (after // 32) @ [64, 8, 1]
     values, counts = np.unique(bins, return_counts=True)
     found = []
@@ -110,8 +137,9 @@ def _one_colour(
         behind = _spread(before[same])
         varies = _spread(after[same]) / max(behind, 1e-9)
         if behind >= EVEN_LEVELS and varies < 0.5:
-            found.append((varies, hex_colour(np.median(after[same], axis=0))))
-    return Ink(kind="solid", colour=min(found)[1]) if found else None
+            colour = hex_colour(np.median(after[same], axis=0))
+            found.append((varies, OneColour(colour, float(same.mean()))))
+    return min(found)[1] if found else None
 
 
 def _spread(colours: NDArray[np.float64]) -> float:

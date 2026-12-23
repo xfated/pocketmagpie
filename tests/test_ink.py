@@ -1,11 +1,18 @@
 import subprocess
+from itertools import pairwise
 
 import cv2
 import numpy as np
 import pytest
 
 from pocketmagpie.ink import ink_of
-from pocketmagpie.reference import OnScreenText, SeenText, read_texts, with_ink
+from pocketmagpie.reference import (
+    OnScreenText,
+    SeenText,
+    ShotSpan,
+    read_texts,
+    with_ink,
+)
 from pocketmagpie.scan import read_video
 from pocketmagpie.tools import find_tool
 
@@ -58,14 +65,29 @@ def difference(colour: tuple[int, int, int]):
 
 def word(first: int, stop: int, text: str = "WORD") -> OnScreenText:
     return OnScreenText(
-        start=first / 10, end=stop / 10, text=text, x=0.5, y=0.5, height=0.23
+        start=first / 10,
+        end=stop / 10,
+        text=text,
+        x=0.5,
+        y=0.5,
+        height=0.23,
+        width=0.9,
     )
 
 
-def inked(frames: list[np.ndarray], *texts: OnScreenText):
+def shots(length: float, cuts: tuple[float, ...] = ()) -> list[ShotSpan]:
+    edges = [0, *cuts, length]
+    return [ShotSpan(a, b, b - a) for a, b in pairwise(edges)]
+
+
+def inked(frames: list[np.ndarray], *texts: OnScreenText, cuts=()):
     pictures = np.stack(frames)
     found = with_ink(
-        texts, lambda wanted: pictures[wanted.start : wanted.stop], len(frames), 10
+        texts,
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        len(frames),
+        10,
+        shots(len(frames) / 10, cuts),
     )
     return [each.ink for each in found]
 
@@ -145,13 +167,13 @@ def test_the_ink_is_not_told_over_a_picture_that_is_all_alike():
 def test_a_word_that_appears_on_a_cut_is_judged_by_how_it_leaves():
     before, under = picture(2), picture(1)
     frames = [before, solid(under, letters(10)), under]
-    [ink] = inked(frames, word(1, 2))
+    [ink] = inked(frames, word(1, 2), cuts=(0.1,))
     assert ink.kind == "solid"
 
 
 def test_the_ink_is_not_told_when_a_word_comes_and_goes_on_cuts():
     frames = [picture(2), solid(picture(1), letters(10)), picture(3)]
-    assert inked(frames, word(1, 2)) == [None]
+    assert inked(frames, word(1, 2), cuts=(0.1, 0.2)) == [None]
 
 
 @pytest.mark.parametrize(
@@ -200,8 +222,46 @@ def test_the_texts_read_from_a_video_carry_their_ink(tmp_path):
 
     def recognise(seen: np.ndarray) -> list[SeenText]:
         shows = (seen[letters(10)].min(axis=1) > 220).mean() > 0.9
-        return [SeenText("WORD", 0.5, 0.5, 0.23)] if shows else []
+        return [SeenText("WORD", 0.5, 0.5, 0.23, 0.9)] if shows else []
 
-    [text] = read_texts(path, video, 0.5, recognise=recognise)
+    [text] = read_texts(path, video, 0.5, shots(2), recognise=recognise)
 
     assert text.ink is not None and text.ink.kind == "solid"
+
+
+def moving(seed: int, shift: int) -> np.ndarray:
+    under = np.roll(picture(seed) // 2, shift, axis=1)
+    under[70:130, shift : shift + 70] = (150, 190, 230)
+    return under
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_inverting_letters_over_a_moving_picture_are_never_called_solid(seed):
+    behind, after = moving(seed, 4), moving(seed, 40)
+
+    ink = ink_of(behind, inverted(after, letters(10)), slice(60, 140))
+
+    assert ink is None or ink.kind == "inverts"
+
+
+def test_solid_letters_that_are_most_of_what_changed_on_a_moving_picture_are_solid():
+    behind, after = picture(1) // 2, np.roll(picture(1) // 2, 3, axis=1)
+
+    ink = ink_of(behind, solid(after, letters(10)), slice(60, 140))
+
+    assert ink is not None and ink.kind == "solid"
+
+
+def test_a_picture_that_changes_much_within_one_shot_still_gives_the_ink():
+    under = picture(1) // 2
+    after = under.copy()
+    after[:60] += 90
+    frames = [under, solid(after, letters(10)), solid(after, letters(10))]
+
+    [ink] = inked(frames, word(1, 3))
+
+    assert ink is not None and ink.kind == "solid"
+
+
+def test_the_ink_is_not_told_across_a_cut_that_was_found():
+    assert inked(shown_once(solid), word(1, 3), cuts=(0.1, 0.3)) == [None]

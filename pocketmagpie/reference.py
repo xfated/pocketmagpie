@@ -65,7 +65,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import ffmpeg_filters, run_tool
 
-READING_VERSION = 10
+READING_VERSION = 11
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -234,7 +234,7 @@ class SeenText(NamedTuple):
     x: float
     y: float
     height: float
-    width: float | None = None
+    width: float
 
 
 Recognise = Callable[[Picture], list[SeenText]]
@@ -247,7 +247,7 @@ class OnScreenText(State):
     x: float
     y: float
     height: float
-    width: float | None = Field(default=None, exclude_if=lambda width: width is None)
+    width: float
     reel: Seconds | None = None
     reel_end: Seconds | None = None
     ink: Ink | None = None
@@ -436,9 +436,9 @@ def read_reference(folder: Folder, name: str) -> Reading:
     beats = parts.beats()
     onsets = parts.onsets()
     song = parts.song(folder, project_settings(folder).song.reel_start, length)
-    text = parts.text(video, settings.text_every)
+    text = parts.text(video, settings.text_every, shots)
     if text is not None:
-        text = parts.fonts(text, video, settings.text_every)
+        text = parts.fonts(text, video, settings.text_every, shots)
     found_rhythm = None if beats is None else rhythm(shots, beats, settings.on_beat)
     beat = 60 / found_rhythm.tempo if found_rhythm else None
     return Reading(
@@ -552,13 +552,36 @@ def _narrowest(counts: NDArray[np.int_], share: float) -> int:
 
 
 def active_box(pictures: Pictures) -> Box:
-    still = np.ptp(pictures, axis=0).max(axis=-1) <= BAR_STILL
-    black = pictures.max(axis=(0, -1)) <= BAR_BLACK
-    bars = still & black
+    rows = _between_bars(pictures)
+    columns = _between_bars(pictures[:, rows].swapaxes(1, 2))
+    return rows, columns
+
+
+def black_box(pictures: Pictures) -> Box:
+    bars = _still_black(pictures)
     rows, columns = bars.all(axis=1), bars.all(axis=0)
     top, bottom = _leading(rows), _leading(rows[::-1])
     left, right = _leading(columns), _leading(columns[::-1])
     return slice(top, len(rows) - bottom), slice(left, len(columns) - right)
+
+
+def _still_black(pictures: Pictures) -> NDArray[np.bool_]:
+    still = np.ptp(pictures, axis=0).max(axis=-1) <= BAR_STILL
+    black = pictures.max(axis=(0, -1)) <= BAR_BLACK
+    return still & black
+
+
+def _between_bars(pictures: Pictures) -> slice:
+    rows = pictures.shape[1]
+    top, bottom = _bar_depth(pictures), _bar_depth(pictures[:, ::-1])
+    return slice(top, rows - bottom) if top + bottom < rows else slice(0, rows)
+
+
+def _bar_depth(pictures: Pictures) -> int:
+    highest = np.maximum.accumulate(pictures.max(axis=(0, 2)).astype(int))
+    lowest = np.minimum.accumulate(pictures.min(axis=(0, 2)).astype(int))
+    even = (highest - lowest).max(axis=-1) <= BAR_STILL
+    return max(_leading(even), _leading(_still_black(pictures).all(axis=1)))
 
 
 def _leading(mask: NDArray[np.bool_]) -> int:
@@ -580,8 +603,18 @@ def find_transitions(
     taken |= {frame for each in changes for frame in _frames(each, fps)}
     found += cuts(measures, taken, fps, settings.cut)
     taken |= {round(each.start * fps) for each in found}
+    taken |= _caption_jumps(measures)
     found += mixes(measures, taken, fps, settings.cut, longest)
     return named_by_blur(sorted(found, key=lambda each: each.start), measures, fps)
+
+
+def _caption_jumps(measures: Measures) -> set[int]:
+    change = measures.picture_change
+    return {
+        frame
+        for frame in np.flatnonzero(measures.only_captions).tolist()
+        if change[frame] >= JUMP_LEAD * max(_side(change, frame), SAME_PICTURE)
+    }
 
 
 def _frames(transition: Transition, fps: float) -> range:
@@ -930,7 +963,7 @@ def shots_between(
                 clip=clip,
                 look=look(pictures, first, last),
                 then=then,
-                cut_out=cut_out(pictures, first, last, fps, measures.box),
+                cut_out=cut_out(pictures, first, last, fps, black_box(pictures)),
             )
         )
     return shots
@@ -1130,6 +1163,7 @@ def _gap(at: Seconds, change: Transition) -> Seconds:
 class Parts:
     def __init__(self, folder: Folder, path: Path) -> None:
         self.path = path
+        self.settings = folder_settings(folder).reference
         self.missing: dict[str, str] = {}
         self.cache = folder.state / "cache/references"
         self.key = short_fingerprint([READING_VERSION, file_hash(path)])
@@ -1225,19 +1259,25 @@ class Parts:
         kept = self._kept(f"speech-{source}", Speech, heard)
         return kept.segments if kept else None
 
-    def text(self, video: Video, every: Seconds) -> list[OnScreenText] | None:
+    def text(
+        self, video: Video, every: Seconds, shots: Sequence[ReferenceShot]
+    ) -> list[OnScreenText] | None:
         if not can_read_text():
             self.missing["text"] = "Reading text needs a Mac (Apple Vision)."
             return None
         kept = self._kept(
-            f"text-{every:g}",
+            f"text-{every:g}-{short_fingerprint(_spans_of(shots))}",
             Texts,
-            lambda: Texts(texts=read_texts(self.path, video, every)),
+            lambda: Texts(texts=read_texts(self.path, video, every, shots)),
         )
         return kept.texts if kept else None
 
     def fonts(
-        self, texts: list[OnScreenText], video: Video, every: Seconds
+        self,
+        texts: list[OnScreenText],
+        video: Video,
+        every: Seconds,
+        shots: Sequence[ReferenceShot],
     ) -> list[OnScreenText]:
         if " drawtext " not in ffmpeg_filters():
             self.missing["fonts"] = (
@@ -1245,10 +1285,8 @@ class Parts:
             )
             return texts
         if left := len(font_set.not_fetched_by_default()):
-            were = "font of the set is" if left == 1 else "fonts of the set are"
-            compared = "it was" if left == 1 else "they were"
             self.missing["fonts"] = (
-                f"{left} {were} not downloaded, so {compared} not compared. "
+                f"Fonts of the set not downloaded, so not compared: {left}. "
                 f"Fix: {font_set.FETCH_COMMAND}"
             )
         there = font_set.downloaded()
@@ -1259,10 +1297,13 @@ class Parts:
             return _window(self.path, video, wanted)
 
         count = round(video.duration * video.fps)
+        compared = short_fingerprint([sorted(there), _spans_of(shots)])
         kept = self._kept(
-            f"fonts-{every:g}-{short_fingerprint(sorted(there))}",
+            f"fonts-{every:g}-{compared}",
             Texts,
-            lambda: Texts(texts=with_fonts(texts, frames, count, video.fps, there)),
+            lambda: Texts(
+                texts=with_fonts(texts, frames, count, video.fps, there, shots)
+            ),
         )
         return kept.texts if kept else texts
 
@@ -1303,12 +1344,20 @@ class Parts:
         return kept.shots if kept else []
 
 
+def _spans_of(shots: Sequence[ReferenceShot]) -> list[tuple[Seconds, Seconds]]:
+    return [(shot.start, shot.end) for shot in shots]
+
+
 def can_read_text() -> bool:
     return sys.platform == "darwin"
 
 
 def read_texts(
-    path: Path, video: Video, every: Seconds, recognise: Recognise | None = None
+    path: Path,
+    video: Video,
+    every: Seconds,
+    shots: Sequence[ReferenceShot | ShotSpan],
+    recognise: Recognise | None = None,
 ) -> list[OnScreenText]:
     count = round(video.duration * video.fps)
 
@@ -1322,7 +1371,7 @@ def read_texts(
         video.fps,
         recognise or recognise_text,
     )
-    return with_ink(merged_titles(found, every), frames, count, video.fps)
+    return with_ink(merged_titles(found, every), frames, count, video.fps, shots)
 
 
 def with_ink(
@@ -1330,9 +1379,10 @@ def with_ink(
     frames: Callable[[range], Pictures],
     count: int,
     fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
 ) -> list[OnScreenText]:
     return [
-        text.model_copy(update={"ink": _ink(text, texts, frames, count, fps)})
+        text.model_copy(update={"ink": _ink(text, texts, frames, count, fps, shots)})
         for text in texts
     ]
 
@@ -1343,8 +1393,9 @@ def _ink(
     frames: Callable[[range], Pictures],
     count: int,
     fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
 ) -> Ink | None:
-    for before, after in _at_its_edges(text, texts, frames, count, fps):
+    for before, after in _at_its_edges(text, texts, frames, count, fps, shots):
         if found := ink_of(before, after, _rows_of(text, len(before))):
             return found
     return None
@@ -1356,6 +1407,7 @@ def _at_its_edges(
     frames: Callable[[range], Pictures],
     count: int,
     fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
 ) -> Iterator[tuple[Picture, Picture]]:
     start, end = round(text.start * fps), round(text.end * fps)
     appears, leaves = (start - 1, start), (end, end - 1)
@@ -1369,15 +1421,13 @@ def _at_its_edges(
         )
 
     for behind, shown in sorted((appears, leaves), key=other_words_behind):
-        if not 0 <= behind < count:
+        if not 0 <= behind < count or not _in_one_shot(behind, shown, shots, fps):
             continue
         first = min(behind, shown)
         pictures = frames(range(first, first + 2))
         if len(pictures) < 2:
             continue
-        before, after = pictures[behind - first], pictures[shown - first]
-        if not _cut_between(before, after, _rows_of(text, len(before))):
-            yield before, after
+        yield pictures[behind - first], pictures[shown - first]
 
 
 def with_fonts(
@@ -1386,8 +1436,9 @@ def with_fonts(
     count: int,
     fps: float,
     fonts: dict[str, Path],
+    shots: Sequence[ReferenceShot | ShotSpan],
 ) -> list[OnScreenText]:
-    words = [_letters_seen(text, texts, frames, count, fps) for text in texts]
+    words = [_letters_seen(text, texts, frames, count, fps, shots) for text in texts]
     return [
         text.model_copy(update={"fonts": found})
         for text, found in zip(texts, closest_fonts(words, fonts), strict=True)
@@ -1402,13 +1453,14 @@ def _letters_seen(
     frames: Callable[[range], Pictures],
     count: int,
     fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
 ) -> list[Word]:
     letters = comparable_letters(text.text)
     if letters is None:
         return []
     found = [
         letters_between(before, after, _box_of(text, before), letters)
-        for before, after in _at_its_edges(text, texts, frames, count, fps)
+        for before, after in _at_its_edges(text, texts, frames, count, fps, shots)
     ]
     start, end = round(text.start * fps), round(text.end * fps)
     for frame in sorted({start, (start + end) // 2, end - 1}):
@@ -1419,8 +1471,6 @@ def _letters_seen(
 
 def _box_of(text: OnScreenText, picture: Picture) -> Box:
     height, across = picture.shape[:2]
-    if text.width is None:
-        return _rows_of(text, height), slice(0, across)
     left, right = text.x - text.width / 2, text.x + text.width / 2
     spare = BOX_SPARE_SHARE * text.height * height
     columns = slice(
@@ -1435,9 +1485,13 @@ def _rows_of(text: OnScreenText, height: int) -> slice:
     return slice(max(0, round(top * height)), min(height, round(bottom * height)))
 
 
-def _cut_between(before: Picture, after: Picture, rows: slice) -> bool:
-    outside = [np.delete(picture, rows, axis=0) for picture in (before, after)]
-    return bool(outside[0].size) and changed_share(*outside) >= CUT_LEAST_SHARE
+def _in_one_shot(
+    one: int, other: int, shots: Sequence[ReferenceShot | ShotSpan], fps: float
+) -> bool:
+    return any(
+        {one, other} <= set(range(round(shot.start * fps), round(shot.end * fps)))
+        for shot in shots
+    )
 
 
 def merged_titles(texts: Sequence[OnScreenText], every: Seconds) -> list[OnScreenText]:

@@ -686,7 +686,7 @@ def test_each_cut_is_measured_from_the_nearest_beat():
 
 
 def seen(text: str, x: float = 0.5, y: float = 0.5) -> SeenText:
-    return SeenText(text, x, y, 0.1)
+    return SeenText(text, x, y, 0.1, 0.3)
 
 
 def shown(*samples: list[str]) -> list[list[SeenText]]:
@@ -815,7 +815,7 @@ def test_text_is_read_from_the_very_frames_of_the_video():
         return [seen("ONE" if same else "TWO")]
 
     spans = reference.read_texts(
-        FIXTURES / "two_scenes.mp4", video, 0.7, recognise=recognise
+        FIXTURES / "two_scenes.mp4", video, 0.7, [], recognise=recognise
     )
 
     assert [(s.text, s.start, s.end) for s in spans] == [
@@ -1023,7 +1023,9 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
             HeardSound(at=1.5, role="whoosh", change="zoom", shot=2, from_beat=None)
         ],
         text=[
-            OnScreenText(start=0, end=1, text="HELLO", x=0.5, y=0.5, height=0.1),
+            OnScreenText(
+                start=0, end=1, text="HELLO", x=0.5, y=0.5, height=0.1, width=0.3
+            ),
             OnScreenText(
                 start=1,
                 end=2,
@@ -1031,6 +1033,7 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
                 x=0.5,
                 y=0.5,
                 height=0.1,
+                width=0.3,
                 reel=0.75,
                 reel_end=1.75,
             ),
@@ -1081,9 +1084,11 @@ def test_the_place_in_the_song_is_given_on_the_reel(tmp_path, monkeypatch):
 
 def test_a_reading_places_its_texts_by_the_song(folder, reel, monkeypatch):
     pmag("reference", "add", str(reel))
-    text = OnScreenText(start=1, end=2, text="HI", x=0.5, y=0.5, height=0.1)
+    text = OnScreenText(start=1, end=2, text="HI", x=0.5, y=0.5, height=0.1, width=0.3)
     place = SameSong(at=1, start=0, end=4, reel=1)
-    monkeypatch.setattr(reference.Parts, "text", lambda self, video, every: [text])
+    monkeypatch.setattr(
+        reference.Parts, "text", lambda self, video, every, shots: [text]
+    )
     monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
     monkeypatch.setattr(reference, "chosen_transcriber", Fake)
     monkeypatch.setattr(reference.Parts, "beats", lambda self: None)
@@ -1095,7 +1100,9 @@ def test_a_reading_places_its_texts_by_the_song(folder, reel, monkeypatch):
 
 
 def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
-    text = OnScreenText(start=1, end=2.5, text="HI", x=0.5, y=0.5, height=0.1)
+    text = OnScreenText(
+        start=1, end=2.5, text="HI", x=0.5, y=0.5, height=0.1, width=0.3
+    )
     song = SameSong(at=10, start=0, end=3, reel=-0.25)
 
     [placed] = reference.with_reel_times([text], song)
@@ -1105,7 +1112,9 @@ def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
 
 def test_a_reading_is_printed_whole_where_other_answers_are_cut(capsys):
     lines = [
-        OnScreenText(start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1)
+        OnScreenText(
+            start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1, width=0.3
+        )
         for n in range(120)
     ]
     reading = Reading(
@@ -1213,7 +1222,9 @@ def test_a_handle_on_screen_is_no_text():
 
 
 def on_screen(start: float, text: str, x: float = 0.5) -> OnScreenText:
-    return OnScreenText(start=start, end=start + 0.3, text=text, x=x, y=0.5, height=0.1)
+    return OnScreenText(
+        start=start, end=start + 0.3, text=text, x=x, y=0.5, height=0.1, width=0.3
+    )
 
 
 def merged(*texts: OnScreenText) -> list[tuple[str, float, float]]:
@@ -1363,7 +1374,9 @@ def test_many_shots_come_in_few_pages_each_within_the_limit(capsys):
 
 def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
     lines = [
-        OnScreenText(start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1)
+        OnScreenText(
+            start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1, width=0.3
+        )
         for n in range(700)
     ]
     reading = Reading(
@@ -1385,7 +1398,7 @@ def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
         loudness=[],
     )
     pages = []
-    for page in (1, 2, 3):
+    for page in (1, 2, 3, 4):
         _print_reading(reading, as_json=True, page=page)
         printed = capsys.readouterr().out
         assert len(printed) <= 28_000
@@ -1398,3 +1411,52 @@ def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
     assert sum(len(each["shots"]) for each in pages) == 3
     assert sum(len(each["pace"]) for each in pages) == 1
     assert all(each["sounds"] is None for each in pages)
+
+
+def on_bars(colour: int, seed: int) -> np.ndarray:
+    frames = np.full((4, 96, 54, 3), colour, np.uint8)
+    frames[:, 33:63] = smooth(seed, 30, 54)
+    return frames
+
+
+@pytest.mark.parametrize("colour", [0, 128, 255])
+def test_still_even_bars_of_any_colour_are_left_out(colour):
+    rows, columns = reference.active_box(on_bars(colour, 1))
+
+    assert (rows, columns) == (slice(33, 63), slice(0, 54))
+
+
+def test_a_title_on_a_bar_ends_the_bar():
+    pictures = on_bars(255, 1)
+    pictures[:, 10:14, 10:30] = 0
+
+    rows, _ = reference.active_box(pictures)
+
+    assert rows == slice(10, 63)
+
+
+def test_a_still_background_behind_a_moving_subject_is_no_bar():
+    pictures = np.stack([smooth(5, 96, 54)] * 4)
+    for number, frame in enumerate(pictures):
+        frame[40:56, 6 + number * 8 : 22 + number * 8] = 255
+
+    assert reference.active_box(pictures) == (slice(0, 96), slice(0, 54))
+
+
+def test_two_even_halves_are_no_bars():
+    pictures = np.zeros((4, 96, 54, 3), np.uint8)
+    pictures[:, 48:] = 255
+
+    assert reference.active_box(pictures) == (slice(0, 96), slice(0, 54))
+
+
+def test_a_caption_jump_is_not_found_again_as_a_mix():
+    shown = np.full((96, 54, 3), 40, np.uint8)
+    shown[:, ::9] = 70
+    frames = [shown] * 40
+    for line in range(4):
+        shown = shown.copy()
+        shown[4 + 10 * line : 10 + 10 * line] = 255
+        frames += [shown] * 8
+
+    assert found(frames + [shown] * 40) == []

@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from pocketmagpie import fonts, lettering, reference
-from pocketmagpie.reference import OnScreenText, with_fonts
+from pocketmagpie.reference import OnScreenText, ShotSpan, with_fonts
 from pocketmagpie.scan import Video
-from pocketmagpie.tools import ffmpeg_filters
+from pocketmagpie.tools import ToolError, ffmpeg_filters
 
 HEIGHT, WIDTH = 240, 640
 WHITE = (240, 240, 240)
@@ -128,16 +128,24 @@ def text(
     )
 
 
-def named(frames: list[np.ndarray], *texts: OnScreenText) -> list[list[str]]:
+def one_shot(frames: int) -> list[ShotSpan]:
+    return [ShotSpan(0, frames / 10, frames / 10)]
+
+
+def compared(frames: list[np.ndarray], *texts: OnScreenText) -> list[OnScreenText]:
     pictures = np.stack(frames)
-    found = with_fonts(
+    return with_fonts(
         texts,
         lambda wanted: pictures[wanted.start : wanted.stop],
         len(frames),
         10,
         fonts.downloaded(),
+        one_shot(len(frames)),
     )
-    return [[each.name for each in one.fonts] for one in found]
+
+
+def named(frames: list[np.ndarray], *texts: OnScreenText) -> list[list[str]]:
+    return [[each.name for each in one.fonts] for one in compared(frames, *texts)]
 
 
 def shown(
@@ -157,14 +165,7 @@ def test_the_font_a_word_is_drawn_with_is_found_first(
 
 
 def test_how_alike_the_first_font_is_is_given(font_set: None) -> None:
-    pictures = np.stack(shown("MAGPIE"))
-    [one] = with_fonts(
-        [text("MAGPIE")],
-        lambda wanted: pictures[wanted.start : wanted.stop],
-        4,
-        10,
-        fonts.downloaded(),
-    )
+    [one] = compared(shown("MAGPIE"), text("MAGPIE"))
     assert one.fonts[0].alike > 0.9 > one.fonts[1].alike
 
 
@@ -242,7 +243,7 @@ def reading(
         transfer=None,
         matrix=None,
     )
-    return parts.fonts(texts, video, 0.2), parts.missing
+    return parts.fonts(texts, video, 0.2, one_shot(4)), parts.missing
 
 
 def test_the_fonts_that_are_not_downloaded_are_counted(
@@ -251,7 +252,7 @@ def test_the_fonts_that_are_not_downloaded_are_counted(
     [found], missing = reading(tmp_path, [text("MAGPIE")], monkeypatch)
     assert found.fonts[0].name == "Serif"
     assert missing == {
-        "fonts": "1 font of the set is not downloaded, so it was not compared. "
+        "fonts": "Fonts of the set not downloaded, so not compared: 1. "
         "Fix: pmag fetch-fonts"
     }
 
@@ -308,3 +309,34 @@ def test_the_fonts_are_in_the_printed_and_the_json_reading(
     _print_reading(found, True)
     printed = json.loads(capsys.readouterr().out)
     assert printed["text"][0]["fonts"] == [{"name": "Serif", "alike": 0.91}]
+
+
+def test_marks_beside_parts_with_their_corner_are_joined() -> None:
+    letter = lettering.Part(0, 20, np.ones((40, 10), bool))
+    taller = lettering.Part(30, 8, np.ones((30, 4), bool))
+    beside = lettering.Part(0, 8, np.ones((25, 1), bool))
+    mark = lettering.Part(0, 8, np.ones((8, 6), bool))
+
+    joined = lettering._with_marks_joined([letter, taller, beside, mark])
+
+    assert sorted(part.mask.shape[0] for part in joined) == [25, 30, 52]
+
+
+def test_a_font_that_cant_be_drawn_costs_only_that_font(
+    font_set: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken, drawn_letters = Path("broken.ttf"), lettering.drawn_letters
+
+    def draw(font: Path, letters: list[str]) -> dict[str, np.ndarray]:
+        if font == broken:
+            raise ToolError("ffmpeg failed")
+        return drawn_letters(font, letters)
+
+    monkeypatch.setattr(lettering, "drawn_letters", draw)
+    word = [(letter, mask_of(letter)[40:110, 40:100]) for letter in "MAG"]
+
+    [found] = lettering.closest_fonts(
+        [[word]], {"Broken": broken, "Serif": file_of("Serif")}
+    )
+
+    assert [each.name for each in found] == ["Serif"]

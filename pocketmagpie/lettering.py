@@ -12,21 +12,20 @@ from numpy.typing import NDArray
 
 from pocketmagpie.colour import quote
 from pocketmagpie.ink import CHANGED_A_LOT_LEVELS
-from pocketmagpie.state import State
+from pocketmagpie.state import State, UserError
 from pocketmagpie.tools import run_tool
 
 SCRIPTS = ("LATIN", "GREEK", "CYRILLIC")
 LEAST_DIFFERENT_LETTERS = 3
 NAMED_FONTS = 3
-MARK_HEIGHT_SHARE = 0.5
 # The shares of a height and the margin were chosen on a real reel with inverting captions.
+MARK_HEIGHT_SHARE = 0.5
 LEAST_HEIGHT_SHARE = 0.5
+MARGIN_SHARE = 0.1
 DRAWN_PIXELS = 160
 DRAWN_CELL = DRAWN_PIXELS * 2
 DRAWN_ACROSS = 8
 FONTS_AT_ONCE = 8
-
-MARGIN_SHARE = 0.1
 
 Mask = NDArray[np.bool_]
 Box = tuple[slice, slice]
@@ -124,11 +123,19 @@ def _parts(mask: Mask) -> list[Part]:
 
 def _with_marks_joined(parts: list[Part]) -> list[Part]:
     joined = sorted(parts, key=lambda part: -part.mask.shape[0])
-    for mark in joined[::-1]:
-        under = next((part for part in joined if _sits_on(mark, part)), None)
-        if under:
-            joined.remove(mark)
-            joined[joined.index(under)] = _union(mark, under)
+    for place in reversed(range(len(joined))):
+        mark = joined[place]
+        under = next(
+            (
+                other
+                for other, part in enumerate(joined)
+                if other != place and _sits_on(mark, part)
+            ),
+            None,
+        )
+        if under is not None:
+            joined[under] = _union(mark, joined[under])
+            del joined[place]
     return joined
 
 
@@ -212,7 +219,7 @@ def closest_fonts(
     if not letters:
         return [[] for _ in texts]
     with ThreadPoolExecutor(FONTS_AT_ONCE) as pool:
-        drawn = pool.map(lambda path: drawn_letters(path, letters), fonts.values())
+        drawn = pool.map(lambda path: _drawn_if_it_can(path, letters), fonts.values())
         made = dict(zip(fonts, drawn, strict=True))
     return [
         max(
@@ -222,6 +229,13 @@ def closest_fonts(
         )
         for words in compared
     ]
+
+
+def _drawn_if_it_can(font: Path, letters: Sequence[str]) -> dict[str, Mask]:
+    try:
+        return drawn_letters(font, letters)
+    except UserError:
+        return {}
 
 
 def _enough(word: Word) -> bool:

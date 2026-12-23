@@ -720,14 +720,23 @@ def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
     for name, value in result.items():
         if isinstance(value, str) and len(value) > LIMIT // 8:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
-    left_out: dict[str, int] = {}
+    result = _with_shorter_lists(result, limit, lambda name: name not in KEPT_WHOLE)
     if isinstance(result.get("reference"), dict):
         result = _with_shorter_comparison(result, limit)
-    while len(text := json.dumps(result)) > limit:
+    say(json.dumps(_with_shorter_lists(result, limit, lambda name: True)))
+
+
+def _with_shorter_lists(
+    result: dict[str, Any], limit: int, may_cut: Callable[[str], bool]
+) -> dict[str, Any]:
+    while len(json.dumps(result)) > limit:
         cuttable = [
             name
             for name, value in result.items()
-            if isinstance(value, list | dict) and value and name != "left_out"
+            if isinstance(value, list | dict)
+            and value
+            and name != "left_out"
+            and may_cut(name)
         ]
         if not cuttable:
             break
@@ -737,14 +746,15 @@ def _print_json(result: dict[str, Any], limit: int = LIMIT) -> None:
         )
         items = result[name]
         keep = len(items) * 9 // 10
-        left_out[name] = left_out.get(name, 0) + len(items) - keep
+        left_out = result.get("left_out", {})
+        left_out = left_out | {name: left_out.get(name, 0) + len(items) - keep}
         kept = (
             dict(list(items.items())[:keep])
             if isinstance(items, dict)
             else items[:keep]
         )
         result = result | {name: kept, "left_out": left_out}
-    say(text)
+    return result
 
 
 COMPARISON_LISTS = (
@@ -4339,7 +4349,8 @@ def show_references(
     after it appears or leaves: kind solid (one colour), see_through (the picture
     shows through) or inverts (dark behind a letter shows light, and light shows
     dark), and colour. For inverts, colour is what to give the text effect with blend
-    difference. ink is null when it can't be told, such as over an even picture.
+    difference. ink is null when it can't be told, such as over an even picture or one
+    that moves.
 
     fonts has up to three fonts of the set whose letters are shaped most like the
     text's, the nearest first, each with name (for the text effect) and alike (how
@@ -4366,9 +4377,9 @@ def show_references(
     cuts, runs, words, transitions, look, missing and sheets. The two are lined up by
     the song, or by --from. With neither, both start at 0 and cuts, runs and words are
     null. They are null too when the reference lies wholly off the reel, and
-    missing.overlap says which --from would reach it. With --json a comparison too
-    long to show has its lists shortened, those of words first; left_out says by how
-    many.
+    missing.overlap says which --from would reach it, and missing.words the same. With
+    --json a comparison too long to show has its lists shortened, those of words first;
+    left_out says by how many.
 
     cuts looks for each cut of the reference in the draft, where the two overlap. A
     cut is where a shot starts, and the middle of a transition. matched counts the
@@ -4439,12 +4450,7 @@ def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
     if as_json:
         whole = {"reference": found.model_dump(mode="json")}
         short = _with_shorter_comparison(whole, PAGE_LIMIT)
-        left_out = short.get("left_out")
-        say(
-            json.dumps(
-                short["reference"] | ({"left_out": left_out} if left_out else {})
-            )
-        )
+        say(json.dumps(short.pop("reference") | short))
         return
     for why in found.missing.values():
         say(why)

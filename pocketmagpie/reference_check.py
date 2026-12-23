@@ -175,6 +175,7 @@ def check_reference(
             f"The reference, placed at reel second {reference_reel:g}, doesn't overlap "
             f"the reel. Fix: give --from between {-video.duration:.2f} and {length:.2f}"
         )
+        missing["words"] = missing["overlap"]
         lined_up = False
     elif not lined_up:
         missing["words"] = (
@@ -186,21 +187,16 @@ def check_reference(
     theirs: list[ShownWord] = []
     words = None
     if lined_up:
-        heard = song if starts_at is None else None
         read = _words_of_both(
-            parts,
-            video,
-            Parts(folder, draft),
-            drafted,
-            settings.reference.text_every,
-            reference_reel,
-            length,
-            heard,
+            parts, video, Parts(folder, draft), drafted, settings.reference.text_every
         )
         if isinstance(read, str):
             missing["words"] = read
         else:
-            theirs, ours = read
+            heard = song if starts_at is None else None
+            placed = _on_the_reel(read[0], reference_reel, heard)
+            theirs = shown_words(placed, length, video.fps)
+            ours = shown_words(_on_the_reel(read[1], 0, None), length, drafted.fps)
             last_frame = (round(video.duration * video.fps) - 0.5) / video.fps
             words = compare_words(
                 theirs,
@@ -242,23 +238,16 @@ def check_reference(
 
 
 def _words_of_both(
-    parts: Parts,
-    video: Video,
-    draft_parts: Parts,
-    drafted: Video,
-    every: Seconds,
-    reference_reel: Seconds,
-    length: Seconds,
-    heard: SongPlace | None,
-) -> tuple[list[ShownWord], list[ShownWord]] | str:
-    read = parts.text(video, every)
-    ours = None if read is None else draft_parts.text(drafted, every)
+    parts: Parts, video: Video, draft_parts: Parts, drafted: Video, every: Seconds
+) -> tuple[list[OnScreenText], list[OnScreenText]] | str:
+    read = parts.text(video, every, parts.shots(video, parts.settings))
+    ours = None
+    if read is not None:
+        cut_at = draft_parts.shots(drafted, draft_parts.settings)
+        ours = draft_parts.text(drafted, every, cut_at)
     if read is None or ours is None:
         return parts.missing.get("text") or draft_parts.missing["text"]
-    return (
-        shown_words(_on_the_reel(read, reference_reel, heard), length, video.fps),
-        shown_words(_on_the_reel(ours, 0, None), length, drafted.fps),
-    )
+    return read, ours
 
 
 def _from_cut_to_cut(

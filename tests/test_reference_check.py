@@ -35,7 +35,7 @@ folder = test_transitions.folder
 two_shots = test_transitions.two_shots
 pytestmark = pytest.mark.usefixtures("drawn")
 
-PLACE = {"x": 0.5, "y": 0.5, "height": 0.1}
+PLACE = {"x": 0.5, "y": 0.5, "height": 0.1, "width": 0.3}
 
 
 def span(start: float, end: float, text: str, reel: float | None, y: float = 0.5):
@@ -160,6 +160,7 @@ def test_a_reference_placed_off_the_reel_is_said_to_be(looped):
 
     assert (found.cuts, found.runs, found.words) == (None, None, None)
     assert "--from" in found.missing["overlap"]
+    assert found.missing["words"] == found.missing["overlap"]
 
 
 def test_a_long_comparison_keeps_every_field_and_says_what_lists_are_short(capsys):
@@ -440,7 +441,7 @@ def draft_with_a_reference(folder, monkeypatch):
     monkeypatch.setattr(
         reference.Parts,
         "text",
-        lambda self, video, every: list(theirs if self.path == kept else ours),
+        lambda self, video, every, shots: list(theirs if self.path == kept else ours),
     )
     return kept
 
@@ -487,7 +488,7 @@ WORDS_OF_COLOURS = {0: "WHEN", 1: "OLDER", 2: "FLAG"}
 
 def colour_reader(picture):
     lit = [channel for channel, level in enumerate(picture.mean((0, 1))) if level > 128]
-    return [SeenText(WORDS_OF_COLOURS[each], 0.5, 0.5, 0.1) for each in lit]
+    return [SeenText(WORDS_OF_COLOURS[each], 0.5, 0.5, 0.1, 0.3) for each in lit]
 
 
 def a_video_of_words(path: Path, shown: list[tuple[int, int, int]]) -> None:
@@ -770,3 +771,28 @@ def test_the_printed_comparison_names_cuts_and_runs(looped, capsys):
         "Run 0-2 s: reference 4 shots of 0.5 s, clips 1 2 1 2; draft 3 shots of "
         "0.733 s, clips 1 2 1; 2 cuts on time"
     ) in printed
+
+
+def test_a_long_edit_leaves_a_short_comparison_whole(capsys):
+    comparison = {"words": {"off": ["word"] * 8}, "runs": ["run"] * 12}
+    edit = [{"why": "a long reason"}] * 600
+
+    _print_json({"reference": comparison, "edit": edit}, limit=cli.PAGE_LIMIT // 4)
+
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["reference"] == comparison
+    assert printed["left_out"].keys() == {"edit"}
+
+
+def test_both_counts_of_what_was_left_out_are_kept(capsys):
+    comparison = {"words": {"off": ["word"] * 400}, "name": "kai_reel"}
+
+    _print_json({"reference": comparison, "edit": ["row"] * 50}, limit=900)
+
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["left_out"].keys() == {"edit", "words.off"}
+    assert (
+        len(printed["reference"]["words"]["off"]) + printed["left_out"]["words.off"]
+        == 400
+    )
+    assert len(printed["edit"]) + printed["left_out"]["edit"] == 50
