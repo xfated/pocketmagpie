@@ -391,6 +391,12 @@ def _laid_over(old: Pitch, text: str) -> tuple[str, list[str]]:
         return text, []
     if not isinstance(given, dict):
         return text, []
+    named = any(need.shots for need in old.needs)
+    if named and "storyboard" in given and "needs" not in given:
+        raise UserError(
+            f"The needs of pitch {old.id} name shots of its old storyboard. Fix: give "
+            "needs too, with the numbers of the new shots, or [] for none"
+        )
     before = old.model_dump(mode="json", include=set(PitchDraft.model_fields))
     kept = [
         name

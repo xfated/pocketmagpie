@@ -1730,6 +1730,7 @@ def test_a_clip_is_unread_until_its_results_were_shown_and_again_when_they_chang
 ):
     pmag("set-folder", "watch.margin=0")
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
     assert watch.unread_results(folder) == []
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     watch.watch_all(folder, Fake())
@@ -1750,7 +1751,33 @@ def test_only_the_clips_on_the_page_of_results_that_was_shown_are_read(
 ):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
     watch.watch_all(folder, Fake())
     monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
     assert [row["clip"] for row in pmag("watch", "--results")["clips"]] == ["c001"]
     assert watch.unread_results(folder) == ["c002"]
+
+
+def test_a_clip_is_read_once_claude_was_shown_its_last_part(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.max_seconds=1", "watch.margin=0")
+    watch.watch_all(folder, Fake())
+    pmag("watch", "--results", "c001")
+    assert "c001" in watch.unread_results(folder)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
+    pages = pmag("watch", "--results", "c001")["pages"]
+    assert pages > 1 and "c001" in watch.unread_results(folder)
+    pmag("watch", "--results", "c001", "--page", str(pages))
+    assert "c001" not in watch.unread_results(folder)
+
+
+def test_a_part_watched_while_the_results_are_shown_stays_unread(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    before = watch.saved_results(folder, "c001").fingerprint
+    watch.watch_all(folder, Fake())
+    watch.note_read(folder, {"c001": before})
+    assert "c001" in watch.unread_results(folder)

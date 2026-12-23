@@ -96,8 +96,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   The same idea, corrected or refined, is a new version: `pmag pitch revise <id> '<json>'
   --changes "<what changed, in one line>"` takes the keys that change: a key given replaces the
   old one whole (the whole storyboard too), a key left out keeps its value, and `""`, `[]` or
-  null clears one. Read `kept` in the answer: the keys left out that held something. The newest version
-  stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
+  null clears one. Give `needs` again with a new storyboard when they name shots. Read `kept`
+  in the answer: the keys left out that held something. The newest version stands for the
+  pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
 

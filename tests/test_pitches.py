@@ -623,6 +623,16 @@ def test_a_revision_keeps_what_it_leaves_out_and_clears_what_it_gives_empty(fold
     assert "The pitch is wrong at the pitch" in listed.stderr
 
 
+def test_a_new_storyboard_needs_the_needs_that_name_its_shots_again(folder):
+    added(pitch(needs=[{"what": "Mask the boat", "shots": [2]}]))
+    change = {"storyboard": pitch()["storyboard"][:1]}
+    refused = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    assert "The needs of pitch 1 name shots of its old storyboard" in refused.stderr
+    change["needs"] = []
+    made = run("pitch", "revise", 1, json.dumps(change), "--changes", "x")
+    assert made.exit_code == 0, made.stderr
+
+
 def test_a_revision_needs_words_on_what_changed(folder):
     added(pitch())
     empty = revised(1, "")

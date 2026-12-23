@@ -34,6 +34,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     WatchSettings,
+    actor,
     clamp_range,
     file_sha256,
     fingerprint,
@@ -911,6 +912,7 @@ class Everything(NamedTuple):
 
 
 class ClipSummary(State):
+    fingerprint: str = Field(default="", exclude=True)
     clip: str
     parts: int
     failed: int = OMIT_ZERO
@@ -926,6 +928,12 @@ class Summary(State):
 class KeptResults(NamedTuple):
     parts: list[ClipResult]
     missing: int
+
+    @property
+    def fingerprint(self) -> str:
+        return fingerprint(
+            [part.model_dump(mode="json", exclude={"watched"}) for part in self.parts]
+        )
 
 
 def _queue_path(folder: Folder) -> Path:
@@ -1368,44 +1376,31 @@ def _read_results(folder: Folder) -> ReadResults:
     return ReadResults.load(path) if path.exists() else ReadResults()
 
 
-def _shown_fingerprint(parts: list[ClipResult]) -> str:
-    return fingerprint(
-        [part.model_dump(mode="json", exclude={"watched"}) for part in parts]
-    )
-
-
-def _fingerprints_of_kept(folder: Folder, files: Iterable[File]) -> dict[str, str]:
-    view = _saved_view(folder)
-    found: dict[str, str] = {}
-    for file in files:
-        assert file.clip
-        try:
-            kept = _kept_results(folder, file, *view)
-        except UserError:
-            continue
-        if kept.parts:
-            found[file.clip] = _shown_fingerprint(kept.parts)
-    return found
-
-
-def note_read(folder: Folder, shown: Iterable[str]) -> None:
-    names = set(shown)
-    made = _fingerprints_of_kept(
-        folder, [file for file in clips(folder) if file.clip in names]
-    )
+def note_read(folder: Folder, fingerprints: dict[str, str]) -> None:
+    if actor() != "claude":
+        return
     with locked(folder.state / "stamps/watch-read.lock"):
         read = _read_results(folder)
-        read.clips.update(made)
+        read.clips.update(fingerprints)
         read.save(_read_path(folder))
 
 
 def unread_results(folder: Folder) -> list[str]:
     try:
-        kept = _fingerprints_of_kept(folder, kept_clips(folder))
+        view = _saved_view(folder)
     except UserError:
         return []
     read = _read_results(folder).clips
-    return [clip for clip, shown in kept.items() if read.get(clip) != shown]
+    unread = []
+    for file in kept_clips(folder):
+        assert file.clip
+        try:
+            kept = _kept_results(folder, file, *view)
+        except UserError:
+            continue
+        if kept.parts and read.get(file.clip) != kept.fingerprint:
+            unread.append(file.clip)
+    return unread
 
 
 def event_actions(folder: Folder) -> list[Action]:
@@ -1446,6 +1441,7 @@ def _cut(text: str) -> str:
 
 def _clip_summary(clip: str, kept: KeptResults, reason: str | None) -> ClipSummary:
     return ClipSummary(
+        fingerprint=kept.fingerprint,
         clip=clip,
         parts=len(kept.parts) + kept.missing,
         notes=[_part_note(each) for each in kept.parts],

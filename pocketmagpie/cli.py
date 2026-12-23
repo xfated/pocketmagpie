@@ -2944,8 +2944,7 @@ def _unchecked_lines(found: Vetting) -> Iterator[str]:
 def _print_videos(folder: Folder, result: Rendered, as_json: bool) -> None:
     found = vetting_if_readable(folder)
     if as_json:
-        vetting = None if found is None else found.model_dump()
-        _print_json(result.model_dump() | {"vetting": vetting})
+        _print_json(result.model_dump() | {"vetting": found and found.model_dump()})
         return
     unchecked = _unchecked_lines(found) if found else []
     for line in [*result.warnings, *result.files, *unchecked]:
@@ -5636,12 +5635,11 @@ def _watched_unread(folder: Folder) -> dict[str, Any]:
 
 
 def _say_watched_unread(folder: Folder) -> None:
-    if found := _watched_unread(folder):
-        unread = found["watched_unread"]
-        noun = "clip" if unread["clips"] == 1 else "clips"
+    if count := len(watching.unread_results(folder)):
+        noun = "clip" if count == 1 else "clips"
         say(
-            f"Not read yet: what the video model saw in {unread['clips']} {noun}. "
-            f"Next: {unread['read']}"
+            f"Not read yet: what the video model saw in {count} {noun}. "
+            f"Next: {READ_RESULTS_COMMAND}"
         )
 
 
@@ -5717,9 +5715,10 @@ def revise_a_pitch(
     """Keep a new version of a pitch, from the keys of `pmag pitch add` that change.
 
     A key that is given replaces the old one whole, storyboard too; a key left out keeps
-    its value; an empty string, an empty list or null clears one. The answer's kept names
-    the keys left out that held something. The newest version stands for the pitch, a chosen pitch stays chosen, and the
-    earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+    its value; an empty string, an empty list or null clears one. Give needs again with a
+    new storyboard when they name shots. The answer's kept names the keys left out that
+    held something. The newest version stands for the pitch, a chosen pitch stays chosen,
+    and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()
     made, sheet, kept = revise_pitch(folder, id_, text, changes)
@@ -6129,7 +6128,11 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
         shown = _print_page(summary.model_dump(mode="json"), page, "clips")
-        watching.note_read(folder, [row["clip"] for row in shown["clips"]])
+        names = {row["clip"] for row in shown["clips"]}
+        watching.note_read(
+            folder,
+            {one.clip: one.fingerprint for one in summary.clips if one.clip in names},
+        )
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
@@ -6138,23 +6141,21 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
-    watching.note_read(folder, [one.clip for one in summary.clips])
+    watching.note_read(folder, {one.clip: one.fingerprint for one in summary.clips})
 
 
-def _show_clip_results(folder: Folder, clip: str, as_json: bool) -> None:
+def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> None:
     kept = watching.saved_results(folder, clip)
     if as_json:
-        _print_json(
-            {
-                "parts": [each.model_dump(mode="json") for each in kept.parts],
-                "missing": kept.missing,
-            }
-        )
+        parts = [each.model_dump(mode="json") for each in kept.parts]
+        shown = _print_page({"parts": parts, "missing": kept.missing}, page, "parts")
+        if shown["parts"][-1:] != parts[-1:]:
+            return
     else:
         for each in kept.parts:
             say(watching.summary(each))
         say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
-    watching.note_read(folder, [clip])
+    watching.note_read(folder, {clip: kept.fingerprint})
 
 
 def _queue_folder(given: Path | None, only_all: bool) -> Folder:
@@ -6271,14 +6272,14 @@ def watch_(
         wait=wait,
         results=results,
     )
-    if page > 1 and not (results and clip is None):
-        raise typer.BadParameter("--page goes with --results and no clip")
+    if page > 1 and not results:
+        raise typer.BadParameter("--page goes with --results")
     folder = _queue_folder(folder_path, all_alone)
     if results:
         if clip is None:
             _show_summary(folder, as_json, page)
         else:
-            _show_clip_results(folder, clip, as_json)
+            _show_clip_results(folder, clip, as_json, page)
         return
     if progress:
         _show_progress(folder, wait, as_json)

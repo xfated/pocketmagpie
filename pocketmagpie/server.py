@@ -485,6 +485,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         remarks = [each.model_dump(mode="json") for each in comments(folder)]
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
+    found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
@@ -494,14 +495,9 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "vetting": _vetting(folder) if any(v.current for v in drafts) else None,
+        "vetting": found and found.model_dump(),
         **({"error": " ".join(errors)} if errors else {}),
     }
-
-
-def _vetting(folder: Folder) -> dict[str, Any] | None:
-    found = vetting_if_readable(folder)
-    return None if found is None else found.model_dump()
 
 
 def _timeline(folder: Folder, video: Made) -> dict[str, Any]:

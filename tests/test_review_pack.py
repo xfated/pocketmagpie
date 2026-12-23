@@ -712,7 +712,7 @@ def test_what_still_fails_is_listed(cut, facts, found):
 def listed(cut, checks=None, **facts):
     nothing = {"warnings": [], "song_parts": [], "cut_short": []}
     nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
-    lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
+    lengths = {clip.file: 100 for clip in cut.clips}
     return to_fix(cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts))
 
 
@@ -747,11 +747,8 @@ def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
         clip.model_copy(update={"in_": 2 * number, "out": 2 * number + 1})
         for number, clip in enumerate(cut.clips)
     ]
-    lengths = {file: 100 for file in files}
-    nothing = {"warnings": [], "song_parts": [], "cut_short": []}
-    nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
 
-    [entry] = clip_returns(to_fix(cut, FPS, lengths, CheckSettings(), **nothing))
+    [entry] = clip_returns(listed(cut))
 
     assert entry.detail.startswith(
         "14 clips are shown more than 2 times: file-13 5, file-00 4, file-05 4, file-01 3, "
