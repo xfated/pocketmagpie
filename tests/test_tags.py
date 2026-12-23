@@ -60,6 +60,13 @@ def spans_of(folder, tag, clip="c001"):
         ("An ice cream by the rainforest under a rainbow.", ["rainbow", "forest"]),
         ("Trails of smoke, and a view of the skyline.", []),
         ("A trail of lights.", []),
+        ("A couple of ducks swim.", ["bird", "animal"]),
+        ("People watch birds sing.", ["bird", "animal", "people"]),
+        ("Sunlight streams through a window.", []),
+        ("A man sits by the running river.", ["river", "people"]),
+        ("A woman presents a cake.", ["cake", "people"]),
+        ("This isn't a whale, it's a balloon.", ["balloon"]),
+        ("Not a whale but a balloon.", ["balloon"]),
         ("A waterfall fills a pool.", ["waterfall"]),
         ("A bird searches for food.", ["bird", "animal"]),
         ("There is no car, and nobody sees a boat.", ["boat"]),
@@ -129,6 +136,9 @@ def test_closed_answers_give_tags_and_the_unreliable_ones_none(folder, watched):
     [
         (" Trails ", "trail"),
         ("hiking", "walking"),
+        ("hikers", "walking"),
+        ("person", "people"),
+        ("bride", "bride"),
         ("ducks", "bird"),
         ("Grandma", "grandma"),
     ],
@@ -196,7 +206,7 @@ def test_a_removed_word_of_the_owner_is_not_found_in_the_text(folder, watched):
 
 def test_nothing_is_removed_when_one_clip_lacks_the_tag(folder, watched):
     watched["c001"] = [part("A car.")]
-    with pytest.raises(UserError, match="c002 has no tag car"):
+    with pytest.raises(UserError, match="c002 doesn't have all"):
         tags.remove_tags(folder, "car", ["c001", "c002"])
     assert not (folder.state / "tags.json").exists()
 
@@ -260,7 +270,7 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     assert "c001  car 0-2 s" in pmag("tags", "find", "cars").stdout
     add("c003", 1, 2, "cake", "Cake.")
     assert "cake  2 clips: c002, c003" in pmag("tags", "groups").stdout
-    assert "Fix: pmag watch" in pmag("tags", "find", "zebra").stdout
+    assert "Fix: pmag tags groups" in pmag("tags", "find", "zebra").stdout
     added = pmag("tags", "add", "Secretword", "c003", "--json")
     assert json.loads(added.stdout) == {"added": ["secretword"], "clips": ["c003"]}
     assert "c003  secretword; cake 1-2 s\n" in pmag("tags", "list", "c003").stdout
@@ -276,6 +286,8 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     assert every_page("tags", "list")[0]["not_watched"] == 2
     watched["c002"] = [part("A car.")]
     assert "1 clip has no saved notes yet" in pmag("tags", "groups").stdout
+    assert "Secretword" not in pmag("tags", "remove", "Secretword", "c003").stderr
+    assert not any("ecretword" in (a.result or "") for a in activities(folder))
     logged = [a.command for a in activities(folder) if a.command.startswith("tags")]
     assert "tags add <text> c003 --json" in logged
     assert "tags find <text>" in logged
@@ -320,3 +332,31 @@ def test_the_owner_can_correct_what_the_model_said(folder, watched, monkeypatch)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     set_note(folder, "c001", "A hot air balloon.")
     assert tags_of(folder) == ["balloon", "whale", "field", "animal"]
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ("Walking along the trail.", ["walking", "trail"]),
+        ("Grandma walks on the trail.", ["walking", "trail", "people"]),
+        ("The dog walks.", ["dog", "animal"]),
+    ],
+)
+def test_a_note_can_leave_out_who_does_it(folder, watched, note, expected):
+    set_note(folder, "c001", note)
+    assert tags_of(folder) == expected
+
+
+def test_animal_leaves_with_the_last_animal(folder, watched):
+    watched["c001"] = [part("A whale and a dog.", 0, 2)]
+    tags.remove_tags(folder, "whale", ["c001"])
+    assert tags_of(folder) == ["dog", "animal"]
+    assert spans_of(folder, "animal") == [(0, 2)]
+    tags.remove_tags(folder, "dog", ["c001"])
+    assert tags_of(folder) == []
+
+
+def test_a_clip_without_tags_is_told_how_to_get_one(folder, watched):
+    for clip in ("c001", "c002", "c003"):
+        watched[clip] = [part("Nothing much.")]
+    assert "Fix: pmag tags add" in pmag("tags", "list", "c001").stdout

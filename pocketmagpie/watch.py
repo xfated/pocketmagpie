@@ -1385,24 +1385,6 @@ def note_read(folder: Folder, parts: Iterable[ClipResult]) -> None:
         read.save(_read_path(folder))
 
 
-def unread_results(folder: Folder) -> list[str]:
-    try:
-        view = _saved_view(folder)
-    except UserError:
-        return []
-    read = set(_read_results(folder).parts)
-    unread = []
-    for file in kept_clips(folder):
-        assert file.clip
-        try:
-            kept = _kept_results(folder, file, *view)
-        except UserError:
-            continue
-        if any(_part_fingerprint(part) not in read for part in kept.parts):
-            unread.append(file.clip)
-    return unread
-
-
 def saved_parts(folder: Folder, files: list[File]) -> dict[str, list[ClipResult]]:
     try:
         view = _saved_view(folder)
@@ -1416,6 +1398,15 @@ def saved_parts(folder: Folder, files: list[File]) -> dict[str, list[ClipResult]
         except UserError:
             continue
     return found
+
+
+def unread_results(folder: Folder) -> list[str]:
+    read = set(_read_results(folder).parts)
+    return [
+        clip
+        for clip, parts in saved_parts(folder, kept_clips(folder)).items()
+        if any(_part_fingerprint(part) not in read for part in parts)
+    ]
 
 
 def event_actions(folder: Folder) -> list[Action]:

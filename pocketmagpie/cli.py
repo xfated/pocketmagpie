@@ -6003,13 +6003,26 @@ def _not_watched_line(count: int) -> str:
     return f"{count} {have} no saved notes yet. Fix: pmag watch --all --background"
 
 
-def _print_tag_rows(
-    name: str, rows: Sequence[State], not_watched: int, page: int
+def _show_tag_rows[Row: State](
+    folder: Folder,
+    name: str,
+    rows: Sequence[Row],
+    line: Callable[[Row], str],
+    page: int,
+    as_json: bool,
 ) -> None:
-    result: dict[str, Any] = {name: [row.model_dump(mode="json") for row in rows]}
+    not_watched = clips_not_watched(folder)
+    if as_json:
+        shown = {name: [row.model_dump(mode="json") for row in rows]}
+        counted = {"not_watched": not_watched} if not_watched else {}
+        _print_page(counted | shown, page, name)
+        return
+    for row in rows:
+        say(line(row))
     if not_watched:
-        result = {"not_watched": not_watched} | result
-    _print_page(result, page, name)
+        say(_not_watched_line(not_watched))
+    elif not rows:
+        say("No tags. Fix: pmag tags add <tags> <clips>")
 
 
 @tag_commands.command("list")
@@ -6029,16 +6042,7 @@ def list_tags(
     """
     folder = announced_folder()
     found = tagged_clips(folder, clips)
-    not_watched = clips_not_watched(folder)
-    if as_json:
-        _print_tag_rows("clips", found, not_watched, page)
-        return
-    for each in found:
-        say(_tagged_line(each))
-    if not found:
-        say("No tags yet. Fix: pmag watch --all --background")
-    if not_watched:
-        say(_not_watched_line(not_watched))
+    _show_tag_rows(folder, "clips", found, _tagged_line, page, as_json)
 
 
 @tag_commands.command("groups")
@@ -6049,17 +6053,7 @@ def list_tag_groups(page: Page = 1, as_json: Json = False) -> None:
     watched again.
     """
     folder = announced_folder()
-    groups = tag_groups(folder)
-    not_watched = clips_not_watched(folder)
-    if as_json:
-        _print_tag_rows("tags", groups, not_watched, page)
-        return
-    for group in groups:
-        say(_group_line(group))
-    if not groups:
-        say("No tags yet. Fix: pmag watch --all --background")
-    if not_watched:
-        say(_not_watched_line(not_watched))
+    _show_tag_rows(folder, "tags", tag_groups(folder), _group_line, page, as_json)
 
 
 @tag_commands.command("find")
@@ -6071,22 +6065,22 @@ def find_tagged_clips(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """Find the clips that have every word, as a tag or else in their saved text.
+    """Find the clips that have every word.
+
+    A word that isn't a known tag is looked for in the saved text.
 
     Tags are hints from the video model: check frames before using a shot. Nothing is
     watched again.
     """
     found = find_clips(announced_folder(), words)
     if as_json:
-        _print_tag_rows("clips", found, 0, page)
+        rows = [each.model_dump(mode="json") for each in found]
+        _print_page({"clips": rows}, page, "clips")
         return
     for each in found:
         say(_tagged_line(each))
     if not found:
-        say(
-            "No clip has all of that. See pmag tags groups, or watch more clips. "
-            "Fix: pmag watch --all --background"
-        )
+        say("No clip has all of that. Fix: pmag tags groups, to see the tags")
 
 
 @tag_commands.command("add")

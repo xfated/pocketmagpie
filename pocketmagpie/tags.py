@@ -1,5 +1,4 @@
 import re
-from collections.abc import Iterable
 from typing import NamedTuple
 
 from pydantic import Field
@@ -8,21 +7,25 @@ from pocketmagpie.moments import checked_tags, saved_moments
 from pocketmagpie.notes import clip_file, saved_notes
 from pocketmagpie.proxies import kept_clips, left_out_problem
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, Note, Seconds, State, UserError, locked
+from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.watch import ClipNotes, ClipResult, saved_parts
 
+ANYONE = r"people|persons?|man|men|woman|women|someone|somebody"
 PERSON = (
-    r"people|persons?|man|men|woman|women|child|children|kids?|boys?|girls?|adults?"
-    r"|bab(?:y|ies)|toddlers?|couples?|family|families|crowds?|someone|somebody"
+    rf"{ANYONE}|child|children|kids?|boys?|girls?|adults?|bab(?:y|ies)|toddlers?"
+    r"|(?:couples?|family|families|crowds?)(?! of)"
+    r"|mums?|moms?|dads?|mothers?|fathers?|parents?|grandmas?|grandpas?"
+    r"|sons?|daughters?|brothers?|sisters?"
     r"|guests?|friends?|lady|ladies|guy|bride|groom|visitors?|tourists?"
     r"|performers?|hikers?|cyclists?|swimmers?|dancers?"
 )
-PRONOUNS = r"he|she"
+PRONOUNS = r"he|she|we|i"
 
 ACTIONS = {
     "walking": r"walk(?:s|ing|ed)?|strol(?:ls?|led|ling)|hik(?:e|es|ing)"
     r"|wander(?:s|ing)?",
-    "running": r"(?:run|runs|running|jog(?:s|ging)?|sprint(?:s|ing)?)(?! water)",
+    "running": r"(?:run|runs|running|jog(?:s|ging)?|sprint(?:s|ing)?)"
+    r"(?! (?:water|river|stream|down))",
     "swimming": r"swim(?:s|ming)?(?![ -](?:pool|trunks|costume))",
     "dancing": r"danc(?:e|es|ing|ed)",
     "eating": r"eat(?:s|ing)?|biting|bites? into|tast(?:es|ing)|din(?:es|ing)"
@@ -46,7 +49,7 @@ DOING_WITHOUT_A_VERB = {
 }
 ANIMALS = {
     "kangaroo": r"kangaroos?|wallab(?:y|ies)|joeys?",
-    "bird": r"birds?|ducks?|ducklings?|gulls?|seagulls?|parrots?|geese|goose|swans?"
+    "bird": r"birds?|ducks?(?! (?:under|down|behind))|ducklings?|gulls?|seagulls?|parrots?|geese|goose|swans?"
     r"|pigeons?|chickens?|hens?|roosters?|eagles?|owls?|peacocks?|pelicans?"
     r"|herons?|flamingos?|cockatoos?|ibis|emus?",
     "dog": r"(?<!hot )dogs?|pupp(?:y|ies)",
@@ -97,7 +100,7 @@ THINGS = {
     "campfire": r"campfires?|bonfires?",
     "cake": r"cakes?|cupcakes?",
     "candle": r"candles?",
-    "present": r"presents|gifts?|wrapped box(?:es)?",
+    "present": r"presents(?! (?:an?|the|her|his)\b)|gifts?|wrapped box(?:es)?",
     "toast": r"toasts?|(?:raise|clink)(?:s|d|ing)? (?:a |their )?glass(?:es)?",
     "drinks": r"drinks?|wine|champagne|beers?|cocktails?",
     "christmas tree": r"christmas trees?",
@@ -114,12 +117,12 @@ SETTINGS = {
     "trail": r"trails?(?! of)|paths?|pathways?|footpaths?|boardwalks?",
     "road": r"roads?|streets?|highways?|motorways?",
     "bridge": r"bridges?|footbridges?",
-    "river": r"rivers?|riverbanks?|streams?|creeks?",
+    "river": r"rivers?|riverbanks?|streams?(?! (?:of|through|in))|creeks?",
     "lake": r"lakes?|ponds?|lagoons?",
     "sea": r"seas?(?![ -]lions?)|oceans?",
     "beach": r"beach|beaches|shores?|shorelines?|seashore",
     "pool": r"swimming pools?|poolside",
-    "mountain": r"mountains?|mountainsides?|peaks?|hills?|hillsides?",
+    "mountain": r"mountains?(?! bik)|mountainsides?|peaks?|hills?|hillsides?",
     "cliff": r"cliffs?|clifftops?",
     "canyon": r"canyons?|gorges?|ravines?",
     "valley": r"valleys?",
@@ -170,8 +173,20 @@ def _whole_words(words: str) -> re.Pattern[str]:
 
 _WORDS = {tag: _whole_words(words) for tag, words in VOCABULARY.items()}
 _ALONE = {tag: _whole_words(words) for tag, words in DOING_WITHOUT_A_VERB.items()}
+_SPELLINGS = (
+    _WORDS
+    | {"people": _whole_words(ANYONE)}
+    | {
+        tag: _whole_words(f"{ACTIONS[tag]}|{words}")
+        for tag, words in DOING_WITHOUT_A_VERB.items()
+    }
+)
 _SOMEONE = _whole_words(f"{PERSON}|{PRONOUNS}")
-_NEGATED = re.compile(r"\b(?:no|not|without|never)\b[^.,;]*", re.IGNORECASE)
+_AN_ANIMAL = _whole_words("|".join([BROAD["animal"], *ANIMALS.values()]))
+_NEGATED = re.compile(
+    r"\b(?:no|not|without|never|cannot|\w+n['’]t)\b(?:(?!\bbut\b)[^.,;])*",
+    re.IGNORECASE,
+)
 _SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
 _CAMERA_MOVES_FORWARD = _whole_words(r"camera\b.*\bmov(?:es|ing)(?: \w+){0,2} forward")
 
@@ -209,6 +224,7 @@ class Source(NamedTuple):
     span: Span | None
     texts: list[str]
     listed: list[str]
+    own_words: bool = False
 
 
 class Footage(NamedTuple):
@@ -221,37 +237,44 @@ def canonical(word: str) -> str:
     word = word.strip().lower()
     if word in VOCABULARY:
         return word
-    return next((tag for tag, words in _WORDS.items() if words.fullmatch(word)), word)
+    return next(
+        (tag for tag, words in _SPELLINGS.items() if words.fullmatch(word)), word
+    )
 
 
 def _sentences(text: str) -> list[str]:
     return _SENTENCE_END.split(_NEGATED.sub(" ", text))
 
 
-def _said(tag: str, sentence: str) -> bool:
+def _done_by_a_person(before: str, own_words: bool) -> bool:
+    someone = [found.end() for found in _SOMEONE.finditer(before)]
+    animals = [found.end() for found in _AN_ANIMAL.finditer(before)]
+    if not someone:
+        return own_words and not animals
+    return max(someone) > max(animals, default=0)
+
+
+def _said(tag: str, sentence: str, own_words: bool = False) -> bool:
+    found = _WORDS[tag].finditer(sentence)
     if tag not in ACTIONS:
-        return bool(_WORDS[tag].search(sentence))
+        return any(found)
     if tag in _ALONE and _ALONE[tag].search(sentence):
         return True
-    someone = _SOMEONE.search(sentence)
-    return bool(someone and _WORDS[tag].search(sentence, someone.end()))
-
-
-def _with_animal(tags: Iterable[str]) -> list[str]:
-    found = list(tags)
-    if any(tag in ANIMALS for tag in found):
-        found.append("animal")
-    return list(dict.fromkeys(found))
+    return any(_done_by_a_person(sentence[: at.start()], own_words) for at in found)
 
 
 def _tags_of(source: Source) -> list[str]:
     sentences = [each for text in source.texts for each in _sentences(text)]
-    said = [tag for tag in VOCABULARY if any(_said(tag, each) for each in sentences)]
-    return _with_animal([*source.listed, *said])
+    said = [
+        tag
+        for tag in VOCABULARY
+        if any(_said(tag, each, source.own_words) for each in sentences)
+    ]
+    return list(dict.fromkeys([*source.listed, *said]))
 
 
 def _mentions(source: Source, word: str) -> bool:
-    pattern = _whole_words(rf"{re.escape(word)}s?")
+    pattern = _whole_words(rf"{re.escape(word.removesuffix('s'))}s?")
     return any(
         pattern.search(sentence)
         for text in source.texts
@@ -288,10 +311,6 @@ def _part_source(part: ClipResult) -> Source | None:
     return Source(span, texts, _closed_answers(notes, sentences))
 
 
-def _described_by_owner(note: Note, described: Source) -> bool:
-    return note.actor != "claude" and bool(_tags_of(described))
-
-
 def _sources(folder: Folder, files: list[File]) -> dict[str, list[Source]]:
     parts = saved_parts(folder, files)
     notes = saved_notes(folder)
@@ -301,15 +320,17 @@ def _sources(folder: Folder, files: list[File]) -> dict[str, list[Source]]:
         sources = [_part_source(part) for part in parts.get(file.clip, [])]
         found[file.id] = [source for source in sources if source]
         if note := notes.get(file.id):
-            described = Source(None, [note.text], [])
-            if _described_by_owner(note, described):
+            described = Source(None, [note.text], [], own_words=True)
+            if note.actor != "claude" and _tags_of(described):
                 found[file.id] = []
             found[file.id].append(described)
     for moment in saved_moments(folder):
         if moment.file in found:
             span = Span(start=moment.start, end=moment.end)
             listed = [canonical(tag) for tag in moment.tags]
-            found[moment.file].append(Source(span, [moment.text], listed))
+            found[moment.file].append(
+                Source(span, [moment.text], listed, own_words=True)
+            )
     return found
 
 
@@ -335,17 +356,17 @@ def _merged(spans: list[Span]) -> list[Span]:
 
 
 def _spans_by_tag(sources: list[Source], changes: Changes) -> dict[str, list[Span]]:
-    found: dict[str, list[Span]] = {}
+    found: dict[str, list[Span]] = {tag: [] for tag in changes.added}
     for source in sources:
         for tag in _tags_of(source):
             found.setdefault(tag, []).extend([source.span] if source.span else [])
-    for tag in _with_animal(changes.added):
-        found.setdefault(tag, [])
-    return {
-        tag: _merged(spans)
-        for tag, spans in found.items()
-        if tag not in changes.removed
-    }
+    for tag in changes.removed:
+        found.pop(tag, None)
+    animals = [tag for tag in found if tag in ANIMALS]
+    if animals and "animal" not in changes.removed:
+        spans = [span for tag in animals for span in found[tag]]
+        found["animal"] = [*found.get("animal", []), *spans]
+    return {tag: _merged(spans) for tag, spans in found.items()}
 
 
 def _rank(tag: str) -> int:
@@ -460,9 +481,9 @@ def remove_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
         footage = _footage(folder)
         for clip, file in files.items():
             had = {tag.tag for tag in _clip_tags(footage, file)}
-            if missing := [tag for tag in asked if tag not in had]:
+            if not had.issuperset(asked):
                 raise UserError(
-                    f"{clip} has no tag {missing[0]}. Fix: pmag tags list {clip}"
+                    f"{clip} doesn't have all of these tags. Fix: pmag tags list {clip}"
                 )
         for file in files.values():
             changes = footage.own.clips.setdefault(file.id, Changes())

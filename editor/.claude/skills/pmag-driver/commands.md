@@ -958,7 +958,7 @@ Show each tag with its clips, the tag with the most clips first. Tags are hints 
 
 ### pmag tags find
 
-Find the clips that have every word, as a tag or else in their saved text. Tags are hints from the video model: check frames before using a shot. Nothing is watched again.
+Find the clips that have every word. A word that isn't a known tag is looked for in the saved text. Tags are hints from the video model: check frames before using a shot. Nothing is watched again.
 
 - `<words>` (list[str], repeatable, required): Such as waterfall walking. A clip must match them all.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
