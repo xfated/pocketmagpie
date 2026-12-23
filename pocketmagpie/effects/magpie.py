@@ -1,40 +1,36 @@
 import math
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 import numpy as np
-from pydantic import AfterValidator, Field
+from pydantic import Field
 
 from pocketmagpie.effects.base import (
     Canvas,
     Colour,
     MotionFps,
+    Patch,
     Use,
-    colour_channels,
+    coloured_on_reel,
     covered_frames,
     effect,
     held_frames,
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.layers import chase as drawing
-from pocketmagpie.layers.chase_assets import assets
-from pocketmagpie.layers.chase_motion import (
-    View,
-    bird_at,
-    cat_at,
-    dust_at,
-    feather_at,
-    shown_between,
-    variation,
-)
+from pocketmagpie.layers import magpie as drawing
+from pocketmagpie.layers import magpie_motion as motion
+from pocketmagpie.layers.magpie_assets import bird
 from pocketmagpie.presets import Presets
-from pocketmagpie.state import UserError
+from pocketmagpie.state import Seconds, UserError
 
 NAME = "magpie"
+HERE_LENGTHS = 1.5
+HERE_LEAST_OF_HEIGHT = 0.1
 
-Goes = Literal["right", "left"]
-Follow = Literal["scene", "none"]
+Side = Literal["right", "left"]
+Leaves = Literal["auto", "yes", "no"]
+Follow = Literal["here", "scene", "none"]
 
 
 def shown_uses(uses: Sequence[Use], found: Presets) -> list[Use]:
@@ -50,28 +46,102 @@ def build_warnings(uses: Sequence[Use], found: Presets) -> list[str]:
     warnings = []
     if count and not found.magpie.hidden_in_videos:
         warnings.append(
-            "The chase won't show, because the magpie is off. Fix: pmag magpie --hide"
+            "The magpie won't show, because it is off. Fix: pmag magpie --hide"
         )
     if count > 1:
-        warnings.append(f"The cut has {count} chases: one is enough.")
+        warnings.append(f"The cut has {count} magpies: one is enough.")
     return warnings
 
 
-def _known_chase(name: str) -> str:
-    if name not in assets().chases:
-        raise ValueError(f"there is no chase {name!r}. One of {', '.join(_chases())}")
-    return name
+class Flights(NamedTuple):
+    perch: tuple[float, float]
+    unit: float
+    size: tuple[int, int]
+    comes_from: Side
+    leaves_to: Side
+
+    def room(
+        self, side: Side, perches: Sequence[tuple[float, float]] = ()
+    ) -> motion.Room:
+        """The most room there is from any of the places the perch moves to."""
+        width, height = self.size
+        xs, ys = zip(*(perches or [self.perch]), strict=True)
+        stand = bird().legs.stand
+        across = max(xs) if side == "left" else width - min(xs)
+        return motion.Room(
+            across / self.unit,
+            max(ys) / self.unit - stand,
+            (height - min(ys)) / self.unit + stand,
+        )
+
+    def height_at(self, share: float | None) -> float | None:
+        if share is None:
+            return None
+        return (self.perch[1] - share * self.size[1]) / self.unit - bird().legs.stand
 
 
-def _chases() -> list[str]:
-    return list(assets().chases)
+def _refuse(
+    seconds: Seconds, needed: Seconds, fps: float, what: str, then: str
+) -> None:
+    enough = math.ceil((needed + 1 / fps) * 10) / 10
+    raise UserError(
+        f"The magpie can't {what} in {seconds:g} s. "
+        f"Fix: give it at least {enough:g} s{then}"
+    )
 
 
-def _scene(on: Canvas, follow: Follow) -> list[drawing.Affine]:
+def planned(
+    flights: Flights,
+    heights: tuple[float | None, float | None],
+    leaves: Leaves,
+    sits: motion.Sits,
+    seed: int,
+    seconds: Seconds,
+    fps: float,
+    perches: Sequence[tuple[float, float]] = (),
+) -> motion.Plan:
+    variation = motion.varied(seed)
+    from_height, to_height = (flights.height_at(share) for share in heights)
+    comes = motion.approach(flights.room(flights.comes_from), from_height, variation)
+    goes = motion.departure(
+        flights.room(flights.leaves_to, perches), to_height, variation
+    )
+    needed = motion.seconds_to_leave(comes, goes)
+    if leaves == "yes" and seconds < needed:
+        _refuse(seconds, needed, fps, "land, sit and leave", ", or set leaves to auto")
+    if seconds < motion.seconds_to_land(comes):
+        _refuse(seconds, motion.seconds_to_land(comes), fps, "land", "")
+    flies_out = leaves != "no" and seconds >= needed
+    return motion.Plan(
+        approach=comes,
+        departure=goes if flies_out else None,
+        leaves_at=motion.takeoff_time(comes, goes, seconds, seed)
+        if flies_out
+        else None,
+        turns_back=flights.leaves_to == flights.comes_from,
+        sits=sits,
+        seed=seed,
+        seconds=seconds,
+    )
+
+
+def _moved_to(point: tuple[float, float], scene: drawing.Affine) -> tuple[float, float]:
+    a, b, c, d, e, f = scene
+    x, y = point
+    return (a * x + b * y + c, d * x + e * y + f)
+
+
+def _patch(on: Canvas, perch: tuple[float, float], length: float) -> Patch:
+    half = max(HERE_LENGTHS * length, HERE_LEAST_OF_HEIGHT * on.height)
+    x, y = perch
+    return (x - half, y - half, x + half, y + half)
+
+
+def _scene(on: Canvas, follow: Follow, patch: Patch) -> list[drawing.Affine]:
     covered = covered_frames(on)
     if follow == "none" or on.scenery is None:
         return [drawing.STILL] * len(covered)
-    moved = on.scenery()
+    moved = on.scenery(patch if follow == "here" else None)
     found = []
     for frame in covered:
         a, b, c, d, e, f = (float(n) for n in np.round(moved(frame)[:2], 5).ravel())
@@ -79,161 +149,151 @@ def _scene(on: Canvas, follow: Follow) -> list[drawing.Affine]:
     return found
 
 
-def _view(on: Canvas, stage: drawing.Stage) -> View:
-    x, y = stage.ground
-    behind, ahead = x, on.width - x
-    if stage.way < 0:
-        behind, ahead = ahead, behind
-    return View(
-        -behind / stage.ppu,
-        ahead / stage.ppu,
-        -y / stage.ppu,
-        (on.height - y) / stage.ppu,
-    )
-
-
-def _refuse_too_short(on: Canvas, needed: float) -> None:
-    covered = covered_frames(on)
-    if len(covered) / on.fps >= needed:
-        return
-    enough = math.ceil((needed + 1 / on.fps) * 10) / 10
-    raise UserError(
-        f"The chase takes longer than {on.end - on.start:g} s to leave the picture. "
-        f"Fix: give it at least {enough:g} s, or raise pace"
-    )
-
-
 @effect(
     draws=True,
-    version=2,
+    version=3,
     examples=[
-        {"size": 0.4, "pace": 2},
-        {"chase": "over", "goes": "left", "size": 0.4, "pace": 2, "seed": 3},
-        {"chase": "tease", "size": 0.4, "pace": 2, "light": "#8090c0"},
+        {"size": 0.3, "x": 0.7},
+        {"size": 0.3, "x": 0.3, "comes_from": "left", "sits": "pecks", "seed": 3},
+        {"size": 0.3, "x": 0.7, "follow": "none", "colour": "white"},
     ],
 )
 def magpie(
     on: Canvas,
-    chase: Annotated[
-        str,
-        AfterValidator(_known_chase),
-        Field(
-            description="pounce: the cat leaps and the magpie darts up out of reach. "
-            "over: the magpie turns back over the cat's head, and the cat skids round "
-            "after it and leaves the way it came. tease: two swipes, and the magpie "
-            "bobs out of reach each time.",
-            json_schema_extra={"enum": _chases()},
-        ),
-    ] = "pounce",
     x: Annotated[
         float,
         Field(
-            ge=-0.5,
-            le=1.5,
-            description="Where the gag happens, from the left edge, part of the width, "
-            "on the picture at the effect's start.",
+            ge=0,
+            le=1,
+            description="The perch, where its feet hold, from the left edge, part of "
+            "the width, on the picture at the effect's start.",
         ),
     ] = 0.5,
     y: Annotated[
         float,
         Field(
             ge=0,
-            le=1.2,
-            description="The ground the cat runs on, from the top edge, part of the "
-            "height. Put it on ground, a wall or a ledge: the paws touch this line.",
+            le=1,
+            description="The perch from the top edge, part of the height. Put it on "
+            "the top of a rock, post, roof, railing or branch end.",
         ),
-    ] = 0.85,
+    ] = 0.7,
     size: Annotated[
         float,
         Field(
-            ge=0.03,
-            le=0.4,
-            description="The cat's length from nose to tail, part of the height.",
+            ge=0.015,
+            le=0.3,
+            description="The bird from beak to tail tip, part of the height.",
         ),
-    ] = 0.13,
-    goes: Annotated[
-        Goes,
-        Field(description="The way the chase runs in. left mirrors everything."),
+    ] = 0.06,
+    comes_from: Annotated[
+        Side, Field(description="The edge it flies in from.")
     ] = "right",
-    pace: Annotated[
-        float,
+    leaves_to: Annotated[
+        Side | None,
         Field(
-            ge=0.25,
-            le=2,
-            description="How fast the chase plays; 0.5 takes twice as long as 1. At 1 "
-            "and the default size it takes about 1.5 s in an upright frame and 3 to "
-            "4.5 s in a wide one.",
+            description="The edge it flies out to. Unset: onward, the way it was "
+            "facing."
         ),
-    ] = 1,
+    ] = None,
+    from_y: Annotated[
+        float | None,
+        Field(
+            ge=0,
+            le=1,
+            description="The height where it crosses the edge coming in, part of the "
+            "height. Unset: a natural slope from above.",
+        ),
+    ] = None,
+    to_y: Annotated[
+        float | None,
+        Field(
+            ge=0,
+            le=1,
+            description="The height where it crosses the edge going out. Unset: a "
+            "natural climb, out of the top from a high perch.",
+        ),
+    ] = None,
+    leaves: Annotated[
+        Leaves,
+        Field(
+            description="auto: it flies out when there is time to land, sit for about "
+            "0.7 s and leave the picture before the effect ends, and otherwise stays "
+            "perched until the end. yes: it must leave. no: it stays."
+        ),
+    ] = "auto",
+    sits: Annotated[
+        motion.Sits,
+        Field(
+            description="looks: it looks around and flicks its tail. pecks: it pecks "
+            "at the perch."
+        ),
+    ] = "looks",
     seed: Annotated[
         int,
         Field(
             ge=0,
             le=2**32 - 1,
-            description="Varies the stride, the wing beat, the smears, the dust and "
-            "small heights and timings, so that two videos differ. The same settings "
-            "give the same picture.",
+            description="Varies the wing beat, glides, looks, flicks and small "
+            "differences of path and timing, so that two videos differ. The same "
+            "settings give the same picture.",
         ),
     ] = 0,
     follow: Annotated[
         Follow,
         Field(
-            description="scene: the ground moves with the picture, so the paws stay "
-            "on it as the camera moves, and the effect stays inside one shot. none: "
-            "it stays on the screen."
+            description="here: the perch moves with the picture around it, so the "
+            "feet stay on it as the camera or a boat moves. scene: it moves with the "
+            "whole picture. none: it stays on the screen. With here or scene the "
+            "effect stays inside one shot."
         ),
-    ] = "scene",
-    light: Annotated[
-        Colour,
-        Field(
-            description="A colour that the cat and the magpie are multiplied by, to "
-            "sit in a dark or tinted shot. white leaves their own colours."
-        ),
-    ] = "white",
-    shadow: Annotated[
+    ] = "here",
+    colour: Annotated[
+        Colour, Field(description="The one colour of the silhouette.")
+    ] = "#0b0c0f",
+    opacity: Annotated[
+        float, Field(ge=0, le=1, description="0 is clear, 1 is solid.")
+    ] = 0.965,
+    soft: Annotated[
         float,
-        Field(
-            ge=0,
-            le=1,
-            description="The flat shadows on the ground under them; 0 is none.",
-        ),
-    ] = 0.32,
+        Field(ge=0, le=0.01, description="Blur to match the shot, part of the height."),
+    ] = 0.0004,
     motion_fps: MotionFps = 0,
 ) -> str:
-    """A flat cartoon cat chases a magpie across one shot, with smear frames, dust and a lost feather: they run in from outside the picture and leave it. It shows only while `pmag magpie --hide` is on."""
+    """One black magpie flies into a shot from outside the picture, lands on a perch, looks around and, if there is time, flies out. It shows only while `pmag magpie --hide` is on."""
     if not shown_frames(on):
         return "null"
-    found = assets()
-    run = found.chases[chase]
-    red, green, blue = colour_channels(light)
-    stage = drawing.Stage(
-        size * on.height / found.cat.length,
-        (x * on.width, y * on.height),
-        1 if goes == "right" else -1,
-        shadow,
-        (red, green, blue),
-        seed,
-    )
-    varied = variation(seed)
-    span = shown_between(run, pace, varied, _view(on, stage))
-    if span is None:
-        raise UserError("The chase never comes into the picture. Fix: move x or y")
-    enters, leaves = span
-    _refuse_too_short(on, (leaves - enters) / pace)
     covered = covered_frames(on)
-    frames = []
-    for held, scene in zip(
-        held_frames(on, motion_fps), _scene(on, follow), strict=True
-    ):
-        at = enters + (held - covered.start) / on.fps * pace
-        frames.append(
-            drawing.Frame(
-                cat_at(run, at, pace, varied),
-                bird_at(run, at, pace, varied),
-                dust_at(run, at),
-                feather_at(run, at),
-                scene,
-            )
+    perch = (x * on.width, y * on.height)
+    length = size * on.height
+    unit = length / drawing.length_units()
+    onward: Side = "left" if comes_from == "right" else "right"
+    flights = Flights(
+        perch, unit, (on.width, on.height), comes_from, leaves_to or onward
+    )
+    scene = _scene(on, follow, _patch(on, perch, length))
+    plan = planned(
+        flights,
+        (from_y, to_y),
+        leaves,
+        sits,
+        seed,
+        len(covered) / on.fps,
+        on.fps,
+        [_moved_to(perch, each) for each in scene],
+    )
+    frames = [
+        drawing.Frame(
+            drawing.shutter_poses(plan, (held - covered.start) / on.fps), moved
         )
-    made = drawing.layer(stage, frames, (on.width, on.height), on.fps, on.cache)
-    return layer_over_shot(on, made, NAME)
+        for held, moved in zip(held_frames(on, motion_fps), scene, strict=True)
+    ]
+    made = drawing.layer(
+        drawing.Place(perch, unit, comes_from == "right"),
+        drawing.Look(soft * on.height, opacity),
+        frames,
+        (on.width, on.height),
+        on.fps,
+        on.cache,
+    )
+    return layer_over_shot(on, made, NAME, coloured_on_reel(colour, on.fps))

@@ -54,7 +54,7 @@ Then each round:
    clip, is a reason once you have looked for another shot.
 4. Change the edit, render, and run the review pack again.
 
-When `pmag magpie --json` says `hidden_in_videos` is true, place its one chase once the shots
+When `pmag magpie --json` says `hidden_in_videos` is true, place its one magpie once the shots
 are settled, as pmag-driver says (**The hidden magpie**), before the final check.
 
 Stop when one of these is true:

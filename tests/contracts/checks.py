@@ -20,7 +20,7 @@ FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
-# A chase is refused unless both animals have time to leave the picture.
+# A magpie is refused unless it has time to land.
 EFFECT_TIMES = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3

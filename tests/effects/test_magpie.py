@@ -11,191 +11,197 @@ from typer.testing import CliRunner
 from pocketmagpie import effects, recipe_apply
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.layers import chase as drawing
-from pocketmagpie.layers.chase_assets import Assets, assets
-from pocketmagpie.layers.chase_motion import (
-    SEARCH_STEP,
-    Variation,
-    View,
-    bird_at,
-    cat_at,
-    dust_at,
-    feather_at,
-    gallop,
-    shown_between,
-    variation,
-)
+from pocketmagpie.effects.magpie import Flights, planned
+from pocketmagpie.layers import magpie as drawing
+from pocketmagpie.layers import magpie_motion as motion
+from pocketmagpie.layers.magpie_assets import Bird, bird
 from pocketmagpie.presets import config, presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_inputs
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, fingerprint, open_folder
+from pocketmagpie.state import FolderSettings, UserError, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
 FPS = 30
 WIDTH, HEIGHT = 180, 320
 SECONDS = 2
-CHASES = list(assets().chases)
-SHAPES = {"9:16": (WIDTH, HEIGHT), "16:9": (HEIGHT, WIDTH)}
-SIZES = 0.03, 0.4
-PACE = 1
+LONG, SHORT = 4, 1.6
+SHAPES = {"9:16": (360, 640), "16:9": (640, 360)}
+SIZES = 0.015, 0.3
 PAN_PIXELS_A_FRAME = 2
 SOURCE_HEIGHT = 640
-CHASE = {"size": 0.4, "y": 0.6, "pace": 2, "shadow": 0}
-STILL_FRAMES = 24
+MOST_UNITS_A_STEP = 6
+SEEN = 127
 SMALL = {
     "draft": {"long_edge": HEIGHT},
     "formats": {"reels_vertical": {"long_edge": HEIGHT, "max_upscale": 2}},
 }
 
 
-def stage_for(size, share=0.13, way=1, seed=0, at=(0.5, 0.85), light=(255,) * 3):
-    width, height = size
-    ppu = share * height / assets().cat.length
-    ground = (at[0] * width, at[1] * height)
-    return drawing.Stage(ppu, ground, way, 0.32, light, seed)
+def plan_for(
+    frame=(1080, 1920),
+    size=0.06,
+    perch=(0.5, 0.7),
+    comes_from="right",
+    leaves_to="left",
+    seconds=LONG,
+    seed=0,
+    sits="looks",
+    leaves="auto",
+):
+    width, height = frame
+    at = (perch[0] * width, perch[1] * height)
+    unit = size * height / drawing.length_units()
+    flights = Flights(at, unit, frame, comes_from, leaves_to)
+    plan = planned(flights, (None, None), leaves, sits, seed, seconds, FPS)
+    return plan, drawing.Place(at, unit, comes_from == "right")
 
 
-def view_for(size, stage):
-    width, height = size
-    x, y = stage.ground
-    return View(
-        -x / stage.ppu,
-        (width - x) / stage.ppu,
-        -y / stage.ppu,
-        (height - y) / stage.ppu,
-    )
+def picture(plan, place, at, frame):
+    poses = drawing.shutter_poses(plan, at)
+    look = drawing.Look(0, 1)
+    return drawing.picture(drawing.Frame(poses, drawing.STILL), place, look, frame)
 
 
-def moment(name, at, varied=None, pace=PACE):
-    run = assets().chases[name]
-    varied = varied or Variation()
-    return drawing.Frame(
-        cat_at(run, at, pace, varied),
-        bird_at(run, at, pace, varied),
-        dust_at(run, at),
-        feather_at(run, at),
-        drawing.STILL,
-    )
-
-
-def span(name, size, share):
-    stage = stage_for(size, share)
-    run = assets().chases[name]
-    return shown_between(run, PACE, Variation(), view_for(size, stage))
-
-
-def animals_alone(frame):
-    return frame._replace(dust=(), feather=None)
-
-
-@pytest.mark.parametrize("name", CHASES)
 @pytest.mark.parametrize("shape", SHAPES)
-@pytest.mark.parametrize("share", SIZES)
-def test_each_chase_enters_from_outside_and_leaves(name, shape, share):
-    size = SHAPES[shape]
-    stage = stage_for(size, share)._replace(shadow=0)
-    enters, leaves = span(name, size, share)
-    for at in (enters - SEARCH_STEP, leaves + SEARCH_STEP, leaves + 1):
-        frame = animals_alone(moment(name, at))
-        assert not drawing.picture(frame, stage, size).any(), at
-    middle = animals_alone(moment(name, (enters + leaves) / 2))
-    assert drawing.picture(middle, stage, size).any()
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("across", [0.03, 0.5, 0.97])
+def test_it_enters_from_outside_on_the_named_side_and_leaves(shape, size, side, across):
+    frame = SHAPES[shape]
+    onward = {"left": "right", "right": "left"}[side]
+    plan, place = plan_for(frame, size, (across, 0.7), side, onward)
+    assert not picture(plan, place, 0, frame).any()
+    times = np.arange(1, LONG * FPS) / FPS
+    first = next(m for t in times if (m := picture(plan, place, t, frame)).any())
+    edge = 0 if side == "left" else frame[0] - 1
+    assert first[:, edge].any()
+    assert plan.leaves_at is not None
+    assert not picture(plan, place, LONG - 1 / FPS, frame).any()
 
 
-def test_left_mirrors_right():
-    size = (WIDTH * 4, HEIGHT * 4)
-    frame = moment("over", 0.6)
-    right = drawing.picture(frame, stage_for(size, 0.2, at=(0.3, 0.85)), size)
-    left = drawing.picture(frame, stage_for(size, 0.2, way=-1, at=(0.7, 0.85)), size)
-    apart = np.abs(right[:, ::-1].astype(int) - left).max(axis=2) > 64
-    assert right.any()
-    assert apart.sum() < 0.03 * (right[..., 3] > 0).sum()
+@pytest.mark.parametrize("sits", ["looks", "pecks"])
+def test_the_feet_stay_on_the_perch_from_landing_to_take_off(sits):
+    frame = (1080, 1920)
+    plan, place = plan_for(frame, sits=sits)
+    x, y = (round(n) for n in place.perch)
+    lands, leaves = plan.approach.seconds, plan.leaves_at
+    planted = bird().legs.stand
+    for at in np.arange(lands, leaves, 1 / 240):
+        pose = drawing.pose_at(plan, at)
+        body = drawing.turned(pose.pitch, pose.roll, pose.yaw)
+        for foot in drawing.legs_of(bird(), pose, body).feet:
+            assert abs(foot[1] - planted) * place.pixels_per_unit < 1, at
+            assert abs(foot[0]) == pytest.approx(bird().legs.apart, abs=0.01)
+    for at in np.arange(lands + 0.05, leaves - 0.05, 0.1):
+        on_it = picture(plan, place, at, frame)[y - 1 : y + 2, x - 8 : x + 9]
+        assert on_it.max() > SEEN, at
 
 
-def test_the_seed_changes_the_drawing_and_the_same_seed_does_not():
-    size = SHAPES["9:16"]
-
-    def drawn(seed):
-        frame = moment("pounce", 0.76, variation(seed))
-        return drawing.picture(frame, stage_for(size, 0.3, seed=seed), size).tobytes()
-
-    assert drawn(1) == drawn(1)
-    assert drawn(1) != drawn(2)
+def test_it_stays_in_a_short_effect_and_flies_out_of_a_long_one():
+    assert plan_for(seconds=SHORT)[0].leaves_at is None
+    assert plan_for(seconds=LONG)[0].leaves_at is not None
+    assert plan_for(seconds=LONG, leaves="no")[0].leaves_at is None
 
 
-def layer_frames(cache, fps, seconds=SECONDS):
+@pytest.mark.parametrize(
+    ("seconds", "leaves"), [(0.6, "auto"), (SHORT, "yes")], ids=["land", "leave"]
+)
+def test_too_short_is_refused_with_a_time_that_then_works(seconds, leaves):
+    with pytest.raises(UserError) as refusal:
+        plan_for(seconds=seconds, leaves=leaves)
+    enough = float(str(refusal.value).split("at least ")[1].split(" s")[0])
+    plan_for(seconds=enough, leaves=leaves)
+
+
+def layer_frames(cache, settings, fps=FPS, seconds=SECONDS):
     canvas = effects.Canvas(
         WIDTH, HEIGHT, fps, 0, seconds, cache, 0, seconds * fps, "effect"
     )
-    use = effects.Use(effect="magpie", to=seconds, settings=CHASE, **{"from": 0})
+    use = effects.Use(effect="magpie", to=seconds, settings=settings, **{"from": 0})
     effects.filters(use, canvas)
-    [made] = cache.glob("chase-*.mkv")
-    raw = run_tool("ffmpeg", "-i", made, "-pix_fmt", "rgba", "-f", "rawvideo")
-    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH, 4)
+    [made] = cache.glob("magpie-*.mkv")
+    raw = run_tool("ffmpeg", "-i", made, "-pix_fmt", "gray", "-f", "rawvideo")
+    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH)
 
 
-def test_the_same_moment_is_drawn_the_same_at_any_frame_rate_smears_too(tmp_path):
-    slow = layer_frames(tmp_path / "30", FPS)
-    fast = layer_frames(tmp_path / "60", 2 * FPS)
-    assert slow.any()
-    assert np.array_equal(fast[::2], slow)
+def test_the_same_second_shows_the_same_picture_at_24_30_and_60_fps(tmp_path):
+    shared = 6
+    made = [
+        layer_frames(tmp_path / str(fps), {"size": 0.2}, fps)[:: fps // shared]
+        for fps in (24, 30, 60)
+    ]
+    assert made[0].any()
+    assert np.array_equal(made[0], made[1])
+    assert np.array_equal(made[0], made[2])
 
 
-def opaque_colours(picture):
-    solid = picture[picture[..., 3] == 255][:, :3]
-    found, counts = np.unique(solid, axis=0, return_counts=True)
-    return {tuple(int(n) for n in each) for each in found[counts > 0.02 * len(solid)]}
+def test_left_mirrors_right(tmp_path):
+    settings = {"size": 0.2, "x": 0.3, "seed": 2}
+    right = layer_frames(tmp_path / "right", settings)
+    mirrored = settings | {"x": 0.7, "comes_from": "left"}
+    left = layer_frames(tmp_path / "left", mirrored)
+    apart = np.abs(right[:, :, ::-1].astype(int) - left) > 64
+    assert right.any()
+    assert apart.sum() < 0.03 * (right > SEEN).sum()
 
 
-def test_the_colours_drawn_are_the_assets_and_light_multiplies_them():
-    size = SHAPES["9:16"]
-    named = {
-        tuple(int(text[i : i + 2], 16) for i in (1, 3, 5))
-        for text in assets().colours.values()
-    }
-    frame = moment("pounce", 0.4)
-    drawn = drawing.picture(frame, stage_for(size, 0.4), size)
-    assert opaque_colours(drawn) and opaque_colours(drawn) <= named
-    dim = drawing.picture(frame, stage_for(size, 0.4, light=(128, 128, 128)), size)
-    halved = {tuple(round(n * 128 / 255) for n in colour) for colour in named}
-    assert opaque_colours(dim) <= halved
+def test_the_seed_changes_the_drawing_and_the_same_seed_does_not(tmp_path):
+    def drawn(seed, name):
+        return layer_frames(tmp_path / name, {"size": 0.2, "seed": seed}).tobytes()
+
+    assert drawn(1, "a") == drawn(1, "b")
+    assert drawn(1, "c") != drawn(2, "d")
 
 
-def test_the_paws_touch_the_ground_while_it_runs():
-    size = (1000, 1000)
-    stage = stage_for(size, 0.25, at=(0.5, 0.8))._replace(shadow=0)
-    frame = animals_alone(moment("pounce", 0.3))
-    away = frame.bird._replace(body=frame.bird.body._replace(x=10_000))
-    lowest = []
-    for step in range(12):
-        body = frame.cat.body._replace(x=0, height=0, turn=0, stretch=0, smear=0)
-        pose = tuple(float(n) for n in gallop(step / 12))
-        cat = frame.cat._replace(body=body, pose=pose, ghosts=())
-        picture = drawing.picture(frame._replace(cat=cat, bird=away), stage, size)
-        lowest.append(np.nonzero(picture[..., 3].max(axis=1) > 127)[0].max())
-    ground = stage.ground[1]
-    assert max(lowest) <= ground + 1
-    assert max(lowest) >= ground - 3
+def every_step(plan):
+    times = np.arange(0, plan.seconds, 1 / motion.STEPS_A_SECOND)
+    return [drawing.pose_at(plan, at) for at in times]
+
+
+def joints(pose):
+    body = drawing.turned(pose.pitch, pose.roll, pose.yaw)
+    feet = drawing.legs_of(bird(), pose, body).feet
+    fillers_between_joints = 4
+    shapes = drawing.outlines(pose._replace(legs=0))
+    moving = [each for each in shapes if len(each) != fillers_between_joints]
+    return np.concatenate([*moving, feet])
+
+
+@pytest.mark.parametrize("leaves_to", ["left", "right"], ids=["onward", "back"])
+@pytest.mark.parametrize("sits", ["looks", "pecks"])
+def test_no_joint_jumps_and_the_tail_bends_no_further_than_its_limit(leaves_to, sits):
+    plan, _ = plan_for(leaves_to=leaves_to, sits=sits, seed=5)
+    poses = every_step(plan)
+    before = joints(poses[0])
+    for step, pose in enumerate(poses):
+        now = joints(pose)
+        assert np.abs(now - before).max() < MOST_UNITS_A_STEP, step
+        before = now
+        for part, (pitch, yaw) in enumerate(
+            zip(pose.tail_pitch, pose.tail_yaw, strict=True)
+        ):
+            assert abs(pitch - pose.tail_pitch[0]) <= motion.TAIL_LIMIT_PITCH * part
+            assert abs(yaw - pose.yaw) <= motion.TAIL_LIMIT_YAW * part
 
 
 @pytest.mark.parametrize(
     "broken",
     [
-        lambda data: data["cat"]["gallop"].append("nap"),
-        lambda data: data["chases"]["over"]["cat"]["x"].reverse(),
-        lambda data: data["cat"]["stripe"].update(path="L 1 2"),
-        lambda data: data["colours"].pop("ink"),
-        lambda data: data["chases"]["over"]["bird"].update(x=[[0, 1], [1, 1]]),
+        lambda data: data["head"]["beak"].pop(0) and data["head"].update(beak=[[0, 0]]),
+        lambda data: data["body"][0].__setitem__(2, -1),
+        lambda data: data["wing"]["folded"].pop(),
+        lambda data: data["tail"]["width"].pop(),
+        lambda data: data.update(crest=1),
     ],
-    ids=["pose", "order", "path", "colour", "standing"],
+    ids=["beak", "radius", "wing", "tail", "unknown"],
 )
-def test_broken_assets_are_refused(broken):
-    data = assets().model_dump(mode="json")
-    Assets.model_validate(data)
+def test_a_broken_bird_is_refused(broken):
+    data = bird().model_dump(mode="json")
+    Bird.model_validate(data)
     broken(data)
     with pytest.raises(ValueError):
-        Assets.model_validate(data)
+        Bird.model_validate(data)
 
 
 def panning_clip(path):
@@ -233,6 +239,9 @@ def folder(tmp_path, trip):
     return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
+PERCHED = {"x": 0.8, "y": 0.6, "size": 0.2, "colour": "white", "leaves": "no"}
+
+
 def build(*settings, dry_run=False, seconds=SECONDS):
     uses = [
         {"effect": "magpie", "from": 0, "to": seconds, "settings": each}
@@ -267,33 +276,23 @@ def test_it_is_off_and_the_switch_leaves_a_video_without_one_as_it_is(folder):
 def test_the_switch_shows_it_and_leaves_it_out_without_a_rebuild(folder):
     build()
     plain = pictures()
-    built = build(CHASE)
+    built = build(PERCHED)
     assert "Fix: pmag magpie --hide" in " ".join(built["warnings"])
     assert np.array_equal(pictures(), plain)
     assert "magpie" not in inputs(folder)
     pmag("magpie", "--hide")
     assert "magpie" in inputs(folder)
     changed = np.abs(pictures() - plain)
-    assert changed.max() > 100
-    assert changed[0, :, WIDTH // 2 :].max() <= 3
+    assert changed.max() > 60
+    assert changed[0].max() <= 3
 
 
-def test_one_that_is_too_short_is_refused_with_a_time_that_works(folder):
-    pmag("magpie", "--hide")
-    build(CHASE, seconds=0.2)
-    refusal = fails("render", "--draft")
-    enough = float(refusal.split("at least ")[1].split(" s")[0])
-    build(CHASE, seconds=enough)
-    pictures()
-
-
-def cat_columns(with_it, without):
+def where_it_is(with_it, without):
     found = []
     for one, other in zip(with_it, without, strict=True):
-        difference = one - other
-        rows, columns = np.nonzero(difference[..., 0] - difference[..., 2] > 80)
+        rows, columns = np.nonzero((one - other)[..., 0] > 60)
         whole = len(rows) > 20 and columns.min() > 0 and columns.max() < WIDTH - 1
-        found.append((columns.min() + columns.max()) / 2 if whole else None)
+        found.append((columns.mean(), rows.mean()) if whole else None)
     return found
 
 
@@ -302,33 +301,41 @@ def built_shot(shot, settings):
     pmag("build", json.dumps({"clips": [shot], "effects": []}))
     plain = pictures()
     pmag("build", json.dumps({"clips": [shot], "effects": [use]}))
-    return cat_columns(pictures(), plain)
+    return where_it_is(pictures(), plain)
 
 
 @pytest.mark.parametrize(
     ("more", "moved"),
     [({}, -2), ({"reverse": True}, 2), ({"freeze": True}, 0)],
-    ids=["scene", "reverse", "freeze"],
+    ids=["panning", "reverse", "freeze"],
 )
-def test_the_ground_it_runs_on_moves_with_the_picture(folder, more, moved):
+def test_its_perch_moves_with_the_picture(folder, more, moved):
     pmag("magpie", "--hide")
     shot = {"clip": "c001", "in": 0, "until": SECONDS, **more}
-    small = CHASE | {"size": 0.12, "pace": 1}
-    followed = built_shot(shot, small | {"follow": "scene"})
-    on_screen = built_shot(shot, small | {"follow": "none"})
+    settings = PERCHED | {"x": 0.3 if moved > 0 else 0.8, "comes_from": "left"}
+    followed = built_shot(shot, settings)
+    on_screen = built_shot(shot, settings | {"follow": "none"})
+    landed = 40
     apart = [
-        (frame, one - other)
+        (frame, np.subtract(one, other))
         for frame, (one, other) in enumerate(zip(followed, on_screen, strict=True))
-        if one is not None and other is not None
+        if frame >= landed and one is not None and other is not None
     ]
     assert len(apart) > 5
-    for frame, shift in apart:
-        assert abs(shift - moved * frame) <= 4, frame
+    for frame, (across, down) in apart:
+        assert abs(across - moved * frame) <= 2, frame
+        assert abs(down) <= 1.5, frame
+
+
+def test_one_too_short_to_land_is_refused_by_a_render(folder):
+    pmag("magpie", "--hide")
+    build(PERCHED, seconds=0.2)
+    assert "Fix: give it at least" in fails("render", "--draft")
 
 
 def test_a_second_one_is_warned_about(folder):
     pmag("magpie", "--hide")
-    [warning] = build(CHASE, CHASE | {"x": 0.3}, dry_run=True)["warnings"]
+    [warning] = build(PERCHED, PERCHED | {"x": 0.3}, dry_run=True)["warnings"]
     assert "one is enough" in warning
 
 
@@ -338,10 +345,10 @@ def test_one_that_follows_stays_inside_its_shot_and_one_that_does_not_need_not(f
         {"clip": "c001", "in": 0, "until": 1},
         {"clip": "c001", "in": 1, "until": 2},
     ]
-    use = {"effect": "magpie", "from": 0.5, "to": 1.5, "settings": CHASE}
+    use = {"effect": "magpie", "from": 0.25, "to": 1.75, "settings": PERCHED}
     pmag("build", json.dumps({"clips": shots, "effects": [use]}))
-    assert "the chase stays on one shot" in fails("render", "--draft")
-    use["settings"] = CHASE | {"follow": "none"}
+    assert "the magpie stays on one shot" in fails("render", "--draft")
+    use["settings"] = PERCHED | {"follow": "none"}
     pmag("build", json.dumps({"clips": shots, "effects": [use]}))
     pictures()
 
@@ -365,18 +372,13 @@ def test_the_command_sets_this_video_or_every_video(tmp_path):
     answer = command("--hide", "--every-video")
     assert not answer["magpie"]["hidden_in_videos"]
     assert answer["folder_overrides"] == ["hidden_in_videos"]
-    assert "no chase" in CliRunner().invoke(app, ["magpie"]).stdout
+    assert "no magpie" in CliRunner().invoke(app, ["magpie"]).stdout
 
 
 def test_the_command_says_where_the_cut_has_one(folder):
-    build(CHASE | {"chase": "tease"})
-    placed = {"from": 0, "to": SECONDS, "shot": 1, "chase": "tease"}
+    build(PERCHED)
+    placed = {"from": 0, "to": SECONDS, "shot": 1, "x": 0.8, "y": 0.6}
     assert command()["placed"] == [placed]
-
-
-def test_an_unknown_chase_is_refused():
-    with pytest.raises(ValueError, match="pounce, over, tease"):
-        effects.check("magpie", {"chase": "nap"})
 
 
 def test_a_recipe_leaves_the_magpie_behind_because_its_spot_was_the_old_clips():

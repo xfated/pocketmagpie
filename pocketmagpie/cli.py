@@ -1494,8 +1494,8 @@ def magpie_(
         bool | None,
         typer.Option(
             "--hide/--no-hide",
-            help="Show the cat-and-magpie chase that the edit has put in a shot, or "
-            "leave it out of the render.",
+            help="Show the magpie that the edit has put in a shot, or leave it out "
+            "of the render.",
         ),
     ] = None,
     every_video: Annotated[
@@ -1505,9 +1505,9 @@ def magpie_(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """The magpie, a cartoon cat chasing it across one shot: an easter egg that is off
-    unless you turn it on. Shows whether it is on and where the cut has one, if no
-    option is given."""
+    """A black magpie that flies into one shot, perches and may fly out: an easter egg
+    that is off unless you turn it on. Shows whether it is on and where the cut has one,
+    if no option is given."""
     folder = announced_folder()
     changes = {} if hide is None else {"hidden_in_videos": hide}
     used = change_presets(
@@ -1527,9 +1527,9 @@ def magpie_(
     _print_settings(found, "magpie.")
     for each in placed:
         times = f"{each['from']:g} to {each['to']:g} s"
-        say(f"Shot {each['shot']}, {times}: {each['chase']}.")
+        say(f"Shot {each['shot']}, {times}: x {each['x']:g}, y {each['y']:g}.")
     if not placed:
-        say("The cut has no chase.")
+        say("The cut has no magpie.")
     if kept_here:
         say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
     if changes and not dry_run and placed:
@@ -1546,7 +1546,8 @@ def _placed_magpies(folder: Folder, fps: float) -> list[dict[str, Any]]:
             "from": use.from_,
             "to": use.to,
             "shot": bisect_right(firsts, frame_at(use.from_, fps)),
-            "chase": use.settings.get("chase", "pounce"),
+            "x": use.settings.get("x", 0.5),
+            "y": use.settings.get("y", 0.7),
         }
         for use in cut.effects
         if use.effect == "magpie"

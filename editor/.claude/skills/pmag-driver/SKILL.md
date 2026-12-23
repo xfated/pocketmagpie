@@ -192,9 +192,9 @@ and `--background auto|white|black` what is behind the magpie. A new render show
 
 ## The hidden magpie
 
-An easter egg, off unless the user turns it on: in one scene of the video a flat cartoon cat
-chases a magpie across the picture, with smear frames, dust and a lost feather. It is meant to
-be seen and to look plainly like an animation.
+An easter egg, off unless the user turns it on: in one scene of the video a black magpie
+flies in from outside the picture, lands on a perch, looks around and, when there is time,
+flies out. It is small, quick and soft with motion, one flat colour.
 `pmag magpie --json` shows whether `hidden_in_videos` is on, and `placed`: where the cut has
 one. Never offer it or turn it on unasked. When they ask for it, `pmag magpie --hide` is for
 this video; add `--every-video` only when they say all their videos. `--no-hide` leaves it
@@ -203,19 +203,17 @@ out of the next render, with no rebuild.
 While it is on, place one per video, no more, with the `magpie` effect
 (`pmag effects magpie`), near the end of the work, when the shots are settled:
 
-- Pick a shot in a fast part, with clear ground, a wall or a ledge to run on. Keep it off
-  faces, titles and the shot's subject.
-- `y` is the ground line the paws touch, `x` where the gag happens. `size` is the cat's length
-  as a part of the height (0.13 unless the shot asks for another).
-- Give it long enough to enter and leave: about 1.5 s upright and 3 to 4.5 s in 16:9 at pace 1.
+- Choose a real perch in the shot: the top of a rock, post, roof or railing, or a branch end.
+  It needs clear sky, water or plain ground behind it, because black gets lost against
+  branches, cars and dark buildings. Keep it off faces, titles and the shot's subject.
+- `x` and `y` are the point its feet hold, read off a frame at the effect's start.
+- A short shot (about 1.2 s or more): it lands and stays. About 2 s or more: it can fly out.
   A render that says it is too short names the seconds it needs.
-- Keep the effect inside the shot, unless `follow` is `none`. With the default `scene` the
-  ground moves with the camera.
-- Choose `chase` (`pounce`, `over`, `tease`), `goes`, `size` and `seed` so that it differs from
-  the earlier videos.
-- On a dark or tinted shot, set `light` to a colour that fits it.
-- Look at a sheet of the frames. If the paws don't meet the ground, or an animal is still in
-  the picture when the effect ends, move it or give it longer.
+- Keep the effect inside the shot, unless `follow` is `none`. With the default `here` the
+  perch moves with the picture around it.
+- Vary the perch, `comes_from`, `sits` and `seed` from the earlier videos.
+- Look at a sheet of the frames. The feet must be on the perch and nothing of the bird cut
+  off or hidden behind something in front of it. Otherwise move it.
 - If no shot suits, leave it out and say so.
 
 In the draft message, say where it is in one line.
