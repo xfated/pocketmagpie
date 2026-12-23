@@ -54,8 +54,8 @@ Then each round:
    makes someone stay. Rework both even when nothing in them is wrong. Think of the notes a demanding viewer would give, and find the cause
    behind each as fix-comments says.
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
-   note. "It is only small" is no reason, and neither is "it's meant to be clean" for shots that
-   only follow each other. Something no edit can change, such as a soft
+   note. "It is only small" is no reason, and in a creative reel neither is "it's meant to be clean" for
+   shots that only follow each other. Something no edit can change, such as a soft
    clip, is a reason once you have looked for another shot.
 4. Send all the fixes of the round together with `pmag draft --changes` (build-edit), which gives
    the next round's draft and sheets.

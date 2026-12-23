@@ -100,7 +100,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   the picture, not the link you wrote, and a long run looks like a slideshow. In a creative reel,
   look at the first and last frames of those shots, let something in them make a move into the
   next one (craft, **Chain the moves**), and revise the pitch. Do it now: once built, a plain
-  middle tends to stay. A fast burst on the beat, or a simple or cinematic video, may keep its run.
+  middle tends to stay. A run may stay when an inset, a collage or words already carry it across
+  the cuts, in a fast burst on the beat, in a simple or cinematic video, and where a reference you
+  follow cuts that way.
   The tool of a join goes in the `tools` of the shot it leads into.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left

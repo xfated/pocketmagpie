@@ -187,13 +187,11 @@ def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
 
 def joined_by(*tools, clips=("c001", "c002")):
     [first, second, _] = pitch()["storyboard"]
-    places = [first, second | {"tools": []}]
     shots = [
-        places[number % 2] | {"clip": clips[number % 2], "link": "so"}
-        for number in range(len(tools) + 1)
+        [first, second][number % 2]
+        | {"clip": clips[number % 2], "link": "so", "tools": [tool] if tool else []}
+        for number, tool in enumerate([None, *tools])
     ]
-    for shot, tool in zip(shots[1:], tools, strict=True):
-        shot["tools"] = [tool] if tool else []
     return added(pitch(storyboard=shots))["plain_runs"]
 
 
@@ -209,7 +207,7 @@ def test_a_pitch_names_its_runs_of_plain_cuts(folder):
 
 def test_a_revised_pitch_says_which_shots_have_only_plain_cuts(folder):
     change_folder(folder, {"checks": {"plain_joins": 1}})
-    joined_by("cut", "mix")
+    added(pitch())
     [first, second, third] = pitch()["storyboard"]
     plain = pitch(storyboard=[first, second | {"tools": []}, third])
     line = "Shots 1 to 3 are joined only by plain cuts."
