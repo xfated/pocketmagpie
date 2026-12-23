@@ -107,7 +107,7 @@ def _lay_effects(
     ends = f"the reel ends at {new_length:.1f} s"
     unseen = "it started after the end of the recipe's reel, where it was never seen"
     old_object = "it used an object of the old clip; add it again with a new object"
-    old_spot = "it was placed on the old clip's picture; hide a new one"
+    old_spot = "it was placed on the old clip's picture; add a new one"
     kept: list[Use] = []
     dropped: list[Dropped] = []
     for number, use in enumerate(uses, 1):

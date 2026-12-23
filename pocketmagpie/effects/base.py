@@ -206,7 +206,6 @@ class ObjectInShot(NamedTuple):
     runs_off_the_frame: bool = False
 
 
-Patch = tuple[float, float, float, float]
 Scenery = Callable[[int], "NDArray[np.float64]"]
 
 
@@ -222,7 +221,7 @@ class Canvas(NamedTuple):
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
     objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
-    scenery: "Callable[[Patch | None], Scenery] | None" = None
+    scenery: "Callable[[], Scenery] | None" = None
 
 
 class Use(State):

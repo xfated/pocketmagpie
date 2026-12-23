@@ -20,6 +20,8 @@ FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
+# A chase is refused unless both animals have time to leave the picture.
+EFFECT_TIMES = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
 RESAMPLED_EDGE_SHARE = 0.06
@@ -129,10 +131,9 @@ def cache_state(cache: Path) -> dict[str, int]:
     return {str(path): path.stat().st_mtime_ns for path in sorted(cache.rglob("*"))}
 
 
-def effect_canvas(cache: Path) -> effects.Canvas:
-    return effects.Canvas(
-        EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES, "effect"
-    )
+def effect_canvas(cache: Path, name: str = "") -> effects.Canvas:
+    start, end = EFFECT_TIMES.get(name, (EFFECT_FROM, EFFECT_TO))
+    return effects.Canvas(EDGE, EDGE, FPS, start, end, cache, 0, CLIP_FRAMES, "effect")
 
 
 def run_effect(filter_text: str, frames: int = CLIP_FRAMES) -> np.ndarray:
@@ -325,7 +326,7 @@ def check_keyed_constant_equals_the_plain_value(
 
 
 def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
-    on = effect_canvas(cache)
+    on = effect_canvas(cache, tool.settings.__name__)
     changed = run_effect(tool.make(on, **settings_of(tool, example)))
     plain = run_effect("null")
     covered = list(effects.covered_frames(on))

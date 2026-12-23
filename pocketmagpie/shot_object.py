@@ -18,7 +18,7 @@ from pocketmagpie.cutouts import (
     picture_frame,
     rounded,
 )
-from pocketmagpie.effects.base import ObjectInShot, Patch, Scenery
+from pocketmagpie.effects.base import ObjectInShot, Scenery
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.proxies import clips, ready_proxy
@@ -250,7 +250,6 @@ def zone_in_shot(
 def scenery_in_shot(
     folder: Folder,
     shot: Shot,
-    patch: Patch | None,
     part: Box,
     frame: tuple[int, int],
     surround: Surround,
@@ -270,13 +269,6 @@ def scenery_in_shot(
     across, down = (high - low) / filmed.size
     to_frame = np.array([[across, 0, low[0]], [0, down, low[1]], [0, 0, 1]])
     from_frame = np.linalg.inv(to_frame)
-    inside = None
-    if patch:
-        left, top, right, bottom = patch
-        corners = np.array(
-            [[left, top], [right, top], [right, bottom], [left, bottom]], float
-        )
-        inside = shape_follow.moved(corners, from_frame)
     footage = shape_follow.Footage(
         ready_proxy(folder, shot.file),
         filmed.size,
@@ -288,7 +280,7 @@ def scenery_in_shot(
         folder.state / "cache/zones",
         footage,
         frames[frame_at(start, fps) - first],
-        inside,
+        None,
     )
 
     def moved(reel_frame: int) -> Positions:

@@ -49,8 +49,7 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
-from pocketmagpie.layers import magpie as magpie_layer
-from pocketmagpie.layers import paint
+from pocketmagpie.layers import chase, paint
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
@@ -170,7 +169,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
-        **({"magpie": str(magpie_layer.VERSION)} if shows_magpie else {}),
+        **({"magpie": str(chase.VERSION)} if shows_magpie else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
@@ -1268,11 +1267,9 @@ class Shoot:
         path = self._playback(shot.clip, shot.file).follow
         return visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
 
-    def _scenery(
-        self, use: effects.Use, patch: effects.Patch | None
-    ) -> effects.Scenery:
+    def _scenery(self, use: effects.Use) -> effects.Scenery:
         fps = self.style.fps
-        unfollowed = "the magpie doesn't follow"
+        unfollowed = "the chase doesn't follow"
         shot = shot_shown_at(self.folder, self.cut, use.from_, fps, clip_video)
         refuse_unfollowed(shot, unfollowed)
         refuse_past_shot(
@@ -1280,13 +1277,12 @@ class Shoot:
             use.from_,
             use.to,
             fps,
-            "the magpie stays on one shot",
+            "the chase stays on one shot",
             "or set its follow to none",
         )
         return scenery_in_shot(
             self.folder,
             shot,
-            patch,
             self._visible_part(shot, unfollowed),
             self.size,
             self._surround(shot.clip),
