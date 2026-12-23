@@ -16,6 +16,7 @@ from pocketmagpie.effects.base import (
     SIZE,
     Canvas,
     Colour,
+    Fraction,
     KeyedFraction,
     Moving,
     blue_green_red,
@@ -36,6 +37,7 @@ MOST_PARTS = 40
 MOST_WORDS = 80
 MOST_TICKS = 101
 MOST_CELLS = 100
+MOST_COPIES = 64
 LARGEST_NUMBER = 1e12
 NUMBER = Keyed(-LARGEST_NUMBER, LARGEST_NUMBER)
 MARK = re.compile(r"\{([^{}]*)\}")
@@ -147,6 +149,7 @@ class CornersPart(Placed):
     arm: float = Field(default=0.035, gt=0, le=0.5)
     line: float = Field(default=0.003, gt=0, le=0.1)
     colour: Colour = "white"
+    round: float = Field(default=0, ge=0, le=1, exclude_if=lambda round_: round_ == 0)
 
 
 class BoxPart(Placed):
@@ -156,6 +159,24 @@ class BoxPart(Placed):
     corner: float = Field(default=0, ge=0, le=1)
     line: KeyedLine = 0
     colour: Colour = "white"
+    copies: int = Field(
+        default=1, ge=1, le=MOST_COPIES, exclude_if=lambda copies: copies == 1
+    )
+    step_x: float = Field(default=0, ge=-1, le=1, exclude_if=lambda step: step == 0)
+    step_y: float = Field(default=0, ge=-1, le=1, exclude_if=lambda step: step == 0)
+
+    @model_validator(mode="after")
+    def _copies_and_steps_go_together(self) -> Self:
+        stepped = bool(self.step_x or self.step_y)
+        if self.copies > 1 and not stepped:
+            raise ValueError(
+                f"{self.copies} copies are all in one place. Fix: give step_x or step_y"
+            )
+        if self.copies == 1 and stepped:
+            raise ValueError(
+                "a step does nothing to one copy. Fix: give copies, or leave it out"
+            )
+        return self
 
 
 class LinePart(Placed):
@@ -214,11 +235,28 @@ class HistogramPart(Placed):
     width: float = Field(default=0.13, gt=0, le=2)
     height: float = Field(default=0.056, gt=0, le=1)
     colour: Colour = "#e1e1e1"
+    of_x: Fraction = Field(default=0.5, exclude_if=lambda centre: centre == 0.5)
+    of_y: Fraction = Field(default=0.5, exclude_if=lambda centre: centre == 0.5)
+    of_width: Size = Field(default=1, exclude_if=lambda share: share == 1)
+    of_height: Size = Field(default=1, exclude_if=lambda share: share == 1)
 
     @model_validator(mode="after")
     def _stays_in_one_place(self) -> Self:
         if any(isinstance(place, list) for place in (self.x, self.y)):
             raise ValueError("a histogram stays in one place. Fix: one x and one y")
+        return self
+
+    @model_validator(mode="after")
+    def _a_centre_has_a_size(self) -> Self:
+        for centre, size, given, share in (
+            ("of_x", "of_width", self.of_x, self.of_width),
+            ("of_y", "of_height", self.of_y, self.of_height),
+        ):
+            if given != 0.5 and share == 1:
+                raise ValueError(
+                    f"{centre} does nothing without {size} under 1. "
+                    f"Fix: give {size}, or leave {centre} out"
+                )
         return self
 
 
@@ -277,9 +315,12 @@ PARTS_HELP = (
     "since the effect started, plus timer_from seconds), {frames} (the frame in the "
     "second, two digits), {clock:FORMAT} (strftime, running from clock), {number} "
     "(number, keyed, with decimals). Never write a place from GPS data. "
-    "corners: width, height (keyed), arm, line, colour. "
+    "corners: width, height (keyed), arm, line, colour, round (0 to 1, the share of "
+    "the arm that curves round the corner; 0 is square). "
     "box: width, height, line (keyed; line 0 is filled), corner, colour: equal sides "
-    "and corner 1 make a dot. "
+    "and corner 1 make a dot; copies (1 to 64) draws a row of the same box, each "
+    "step_x and step_y (parts of the width and of the height) on from the last, and "
+    "keyed x and y move them together. "
     "line: to_x, to_y (keyed), line, colour: from x,y to to_x,to_y. "
     "battery: size (its height), level (keyed), colour. "
     "scale: length, way (across or down), ticks, major (every nth is long), size (of "
@@ -288,7 +329,9 @@ PARTS_HELP = (
     "meter: width, height, cells, level (keyed; left out: it moves by itself from "
     "seed), colour, high, high_from. "
     "histogram (one at most): width, height, colour: the brightness of the shot under "
-    "it, frame by frame, in one place: its x and y take no keys."
+    "it, frame by frame, in one place: its x and y take no keys. of_x, of_y, "
+    "of_width, of_height (the centre and size of a part of the frame, default all of "
+    "it): measure only that part, such as a picture with black round it."
 )
 
 
@@ -385,12 +428,30 @@ def _text(seen: _Seen, part: TextPart) -> Marks:
     return marks
 
 
+def _quarter_ring(
+    middle: tuple[float, float],
+    radius: float,
+    line: float,
+    from_degrees: float,
+    colour: Colour,
+    opacity: float,
+) -> drawing.Solid:
+    pose = Pose(*middle, radius, radius, 0, line, 0.25, opacity)
+    form = Form("box", "middle", radius, False, 1, from_degrees, True)
+    return drawing.Solid(form, pose, blue_green_red(colour))
+
+
+DEGREES_FROM_THE_TOP = {(-1, -1): 270, (1, -1): 0, (1, 1): 90, (-1, 1): 180}
+
+
 def _corners(seen: _Seen, part: CornersPart) -> Marks:
     place = seen.place(part)
     opacity = seen.at(part.opacity, UNIT)
     width = seen.at(part.width, SIZE)
     height = seen.at(part.height, SIZE)
     arm, line = part.arm * seen.tall, max(1.0, part.line * seen.tall)
+    bend = part.round * arm
+    straight = arm - bend
 
     def marks(frame: int) -> list[drawing.Mark]:
         (x, y), shown = place(frame), opacity(frame)
@@ -399,10 +460,17 @@ def _corners(seen: _Seen, part: CornersPart) -> Marks:
         found: list[drawing.Mark] = []
         for side, end in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
             corner_x, corner_y = x + side * half_wide, y + end * half_tall
-            flat = (corner_x - side * arm / 2, corner_y - end * line / 2)
-            upright = (corner_x - side * line / 2, corner_y - end * arm / 2)
-            found.append(_box(flat, arm, line, part.colour, shown))
-            found.append(_box(upright, line, arm, part.colour, shown))
+            along = bend + straight / 2
+            flat = (corner_x - side * along, corner_y - end * line / 2)
+            upright = (corner_x - side * line / 2, corner_y - end * along)
+            found.append(_box(flat, straight, line, part.colour, shown))
+            found.append(_box(upright, line, straight, part.colour, shown))
+            if bend:
+                middle = (corner_x - side * bend, corner_y - end * bend)
+                turned = DEGREES_FROM_THE_TOP[side, end]
+                found.append(
+                    _quarter_ring(middle, bend, line, turned, part.colour, shown)
+                )
         return found
 
     return marks
@@ -416,9 +484,13 @@ def _plain_box(seen: _Seen, part: BoxPart) -> Marks:
     line = seen.at(part.line, LINE)
 
     def marks(frame: int) -> list[drawing.Mark]:
+        x, y = place(frame)
         return [
             _box(
-                place(frame),
+                (
+                    x + copy * part.step_x * seen.across,
+                    y + copy * part.step_y * seen.tall,
+                ),
                 width(frame) * seen.tall,
                 height(frame) * seen.tall,
                 part.colour,
@@ -426,6 +498,7 @@ def _plain_box(seen: _Seen, part: BoxPart) -> Marks:
                 part.corner * seen.tall,
                 line(frame) * seen.tall,
             )
+            for copy in range(part.copies)
         ]
 
     return marks
@@ -651,6 +724,16 @@ def _layer_of(seen: _Seen, parts: list[AnyPart]) -> Path:
     return drawing.layer(frames, (on.width, on.height), on.fps, on.cache)
 
 
+def _measured_part(on: Canvas, part: HistogramPart) -> str:
+    if part.of_width == 1 and part.of_height == 1:
+        return ""
+    width = max(2, round(part.of_width * on.width))
+    height = max(2, round(part.of_height * on.height))
+    left = min(on.width - width, max(0, round(part.of_x * on.width - width / 2)))
+    top = min(on.height - height, max(0, round(part.of_y * on.height - height / 2)))
+    return f"crop={width}:{height}:{left}:{top},"
+
+
 def _bars_of_the_shot(seen: _Seen, part: HistogramPart) -> str:
     on = seen.on
     left, top, width, height = _histogram_box(seen, part)
@@ -660,7 +743,8 @@ def _bars_of_the_shot(seen: _Seen, part: HistogramPart) -> str:
     # ffmpeg 6.1 finds no formats for histogram when format comes before scale.
     return (
         f"trim=start_frame={start}:end_frame={start + len(shown)},"
-        f"settb=AVTB,setpts=(N+{shown.start})/{on.fps}/TB,scale={small},format=gray,"
+        f"settb=AVTB,setpts=(N+{shown.start})/{on.fps}/TB,"
+        f"{_measured_part(on, part)}scale={small},format=gray,"
         f"histogram=level_height={HISTOGRAM_PIXELS}:scale_height=0:fgopacity=1"
         ":bgopacity=1,format=gray,lut=c0='if(gt(val,127),255,0)',"
         f"scale={width}:{height}:flags=area,"
