@@ -38,6 +38,11 @@ class Shot(NamedTuple):
     file: File
     video: Video
     starts: Seconds
+    kind: str = "Shot"
+
+    @property
+    def label(self) -> str:
+        return f"{self.kind} {self.number}"
 
     @property
     def ends(self) -> Seconds:
@@ -62,10 +67,23 @@ def shot_numbered(
 ) -> Shot:
     clip = cut.clips[number - 1]
     starts = reel_starts(cut.clips)[number - 1][1]
+    return shot_of(folder, number, clip, starts, video_of=video_of)
+
+
+def shot_of(
+    folder: Folder,
+    number: int,
+    clip: Clip,
+    starts: Seconds,
+    kind: str = "Shot",
+    video_of: Callable[[File], Video] = moving_video,
+) -> Shot:
     file = next((each for each in clips(folder) if each.id == clip.file), None)
     if file is None:
-        raise UserError(f"The file of shot {number} is gone. Fix: pmag assemble")
-    return Shot(number, clip, file, video_of(file), starts)
+        raise UserError(
+            f"The file of {kind.lower()} {number} is gone. Fix: pmag assemble"
+        )
+    return Shot(number, clip, file, video_of(file), starts, kind)
 
 
 def shot_shown_at(
@@ -108,8 +126,9 @@ def refuse_unfollowed(shot: Shot, unfollowed: str) -> None:
     for how, found, setting in moving:
         if found:
             raise UserError(
-                f"Shot {shot.number} {how}, which moves the picture in a way "
-                f"{unfollowed}. Fix: build the shot without {setting} (pmag build)"
+                f"{shot.label} {how}, which moves the picture in a way "
+                f"{unfollowed}. Fix: build the {shot.kind.lower()} without {setting} "
+                "(pmag build)"
             )
 
 
@@ -124,7 +143,7 @@ def visible_part(
     clip = shot.clip
     crop = clip.crops.get(format_name)
     part = view(shot.video, size[0] / size[1], clip.subject, crop, mode)
-    return held(part, path, f"Shot {shot.number}", format_name, unfollowed)
+    return held(part, path, shot.label, format_name, unfollowed)
 
 
 def held(

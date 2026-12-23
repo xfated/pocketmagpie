@@ -305,3 +305,21 @@ def test_a_technique_removed_while_a_rename_waits_for_the_lock_is_not_brought_ba
     with pytest.raises(UserError, match="no technique called grid"):
         techniques.rename("grid", "cells")
     assert list(techniques.folder().iterdir()) == []
+
+
+def test_a_technique_moves_the_reel_times_inside_a_matte_but_not_its_pace():
+    def inset(start, matte, settings):
+        return {"from": start, "matte": {"matte": matte, "settings": settings}}
+
+    pieces = [{"at": [0.5, 0.5], "lands": 5.5}]
+    fragment = [
+        inset(5, "string", {"x": [{"at": 5.5, "value": 0.2}]}),
+        inset(5, "subject", {"pieces": pieces}),
+        inset(5, "wipe", {"from": 0.2, "to": 0.8}),
+    ]
+    moved = techniques._moved(fragment, lambda time: time - 5)
+    assert moved == [
+        inset(0, "string", {"x": [{"at": 0.5, "value": 0.2}]}),
+        inset(0, "subject", {"pieces": [pieces[0] | {"lands": 0.5}]}),
+        inset(0, "wipe", {"from": 0.2, "to": 0.8}),
+    ]

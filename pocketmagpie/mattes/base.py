@@ -11,6 +11,7 @@ from pocketmagpie.transitions.base import Pace, Window
 
 if TYPE_CHECKING:
     from pocketmagpie.insets import Inset
+    from pocketmagpie.song import Beats
 
 MATTES = Registry("matte")
 find = MATTES.find
@@ -102,9 +103,12 @@ def matte[F: Callable[..., str]](
     return add
 
 
-def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
+def check(
+    name: str, settings: dict[str, Any], beats: "Beats | None" = None
+) -> dict[str, Any]:
     found = find(name)
-    valid = found.settings.model_validate(settings).model_dump(mode="json")
+    checked = found.settings.model_validate(settings, context=beats)
+    valid = checked.model_dump(mode="json")
     if settled := found.extra.get("settled"):
         settled(valid)
     return {
@@ -145,15 +149,14 @@ def used_versions(names: Iterable[str]) -> dict[str, str]:
 
 
 def cut_from_the_inset(name: str) -> bool:
-    return "for_inset" in find(name).extra
+    return bool(find(name).extra.get("cut_from_the_inset"))
 
 
 def refuse_outside_an_inset(name: str) -> str:
-    if cut_from_the_inset(name):
+    if reason := find(name).extra.get("inset_only"):
         raise ValueError(
-            f"{name} works only as an inset's matte, because it cuts objects out of "
-            "the inset's own clip. Fix: use it as the matte of an inset, or pick "
-            "another matte"
+            f"{name} works only as an inset's matte, because {reason}. Fix: use it "
+            "as the matte of an inset, or pick another matte"
         )
     return name
 

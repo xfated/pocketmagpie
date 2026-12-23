@@ -344,7 +344,7 @@ class Mask(State):
         from pocketmagpie import mattes
 
         name = info.data.get("matte")
-        return mattes.check(name, settings) if name else settings
+        return mattes.check(name, settings, info.context) if name else settings
 
 
 def _matte_of_effect(mask: Mask | None) -> Mask | None:
@@ -573,8 +573,9 @@ def matte_frames(
     frames: int,
     cache: Path,
     label: str = "matte",
+    source: "Source | None" = None,
 ) -> str:
-    drawn = drawn_matte(mask, size, fps, frames, cache, label=label)
+    drawn = drawn_matte(mask, size, fps, frames, cache, source, label)
     return f"{drawn}{finished_matte(mask, size, fps)}"
 
 

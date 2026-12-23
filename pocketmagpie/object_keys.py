@@ -4,7 +4,8 @@ from typing import NamedTuple
 import numpy as np
 from pydantic import Field
 
-from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie import timing
+from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.compose import Surround, surround_for
 from pocketmagpie.cutouts import (
     Point,
@@ -19,7 +20,7 @@ from pocketmagpie.cutouts import (
     rounded,
     saved_cutouts,
 )
-from pocketmagpie.edit import clip_numbered
+from pocketmagpie.edit import clip_numbered, inset_numbered
 from pocketmagpie.effects.base import POSITION
 from pocketmagpie.fits import runs
 from pocketmagpie.framing import Box
@@ -31,6 +32,7 @@ from pocketmagpie.shot_object import (
     in_frame,
     refuse_unfollowed,
     shot_numbered,
+    shot_of,
     shown_number,
     visible_part,
 )
@@ -83,7 +85,8 @@ class FormatKeys(State):
 
 
 class ObjectKeys(State):
-    shot: int
+    shot: int | None = Field(default=None, exclude_if=lambda number: number is None)
+    inset: int | None = Field(default=None, exclude_if=lambda number: number is None)
     clip: str
     from_: Seconds = Field(alias="from")
     to: Seconds
@@ -136,7 +139,7 @@ def _span(shot: Shot, from_: Seconds | None, to: Seconds | None, fps: float) -> 
     inside = shot.starts - half_frame <= start < end <= shot.ends + half_frame
     if not inside:
         raise UserError(
-            f"{start:g} to {end:g} s is not inside shot {shot.number}, which runs "
+            f"{start:g} to {end:g} s is not inside {shot.label.lower()}, which runs "
             f"from {shot.starts:g} to {shot.ends:g} s of the reel. Fix: change --from "
             "or --to"
         )
@@ -257,16 +260,53 @@ def _keys_of_format(
     return FormatKeys(x=x, y=y, outside=outside_spans(shifted, frames, fps, span))
 
 
+def _window_inset(folder: Folder, cut: Revision, number: int) -> Shot:
+    inset = inset_numbered(cut.insets, number)
+    if not inset.window:
+        raise UserError(
+            f"Inset {number} is not a window, so it is framed for its box and keys in "
+            'parts of the frame would not fit it. Fix: set "window": true on the '
+            "inset (pmag build)"
+        )
+    footage = timing.clip_time(inset.speed, inset.to - inset.from_)
+    shown = Clip.model_validate(
+        {
+            "slot": 0,
+            "shot": inset.shot,
+            "file": inset.file,
+            "in": inset.in_,
+            "out": inset.in_ + footage,
+            "speed": inset.speed,
+            "freeze": inset.freeze,
+            "reverse": inset.reverse,
+            "why": "",
+            "subject": inset.subject,
+            "track": inset.track,
+            "crops": inset.crops,
+            "steady": inset.steady,
+            "moves": inset.moves,
+        }
+    )
+    return shot_of(folder, number, shown, inset.from_, "Inset")
+
+
+def _numbered_shot(folder: Folder, cut: Revision, number: int) -> Shot:
+    clip_numbered(cut.clips, number)
+    return shot_numbered(folder, cut, number)
+
+
 def object_keys(
     folder: Folder,
     number: int,
     from_: Seconds | None,
     to: Seconds | None,
     tracking: Tracking,
+    *,
+    of_inset: bool = False,
 ) -> ObjectKeys:
     cut = load_revision(folder)
-    clip_numbered(cut.clips, number)
-    shot = shot_numbered(folder, cut, number)
+    find_shot = _window_inset if of_inset else _numbered_shot
+    shot = find_shot(folder, cut, number)
     refuse_unfollowed(shot, UNFOLLOWED)
     found = presets(folder)
     default_fps = found.defaults.fps
@@ -304,7 +344,7 @@ def object_keys(
     }
     return ObjectKeys.model_validate(
         {
-            "shot": shot.number,
+            "inset" if of_inset else "shot": shot.number,
             "clip": shot.file.clip,
             "from": rounded(span[0]),
             "to": rounded(span[1]),

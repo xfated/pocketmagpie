@@ -520,3 +520,39 @@ def test_a_follow_that_never_moves_the_crop_only_places_it(folder):
     change_the_saved_shot(folder, track=followed_track(0.0, 0.0, 0.0))
     found = keys_of(folder, 1, *EXACT)
     assert_keys_follow_the_render(found, range(8), HALF_A_FRAME_FILLED)
+
+
+def mover_inset(**more):
+    whole = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
+    inset = {"clip": MOVER, "in": 0.5, "from": 0, "to": 1.5, "box": whole}
+    return inset | {"window": True} | more
+
+
+def edit_with_insets(*insets):
+    pmag("build", json.dumps({"clips": [shot()], "insets": list(insets)}))
+
+
+def test_the_keys_of_an_inset_are_those_of_a_shot_of_the_same_clip_and_times(folder):
+    edit_with_insets(mover_inset())
+    of_shot = keys_of(folder, 1, *EXACT)
+    of_inset = json.loads(run(1, "--inset", *EXACT).stdout)
+    assert of_inset.pop("inset") == 1
+    assert of_shot.pop("shot") == 1
+    assert of_inset == of_shot
+
+
+@pytest.mark.parametrize(
+    ("number", "says"),
+    [(1, "Inset 1 is not a window"), (2, "There is no inset 2")],
+)
+def test_keys_of_an_inset_that_has_none_are_refused(folder, number, says):
+    edit_with_insets(mover_inset(window=False))
+    shown = " ".join(refusal(number, "--inset").split())
+    assert says in shown
+    assert "Fix: " in shown
+
+
+def test_keys_of_a_moving_inset_say_that_it_is_the_inset(folder):
+    edit_with_insets(mover_inset(steady={"smoothing": 1, "edges": "zoom"}))
+    shown = " ".join(refusal(1, "--inset").split())
+    assert "Inset 1 is steadied" in shown
