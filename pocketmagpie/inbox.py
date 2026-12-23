@@ -29,6 +29,14 @@ class Message(State):
     def is_in(self, folder: Folder) -> bool:
         return (self.folder, self.track) == (folder.root, folder.track)
 
+    def asks_the_same_as(self, other: "Message") -> bool:
+        return (self.folder, self.track, self.text, self.chat_id) == (
+            other.folder,
+            other.track,
+            other.text,
+            other.chat_id,
+        )
+
 
 class Inbox(State):
     messages: list[Message] = Field(default_factory=list)
@@ -75,29 +83,38 @@ def add(folder: Folder, text: str, at: datetime) -> None:
     )
     with _changed() as kept:
         for each in kept.messages:
-            if each.is_in(folder) and (each.text, each.chat_id) == (text, running):
+            if each.asks_the_same_as(new):
                 each.told = False
                 return
         kept.messages.append(new)
 
 
-def _take(wanted: Callable[[Message], bool]) -> list[Message]:
-    if not any(map(wanted, _kept())):
+def take() -> list[Message]:
+    if not unread():
         return []
+    now = _chat_id(chat.terminal_chat())
     with _changed() as kept:
-        taken = [each for each in kept.messages if wanted(each)]
-        kept.messages = [each for each in kept.messages if not wanted(each)]
+        taken = [each for each in kept.messages if each.chat_id == now]
+        kept.messages = [each for each in kept.messages if each.chat_id != now]
         return taken
 
 
-def take() -> list[Message]:
+def _first_left_by_a_closed_chat(
+    messages: list[Message], folder: Folder
+) -> Message | None:
     now = _chat_id(chat.terminal_chat())
-    return _take(lambda each: each.chat_id == now)
+    left = (each for each in messages if each.chat_id != now and each.is_in(folder))
+    return next(left, None)
 
 
-def take_left_by_closed_chats(folder: Folder) -> list[Message]:
-    now = _chat_id(chat.terminal_chat())
-    return _take(lambda each: each.chat_id != now and each.is_in(folder))
+def move_out_what_closed_chats_left(
+    folder: Folder, save: Callable[[Message], None]
+) -> None:
+    while _first_left_by_a_closed_chat(_kept(), folder):
+        with _changed() as kept:
+            if message := _first_left_by_a_closed_chat(kept.messages, folder):
+                save(message)
+                kept.messages.remove(message)
 
 
 def put_back(messages: list[Message]) -> None:
@@ -105,7 +122,11 @@ def put_back(messages: list[Message]) -> None:
         each.told = False
     if messages:
         with _changed() as kept:
-            kept.messages = [*messages, *kept.messages]
+            kept.messages = messages + [
+                each
+                for each in kept.messages
+                if not any(map(each.asks_the_same_as, messages))
+            ]
 
 
 def terminal_listens() -> bool:
@@ -132,7 +153,7 @@ def _tell_of_new(chat_id: str) -> bool:
 def _listen(chat_id: str) -> bool:
     replace_file(_listener_path(), chat_id.encode())
     while _chat_id(chat.terminal_chat()) == chat_id:
-        with suppress(Busy):
+        with suppress(UserError, OSError):
             if _tell_of_new(chat_id):
                 return True
         time.sleep(WAKE_POLL_SECONDS)

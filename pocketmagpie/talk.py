@@ -98,9 +98,10 @@ def _add(folder: Folder, line: Line | None = None, session: str | None = None) -
 
 def _keep(message: inbox.Message, problem: str | None = None) -> None:
     folder = Folder(message.folder, message.track)
-    _add(folder, _line("you", message.text, message.at))
-    if problem:
-        _add(folder, _line("pmag", for_page(problem)))
+    with _changed(folder) as saved:
+        saved.lines.append(_line("you", message.text, message.at))
+        if problem:
+            saved.lines.append(_line("pmag", for_page(problem)))
 
 
 def read_from_page() -> list[inbox.Message]:
@@ -115,8 +116,9 @@ def read_from_page() -> list[inbox.Message]:
 
 
 def _say_what_closed_chats_left(folder: Folder) -> None:
-    for message in inbox.take_left_by_closed_chats(folder):
-        _keep(message, CLOSED_IN_TERMINAL)
+    inbox.move_out_what_closed_chats_left(
+        folder, lambda message: _keep(message, CLOSED_IN_TERMINAL)
+    )
 
 
 def _forget_session(folder: Folder) -> None:
@@ -256,21 +258,20 @@ class Talk:
         where = Folder(folder.root, saved_tracks(folder.root).claude_is_on())
         unread = inbox.take()
         try:
-            session = chat.end_in_terminal_and_give_session()
-        except UserError:
+            if session := chat.end_in_terminal_and_give_session():
+                _add(where, session=session)
+            while unread:
+                self._send_here(unread[0])
+                unread.pop(0)
+        finally:
             inbox.put_back(unread)
-            raise
-        if session:
-            _add(where, session=session)
-        for each in unread:
-            self._send_here(each)
 
     def _send_here(self, message: inbox.Message) -> None:
         try:
             self.send(Folder(message.folder, message.track), message.text)
-        except UserError as error:
+        except (UserError, OSError) as error:
             with suppress(UserError, OSError):
-                _keep(message, str(error))
+                _keep(message, one_line(error))
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

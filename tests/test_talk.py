@@ -541,3 +541,59 @@ def test_a_message_for_a_folder_that_is_no_longer_open_is_not_read(
     open_folder(tmp_path / "Other")
     assert talk.read_from_page() == []
     assert said(talking, folder)[-1] == ("pmag", talk.ANOTHER_FOLDER)
+
+
+def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
+    folder, talking, terminal, listener
+):
+    listener()
+    talking.send(folder, "One")
+    talking.send(folder, "Two")
+    terminal.kill()
+    until(lambda: not chat.is_running())
+    folder.own.mkdir(exist_ok=True)
+    (folder.own / "talk.json").write_text("broken")
+    with pytest.raises(UserError):
+        talking.state(folder)
+    (folder.own / "talk.json").unlink()
+    talking.state(folder)
+    assert [text for who, text in said(talking, folder) if who == "you"] == [
+        "One",
+        "Two",
+    ]
+
+
+def test_a_move_that_can_not_be_saved_keeps_the_messages(folder, talking, listener):
+    listener()
+    talking.send(folder, "One")
+    folder.own.mkdir(exist_ok=True)
+    (folder.own / "talk.json").write_text("broken")
+    with pytest.raises(UserError):
+        talking.bring_from_terminal(folder)
+    (folder.own / "talk.json").unlink()
+    assert said(talking, folder) == [("you", "One"), ("pmag", talk.CLOSED_IN_TERMINAL)]
+
+
+def test_a_listener_tries_again_after_a_failed_save(monkeypatch, tmp_path):
+    answers = iter([OSError("No space left"), True])
+
+    def tell(chat_id):
+        answer = next(answers)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(inbox, "_tell_of_new", tell)
+    with chat.chat_lock():
+        assert inbox.wait_to_wake_claude()
+
+
+def test_a_message_sent_again_while_the_move_fails_is_asked_once(
+    folder, talking, listener
+):
+    listener()
+    talking.send(folder, "One")
+    taken = inbox.take()
+    talking.send(folder, "One")
+    inbox.put_back(taken)
+    assert [each.text for each in inbox.unread()] == ["One"]
