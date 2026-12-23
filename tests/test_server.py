@@ -137,7 +137,8 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
 
     code, _, body = ask(address, "/api/folder/choose", "POST", **ours)
     recent = [str(chosen), str(folder.root)]
-    both = {"folder": str(chosen), "track": "first", "recent": recent}
+    track = {"id": "first", "name": "First track", "count": 1}
+    both = {"folder": str(chosen), "track": track, "recent": recent}
     assert (code, json.loads(body)) == (200, both)
     assert active_folder().root == chosen
     monkeypatch.setattr(server, "choose_folder", lambda: None)
