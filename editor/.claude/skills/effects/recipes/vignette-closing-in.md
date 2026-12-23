@@ -1,0 +1,1 @@
+**Vignette closing in** like an iris on the last beat of a section, from a light edge to a tight black ring: `{"effects": [{"effect": "vignette", "from": 30.0, "to": 31.0, "settings": {"amount": 1, "size": [{"at": 30.0, "value": 0.6}, {"at": 31.0, "value": 0.1, "ease": "cubic-in"}], "softness": 0.3}}], "sounds": [{"sound": "whoosh", "at": 30.5, "volume": -12}]}`

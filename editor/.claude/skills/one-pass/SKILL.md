@@ -54,7 +54,8 @@ Then each round:
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
    note. "It is only small" is no reason. Something no edit can change, such as a soft
    clip, is a reason once you have looked for another shot.
-4. Change the edit, render, and run the review pack again.
+4. Send all the fixes of the round together with `pmag draft --changes` (build-edit), which gives
+   the next round's draft and sheets.
 
 When `pmag magpie --json` says `hidden_in_videos` is true, place its one magpie once the shots
 are settled, as pmag-driver says (**The hidden magpie**), before the final check.

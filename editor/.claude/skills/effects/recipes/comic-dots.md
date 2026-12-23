@@ -1,0 +1,1 @@
+**Comic dots**, the shot in dots of its own colours. It suits large, plain shapes; a busy shot such as leaves turns to coloured noise when `size` is over about 0.009: `{"effects": [{"effect": "halftone", "from": 8.0, "to": 10.0, "settings": {"size": 0.007, "colour": true}}]}`

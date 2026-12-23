@@ -1,0 +1,1 @@
+**Star filter**, a four-point star on each small bright light (`streaks` 3 gives six points). It needs points of light: a large bright area only gets a soft band: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"streaks": 2, "angle": 45, "size": 0.08, "threshold": 0.85, "strength": 0.9}}]}`

@@ -1,0 +1,1 @@
+**Strip widens**, the next shot opening from a thin upright strip at a third of the frame until it fills it (a `band` from a line through x, y; `angle` 90 opens up and down): `{"then": {"transition": "reveal", "length": 0.6, "settings": {"matte": {"matte": "band", "settings": {"angle": 0, "x": 0.35}}}}}`

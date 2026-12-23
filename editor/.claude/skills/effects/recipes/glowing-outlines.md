@@ -1,0 +1,3 @@
+**Glowing outlines**, a wave turns the shot dark except for its glowing outlines, which become those of the next shot: `{"then": {"transition": "outlines", "length": 1.3, "settings": {"x": 0.6, "y": 0.5, "detail": 0.5}}}`
+**Suits:** cities, bridges, machines, night, electronic music, a drop. **Needs:** strong clean shapes in both shots (steel, buildings, a vehicle, a skyline); put `x` and `y` on the main one of the next shot. **Not:** leaves, water, crowds or gravel over most of the frame, which turn into specks; soft, tender parts.
+**Look for:** shapes you can name from their outlines alone. Specks: lower `detail`. Lines too thin: raise it. `colour` gives all the lines one colour.

@@ -1,0 +1,1 @@
+**Drawn screens**, when there is no recording to show: `pmag screens draw ask '<json>'` makes a chat that is typed and answered, a folder of clips that pop in and scroll, or a timeline whose clip gets longer. Each is a clip, so **Floating window**, **Typing zoom** and **Key taps** work on it. How to tell viewers that it is drawn is in the tutorial skill.

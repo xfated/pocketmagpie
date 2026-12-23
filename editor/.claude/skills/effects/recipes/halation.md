@@ -1,0 +1,1 @@
+**Halation**, the red-orange fringe of film round lamps, snow and other bright edges. `outside` keeps the bright parts themselves clean; without it, snow and clouds turn pink. Lower `threshold` for more fringe: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"threshold": 0.45, "size": 0.03, "colour": "#ff3a10", "tint": 1, "strength": 1, "outside": true}}]}`

@@ -1,0 +1,1 @@
+**Dream trails**, soft ghosts that follow whatever moves (not on reversed shots; restarts at a cut or transition): `{"effects": [{"effect": "echo", "from": 4.0, "to": 8.0, "settings": {"count": 4, "gap": 0.12, "decay": 0.7}}]}`

@@ -1,0 +1,1 @@
+**Letterbox closing in**, cinema bars that slide in over a second, here from a 16:9 frame (start at the frame's own ratio so nothing is covered: 0.5625 for 9:16, 1 for square): `{"effects": [{"effect": "gate", "from": 4.0, "to": 8.0, "settings": {"ratio": [{"at": 4.0, "value": 1.7778}, {"at": 5.0, "value": 2.39, "ease": "cubic-in-out"}]}}]}`

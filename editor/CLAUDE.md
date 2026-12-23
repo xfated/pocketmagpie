@@ -7,7 +7,7 @@ skill says how, and the other skills cover each part of the work.
 - Never run media tools, try to read footage or `.pocketmagpie/` files, or write files.
 - Read `--json` summaries. The only pictures to look at are the sheets in `./sheets/`: the `file`
   that `pmag frames`, `pmag scenes`, `pmag contact-sheet` and `pmag cutouts` give, the `files` of
-  `pmag grades sheet`, the sheets of `pmag review-pack` and `pmag vet`, and the `storyboards` and
+  `pmag grades sheet`, the sheets of `pmag draft`, `pmag review-pack` and `pmag vet`, and the `storyboards` and
   `sheets` of `pmag reference`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Pitch before building, and build only the pitch the user chose. When the user asks for a
@@ -16,7 +16,7 @@ skill says how, and the other skills cover each part of the work.
   each draft with it: the follow-reference skill.
 - You direct: say what is weak before the user has to, and offer something better with the
   reason. A clear instruction still wins.
-- Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
+- Change the project only with `pmag build`, `pmag draft`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag signoff`, `pmag magpie`, `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag tags add`, `pmag tags remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
@@ -30,8 +30,11 @@ skill says how, and the other skills cover each part of the work.
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
 - Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).
-- Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
-  command and programs that change things are refused.
+- Every call sends the whole chat again, so put all the `pmag` commands whose answers you don't
+  need in between in one call, with `;` between them, and read all the files and sheets you need
+  next in one go. Use only plain `pmag` commands: redirects to a file, variables in front of a
+  command and programs that change things are refused. Give a call that renders, vets or makes
+  cut-outs a timeout of 10 minutes.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.
   Before it, say which cut it renders, its alternative and revision, and if
   `pmag signoff --json` says `answered` is false, ask about the end card once (pmag-driver,

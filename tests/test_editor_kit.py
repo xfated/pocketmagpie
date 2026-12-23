@@ -11,6 +11,7 @@ from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
+from pocketmagpie.edit_changes import changed
 from pocketmagpie.file_grades import FileGrade
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
@@ -216,14 +217,35 @@ def check_that_build_reads(recipe, beats):
     Mix.model_validate(recipe.get("mix", {}))
 
 
+def effects_recipes():
+    return [
+        json.loads(found)
+        for page in sorted((SKILLS / "effects/recipes").glob("*.md"))
+        for found in re.findall(r"`(\{.+?\})`\n", page.read_text())
+    ]
+
+
+def test_the_effects_list_names_each_recipe_file_once():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    listed = re.findall(
+        r"^- \*\*(.+?)\*\*: ", text.split("\n## Recipes\n")[1], re.MULTILINE
+    )
+    files = [
+        re.sub("[^a-z0-9]+", "-", name.lower()).strip("-") + ".md" for name in listed
+    ]
+    pages = (SKILLS / "effects/recipes").glob("*.md")
+    assert sorted(files) == sorted(page.name for page in pages)
+    for name, file in zip(listed, files, strict=True):
+        page = (SKILLS / "effects/recipes" / file).read_text()
+        assert page.startswith(f"**{name}**")
+
+
 @pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
 def test_the_effects_recipes_are_ones_that_build_reads(
     library, monkeypatch, beat_seconds
 ):
     map_data.install(monkeypatch)
-    text = (SKILLS / "effects/SKILL.md").read_text()
-    section = text.split("## Recipes")[1].split("\n## ")[0]
-    recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
+    recipes = effects_recipes()
     beats = Beats([beat_seconds * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
@@ -269,19 +291,17 @@ def test_the_making_of_recipes_are_ones_that_an_edit_takes():
 
 
 def test_the_effects_skill_names_every_sound_kind():
-    text = (SKILLS / "effects/SKILL.md").read_text()
+    text = (SKILLS / "effects/sounds.md").read_text()
     section = text.split("## Sound kinds")[1].split("\n## ")[0]
     assert set(make.KINDS) - set(re.findall(r"`(\w+)`", section)) == set()
 
 
 def test_the_recipes_with_shots_have_the_footage_their_transitions_need():
-    text = (SKILLS / "effects/SKILL.md").read_text()
-    section = text.split("## Recipes")[1].split("\n## ")[0]
     beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=4)
     shot_recipes = [
-        json.loads(found)["clips"]
-        for found in re.findall(r"`(\{.+?\})`\n", section)
-        if '"clips"' in found and '"then"' in found
+        recipe["clips"]
+        for recipe in effects_recipes()
+        if any("then" in clip for clip in recipe.get("clips", []))
     ]
     assert shot_recipes
     for given in shot_recipes:
@@ -471,3 +491,15 @@ def test_the_example_questions_are_ones_that_ask_reads(drawn):
             effects.check(added.effect, added.settings)
     assert len(fonts.options) == 3
     assert open_question.options == []
+
+
+def test_the_changes_that_build_edit_shows_are_ones_that_build_takes():
+    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    [changes] = re.findall(r"--changes '(\[.+?\])'", text, re.DOTALL)
+    clips = [{"clip": f"c00{number}", "until": number} for number in (1, 2, 3)]
+    edit = {"clips": clips, "effects": [{}, {}], "sounds": []}
+
+    made = changed(edit, changes)
+
+    assert made["clips"][2]["until"] == "9b"
+    assert len(made["effects"]) == len(made["sounds"]) == 1

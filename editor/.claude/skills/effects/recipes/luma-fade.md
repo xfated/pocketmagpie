@@ -1,0 +1,1 @@
+**Luma fade**, the bright parts of the shot turn into the next one first and the dark ones last (`first` `dark` turns it around); it works best where one shot has clear lights and darks, such as a sky over land: `{"then": {"transition": "mix", "length": 1.0, "settings": {"first": "light", "soft": 0.3}}}`

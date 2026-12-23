@@ -1,0 +1,1 @@
+**Tint**, a gentle colour over the whole shot that keeps its light and shade (`soft-light`), easing in over a second: `{"effects": [{"effect": "flat", "from": 20.0, "to": 26.0, "settings": {"colour": "#3060ff", "blend": "soft-light", "opacity": [{"at": 20.0, "value": 0}, {"at": 21.0, "value": 0.6, "ease": "cubic-out"}]}}]}`

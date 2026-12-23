@@ -1,0 +1,1 @@
+**Duotone**, the whole shot in two colours, from dark to bright: `{"effects": [{"effect": "colour_map", "from": 4.0, "to": 8.0, "settings": {"way": "replace", "shadows": "#1b1464", "highlights": "#ffd9a0", "strength": 1}}]}`
