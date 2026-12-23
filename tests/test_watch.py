@@ -864,6 +864,10 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
     folder, monkeypatch
 ):
     pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
+    saved_shots = project_folder(folder) / "shots.json"
+    shots = Shots.load(saved_shots)
+    shots.shots[1].in_, shots.shots[1].out = 0.6, 1.8
+    shots.save(saved_shots)
     monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 3)
     runs, progress = [], []
     real = watch.watch_parts
@@ -876,13 +880,13 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
 
     monkeypatch.setattr(watch, "watch_parts", spy)
     found = watch.watch_all(folder, Fake())
-    assert runs == [[("c001", 0.4), ("c002", 1), ("c001", 2)], [("c002", 1.6)]]
+    assert runs == [[("c001", 0.4), ("c002", 0.6), ("c001", 2)], [("c002", 1.2)]]
     assert progress == [(0, 0, "c001"), (1, 2, "c002")]
     assert [(each.clip, each.start) for each in found.parts] == [
         ("c001", 0.4),
         ("c001", 2),
-        ("c002", 1),
-        ("c002", 1.6),
+        ("c002", 0.6),
+        ("c002", 1.2),
     ]
     last = json.loads(queue_file(folder).read_text())
     assert (last["done"], last["seen"]) == (2, 2)
