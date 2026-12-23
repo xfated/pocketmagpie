@@ -1,7 +1,6 @@
 import math
 import tempfile
 from collections.abc import Iterable, Sequence
-from functools import cache
 from itertools import batched
 from pathlib import Path
 from typing import NamedTuple
@@ -27,6 +26,10 @@ VERSION = 1
 SHADOW_OF_SIZE = 1 / 24
 LEAST_FONT_PIXELS = 4
 SHEET_PIXELS = 8_000_000
+# A sheet's filters go to ffmpeg as one argument, and Linux allows 128 KB for one.
+MOST_TEXTS_AT_ONCE = 200
+# ffmpeg 6.1 refuses a picture once 8 * (width + 128) * (height + 128) passes 2**31.
+LARGEST_PADDED_PIXELS = (2**31 - 1) // 8
 WIDEST_LETTER = 1.2
 CELL_HEIGHT = 2.5
 BASELINE_IN_CELL = 1.6
@@ -60,6 +63,7 @@ class Words(NamedTuple):
 
 
 Mark = Solid | Polygon | Words
+Painted = tuple[tuple[slice, slice], np.ndarray] | None
 Lettering = tuple[str, str, int, Anchor]
 
 
@@ -95,14 +99,6 @@ def _lettering(words: Words) -> Lettering:
     return words.text, words.font, words.pixels, words.anchor
 
 
-def _cap_heights(found: dict[Lettering, Glyphs]) -> dict[tuple[str, int], int]:
-    return {
-        (font, pixels): len(glyphs.mask)
-        for (text, font, pixels, anchor), glyphs in found.items()
-        if text == "H" and anchor == "bottom"
-    }
-
-
 def _lettered(frames: list[tuple[Mark, ...]]) -> "_Letters":
     wanted = {
         _lettering(mark)
@@ -119,7 +115,11 @@ def _lettered(frames: list[tuple[Mark, ...]]) -> "_Letters":
     found: dict[Lettering, Glyphs] = {}
     for (font, pixels), group in groups.items():
         found |= _drawn(Path(font), pixels, group)
-    return _Letters(found, _cap_heights(found))
+    cap_heights = {
+        (font, pixels): len(found["H", font, pixels, "bottom"].mask)
+        for _, font, pixels, _ in capitals
+    }
+    return _Letters(found, cap_heights)
 
 
 class _Letters(NamedTuple):
@@ -142,7 +142,12 @@ def _drawn(
     width = math.ceil((longest * WIDEST_LETTER + 2) * pixels)
     height = math.ceil(CELL_HEIGHT * pixels)
     baseline = round(BASELINE_IN_CELL * pixels)
-    at_once = max(1, SHEET_PIXELS // (width * height))
+    if (width + 128) * (height + 128) > LARGEST_PADDED_PIXELS:
+        raise UserError(
+            f"text of {longest} characters, {pixels} pixels high, is too large to draw. "
+            "Fix: a smaller size or fewer words"
+        )
+    at_once = max(1, min(MOST_TEXTS_AT_ONCE, SHEET_PIXELS // (width * height)))
     found = {}
     for batch in batched(group, at_once):
         sheet = _sheet(font, pixels, batch, (width, height), baseline)
@@ -218,21 +223,17 @@ def _paste(
     paint_over(under, np.ascontiguousarray(part), colour, opacity)
 
 
-@cache
-def _solid(
-    form: Form, pose: Pose, size: tuple[int, int]
-) -> tuple[tuple[slice, slice], np.ndarray] | None:
-    return shape.painted(form, pose, size)
-
-
 class _Painter:
     def __init__(self, size: tuple[int, int], letters: _Letters) -> None:
         self.size = size
         self.letters = letters
+        self.solids_before: dict[tuple[Form, Pose], Painted] = {}
+        self.solids: dict[tuple[Form, Pose], Painted] = {}
 
     def picture(self, marks: tuple[Mark, ...]) -> np.ndarray:
         width, height = self.size
         canvas = np.zeros((height, width, 4), np.uint8)
+        self.solids_before, self.solids = self.solids, {}
         for mark in marks:
             if isinstance(mark, Solid):
                 self.solid(canvas, mark)
@@ -242,8 +243,18 @@ class _Painter:
                 self.words(canvas, mark)
         return canvas
 
+    def painted(self, form: Form, pose: Pose) -> Painted:
+        key = form, pose
+        if key not in self.solids:
+            self.solids[key] = (
+                self.solids_before[key]
+                if key in self.solids_before
+                else shape.painted(form, pose, self.size)
+            )
+        return self.solids[key]
+
     def solid(self, canvas: np.ndarray, mark: Solid) -> None:
-        if painted := _solid(mark.form, mark.pose, self.size):
+        if painted := self.painted(mark.form, mark.pose):
             region, levels = painted
             paint_over(canvas[region], levels, mark.colour, 1)
 
