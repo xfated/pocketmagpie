@@ -4,9 +4,20 @@ import pytest
 from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
 
-from pocketmagpie import edit, effects
-from pocketmagpie.keys import UNIT, Key, Keyed, expression, on_frames, sendcmd_script
+from pocketmagpie import edit, effects, mattes, transitions
+from pocketmagpie.keys import (
+    UNIT,
+    Key,
+    Keyed,
+    Settle,
+    ease_rises,
+    eased_value,
+    expression,
+    on_frames,
+    sendcmd_script,
+)
 from pocketmagpie.song import Beats
+from pocketmagpie.timing import speed_at
 
 FPS = 30
 
@@ -197,14 +208,73 @@ def test_two_uses_of_one_tool_do_not_move_each_other():
     assert moved[25] != blurred(f"{plain_blur(8)},{plain_blur(8)}")[25]
 
 
+def settled(ease, frames=300):
+    return [eased_value(ease, n / frames) for n in range(frames + 1)]
+
+
+@pytest.mark.parametrize("part", [0.01, 0.1, 0.5])
+def test_a_settling_ease_passes_its_target_by_that_part_and_ends_exactly_on_it(part):
+    found = settled(Settle(settle=part))
+    assert found[0] == 0 and found[-1] == 1
+    assert max(found) == pytest.approx(1 + part, abs=0.004)
+    assert found[-30:] == pytest.approx([1] * 30, abs=0.02)
+
+
+@pytest.mark.parametrize("part", [0, 0.6])
+def test_a_settle_outside_a_hundredth_to_a_half_is_refused(library, part):
+    ease = {"settle": part}
+    assert "settle" in refused(put({"at": 1, "value": 1, "ease": ease}))
+
+
+def test_a_settling_key_is_held_inside_the_range():
+    found = values(
+        [{"at": 0, "value": 0}, {"at": 1, "value": 1, "ease": {"settle": 0.3}}]
+    )
+    assert max(found) == 1
+    assert found[-1] == 1
+
+
+SETTLE = {"settle": 0.1}
+
+
+@pytest.mark.parametrize(
+    ("check", "name", "settings"),
+    [
+        (transitions.check, "slide", {"ease": SETTLE}),
+        (transitions.check, "tear", {"ease": SETTLE}),
+        (transitions.check, "push", {"ease": SETTLE}),
+        (transitions.check, "zoom", {"ease": SETTLE}),
+        (transitions.check, "mix", {"ease": SETTLE}),
+        (transitions.check, "dip", {"ease": SETTLE}),
+        (effects.check, "fade", {"way": "in", "ease": SETTLE}),
+        (mattes.check, "wipe", {"ease": SETTLE}),
+    ],
+)
+def test_a_settle_is_refused_where_passing_the_end_would_show(check, name, settings):
+    with pytest.raises(ValidationError, match="settle passes its end"):
+        check(name, settings)
+
+
+def test_a_settling_speed_never_leaves_the_speeds_of_its_keys():
+    speed = [Key(at=0, value=2), Key(at=1, value=0.1, ease=Settle(settle=0.5))]
+    found = [speed_at(speed, n / 100) for n in range(101)]
+    assert min(found) == 0.1 and max(found) == 2
+
+
+def test_the_page_gets_finer_pieces_for_curves_and_settles_only():
+    assert len(ease_rises("cubic-in")) == 16
+    for ease in [[0.2, 0.9, 0.3, 1], Settle(settle=0.2)]:
+        rises = ease_rises(ease)
+        assert len(rises) == 64
+        assert sum(rises) == pytest.approx(1)
+
+
 def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
     rng = random.Random(7)
     eases = ["linear", "cubic-in", "cubic-out", "cubic-in-out", "hold"]
-    for _ in range(20):
-        ease = rng.choice(
-            eases
-            + [[rng.random(), rng.uniform(-1, 2), rng.random(), rng.uniform(-1, 2)]]
-        )
+    for _ in range(30):
+        curve = [rng.random(), rng.uniform(-1, 2), rng.random(), rng.uniform(-1, 2)]
+        ease = rng.choice(eases + [curve, {"settle": rng.uniform(0.01, 0.5)}])
         keys = [
             Key(at=5 / FPS, value=rng.random()),
             Key(at=25 / FPS, value=rng.random(), ease=ease),

@@ -12,7 +12,7 @@ from pocketmagpie.effects.base import (
     enabled_on,
     find,
 )
-from pocketmagpie.keys import EASES_LISTED, Ease, Key
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, Key
 
 
 @effect(
@@ -28,8 +28,10 @@ def fade(
     way: Annotated[Literal["in", "out"], Field(description="In or out.")],
     colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "black",
     ease: Annotated[
-        Ease,
-        Field(description=f"How the fade moves over its time: {EASES_LISTED}"),
+        EaseThatStays,
+        Field(
+            description=f"How the fade moves over its time: {EASES_THAT_STAY_LISTED}"
+        ),
     ] = "linear",
     amount: Annotated[
         Fraction,

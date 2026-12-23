@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -6,6 +7,8 @@ from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import (
     AfterValidator,
+    BeforeValidator,
+    ConfigDict,
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
@@ -19,6 +22,8 @@ from pocketmagpie.state import Seconds, State, frame_at
 FLOAT_NOISE = 1e-9
 BEZIER_PIECES = 16
 BISECTIONS = 40
+PAGE_PIECES = 64
+SETTLE_DECAY = math.log(500)
 FIRST_FREE_REGISTER = 1
 
 
@@ -33,10 +38,41 @@ Curve = Annotated[
     Field(min_length=4, max_length=4),
     AfterValidator(_curve_stays_in_time),
 ]
-Ease = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
+
+
+class Settle(State):
+    model_config = ConfigDict(frozen=True)
+
+    settle: float = Field(
+        ge=0.01,
+        le=0.5,
+        description="The part of the move by which it passes its end before it "
+        "swings back.",
+    )
+
+
+NamedOrCurve = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
+Ease = NamedOrCurve | Settle
 EASES_LISTED = (
+    "linear, cubic-in, cubic-out, cubic-in-out, a curve [x1, y1, x2, y2] or "
+    "{settle: 0.1}, which passes the end by that part of the move, swings back and "
+    "comes to rest, as on keys."
+)
+EASES_THAT_STAY_LISTED = (
     "linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
 )
+
+
+def refuse_settle(ease: Any) -> Any:
+    if isinstance(ease, Settle) or (isinstance(ease, dict) and "settle" in ease):
+        raise ValueError(
+            "settle passes its end and swings back, which would show here. "
+            "Fix: a named ease or a curve"
+        )
+    return ease
+
+
+EaseThatStays = Annotated[NamedOrCurve, BeforeValidator(refuse_settle)]
 
 
 class Key(State):
@@ -213,27 +249,62 @@ NAMED_EASES: dict[str, tuple[Callable[[float], float], str]] = {
 }
 
 
+def _spring(ease: Settle) -> tuple[float, float]:
+    logarithm = math.log(ease.settle)
+    damping = -logarithm / math.hypot(math.pi, logarithm)
+    swing = SETTLE_DECAY / damping * math.sqrt(1 - damping**2)
+    return SETTLE_DECAY, swing
+
+
+def _sprung(ease: Settle, progress: float) -> float:
+    decay, swing = _spring(ease)
+    turned = swing * progress
+    left = math.cos(turned) + decay / swing * math.sin(turned)
+    return 1 - math.exp(-decay * progress) * left
+
+
+def _settle_value(ease: Settle, progress: float) -> float:
+    return _sprung(ease, progress) / _sprung(ease, 1)
+
+
+def _settle_ease(ease: Settle, progress: str) -> str:
+    decay, swing = _spring(ease)
+    turned = f"{swing:.12f}*ld(0)"
+    left = f"(cos({turned})+{decay / swing:.12f}*sin({turned}))"
+    sprung = f"(1-exp(-{decay:.12f}*ld(0))*{left})"
+    return f"(st(0,{progress});{sprung}/{_sprung(ease, 1):.12f})"
+
+
 def eased(ease: Ease, progress: str) -> str:
+    if isinstance(ease, Settle):
+        return _settle_ease(ease, progress)
     if isinstance(ease, list):
         return _bezier_ease(ease, progress)
     return NAMED_EASES[ease][1].format(p=progress)
 
 
 def eased_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, Settle):
+        return _settle_value(ease, progress)
     if isinstance(ease, list):
         return _bezier_value(ease, progress)
     return NAMED_EASES[ease][0](progress)
 
 
 def ease_rises(ease: Ease) -> list[float]:
-    if isinstance(ease, list):
-        return _bezier_pieces(ease)
-    heights = [eased_value(ease, n / BEZIER_PIECES) for n in range(BEZIER_PIECES + 1)]
+    pieces = PAGE_PIECES if isinstance(ease, list | Settle) else BEZIER_PIECES
+    heights = [_unpieced_value(ease, n / pieces) for n in range(pieces + 1)]
     return [after - before for before, after in pairwise(heights)]
 
 
+def _unpieced_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, list):
+        return _bezier_y(ease, progress)
+    return eased_value(ease, progress)
+
+
 def _overshoots(ease: Ease) -> bool:
-    return isinstance(ease, list)
+    return isinstance(ease, list | Settle)
 
 
 def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:

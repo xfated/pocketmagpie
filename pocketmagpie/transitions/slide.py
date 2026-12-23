@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.keys import EASES_LISTED, Ease
+from pocketmagpie.keys import EASES_THAT_STAY_LISTED, Ease, EaseThatStays
 from pocketmagpie.layers.radial import smeared, straight_move_positions
 from pocketmagpie.transitions.base import (
     Window,
@@ -46,8 +46,10 @@ def slide(
         ),
     ] = 0,
     ease: Annotated[
-        Ease,
-        Field(description=f"How the move speeds up and slows down: {EASES_LISTED}"),
+        EaseThatStays,
+        Field(
+            description=f"How the move speeds up and slows down: {EASES_THAT_STAY_LISTED}"
+        ),
     ] = "cubic-out",
 ) -> str:
     """One shot slides over the other, which stays still. Place it with align."""
