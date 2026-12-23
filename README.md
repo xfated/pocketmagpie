@@ -21,8 +21,12 @@ changes often, so expect some rough edges.
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows,
-  Linux or Intel Macs.
+- A Mac with Apple silicon (M1 or later) and macOS 15 or later. It doesn't run on Windows or
+  Intel Macs. It also works on Linux x86_64, where other models that run on the processor
+  stand in for Apple's: llama.cpp watches clips, D-FINE and SAM 2.1 find and cut out people
+  and things, RapidOCR reads text on screen and YAMNet names sounds. They find less than on a
+  Mac (no faces for framing, for one), and watching takes a minute or two for each part of
+  a clip. The app and `pmag chat` are still written for a Mac.
 - A paid Claude plan (Pro, Max or Team, for example) or an Anthropic API account. Claude does
   the editing through [Claude Code](https://code.claude.com/docs/en/setup), which the free
   plan doesn't include.
@@ -59,6 +63,18 @@ of your Mac and says how to fix anything that is wrong. If a step fails, run `ju
 ```bash
 echo "alias pmag='uv run --project \"$PWD\" pmag'" >> ~/.zshrc && source ~/.zshrc
 ```
+
+### On Linux
+
+On Linux x86_64, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) and follow step 2
+above, which runs `just setup`. Install Claude Code as
+[its own docs](https://code.claude.com/docs/en/setup) say.
+
+On a computer with 14 GB of memory or more, `just setup` also downloads BiRefNet (about 1 GB),
+which finds a thing that stands out, such as a tree or a tower, when you cut one out without
+pointing at it. To choose yourself, set `"models"` to `"strong"` or `"light"` in
+`~/.pocketmagpie/config.json` (`"auto"` goes by the memory), then run
+`pmag models fetch subjects`.
 
 ## Make your first video
 
@@ -151,8 +167,8 @@ folder and ask: "color grade everything in this folder". `pmag claude-skill --re
 ## A tour of the app
 
 The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app`. Everything
-you need while making a video is on it. When you use `pmag chat`, talk to Claude there, or bring
-the conversation to the page.
+you need while making a video is on it. When you use `pmag chat`, what you ask Claude on the page
+goes to that chat.
 
 **The little planet** is where you start. It says what is happening now and what to do next.
 Press the name of your trip on any page to come back here. **Your trips** opens another folder.
@@ -160,7 +176,8 @@ Press the name of your trip on any page to come back here. **Your trips** opens 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
 it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
 This uses your own Claude Code, so sign in to it once first. If Claude is open in `pmag chat`,
-press **Bring Claude here**: the conversation moves to the page, and Claude stops in Terminal.
+it answers there. To move the conversation to the page instead, press **Bring Claude here**: Claude
+then stops in Terminal.
 
 ### Scenes: choose what goes in
 
@@ -550,8 +567,10 @@ except the voice model: get that one with `pmag models fetch voice`.
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song |
 | Speech model | Turns speech into text, for captions |
-| Video model | Watches your clips and writes down what happens (about 3 GB) |
+| Video model | Watches your clips and writes down what happens (about 3 GB; run by llama.cpp on Linux) |
 | Cut-out model | Cuts out and follows things in a shot |
+| Subject finder and sound model (Linux only) | Find people and things, and name sounds; a Mac has Apple's own |
+| Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |

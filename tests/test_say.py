@@ -183,9 +183,9 @@ def test_a_model_that_is_not_fetched_names_the_fix(mac, never_run):
         speak(never_run)
 
 
-def test_off_apple_silicon_a_recording_is_offered(monkeypatch, never_run):
-    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
-    with pytest.raises(UserError, match="Apple silicon.*pmag sounds add"):
+def test_the_voice_model_is_asked_for_off_apple_silicon_too(monkeypatch, never_run):
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
+    with pytest.raises(UserError, match="missing.*pmag models fetch voice"):
         speak(never_run)
 
 

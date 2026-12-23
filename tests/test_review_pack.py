@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -1019,7 +1020,7 @@ THING = Subject(kind="object", box=(0.4, 0.2, 0.2, 0.6))
 
 
 def people_in(monkeypatch, subjects, names_people=False, platform="darwin"):
-    monkeypatch.setattr(sheets.sys, "platform", platform)
+    monkeypatch.setattr(sys, "platform", platform)
     unfinished = action(1.5, 2.8)._replace(names_people=names_people)
     (found,) = cut_short(played((1, 2, {})), [unfinished], 0.3, subjects)
     return found.people
@@ -1044,13 +1045,13 @@ def test_a_person_seen_only_outside_the_action_does_not_count(monkeypatch):
 def test_an_action_in_the_last_part_second_is_judged_on_the_last_saved_second(
     monkeypatch,
 ):
-    monkeypatch.setattr(sheets.sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "darwin")
     cut = played((1, 2, {}))
     (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3, {"f": [[PERSON]]})
     assert found.people is True
 
 
-def test_people_is_unknown_off_a_mac(monkeypatch):
+def test_people_is_unknown_without_a_subject_finder(monkeypatch):
     seconds = [[], [], [], []]
     assert people_in(monkeypatch, {"f": seconds}, platform="linux") is None
 
@@ -1087,6 +1088,6 @@ def test_the_pack_works_without_shots_and_cannot_tell_people(folder, monkeypatch
         "moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x", "Pours."
     )
     (project_folder(folder) / "shots.json").unlink(missing_ok=True)
-    monkeypatch.setattr(sheets.sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "darwin")
     (found,) = pmag("review-pack")["cut_short"]
     assert found["people"] is None

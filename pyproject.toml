@@ -6,10 +6,13 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = "==3.12.*"
 dependencies = [
+    "ai-edge-litert==2.4.1; sys_platform != 'darwin'",
     "beat-this>=1.1",
     "numpy>=2",
+    "onnxruntime>=1.20; sys_platform != 'darwin'",
     "opencv-python-headless>=4.11",
     "pydantic>=2.11",
+    "rapidocr==3.10.1; sys_platform != 'darwin'",
     "regex>=2024.11",
     "pyobjc-framework-CoreMedia>=11; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
@@ -47,8 +50,8 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 
-# Linux is only used by CI, which has no GPU. The default Linux wheels bring
-# several GB of CUDA libraries with them.
+# Linux runs on the processor, in CI too. The default Linux wheels bring several GB of
+# CUDA libraries with them.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
@@ -114,9 +117,11 @@ module = [
   "Quartz",
   "SoundAnalysis",
   "Vision",
+  "ai_edge_litert.*",
   "huggingface_hub",
   "kokoro_onnx",
   "mlx_vlm.*",
+  "onnxruntime",
   "transformers",
 ] # They have no type hints, or are only installed for the separate model programs.
 ignore_missing_imports = true

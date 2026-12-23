@@ -7,8 +7,9 @@ import pytest
 from helpers import configure_text_parts, script
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, localmodel, text_engine
+from pocketmagpie import captions, eyes, localmodel, sam, subjects, text_engine
 from pocketmagpie.cli import app
+from pocketmagpie.sound import yamnet
 from pocketmagpie.state import Config, UserError, config_path
 
 SHELL = ".cache/hyperframes/chrome/chrome-headless-shell/1/mac/chrome-headless-shell"
@@ -272,7 +273,11 @@ def test_models_fetch_gets_the_text_parts_on_every_computer(monkeypatch, args):
     weights = types.SimpleNamespace(beat_model=lambda: Path("/x"))
     monkeypatch.setitem(sys.modules, "pocketmagpie.models", weights)
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
-    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
+    monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
+    monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
+    monkeypatch.setattr(subjects, "fetch_model", lambda: None)
+    monkeypatch.setattr(eyes, "fetch_llama_model", lambda settings: None)
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0
     assert "The parts that draw text are ready." in result.stdout

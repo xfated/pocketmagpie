@@ -76,8 +76,8 @@ those moments, not for everything.
    before this check. For a clip with a kind worth keeping,
    `pmag sound-timeline <clip> --json` gives the spans with their `seen`. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
-   among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an
-   error: go on with frames.
+   among its tags, such as `--tags train,sound`. If `pmag sound-timeline` gives an error,
+   go on with frames.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
 6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its

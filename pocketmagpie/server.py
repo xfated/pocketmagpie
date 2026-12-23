@@ -871,7 +871,8 @@ def _questions(request: Request) -> Response:
 
 def _is_telling(folder: Folder) -> bool:
     now = _talk.state(folder)
-    return now["working"] or any(line.get("waiting") for line in now["lines"])
+    waiting = any(line.get("waiting") for line in now["lines"])
+    return now["working"] or now["terminal_listens"] or waiting
 
 
 def _answered_cards(

@@ -22,6 +22,7 @@ from test_talk import claude
 
 from pocketmagpie import (
     chat,
+    inbox,
     proxies,
     questions,
     server,
@@ -565,6 +566,7 @@ def test_a_note_started_by_accident_is_cancelled(page, address, trip):
     expect(button(page, "Cancel this note")).to_be_hidden()
     page.reload()
     expect(words).to_have_value("")
+    expect(draft).to_have_js_property("readyState", 4)
 
     draft.click()
     expect(pin).to_have_count(1)
@@ -1907,6 +1909,22 @@ def test_make_draft_brings_claude_from_the_terminal_first(
         assert done == []
         button(panel(page), "Bring Claude here").click()
         wait_for(lambda: done == ["brought", talk.NEXT_DRAFT_MESSAGE])
+
+
+def test_make_draft_goes_to_a_terminal_that_listens(page, address, trip, monkeypatch):
+    monkeypatch.setattr(chat, "require_claude", lambda: None)
+    monkeypatch.setattr(inbox, "terminal_listens", lambda: True)
+    add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
+    with chat.chat_lock():
+        visit(page, address, "scenes")
+        page.locator("#make-draft").click()
+        expect(panel(page).locator(".said")).to_contain_text(
+            "On its way to Claude in Terminal"
+        )
+        expect(panel(page)).to_contain_text("Claude answers there")
+        expect(button(panel(page), "Bring Claude here")).to_be_visible()
+        [message] = inbox.unread()
+        assert message.text == talk.NEXT_DRAFT_MESSAGE
 
 
 def test_make_draft_shows_why_it_failed_in_claudes_panel(

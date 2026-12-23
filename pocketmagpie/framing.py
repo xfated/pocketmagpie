@@ -1,5 +1,6 @@
 import re
 import sys
+from collections.abc import Iterable
 from statistics import median
 from typing import Annotated, Any, Literal, Self, get_args
 
@@ -13,8 +14,9 @@ from pydantic import (
     model_validator,
 )
 
+from pocketmagpie import subjects
 from pocketmagpie.scan import Video
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import HealthSettings, Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
@@ -105,11 +107,40 @@ def fits_whole(crop: Crop | None, mode: Mode) -> bool:
 
 
 def can_find_subjects() -> bool:
-    return sys.platform == "darwin"
+    return sys.platform == "darwin" or subjects.installed()
+
+
+def find_subjects_in(
+    pictures: Iterable[NDArray[np.uint8]], limits: HealthSettings
+) -> list[list[Subject]]:
+    if sys.platform == "darwin" or not subjects.installed():
+        return [find_subjects(picture) for picture in pictures]
+    taken = list(pictures)
+    return [
+        _as_subjects(found, picture.shape[1], picture.shape[0])
+        for found, picture in zip(subjects.find_in(taken, limits), taken, strict=True)
+    ]
+
+
+def _as_subjects(found: list[subjects.Found], width: int, height: int) -> list[Subject]:
+    made = []
+    for each in found:
+        left, top, right, bottom = each.corners
+        box = (
+            round(left / width, 3),
+            round(top / height, 3),
+            round((right - left) / width, 3),
+            round((bottom - top) / height, 3),
+        )
+        if not each.person:
+            made.append(Subject(kind="object", box=box))
+        elif box[3] >= SMALLEST:
+            made.append(Subject(kind="person", box=box))
+    return made
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
-    if not can_find_subjects():
+    if sys.platform != "darwin":
         return []
     # Imported here because they take long to load.
     import objc

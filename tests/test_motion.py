@@ -276,7 +276,7 @@ def listed():
 
 
 def forbid_media(patch):
-    for name in ("run_tool", "find_subjects"):
+    for name in ("run_tool", "find_subjects_in"):
         patch.setattr(analyse, name, lambda *_: pytest.fail("read media"))
 
 

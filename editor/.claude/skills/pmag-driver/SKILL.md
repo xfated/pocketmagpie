@@ -13,7 +13,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    model studies them. Ask about a cheaper first pass, such as `haiku` or `sonnet` in
    clip-reader subagents, only when there are many clips, or when the user brings it up.
    The answer is for this session only. Don't save it.
-   If `pmag watch` can't run (the model is missing, or this isn't an Apple-silicon Mac), ask
+   If `pmag watch` can't run (the model is missing, or this is neither an Apple-silicon Mac nor Linux), ask
    about the cheaper first pass for any folder with clips without notes.
 2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
    plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
@@ -36,6 +36,14 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
    render of your track, also a waiting one, and if there is none, the render of another
    track. Ask first if the user may have started it.
+
+**From the page**: while this chat is open in a terminal, what the user presses or writes on the
+app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
+an ask typed in this chat. Its `track` is the one it is about (see **Tracks**). An empty list means
+that you already have it: do nothing. For "Make the
+next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
+two sentences what changed. A message is never the yes to a request that waits for approval: the
+user gives that with the page's own Yes button.
 
 When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
 model or notes, so ask none of the questions above.
@@ -195,9 +203,9 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
   sounds by their tags, role, description, lyrics and what was heard. Unless a sound's `posting`
   is `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
-  `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
+  `pmag songs listen <name>` (or `pmag sounds listen`). When `listen`
   fails, `describe` and `recommend` still work.
-- `pmag songs lyrics <name>` saves a kept song's timed lyrics (Mac; if it fails, the rest
+- `pmag songs lyrics <name>` saves a kept song's timed lyrics (if it fails, the rest
   works). `recommend` then matches the words and gives `lines` with times; `no_lyrics`
   names the songs to run it on. `pmag song --json` gives `lyrics`, each line with
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat

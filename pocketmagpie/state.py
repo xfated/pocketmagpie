@@ -431,6 +431,7 @@ class Config(State):
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
     watcher: str = DEFAULT_WATCHER
     watch_model: Path | None = None
+    models: Literal["auto", "light", "strong"] = "auto"
     freesound_key: str | None = None
 
     def file_bytes(self) -> bytes:
@@ -457,6 +458,7 @@ MACHINE_SETTINGS = (
     "graphics_node",
     "graphics_browser",
     "watch_model",
+    "models",
     "freesound_key",
 )
 
@@ -1137,10 +1139,10 @@ class MotionSettings(State):
 class CutoutsSettings(State):
     engine: Literal["sam", "vision"] = Field(
         default="sam",
-        description="What cuts out a thing at --at: sam (the SAM 2.1 model, which "
-        "also finds trees and cars; needs Apple silicon and `pmag models fetch "
-        "cutouts`) or vision (Apple Vision, which misses scenery). People are always "
-        "cut out by Apple Vision.",
+        description="What cuts out a thing at --at (it doesn't apply to people): "
+        "sam (the SAM 2.1 model, which also finds trees and cars; needs `pmag models "
+        "fetch cutouts`) or vision (Apple Vision, or off a Mac the subject finder; "
+        "both miss scenery).",
     )
     detail: Literal["fast", "careful"] = Field(
         default="fast",

@@ -194,6 +194,7 @@ def test_opening_another_folder_stops_claude(address, empty, claude, tmp_path):
         "lines": [],
         "working": False,
         "in_terminal": False,
+        "terminal_listens": False,
     }
 
 

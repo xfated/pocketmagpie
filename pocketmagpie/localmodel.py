@@ -5,9 +5,11 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable
+from http.client import HTTPException
 from pathlib import Path
 
 from pocketmagpie import health
+from pocketmagpie.download import keep_pinned
 from pocketmagpie.state import (
     Busy,
     HealthSettings,
@@ -24,6 +26,7 @@ SETUP_SECONDS = 1800
 # rebuild with no network must use the same one.
 PYTHON_VERSION = "3.12"
 INSTALLED_LOCK = "installed-lock.txt"
+HUGGING_FACE = "https://huggingface.co"
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
 # use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
@@ -36,6 +39,13 @@ OFFLINE = {
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
 }
 
+# Behind a company's proxy, a download fails without them. Such a network can also refuse
+# Hugging Face's own transfer service, which HF_HUB_DISABLE_XET turns off.
+NETWORK_SETTINGS = (
+    *("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"),
+    *("SSL_CERT_FILE", "HF_HUB_DISABLE_XET"),
+)
+
 
 class ModelList(State):
     repo: str
@@ -47,7 +57,7 @@ class ModelList(State):
         return self.revision is not None and bool(self.files)
 
 
-def runs_here() -> bool:
+def on_apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
@@ -62,6 +72,10 @@ def environment(*, offline: bool) -> dict[str, str]:
     env = {"HOME": str(Path.home()), "HF_HUB_DISABLE_TELEMETRY": "1"}
     if offline:
         env |= OFFLINE
+    else:
+        env |= {
+            name: os.environ[name] for name in NETWORK_SETTINGS if name in os.environ
+        }
     if cache := os.environ.get("UV_CACHE_DIR"):
         env["UV_CACHE_DIR"] = cache
     return env
@@ -151,17 +165,40 @@ def run_engine(
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
+    run_model(
+        run,
+        [packages_python(engine), engine, *arguments],
+        what=what,
+        failure=failure,
+        timeout=timeout,
+        scratch=scratch,
+        settings=settings,
+    )
+
+
+def run_model(
+    run: Callable[..., None],
+    command: list[str | Path],
+    *,
+    what: str,
+    failure: str,
+    timeout: float,
+    scratch: Path,
+    settings: HealthSettings,
+    **options: Path,
+) -> None:
     health.wait_for_room(f"the {what}", settings)
     with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
-            [packages_python(engine), engine, *arguments],
+            command,
             env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
             what=what,
             failure=failure,
             guard=health.critical_guard(settings),
+            **options,
         )
 
 
@@ -173,10 +210,6 @@ def fetch_pinned(
     fetch_command: str,
     run: Callable[..., None] = run_program,
 ) -> None:
-    if not runs_here():
-        raise UserError(
-            f"The {what} runs only on a Mac with Apple silicon, so it isn't fetched here."
-        )
     if not listed.pinned:
         raise UserError(
             f"The {what} isn't pinned yet, so it can't be fetched. "
@@ -202,6 +235,26 @@ def fetch_pinned(
             online=True,
         )
     check_files(folder, listed.files, what, fetch_command)
+
+
+def download_files(
+    listed: ModelList, folder: Path, what: str, fetch_command: str
+) -> None:
+    try:
+        for name, expected in listed.files.items():
+            url = f"{HUGGING_FACE}/{listed.repo}/resolve/{listed.revision}/{name}"
+            keep_pinned(
+                url,
+                folder / name,
+                expected,
+                fetch_command,
+                mismatch=f"The downloaded {name} is not the pinned file",
+            )
+    except (OSError, HTTPException) as error:
+        raise UserError(
+            f"The {what} could not be downloaded ({error}). Fix: check the "
+            f"internet connection and disk space, then run: {fetch_command}"
+        ) from None
 
 
 def check_files(

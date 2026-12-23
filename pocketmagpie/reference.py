@@ -6,6 +6,8 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from difflib import SequenceMatcher
+from functools import cache
+from importlib.util import find_spec
 from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
@@ -1199,10 +1201,18 @@ class Parts:
         self.track = best_track(probe_sound(path))
         self._decoded: NDArray[np.float32] | None = None
 
+    def _kept_path(self, part: str) -> Path:
+        return self.cache / f"{self.path.stem}-{self.key}-{part}.json"
+
+    def _read_part(self, part: str) -> str:
+        if sys.platform == "darwin" or self._kept_path(part).exists():
+            return part
+        return f"{part}-rapidocr"
+
     def _kept[T: State](
         self, part: str, kind: type[T], make: Callable[[], T]
     ) -> T | None:
-        path = self.cache / f"{self.path.stem}-{self.key}-{part}.json"
+        path = self._kept_path(part)
         if path.exists():
             return kind.load(path)
         try:
@@ -1292,10 +1302,12 @@ class Parts:
         self, video: Video, every: Seconds, shots: Sequence[ReferenceShot]
     ) -> list[OnScreenText] | None:
         if not can_read_text():
-            self.missing["text"] = "Reading text needs a Mac (Apple Vision)."
+            self.missing["text"] = (
+                "Reading text needs RapidOCR, which is not installed. Fix: just setup"
+            )
             return None
         kept = self._kept(
-            f"text-{every:g}-{short_fingerprint(_spans_of(shots))}",
+            self._read_part(f"text-{every:g}-{short_fingerprint(_spans_of(shots))}"),
             Texts,
             lambda: Texts(texts=read_texts(self.path, video, every, shots)),
         )
@@ -1328,7 +1340,7 @@ class Parts:
         count = round(video.duration * video.fps)
         compared = short_fingerprint([sorted(there), _spans_of(shots)])
         kept = self._kept(
-            f"fonts-{every:g}-{compared}",
+            self._read_part(f"fonts-{every:g}-{compared}"),
             Texts,
             lambda: Texts(
                 texts=with_fonts(texts, frames, count, video.fps, there, shots)
@@ -1379,7 +1391,7 @@ def _spans_of(shots: Sequence[ReferenceShot]) -> list[tuple[Seconds, Seconds]]:
 
 
 def can_read_text() -> bool:
-    return sys.platform == "darwin"
+    return sys.platform == "darwin" or find_spec("rapidocr") is not None
 
 
 def read_texts(
@@ -1733,6 +1745,52 @@ def _cleaned_line(line: Segment) -> Segment:
 
 
 def recognise_text(picture: Picture) -> list[SeenText]:
+    if sys.platform == "darwin":
+        return _vision_text(picture)
+    return _rapidocr_text(picture)
+
+
+@cache
+def _rapidocr() -> Any:
+    # Imported here because it takes long to load, and a Mac doesn't install it.
+    from rapidocr import RapidOCR
+
+    # Titles scored 0.95 or more, and garbled print on clothes 0.55 to 0.69.
+    return RapidOCR(params={"Global.log_level": "critical", "Global.text_score": 0.75})
+
+
+def _rapidocr_text(picture: Picture) -> list[SeenText]:
+    # RapidOCR takes an array to be BGR, and pictures here are RGB.
+    found = _rapidocr()(picture[..., ::-1])
+    if found.boxes is None or found.txts is None:
+        return []
+    height, width = picture.shape[:2]
+    return [
+        _seen_in_box(text.strip(), corners / (width, height))
+        for corners, text in zip(found.boxes, found.txts, strict=True)
+        if text.strip()
+    ]
+
+
+def _seen_in_box(text: str, corners: NDArray[np.float64]) -> SeenText:
+    left, top = np.clip(corners.min(axis=0), 0, 1).round(3).tolist()
+    right, bottom = np.clip(corners.max(axis=0), 0, 1).round(3).tolist()
+    return _seen_at(text, left, top, round(right - left, 3), round(bottom - top, 3))
+
+
+def _seen_at(
+    text: str, left: float, top: float, width: float, height: float
+) -> SeenText:
+    return SeenText(
+        text,
+        round(left + width / 2, 3),
+        round(top + height / 2, 3),
+        height,
+        width,
+    )
+
+
+def _vision_text(picture: Picture) -> list[SeenText]:
     # Imported here because they take long to load.
     import objc
     import Vision
@@ -1754,14 +1812,7 @@ def recognise_text(picture: Picture) -> list[SeenText]:
 
 def _seen_text(found: Any) -> SeenText:
     text = str(found.topCandidates_(1)[0].string()).strip()
-    left, top, width, height = vision_box(found)
-    return SeenText(
-        text,
-        round(left + width / 2, 3),
-        round(top + height / 2, 3),
-        height,
-        width,
-    )
+    return _seen_at(text, *vision_box(found))
 
 
 def sharpness(grey: NDArray[np.float64]) -> list[float]:

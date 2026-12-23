@@ -1,13 +1,15 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
-from pocketmagpie import chat, shell, talk, tools, tracks
-from pocketmagpie.state import UserError, active_folder, open_folder
+from pocketmagpie import chat, inbox, shell, talk, tools, tracks
+from pocketmagpie.state import Folder, UserError, active_folder, open_folder
 
 FAKE = f"""#!{sys.executable}
 import json, os, signal, sys, time
@@ -241,6 +243,7 @@ def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
         "lines": [],
         "working": False,
         "in_terminal": False,
+        "terminal_listens": False,
     }
     talking.send(reel, "hello")
     claude.go()
@@ -286,11 +289,13 @@ chat._say_where_the_app_is = lambda app: None
 sys.exit(chat.start(4793, None))
 """
 WAITING_CLAUDE = f"""#!{sys.executable}
-import json, sys, time
+import json, os, sys, time
 from pathlib import Path
 
+chat = os.getppid()
 (Path(__file__).parent / "terminal.json").write_text(json.dumps(sys.argv[1:]))
-time.sleep(60)
+while os.getppid() == chat:
+    time.sleep(0.05)
 """
 
 
@@ -375,3 +380,254 @@ def test_a_chat_of_an_older_pmag_is_left_alone(claude, folder, talking):
         talking.bring_from_terminal(folder)
     talking.bring_from_terminal(folder)
     assert talk.conversation(folder).session is None
+
+
+@pytest.fixture
+def listener(terminal):
+    started = []
+
+    def listen():
+        started.append(
+            subprocess.Popen(
+                [sys.executable, "-m", "pocketmagpie", "inbox", "--wake"],
+                env=chat.session_env(),
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        )
+        until(inbox.terminal_listens)
+        return started[-1]
+
+    yield listen
+    for each in started:
+        each.kill()
+        each.communicate()
+
+
+def test_a_message_from_the_page_wakes_the_chat_in_the_terminal(
+    claude, folder, talking, listener
+):
+    waiting = listener()
+    talking.send(folder, "More animals")
+    _, words = waiting.communicate(timeout=20)
+    assert (waiting.returncode, words.strip()) == (2, inbox.WAKE_WORDS)
+    [line] = talking.state(folder)["lines"]
+    assert (line["text"], line["waiting"]) == ("More animals", True)
+
+    [read] = talk.read_from_page()
+    assert (read.text, read.track) == ("More animals", folder.track)
+    assert said(talking, folder) == [("you", "More animals")]
+    assert "waiting" not in talking.state(folder)["lines"][0]
+    assert talk.read_from_page() == []
+    assert claude() == []
+
+
+def test_a_message_wakes_the_chat_once_and_a_later_one_wakes_it_again(
+    folder, talking, listener
+):
+    waiting = listener()
+    talking.send(folder, "More animals")
+    waiting.communicate(timeout=20)
+    again = listener()
+    with pytest.raises(subprocess.TimeoutExpired):
+        again.wait(timeout=2)
+    talking.send(folder, "More animals")
+    assert again.wait(timeout=20) == 2
+
+
+def test_only_one_listener_waits_and_it_ends_with_the_chat(terminal, listener):
+    first = listener()
+    second = listener()
+    assert second.wait(timeout=20) == 0
+    assert first.poll() is None
+    terminal.kill()
+    assert first.wait(timeout=20) == 0
+    assert not inbox.terminal_listens()
+
+
+def test_no_listener_waits_for_the_page_s_own_claude(folder):
+    with chat.chat_lock(page=True):
+        assert not inbox.wait_to_wake_claude()
+
+
+def test_messages_that_the_terminal_did_not_read_come_along_to_the_page(
+    claude, folder, talking, listener
+):
+    listener()
+    talking.send(folder, "More animals")
+    talking.bring_from_terminal(folder)
+    assert said(talking, folder) == [
+        ("you", "More animals"),
+        ("claude", "Heard More animals"),
+    ]
+
+
+def test_messages_stay_when_the_conversation_can_not_move(
+    folder, talking, listener, monkeypatch
+):
+    def refuse():
+        raise UserError(chat.STILL_IN_A_TERMINAL)
+
+    waiting = listener()
+    talking.send(folder, "More animals")
+    waiting.wait(timeout=20)
+    monkeypatch.setattr(chat, "end_in_terminal_and_give_session", refuse)
+    with pytest.raises(UserError, match="still open"):
+        talking.bring_from_terminal(folder)
+    [kept] = inbox.unread()
+    assert (kept.text, kept.told) == ("More animals", False)
+
+
+def test_a_message_that_the_terminal_never_read_says_so(
+    folder, talking, terminal, listener
+):
+    listener()
+    talking.send(folder, "More animals")
+    assert talking.state(folder)["lines"][0]["waiting"]
+    terminal.kill()
+    until(lambda: not chat.is_running())
+    talking.state(folder)
+    assert said(talking, folder) == [
+        ("you", "More animals"),
+        ("pmag", talk.CLOSED_IN_TERMINAL),
+    ]
+
+
+def test_pressing_again_while_claude_is_busy_asks_once_and_wakes_again(
+    folder, talking, listener
+):
+    waiting = listener()
+    talking.send(folder, "More animals")
+    waiting.wait(timeout=20)
+    talking.send(folder, "More animals")
+    assert listener().wait(timeout=20) == 2
+    assert [each.text for each in talk.read_from_page()] == ["More animals"]
+
+
+def test_claude_gets_a_message_that_can_not_be_kept(folder, talking, listener):
+    listener()
+    talking.send(folder, "More animals")
+    folder.own.mkdir(exist_ok=True)
+    (folder.own / "talk.json").write_text("broken")
+    assert [each.text for each in talk.read_from_page()] == ["More animals"]
+
+
+def test_a_broken_inbox_is_an_empty_one(folder, talking, listener):
+    waiting = listener()
+    (Path.home() / ".pocketmagpie/inbox.json").write_text("broken")
+    assert talking.state(folder)["lines"] == []
+    talking.send(folder, "More animals")
+    assert waiting.wait(timeout=20) == 2
+
+
+def test_a_message_that_can_not_come_along_does_not_hold_back_the_next(
+    folder, talking, listener, tmp_path
+):
+    (tmp_path / "Gone").mkdir()
+    listener()
+    talking.send(Folder(tmp_path / "Gone"), "Old")
+    talking.send(folder, "More animals")
+    shutil.rmtree(tmp_path / "Gone")
+    talking.bring_from_terminal(folder)
+    assert said(talking, folder)[0] == ("you", "More animals")
+
+
+def test_a_message_for_a_folder_that_is_no_longer_open_is_not_read(
+    folder, talking, listener, tmp_path
+):
+    listener()
+    talking.send(folder, "More animals")
+    (tmp_path / "Other").mkdir()
+    open_folder(tmp_path / "Other")
+    assert talk.read_from_page() == []
+    assert said(talking, folder)[-1] == ("pmag", talk.ANOTHER_FOLDER)
+
+
+def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
+    folder, talking, terminal, listener
+):
+    listener()
+    talking.send(folder, "One")
+    talking.send(folder, "Two")
+    terminal.kill()
+    until(lambda: not chat.is_running())
+    folder.own.mkdir(exist_ok=True)
+    (folder.own / "talk.json").write_text("broken")
+    with pytest.raises(UserError):
+        talking.state(folder)
+    (folder.own / "talk.json").unlink()
+    talking.state(folder)
+    assert [text for who, text in said(talking, folder) if who == "you"] == [
+        "One",
+        "Two",
+    ]
+
+
+def test_a_move_that_can_not_be_saved_keeps_the_messages(folder, talking, listener):
+    listener()
+    talking.send(folder, "One")
+    folder.own.mkdir(exist_ok=True)
+    (folder.own / "talk.json").write_text("broken")
+    with pytest.raises(UserError):
+        talking.bring_from_terminal(folder)
+    (folder.own / "talk.json").unlink()
+    assert said(talking, folder) == [("you", "One"), ("pmag", talk.CLOSED_IN_TERMINAL)]
+
+
+def test_a_listener_tries_again_after_a_failed_save(monkeypatch, tmp_path):
+    answers = iter([OSError("No space left"), True])
+
+    def tell(chat_id):
+        answer = next(answers)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(inbox, "_tell_of_new", tell)
+    with chat.chat_lock():
+        assert inbox.wait_to_wake_claude()
+
+
+def test_a_message_sent_again_while_the_move_fails_is_asked_once(
+    folder, talking, listener
+):
+    listener()
+    talking.send(folder, "One")
+    taken = inbox.take()
+    talking.send(folder, "One")
+    inbox.put_back(taken)
+    assert [each.text for each in inbox.unread()] == ["One"]
+
+
+def test_a_message_for_a_track_that_can_not_be_saved_is_kept_by_the_move(
+    folder, talking, listener
+):
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    reel.own.mkdir(parents=True, exist_ok=True)
+    (reel.own / "talk.json").write_text("broken")
+    listener()
+    talking.send(reel, "One")
+    talking.bring_from_terminal(reel)
+    (reel.own / "talk.json").unlink()
+    talking.state(reel)
+    assert ("you", "One") in said(talking, reel)
+
+
+def test_a_message_is_said_once_while_the_inbox_can_not_be_saved(
+    folder, talking, terminal, listener, monkeypatch
+):
+    def full(*asked):
+        raise OSError("No space left")
+
+    listener()
+    talking.send(folder, "One")
+    terminal.kill()
+    until(lambda: not chat.is_running())
+    with monkeypatch.context() as patched:
+        patched.setattr(inbox.Inbox, "save", full)
+        for _ in range(2):
+            with pytest.raises(OSError):
+                talking.state(folder)
+    talking.state(folder)
+    assert said(talking, folder) == [("you", "One"), ("pmag", talk.CLOSED_IN_TERMINAL)]
