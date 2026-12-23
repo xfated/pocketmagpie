@@ -9,6 +9,8 @@ description: Two or three ideas for the video that really differ, honest about t
 
 - The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
+- What the video model saw: `pmag watch --results --json`, every page, before the first pitch.
+  `watched_unread` in the answers of `pmag pitch` says how many clips are still unread.
 - The song: `pmag song --json` gives its `duration`, `bars`, the `changes` a listener hears, with
   their reel times, and the loudness `bands` of each bar. Pick the part of the song by its
   changes.
@@ -93,8 +95,11 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   video may use it. `technique` is a name from `pmag technique list`; leave it out otherwise.
 - `mixes` names the pitches that this one mixes. A different or mixed idea is a new pitch.
   The same idea, corrected or refined, is a new version: `pmag pitch revise <id> '<json>'
-  --changes "<what changed, in one line>"` takes the whole pitch again. The newest version
-  stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
+  --changes "<what changed, in one line>"` takes the keys that change: a key given replaces the
+  old one whole (the whole storyboard too), a key left out keeps its value, and `""`, `[]` or
+  null clears one. Give `needs` again with a new storyboard when they name shots. Read `kept`
+  in the answer: the keys left out that held something. The newest version stands for the
+  pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
 

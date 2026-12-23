@@ -450,3 +450,20 @@ def test_only_a_hit_near_a_cut_is_part_of_its_verdict(folder, monkeypatch, lag, 
     monkeypatch.setattr(beat_cuts, "hits_in_reel", lambda folder, song: [0.5 + lag])
 
     assert (places(folder)["c1"].fingerprint == before) == kept
+
+
+def test_a_render_says_what_is_not_checked_yet_and_what_was_judged_bad(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    assert pmag("render")["vetting"] == {"places": 3, "not_vetted": 3, "bad": 0}
+    pmag("vet")
+    pmag("vet", "c1", "bad", "--seen", "a flash of white")
+
+    said = CliRunner().invoke(app, ["render"]).stdout.splitlines()
+
+    assert "Not checked yet: 2 of 3 places. Next: pmag vet" in said
+    assert "Judged bad: 1 place. Next: pmag review-pack" in said
+    pmag("vet", "start,c1,end", "good", "--seen", "whole")
+    said = CliRunner().invoke(app, ["render"]).stdout
+    assert "Not checked" not in said and "Judged bad" not in said

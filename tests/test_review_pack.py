@@ -33,7 +33,7 @@ from pocketmagpie.sheets import (
 )
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
-from pocketmagpie.state import CheckSettings
+from pocketmagpie.state import CheckSettings, UserError
 from pocketmagpie.to_fix import ToFix, to_fix
 
 FPS = 30
@@ -199,8 +199,8 @@ def test_a_transition_that_falls_back_to_a_cut_adds_no_moment():
     assert moment_frames(cut, FPS, {"f": 0.5}) == [0, 44]
 
 
-def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
-    shot = {"clip": "a", "until": 1, "why": "x" * 300, "then": CUT}
+def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
+    shot = {"clip": "a", "until": 1, "why": "x" * 1000, "then": CUT}
     pack = ReviewPack(
         revision="1a",
         length=40,
@@ -225,12 +225,21 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         open_comments=[],
         kept_comments=[],
     )
-    cli._print_json(pack.model_dump(mode="json"))
-    shown = json.loads(capsys.readouterr().out)
-    assert "Hello there" in json.dumps(shown["effects"])
-    assert 0 < len(shown["shots"]) < 40
-    assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
-    assert len(shown["to_fix"]) == 20
+
+    def page(number):
+        cli._print_review_pack(pack, number)
+        return json.loads(capsys.readouterr().out)
+
+    first = page(1)
+    pages = [first, *map(page, range(2, first["pages"] + 1))]
+
+    assert first["pages"] > 1 and len(first["to_fix"]) == 20
+    assert not any("left_out" in each for each in pages)
+    assert sum(len(each["shots"]) for each in pages) == 40
+    assert "Hello there" in json.dumps([each["effects"] for each in pages])
+    assert max(len(json.dumps(each, separators=(",", ":"))) for each in pages) <= 30_000
+    with pytest.raises(UserError, match=f"The last page is {len(pages)}"):
+        page(len(pages) + 1)
 
 
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
@@ -701,11 +710,52 @@ def test_what_still_fails_is_listed(cut, facts, found):
     assert [(each.what, each.at, each.shots) for each in entries] == found
 
 
-def listed(cut, **facts):
+def listed(cut, checks=None, **facts):
     nothing = {"warnings": [], "song_parts": [], "cut_short": []}
     nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
-    lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
-    return to_fix(cut, FPS, lengths, CheckSettings(), **(nothing | facts))
+    lengths = {clip.file: 100 for clip in cut.clips}
+    return to_fix(cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts))
+
+
+def shots_of(*files):
+    cut = reel([1] * len(files), [CUT] * len(files))
+    cut.clips = [
+        clip.model_copy(update={"file": file})
+        for clip, file in zip(cut.clips, files, strict=True)
+    ]
+    return cut
+
+
+def clip_returns(entries):
+    return [each for each in entries if each.what == "clip_returns"]
+
+
+def test_a_clip_that_keeps_coming_back_is_named_with_its_shots():
+    cut = shots_of("f0", "f0", "f1", "f0", "f1", "f0")
+    cut.clips[5] = cut.clips[5].model_copy(update={"reverse": True})
+
+    [entry] = clip_returns(listed(cut, clip_names={"f0": "c007", "f1": "c008"}))
+
+    assert entry.detail == "1 clip is shown more than 2 times: c007 3."
+    assert (entry.at, entry.shots) == (5, [1, 2, 4, 6])
+    assert not clip_returns(listed(cut, CheckSettings(clip_returns=3)))
+
+
+def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
+    files = [f"file-{number:02}" for number in range(14)]
+    cut = shots_of(*files * 3, "file-00", "file-13", "file-05", "file-13")
+    cut.clips = [
+        clip.model_copy(update={"in_": 2 * number, "out": 2 * number + 1})
+        for number, clip in enumerate(cut.clips)
+    ]
+
+    [entry] = clip_returns(listed(cut))
+
+    assert entry.detail.startswith(
+        "14 clips are shown more than 2 times: file-13 5, file-00 4, file-05 4, file-01 3, "
+    )
+    assert entry.detail.endswith(" more.")
+    assert len(json.dumps(entry.detail)) <= 162
 
 
 def toned(start, end, name="colour_map", **settings):

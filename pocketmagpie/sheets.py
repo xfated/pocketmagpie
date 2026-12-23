@@ -764,6 +764,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             open_comments=open_comments,
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
+            clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
         ),
         shots_sheet=str(
