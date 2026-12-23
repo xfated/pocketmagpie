@@ -1,4 +1,6 @@
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -29,6 +31,7 @@ class CutoutCheck(State):
 
 class CutoutChecks(State):
     checks: dict[str, CutoutCheck] = Field(default_factory=dict)
+    part_of: dict[str, str] = Field(default_factory=dict)
 
 
 def masks_folder(folder: Folder) -> Path:
@@ -41,7 +44,26 @@ def _checks(folder: Folder) -> CutoutChecks:
 
 
 def check_of(folder: Folder, cutout: str) -> CutoutCheck | None:
-    return _checks(folder).checks.get(cutout)
+    saved = _checks(folder)
+    own = saved.checks.get(cutout)
+    return own or saved.checks.get(saved.part_of.get(cutout, ""))
+
+
+def judged_good(folder: Folder) -> list[str]:
+    return [cutout for cutout, check in _checks(folder).checks.items() if check.good]
+
+
+def share_check(folder: Folder, part: str, whole: str) -> None:
+    with _changing(folder) as saved:
+        saved.part_of[part] = whole
+
+
+@contextmanager
+def _changing(folder: Folder) -> Iterator[CutoutChecks]:
+    with locked(folder.state / "stamps/cutout-checks.lock"):
+        saved = _checks(folder)
+        yield saved
+        saved.save(folder.state / "cutout-checks.json")
 
 
 def check_command(cutout: str) -> str:
@@ -70,10 +92,8 @@ def set_check(
         actor=actor(),
         at=datetime.now().astimezone(),
     )
-    with locked(folder.state / "stamps/cutout-checks.lock"):
-        checks = _checks(folder)
-        checks.checks[cutout] = made
-        checks.save(folder.state / "cutout-checks.json")
+    with _changing(folder) as saved:
+        saved.checks[cutout] = made
     return made
 
 

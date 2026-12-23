@@ -619,3 +619,89 @@ def test_the_chosen_model_is_the_one_checked_and_asked(pmag_in_folder, monkeypat
     pmag("set-folder", "cutouts.model=large")
     pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5)
     assert used == ["large", "large"]
+
+
+def cut_out_people(*where):
+    result = pmag("cutouts", "c001", "--of", "people", *where, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.fixture
+def judged_disc(pmag_in_folder, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", bright)
+    disc_clip(pmag_in_folder)
+    whole = cut_out_people("--start", 0.55, "--end", 1.7)
+    return whole["id"], pmag_in_folder
+
+
+def judge(cutout, verdict):
+    pmag("check-cutout", cutout, verdict, "--subject", "the disc", "--seen", "x")
+
+
+def test_a_range_inside_a_good_cut_out_is_a_part_of_it_and_shares_its_verdict(
+    judged_disc, monkeypatch
+):
+    whole, folder = judged_disc
+    judge(whole, "good")
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("ran"))
+
+    part = cut_out_people("--start", 0.85, "--end", 1.4)
+
+    assert part["id"] != whole
+    assert part["check"]["good"]
+    assert (part["frames"], part["start"], part["end"]) == (5, 0.9, 1.4)
+    saved = load_saved(folder / part["path"])
+    longer = load_saved(folder / f".pocketmagpie/cache/masks/{whole}.npz")
+    assert np.array_equal(unpacked(saved), unpacked(longer)[3:8])
+    people = Target(Of.people, None)
+    drawn = saved_cutouts(open_folder(folder), "c001", 1, 1.4, people)
+    assert len(load_saved(drawn).present) == 4
+
+    judge(whole, "bad")
+    again = cut_out_people("--start", 0.85, "--end", 1.4)
+    assert not again["check"]["good"]
+    judge(part["id"], "good")
+    assert cut_out_people("--start", 0.85, "--end", 1.4)["check"]["good"]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "where"),
+    [
+        (None, ["--start", 0.85, "--end", 1.4]),
+        ("bad", ["--start", 0.85, "--end", 1.4]),
+        ("good", ["--start", 0.45, "--end", 1.4]),
+        ("good", ["--start", 0.85, "--end", 1.8]),
+        ("good", ["--start", 0.85, "--end", 1.4, "--at", "0.45,0.5"]),
+    ],
+)
+def test_a_range_is_cut_out_anew_unless_a_good_cut_out_of_the_same_covers_it(
+    judged_disc, verdict, where
+):
+    whole, _ = judged_disc
+    if verdict:
+        judge(whole, verdict)
+    assert cut_out_people(*where)["check"] is None
+
+
+def test_a_point_off_the_subject_at_the_new_start_is_cut_out_anew(
+    pmag_in_folder, monkeypatch
+):
+    asked = sam_cuts(monkeypatch)
+    disc_clip(pmag_in_folder)
+    thing = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--json"]
+    whole = json.loads(pmag(*thing, "--start", 0, "--end", 1.7).stdout)
+    judge(whole["id"], "good")
+    pmag(*thing, "--start", 0.2, "--end", 0.6)
+    assert len(asked) == 1
+    pmag(*thing, "--start", 1.5, "--end", 1.7)
+    assert len(asked) == 2
+
+
+def test_the_biggest_thing_is_picked_anew_for_every_range(judged_disc):
+    things = ["cutouts", "c001", "--of", "things", "--json"]
+    whole = json.loads(pmag(*things, "--start", 0.55, "--end", 1.7).stdout)
+    judge(whole["id"], "good")
+    part = json.loads(pmag(*things, "--start", 0.85, "--end", 1.4).stdout)
+    assert part["check"] is None

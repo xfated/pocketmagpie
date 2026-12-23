@@ -249,7 +249,7 @@ def save_fake_cutouts(folder, clip, start, end, of, at, shape, matte_on, *, good
     kept = [
         None if each is None or not each.any() else np.packbits(each) for each in mattes
     ]
-    save(path, kept, shape, report)
+    save(path, kept, shape, report, report.start)
     if good is not None:
         set_check(folder, path.stem, good, "the thing", "all of it, nothing else")
     return path

@@ -477,7 +477,11 @@ def _keyed_path(
 
 
 def save(
-    path: Path, kept: list[Packed | None], shape: tuple[int, int], report: CutoutsReport
+    path: Path,
+    kept: list[Packed | None],
+    shape: tuple[int, int],
+    report: CutoutsReport,
+    asked_start: Seconds,
 ) -> None:
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
     bits = np.stack([empty if each is None else each for each in kept])
@@ -489,6 +493,7 @@ def save(
         shape=np.array(shape),
         fps=report.fps,
         start=report.start,
+        asked_start=asked_start,
         report=report.model_dump_json(),
     )
 
@@ -715,6 +720,66 @@ def _saved_report(path: Path) -> CutoutsReport:
         return CutoutsReport.model_validate_json(str(saved["report"]))
 
 
+def _taken_from_longer(folder: Folder, found: Located, target: Target) -> bool:
+    if target.of is Of.things and target.at is None:
+        return False
+    for cutout in cutout_checks.judged_good(folder):
+        path = cutout_checks.masks_folder(folder) / f"{cutout}.npz"
+        if not path.exists() or not _is_of(path, folder, found, target):
+            continue
+        longer = load_saved(path)
+        if part := _part_wanted(longer, found, target.at):
+            _save_part(folder, found, longer, part, path)
+            cutout_checks.share_check(folder, found.path.stem, cutout)
+            return True
+    return False
+
+
+def _part_wanted(
+    longer: SavedCutouts, found: Located, at: Point | None
+) -> range | None:
+    first, total = frame_range(found.start, found.end, found.rate)
+    skipped = first - round(longer.start * longer.fps)
+    part = range(skipped, skipped + total)
+    if skipped < 0 or part.stop > len(longer.present):
+        return None
+    if not longer.present[part.start : part.stop].any():
+        return None
+    if at and _under([longer.matte(skipped) > 0], at) is None:
+        return None
+    return part
+
+
+def _is_of(path: Path, folder: Folder, found: Located, target: Target) -> bool:
+    with np.load(path) as saved:
+        if "asked_start" not in saved:
+            return False
+        start = float(saved["asked_start"])
+    end = _saved_report(path).end
+    settings = folder_settings(folder).cutouts
+    return cache_path(folder, found.proxy, start, end, target, settings) == path
+
+
+def _save_part(
+    folder: Folder, found: Located, longer: SavedCutouts, part: range, path: Path
+) -> None:
+    kept = [longer.bits[n] if longer.present[n] else None for n in part]
+    whole = _saved_report(path)
+    report = report_of(
+        kept,
+        kept,
+        longer.shape,
+        whole.filled,
+        longer.fps,
+        clip=whole.clip,
+        start=rounded(longer.start + part.start / longer.fps),
+        end=found.end,
+        of=whole.of,
+        path=str(found.path.relative_to(folder.root)),
+    )
+    save(found.path, kept, longer.shape, report, found.start)
+
+
 class Unjudged(NamedTuple):
     report: CutoutsReport
     at: Point | None
@@ -748,6 +813,8 @@ def saved_cutouts(
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)
     unjudged = _unjudged.get()
+    if not found.path.exists():
+        _taken_from_longer(folder, found, target)
     if not found.path.exists() and unjudged is not None:
         clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
@@ -889,7 +956,7 @@ def clip_cutouts(
 ) -> CutoutsReport:
     settings = folder_settings(folder).cutouts
     found = _located(folder, clip, start, end, target, "change --start or --end.")
-    if found.path.exists():
+    if found.path.exists() or _taken_from_longer(folder, found, target):
         return _saved_report(found.path)
     point = sam_point(target, settings)
     finder = point is None and sys.platform != "darwin"
@@ -941,5 +1008,5 @@ def clip_cutouts(
     except NoSubject as refusal:
         save_no_subject(found.path, str(refusal))
         raise
-    save(found.path, filled, shape, report)
+    save(found.path, filled, shape, report, found.start)
     return report
