@@ -62,8 +62,10 @@ searching, and you lose them:
 - What counts is where the subject is on the last frame of one shot and the first frame of the
   next. Something thrown out at the top left hands over to someone at the top left. Big words
   draw the eye too.
-- Get there by the order of the shots, by another in or out point, or by moving the picture with
-  `pmag edit crop` or a `frame` move, while the subject stays well framed.
+- Get there first by the order of the shots or another in or out point, then by moving the
+  picture with `pmag edit crop` or a `frame` move, while the subject stays well framed. A clip
+  that already has the shape of the reel can only move when it is enlarged, which makes it softer.
+- Look twice at every cut where the subject lands about a fifth of the frame or more away.
 - The shorter the shots, the more it matters. Let the eye jump only on purpose, such as for a
   shock or a new part, or into a shot that stays long enough to be searched. A wide view with
   no subject has nothing to match: lead into its strongest part.
@@ -135,7 +137,7 @@ body. Break the chain only on purpose, best where the song changes.
   and what the eye goes to. Say it in a line a colourist could work from: "low amber sun, deep
   green shadows, dark edges", or "hazy noon, pale blue shadows, milky blacks". "Natural", "warm"
   or "crisp" alone says nothing. How far it goes follows the mode, and a brief that asks for
-  natural colours gets a light one.
+  natural colours gets a light one. Screen recordings keep their true colours.
 - One grade for the reel, so clips feel like one place and one day (grade).
 - Light leads the eye. Where a shot has a ray of light or a clear subject, darken the rest
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with

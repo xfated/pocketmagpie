@@ -31,9 +31,10 @@ Work in this order.
   all before any grade. In a small project the odd shot itself pulls `typical`, so read the
   tones of the other clips one by one, and look at them on `pmag contact-sheet --top 20`. Say
   in a line what they share: how bright, how warm, how much contrast.
-- **Start from the plain shots.** A new project already has the look `muted_film`, and a vibe
-  brings its own. Nobody chose either, and it colours every number and sheet below. Once there is
-  an edit, take it off with `pmag edit look null`; section 5 puts the chosen one on.
+- **Start from the plain shots.** In an edit nobody has graded yet, a look may already be on that
+  nobody chose: a new project has `muted_film`, and a built-in vibe brings its own. It colours
+  every number and sheet below, so take it off with `pmag edit look null`; section 5 puts the
+  chosen one on. Leave a look that the user, their own vibe or an earlier pass chose.
 - **Decide shot by shot**, before the look of the reel goes on and without being asked. Go
   through every shot of the edit and write its verdict in a line: what is wrong with it, such as
   a cast, flat light, a glare or a subject lost in the dark, and what deserves to stand out. Then

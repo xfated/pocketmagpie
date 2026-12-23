@@ -109,7 +109,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   under it.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
   meant, and no shot is too dark or falls out of it. When the video still looks like it came
-  from a phone, grade again (grade, "The look").
+  from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
   template, dated or unfinished, and fix it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick

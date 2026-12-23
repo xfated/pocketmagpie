@@ -304,7 +304,8 @@ times to fit the reel, or build something else from the same effects.
    `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
    round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
    edge (see the effects skill, **Rounded frame**).
-2. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
+2. Grade every shot and give the reel its look (grade), if that isn't done.
+3. `pmag render --draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.
 
