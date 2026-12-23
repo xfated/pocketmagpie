@@ -5,9 +5,11 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable
+from http.client import HTTPException
 from pathlib import Path
 
 from pocketmagpie import health
+from pocketmagpie.download import keep_pinned
 from pocketmagpie.state import (
     Busy,
     HealthSettings,
@@ -24,6 +26,7 @@ SETUP_SECONDS = 1800
 # rebuild with no network must use the same one.
 PYTHON_VERSION = "3.12"
 INSTALLED_LOCK = "installed-lock.txt"
+HUGGING_FACE = "https://huggingface.co"
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
 # use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
@@ -232,6 +235,26 @@ def fetch_pinned(
             online=True,
         )
     check_files(folder, listed.files, what, fetch_command)
+
+
+def download_files(
+    listed: ModelList, folder: Path, what: str, fetch_command: str
+) -> None:
+    try:
+        for name, expected in listed.files.items():
+            url = f"{HUGGING_FACE}/{listed.repo}/resolve/{listed.revision}/{name}"
+            keep_pinned(
+                url,
+                folder / name,
+                expected,
+                fetch_command,
+                mismatch=f"The downloaded {name} is not the pinned file",
+            )
+    except (OSError, HTTPException) as error:
+        raise UserError(
+            f"The {what} could not be downloaded ({error}). Fix: check the "
+            f"internet connection and disk space, then run: {fetch_command}"
+        ) from None
 
 
 def check_files(

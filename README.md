@@ -70,6 +70,12 @@ On Linux x86_64, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) and 
 above, which runs `just setup`. Install Claude Code as
 [its own docs](https://code.claude.com/docs/en/setup) say.
 
+On a computer with 14 GB of memory or more, `just setup` also downloads BiRefNet (about 1 GB),
+which finds a thing that stands out, such as a tree or a tower, when you cut one out without
+pointing at it. To choose yourself, set `"models"` to `"strong"` or `"light"` in
+`~/.pocketmagpie/config.json` (`"auto"` goes by the memory), then run
+`pmag models fetch subjects`.
+
 ## Make your first video
 
 Put your clips and a song in one folder, then:
@@ -563,6 +569,7 @@ except the voice model: get that one with `pmag models fetch voice`.
 | Video model | Watches your clips and writes down what happens (about 3 GB; run by llama.cpp on Linux) |
 | Cut-out model | Cuts out and follows things in a shot |
 | Subject finder and sound model (Linux only) | Find people and things, and name sounds; a Mac has Apple's own |
+| Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |

@@ -121,6 +121,7 @@ module = [
   "huggingface_hub",
   "kokoro_onnx",
   "mlx_vlm.*",
+  "onnxruntime",
   "transformers",
 ] # They have no type hints, or are only installed for the separate model programs.
 ignore_missing_imports = true

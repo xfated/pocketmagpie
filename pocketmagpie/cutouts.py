@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import cutout_checks, sam, subjects
+from pocketmagpie import cutout_checks, sam, standout, subjects
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
@@ -419,6 +419,15 @@ def _engine_key(
     return [*engine, settings.steady]
 
 
+def _takes_standout(target: Target) -> bool:
+    return target.of is Of.things and target.at is None and standout.usable()
+
+
+def _standout_key(target: Target, settings: CutoutsSettings) -> list[Any]:
+    fallback = _engine_key(target, settings, finder=True)
+    return ["birefnet", standout.model_list().revision, settings.detail, *fallback]
+
+
 def cache_path(
     folder: Folder,
     proxy: Path,
@@ -435,6 +444,8 @@ def cache_path(
         or vision_or_sam.exists()
     ):
         return vision_or_sam
+    if _takes_standout(target):
+        return _keyed_path(*made, _standout_key(target, settings))
     return _keyed_path(*made, _engine_key(target, settings, finder=True))
 
 
@@ -773,6 +784,25 @@ def _sam_mattes(
         )
 
 
+def _standout_mattes(
+    folder: Folder,
+    pictures: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    total: int,
+    detail: str,
+) -> list[Packed | None] | None:
+    with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
+        scratch = Path(made)
+        frames, seed = scratch / "frames.npy", scratch / "seed.npy"
+        count = _write_pictures(pictures, frames, total, size)
+        if not count:
+            return []
+        limits = folder_settings(folder).health
+        if not standout.find_seed(frames, seed, scratch, limits):
+            return None
+        return sam.follow_seed(frames, count, seed, detail, scratch, limits)
+
+
 def _steadied(
     found: Located,
     size: tuple[int, int],
@@ -836,16 +866,24 @@ def clip_cutouts(
         raise UserError(NEEDS_SUBJECT_FINDER)
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
-    pictures = pictures_of(found.proxy, size, first, total, found.rate)
+
+    def pictures() -> Iterator[NDArray[np.uint8]]:
+        return pictures_of(found.proxy, size, first, total, found.rate)
+
+    kept: list[Packed | None] | None = None
     if point is not None:
         sam.check_ready()
-        kept = _sam_mattes(folder, pictures, size, total, target, settings)
-    else:
+        kept = _sam_mattes(folder, pictures(), size, total, target, settings)
+    elif finder:
+        subjects.check_ready()
+        if _takes_standout(target):
+            kept = _standout_mattes(folder, pictures(), size, total, settings.detail)
+    followed_by_sam = kept is not None
+    if kept is None:
         if finder:
-            subjects.check_ready()
-            mattes = _finder_mattes(folder, pictures, size, total, target.of)
+            mattes = _finder_mattes(folder, pictures(), size, total, target.of)
         else:
-            mattes = mattes_in(pictures, target.of, settings.quality)
+            mattes = mattes_in(pictures(), target.of, settings.quality)
         kept = follow(
             mattes,
             target.at,
@@ -853,7 +891,7 @@ def clip_cutouts(
             settings.fill,
         )
     kept = _steadied(found, size, first, kept, settings.steady)
-    filled, count = (kept, 0) if point else fill_gaps(kept, settings.fill)
+    filled, count = (kept, 0) if followed_by_sam else fill_gaps(kept, settings.fill)
     shape = (size[1], size[0])
     try:
         report = report_of(

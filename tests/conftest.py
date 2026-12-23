@@ -135,6 +135,13 @@ def shared_template(tmp_path_factory, worker_id):
 
 
 @pytest.fixture(autouse=True)
+def no_strong_models_are_fetched(monkeypatch):
+    from pocketmagpie import machine
+
+    monkeypatch.setattr(machine, "memory_gb", lambda: 8.0)
+
+
+@pytest.fixture(autouse=True)
 def memory_is_normal(monkeypatch):
     from pocketmagpie import health
 

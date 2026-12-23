@@ -32,6 +32,7 @@ from pocketmagpie import (
     file_grades,
     health,
     localmodel,
+    machine,
     maps,
     mattes,
     moves,
@@ -43,6 +44,7 @@ from pocketmagpie import (
     samples,
     scopes,
     screens,
+    standout,
     subjects,
     techniques,
     text_engine,
@@ -4316,7 +4318,11 @@ def cutouts_(
 
     People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model,
     which needs `pmag models fetch subjects`. Below, and in the settings, "Apple Vision"
-    means this detector when off a Mac. Things at --at, such as trees and cars, are cut out and followed
+    means this detector when off a Mac. Off a Mac with strong models (`models` in
+    ~/.pocketmagpie/config.json: auto, light or strong; auto goes by memory), --of things
+    with no --at cuts out what stands out on the first frame, such as a tree or a tower,
+    and SAM 2.1 follows it. This needs `pmag models fetch subjects`; the detector is used
+    if the model is missing or nothing stands out. Things at --at, such as trees and cars, are cut out and followed
     by the SAM 2.1 model, which needs `pmag models fetch cutouts`. It never refuses
     a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky
     between bare branches stays in, a thing that is covered or leaves the picture has
@@ -7318,6 +7324,13 @@ FETCHABLE = (
 )
 
 
+def _fetch_standout() -> None:
+    say(machine.choice_line())
+    if machine.strong_models():
+        standout.fetch_model()
+        say("The stand-out model is ready.")
+
+
 @models.command()
 def fetch(
     what: Annotated[
@@ -7363,6 +7376,7 @@ def fetch(
     if sys.platform != "darwin" and what in (None, "subjects"):
         subjects.fetch_model()
         say("The subject finder is ready.")
+        _fetch_standout()
     elif what == "subjects":
         say("Nothing to fetch for subjects: a Mac uses Apple's own.")
     if sys.platform != "darwin" and what in (None, "sounds"):

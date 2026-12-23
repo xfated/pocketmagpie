@@ -1,0 +1,7 @@
+{
+  "repo": "onnx-community/BiRefNet-ONNX",
+  "revision": "534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67",
+  "files": {
+    "onnx/model.onnx": "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c"
+  }
+}
