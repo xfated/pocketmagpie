@@ -133,7 +133,10 @@ def test_a_word_has_one_spelling(word, tag):
     assert tags.canonical(word) == tag
 
 
-def test_spans_that_touch_merge_and_a_note_keeps_them(folder, watched):
+def test_spans_that_touch_merge_and_a_note_of_claude_keeps_them(
+    folder, watched, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
     watched["c001"] = [
         part("A car.", 0, 2),
         part("A car.", 2, 4),
@@ -301,3 +304,15 @@ def test_a_mistyped_command_shows_its_use_and_an_empty_search_is_refused(folder)
     assert "Secretword" not in mistyped.stderr
     with pytest.raises(UserError, match="Say what to find"):
         tags.find_clips(folder, [" "])
+
+
+def test_the_owner_can_correct_what_the_model_said(folder, watched, monkeypatch):
+    watched["c001"] = [part("A whale lies on yellow cloth in a field.")]
+    set_note(folder, "c001", "A great clip.")
+    assert tags_of(folder) == ["whale", "field", "animal"]
+    set_note(folder, "c001", "A hot air balloon lies in a field.")
+    assert tags_of(folder) == ["balloon", "field"]
+    assert tags.find_clips(folder, ["cloth"]) == []
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    set_note(folder, "c001", "A hot air balloon.")
+    assert tags_of(folder) == ["balloon", "whale", "field", "animal"]

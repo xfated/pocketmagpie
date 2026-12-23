@@ -27,8 +27,8 @@ def _notes(folder: Folder) -> Notes:
     return Notes.load(path) if path.exists() else Notes()
 
 
-def note_texts(folder: Folder) -> dict[str, str]:
-    return {file: note.text for file, note in _notes(folder).notes.items()}
+def saved_notes(folder: Folder) -> dict[str, Note]:
+    return _notes(folder).notes
 
 
 def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:

@@ -5,10 +5,10 @@ from typing import NamedTuple
 from pydantic import Field
 
 from pocketmagpie.moments import checked_tags, saved_moments
-from pocketmagpie.notes import clip_file, note_texts
+from pocketmagpie.notes import clip_file, saved_notes
 from pocketmagpie.proxies import kept_clips, left_out_problem
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.state import Folder, Note, Seconds, State, UserError, locked
 from pocketmagpie.watch import ClipNotes, ClipResult, saved_parts
 
 PERSON = (
@@ -173,7 +173,7 @@ _ALONE = {tag: _whole_words(words) for tag, words in DOING_WITHOUT_A_VERB.items(
 _SOMEONE = _whole_words(f"{PERSON}|{PRONOUNS}")
 _NEGATED = re.compile(r"\b(?:no|not|without|never)\b[^.,;]*", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
-_CAMERA_MOVES_FORWARD = _whole_words(r"camera\b.*\bmoves forward")
+_CAMERA_MOVES_FORWARD = _whole_words(r"camera\b.*\bmov(?:es|ing)(?: \w+){0,2} forward")
 
 
 class Span(State):
@@ -284,16 +284,23 @@ def _part_source(part: ClipResult) -> Source | None:
     return Source(span, texts, _closed_answers(notes, sentences))
 
 
+def _described_by_owner(note: Note, described: Source) -> bool:
+    return note.actor != "claude" and bool(_tags_of(described))
+
+
 def _sources(folder: Folder, files: list[File]) -> dict[str, list[Source]]:
     parts = saved_parts(folder, files)
-    notes = note_texts(folder)
+    notes = saved_notes(folder)
     found: dict[str, list[Source]] = {}
     for file in files:
         assert file.clip
         sources = [_part_source(part) for part in parts.get(file.clip, [])]
         found[file.id] = [source for source in sources if source]
-        if file.id in notes:
-            found[file.id].append(Source(None, [notes[file.id]], []))
+        if note := notes.get(file.id):
+            described = Source(None, [note.text], [])
+            if _described_by_owner(note, described):
+                found[file.id] = []
+            found[file.id].append(described)
     for moment in saved_moments(folder):
         if moment.file in found:
             span = Span(start=moment.start, end=moment.end)
