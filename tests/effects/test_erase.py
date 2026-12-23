@@ -7,16 +7,18 @@ from helpers import fails, ffmpeg, pmag, save_fake_cutouts, song_and_lengths
 
 from pocketmagpie.cutouts import Of
 from pocketmagpie.effects import check
-from pocketmagpie.plates import _light_change, _median_of_seen
+from pocketmagpie.plates import _light_change, _median_of_seen, chroma_step
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.timing import FollowPoint
 from pocketmagpie.tools import run_tool
 
 FPS = 30
 WIDTH, HEIGHT = 320, 240
 TOP, BOX, STEP, WAITS = 100, 40, 4, 30
 CROSSES, ARRIVES, HANDHELD, EMPTY_PLACE = "c001", "c002", "c003", "c004"
+FLASHES = "c005"
 AT = (0.5, 0.5)
 PIXELS_THE_CODEC_SMEARS = 5
 THING = {"at": AT, "grow": PIXELS_THE_CODEC_SMEARS / HEIGHT}
@@ -24,12 +26,12 @@ MOST_OFF = 6
 GETS_CLOSER = [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]
 
 
-def filmed(path, box_left, shake="0"):
+def filmed(path, box_left, shake="0", flash="0"):
     pattern = f"110+45*sin((X+{shake})/5)*cos(Y/7)+30*sin((X+{shake})*Y/900)"
     box = f"between(X,{box_left},{box_left}+{BOX - 1})*between(Y,{TOP},{TOP + BOX - 1})"
     look = (
         f"color=s={WIDTH}x{HEIGHT}:r={FPS}:d=3,format=gray,"
-        f"geq=lum='if({box},250,{pattern})'"
+        f"geq=lum='if({flash},250,if({box},250,{pattern}))'"
     )
     ffmpeg("-f", "lavfi", "-i", look, *("-crf", "8", "-pix_fmt", "yuv420p"), path)
 
@@ -58,6 +60,7 @@ def trip(shared_template):
         filmed(made / "b_arrives.mp4", f"if(lt(N,{WAITS}),320,140)")
         filmed(made / "c_handheld.mp4", f"{STEP}*N", shake="0.2*N")
         filmed(made / "d_empty.mp4", "320")
+        filmed(made / "e_flashes.mp4", f"{STEP}*N", flash="between(N,40,43)")
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": 320}}).save(
@@ -75,7 +78,8 @@ def trip(shared_template):
 @pytest.fixture
 def folder(tmp_path, trip):
     folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    for clip, left in [(CROSSES, crossing), (HANDHELD, crossing), (ARRIVES, arriving)]:
+    moving = dict.fromkeys((CROSSES, HANDHELD, FLASHES), crossing)
+    for clip, left in {**moving, ARRIVES: arriving}.items():
         save_fake_cutouts(
             folder, clip, 1, 2, Of.things, AT, (HEIGHT, WIDTH), area_of(left)
         )
@@ -101,6 +105,11 @@ def rendered(quality="--draft"):
     return np.frombuffer(raw, np.uint8).reshape(shape).astype(int)
 
 
+def background(quality="--draft", shot=None):
+    build(EMPTY_PLACE, erased=None, shot=shot)
+    return rendered(quality)
+
+
 def off(shown, clean):
     return np.percentile(abs(shown - clean), 99.9)
 
@@ -110,13 +119,13 @@ def off(shown, clean):
     [
         {},
         {"reverse": True, "grade": {"exposure": 0.4}},
+        {"crops": {"reels_vertical": {"mode": "fit", "behind": "blur"}}},
         {"moves": [{"move": "frame", "settings": {"zoom": GETS_CLOSER}}]},
     ],
-    ids=["plain", "reversed and graded", "pushed in"],
+    ids=["plain", "reversed and graded", "on a blurred copy", "pushed in"],
 )
 def test_the_background_stands_where_the_object_was(folder, shot):
-    build(EMPTY_PLACE, erased=None, shot=shot)
-    clean = rendered()
+    clean = background(shot=shot)
     build(CROSSES, start=0.5, shot=shot)
     shown = rendered()
     assert off(shown[5], clean[5]) > 50
@@ -124,8 +133,7 @@ def test_the_background_stands_where_the_object_was(folder, shot):
 
 
 def test_a_final_takes_the_background_from_the_original(folder):
-    build(EMPTY_PLACE, erased=None)
-    clean = rendered("--final")
+    clean = background("--final")
     build(CROSSES)
     assert off(rendered("--final")[15], clean[15]) < MOST_OFF
 
@@ -135,8 +143,7 @@ def test_an_object_that_stays_needs_a_time_when_the_place_is_empty(folder):
     said = fails("render", "--draft")
     assert "never seen in c002" in said
     assert "settings.empty" in said
-    build(EMPTY_PLACE, erased=None)
-    clean = rendered()
+    clean = background()
     build(ARRIVES, empty=[0, 0.9])
     assert off(rendered()[15], clean[15]) < MOST_OFF
 
@@ -163,8 +170,7 @@ def test_everything_but_the_object_is_not_erased():
 
 
 def test_amount_fades_the_object(folder):
-    build(EMPTY_PLACE, erased=None)
-    clean = rendered()
+    clean = background()
     build(CROSSES, erased=None)
     there = rendered()
     build(CROSSES, amount=0.5)
@@ -175,8 +181,7 @@ def test_amount_fades_the_object(folder):
 
 def test_a_grade_of_the_object_does_not_mark_where_it_was(folder):
     grade = {"exposure": -1.5}
-    build(EMPTY_PLACE, erased=None, shot={"grade": grade})
-    clean = rendered()
+    clean = background(shot={"grade": grade})
     zone = {"object": {"at": AT}, "invert": True, "grade": grade}
     build(CROSSES, shot={"zones": [zone]})
     assert off(rendered()[15], clean[15]) < MOST_OFF
@@ -191,3 +196,37 @@ def test_light_that_changes_between_frames_is_evened_out():
     found, unseen = _median_of_seen(samples, covered, np.stack(lights))
     assert (found == background).all()
     assert not unseen.any()
+
+
+def test_a_moving_frame_and_a_moving_zone_stay_in_time(folder, monkeypatch):
+    path = tuple(FollowPoint(at=n / 4, left=0.05 + n / 8, top=0) for n in range(5))
+    monkeypatch.setattr("pocketmagpie.render.followed", lambda *_: path)
+    corners = [[0, 0], [0.4, 0], [0.4, 1], [0, 1]]
+    shape = {"points": corners, "at": 1, "soft": 0.4, "follow": "none"}
+    shot = {"zones": [{"shape": shape, "grade": {"exposure": -1}}]}
+    clean = background(shot=shot)
+    build(CROSSES, shot=shot)
+    shown = rendered()
+    assert all(off(shown[n], clean[n]) < MOST_OFF for n in range(30))
+
+
+def test_a_flash_in_the_shot_is_no_moving_camera(folder):
+    clean = background()
+    build(FLASHES)
+    assert off(rendered()[20], clean[20]) < MOST_OFF
+
+
+@pytest.mark.parametrize(
+    ("pixels", "turned", "step"),
+    [
+        ("yuv420p", True, (2, 2)),
+        ("yuv422p10le", False, (2, 1)),
+        ("yuv422p10le", True, (1, 1)),
+        ("yuv444p10le", False, (1, 1)),
+    ],
+)
+def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
+    video = tmp_path / "video.mkv"
+    small = ("-f", "lavfi", "-i", "color=s=16x16:d=0.1")
+    ffmpeg(*small, "-c:v", "ffv1", "-pix_fmt", pixels, video)
+    assert chroma_step(video, turned) == step

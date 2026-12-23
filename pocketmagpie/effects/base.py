@@ -658,9 +658,14 @@ def _mask_on_reel(on: Canvas, mask: Mask) -> str:
     )
 
 
-def _ellipse_at(on: Canvas, thing: SoftObject) -> str:
+STAND_IN_HALF_WIDTH, STAND_IN_HALF_HEIGHT = 0.25, 0.2
+
+
+def _stand_in_ellipse(on: Canvas, thing: SoftObject) -> str:
     x, y = thing.at
-    ellipse = f"255*lte(hypot((X/W-{x})/0.15,(Y/H-{y})/0.3),1)"
+    across = f"(X/W-{x})/{STAND_IN_HALF_WIDTH}"
+    down = f"(Y/H-{y})/{STAND_IN_HALF_HEIGHT}"
+    ellipse = f"255*lte(hypot({across},{down}),1)"
     return (
         f"color=black:s={on.width}x{on.height}:r={on.fps},trim=end_frame=1,format=gray,"
         f"geq=lum='{ellipse}',{looped_still(on.fps)},trim=end_frame={on.shot_frames}"
@@ -668,7 +673,7 @@ def _ellipse_at(on: Canvas, thing: SoftObject) -> str:
 
 
 def _object_on_reel(on: Canvas, thing: EffectObject) -> str:
-    drawn = on.matte_of(thing) if on.matte_of else _ellipse_at(on, thing)
+    drawn = on.matte_of(thing) if on.matte_of else _stand_in_ellipse(on, thing)
     inverted = ",negate" if thing.invert else ""
     return f"{drawn}{inverted},{_shown_part(on, on.shot_first_frame)}"
 

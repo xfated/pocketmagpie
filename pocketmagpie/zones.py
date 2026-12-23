@@ -557,17 +557,17 @@ def _drawn(window: Window, frames: list[int]) -> Iterator[bytes]:
 
 def with_object_gone(zones: Sequence[Zone], gone: PointedObject) -> list[Zone]:
     return [
-        _where_the_object_was(zone)
+        _without_its_object(zone)
         if zone.object and zone.object.target == gone.target
         else zone
         for zone in zones
     ]
 
 
-def _where_the_object_was(zone: Zone) -> Zone:
-    whole = {"object": None, "shape": None, "key": None, "invert": False}
+def _without_its_object(zone: Zone) -> Zone:
+    everywhere = {"object": None, "shape": None, "key": None, "invert": False}
     ungraded = {} if zone.invert else {"grade": Grade()}
-    return zone.model_copy(update=whole | ungraded)
+    return zone.model_copy(update=everywhere | ungraded)
 
 
 def stages(

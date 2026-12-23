@@ -1,4 +1,4 @@
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import Field, model_validator
 
@@ -17,6 +17,7 @@ from pocketmagpie.effects.base import (
 
 
 class ErasedObject(EffectObject):
+    reaches_blurred_bars: ClassVar[bool] = True
     soft: Fraction = Field(
         default=0.008, description="The width of the edge, a part of the height."
     )

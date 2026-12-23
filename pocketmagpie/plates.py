@@ -1,6 +1,6 @@
 from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import cv2
 import numpy as np
@@ -14,10 +14,10 @@ from pocketmagpie.cutouts import (
     load_saved,
     resized,
 )
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_layer, layer_path
 from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import ready_proxy
-from pocketmagpie.state import Seconds, UserError, short_fingerprint
+from pocketmagpie.state import Seconds, UserError
 from pocketmagpie.tools import run_tool
 from pocketmagpie.zones import Filmed, cut_out_of_shot
 
@@ -25,7 +25,10 @@ PLATE_VERSION = 1
 MOST_SAMPLES = 25
 CLEAR_OF_THE_OBJECT = 0.01
 AROUND_THE_OBJECT = 0.03
+# A camera on a tripod measured up to 0.0006 of the height on real clips, a careful hand
+# 0.0015 to 0.005.
 MOST_CAMERA_SHIFT = 0.002
+LEAST_COMPARED = 0.5
 MOST_UNSEEN = 0.02
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
@@ -56,7 +59,7 @@ class PixelBox(NamedTuple):
         return picture[..., rows, self.left : self.left + self.wide]
 
 
-class _Object(NamedTuple):
+class _CutObject(NamedTuple):
     cut_out: SavedCutouts
     size: tuple[int, int]
     grow: float
@@ -74,7 +77,7 @@ def clean_plate(
     source: Source,
 ) -> Path:
     cut_out = cut_out_of_shot(filmed, thing)
-    seen = _sampled_frames(filmed, empty)
+    sampled = _sampled_frames(filmed, empty)
     of_shot = _frames_between(filmed, filmed.in_, filmed.out)
     middle = of_shot[len(of_shot) // 2]
     stat = source.path.stat()
@@ -84,21 +87,21 @@ def clean_plate(
         thing.model_dump(mode="json"),
         [filmed.file.id, stat.st_size, source.clip_starts_at, source.to_rgb],
         source.size,
-        [seen, middle, bool(empty), sorted(needed)],
+        [sampled, middle, bool(empty), sorted(needed)],
     ]
     cache = filmed.folder.state / "cache/effects/plates"
-    path = cache / f"plate-{short_fingerprint(made_from, 24)}.mkv"
+    path = layer_path(cache, "plate", made_from)
     if path.exists():
         return path
-    found = _Object(load_saved(cut_out), filmed.size, thing.grow + thing.soft)
-    _refuse_moving_camera(filmed, found, seen, middle, bool(empty))
-    plate = _painted(filmed, found, seen, middle, bool(empty), needed, source)
+    cut_object = _CutObject(load_saved(cut_out), filmed.size, thing.grow + thing.soft)
+    lined_up = _lined_up(filmed, cut_object, sampled, middle, bool(empty))
+    plate = _painted(filmed, cut_object, lined_up, middle, bool(empty), needed, source)
     return cached_layer(
         "plate", made_from, [plate.tobytes()], source.size, filmed.rate, cache, PIXELS
     )
 
 
-def chroma_step(video: Path) -> tuple[int, int]:
+def chroma_step(video: Path, turned: bool) -> tuple[int, int]:
     found = run_tool(
         "ffprobe",
         *("-select_streams", "V:0", "-show_entries", "stream=pix_fmt"),
@@ -106,7 +109,8 @@ def chroma_step(video: Path) -> tuple[int, int]:
     ).decode()
     if "420" in found or found.startswith(("nv12", "p01")):
         return 2, 2
-    return (2, 1) if "422" in found else (1, 1)
+    # ffmpeg turns 4:2:2 upright as 4:4:4.
+    return (2, 1) if "422" in found and not turned else (1, 1)
 
 
 def _frames_between(filmed: Filmed, start: Seconds, end: Seconds) -> list[int]:
@@ -155,9 +159,13 @@ def _decoded(
     )
 
 
-def _refuse_moving_camera(
-    filmed: Filmed, found: _Object, seen: list[int], middle: int, empty: bool
-) -> None:
+def _lined_up(
+    filmed: Filmed,
+    cut_object: _CutObject,
+    sampled: list[int],
+    middle: int,
+    empty: bool,
+) -> list[int]:
     width, height = filmed.size
     proxy = ready_proxy(filmed.folder, filmed.file)
 
@@ -167,45 +175,58 @@ def _refuse_moving_camera(
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
     [still] = gray([middle])
-    clear = np.where(found.covers(middle, CLEAR_OF_THE_OBJECT), 0, 255)
+    clear = np.where(cut_object.covers(middle, CLEAR_OF_THE_OBJECT), 0, 255)
     points = shape_follow.corners(still, clear.astype(np.uint8))
     if not shape_follow.enough(points):
-        return
+        return sampled
     ends = np.array([(0, 0), (width, 0), (0, height), (width, height)], float)
-    for frame, picture in zip(seen, gray(seen), strict=False):
+    kept = []
+    for frame, picture in zip(sampled, gray(sampled), strict=False):
         motion = shape_follow.motion_of(points, still, picture)
-        if motion is not None:
-            shift = np.linalg.norm(shape_follow.moved(ends, motion) - ends, axis=1)
-            if shift.max() <= MOST_CAMERA_SHIFT * height:
-                continue
-        where = "empty" if empty else "the shot"
-        raise UserError(
-            f"erase: the camera moves in {filmed.file.clip}, seen at "
-            f"{frame / filmed.rate:.2f} s of the clip, so the background behind the "
-            f"object would not line up. Fix: use a shot from a camera that stands "
-            f"still, or make {where} a shorter stretch where it does"
-        )
+        if motion is None:
+            continue
+        shift = np.linalg.norm(shape_follow.moved(ends, motion) - ends, axis=1).max()
+        if shift > MOST_CAMERA_SHIFT * height:
+            _refuse_unsteady(
+                filmed, f"at {frame / filmed.rate:.2f} s the camera moves", empty
+            )
+        kept.append(frame)
+    if len(kept) < LEAST_COMPARED * len(sampled):
+        _refuse_unsteady(filmed, "can't tell whether the camera stands still", empty)
+    return kept
+
+
+def _refuse_unsteady(filmed: Filmed, what: str, empty: bool) -> NoReturn:
+    where = "empty" if empty else "the shot"
+    raise UserError(
+        f"erase: {what} in {filmed.file.clip}, so the background behind the object may "
+        "not line up. Fix: use a shot from a camera that stands still, or make "
+        f"{where} a shorter stretch where it does"
+    )
+
+
+def _in_rgb(source: Source, rate: float, frames: Sequence[int], box: PixelBox) -> Deep:
+    crop = f"crop={box.wide}:{box.high}:{box.left}:{box.top}"
+    filters = f"{crop},{source.to_rgb},format={PIXELS}"
+    raw = _decoded(source.path, source.clip_starts_at, rate, frames, filters, PIXELS)
+    return np.frombuffer(raw, "<u2").reshape(-1, 3, box.high, box.wide)
 
 
 def _painted(
     filmed: Filmed,
-    found: _Object,
-    seen: list[int],
+    cut_object: _CutObject,
+    sampled: list[int],
     middle: int,
     empty: bool,
     needed: Collection[int],
     source: Source,
 ) -> Deep:
-    width, height = source.size
-    shown = np.logical_or.reduce([found.covers(frame) for frame in needed])
-
-    def decoded(frames: Sequence[int], box: PixelBox) -> Deep:
-        crop = f"crop={box.wide}:{box.high}:{box.left}:{box.top}"
-        filters = f"{crop},{source.to_rgb},format={PIXELS}"
-        raw = _decoded(
-            source.path, source.clip_starts_at, filmed.rate, frames, filters, PIXELS
-        )
-        return np.frombuffer(raw, "<u2").reshape(-1, 3, box.high, box.wide)
+    whole = PixelBox(0, 0, *source.size)
+    plate: Deep = _in_rgb(source, filmed.rate, [middle], whole)[0].copy()
+    shown = np.logical_or.reduce([cut_object.covers(frame) for frame in needed])
+    if not shown.any():
+        return plate
+    box = _box_around(shown, source.size)
 
     def in_box(mask: Mask) -> Mask:
         full = cv2.resize(
@@ -213,35 +234,41 @@ def _painted(
         )
         return box.of(full) > 0
 
-    plate: Deep = decoded([middle], PixelBox(0, 0, width, height))[0].copy()
-    if not shown.any():
-        return plate
-    box = _box_around(shown, source.size)
-    samples = decoded(seen, box)
+    def hidden_on(frame: int) -> Mask:
+        return in_box(cut_object.covers(frame, CLEAR_OF_THE_OBJECT))
+
+    samples = _in_rgb(source, filmed.rate, sampled, box)
+    nothing = np.zeros((box.high, box.wide), bool)
     covered = np.stack(
-        [
-            np.zeros((box.high, box.wide), bool)
-            if empty
-            else in_box(found.covers(frame, CLEAR_OF_THE_OBJECT))
-            for frame in seen[: len(samples)]
-        ]
+        [nothing if empty else hidden_on(frame) for frame in sampled[: len(samples)]]
     )
     here = box.of(plate)
-    behind_middle = in_box(found.covers(middle, CLEAR_OF_THE_OBJECT))
+    unseen = _put_in_background(here, samples, covered, hidden_on(middle))
+    wanted = in_box(shown)
+    unseen &= wanted
+    _refuse_unseen(filmed, float(unseen.sum()) / float(wanted.sum()))
+    _fill_in(here, unseen)
+    return plate
+
+
+def _put_in_background(
+    here: Deep, samples: Deep, covered: Mask, hidden_here: Mask
+) -> Mask:
     lights = [
-        _light_change(sample, here, hidden | behind_middle)
+        _light_change(sample, here, hidden | hidden_here)
         for sample, hidden in zip(samples, covered, strict=True)
     ]
     background, unseen = _median_of_seen(samples, covered, np.stack(lights))
-    unseen &= in_box(shown)
-    _refuse_unseen(filmed, float(unseen.sum()) / float(in_box(shown).sum()))
-    here[:] = np.where(covered.all(axis=0), here, background)
+    here[:] = np.where(unseen, here, background)
+    return unseen
+
+
+def _fill_in(here: Deep, unseen: Mask) -> None:
     if unseen.any():
         for channel in here:
             channel[:] = cv2.inpaint(
                 channel.copy(), unseen.astype(np.uint8), FILL_RADIUS, cv2.INPAINT_TELEA
             )
-    return plate
 
 
 def _box_around(shown: Mask, size: tuple[int, int]) -> PixelBox:

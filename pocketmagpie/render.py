@@ -1085,6 +1085,48 @@ def timed(before: int, under: list[str]) -> str:
     return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
 
 
+def _picture(
+    folder: Folder,
+    file: File,
+    part: Box,
+    size: tuple[int, int],
+    fps: float,
+    look: Look,
+    final: bool,
+    playback: Playback,
+    span: tuple[int, int],
+    gamma: colour.Gamma | None,
+    shot_moves: Sequence[moves.Use],
+    grading: str,
+    zoned: zones.Zoned | None,
+    surround: compose.Surround,
+    soft: float | list[Key],
+    instance: str = "",
+    stabilising: Stabilising | None = None,
+    plate: compose.Still | None = None,
+) -> tuple[str, str]:
+    filters, inner = compose.prepare(
+        folder,
+        file,
+        part,
+        surround.room(size),
+        fps,
+        look,
+        final,
+        playback,
+        span,
+        gamma,
+        shot_moves,
+        grading=grading,
+        stabilising=stabilising,
+        zoned=zoned,
+        plate=plate,
+    )
+    filters += compose.out_of_focus(soft, inner, size[1], fps, span, instance)
+    mask = compose.corner_mask(surround, inner, size[1], fps, folder.state)
+    return filters, mask
+
+
 def _filters(
     folder: Folder,
     file: File,
@@ -1106,11 +1148,11 @@ def _filters(
     zoned: zones.Zoned | None = None,
     soft: float | list[Key] = 0,
 ) -> list[str]:
-    filters, inner = compose.prepare(
+    filters, mask = _picture(
         folder,
         file,
         part,
-        surround.room(size),
+        size,
         fps,
         look,
         final,
@@ -1118,12 +1160,12 @@ def _filters(
         span,
         gamma,
         shot_moves,
-        grading=grading,
+        grading,
+        zoned,
+        surround,
+        soft,
         stabilising=stabilising,
-        zoned=zoned,
     )
-    filters += compose.out_of_focus(soft, inner, size[1], fps, span, "")
-    mask = compose.corner_mask(surround, inner, size[1], fps, folder.state)
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = timed(before, under) if under else "null"
@@ -1384,8 +1426,8 @@ class Shoot:
         box = collage.cell_pixels(shown, cell, self.size)
         padded = collage.even_size(box)
         part = self._cell_part(cell, padded)
-        cell_source = self._source_size(
-            file, self._cell_reads_original(file, part, box)
+        cell_source = compose.source_size(
+            self.folder, file, self._cell_reads_original(file, part, box)
         )
         box_seen = collage.seen_in(
             collage.taken_by_crop(part, cell_source),
@@ -1396,7 +1438,9 @@ class Shoot:
         width, height = self.size
         subject, crop = self._framing_after(shown, cell)
         shot_part = view(file.video, width / height, subject, crop, "fill")
-        source = self._source_size(file, reads_original(file, self.final))
+        source = compose.source_size(
+            self.folder, file, reads_original(file, self.final)
+        )
         frame_seen = collage.seen_in(
             collage.taken_by_crop(shot_part, source),
             compose.inner_size(file, shot_part, self.size),
@@ -1438,12 +1482,6 @@ class Shoot:
         return self.final and not collage.from_proxy(
             compose.pixels(file, part), self._proxy(file), box
         )
-
-    def _source_size(self, file: File, original: bool) -> tuple[int, int]:
-        assert file.video
-        if original:
-            return file.video.width, file.video.height
-        return proxy_size(self.folder, file)
 
     def _cell_segment(
         self,
@@ -1536,11 +1574,13 @@ class Shoot:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
         shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        surround = self._surround(clip)
+        covers_bars = thing.reaches_blurred_bars and surround.behind == "blur"
         placed_as = compose.geometry(
             self.folder,
             file,
             self._part(clip, file),
-            self._surround(clip).room(self.size),
+            surround.room(self.size),
             fps,
             self.final,
             playback,
@@ -1555,6 +1595,7 @@ class Shoot:
             fps,
             span[1],
             playback.reverse,
+            "#ffffff" if covers_bars else "black",
         )
 
     def _plate(
@@ -1578,6 +1619,8 @@ class Shoot:
         filmed = zones.Filmed.of(self.folder, file, clip)
         played = frames_of_shot(clip, file, fps, playback, span, None, filmed)
         in_reel_order = played[::-1] if playback.reverse else played
+        assert file.video
+        turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
         path, start, _ = _source_of(
             self.folder, compose.Fed(0.0, file, 0.0, 1), self.final
         ).played
@@ -1585,7 +1628,7 @@ class Shoot:
             path,
             float(start),
             compose.converted(self.folder, file, self.final, None)[1],
-            compose.source_size(self.folder, file, self.final),
+            compose.source_size(self.folder, file, reads_original(file, self.final)),
         )
         last = len(in_reel_order) - 1
         needed = {in_reel_order[min(slot, last)] for slot in shown}
@@ -1604,11 +1647,11 @@ class Shoot:
             amounts=self._amounts(number, span),
         )
         surround = self._surround(clip)
-        chain, inner = compose.prepare(
+        chain, corners = _picture(
             self.folder,
             file,
             self._part(clip, file),
-            surround.room(size),
+            size,
             fps,
             self.cut.settings.look,
             self.final,
@@ -1616,12 +1659,13 @@ class Shoot:
             span,
             clip.gamma,
             clip.moves,
-            grading=graded.grading,
-            zoned=graded.zoned,
-            plate=compose.Still(plate, plates.chroma_step(path)),
+            graded.grading,
+            graded.zoned,
+            surround,
+            clip.soft,
+            instance,
+            plate=compose.Still(plate, plates.chroma_step(path, turned)),
         )
-        chain += compose.out_of_focus(clip.soft, inner, size[1], fps, span, instance)
-        corners = compose.corner_mask(surround, inner, size[1], fps, self.folder.state)
         around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
         return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
 

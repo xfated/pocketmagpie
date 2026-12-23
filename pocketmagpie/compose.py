@@ -313,9 +313,9 @@ def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
     )
 
 
-def source_size(folder: Folder, file: File, final: bool) -> tuple[int, int]:
+def source_size(folder: Folder, file: File, original: bool) -> tuple[int, int]:
     assert file.video
-    if reads_original(file, final):
+    if original:
         return file.video.width, file.video.height
     return proxy_size(folder, file)
 
@@ -323,6 +323,13 @@ def source_size(folder: Folder, file: File, final: bool) -> tuple[int, int]:
 class Still(NamedTuple):
     rgb: Path
     chroma_step: tuple[int, int]
+
+    def played(self, frames: int, fps: float) -> str:
+        # In microseconds, the frames would miss those of a zone's mask in maskedmerge.
+        frame_counted = f"loop=loop=-1:size=1,settb=1/{fps},setpts=N"
+        return (
+            f"{colour.movie_filter(self.rgb)},{frame_counted},trim=end_frame={frames},"
+        )
 
     def crop(self, across: str, down: str, x: str, y: str) -> str:
         # crop moves to whole chroma samples in YUV, but to any pixel in RGB.
@@ -370,7 +377,7 @@ def geometry(
     if plate:
         cropping = plate.crop(wide, high, x, y)
     if stabilising:
-        whole = source_size(folder, file, final)
+        whole = source_size(folder, file, reads_original(file, final))
         scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
         mask_cropping = stabilised(stabilising, first, scaled) + cropping
     working, moving = tuple(inner), ""
@@ -390,6 +397,7 @@ def mask_over_shot(
     fps: float,
     frames: int,
     reverse: bool,
+    bars: str = "black",
 ) -> str:
     filters = shown_mask(mask, placed_as.mask_cropping, placed_as.working, fps)
     filters += f",{READY_TO_PAD},{HOLD_LAST},trim=end_frame={frames}"
@@ -398,7 +406,7 @@ def mask_over_shot(
     if placed_as.moving:
         wide, high = placed_as.inner
         filters += f",{placed_as.moving},scale={wide}:{high}:flags=bilinear"
-    return f"{filters},{_pad(size, 'black', EVEN_MIDDLE)},format=gray"
+    return f"{filters},{_pad(size, bars, EVEN_MIDDLE)},format=gray"
 
 
 def out_of_focus(
@@ -453,7 +461,7 @@ def prepare(
 ) -> tuple[str, list[int]]:
     first = span[0]
     if plate:
-        timed = f"{colour.movie_filter(plate.rgb)},{looped_still(fps)},trim=end_frame={span[1]},"
+        timed = plate.played(span[1], fps)
         prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
     else:
         timed = played(playback, stabilising.span if stabilising else span, fps)

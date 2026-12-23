@@ -10,6 +10,10 @@ from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_frames
 
 
+def layer_path(cache: Path, name: str, made_from: object) -> Path:
+    return cache / f"{name}-{short_fingerprint(made_from, 24)}.mkv"
+
+
 def cached_layer(
     name: str,
     made_from: object,
@@ -19,7 +23,7 @@ def cached_layer(
     cache: Path,
     pixels: str = "gray",
 ) -> Path:
-    output = cache / f"{name}-{short_fingerprint(made_from, 24)}.mkv"
+    output = layer_path(cache, name, made_from)
     if output.exists():
         return output
     refuse_links(output)
