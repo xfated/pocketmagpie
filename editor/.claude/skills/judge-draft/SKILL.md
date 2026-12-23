@@ -70,7 +70,7 @@ Then read all the sheets in one go.
 
    Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"` (ids with
    commas between), or `bad`. Say what you saw and not what was meant. A place changes its look
-   with the edit, and then it comes back. Fix a bad one, or replace it with something plainer, and
+   with the edit, and then it comes back. Fix a bad one, or do the same job another way, and
    vet it again. The user never sees a draft with a place that is bad or not vetted.
 3. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
    half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
@@ -95,8 +95,8 @@ Then read all the sheets in one go.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
-  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) is not
-  repeated within four bars, every heavy transition has a sound near its cut unless it was
+  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) that comes
+  back soon is part of a chain or has a reason, every heavy transition has a sound near its cut unless it was
   left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
   draft's stills.
 - Each change in `song_parts` is seen as well as heard: a cut on it, or something in
@@ -106,6 +106,7 @@ Then read all the sheets in one go.
   `shortest` and `longest`. When they are much the same, recut (craft, "Pacing"), unless the
   pitch chose an even pace.
 - Each shot follows from the one before, as its `link` in the pitch says.
+- The thread (craft) can be followed on the sheet of shots alone, from the opening to the ending.
 - Each strong moment in `unused_moments` has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
@@ -129,7 +130,10 @@ Then read all the sheets in one go.
   meant, and no shot is too dark or falls out of it. When the video still looks like it came
   from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated or unfinished, and fix it.
+  template, dated, unfinished or too safe, and fix it. Plain cuts are too safe where nothing links
+  them and neither the mode nor the reference asks for them.
+- A line, grid or caption leaves when its job is done and never covers the best picture. Check
+  that a caption which stays can be read over its busiest shot.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
   used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.

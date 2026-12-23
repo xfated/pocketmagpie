@@ -13,8 +13,10 @@ footage and the user's comments, and the pitch says why.
 Whatever the mode, the user can post what you show them as it is, without checking it, and it
 looks like the work of a good creator today:
 
-- The footage carries it. An effect moves the footage or answers something in it. One that
-  would sit just as well on anyone's clips looks like a template: leave it out.
+- The footage carries it, and the edit does something with it that the viewer hasn't seen a
+  hundred times. The best effects come out of what is in the shot: its light, its edge, the way
+  it moves. When an effect would sit just as well on anyone's clips, don't drop it: find what in
+  these clips it could start from. If nothing is there, choose one that does start from them.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
 - Colour and light look meant: skin looks right, and the shots of one part match. Footage that
@@ -25,8 +27,11 @@ An old look is fine when it is the idea, such as home video, and wrong when it i
 
 What looks current changes, and what you learned has a date. Take it first from what this user
 shows you: their references, the techniques they saved, the drafts they picked and their newest
-taste notes. When nothing there tells you, keep it plain rather than guess at a trend, and ask
-for a video they like when you show the draft.
+taste notes. When nothing there tells you, ask for a video they like when you show the draft.
+
+**Playing safe is a fault too.** Clean and forgettable is not what they asked for. In a creative
+reel, build the bold version first, look at the draft, and tone down only what fails there. In a
+simple or cinematic video, put that boldness into which shots you choose and how long they run.
 
 ## Story
 
@@ -55,6 +60,22 @@ A match of shapes works only when a viewer sees it at phone size without being t
 clear outline, about as big and in about the same place in both shots. When you have to look
 for it on the sheet, link the two shots another way and use a plain cut.
 
+**One thread through the whole video.** A video feels like one hand made it when one thing from
+this footage runs through it: a light, a colour, a shape, a line, a movement, a person, an object
+or the title itself. The viewer meets it early, meets it again changed, and finds it at the end.
+
+- Choose it from what several clips really hold, never from an effect you would like to use.
+- The links that matter carry it. Each starts from something seen in one shot and ends on
+  something seen in the next, in its place, size and colour: a red umbrella closes and a red door
+  opens there. Something may also come in from off the frame, but it always lands on something.
+- It changes each time, most at the strongest turns of the song.
+- Many edits spend their ideas in the first half and end as a row of nice shots. Give the last
+  third as much invention, and let the ending answer the opening in the picture, not only in words.
+
+**Chain the moves.** In the strongest stretches each move leaves something on the screen that the
+next one starts from, so one idea carries several shots (effects, **Chains**). Plan one or two where
+the song asks for them, with a held shot before or after.
+
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
 searching, and you lose them:
@@ -72,7 +93,7 @@ searching, and you lose them:
 
 Group like shots before you order them, and change the shot size inside a group. A group can
 build and then open up: a collage of footsteps, then one shot that pans from feet to the full
-body. Break the chain only on purpose, best where the song changes.
+body. Break the group only on purpose, best where the song changes.
 
 ## Shots
 
@@ -153,8 +174,6 @@ body. Break the chain only on purpose, best where the song changes.
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with
   several, along the light that is already there.
 - A change of look marks a change of part, such as night after day, or the past.
-- Ask what each effect does for the idea. One that does nothing makes the reel look
-  cheaper.
 
 ### What makes it look filmed
 

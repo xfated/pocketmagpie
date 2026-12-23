@@ -1357,10 +1357,10 @@ class CheckSettings(State):
         "The first real run, on one song, felt flat at 0.17 and right at 0.42.",
     )
     transition_kinds: int = Field(
-        default=3,
+        default=7,
         ge=0,
         description="The most kinds of transition, not counting cuts, before the draft "
-        "check names them. Editors commonly advise two or three styles at most.",
+        "check names them. A reel with about 7 was called coherent by the person it was made for.",
     )
     reference_cuts: Seconds = Field(
         default=0.05,

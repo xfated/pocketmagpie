@@ -6,15 +6,15 @@ description: What each energetic technique is for, what sound sells it, and a re
 # Effects that make a reel lively
 
 You never wait for the user to name a technique. Choose from what the footage and the song
-allow, say in the pitch why, and use each one the same way every time it comes back. These
-are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the reel's time. A transition's
+allow, say in the pitch why, and use a plain one the same way every time it comes back. One
+that carries the thread changes each time (craft). These are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the reel's time. A transition's
 `length` can be left out, and is then its default, which `pmag transitions` shows.
 
 ## How to choose
 
 - Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
   carries motion across a cut, a flash marks a beat, a tile change says "another place, same
-  trip". An effect with no job is noise.
+  trip". Two or three that hand something on beat any single one (**Chains**).
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
 - Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
@@ -53,8 +53,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   peak there, with the cut on the same time. Where the song has neither words nor beats at
   that moment, don't pick a round second in silence: say that the time is a guess and ask the
   owner which word or moment it should hit.
-- Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
-  one accent colour for flashes and lines.
+- One accent colour for flashes and lines. Heavy transitions (zoom, push, tiles) may follow each
+  other in a chain; scattered over the reel with nothing between them, they wear out.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
@@ -101,8 +101,8 @@ look for. Read the files of all the recipes you mean to use in one go.
 
 A join says the most when something of this shot becomes something of the next. Look for what the
 shot leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
-start the next thing from exactly that, in the same place, at the same speed. Keep it up to the last
-shot: a video that chains its first half and then only cuts feels unfinished. Such as:
+start the next thing from exactly that, in the same place, at the same speed. When you plan two
+chains, put one in the last third. Such as:
 
 - **A move goes on.** A bird, a train or a pan leaves one way: a push with blur the same way, then a
   shot that moves that way, its `speed` keyed from fast to normal as it lands.
