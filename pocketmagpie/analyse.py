@@ -25,7 +25,7 @@ from pocketmagpie.motion import (
     window_edges,
 )
 from pocketmagpie.presets import fit
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import analysis_folder
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.state import (
@@ -91,7 +91,7 @@ class Shots(State):
 
 
 def _shots_path(folder: Folder) -> Path:
-    return project_folder(folder) / "shots.json"
+    return analysis_folder(folder) / "shots.json"
 
 
 def analysed(folder: Folder) -> bool:
@@ -125,7 +125,7 @@ def analyse_step(folder: Folder) -> Step:
         motion = folder_settings(folder).motion
         return found | {"motion": motion.model_dump_json()}
 
-    return Step("analyse", project_folder(folder) / "stamps", inputs)
+    return Step("analyse", analysis_folder(folder) / "stamps", inputs)
 
 
 def analyse(folder: Folder) -> Shots:

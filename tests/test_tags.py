@@ -4,7 +4,7 @@ import pytest
 from helpers import every_page
 from test_moments import add, make_folder, pmag
 
-from pocketmagpie import tags
+from pocketmagpie import presets, tags
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import set_note
 from pocketmagpie.state import UserError, activities
@@ -382,3 +382,13 @@ def test_a_clip_without_tags_is_told_how_to_get_one(folder, watched):
     for clip in ("c001", "c002", "c003"):
         watched[clip] = [part("Nothing much.")]
     assert "Fix: pmag tags add" in pmag("tags", "list", "c001").stdout
+
+
+def test_tagged_clips_checks_the_presets_once(folder, monkeypatch):
+    loaded = []
+    real = presets._checked
+    monkeypatch.setattr(
+        presets, "_checked", lambda merged: loaded.append(1) or real(merged)
+    )
+    tags.tagged_clips(folder)
+    assert len(loaded) == 1

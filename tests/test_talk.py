@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from pocketmagpie import chat, shell, talk, tools
-from pocketmagpie.state import UserError, open_folder
+from pocketmagpie import chat, shell, talk, tools, tracks
+from pocketmagpie.state import UserError, active_folder, open_folder
 
 FAKE = f"""#!{sys.executable}
 import json, os, signal, sys, time
@@ -16,6 +16,7 @@ text = sys.stdin.read()
 args = sys.argv[1:]
 with (here / "calls.jsonl").open("a") as calls:
     facts = dict(args=args, text=text, actor=os.environ["PMAG_ACTOR"], cwd=os.getcwd())
+    facts["track"] = os.environ["PMAG_TRACK"]
     facts["pid"] = os.getpid()
     if text == "stubborn":
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -197,3 +198,47 @@ def test_a_terminal_is_told_that_claude_works_in_the_page(
         shell.chat_to_join()
     claude.go()
     said(talking, folder)
+
+
+def test_a_waiting_message_that_cannot_be_saved_is_still_shown(
+    claude, folder, talking, monkeypatch
+):
+    talking.send(folder, "slow")
+    talking.send(folder, "next")
+    real, failed = talk._add, []
+
+    def add(folder, line=None, session=None):
+        if line and line.text == "next" and not failed:
+            failed.append(True)
+            raise OSError("disk full")
+        real(folder, line, session)
+
+    monkeypatch.setattr(talk, "_add", add)
+    claude.go()
+    assert said(talking, folder)[-2:] == [
+        ("you", "next"),
+        ("pmag", "OSError: disk full"),
+    ]
+
+
+def test_a_message_can_hold_a_joined_emoji(claude, folder, talking):
+    family = "\U0001f468\u200d\U0001f469"
+    talking.send(folder, family)
+    assert said(talking, folder)[0] == ("you", family)
+
+
+def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
+    claude, folder, talking
+):
+    talking.send(folder, "slow")
+    until(claude)
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    assert talking.state(reel) == {"lines": [], "working": False, "waiting": False}
+    talking.send(reel, "hello")
+    claude.go()
+    until(lambda: not talking.state(reel)["waiting"])
+    until(lambda: not talking.state(reel)["working"])
+    assert said(talking, folder) == [("you", "slow"), ("claude", "Heard slow")]
+    assert said(talking, reel) == [("you", "hello"), ("claude", "Heard hello")]
+    assert [call["track"] for call in claude()] == [folder.track, reel.track]

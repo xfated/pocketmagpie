@@ -200,11 +200,38 @@ def test_taking_back_a_tick_leaves_the_clip_out_again(folder, claude, put_back):
     assert rows()["c001"]["ticked"] is False and "changed" not in rows()["c001"]
 
 
-def test_picks_saved_before_the_new_fields_are_still_undone(folder):
-    saved = {"ticked": True, "actor": "claude", "before": "unset"}
-    (folder.state / "picks.json").write_text(json.dumps({"picks": {"a": saved}}))
-    assert pmag("picks", "undo") == {"undone": ["c001"]}
-    assert ticked() == []
+@pytest.mark.parametrize("asked", [[], ["--asked"]], ids=["own", "owners"])
+def test_taking_a_change_back_keeps_the_new_part_and_reason(folder, claude, asked):
+    use_clips(folder, "a", "b")
+    if asked:
+        pmag("picks", "tick", "c001")
+    claude()
+    pmag("picks", "untick", "c001", *asked)
+    pmag("picks", "tick", "c001", "--part", "1-2", "--why", "better", *asked)
+    row = rows()["c001"]
+    assert (row["ticked"], row["part"], row["why"]) == (True, [1, 2], "better")
+    assert "changed" not in row
+
+
+def test_taking_a_change_back_does_not_move_the_owners_part(folder, claude):
+    pmag("picks", "tick", "c001", "--part", "1-2")
+    claude()
+    pmag("picks", "untick", "c001", "--asked")
+    assert "--asked" in fails("picks", "tick", "c001", "--part", "2-3")
+
+
+def test_undo_knows_whose_part_it_puts_back(folder, claude):
+    claude()
+    pmag("picks", "tick", "c001", "--part", "1-2")
+    claude("you-ui")
+    pmag("picks", "tick", "c001")
+    claude()
+    pmag("picks", "untick", "c001", "--asked")
+    claude("you-ui")
+    pmag("picks", "undo")
+    claude()
+    pmag("picks", "tick", "c001", "--part", "2-3")
+    assert rows()["c001"]["part"] == [2, 3]
 
 
 def test_claude_does_not_move_the_owners_part_unless_asked(folder, claude):

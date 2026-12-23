@@ -12,7 +12,15 @@ import pytest
 from helpers import ffmpeg
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, health, samples, server, techniques, tools
+from pocketmagpie import (
+    chat,
+    health,
+    samples,
+    server,
+    techniques,
+    tools,
+    tracks,
+)
 from pocketmagpie.assemble import (
     Clip,
     Head,
@@ -22,7 +30,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
-from pocketmagpie.notes import set_note
+from pocketmagpie.notes import set_brief, set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import (
@@ -31,6 +39,7 @@ from pocketmagpie.project import (
     project_folder,
 )
 from pocketmagpie.proxies import proxy_path
+from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, Waveform
@@ -502,6 +511,8 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
     assert post(address, "proxies", **project)[0] == 400
+    assert post(address, "tracks/new", **project, name="Grand")[0] == 200
+    assert first()["ours"] is True
     assert post(address, "stop", **project)[0] == 200
     working.join()
     assert answers == [(400, {"error": "Stopped."})]
@@ -998,3 +1009,57 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
     assert silent["peaks"] == [0, 0, 0, 0]
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
+
+
+def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, folder):
+    here = str(folder.root)
+    assert status(address)["track"] == {
+        "id": "first",
+        "name": "First track",
+        "count": 1,
+    }
+    code, made = post(address, "tracks/new", folder=here, track="first", name="Grand")
+    assert (code, made["current"]["id"]) == (200, "grand")
+    assert status(address)["track"] == {"id": "grand", "name": "Grand", "count": 2}
+    code, answer = post(
+        address, "tracks/switch", folder=here, track="first", name="grand"
+    )
+    assert (code, "reload the page" in answer["error"]) == (400, True)
+    code, _ = post(address, "tracks/switch", folder=here, track="grand", name="first")
+    assert code == 200
+    post(address, "tracks/rename", folder=here, name="grand", to="Big")
+    post(address, "tracks/remove", folder=here, name="Big")
+    post(address, "tracks/restore", folder=here, name="Big", to="Bigger")
+    post(address, "tracks/new", folder=here, name="Copy", copy=True)
+    listed = json.loads(ask(address, "/api/tracks")[2])
+    assert [each["name"] for each in listed["tracks"]] == [
+        "First track",
+        "Bigger",
+        "Copy",
+    ]
+    assert [line.command for line in activities(folder)][:2] == [
+        "track new <text>",
+        "track switch <text>",
+    ]
+
+
+def test_a_long_running_app_follows_every_switch(folder):
+    with recorded("app"):
+        server._follow_the_users_track()
+        assert active_folder().track == "first"
+        tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
+        assert active_folder().track == "grand"
+
+
+def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeypatch):
+    place = references_folder(folder)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / "couple.mp4").touch()
+    monkeypatch.setattr(server, "newest_reference", lambda _: "scenic")
+    assert server._followed_reference(folder) == "scenic"
+    set_brief(folder, {"reference": "couple"})
+    assert server._followed_reference(folder) == "couple"
+    set_brief(folder, {"reference": "a film I like"})
+    assert server._followed_reference(folder) == "scenic"
+    (folder.own / "brief.json").write_text("{")
+    assert server._followed_reference(folder) == "scenic"

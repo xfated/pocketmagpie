@@ -893,6 +893,54 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
 - `--json` (bool): Print a short JSON result.
 
+### pmag track
+
+Separate videos from the same footage: each track has its own brief, song, settings, pitches, cut and drafts.
+
+### pmag track list
+
+Show the tracks of the folder, and which one the user is on.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag track new
+
+Make a track and open it. Notes, shots and proxies are shared by all.
+
+- `<name>` (str, required)
+- `--copy` (bool): Start with this track's brief, song, settings, pitches and cut.
+- `--json` (bool): Print a short JSON result.
+
+### pmag track switch
+
+Open another track.
+
+- `<name>` (str, required): Its name, or its id.
+- `--json` (bool): Print a short JSON result.
+
+### pmag track rename
+
+Give a track another name.
+
+- `<name>` (str, required): Its name, or its id.
+- `<new-name>` (str, required)
+- `--json` (bool): Print a short JSON result.
+
+### pmag track remove
+
+Take a track off the list. Nothing on disk is deleted.
+
+- `<name>` (str, required): Its name, or its id.
+- `--json` (bool): Print a short JSON result.
+
+### pmag track restore
+
+Bring a removed track back.
+
+- `<name>` (str, required): Its name, or its id.
+- `--as` (str): Bring it back under this name.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag notes
 
 What was seen in each clip.
@@ -1106,7 +1154,7 @@ Tick clips to go in the video. Ticking a left-out clip brings it back and makes 
 - `<names>` (list[str], repeatable, required): Such as c001 c002.
 - `--part` (str): START-END in seconds of the one clip, such as 1.2-4.5.
 - `--why` (str): A short reason, about one clip.
-- `--asked` (bool): Only when the owner asked for it in words: change a tick they saved with the other value.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag picks untick
@@ -1114,7 +1162,7 @@ Tick clips to go in the video. Ticking a left-out clip brings it back and makes 
 Take clips out of the video.
 
 - `<names>` (list[str], repeatable, required): Such as c001 c002.
-- `--asked` (bool): Only when the owner asked for it in words: change a tick they saved with the other value.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag picks good

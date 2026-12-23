@@ -1,10 +1,9 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field
 
 from pocketmagpie.assemble import last_revision, used_files
 from pocketmagpie.moments import moment_actions
@@ -15,6 +14,7 @@ from pocketmagpie.scan import File
 from pocketmagpie.state import (
     OWNER_ACTORS,
     Folder,
+    Reading,
     Seconds,
     State,
     UserError,
@@ -23,6 +23,7 @@ from pocketmagpie.state import (
     locked,
     refuse_claude,
     said_by,
+    strictly,
 )
 
 WHY_LENGTH = 200
@@ -38,23 +39,18 @@ class Pick(State):
     part: Part | None = None
     why: str | None = None
     actor: str | None = None
-    at: AwareDatetime | None = None
     before: Was | None = None
     before_actor: str | None = None
     before_part: Part | None = None
-    before_ticked: bool | None = None
+    before_part_by_claude: bool = False
+    before_ticked: bool = False
     before_left_out: bool = False
     part_by_claude: bool = False
 
     def forget_before(self) -> None:
         self.before = self.before_actor = self.before_part = None
-        self.before_ticked, self.before_left_out = None, False
-
-    def was_ticked(self, default_now: bool) -> bool:
-        if self.before_ticked is not None:
-            return self.before_ticked
-        saved = WAS_TICKED[self.before or "unset"]
-        return default_now if saved is None else saved
+        self.before_ticked = self.before_left_out = False
+        self.before_part_by_claude = False
 
 
 class Picks(State):
@@ -104,7 +100,7 @@ class Defaults(NamedTuple):
 
 
 def _path(folder: Folder) -> Path:
-    return folder.state / "picks.json"
+    return folder.own / "picks.json"
 
 
 def _saved(folder: Folder) -> Picks:
@@ -113,17 +109,17 @@ def _saved(folder: Folder) -> Picks:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[dict[str, Pick]]:
-    with locked(folder.state / "stamps/picks.lock"):
+    with locked(folder.own / "stamps/picks.lock"):
         saved = _saved(folder)
         yield saved.picks
         saved.save(_path(folder))
 
 
-def _defaults(folder: Folder) -> Defaults:
+def _defaults(folder: Folder, read: Reading = strictly) -> Defaults:
     cut = last_revision(folder)
     return Defaults(
         in_cut=used_files(cut) if cut else set(),
-        good={moment.file for moment in moment_actions(folder)},
+        good=read(lambda: {moment.file for moment in moment_actions(folder)}, set()),
         has_cut=cut is not None,
         left_out=left_out_files(folder),
     )
@@ -139,8 +135,9 @@ def _change(pick: Pick) -> Literal["added", "taken_out"] | None:
     return "added" if pick.ticked else "taken_out"
 
 
-def pick_rows(folder: Folder) -> dict[str, PickRow]:
-    saved, defaults = _saved(folder).picks, _defaults(folder)
+def pick_rows(folder: Folder, read: Reading = strictly) -> dict[str, PickRow]:
+    saved = read(lambda: _saved(folder).picks, {})
+    defaults = _defaults(folder, read)
     rows = {}
     for file in clips(folder):
         assert file.clip
@@ -225,17 +222,22 @@ def _refuse_the_owners_ticks(
         )
 
 
+def _owners_part(pick: Pick) -> Part | None:
+    if pick.actor in OWNER_ACTORS and pick.ticked and not pick.part_by_claude:
+        return pick.part
+    taken_out = pick.before_actor in OWNER_ACTORS and not pick.ticked
+    if taken_out and pick.before_ticked and not pick.before_part_by_claude:
+        return pick.before_part
+    return None
+
+
 def _refuse_the_owners_parts(
     saved: dict[str, Pick], files: list[File], part: Part
 ) -> None:
     clashes = [
         str(file.clip)
         for file in files
-        if (pick := saved.get(file.id))
-        and pick.actor in OWNER_ACTORS
-        and pick.ticked
-        and pick.part not in (None, part)
-        and not pick.part_by_claude
+        if (pick := saved.get(file.id)) and _owners_part(pick) not in (None, part)
     ]
     if clashes:
         raise UserError(
@@ -251,18 +253,19 @@ def _remember_before(pick: Pick, ticked: bool, was: bool, left_out: bool) -> Non
         pick.before = names[pick.ticked]
         pick.before_actor, pick.before_part = pick.actor, pick.part
         pick.before_ticked, pick.before_left_out = was, left_out
+        pick.before_part_by_claude = pick.part_by_claude
 
 
 def _put_back(pick: Pick, default_now: bool) -> None:
     saved = WAS_TICKED[pick.before or "unset"]
-    was = pick.was_ticked(default_now)
+    was = pick.before_ticked
     if saved is None and not pick.before_left_out and was != default_now:
         pick.ticked, pick.actor = was, actor()
     else:
         pick.ticked = saved
         pick.actor = None if saved is None else pick.before_actor
     pick.part, pick.why = pick.before_part, None
-    pick.part_by_claude = pick.before_actor == "claude" and pick.part is not None
+    pick.part_by_claude = pick.before_part_by_claude
     pick.forget_before()
 
 
@@ -274,21 +277,23 @@ def _ticked_by_claude(
     part: Part | None,
     why: str | None,
 ) -> bool:
-    if pick.before is not None and ticked == pick.was_ticked(default_now):
-        leave_out = pick.before_left_out
+    leave_out = False
+    if pick.before is not None and ticked == pick.before_ticked:
+        leave_out = left_out = pick.before_left_out
         _put_back(pick, default_now)
-        return leave_out
+        if not (part or why):
+            return leave_out
     was = not left_out and (default_now if pick.ticked is None else pick.ticked)
     _remember_before(pick, ticked, was, left_out)
     same = pick.ticked == ticked
     if not (same and pick.actor in OWNER_ACTORS):
-        pick.actor, pick.at = actor(), datetime.now().astimezone()
+        pick.actor = actor()
     pick.why = why or (pick.why if same else None)
     pick.ticked = ticked
     if part and part != pick.part:
         pick.part_by_claude = True
     pick.part = (part or pick.part) if ticked else None
-    return False
+    return leave_out
 
 
 def _ticked_by_owner(
@@ -299,7 +304,7 @@ def _ticked_by_owner(
     if part:
         pick.part_by_claude = False
     pick.part = (part or pick.part) if ticked else None
-    pick.actor, pick.at = actor(), datetime.now().astimezone()
+    pick.actor = actor()
     pick.forget_before()
 
 

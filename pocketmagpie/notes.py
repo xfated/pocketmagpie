@@ -81,6 +81,9 @@ def place_rule(text: str) -> str | None:
     return next((rule for rule, p in _PLACES.items() if re.search(p, text)), None)
 
 
+ZERO_WIDTH_JOINER = "\u200d"
+
+
 def is_invisible(char: str) -> bool:
     return unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp")
 
@@ -91,12 +94,13 @@ def checked_text(
     text = text.strip()
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
-    seen = text.translate(str.maketrans("", "", "\r\n\t")) if lines else text
+    joined = text.replace(ZERO_WIDTH_JOINER, "")
+    seen = joined.translate(str.maketrans("", "", "\r\n\t")) if lines else text
     if any(is_invisible(char) for char in seen):
         kind = "visible text" if lines else "one paragraph of visible text"
         ending = "." if lines else ", without line breaks."
         raise UserError(f"{noun} is {kind}{ending}")
-    if rule := place_rule(text):
+    if rule := place_rule(joined if lines else text):
         raise UserError(
             "Saved text never says where a clip was filmed, "
             f"and this has {rule}. Fix: describe what is seen instead"
@@ -153,7 +157,7 @@ def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
 
 
 def brief(folder: Folder) -> Brief:
-    path = folder.state / "brief.json"
+    path = folder.own / "brief.json"
     return Brief.load(path) if path.exists() else Brief()
 
 
@@ -182,5 +186,5 @@ def set_brief(folder: Folder, changes: dict[str, str | list[str] | bool]) -> Bri
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
         made = brief(folder).model_copy(update=checked | stamp)
-        made.save(folder.state / "brief.json")
+        made.save(folder.own / "brief.json")
     return made
