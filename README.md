@@ -79,8 +79,8 @@ If you'd rather decide along the way, leave out the last sentence. Claude then a
 questions and shows you some ideas to choose from before it edits.
 
 The app opens in your browser beside the chat, so you can watch the draft there. To change
-something, say it in the chat. Or open **Review** in the app, click on the picture to leave
-comments, and tell Claude you have. For example:
+something, say it in the chat. Or open **Watch** in the app, click on the picture to leave
+notes, and tell Claude you have. For example:
 
 > The start is too slow. Drop the car park shot, and hold the lake a bit longer.
 
@@ -144,81 +144,65 @@ folder and ask: "color grade everything in this folder". `pmag claude-skill --re
 
 ## A tour of the app
 
-The app is where you watch, decide and export. Claude and the commands do the editing; the
-app shows you what they did. `pmag chat` opens it, or run `pmag app`.
+The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app`. Everything
+you need while making a video is on it, so you don't have to go back to the terminal.
 
-The pictures below are from an earlier version, so some tabs are missing in them.
+**The little planet** is where you start. It says what is happening now and what to do next.
+Press the name of your trip on any page to come back here. **Your trips** opens another folder.
 
-### Pitches: choose an idea
+**Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
+it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
+This uses your own Claude Code, so sign in to it once first. Claude is either in the page or in
+`pmag chat`, never in both at once.
 
-When you ask Claude for ideas, each one shows up here as a column: the idea, the shots with a
-still of each, and what it would need. Choose the one you like, or send one back with a few
-words on why. Claude sees your choice and your words the next time it looks.
+### Scenes: choose what goes in
 
-### Review: watch the draft
+Every scene of your trip, grouped by what is in it. A tick means that it is in the video, and a ★
+marks a good moment, used or not. Claude ticks first, then you change what you like: one scene or
+a whole group. Claude never undoes your ticks unless you ask, and when it changes some, the page
+says how many and offers **Undo**.
 
-Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
-says which part of which file it uses and why it was picked. Click or tap anywhere on the
-picture to comment on that spot, press **C** to comment on the moment that you are at, or
-drag along the timeline to comment on a part. **Escape** leaves the comment box. The list shows
-the comments on the draft that is open, and **Earlier draft** and **Newer draft** above it switch
-between drafts. Claude reads your comments, sees the spot
-you clicked, and says what it changed. **Keep** marks a moment, part or spot that you
-like: it asks for no change, and Claude leaves it as it is in later drafts. With a
-reference video in the project, hold **R** (or press and hold **Inspo (R)**) to see it over the draft
-at the same second.
+Fold a group down to its title when you don't need it. The magnifier searches, and groups the
+scenes by day. Press a scene to play it, choose the part to use, change its tags, or correct what
+Claude thinks it shows.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />
-  <img src="docs/screenshots/review-light.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" />
-</picture>
+What you changed waits in the bar at the top. **Make draft** asks Claude for a new draft with it.
 
-### Project: what's done, and what needs you
+### Watch: see the draft and say what to change
 
-Each step of the project, from playable copies to the final video, with its state. While
-a chat with Claude runs, Project says so, with the last command Claude ran and when, and the
-next step points to the chat. Below the steps are your brief, the song, your clips,
-reference videos, pitches, drafts and the sheets of stills Claude looked at. With no folder
-open, Project lists your recent folders; **Choose folder…** at the top opens another.
+Drag along the timeline to move through the draft. Press the picture to leave a note on a spot, or
+press the time in the note box to choose a longer part. **Keep this bit** tells Claude to leave
+something as it is. The menu on the draft's name holds every earlier draft, and your ideas for
+other videos.
 
-### Exports: your finished videos
+**Frame by frame** lays out the real frames of the draft, with your inspiration video at the same
+moment beside it.
 
-Drafts and finals of every format, with a button to play each one or show it in Finder.
+| Key | What it does |
+| --- | --- |
+| Space | Play or pause |
+| ← → | The beat before or after |
+| , . | One frame back or forward |
+| [ ] | The shot before or after |
+| F | Frame by frame |
+| C | Write a note |
+| X | Take this shot out |
+| K | Keep this bit |
+| R (hold) | Your inspiration video over the draft |
+| Esc | Leave the note box, or frame by frame |
+| ? | Show this list |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/exports-dark.png" />
-  <img src="docs/screenshots/exports-light.png" alt="The Exports screen: drafts of the reels vertical and square formats" />
-</picture>
+**Save this one** makes the finished video in full quality.
 
-### Taste: what you like, in every folder
+### Finished: your videos
 
-The notes Claude keeps on what you like and dislike, grouped by topic such as pacing, shots
-or sound. They apply to every folder. Add, change or delete a note here. Taste also lists
-the techniques you asked Claude to save from a draft (rename or delete each), and the comments
-kept for this video. Open "Built-in transitions" or "Built-in effects" to watch a short sample
-of each, made on first use.
+Every video you finished, to play or to show in Finder. A new one never replaces an old one.
 
-<details>
-<summary>Details and Activity</summary>
+### My style: what Claude thinks you like
 
-**Details** shows your footage, the project's settings and history, how each camera records
-colour, and how much space the playable copies and drafts use. It is read-only: to change a
-setting, ask Claude in a comment or use `pmag set` and `pmag set-folder`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-dark.png" />
-  <img src="docs/screenshots/details-light.png" alt="The Details screen: footage, the project, and the folder's settings" />
-</picture>
-
-**Activity** shows every command that ran, who ran it (you or Claude), what it changed and
-how long it took.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/activity-dark.png" />
-  <img src="docs/screenshots/activity-light.png" alt="The Activity screen: commands run by you and by Claude" />
-</picture>
-
-</details>
+What Claude learned about your taste, and where from. It counts for every trip. Correct it, remove
+it, add to it, or answer what Claude isn't sure about. The looks you saved are here too, and a
+short sample of each built-in transition and effect.
 
 ## Make it yours
 
@@ -372,10 +356,8 @@ their best moments, studies the song, cuts the reel and renders a draft of each 
 pmag app
 ```
 
-The app opens in Chrome on your project: your brief, the song (press play), your clips with
-their notes, reference videos, pitches, drafts, and the sheets and pitch storyboards in your
-project. Go to **Review** to play the draft, step through it clip by clip,
-and see why each shot was chosen.
+The app opens in Chrome on your project. Go to **Watch** to play the draft, step through it shot by
+shot, and see why each shot was chosen. **Scenes** shows all your clips.
 
 **3. Change what you don't like.** For example:
 
@@ -398,7 +380,7 @@ To stop a render, press **Stop** in the app or run `pmag render --cancel`. It st
 of the open project, wherever it was started, and returns once it has ended. Finished videos
 stay.
 
-**4. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
+**4. Save it.** Press **Save this one** on Watch, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post.
 

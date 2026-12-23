@@ -961,6 +961,19 @@ def test_another_trip_opens_from_home(page, address, trip, tmp_path):
     expect(page.get_by_role("banner")).to_contain_text("Other")
 
 
+def test_graded_clips_show_before_and_after(page, address, trip):
+    place = project_folder(trip) / "sheets"
+    place.mkdir(parents=True, exist_ok=True)
+    for name in ("files-ab-1.jpg", "top.jpg"):
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=64x36", "-frames:v", "1", place / name)
+    visit(page, address)
+    button(page, "Your trips").click()
+    sheet(page).get_by_text("Colours, before and after").click()
+    pictures = sheet(page).get_by_alt_text("Your clips before and after")
+    expect(pictures).to_have_count(1)
+    expect(pictures).to_have_js_property("naturalWidth", 64)
+
+
 def test_home_says_the_clips_are_being_prepared(page, address, tmp_path, monkeypatch):
     (tmp_path / "New").mkdir()
     folder = open_folder(tmp_path / "New")

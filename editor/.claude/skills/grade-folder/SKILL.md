@@ -76,7 +76,8 @@ Read every page of `pmag grades sheet --json` again. Fix each file that stands o
 group, went too far, or looks no better than before. Skin, white things and skies come first.
 
 Then tell the user what changed, one line for each group, and which files you left as they are.
-The before and after sheets are in the app beside the chat, on the Project screen.
+The before and after sheets are on the page beside the chat: press the name of the trip, then
+**Your trips**, then **Colours, before and after**.
 
 ## 5. Make the copies
 
