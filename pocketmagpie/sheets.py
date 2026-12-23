@@ -64,6 +64,7 @@ from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
+from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -764,6 +765,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
+            sound_levels=sound_levels(folder).sounds,
         ),
         shots_sheet=str(
             contact_sheet(

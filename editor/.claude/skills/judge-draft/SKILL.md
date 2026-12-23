@@ -15,9 +15,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, a song change with nothing on it, an even pace,
      actions cut short, a clip that keeps coming back (put another clip there), repeated
-     footage, unused moments, more kinds of transition than `checks.transition_kinds`, and one
-     kind used with different lengths or angles. Fix each one or have a reason for it, such as
-     the pitch's own choice;
+     footage, unused moments, more kinds of transition than `checks.transition_kinds`, one kind
+     used with different lengths or angles, and sound effects lost under the rest or far louder
+     than it (`sound_buried`, `sound_loud`; `pmag sound-levels --json` measures every effect
+     again with no render). Fix each one or have a reason for it, such as the pitch's own choice;
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in
@@ -103,6 +104,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   can't tell is no fault of the draft.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
+  A sound that `to_fix` doesn't name is only neither lost nor far too loud. Whether it
+  feels right is the user's call.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
   while the sound is heard without its picture, no line in `pmag captions` starts or
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is

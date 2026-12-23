@@ -21,6 +21,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
     from pocketmagpie.sheets import CutShort, SongPart
+    from pocketmagpie.sound.standing import SoundLevel
     from pocketmagpie.vet import Vetted
 
 MOST_ENTRIES = 20
@@ -41,6 +42,8 @@ type What = Literal[
     "comment",
     "not_vetted",
     "vetted_bad",
+    "sound_buried",
+    "sound_loud",
     "more",
 ]
 
@@ -101,6 +104,7 @@ def to_fix(
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
     clip_names: Mapping[str, str] | None = None,
+    sound_levels: Sequence[SoundLevel] = (),
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
@@ -133,6 +137,7 @@ def to_fix(
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
+        *_sounds_off(sound_levels),
     ]
     if len(found) <= MOST_ENTRIES:
         return found
@@ -193,6 +198,31 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
                 f"{place.id} was judged bad: {verdict.seen}",
                 place.at,
                 place.shots,
+            )
+
+
+def _sounds_off(levels: Sequence[SoundLevel]) -> Iterator[ToFix]:
+    groups: dict[tuple[str, str], list[SoundLevel]] = {}
+    for each in sorted(levels, key=lambda level: level.at):
+        if each.problem:
+            groups.setdefault((each.problem, each.sound), []).append(each)
+    for (problem, sound), uses in groups.items():
+        named = f"{sound}, {len(uses)} use{'s' if len(uses) > 1 else ''}"
+        if problem == "buried":
+            worst = min(each.stands_out for each in uses)
+            yield _entry(
+                "sound_buried",
+                f"{named}: buried, stands_out {worst:g} dB at worst. Turn it up, or "
+                "lower the song there.",
+                uses[0].at,
+            )
+        else:
+            loudest = max(each.louder for each in uses if each.louder is not None)
+            yield _entry(
+                "sound_loud",
+                f"{named}: far louder than the rest, by {loudest:g} dB at most. Turn "
+                "it down.",
+                uses[0].at,
             )
 
 
