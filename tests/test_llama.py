@@ -4,12 +4,13 @@ import subprocess
 import sys
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, eyes, localmodel, watch
+from pocketmagpie import cli, download, eyes, localmodel, watch
 from pocketmagpie.eyes import Job, LlamaWatcher, LocalWatcher
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.state import Config, UserError, WatchSettings, config_path
@@ -39,14 +40,13 @@ def test_the_default_watcher_is_llama_cpp_on_linux_only(
     assert type(eyes.chosen_watcher()) is watcher
 
 
-def cache_sources(platform, monkeypatch):
+def own_source(platform, monkeypatch):
     monkeypatch.setattr(sys, "platform", platform)
-    settings = WatchSettings()
-    return watch._cache_sources(eyes.chosen_watcher(), settings, watch.CLIP_VIEWING)
+    return watch._source(eyes.chosen_watcher(), WatchSettings(), watch.CLIP_VIEWING)
 
 
 def test_a_mac_names_its_notes_from_the_mlx_model_alone(monkeypatch):
-    found = cache_sources("darwin", monkeypatch)
+    found = own_source("darwin", monkeypatch)
     listed = json.loads(eyes.MODEL_LIST.read_text())["files"]
     expected = watch.short_fingerprint(
         [
@@ -56,20 +56,25 @@ def test_a_mac_names_its_notes_from_the_mlx_model_alone(monkeypatch):
             *(WatchSettings().max_seconds, watch.CLIP_VIEWING.version),
         ]
     )
-    assert found == (expected,)
+    assert found == expected
 
 
 def test_off_a_mac_the_notes_written_on_a_mac_still_count(monkeypatch, tmp_path):
-    mac = cache_sources("darwin", monkeypatch)
-    own, counted = cache_sources("linux", monkeypatch)
-    assert (counted,) == mac and own != counted
-    folder = type("Folder", (), {"state": tmp_path})()
-    part = type("Part", (), {"key": "k", "start": 0, "end": 1})()
-    paths = (own, counted)
-    assert watch._cache_path(folder, part, paths).name.endswith(f"{own}.json")
-    (tmp_path / "cache/watch").mkdir(parents=True)
-    (tmp_path / f"cache/watch/k-0.000-1.000-{counted}.json").touch()
-    assert watch._cache_path(folder, part, paths).name.endswith(f"{counted}.json")
+    monkeypatch.setattr(watch, "_with_measured_camera", lambda _, result: result)
+    folder = SimpleNamespace(state=tmp_path)
+    part = watch.Part("k", tmp_path / "clip.mp4", "c001", 0, 1, (64, 96))
+    mac = watch._cache_path(folder, part, own_source("darwin", monkeypatch))
+    mac.parent.mkdir(parents=True)
+    notes = watch.ClipNotes(action_arc="A boat.", camera="static", mood="calm")
+    watch.ClipResult(clip="c001", start=0, end=1, watched=True, notes=notes).save(mac)
+    own = watch._cache_path(folder, part, own_source("linux", monkeypatch))
+    assert own != mac and not own.exists()
+
+    watch._bring_older_notes_up_to_date(
+        folder, eyes.chosen_watcher(), WatchSettings(), part
+    )
+
+    assert watch.ClipResult.load(own).notes.action_arc == "A boat."
 
 
 def small_video(folder, seconds):
@@ -137,11 +142,11 @@ def test_the_gguf_files_are_fetched_at_the_pinned_revision_and_checked(
     pinned_files(monkeypatch, good=b"good", bad=b"wanted")
     asked = []
 
-    def download(url, target):
+    def fetched(url, target, longest=None):
         asked.append(url)
         target.write_bytes(b"good")
 
-    monkeypatch.setattr(eyes, "download", download)
+    monkeypatch.setattr(download, "download", fetched)
     folder = tmp_path / "model"
 
     with pytest.raises(UserError, match="bad is not the pinned file"):

@@ -1,11 +1,10 @@
 import re
-import tempfile
 import zipfile
 from http.client import HTTPException
 from pathlib import Path
 
-from pocketmagpie.download import download_pinned
-from pocketmagpie.state import UserError, file_sha256, refuse_own_link
+from pocketmagpie.download import keep_pinned
+from pocketmagpie.state import UserError
 
 MODEL = Path("~/.pocketmagpie/models/sounds/yamnet.tflite")
 MODEL_URL = (
@@ -164,17 +163,8 @@ def labels(model: Path) -> list[str]:
 
 
 def fetch_model() -> None:
-    path = model_path()
-    refuse_own_link(path)
     try:
-        if path.is_file() and file_sha256(path) == MODEL_SHA256:
-            return
-        path.unlink(missing_ok=True)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
-            part = Path(made) / path.name
-            download_pinned(MODEL_URL, part, MODEL_SHA256, MODEL_BYTES, FETCH_COMMAND)
-            part.replace(path)
+        keep_pinned(MODEL_URL, model_path(), MODEL_SHA256, FETCH_COMMAND, MODEL_BYTES)
     except (OSError, HTTPException) as error:
         raise UserError(
             f"The sound model could not be downloaded ({error}). Fix: check the "

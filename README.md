@@ -64,6 +64,23 @@ of your Mac and says how to fix anything that is wrong. If a step fails, run `ju
 echo "alias pmag='uv run --project \"$PWD\" pmag'" >> ~/.zshrc && source ~/.zshrc
 ```
 
+### On Linux, or in Docker
+
+On Linux x86_64, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) and follow step 2
+above, which runs `just setup`. Install Claude Code as
+[its own docs](https://code.claude.com/docs/en/setup) say.
+
+Or build a Docker image in the `pocketmagpie` folder and run it on your clips:
+
+```bash
+docker build -t pocketmagpie .
+docker run -it -v "<your clips folder>:/clips" pocketmagpie
+```
+
+This opens a shell in your clips folder, where `pmag open .` and the other commands work. The
+app page can't be reached from outside the container yet, and the image holds no Claude Code,
+so this is for commands. The container must be able to write to your clips folder.
+
 ## Make your first video
 
 Put your clips and a song in one folder, then:

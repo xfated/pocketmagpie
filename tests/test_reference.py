@@ -1492,3 +1492,16 @@ def test_off_a_mac_text_can_be_read_only_with_rapidocr_installed(monkeypatch):
     monkeypatch.setattr(reference, "find_spec", lambda name: None)
 
     assert not reference.can_read_text()
+
+
+def test_text_read_with_rapidocr_is_kept_under_a_name_a_mac_never_reads(
+    monkeypatch, tmp_path
+):
+    parts = object.__new__(reference.Parts)
+    parts.cache, parts.path, parts.key = tmp_path, tmp_path / "reel.mp4", "k"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert parts._read_part("text-1") == "text-1"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert parts._read_part("text-1") == "text-1-rapidocr"
+    (tmp_path / "reel-k-text-1.json").touch()
+    assert parts._read_part("text-1") == "text-1"

@@ -256,9 +256,9 @@ def _average(seconds: list[Scores]) -> Scores:
 def _features_path(folder: Folder, file: File) -> Path:
     cache = folder.state / "cache/features"
     name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}"
-    apples = cache / f"{name}.json"
-    if sys.platform == "darwin" or apples.exists():
-        return apples
+    mac_path = cache / f"{name}.json"
+    if sys.platform == "darwin" or mac_path.exists():
+        return mac_path
     detected = cache / f"{name}-dfine-{subjects.model_list().revision}.json"
     if can_find_subjects() or detected.exists():
         return detected

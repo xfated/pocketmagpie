@@ -341,6 +341,12 @@ def test_an_inset_that_is_turned_is_refused(screen_clip, monkeypatch):
     assert "has rotation" in fails("edit", "typing", 1, "--inset")
 
 
+def test_an_inset_whose_matte_lies_over_the_frame_is_refused(screen_clip, monkeypatch):
+    matted = screen_inset(matte={"matte": "string"}, matte_over="frame")
+    over_another_clip(screen_clip, monkeypatch, insets=[matted])
+    assert "has matte_over frame" in fails("edit", "typing", 1, "--inset")
+
+
 def test_taps_of_an_earlier_run_go_and_a_hand_placed_sound_stays(
     screen_clip, library_of_taps, monkeypatch
 ):

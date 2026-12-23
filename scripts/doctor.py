@@ -34,12 +34,12 @@ def ffmpeg_output(ffmpeg: str, *args: str) -> str:
     ).stdout
 
 
-def on_linux() -> bool:
+def on_supported_linux() -> bool:
     return platform.system() == "Linux" and platform.machine() == "x86_64"
 
 
 def computer_problems() -> Iterator[str]:
-    if on_linux():
+    if on_supported_linux():
         if not shutil.which(tools.LSOF):
             yield "lsof is missing. Fix: brew install lsof"
     elif platform.system() != "Darwin" or platform.machine() != "arm64":
@@ -74,7 +74,7 @@ def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
     if version and (int(version[1]), int(version[2])) < (8, 1):
         old = f"{version[1]}.{version[2]}"
         yield f"ffmpeg {old} is too old; 8.1 or later is needed. Fix: {FIX_FFMPEG}"
-    encoders = LINUX_ENCODERS if on_linux() else ENCODERS
+    encoders = LINUX_ENCODERS if on_supported_linux() else ENCODERS
     for kind, needed in (("filters", FILTERS), ("encoders", encoders)):
         missing = needed - set(ffmpeg_output(ffmpeg, f"-{kind}").split())
         if missing:
@@ -83,7 +83,7 @@ def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
 
 
 def optional_notes() -> Iterator[str]:
-    if on_linux() and not find_tool("llama-mtmd-cli"):
+    if on_supported_linux() and not find_tool("llama-mtmd-cli"):
         yield "Optional: there is no llama-mtmd-cli, so `pmag watch` will not work."
         yield "  Fix: brew install llama.cpp"
     if not find_tool("whisper-cli"):
@@ -92,7 +92,7 @@ def optional_notes() -> Iterator[str]:
 
 
 def fix_claude() -> str:
-    if on_linux():
+    if on_supported_linux():
         return "see https://code.claude.com/docs/en/setup"
     return "brew install --cask claude-code"
 
@@ -110,7 +110,7 @@ def main() -> int:
     for line in found:
         print(line, file=sys.stderr)
     if not found:
-        computer = "computer" if on_linux() else "Mac"
+        computer = "computer" if on_supported_linux() else "Mac"
         print(f"This {computer} has every tool PocketMagpie needs.")
     return bool(found)
 

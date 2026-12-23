@@ -1,6 +1,5 @@
 import json
 import sys
-import tempfile
 from collections.abc import Callable
 from http.client import HTTPException
 from pathlib import Path
@@ -10,7 +9,7 @@ import cv2
 import numpy as np
 
 from pocketmagpie import localmodel
-from pocketmagpie.download import download
+from pocketmagpie.download import keep_pinned
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.scan import read_video
 from pocketmagpie.state import (
@@ -19,9 +18,7 @@ from pocketmagpie.state import (
     HealthSettings,
     UserError,
     config,
-    file_sha256,
     fingerprint,
-    refuse_own_link,
     tilde,
 )
 from pocketmagpie.tools import find_tool, run_program, run_tool
@@ -177,7 +174,8 @@ class LlamaWatcher:
 
     @property
     def version(self) -> str:
-        return LLAMA_ENGINE_VERSION
+        files = fingerprint(sorted(llama_model_list().files.items()))
+        return f"{LLAMA_ENGINE_VERSION}-{files}"
 
     def check_ready(self) -> None:
         if not find_tool(LLAMA_PROGRAM):
@@ -266,21 +264,8 @@ def model_fingerprint() -> str:
     return fingerprint(sorted(model_list().files.items()))
 
 
-def llama_fingerprint() -> str:
-    return fingerprint(sorted(llama_model_list().files.items()))
-
-
-def _identity(watcher: Watcher) -> list[str]:
-    found = llama_fingerprint() if watcher.name == LLAMA_NAME else model_fingerprint()
-    return [watcher.name, watcher.version, watcher.model.name, found]
-
-
-def counted_identities(watcher: Watcher) -> list[list[str]]:
-    """What made the notes that count: the watcher itself, then a Mac's."""
-    own = [_identity(watcher)]
-    if watcher.name != LLAMA_NAME:
-        return own
-    return [*own, _identity(LocalWatcher(DEFAULT_MODEL))]
+def others_whose_notes_count(watcher: Watcher) -> list[Watcher]:
+    return [LocalWatcher(DEFAULT_MODEL)] if watcher.name == LLAMA_NAME else []
 
 
 def pinned() -> bool:
@@ -297,31 +282,19 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Non
 def fetch_llama_model(settings: Config) -> None:
     listed, folder = llama_model_list(), llama_model_path(settings)
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         for name, expected in listed.files.items():
-            _fetch_llama_file(listed, name, expected, folder / name)
+            url = LLAMA_MODEL_URL.format(
+                repo=listed.repo, revision=listed.revision, name=name
+            )
+            keep_pinned(
+                url,
+                folder / name,
+                expected,
+                FETCH_COMMAND,
+                mismatch=f"The downloaded {name} is not the pinned file",
+            )
     except (OSError, HTTPException) as error:
         raise UserError(
             f"The video model could not be downloaded ({error}). Fix: check the "
             f"internet connection and disk space, then run: {FETCH_COMMAND}"
         ) from None
-
-
-def _fetch_llama_file(
-    listed: ModelList, name: str, expected: str, target: Path
-) -> None:
-    refuse_own_link(target)
-    if target.is_file() and file_sha256(target) == expected:
-        return
-    target.unlink(missing_ok=True)
-    url = LLAMA_MODEL_URL.format(repo=listed.repo, revision=listed.revision, name=name)
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".fetch-") as made:
-        part = Path(made) / name
-        download(url, part)
-        if file_sha256(part) != expected:
-            raise UserError(
-                f"The downloaded {name} is not the pinned file, so it was not kept. "
-                f"Fix: run {FETCH_COMMAND} again, and if it keeps happening, ask the "
-                "builder to check the pin"
-            )
-        part.replace(target)

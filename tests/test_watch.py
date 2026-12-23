@@ -1806,3 +1806,86 @@ def test_an_unreadable_list_of_read_results_counts_as_empty(folder, monkeypatch)
     assert watch.unread_results(folder) == ["c001", "c002"]
     pmag("watch", "--results")
     assert watch.unread_results(folder) == []
+
+
+STILL_GOOD = watch.CLIP_NOTES_STILL_GOOD[0]
+
+
+def older_notes(folder, monkeypatch, asked, written_as=int, **more):
+    def source(watcher, settings, _):
+        return watch._asked_source(watcher, settings, asked, written_as)
+
+    with monkeypatch.context() as older:
+        older.setattr(watch, "_source", source)
+        older.setattr(watch, "CLIP_NOTES_STILL_GOOD", ())
+        older.setattr(watch, "camera_segments", lambda *_: [])
+        older.setattr(watch.Cleaner, "text", lambda _, text: text)
+        watch.watch_all(folder, Fake(lambda job: notes_reply(**more)))
+
+
+@pytest.mark.parametrize(
+    "asked", [STILL_GOOD, watch.Asked(Fake.version, watch.PROMPT_VERSION)]
+)
+def test_notes_are_kept_when_a_folder_setting_is_saved_for_the_first_time(
+    folder, monkeypatch, asked
+):
+    fake = Fake()
+    older_notes(folder, monkeypatch, asked)
+    pmag("set-folder", "health.parts_at_once=1")
+    watch.watch_all(folder, fake)
+    assert fake.batches == []
+
+
+def test_notes_saved_under_settings_written_with_a_decimal_point_are_kept(
+    folder, monkeypatch
+):
+    older_notes(folder, monkeypatch, STILL_GOOD, written_as=float)
+    fake = Fake()
+    watch.watch_all(folder, fake)
+    assert fake.batches == []
+
+
+def test_older_notes_that_are_still_good_are_kept_and_brought_up_to_date(
+    folder, monkeypatch
+):
+    older_notes(
+        folder,
+        monkeypatch,
+        STILL_GOOD,
+        action_arc="A boat passes the Sydney Opera House.",
+        camera="static, handheld",
+    )
+    fake = Fake()
+    found = watch.watch_all(folder, fake)
+    assert (fake.batches, found.failed) == ([], {})
+    assert len(found.parts) == 2
+    for part in found.parts:
+        assert part.notes.action_arc == "A boat passes the [name]."
+        assert part.notes.camera.endswith(" s, handheld")
+        [event] = part.notes.events
+        assert part.start < event.start < event.end < part.end
+
+
+def test_notes_from_questions_that_are_not_still_good_are_watched_again(
+    folder, monkeypatch
+):
+    older_notes(folder, monkeypatch, STILL_GOOD._replace(prompt_version=1))
+    fake = Fake()
+    watch.watch_all(folder, fake)
+    assert sum(len(batch) for batch in fake.batches) == 2
+
+
+def test_newer_notes_win_over_older_ones(folder, monkeypatch):
+    watch.watch_all(folder, Fake(lambda job: notes_reply(mood="new")))
+    older_notes(folder, monkeypatch, STILL_GOOD, mood="old")
+    found = watch.watch_all(folder, Fake())
+    assert {part.notes.mood for part in found.parts} == {"new"}
+
+
+def test_older_notes_that_cannot_be_read_are_watched_again(folder, monkeypatch):
+    older_notes(folder, monkeypatch, STILL_GOOD)
+    for path in (folder.state / "cache/watch").glob("*.json"):
+        path.write_text("broken")
+    fake = Fake()
+    found = watch.watch_all(folder, fake)
+    assert (len(found.parts), found.failed) == (2, {})

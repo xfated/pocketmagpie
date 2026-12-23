@@ -1,6 +1,7 @@
 import json
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
+from itertools import islice
 from pathlib import Path
 from typing import NamedTuple
 
@@ -59,24 +60,6 @@ def fetch_model(run: Callable[..., None] = run_program) -> None:
         sam.fetch_model(run)
 
 
-def find(
-    frames: Path,
-    count: int,
-    scratch: Path,
-    limits: HealthSettings,
-    run: Callable[..., None] = run_program,
-) -> list[list[Found]]:
-    reply = scratch / "found.json"
-    _ask("find", {}, frames, count, reply, scratch, limits, run)
-    seconds = json.loads(reply.read_text())["frames"]
-    if len(seconds) != count:
-        raise _wrong_reply()
-    return [
-        [Found(one["kind"] == "person", tuple(one["box"])) for one in each]
-        for each in seconds
-    ]
-
-
 def mattes(
     frames: Path,
     count: int,
@@ -93,11 +76,7 @@ def mattes(
     if len(per_frame) != count or not per_frame.sum() == len(bits) == len(people):
         raise _wrong_reply()
     each = zip(bits, people.tolist(), strict=True)
-    return [list(_take(each, number)) for number in per_frame.tolist()]
-
-
-def _take[Item](items: Iterator[Item], number: int) -> Iterator[Item]:
-    return (next(items) for _ in range(number))
+    return [list(islice(each, number)) for number in per_frame.tolist()]
 
 
 def _wrong_reply() -> UserError:
@@ -141,4 +120,12 @@ def find_in(
         scratch = Path(made)
         frames = scratch / "frames.npy"
         np.save(frames, np.stack(pictures))
-        return find(frames, len(pictures), scratch, limits, run)
+        reply = scratch / "found.json"
+        _ask("find", {}, frames, len(pictures), reply, scratch, limits, run)
+        seconds = json.loads(reply.read_text())["frames"]
+    if len(seconds) != len(pictures):
+        raise _wrong_reply()
+    return [
+        [Found(one["kind"] == "person", tuple(one["box"])) for one in each]
+        for each in seconds
+    ]

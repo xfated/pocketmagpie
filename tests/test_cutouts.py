@@ -594,11 +594,11 @@ def test_off_a_mac_a_cut_out_saved_on_a_mac_is_still_the_one_used(
 ):
     where, _ = cache_in(tmp_path)
     monkeypatch.setattr(sys, "platform", "darwin")
-    apples = where()
+    mac_path = where()
     monkeypatch.setattr(sys, "platform", "linux")
     own = where()
-    assert own != apples
+    assert own != mac_path
     assert own != where(by=CutoutsSettings(detail="careful"))
-    apples.parent.mkdir(parents=True)
-    apples.touch()
-    assert where() == apples
+    mac_path.parent.mkdir(parents=True)
+    mac_path.touch()
+    assert where() == mac_path

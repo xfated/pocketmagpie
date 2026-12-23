@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -21,6 +21,7 @@ from pocketmagpie.cutouts import (
     rounded,
     saved_cutouts,
     smooth_edged,
+    trimmed_and_soft,
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
@@ -58,6 +59,16 @@ def _fixed_pieces(settings: dict[str, Any]) -> None:
             "smooth steadies only the edge that ahead draws, so without ahead it "
             "would change nothing. Fix: leave out smooth, or set ahead"
         )
+
+
+def _trims_its_edge(fine: bool, dilate: float, ahead: str | None) -> bool:
+    return fine and not dilate and not ahead
+
+
+def _edge_is_soft(settings: dict[str, Any]) -> bool:
+    return _trims_its_edge(
+        settings.get("fine", True), settings.get("dilate", 0), settings.get("ahead")
+    )
 
 
 def _unsupported(reason: str, freezable: bool) -> str:
@@ -136,7 +147,7 @@ def _clip_range(
     return rounded(start), rounded(seek + source.frames / on.fps)
 
 
-def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
+def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     found = []
     refusals = []
     rate = proxy_rate(source.folder, source.clip)
@@ -153,7 +164,7 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
+def cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
     seek = _seek(source) + source.skipped / on.fps
@@ -162,18 +173,36 @@ def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) ->
 
 
 def _grown_union(
-    mattes: Iterable[NDArray[np.uint8]],
+    mattes: list[NDArray[np.uint8]],
     size: tuple[int, int],
-    kernel: NDArray[np.uint8] | None,
+    dilate: float,
 ) -> NDArray[np.uint8]:
     union = np.zeros((size[1], size[0]), np.uint8)
     for each in mattes:
-        union = np.maximum(union, resized(each, size))
-    return union if kernel is None else np.asarray(cv2.dilate(union, kernel), np.uint8)
+        union = np.maximum(union, each)
+    return dilated(union, dilate)
 
 
-def _grown_pixels(on: Window, dilate: float) -> int:
-    return max(1, round(dilate * on.height)) if dilate else 0
+def dilated(matte: NDArray[np.uint8], dilate: float) -> NDArray[np.uint8]:
+    if not dilate:
+        return matte
+    edge = 2 * _grown_pixels(matte.shape[0], dilate) + 1
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge))
+    return np.asarray(cv2.dilate(matte, disc.astype(np.uint8)), np.uint8)
+
+
+def _trimmed_by_piece(
+    drawn: NDArray[np.uint8], landed: list[NDArray[np.uint8]]
+) -> NDArray[np.uint8]:
+    trimmed = np.zeros_like(drawn)
+    for piece in landed:
+        own_part = np.where(smooth_edged(piece) > 0, trimmed_and_soft(drawn, piece), 0)
+        trimmed = np.maximum(trimmed, own_part.astype(np.uint8))
+    return trimmed
+
+
+def _grown_pixels(height: int, dilate: float) -> int:
+    return max(1, round(dilate * height)) if dilate else 0
 
 
 def _landed_frames(
@@ -183,26 +212,22 @@ def _landed_frames(
     cuts: list[SavedCutouts],
     dilate: float,
     size: tuple[int, int],
+    fine: bool,
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
-    kernel = None
-    if dilate:
-        edge = 2 * _grown_pixels(on, dilate) + 1
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (edge, edge)).astype(
-            np.uint8
-        )
     begins = frame_at(source.starts, on.fps)
     for slot in range(on.frames):
-        landed = (
-            cut.matte(_cut_out_number(on, source, cut, slot))
+        landed = [
+            resized(cut.matte(cut_out_number(on, source, cut, slot)), size)
             for each, cut in zip(pieces, cuts, strict=True)
             if _drawn_on(
                 first + slot,
                 max(frame_at(each.lands, on.fps), begins),
                 source.flash,
             )
-        )
-        yield smooth_edged(_grown_union(landed, size, kernel)).tobytes()
+        ]
+        drawn = smooth_edged(_grown_union(landed, size, dilate))
+        yield (_trimmed_by_piece(drawn, landed) if fine else drawn).tobytes()
 
 
 def _ahead_frames(
@@ -218,9 +243,9 @@ def _ahead_frames(
     turned_shape = size if turns % 2 else size[::-1]
     crossings = [crossing(cut, turns, smooth) for cut in cuts]
     for slot in range(on.frames):
-        numbers = [_cut_out_number(on, source, cut, slot) for cut in cuts]
+        numbers = [cut_out_number(on, source, cut, slot) for cut in cuts]
         turned = shown_up_to(
-            crossings, numbers, turned_shape, _grown_pixels(on, dilate)
+            crossings, numbers, turned_shape, _grown_pixels(on.height, dilate)
         )
         yield np.rot90(turned, -turns).tobytes()
 
@@ -244,8 +269,10 @@ def _written(
     dilate: float,
     ahead: Side | None,
     smooth: Seconds,
+    fine: bool,
 ) -> Path:
-    paths = _saved_paths(on, source, pieces)
+    fine = _trims_its_edge(fine, dilate, ahead)
+    paths = saved_paths(on, source, pieces)
     size = (on.width, on.height)
     made = short_fingerprint(
         [
@@ -263,6 +290,7 @@ def _written(
             ),
             *([source.flash] if source.flash else []),
             *([ahead, smooth] if ahead else []),
+            fine,
         ],
         24,
     )
@@ -275,18 +303,19 @@ def _written(
     frames = (
         _ahead_frames(on, source, cuts, dilate, ahead, smooth, size)
         if ahead
-        else _landed_frames(on, source, pieces, cuts, dilate, size)
+        else _landed_frames(on, source, pieces, cuts, dilate, size, fine)
     )
     encode_frames(frames, size, on.fps, output)
     return output
 
 
 @matte(
-    version=3,
+    version=11,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
     cut_from_the_inset=True,
+    edge_is_soft=_edge_is_soft,
     inputs=cutout_inputs,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},
@@ -332,10 +361,17 @@ def subject(
             description="Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.",
         ),
     ] = EDGE_SMOOTH_SECONDS,
+    fine: Annotated[
+        bool,
+        Field(
+            exclude_if=lambda trimmed: trimmed,
+            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.",
+        ),
+    ] = True,
 ) -> str:
     """Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects."""
     assert on.source
-    written = _written(on, on.source, pieces, dilate, ahead, smooth)
+    written = _written(on, on.source, pieces, dilate, ahead, smooth, fine)
     return (
         f"{colour.movie_filter(written)},format=gray,"
         f"setpts=N/({on.fps}*TB),trim=end_frame={on.frames}"

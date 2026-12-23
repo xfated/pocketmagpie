@@ -16,7 +16,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
-from pocketmagpie.download import download
+from pocketmagpie.download import keep_pinned
 from pocketmagpie.library import hash_of
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
@@ -35,9 +35,7 @@ from pocketmagpie.state import (
     UserError,
     Word,
     config,
-    file_sha256,
     fingerprint,
-    refuse_own_link,
     tilde,
 )
 from pocketmagpie.timing import Speed
@@ -277,22 +275,14 @@ def fetch_model(settings: Config) -> None:
     # Not model_path, which resolves links: a fetch through a link would delete or replace
     # the file it points to.
     path = DEFAULT_MODEL.expanduser()
-    refuse_own_link(path)
     try:
-        if path.is_file() and file_sha256(path) == WHISPER_SHA256:
-            return
-        path.unlink(missing_ok=True)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
-            part = Path(made) / path.name
-            download(WHISPER_URL, part)
-            if file_sha256(part) != WHISPER_SHA256:
-                raise UserError(
-                    "The downloaded captions model is not the pinned model, so it "
-                    f"was not kept. Fix: run {FETCH_COMMAND} again, and if it keeps "
-                    "happening, ask the builder to check the pin"
-                )
-            part.replace(path)
+        keep_pinned(
+            WHISPER_URL,
+            path,
+            WHISPER_SHA256,
+            FETCH_COMMAND,
+            mismatch="The downloaded captions model is not the pinned model",
+        )
     except (OSError, HTTPException) as error:
         raise UserError(
             f"The captions model could not be downloaded ({error}). Fix: check the "

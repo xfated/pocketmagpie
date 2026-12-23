@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import os
@@ -8,7 +9,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
-from itertools import pairwise
+from itertools import chain, pairwise
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Annotated, Any, Literal, NamedTuple
@@ -498,18 +499,9 @@ def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
     ]
 
 
-# The watcher's own name in the cache first, then those whose notes also count.
-Sources = tuple[str, ...]
-
-
-def _cache_path(folder: Folder, part: Part, sources: Sources) -> Path:
-    own, *others = [
-        folder.state
-        / "cache/watch"
-        / f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
-        for source in sources
-    ]
-    return next((path for path in others if path.exists()), own)
+def _cache_path(folder: Folder, part: Part, source: str) -> Path:
+    name = f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
+    return folder.state / "cache/watch" / name
 
 
 def _small_copy(
@@ -599,7 +591,7 @@ def _clean_events(events: list[Event], part: Part, cleaner: Cleaner) -> list[Eve
             end = min(start + MOMENT_SECONDS, part.end)
         if start is not None and end is not None and start < end and what:
             cleaned.append(Event(start=start, end=end, what=what, sure=event.sure))
-    return _joined_repeats(cleaned)[:MAX_EVENTS]
+    return _joined_repeats(cleaned)
 
 
 def _goes_on(last: Event, event: Event) -> bool:
@@ -682,6 +674,11 @@ def _clean_story_notes(notes: Any, part: Part, cleaner: Cleaner) -> StoryNotes:
     )
 
 
+class Asked(NamedTuple):
+    engine_version: str
+    prompt_version: int
+
+
 class Viewing(NamedTuple):
     prompt: Callable[[list[Seconds]], str]
     version: int
@@ -690,31 +687,56 @@ class Viewing(NamedTuple):
 
 
 CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
+CLIP_NOTES_STILL_GOOD = (Asked(engine_version="2", prompt_version=5),)
 STORY_VIEWING = Viewing(
     story_prompt, STORY_PROMPT_VERSION, _clean_story_notes, story_schema
 )
 
 
-def _cache_sources(
-    watcher: Watcher, settings: WatchSettings, viewing: Viewing
-) -> Sources:
-    return tuple(
-        short_fingerprint(
-            [
-                *identity,
-                settings.fps,
-                settings.long_edge,
-                settings.max_seconds,
-                viewing.version,
-            ]
+def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
+    return _asked_source(watcher, settings, Asked(watcher.version, viewing.version))
+
+
+def _whole_if_it_can_be(number: float) -> float:
+    return int(number) if number == int(number) else number
+
+
+def _older_sources(watcher: Watcher, settings: WatchSettings) -> list[str]:
+    return [
+        _asked_source(asked_of, settings, asked, written_as)
+        for asked_of in (watcher, *eyes.others_whose_notes_count(watcher))
+        for asked in (
+            Asked(asked_of.version, CLIP_VIEWING.version),
+            *CLIP_NOTES_STILL_GOOD,
         )
-        for identity in eyes.counted_identities(watcher)
+        for written_as in (_whole_if_it_can_be, float)
+    ]
+
+
+def _asked_source(
+    watcher: Watcher,
+    settings: WatchSettings,
+    asked: Asked,
+    written_as: Callable[[float], float] = _whole_if_it_can_be,
+) -> str:
+    return short_fingerprint(
+        [
+            watcher.name,
+            asked.engine_version,
+            watcher.model.name,
+            eyes.model_fingerprint(),
+            written_as(settings.fps),
+            settings.long_edge,
+            written_as(settings.max_seconds),
+            asked.prompt_version,
+        ]
     )
 
 
 def read_reply(text: str, part: Part, viewing: Viewing = CLIP_VIEWING) -> ClipResult:
     cleaner = Cleaner()
     notes = viewing.clean(_json_object(text), part, cleaner)
+    notes.events = notes.events[:MAX_EVENTS]
     return ClipResult(
         clip=part.clip,
         start=part.start,
@@ -850,8 +872,8 @@ def watch_parts(
 ) -> list[ClipResult]:
     watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
     settings = folder_settings(folder).watch
-    sources = _cache_sources(watcher, settings, viewing)
-    paths = [_cache_path(folder, part, sources) for part in parts]
+    source = _source(watcher, settings, viewing)
+    paths = [_cache_path(folder, part, source) for part in parts]
     todo = {
         path: part for path, part in zip(paths, parts, strict=True) if not path.exists()
     }
@@ -1005,8 +1027,53 @@ def _merged_windows(
     ]
 
 
-def _saved(folder: Folder, part: Part, sources: Sources) -> bool:
-    return _cache_path(folder, part, sources).exists()
+def _bring_older_notes_up_to_date(
+    folder: Folder, watcher: Watcher, settings: WatchSettings, part: Part
+) -> None:
+    newest = _cache_path(folder, part, _source(watcher, settings, CLIP_VIEWING))
+    if newest.exists():
+        return
+    for source in _older_sources(watcher, settings):
+        older = _cache_path(folder, part, source)
+        if older.exists():
+            with contextlib.suppress(UserError):
+                _brought_up_to_date(folder, part, older).save(newest)
+                return
+
+
+def _brought_up_to_date(folder: Folder, part: Part, older: Path) -> ClipResult:
+    kept = _kept(part, older)
+    times_in_the_clip = part._replace(start=0)
+    cleaner = Cleaner()
+    notes = CLIP_VIEWING.clean(kept.notes, times_in_the_clip, cleaner)
+    dropped = kept.dropped + cleaner.dropped
+    cleaned = kept.model_copy(update={"notes": notes, "dropped": dropped})
+    return _with_measured_camera(folder, cleaned)
+
+
+def _saved(folder: Folder, part: Part, source: str) -> bool:
+    return _cache_path(folder, part, source).exists()
+
+
+class ClipCuts(NamedTuple):
+    whole: list[Part]
+    around_shots: list[Part]
+
+
+def _clip_cuts(
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    proxy_of: ProxyOf,
+) -> ClipCuts:
+    length = clip_video(file).duration
+    windows = _window(file, 0, length, settings)
+    shot_windows = _merged_windows(file, shots, settings)
+    return ClipCuts(
+        _clip_parts(folder, file, windows, settings, proxy_of),
+        _clip_parts(folder, file, shot_windows, settings, proxy_of),
+    )
 
 
 def _clip_all_parts(
@@ -1015,21 +1082,16 @@ def _clip_all_parts(
     shots: list[Shot],
     settings: WatchSettings,
     proxy_of: ProxyOf,
-    sources: Sources,
+    source: str,
 ) -> list[Part]:
-    length = clip_video(file).duration
-    whole = _clip_parts(
-        folder, file, _window(file, 0, length, settings), settings, proxy_of
-    )
-    windows = _merged_windows(file, shots, settings)
-    parts = _clip_parts(folder, file, windows, settings, proxy_of)
+    whole, parts = _clip_cuts(folder, file, shots, settings, proxy_of)
     watched_whole = len(whole) <= MAX_PARTS and any(
-        _saved(folder, part, sources) for part in whole if part not in parts
+        _saved(folder, part, source) for part in whole if part not in parts
     )
     if (
         not shots
-        or len(windows) > MAX_PARTS
-        or (watched_whole and not all(_saved(folder, part, sources) for part in parts))
+        or len(parts) > MAX_PARTS
+        or (watched_whole and not all(_saved(folder, part, source) for part in parts))
     ):
         return _checked_parts(whole)
     return parts
@@ -1107,18 +1169,19 @@ def _queued_clip(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    sources: Sources,
+    watcher: Watcher,
 ) -> QueuedClip:
     assert file.clip
     own = [shot for shot in shots if shot.file == file.id]
+    source = _source(watcher, settings, CLIP_VIEWING)
     queued = QueuedClip(file.clip)
     try:
-        queued.parts = _clip_all_parts(
-            folder, file, own, settings, ready_proxy, sources
-        )
+        for part in chain(*_clip_cuts(folder, file, own, settings, ready_proxy)):
+            _bring_older_notes_up_to_date(folder, watcher, settings, part)
+        queued.parts = _clip_all_parts(folder, file, own, settings, ready_proxy, source)
         queued.best = _best_part(queued.parts, own)
         for part in queued.parts:
-            path = _cache_path(folder, part, sources)
+            path = _cache_path(folder, part, source)
             if path.exists():
                 _take(queue, queued, part, _kept(part, path))
     except UserError as error:
@@ -1190,9 +1253,8 @@ def _watch_added(
 ) -> None:
     settings = folder_settings(folder).watch
     shots = _known_shots(folder)
-    sources = _cache_sources(watcher, settings, CLIP_VIEWING)
     added = [
-        _queued_clip(folder, queue, file, shots, settings, sources) for file in files
+        _queued_clip(folder, queue, file, shots, settings, watcher) for file in files
     ]
     every_clip += added
     _count(folder, queue, every_clip)
@@ -1322,10 +1384,8 @@ def progress_line(found: Progress) -> str:
     return line
 
 
-def _kept_parts(
-    folder: Folder, parts: list[Part], sources: Sources
-) -> list[ClipResult]:
-    paths = [_cache_path(folder, part, sources) for part in parts]
+def _kept_parts(folder: Folder, parts: list[Part], source: str) -> list[ClipResult]:
+    paths = [_cache_path(folder, part, source) for part in parts]
     return [_kept(part, path) for part, path in zip(parts, paths) if path.exists()]
 
 
@@ -1334,12 +1394,12 @@ def _kept_results(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    sources: Sources,
+    source: str,
     proxy_of: ProxyOf,
 ) -> KeptResults:
     own = [shot for shot in shots if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, own, settings, proxy_of, sources)
-    kept = _kept_parts(folder, parts, sources)
+    parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
+    kept = _kept_parts(folder, parts, source)
     return KeptResults(kept, len(parts) - len(kept))
 
 
@@ -1348,30 +1408,30 @@ def _unwatched(
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
-    sources: Sources,
+    source: str,
     proxy_of: ProxyOf,
 ) -> bool:
     own = [shot for shot in shots if shot.file == file.id]
     try:
-        parts = _clip_all_parts(folder, file, own, settings, proxy_of, sources)
+        parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
     except UserError:
         return True
-    return not all(_saved(folder, part, sources) for part in parts)
+    return not all(_saved(folder, part, source) for part in parts)
 
 
 class SavedView(NamedTuple):
     shots: list[Shot]
     settings: WatchSettings
-    sources: Sources
+    source: str
     proxy_of: ProxyOf
 
 
 def _saved_view(folder: Folder) -> SavedView:
     setup = proxy_setup(folder)
     settings = setup.settings.watch
-    sources = _cache_sources(eyes.chosen_watcher(), settings, CLIP_VIEWING)
+    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
     proxy_of = partial(proxy_path, setup=setup)
-    return SavedView(_known_shots(folder), settings, sources, proxy_of)
+    return SavedView(_known_shots(folder), settings, source, proxy_of)
 
 
 def unwatched_clips(folder: Folder) -> list[str]:

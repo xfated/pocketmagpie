@@ -1201,10 +1201,18 @@ class Parts:
         self.track = best_track(probe_sound(path))
         self._decoded: NDArray[np.float32] | None = None
 
+    def _kept_path(self, part: str) -> Path:
+        return self.cache / f"{self.path.stem}-{self.key}-{part}.json"
+
+    def _read_part(self, part: str) -> str:
+        if sys.platform == "darwin" or self._kept_path(part).exists():
+            return part
+        return f"{part}-rapidocr"
+
     def _kept[T: State](
         self, part: str, kind: type[T], make: Callable[[], T]
     ) -> T | None:
-        path = self.cache / f"{self.path.stem}-{self.key}-{part}.json"
+        path = self._kept_path(part)
         if path.exists():
             return kind.load(path)
         try:
@@ -1299,7 +1307,7 @@ class Parts:
             )
             return None
         kept = self._kept(
-            f"text-{every:g}-{short_fingerprint(_spans_of(shots))}",
+            self._read_part(f"text-{every:g}-{short_fingerprint(_spans_of(shots))}"),
             Texts,
             lambda: Texts(texts=read_texts(self.path, video, every, shots)),
         )
@@ -1332,7 +1340,7 @@ class Parts:
         count = round(video.duration * video.fps)
         compared = short_fingerprint([sorted(there), _spans_of(shots)])
         kept = self._kept(
-            f"fonts-{every:g}-{compared}",
+            self._read_part(f"fonts-{every:g}-{compared}"),
             Texts,
             lambda: Texts(
                 texts=with_fonts(texts, frames, count, video.fps, there, shots)
