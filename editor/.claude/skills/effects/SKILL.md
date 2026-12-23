@@ -26,13 +26,15 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 - To copy a technique from a reference, read `pmag reference <name> --json`: it names the
   tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
 - Read `pmag fits --json` once per project to see what the clips allow: still shots with
-  a clear subject for clones, same framing for match cuts and day/night swaps, places
+  a clear subject for clones and the vanish, same framing for match cuts and day/night swaps, places
   with many shots for bursts and grids, the song's gaps for drop-outs. Say in the pitch
   which fact a motif rests on.
 - Read a still's `cut_out` (on a Mac) as facts to judge by. A `matte_share` close to 1
-  suggests the subject can take clones, vanish/appear or text behind it. A `free` side with
+  suggests the subject can take **Clones**, **Vanish on the beat**, **Appear on the beat** or
+  **Title behind a person**. A `free` side with
   low `detail` (sky or a wall) may take a title. `of: things` with a large `cover` is one
-  clear close object, which may suit a cut-out on a colour, a glint or a sticker.
+  clear close object, which may suit **Cut-out on a colour**, **Silhouette flash**, **Glint on
+  an object**, **Snap-in** or **Sticker from the footage**.
   `busy_scenery: true` means no frame has a clear subject: propose no cut-out effect there.
   `pmag cutouts` with the same `clip`, `start`, `end` and `of` gives the matte (cached).
 - A `crossings` entry is a foreground object that enters across one edge and leaves across
@@ -348,6 +350,10 @@ shown, so a Mac (see **Cut-outs**).
   **Look for:** no letter over any part of the subject, zoomed in, on every frame; no letter colour bleeding onto its edge, no rim of the old background; the word still readable.
 - **Vanish on the beat**, a person or a thing is gone from one frame to the next while the scene plays on. `erase` puts the background, seen in other frames of the clip, where the `object` was. The camera must stand still, on a tripod or put down: the render refuses a shot in which it sees the camera move, which it can't see on a plain background. The object must move away from its place at some time in the shot; when it doesn't, give `empty`, the seconds of the clip when the place is free, such as before the person walked in. Its shadow and reflection stay unless the cut-out holds them (`also`). List `erase` before the shot's other effects, because it covers what was drawn there before it; it covers an inset at that place too. Moving water or leaves behind the object go soft and still, so pick a shot with a calm background. Keys of `amount` from 1 to 0 bring the object back, or fade it like a ghost at 0.5; a `mask` wipes it away: `{"effects": [{"effect": "erase", "from": 8.0, "to": 10.0, "settings": {"object": {"at": [0.5, 0.6], "of": "people"}}}, {"effect": "flat", "from": 8.0, "to": 8.07, "settings": {"colour": "white"}}], "sounds": [{"sound": "pop", "at": 8.0, "volume": -8}]}`
   **Look for:** zoomed in on every frame, no rim, hand or foot left, no shadow with nobody, no patch that is lighter or softer than what is round it. Raise the object's `grow` for a rim; leave the effect out if a patch shows.
+- **Appear on the beat**, the mirror of **Vanish on the beat**: the place is empty, and on the beat the person is there. `erase` runs from the start of the shot to the beat, so the first frame after it shows them. The same shots suit it, and most often it needs `empty`, because the person stands in the same place the whole time: `{"effects": [{"effect": "erase", "from": 8.0, "to": 9.0, "settings": {"object": {"at": [0.5, 0.6], "of": "people"}, "empty": [0.5, 1.5]}}, {"effect": "flat", "from": 9.0, "to": 9.07, "settings": {"colour": "white"}}], "sounds": [{"sound": "pop", "at": 9.0, "volume": -8}]}`
+  **Look for:** the same as for the vanish, and no jump of the light or the background on the frame where they appear.
+- **Clones**, one person two to four times in the same room, each doing something else. The shot is one part of a long take, and each clone is another part of the same take: a `window` inset of that clip, with the person cut out by a `subject` matte, coming in on a beat. The camera must not move between the parts, so take one clip (or two from the same tripod), and leave out `freeze` so that everyone moves. Pick parts where the person is in different places, or they cover each other; a chair they moved or a shadow they cast stays behind. Three insets can show at once. Here the shot plays from 2.0, and the clones come from 9.0 and 15.0 of the same clip: `{"clips": [{"clip": "c014", "in": 2.0, "until": 6.0}], "insets": [{"clip": "c014", "in": 9.0, "from": 2.0, "to": 6.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.25, 0.6], "of": "people", "lands": 2.0}]}}}, {"clip": "c014", "in": 15.0, "from": 4.0, "to": 6.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.8, 0.55], "of": "people", "lands": 4.0}]}}}], "sounds": [{"sound": "pop", "at": 2.0}, {"sound": "pop", "at": 4.0}]}`
+  **Look for:** a rim of brighter or darker wall round a clone (the light changed: pick parts closer together), feet that float with no shadow, and two clones that cross.
 - **Cut-out on a colour**, the subject alone on a flat colour for a few beats: `{"effects": [{"effect": "flat", "from": 8.0, "to": 9.0, "settings": {"colour": "#ffd400", "object": {"at": [0.5, 0.6], "of": "people", "invert": true}}}]}`
   **Look for:** no rim of the scene round the subject, and no hole of colour inside it.
 - **Silhouette flash**, the subject as a white shape for an instant before it is seen: `{"effects": [{"effect": "flat", "from": 8.0, "to": 8.13, "settings": {"colour": "white", "object": {"at": [0.5, 0.6], "of": "people"}}}]}`
@@ -524,13 +530,3 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
 - The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak, passer-by and flying light recipes do it with insets.
-
-## Not built yet
-
-These wait for the engine. Do not promise them to the user until `pmag effects` and
-`pmag transitions` list them.
-
-- Clones: one person several times in the same shot.
-- A command that lists what each shot allows: a still camera, one clear subject, two shots
-  with the same framing. Until then, read `pmag motion` and stills.
-
