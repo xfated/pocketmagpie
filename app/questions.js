@@ -64,7 +64,7 @@ function draw(question) {
   const other = el(
     "div",
     { className: "ask-card ask-other" },
-    el("label", { className: "ask-name", htmlFor: words.id }, "Other"),
+    el("label", { className: "ask-name", htmlFor: words.id }, cards.length ? "Other" : "Your answer"),
     words,
   );
   const options = el(
