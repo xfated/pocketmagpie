@@ -529,6 +529,8 @@ def smooth_edged(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
 # trim that leaves no rim of the old background.
 TRIM_OF_HEIGHT = 2 / 1280
 SOFT_SIGMA_OF_HEIGHT = 1.5 / 1280
+# Longer than the tip of an ear or an eyelash, which look ragged untrimmed.
+POLE_LENGTH_OF_HEIGHT = 24 / 1280
 
 
 def trimmed_and_soft(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -539,8 +541,16 @@ def trimmed_and_soft(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
     soft = cv2.GaussianBlur(
         trimmed, (0, 0), SOFT_SIGMA_OF_HEIGHT * height, borderType=cv2.BORDER_REPLICATE
     )
-    too_thin_to_trim = matte > cv2.dilate(trimmed, disc)
-    return np.where(too_thin_to_trim, matte, soft).astype(np.uint8)
+    lost = matte > cv2.dilate(trimmed, disc)
+    poles = _at_least_as_long(lost, POLE_LENGTH_OF_HEIGHT * height)
+    return np.where(poles, matte, soft).astype(np.uint8)
+
+
+def _at_least_as_long(parts: Matte, length: float) -> Matte:
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(parts.astype(np.uint8))
+    sides = stats[:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]]
+    long = sides.max(axis=1) >= length
+    return np.asarray(long[labels] & parts)
 
 
 @cache

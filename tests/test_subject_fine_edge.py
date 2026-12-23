@@ -88,6 +88,14 @@ def test_a_thin_pole_keeps_its_width():
     assert np.array_equal(trimmed_and_soft(pole), pole)
 
 
+def test_a_short_spike_is_trimmed_with_the_rest_of_the_edge():
+    spiked = np.zeros((HIGH, WIDE), np.uint8)
+    spiked[TOP : TOP + BOX_HIGH, LEFT : LEFT + BOX_WIDE] = 255
+    spike = (slice(TOP + 100, TOP + 103), slice(LEFT - 8, LEFT))
+    spiked[spike] = 255
+    assert trimmed_and_soft(spiked)[spike].max() < 100
+
+
 def test_an_object_cut_off_by_the_picture_stays_solid_there():
     half = np.zeros((HIGH, WIDE), np.uint8)
     half[HIGH // 2 :] = 255
