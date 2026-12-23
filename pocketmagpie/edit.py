@@ -39,6 +39,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    files_shown,
     follow_from,
     footage_span,
     last_revision,
@@ -389,7 +390,7 @@ class Built(State):
     cuts: list[Seconds]
     bars: list[int]
     warnings: list[str] = Field(default_factory=list)
-    picks: PickGaps | None = None
+    picks: PickGaps
 
 
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
@@ -687,7 +688,9 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             if beat in song.downbeats and beat - heard.reel_start < length
         ]
         kept = gathered if gathered is not None else old.collages if old else []
+        planned_insets = laid if laid is not None else old.insets if old else []
         built = Built(
+            picks=pick_gaps(folder, files_shown(clips, planned_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
             clips=len(clips),
@@ -717,17 +720,6 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             cells=_cell_facts(folder, kept),
             opens=_opens_facts(kept),
         )
-        planned = Revision(
-            alternative=old.alternative if old else "a",
-            revision=old.revision if old else 1,
-            parent=None,
-            command=command,
-            settings=settings,
-            clips=clips,
-            insets=laid if laid is not None else old.insets if old else [],
-            collages=kept,
-        )
-        built.picks = pick_gaps(folder, planned)
         if dry_run:
             return built
         changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}

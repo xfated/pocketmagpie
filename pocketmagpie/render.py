@@ -12,7 +12,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from pocketmagpie import (
     collage,
@@ -230,7 +230,24 @@ class Made(State):
     alternative: str
     final: bool
     at: datetime
-    current: bool  # It shows the cut as it is now.
+    current: bool
+
+
+def recipe_fingerprints(folder: Folder, video: Path) -> dict[str, str] | None:
+    path = recipes.recipes_folder(folder) / f"{video.stem}.json"
+    if not path.exists():
+        return None
+    try:
+        return recipes.Recipe.load(path).render_fingerprints
+    except (UserError, OSError, ValidationError):
+        return None
+
+
+def _was_made_from(folder: Folder, video: Path, cut: str | None) -> bool:
+    if not cut:
+        return False
+    made_from = recipe_fingerprints(folder, video)
+    return made_from is not None and fingerprint(made_from) == cut
 
 
 def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
@@ -258,7 +275,8 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
                     alternative=parts[3] or "a",
                     final=not kind,
                     at=datetime.fromtimestamp(path.stat().st_mtime).astimezone(),
-                    current=path.resolve() in current,
+                    current=path.resolve() in current
+                    or _was_made_from(folder, path, cut),
                 )
     return dict(sorted(found.items(), key=lambda item: item[1].at, reverse=True))
 

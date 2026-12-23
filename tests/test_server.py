@@ -935,7 +935,7 @@ def few_small_samples(monkeypatch):
     monkeypatch.setattr(samples, "WIDTH", 36)
 
 
-def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_says_the_fix(
+def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_is_said(
     address, few_small_samples
 ):
     _, _, body = ask(address, "/api/taste")
@@ -949,7 +949,8 @@ def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_p
     assert ask(address, "/sample/nothing")[0] == 404
     assert ask(address, "/sample/..%2Fcut")[0] == 404
     status, _, body = ask(address, "/sample/overlay")
-    assert status == 400 and "pmag pictures add" in json.loads(body)["error"]
+    error = json.loads(body)["error"]
+    assert status == 400 and "picture" in error and "pmag" not in error
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

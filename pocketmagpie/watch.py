@@ -23,7 +23,7 @@ from pocketmagpie.motion import Segment
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_path, proxy_setup, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
@@ -1316,20 +1316,30 @@ def _kept_parts(folder: Folder, parts: list[Part], source: str) -> list[ClipResu
 
 
 def _kept_results(
-    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    source: str,
+    proxy_of: ProxyOf,
 ) -> KeptResults:
     own = [shot for shot in shots if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, own, settings, proxy_path, source)
+    parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
     kept = _kept_parts(folder, parts, source)
     return KeptResults(kept, len(parts) - len(kept))
 
 
 def _unwatched(
-    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    source: str,
+    proxy_of: ProxyOf,
 ) -> bool:
     own = [shot for shot in shots if shot.file == file.id]
     try:
-        parts = _clip_all_parts(folder, file, own, settings, proxy_path, source)
+        parts = _clip_all_parts(folder, file, own, settings, proxy_of, source)
     except UserError:
         return True
     return not all(_saved(folder, part, source) for part in parts)
@@ -1339,12 +1349,15 @@ class SavedView(NamedTuple):
     shots: list[Shot]
     settings: WatchSettings
     source: str
+    proxy_of: ProxyOf
 
 
 def _saved_view(folder: Folder) -> SavedView:
-    settings = folder_settings(folder).watch
+    setup = proxy_setup(folder)
+    settings = setup.settings.watch
     source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
-    return SavedView(_known_shots(folder), settings, source)
+    proxy_of = partial(proxy_path, setup=setup)
+    return SavedView(_known_shots(folder), settings, source, proxy_of)
 
 
 def unwatched_clips(folder: Folder) -> list[str]:

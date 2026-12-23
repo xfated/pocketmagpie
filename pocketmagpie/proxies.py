@@ -1,16 +1,18 @@
 import json
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 
 from pocketmagpie import colour, health
-from pocketmagpie.presets import decoder, fit, h264, presets
+from pocketmagpie.presets import Presets, decoder, fit, h264, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
+    FolderSettings,
     State,
     Step,
     UserError,
@@ -68,21 +70,35 @@ def _source_fps(file: File) -> float:
     return round(max(file.video.fps, file.video.nominal_fps), 3)
 
 
-def proxy_fps(folder: Folder, file: File) -> float:
-    return min(_source_fps(file), presets(folder).proxy.max_fps)
+class ProxySetup(NamedTuple):
+    presets: Presets
+    settings: FolderSettings
+
+
+def proxy_setup(folder: Folder) -> ProxySetup:
+    settings = folder_settings(folder)
+    return ProxySetup(presets(folder, settings), settings)
+
+
+def proxy_fps(folder: Folder, file: File, loaded: Presets | None = None) -> float:
+    return min(_source_fps(file), (loaded or presets(folder)).proxy.max_fps)
 
 
 def keeps_every_frame(folder: Folder, file: File) -> bool:
     return proxy_fps(folder, file) >= _source_fps(file)
 
 
-def proxy_size(folder: Folder, file: File) -> tuple[int, int]:
+def proxy_size(
+    folder: Folder, file: File, loaded: Presets | None = None
+) -> tuple[int, int]:
     assert file.video
-    return fit(file.video.width, file.video.height, presets(folder).proxy.long_edge)
+    long_edge = (loaded or presets(folder)).proxy.long_edge
+    return fit(file.video.width, file.video.height, long_edge)
 
 
-def proxy_path(folder: Folder, file: File) -> Path:
-    settings = fingerprint(proxy_options(folder, file)).removeprefix("b2:")[:12]
+def proxy_path(folder: Folder, file: File, setup: ProxySetup | None = None) -> Path:
+    options = proxy_options(folder, file, setup)
+    settings = fingerprint(options).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
 
 
@@ -112,9 +128,9 @@ class Progress(State):
 
 
 def progress(folder: Folder) -> Progress:
-    files = clips(folder)
+    files, setup = clips(folder), proxy_setup(folder)
     return Progress(
-        ready=sum(proxy_path(folder, file).exists() for file in files),
+        ready=sum(proxy_path(folder, file, setup).exists() for file in files),
         total=len(files),
         working=is_locked(proxies_step(folder).lock),
     )
@@ -201,11 +217,12 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
-def _photo_filters(folder: Folder, file: File, turn: str) -> str:
+def _photo_filters(
+    folder: Folder, file: File, turn: str, loaded: Presets | None = None
+) -> str:
     assert file.video
-    width, height = fit(
-        file.video.width, file.video.height, presets(folder).photo.long_edge
-    )
+    long_edge = (loaded or presets(folder)).photo.long_edge
+    width, height = fit(file.video.width, file.video.height, long_edge)
     # With ffmpeg 8's zscale here, a turned JPEG's still had a black band down one side.
     return (
         f"{turn}sidedata=mode=delete:type=DISPLAYMATRIX,"
@@ -214,8 +231,8 @@ def _photo_filters(folder: Folder, file: File, turn: str) -> str:
     )
 
 
-def _photo_encoder(folder: Folder) -> list[str]:
-    return ["-c:v", "libx264", "-crf", str(presets(folder).photo.crf)]
+def _photo_encoder(folder: Folder, loaded: Presets | None = None) -> list[str]:
+    return ["-c:v", "libx264", "-crf", str((loaded or presets(folder)).photo.crf)]
 
 
 def turn_filter(source: Path) -> str:
@@ -224,20 +241,23 @@ def turn_filter(source: Path) -> str:
     return f"{turn}," if turn else ""
 
 
-def proxy_options(folder: Folder, file: File) -> list[str]:
+def proxy_options(
+    folder: Folder, file: File, setup: ProxySetup | None = None
+) -> list[str]:
     assert file.video
+    loaded, settings = setup or proxy_setup(folder)
     if file.kind == "photo":
         # In the form that named photo proxies before HEIC grids were read, so that
         # these proxies, and what was worked out from them, are kept.
-        filters = _photo_filters(folder, file, "")
+        filters = _photo_filters(folder, file, "", loaded)
         one_frame = ["-frames:v", "1", "-r", "1", "-an", "-vf", filters]
-        return [*one_frame, *_photo_encoder(folder)]
-    preset = presets(folder).proxy
-    fps = proxy_fps(folder, file)
-    width, height = proxy_size(folder, file)
+        return [*one_frame, *_photo_encoder(folder, loaded)]
+    preset = loaded.proxy
+    fps = proxy_fps(folder, file, loaded)
+    width, height = proxy_size(folder, file, loaded)
     filters = (
         f"setpts=PTS-STARTPTS,fps={fps},"
-        f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file)},"
+        f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file, settings)},"
         "zscale=m=709:r=limited,setsar=1,format=yuv420p"
     )
     encoder = h264(preset.bitrate_mbps, keyframe_every=max(1, round(fps / 2)))

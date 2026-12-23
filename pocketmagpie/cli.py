@@ -1937,7 +1937,7 @@ def build(
     say(f"{done} {built.clips} clips, {built.length:.1f} s.")
     for warning in built.warnings:
         say(f"  {warning}")
-    if built.picks and (line := built.picks.line()):
+    if line := built.picks.line():
         say(f"  {line}")
 
 
@@ -3355,7 +3355,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
         if entry.what != "warning":
             say(entry.line())
     say(f"Open comments: {len(pack.open_comments)}")
-    if pack.picks and (line := pack.picks.line()):
+    if line := pack.picks.line():
         say(line)
 
 
@@ -6402,8 +6402,8 @@ def tick_clips(
     asked: AskedForTick = False,
     as_json: Json = False,
 ) -> None:
-    """Tick clips to go in the video. A left out clip is brought back, which can
-    make a new revision, as pmag set exclude_clips does."""
+    """Tick clips to go in the video. Ticking a left-out clip brings it back and
+    makes no new version."""
     span = _read_span(part) if part else None
     done = tick(announced_folder(), names, True, part=span, why=why, asked=asked)
     _say_picked(as_json, "ticked", done)

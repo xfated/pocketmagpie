@@ -351,19 +351,22 @@ def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
     return path, video
 
 
+def reference_videos(folder: Folder) -> list[tuple[str, Video]]:
+    found = sorted(references_folder(folder).glob("*.mp4"))
+    return [(path.stem, video) for path in found if (video := read_video(path))]
+
+
+def reference_row(name: str, video: Video) -> dict[str, Any]:
+    return {
+        "name": name,
+        "length": round(video.duration, 2),
+        "width": video.width,
+        "height": video.height,
+    }
+
+
 def list_references(folder: Folder) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for path in sorted(references_folder(folder).glob("*.mp4")):
-        if video := read_video(path):
-            rows.append(
-                {
-                    "name": path.stem,
-                    "length": round(video.duration, 2),
-                    "width": video.width,
-                    "height": video.height,
-                }
-            )
-    return rows
+    return [reference_row(*each) for each in reference_videos(folder)]
 
 
 def newest_reference(folder: Folder) -> str | None:

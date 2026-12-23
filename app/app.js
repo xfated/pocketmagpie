@@ -28,7 +28,7 @@ async function refresh() {
     if (found && lost) say("");
     lost = !found;
     if (document.hidden) return;
-    // tests/test_server.py shortens exactly this 1000 ms wait; change both together.
+    // tests/test_page.py shortens exactly this 1000 ms wait; change both together.
     await new Promise((done) => setTimeout(done, 1000));
   }
 }

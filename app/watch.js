@@ -116,9 +116,9 @@ export async function refresh() {
   if (stale()) return true;
   const shown = found.drafts?.find(({ name }) => name === found.shown);
   const data = found.timeline;
-  const ofNewestCut = !shown || shown.current || (await isTheCut(shown));
+  const ofNewestCut = !shown || shown.current;
   const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
-  await offer(found.reference);
+  offer(found.reference_facts);
   if (stale()) return true;
   drawChanges(bar, scenes);
   drawWarnings(told, found, shown);
@@ -141,24 +141,11 @@ export async function refresh() {
   return true;
 }
 
-async function isTheCut({ alternative, revision }) {
-  const status = await ask("/api/status");
-  const cut = status?.project?.cut;
-  return cut?.alternative === alternative && cut?.revision === revision;
-}
-
-async function offer(found) {
-  const given = typeof found === "string" ? { name: found } : found;
-  const name = given?.name ?? null;
-  if (name === (reference?.name ?? null)) return;
+function offer(found) {
+  if (found?.name === reference?.name) return;
   uncover();
-  reference = name ? { ...given } : null;
-  inspo.load(name && `/reference/${encodeURIComponent(name)}`);
-  if (!name) return;
-  if (reference.fps && reference.duration) return;
-  const project = await ask("/api/project");
-  const listed = Array.isArray(project?.references) && project.references.find((each) => each.name === name);
-  if (listed && reference?.name === name) reference = { ...listed, ...reference };
+  reference = found;
+  inspo.load(found && `/reference/${encodeURIComponent(found.name)}`);
 }
 
 const sheetState = () => ({ drafts: state.found.drafts, shown: state.shown, versions, onOpen: openDraft });
@@ -215,13 +202,12 @@ function layout() {
   theirs.style.width = peeking ? `${draftScreen.offsetWidth}px` : "";
   if (framing && state) {
     const { data, shown } = state;
-    const seconds = reference.duration ?? reference.length;
-    const theirsFrames = two && reference.fps && seconds && {
-      film: reference.film ?? data.film,
+    const theirsFrames = two && {
+      film: reference.film,
       name: reference.name,
       inspo: true,
       fps: reference.fps,
-      frames: Math.round(seconds * reference.fps),
+      frames: Math.round(reference.length * reference.fps),
     };
     film.show(
       { film: data.film, name: shown.name, fps: data.fps, frames: data.frames },

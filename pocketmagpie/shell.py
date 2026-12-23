@@ -1292,7 +1292,7 @@ def _refuse_a_chat_that_cannot_start() -> None:
 def chat_to_join() -> chat.RunningChat | None:
     running = chat.running_chat()
     if running and not running.pane:
-        raise UserError(chat.ALREADY_RUNNING)
+        raise UserError(chat.busy_words(running))
     if not running:
         _refuse_a_chat_that_cannot_start()
     return running
@@ -1310,7 +1310,8 @@ def _join(running: chat.RunningChat) -> int:
 
 
 def _left_in_tmux() -> str | None:
-    if _inside_tmux() or not chat.running_chat():
+    running = chat.running_chat()
+    if _inside_tmux() or not running or running.page:
         return None
     return STILL_IN_TMUX
 
@@ -1379,6 +1380,8 @@ def _chat_is_running_on(given: Path | None) -> bool:
     running = chat.running_chat()
     if not running:
         return False
+    if running.page:
+        raise UserError(chat.PAGE_WORKING)
     active = config().active_folder
     if given and given.expanduser().resolve() != active:
         where = tilde(active) if active else "another folder"

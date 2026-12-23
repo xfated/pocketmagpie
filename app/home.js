@@ -160,7 +160,11 @@ function announce(title, text, buttons, progress, recent = []) {
 const folderName = (path) => path.split("/").at(-1) || path;
 
 const tripButton = (path) =>
-  button("chip", folderName(path), () => change("/api/folder/open", { path }), { id: `trip-${path}`, title: path });
+  button("chip", folderName(path), () => openTrip(path), { id: `trip-${path}`, title: path });
+
+async function openTrip(path) {
+  if (await ask("/api/folder/open", { path })) refreshNow();
+}
 
 async function choose() {
   say("Choose a folder in the window on your Mac.");

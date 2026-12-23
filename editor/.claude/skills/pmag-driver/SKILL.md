@@ -94,7 +94,8 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
 - Read the list before every pitch and build. `by` "you" is the user's own choice: use their
   ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
   `picks.taken_out` say where the edit differs: fix it, or say why in one line.
-- `--asked` changes a tick they saved. Use it only when they asked for that change in words.
+- `--asked` changes a tick or a part they saved. Use it only when they asked for that change in
+  words. A comment that names the clip is such an ask.
 - "More animals" means ticking more clips with that tag, then building with them.
 - `pmag picks good` marks a good moment. It doesn't put the clip in.
 
