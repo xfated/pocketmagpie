@@ -759,9 +759,15 @@ def test_a_taste_note_merged_away_makes_a_pitch_behind(folder):
     assert listing()["pitches"][0]["behind"]["taste"] == ["t2"]
 
 
-def test_frames_say_when_a_clip_was_filmed_with_no_time_zone(unlooked_folder):
+@pytest.mark.parametrize(
+    ("wall_time_from_file", "said"), [(True, "2026-03-14T14:20:00"), (False, None)]
+)
+def test_frames_say_when_a_clip_was_filmed_only_in_the_time_there(
+    unlooked_folder, wall_time_from_file, said
+):
     files = library(unlooked_folder)
-    files.files[0].taken = datetime.fromisoformat("2026-03-14T11:01:08+11:00")
+    files.files[0].taken = datetime.fromisoformat("2026-03-14T14:20:00+11:00")
+    files.files[0].wall_time_from_file = wall_time_from_file
     files.save(unlooked_folder.state / "library.json")
     result = run("frames", "c001", "--count", 2, "--json")
-    assert json.loads(result.stdout)["taken"] == "2026-03-14T11:01:08"
+    assert json.loads(result.stdout).get("taken") == said

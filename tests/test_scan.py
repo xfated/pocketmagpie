@@ -70,11 +70,20 @@ def test_scan_records_how_each_clip_was_shot(folder):
     assert dated.camera == "apple-iphone-17-pro"
     assert (dated.video.fps, dated.video.nominal_fps) == (27, 30)
     assert dated.taken.isoformat() == "2027-03-04T10:00:00-08:00"
+    assert dated.wall_time_from_file
     assert (found["sound.mp4"].video, found["sound.mp4"].camera) == (None, None)
     clips = {file.clip: path for path, file in found.items() if file.clip}
     assert len(clips) == 6
     assert (clips["c001"], clips["c006"]) == ("dated.mov", "wide.mkv")
     assert found["photo.jpg"].video.width == 8
+
+
+def test_a_video_with_only_a_utc_time_does_not_say_the_time_where_it_was_filmed(folder):
+    tags = ("-metadata", "creation_time=2027-03-04T10:00:00Z")
+    convert(folder, "landscape.mp4", "utc.mp4", *tags)
+    scan(folder)
+    found = files(folder)["utc.mp4"]
+    assert found.taken and not found.wall_time_from_file
 
 
 def test_photos_become_clips_with_their_upright_size(folder):

@@ -2,7 +2,6 @@ import math
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -118,8 +117,10 @@ class FrameSheet(State):
     taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
 
 
-def _local_wall_time(taken: datetime | None) -> str | None:
-    return taken.replace(tzinfo=None).isoformat(timespec="seconds") if taken else None
+def _wall_time_where_filmed(file: File) -> str | None:
+    if not file.taken or not file.wall_time_from_file:
+        return None
+    return file.taken.replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
@@ -212,7 +213,7 @@ def frame_sheet(
         length=length,
         times=times,
         seconds=seconds,
-        taken=_local_wall_time(file.taken),
+        taken=_wall_time_where_filmed(file),
     )
 
 

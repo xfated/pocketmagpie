@@ -430,7 +430,7 @@ Show every cut, transition, collage, inset and drawn effect of the draft close u
 
 ### pmag frames
 
-Make one picture of stills of a clip or of the draft, each with its time. For a clip, `taken` is its own date and time where it was filmed, when the file states one. With --draft, the stills are of the reel, so that a transition can be checked.
+Make one picture of stills of a clip or of the draft, each with its time. For a clip, `taken` is its own date and time where it was filmed, left out when the file doesn't state its local time. With --draft, the stills are of the reel, so that a transition can be checked.
 
 - `<clip>` (str): Such as c014. Left out with --draft.
 - `--draft` (bool): Show the newest draft of the current revision, in seconds of the reel.

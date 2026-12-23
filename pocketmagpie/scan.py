@@ -57,6 +57,7 @@ class File(State):
     kind: Literal["video", "photo", "audio"]
     camera: str | None = None
     taken: AwareDatetime | None = None
+    wall_time_from_file: bool = Field(default=False, exclude_if=lambda known: not known)
     clip: str | None = Field(default=None, pattern="^c[0-9]+$")
     video: Video | None = None
 
@@ -206,20 +207,26 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
         else read_video(path)
     )
     camera = f"{facts.get('Make', '')} {facts.get('Model', '')}".lower()
+    is_photo = suffix in PHOTO
     return File(
         id=file_id,
         path=name,
         copies=[],
         kind="photo" if suffix in PHOTO else "video" if video else "audio",
         camera=re.sub(r"[^a-z0-9]+", "-", camera).strip("-") or None,
-        taken=_taken(facts, is_photo=suffix in PHOTO),
+        taken=_taken(facts, is_photo),
+        wall_time_from_file=is_photo or bool(_stated_local_time(facts)),
         video=video,
     )
 
 
+def _stated_local_time(facts: dict[str, Any]) -> str | None:
+    return facts.get("CreationDate") or facts.get("DateTimeOriginal")
+
+
 def _taken(facts: dict[str, Any], is_photo: bool) -> datetime | None:
-    """The capture time. Videos store `CreateDate` in UTC, and photos in local time."""
-    local = facts.get("CreationDate") or facts.get("DateTimeOriginal")
+    """Videos store `CreateDate` in UTC, and photos in local time."""
+    local = _stated_local_time(facts)
     text = str(local or facts.get("CreateDate") or "").removesuffix(" DST")
     if is_photo:
         text += str(facts.get("OffsetTimeOriginal", ""))
