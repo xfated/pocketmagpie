@@ -46,7 +46,7 @@ COMMAND = [
     "project",
     "--strict-mcp-config",
     "--tools",
-    "Bash,Read,Skill,Agent",
+    "Bash,Read,Skill,Agent,WebSearch",
     "--",
     FIRST_MESSAGE,
 ]
