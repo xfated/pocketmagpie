@@ -100,6 +100,8 @@ Other things you can ask for:
   your clips have. It lasts for that video.
 - "Give me a square version too."
 - "Slow the jump down and put a whoosh on it."
+- "Which song would suit this video?" Claude searches the web for songs by what they are about,
+  their lyrics or what is trending. Put a recording of the one you like in your folder.
 
 ## Several videos from the same clips
 
@@ -115,7 +117,8 @@ switch while Claude is working, it carries on in the track it was in.
 
 Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent
 small sheets of stills from your clips and text about them. It isn't sent the location saved
-in your clips. PocketMagpie has no account and no usage tracking of its own.
+in your clips. To suggest songs, Claude searches the web with general words, such as a mood or an
+artist. It is told to leave out the people in your clips, file names and any place you didn't name. PocketMagpie has no account and no usage tracking of its own.
 
 ## More in this page
 
@@ -421,8 +424,9 @@ offer a cheaper Claude model for the first pass.
 
 In its editing session, Claude works under firm rules:
 
-- It runs only `pmag` commands, can't change files or use the internet, and looks only at
-  the sheets of stills that `pmag` makes.
+- It runs only `pmag` commands, can't change files, and looks only at the sheets of stills that
+  `pmag` makes. Apart from what `pmag` fetches, it can only search the web, not open pages, and is
+  told to search only to suggest songs.
 - A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
