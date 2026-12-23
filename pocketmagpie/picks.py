@@ -155,10 +155,7 @@ def waiting_changes(folder: Folder) -> int:
 
 
 def pick_gaps(folder: Folder, revision: Revision) -> PickGaps:
-    return gaps_in(folder, used_files(revision))
-
-
-def gaps_in(folder: Folder, used: set[str]) -> PickGaps:
+    used = used_files(revision)
     saved, left_out = _saved(folder).picks, left_out_files(folder)
     found = [
         (file, saved[file.id].ticked) for file in clips(folder) if file.id in saved
