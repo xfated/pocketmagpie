@@ -870,13 +870,17 @@ def layers_over_shot(
         f"{layer_source(on, made, recolour, repeats)}[{label}]"
         for made, label, recolour in layers
     ]
-    overlays = []
-    under = "shot"
-    for number, (_, label, _) in enumerate(layers, 1):
-        out = "" if number == len(layers) else f"[{label}_over]"
-        overlays.append(f"[{under}][{label}]{LAYER_MIX}{out}")
+    labels = [label for _, label, _ in layers]
+    return ";".join(["null[shot]", *sources, *overlaid("shot", labels)])
+
+
+def overlaid(under: str, labels: list[str]) -> list[str]:
+    chains = []
+    for number, label in enumerate(labels, 1):
+        out = "" if number == len(labels) else f"[{label}_over]"
+        chains.append(f"[{under}][{label}]{LAYER_MIX}{out}")
         under = f"{label}_over"
-    return ";".join(["null[shot]", *sources, *overlays])
+    return chains
 
 
 def layer_over_shot(

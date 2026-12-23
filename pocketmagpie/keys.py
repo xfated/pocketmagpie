@@ -25,9 +25,8 @@ BISECTIONS = 40
 PAGE_PIECES = 64
 SETTLE_DECAY = math.log(500)
 FIRST_FREE_REGISTER = 1
-# Items of this setting count their from and to from the start of their effect, not of
-# the reel. pocketmagpie/techniques.py and effects/screen.py go with this.
-TIMED_FROM_THE_START = "parts"
+SETTING_TIMED_FROM_THE_EFFECT = "parts"
+TIMES_FROM_THE_EFFECT = frozenset({"from", "to"})
 
 
 def _curve_stays_in_time(curve: list[float]) -> list[float]:
@@ -181,7 +180,7 @@ def check_within(
 
 def _times_of_items(settings: dict[str, Any]) -> Iterator[tuple[str, Seconds]]:
     for name, value in settings.items():
-        if name == TIMED_FROM_THE_START or not _are_keys(value):
+        if name == SETTING_TIMED_FROM_THE_EFFECT or not _are_keys(value):
             continue
         for number, each in enumerate(value, 1):
             if isinstance(each.get("from"), int | float):

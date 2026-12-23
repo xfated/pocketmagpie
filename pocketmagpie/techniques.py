@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import SOUND_EDGES, load_revision
+from pocketmagpie.keys import TIMES_FROM_THE_EFFECT
 from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -151,8 +152,7 @@ def _moved(value: Any, change: Callable[[float], float]) -> Any:
         return [_moved(each, change) for each in value]
     if not isinstance(value, dict):
         return value
-    # A part of screen counts its from and to from the start of its effect.
-    own = OWN_TIMES | ({"from", "to"} if "part" in value else set())
+    own = OWN_TIMES | (TIMES_FROM_THE_EFFECT if "part" in value else set())
     return {
         key: (
             each

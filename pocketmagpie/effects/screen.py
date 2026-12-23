@@ -5,13 +5,12 @@ import unicodedata
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import AfterValidator, Field, ValidationInfo, model_validator
 
 from pocketmagpie import fonts
 from pocketmagpie.effects.base import (
-    LAYER_MIX,
     LINE,
     POSITION,
     SIZE,
@@ -23,10 +22,12 @@ from pocketmagpie.effects.base import (
     covered_frames,
     effect,
     just_before_each_frame,
+    layer_over_shot,
     layer_source,
+    overlaid,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import FLOAT_NOISE, UNIT, Key, Keyed, on_frames
 from pocketmagpie.layers import screen as drawing
 from pocketmagpie.layers.shape import Anchor, Form, Pose
 from pocketmagpie.state import Seconds, State, frame_at
@@ -43,10 +44,9 @@ CLOCK_PATTERN = re.compile(
 )
 CLOCK_CODE = re.compile(r"%(-?[dmHIMSyj]|[aAbBpY%])")
 MARKS_LISTED = "{timer}, {frames}, {clock:FORMAT} and {number}"
-# Shares of the battery's height.
-BATTERY_WIDTH = 2.1
-BATTERY_LINE = 0.09
-BATTERY_GAP = 0.2
+BATTERY_WIDTH_OF_HEIGHT = 2.1
+BATTERY_LINE_OF_HEIGHT = 0.09
+BATTERY_GAP_OF_HEIGHT = 0.2
 SHORT_TICK = 0.55
 TICK_LINE = 0.1
 LABEL_SIZE = 1.1
@@ -235,30 +235,35 @@ type AnyPart = Annotated[
 ]
 
 
-def _local_time(clock: str | None) -> str | None:
-    if clock is not None:
-        refused = "clock is a date and time such as 2026-03-14T11:01:08"
-        if not CLOCK_PATTERN.fullmatch(clock):
-            raise ValueError(refused)
-        try:
-            datetime.fromisoformat(clock)
-        except ValueError:
-            raise ValueError(refused) from None
+def _checked_date_and_time(clock: str | None) -> str | None:
+    if clock is None:
+        return clock
+    refused = "clock is a date and time such as 2026-03-14T14:20:00"
+    if not CLOCK_PATTERN.fullmatch(clock):
+        raise ValueError(refused)
+    try:
+        year = datetime.fromisoformat(clock).year
+    except ValueError:
+        raise ValueError(refused) from None
+    if year >= datetime.max.year:
+        raise ValueError("clock must be before 9999 to run. Fix: the clip's own taken")
     return clock
 
 
 def _can_be_drawn_together(parts: list[AnyPart], info: ValidationInfo) -> list[AnyPart]:
     if sum(each.part == "histogram" for each in parts) > 1:
         raise ValueError("there can be one histogram. Fix: leave the others out")
-    if "clock" in info.data and info.data["clock"] is None:
-        words = (each.words for each in parts if isinstance(each, TextPart))
-        if any(
-            found.startswith("clock:") for each in words for found in MARK.findall(each)
-        ):
-            raise ValueError(
-                "{clock:...} needs a time to run from. Fix: give the effect clock, "
-                "such as 2026-03-14T11:01:08, the clip's own time"
-            )
+    clocked = any(
+        mark.startswith("clock:")
+        for each in parts
+        if isinstance(each, TextPart)
+        for mark in MARK.findall(each.words)
+    )
+    if clocked and info.data.get("clock", "") is None:
+        raise ValueError(
+            "{clock:...} needs a time to run from. Fix: give the effect clock, "
+            "such as 2026-03-14T14:20:00, the clip's own time"
+        )
     return parts
 
 
@@ -288,16 +293,24 @@ PARTS_HELP = (
 
 
 class _Seen:
-    def __init__(self, on: Canvas, clock: str | None) -> None:
+    def __init__(self, on: Canvas, clock: str | None, parts: list[AnyPart]) -> None:
         self.on = on
+        self.files = drawing.font_files(_fonts_of(parts))
         self.clock = (
             None
             if clock is None
-            else datetime.fromisoformat(clock).replace(tzinfo=None)
+            else datetime.fromisoformat(clock).replace(tzinfo=None, microsecond=0)
         )
         self.start = covered_frames(on).start
         self.across = on.width
         self.tall = on.height
+
+    def at(self, value: Moving, bounds: Keyed) -> Callable[[int], float]:
+        return on_frames(value, self.on.fps, bounds)
+
+    def place(self, part: Placed) -> Callable[[int], tuple[float, float]]:
+        x, y = self.at(part.x, POSITION), self.at(part.y, POSITION)
+        return lambda frame: (x(frame) * self.across, y(frame) * self.tall)
 
     def shown(self, part: Part, frame: int) -> bool:
         first = self.start + frame_at(part.from_, self.on.fps)
@@ -313,16 +326,17 @@ class _Seen:
 
     def written(self, part: TextPart, number: float, frame: int) -> str:
         seconds = self.seconds(frame)
+        timed = part.timer_from + seconds + FLOAT_NOISE
 
         def filled(found: re.Match[str]) -> str:
             name, _, form = found[1].partition(":")
             if name == "timer":
-                whole = int(part.timer_from + seconds + 1e-9)
+                whole = int(timed)
                 return f"{whole // 3600}:{whole // 60 % 60:02d}:{whole % 60:02d}"
             if name == "frames":
-                return f"{int(seconds % 1 * self.on.fps + 1e-6):02d}"
+                return f"{int(timed % 1 * self.on.fps + 1e-6):02d}"
             if name == "number":
-                return f"{number:.{part.decimals}f}"
+                return f"{number:z.{part.decimals}f}"
             assert self.clock
             return (self.clock + timedelta(seconds=seconds)).strftime(form)
 
@@ -331,16 +345,6 @@ class _Seen:
 
 
 Marks = Callable[[int], list[drawing.Mark]]
-
-
-def _at(value: Moving, fps: float, bounds: Keyed) -> Callable[[int], float]:
-    return on_frames(value, fps, bounds)
-
-
-def _place(seen: _Seen, part: Placed) -> Callable[[int], tuple[float, float]]:
-    x = _at(part.x, seen.on.fps, POSITION)
-    y = _at(part.y, seen.on.fps, POSITION)
-    return lambda frame: (x(frame) * seen.across, y(frame) * seen.tall)
 
 
 def _box(
@@ -358,17 +362,17 @@ def _box(
     return drawing.Solid(form, pose, blue_green_red(colour))
 
 
-def _text(seen: _Seen, part: TextPart, files: dict[str, str]) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    number = _at(0 if part.number is None else part.number, seen.on.fps, NUMBER)
+def _text(seen: _Seen, part: TextPart) -> Marks:
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    number = seen.at(0 if part.number is None else part.number, NUMBER)
     pixels = drawing.font_pixels(part.size, seen.tall)
 
     def marks(frame: int) -> list[drawing.Mark]:
         return [
             drawing.Words(
                 seen.written(part, number(frame), frame),
-                files[part.font],
+                seen.files[part.font],
                 pixels,
                 part.anchor,
                 *place(frame),
@@ -382,10 +386,10 @@ def _text(seen: _Seen, part: TextPart, files: dict[str, str]) -> Marks:
 
 
 def _corners(seen: _Seen, part: CornersPart) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    width = _at(part.width, seen.on.fps, SIZE)
-    height = _at(part.height, seen.on.fps, SIZE)
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    width = seen.at(part.width, SIZE)
+    height = seen.at(part.height, SIZE)
     arm, line = part.arm * seen.tall, max(1.0, part.line * seen.tall)
 
     def marks(frame: int) -> list[drawing.Mark]:
@@ -405,11 +409,11 @@ def _corners(seen: _Seen, part: CornersPart) -> Marks:
 
 
 def _plain_box(seen: _Seen, part: BoxPart) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    width = _at(part.width, seen.on.fps, SIZE)
-    height = _at(part.height, seen.on.fps, SIZE)
-    line = _at(part.line, seen.on.fps, LINE)
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    width = seen.at(part.width, SIZE)
+    height = seen.at(part.height, SIZE)
+    line = seen.at(part.line, LINE)
 
     def marks(frame: int) -> list[drawing.Mark]:
         return [
@@ -428,10 +432,10 @@ def _plain_box(seen: _Seen, part: BoxPart) -> Marks:
 
 
 def _line(seen: _Seen, part: LinePart) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    to_x = _at(part.to_x, seen.on.fps, POSITION)
-    to_y = _at(part.to_y, seen.on.fps, POSITION)
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    to_x = seen.at(part.to_x, POSITION)
+    to_y = seen.at(part.to_y, POSITION)
     thick = max(1.0, part.line * seen.tall)
 
     def marks(frame: int) -> list[drawing.Mark]:
@@ -455,13 +459,13 @@ def _line(seen: _Seen, part: LinePart) -> Marks:
 
 
 def _battery(seen: _Seen, part: BatteryPart) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    level = _at(part.level, seen.on.fps, UNIT)
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    level = seen.at(part.level, UNIT)
     tall = part.size * seen.tall
-    wide = BATTERY_WIDTH * tall
-    line = max(1.0, BATTERY_LINE * tall)
-    gap = BATTERY_GAP * tall
+    wide = BATTERY_WIDTH_OF_HEIGHT * tall
+    line = max(1.0, BATTERY_LINE_OF_HEIGHT * tall)
+    gap = BATTERY_GAP_OF_HEIGHT * tall
 
     def marks(frame: int) -> list[drawing.Mark]:
         (x, y), shown = place(frame), opacity(frame)
@@ -490,10 +494,10 @@ def _battery(seen: _Seen, part: BatteryPart) -> Marks:
     return marks
 
 
-def _scale(seen: _Seen, part: ScalePart, files: dict[str, str]) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    value = None if part.value is None else _at(part.value, seen.on.fps, UNIT)
+def _scale(seen: _Seen, part: ScalePart) -> Marks:
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    value = None if part.value is None else seen.at(part.value, UNIT)
     length = part.length * seen.tall
     long = part.size * seen.tall
     line = max(1.0, long * TICK_LINE)
@@ -519,7 +523,7 @@ def _scale(seen: _Seen, part: ScalePart, files: dict[str, str]) -> Marks:
             found.append(
                 drawing.Words(
                     label,
-                    files[part.font],
+                    seen.files[part.font],
                     pixels,
                     "left" if down else "middle",
                     *at,
@@ -552,9 +556,9 @@ def _moving_level(seed: int, seconds: Seconds) -> float:
 
 
 def _meter(seen: _Seen, part: MeterPart) -> Marks:
-    place = _place(seen, part)
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    level = None if part.level is None else _at(part.level, seen.on.fps, UNIT)
+    place = seen.place(part)
+    opacity = seen.at(part.opacity, UNIT)
+    level = None if part.level is None else seen.at(part.level, UNIT)
     wide = part.width * seen.tall
     step = wide / part.cells
 
@@ -576,39 +580,41 @@ def _meter(seen: _Seen, part: MeterPart) -> Marks:
     return marks
 
 
+class _PixelBox(NamedTuple):
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+def _histogram_box(seen: _Seen, part: HistogramPart) -> _PixelBox:
+    width = max(2, min(seen.across, round(part.width * seen.tall)))
+    height = max(2, min(seen.tall, round(part.height * seen.tall)))
+    x, y = seen.place(part)(seen.start)
+    return _PixelBox(
+        min(seen.across, max(-width, round(x - width / 2))),
+        min(seen.tall, max(-height, round(y - height / 2))),
+        width,
+        height,
+    )
+
+
 def _histogram_backing(seen: _Seen, part: HistogramPart) -> Marks:
-    opacity = _at(part.opacity, seen.on.fps, UNIT)
-    place = _place(seen, part)
-    width, height = _histogram_size(seen.on, part)
+    opacity = seen.at(part.opacity, UNIT)
+    left, top, width, height = _histogram_box(seen, part)
+    middle = (left + width / 2, top + height / 2)
 
     def marks(frame: int) -> list[drawing.Mark]:
-        left, top = _histogram_corner(seen.on, part, place(frame))
-        middle = (left + width / 2, top + height / 2)
         return [_box(middle, width, height, part.colour, opacity(frame))]
 
     return marks
 
 
-def _histogram_size(on: Canvas, part: HistogramPart) -> tuple[int, int]:
-    width = max(2, min(on.width, round(part.width * on.height)))
-    return width, max(2, min(on.height, round(part.height * on.height)))
-
-
-def _histogram_corner(
-    on: Canvas, part: HistogramPart, middle: tuple[float, float]
-) -> tuple[int, int]:
-    width, height = _histogram_size(on, part)
-    return (
-        min(on.width, max(-width, round(middle[0] - width / 2))),
-        min(on.height, max(-height, round(middle[1] - height / 2))),
-    )
-
-
-def _marks_of(seen: _Seen, part: AnyPart, files: dict[str, str]) -> Marks:
+def _marks_of(seen: _Seen, part: AnyPart) -> Marks:
     if isinstance(part, TextPart):
-        return _text(seen, part, files)
+        return _text(seen, part)
     if isinstance(part, ScalePart):
-        return _scale(seen, part, files)
+        return _scale(seen, part)
     if isinstance(part, CornersPart):
         return _corners(seen, part)
     if isinstance(part, BoxPart):
@@ -630,8 +636,8 @@ def _fonts_of(parts: list[AnyPart]) -> list[str]:
     ]
 
 
-def _layer_of(seen: _Seen, parts: list[AnyPart], files: dict[str, str]) -> Path:
-    made = [(part, _marks_of(seen, part, files)) for part in parts]
+def _layer_of(seen: _Seen, parts: list[AnyPart]) -> Path:
+    made = [(part, _marks_of(seen, part)) for part in parts]
     frames = [
         tuple(
             mark
@@ -647,9 +653,7 @@ def _layer_of(seen: _Seen, parts: list[AnyPart], files: dict[str, str]) -> Path:
 
 def _bars_of_the_shot(seen: _Seen, part: HistogramPart) -> str:
     on = seen.on
-    width, height = _histogram_size(on, part)
-    left, top = _place(seen, part)(covered_frames(on).start)
-    left, top = _histogram_corner(on, part, (left, top))
+    left, top, width, height = _histogram_box(seen, part)
     shown = shown_frames(on)
     start = shown.start - on.shot_first_frame
     small = f"{max(2, on.width // HISTOGRAM_SHRINK)}:{max(2, on.height // HISTOGRAM_SHRINK)}"
@@ -665,24 +669,20 @@ def _bars_of_the_shot(seen: _Seen, part: HistogramPart) -> str:
     )
 
 
-def _over_the_shot(seen: _Seen, parts: list[AnyPart], files: dict[str, str]) -> str:
+def _over_the_shot(seen: _Seen, parts: list[AnyPart]) -> str:
     on = seen.on
     name = on.instance
     found = next(
         (n for n, part in enumerate(parts) if isinstance(part, HistogramPart)), None
     )
     if found is None:
-        layer = layer_source(on, _layer_of(seen, parts, files))
-        return (
-            f"null[{name}_shot];{layer}[{name}_screen];"
-            f"[{name}_shot][{name}_screen]{LAYER_MIX}"
-        )
+        return layer_over_shot(on, _layer_of(seen, parts), f"{name}_screen")
     histogram = parts[found]
     assert isinstance(histogram, HistogramPart)
     under, over = parts[:found], parts[found + 1 :]
     chains = [f"split=2[{name}_shot][{name}_see]"]
     chains.append(f"[{name}_see]{_bars_of_the_shot(seen, histogram)}[{name}_bars]")
-    backing = layer_source(on, _layer_of(seen, [histogram], files))
+    backing = layer_source(on, _layer_of(seen, [histogram]))
     chains.append(f"{backing},split=2[{name}_colour][{name}_solid]")
     chains.append(
         f"[{name}_solid]alphaextract[{name}_alpha];"
@@ -692,17 +692,10 @@ def _over_the_shot(seen: _Seen, parts: list[AnyPart], files: dict[str, str]) -> 
     layers = []
     for label, group in (("under", under), ("histogram", []), ("over", over)):
         if group:
-            chains.append(
-                f"{layer_source(on, _layer_of(seen, group, files))}[{name}_{label}]"
-            )
+            chains.append(f"{layer_source(on, _layer_of(seen, group))}[{name}_{label}]")
         if group or label == "histogram":
-            layers.append(label)
-    below = f"{name}_shot"
-    for number, label in enumerate(layers, 1):
-        out = "" if number == len(layers) else f"[{name}_with_{label}]"
-        chains.append(f"[{below}][{name}_{label}]{LAYER_MIX}{out}")
-        below = f"{name}_with_{label}"
-    return ";".join(chains)
+            layers.append(f"{name}_{label}")
+    return ";".join([*chains, *overlaid(f"{name}_shot", layers)])
 
 
 def _reads_the_shot(settings: dict[str, Any]) -> bool:
@@ -736,7 +729,7 @@ def _reads_the_shot(settings: dict[str, Any]) -> bool:
             ]
         },
         {
-            "clock": "2026-03-14T11:01:08",
+            "clock": "2026-03-14T14:20:00",
             "parts": [
                 {
                     "part": "text",
@@ -771,11 +764,12 @@ def screen(
     on: Canvas,
     clock: Annotated[
         str | None,
-        AfterValidator(_local_time),
+        AfterValidator(_checked_date_and_time),
         Field(
             description="The date and time at the effect's start that {clock:...} "
-            "runs from, such as 2026-03-14T11:01:08: the clip's own taken, from pmag "
-            "frames. Never filled in by itself.",
+            "runs from, such as 2026-03-14T14:20:00: the clip's own taken, from pmag "
+            "frames, plus the seconds of the clip at which the effect starts. A "
+            "fraction of a second is dropped. Never filled in by itself.",
         ),
     ] = None,
     *,
@@ -788,5 +782,4 @@ def screen(
     """What a camera's screen shows over the shot: REC, a running clock, a battery, a focus box, scales and meters."""
     if not shown_frames(on):
         return "null"
-    files = drawing.font_files(_fonts_of(parts))
-    return _over_the_shot(_Seen(on, clock), parts, files)
+    return _over_the_shot(_Seen(on, clock, parts), parts)

@@ -1,9 +1,13 @@
+import weakref
+
 import numpy as np
 import pytest
 from looks import look_frames, through_effect
 from stand_in_fonts import stand_in
 
 from pocketmagpie import effects, techniques
+from pocketmagpie.layers import screen as drawing
+from pocketmagpie.layers import shape
 from pocketmagpie.state import UserError
 
 SIZES = [(180, 320), (320, 180)]
@@ -201,7 +205,8 @@ def test_percent_marks_are_not_expanded(tmp_path):
 
 
 def same_as_plain(cache, marked: dict, written: dict[int, str], **settings) -> None:
-    frames = drawn(cache, marked, frames=max(written) + 1, **settings)
+    shot = np.zeros((max(written) + 1, 320, 180, 3), np.uint8)
+    frames = through_effect("screen", shot, cache=cache, parts=[marked], **settings)
     for frame, text in written.items():
         plain = drawn(cache, words(text, size=marked["size"]))[0]
         assert lit(plain).any()
@@ -217,21 +222,25 @@ def test_the_timer_and_the_frame_count_from_the_effects_start(tmp_path):
 
 def test_the_clock_runs_from_the_time_given(tmp_path):
     part = words("{clock:%H:%M:%S} {clock:%b %-d}", size=0.05)
-    written = {0: "23:59:59 Oct 4", 15: "00:00:00 Oct 5"}
-    frames = look_frames(
-        "screen",
-        180,
-        backdrop="black",
-        frames=16,
-        frame_height=320,
-        cache=tmp_path,
-        parts=[part],
-        clock="2026-10-04T23:59:59.5",
-    )
-    for frame, text in written.items():
-        assert (
-            lit(frames[frame]) == lit(drawn(tmp_path, words(text, size=0.05))[0])
-        ).all()
+    written = {0: "23:59:59 Oct 4", 30: "00:00:00 Oct 5"}
+    same_as_plain(tmp_path, part, written, clock="2026-10-04T23:59:59")
+
+
+def test_the_frames_count_from_the_same_moment_as_the_timer(tmp_path):
+    part = words("{timer}:{frames}", size=0.05, timer_from=12.5)
+    written = {0: "0:00:12:15", 14: "0:00:12:29", 15: "0:00:13:00"}
+    same_as_plain(tmp_path, part, written)
+
+
+def test_a_fraction_of_a_second_in_the_clock_is_dropped(tmp_path):
+    part = words("{clock:%S}:{frames}", size=0.05)
+    written = {0: "59:00", 29: "59:29", 30: "00:00"}
+    same_as_plain(tmp_path, part, written, clock="2026-10-04T23:59:59.5")
+
+
+def test_a_number_is_never_written_as_minus_nothing(tmp_path):
+    part = words("{number}", size=0.05, number=-0.04, decimals=1)
+    same_as_plain(tmp_path, part, {0: "0.0"})
 
 
 def test_the_number_takes_keys_and_decimals(tmp_path):
@@ -297,13 +306,17 @@ def test_a_histogram_refuses_a_blend_with_a_fix(tmp_path):
         ({"parts": [words("{gps}")]}, r"\{gps\} is no mark.*Fix"),
         ({"parts": [words("{clock:%H}")]}, "clock.*Fix"),
         (
-            {"parts": [words("{clock:%Q}")], "clock": "2026-03-14T11:01:08"},
+            {"parts": [words("{clock:%Q}")], "clock": "2026-03-14T14:20:00"},
             "%Q.*Fix",
         ),
-        ({"parts": [words("{clock}")], "clock": "2026-03-14T11:01:08"}, "FORMAT"),
+        ({"parts": [words("{clock}")], "clock": "2026-03-14T14:20:00"}, "FORMAT"),
         ({"parts": [words("{number}")]}, "number.*Fix"),
         ({"parts": [words("a\nb")]}, "one line.*Fix"),
-        ({"parts": [DOT], "clock": "today"}, "clock.*2026-03-14T11:01:08"),
+        ({"parts": [DOT], "clock": "today"}, "clock.*2026-03-14T14:20:00"),
+        (
+            {"parts": [words("{clock:%H}")], "clock": "9999-12-31T23:59:59"},
+            "before 9999.*Fix",
+        ),
         ({"parts": [{"part": "histogram"}] * 2}, "one histogram.*Fix"),
         (
             {"parts": [{"part": "histogram", "x": [{"at": 0, "value": 0.2}]}]},
@@ -337,3 +350,40 @@ def test_a_saved_technique_moves_the_keys_of_a_part_and_not_its_times():
     part = {**DOT, "from": 0.5, "to": 1, "x": keys((2, 0.5))}
     moved = techniques._moved({"parts": [part]}, lambda at: at + 10)
     assert moved == {"parts": [{**DOT, "from": 0.5, "to": 1, "x": keys((12, 0.5))}]}
+
+
+def test_hundreds_of_different_words_are_drawn(tmp_path):
+    font = str(drawing.font_file("Inter"))
+    frames = [
+        (
+            drawing.Words(
+                f"REC 0{n}", font, 4, "middle", 32, 32, (255, 255, 255), False, 1
+            ),
+        )
+        for n in range(1000)
+    ]
+    assert drawing.layer(frames, (64, 64), 30, tmp_path).is_file()
+
+
+def test_words_too_large_for_ffmpeg_are_refused_with_a_fix(tmp_path):
+    with pytest.raises(UserError, match="too large.*Fix"):
+        drawn(tmp_path, words("W" * 80, size=0.3), size=(2160, 3840))
+
+
+def test_only_the_shapes_of_the_picture_being_drawn_are_kept(tmp_path, monkeypatch):
+    drawn_shapes: list[weakref.ref] = []
+    kept: list[int] = []
+
+    def watched(*given):
+        kept.append(sum(each() is not None for each in drawn_shapes))
+        region, levels = painted(*given)
+        drawn_shapes.append(weakref.ref(levels))
+        return region, levels
+
+    painted = shape.painted
+    monkeypatch.setattr(shape, "painted", watched)
+    moving = {**DOT, "x": keys((0, 0.2), (2, 0.8))}
+    still = {**DOT, "y": 0.2}
+    drawn(tmp_path, moving, still, frames=30)
+    assert len(drawn_shapes) == 31
+    assert max(kept) <= 3
