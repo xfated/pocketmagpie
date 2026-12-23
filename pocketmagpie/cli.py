@@ -1736,7 +1736,9 @@ KEYED_NOTE = (
     "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
-    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or "
+    '`{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, '
+    "swings back and comes to rest on it. "
     "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
     "or with `hold` snap on the key's frame."
 )

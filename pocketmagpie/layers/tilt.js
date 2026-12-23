@@ -58,12 +58,12 @@ function paintAsSide(words, colour) {
   }
 }
 
-function pieceTilt({ arrived, gone }) {
-  const coming = 1 - arrived;
+function pieceTilt({ followed, gone }) {
+  const coming = 1 - followed;
   return {
     x: coming * S.from_tilt_x + gone * S.to_tilt_x,
     y: coming * S.from_tilt_y + gone * S.to_tilt_y,
-    scale: 1 + coming * (S.from_scale - 1) + gone * (S.to_scale - 1),
+    scale: Math.max(0, 1 + coming * (S.from_scale - 1) + gone * (S.to_scale - 1)),
   };
 }
 
@@ -209,12 +209,22 @@ function largestShare(fits) {
   return share;
 }
 
+/* A scene is blurred whole, in the axes of the screen, and pieces that move alike share one. */
+function sweptScene(movement) {
+  if (!movement) { return ""; }
+  const moved = onScreen(movement);
+  if (Math.hypot(...moved) < LEAST_BLURRED_MOVEMENT) { return ""; }
+  const deviations = moved.map((way) => Math.round(deviationOf(way) * 4) / 4);
+  const wholeFrame = { left: 0, right: W, height: H };
+  return blurFilter(`scene-motion-${deviations.join("-").replaceAll(".", "_")}`, deviations, wholeFrame);
+}
+
 function piecesByLook() {
   const looks = new Map();
   pieces.forEach((piece, n) => {
     const opacity = +piece.style.opacity;
     if (opacity === 0 || piece.classList.contains("gone")) { return; }
-    const blur = piece.style.filter === "none" ? "" : piece.style.filter;
+    const blur = [softs[n], sweptScene(movements[n])].filter(Boolean).join(" ");
     const key = `${opacity} ${blur}`;
     if (!looks.has(key)) { looks.set(key, { opacity, blur, members: new Set() }); }
     looks.get(key).members.add(n);
