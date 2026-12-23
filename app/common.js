@@ -87,10 +87,27 @@ export async function askAndWait(path, change) {
 }
 
 let folder = "";
+let track = null;
 export const shownFolder = () => folder;
-export const showFolder = (path) => (folder = path);
+export const shownTrack = () => track;
+export const showPlace = (path, id) => {
+  folder = path;
+  track = id;
+};
+export const inShownPlace = (change) => ({ folder, track, ...change });
 
-export const post = (path, change = {}) => ask(path, { folder, ...change });
+export const post = (path, change) => ask(path, inShownPlace(change));
+
+export function keepTyping(box, name) {
+  const key = () => `${name}:${folder}:${track}`;
+  return {
+    save: (...more) =>
+      box.value.trim() ? sessionStorage.setItem(key(), JSON.stringify([box.value, ...more])) : sessionStorage.removeItem(key()),
+    kept: () => JSON.parse(sessionStorage.getItem(key()) ?? "[]"),
+  };
+}
+
+export const madeVideo = (name) => `/made/${encodeURIComponent(name)}`;
 
 export function draw(place, data, make) {
   const text = JSON.stringify(data);

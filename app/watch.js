@@ -1,4 +1,4 @@
-import { $, ask, button, draw, el, icon, refreshNow } from "./common.js";
+import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
@@ -18,6 +18,8 @@ const SMALLEST_PICTURE_PIXELS = 220;
 const WIDE_RATIO = 16 / 9;
 const BELOW_THE_NOTE_BOX_PIXELS = 8;
 const DRIFT_WHILE_PLAYING = 0.3;
+// pocketmagpie/comments.py rounds a note's start to 3 places. Change both together.
+const HALF_OF_A_NOTES_ROUNDING = 0.0005;
 
 const page = $("watch");
 const draftVideo = el("video", { ariaLabel: "Your draft. Tap the picture to point at something." });
@@ -26,6 +28,7 @@ const draft = player(draftVideo, { silent: false });
 const inspo = player(inspoVideo, { silent: true });
 const both = [draft, inspo];
 
+let menu = null;
 let state = null;
 let reference = null;
 let versions = [];
@@ -77,11 +80,9 @@ framesLink.append(" ", el("kbd", {}, "F"));
 const notes = noteBox({ now, onStart: halt, onGo: goTo, onMark: follow });
 const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
 keysLink.append(" ", el("kbd", {}, "?"));
-const stage = el(
+const viewer = el(
   "div",
-  { className: "stage", hidden: true },
-  topRow,
-  work,
+  { className: "viewer" },
   duo,
   road,
   el("div", { className: "under-road" }, line, framesLink),
@@ -91,6 +92,7 @@ const stage = el(
   notes.list,
   keysLink,
 );
+const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
 page.append(bar, warnings, newer, empty, stage);
 
 const linkedDraft = () => {
@@ -104,7 +106,7 @@ const linkedDraft = () => {
 };
 
 function openDraft(name) {
-  openingNewest = name === state.found.newest;
+  openingNewest = name === menu.found.newest;
   const hash = openingNewest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
   if (location.hash !== hash) location.hash = hash;
   else refreshNow();
@@ -135,25 +137,27 @@ export async function refresh() {
   const data = found.timeline;
   const ofNewestCut = !shown || shown.current;
   const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
-  offer(found.reference_facts);
+  useReference(found.reference_facts);
   if (stale()) return true;
   drawChanges(bar, scenes);
   drawWarnings(warnings, found, shown);
   const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
   drawNewer(newer, newest, openDraft);
   drawNoDraft(empty, found, ideas);
-  stage.hidden = !data || !shown;
-  if (stage.hidden) {
-    unload();
-    state = null;
-    return true;
-  }
+  if (state && (!data || shown?.name !== state.shown.name)) notes.leaveDraft();
+  stage.hidden = !shown;
+  viewer.hidden = !data;
+  menu = shown ? { found, shown, scenes, ofNewestCut } : null;
   const names = new Map(scenes.scenes.map(({ id, name }) => [id, name]));
-  state = { found, shown, data: { ...data, name: shown.name }, names, scenes, ofNewestCut };
-  showNotes();
-  load(shown, data);
+  state = menu && data ? { ...menu, data: { ...data, name: shown.name }, names } : null;
+  if (state) {
+    showNotes();
+    load(shown, data);
+    notes.restore();
+  } else unload();
+  if (!menu) return true;
   if (found.shown === found.newest) openingNewest = false;
-  drawTop(topRow, state, chooseDraft);
+  drawTop(topRow, menu, chooseDraft);
   draftScreen.lastChild.textContent = draftTitle(shown);
   drawWork(work, found);
   layout();
@@ -161,19 +165,19 @@ export async function refresh() {
   return true;
 }
 
-function offer(found) {
+function useReference(found) {
   if (found?.name === reference?.name) return;
   uncover();
   reference = found;
   inspo.load(found && `/reference/${encodeURIComponent(found.name)}`);
 }
 
-const sheetState = () => ({ drafts: state.found.drafts, shown: state.shown, versions, onOpen: openDraft });
+const sheetState = () => ({ drafts: menu.found.drafts, shown: menu.shown, versions, onOpen: openDraft });
 
 async function chooseDraft() {
   halt();
   versions = await loadVersions();
-  if (state) openDrafts(sheetState());
+  if (menu) openDrafts(sheetState());
 }
 
 function load(shown, data) {
@@ -182,7 +186,7 @@ function load(shown, data) {
   const resume = loaded && draft.playing;
   loaded = shown.name;
   notes.clear();
-  draft.load(`/made/${encodeURIComponent(shown.name)}`);
+  draft.load(madeVideo(shown.name));
   draftVideo.defaultPlaybackRate = draftVideo.playbackRate = SPEEDS[speed][0];
   seek(Math.min(at, data.length));
   if (resume) toggle();
@@ -351,7 +355,7 @@ function toggleFrames() {
 function goTo(note) {
   halt();
   notes.clear();
-  seek(note.start);
+  seek(note.start + HALF_OF_A_NOTES_ROUNDING);
 }
 
 function wake() {

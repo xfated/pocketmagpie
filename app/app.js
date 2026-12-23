@@ -1,4 +1,4 @@
-import { $, ask, folderName, say, showFolder, shownFolder } from "./common.js";
+import { $, ask, folderName, say, showPlace, shownFolder, shownTrack } from "./common.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
@@ -35,8 +35,8 @@ async function refresh() {
 
 async function refreshPage(folders) {
   const path = folders.folder ?? "";
-  if (shownFolder() && shownFolder() !== path) return location.reload();
-  showFolder(path);
+  if (shownFolder() && (shownFolder() !== path || shownTrack() !== folders.track)) return location.reload();
+  showPlace(path, folders.track);
   $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");

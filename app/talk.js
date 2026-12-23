@@ -1,4 +1,4 @@
-import { $, ask, button, change, el, post, refreshNow } from "./common.js";
+import { $, ask, button, change, el, keepTyping, post, refreshNow } from "./common.js";
 import { openAdd } from "./add.js";
 import { readScenes } from "./changes.js";
 import { tagCounts } from "./scene-tags.js";
@@ -44,6 +44,7 @@ export function openTalk(text) {
 function addToBox(text) {
   const before = view.box.value.trimEnd();
   if (!before.endsWith(text)) view.box.value = before ? `${before}\n${text}` : text;
+  view.typing.save();
 }
 
 async function stopClaude() {
@@ -87,6 +88,9 @@ function build() {
     event.preventDefault();
     send(box.value, true);
   };
+  const typing = keepTyping(box, "message");
+  [box.value = ""] = typing.kept();
+  box.oninput = () => typing.save();
   box.onkeydown = (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -100,17 +104,19 @@ function build() {
     problem,
     form,
   );
-  return { close, lines, working, ideas, problem, box };
+  return { close, lines, working, ideas, problem, box, typing };
 }
 
 async function send(text, fromBox) {
   if (!text.trim()) return;
   view.problem.textContent = "";
   if (fromBox) view.box.value = "";
+  view.typing.save();
   view.lines.scrollTop = view.lines.scrollHeight;
   if (await post("/api/talk", { text })) return refreshNow();
   view.problem.textContent = $("message").textContent;
   if (fromBox && !view.box.value) view.box.value = text;
+  view.typing.save();
 }
 
 const SPEAKERS = { you: "You", claude: "Claude", pmag: "Problem" };

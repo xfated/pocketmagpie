@@ -1,4 +1,4 @@
-import { ask, button, clock, count, el, facts, named, picture, post, posterOf, refreshNow, shapeName, stillAt } from "./common.js";
+import { ask, button, clock, count, el, facts, madeVideo, named, picture, post, posterOf, refreshNow, shapeName, stillAt } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 let listed = null;
@@ -30,14 +30,16 @@ function said({ changed, open_notes }) {
 export function openDrafts(state) {
   listed = state;
   shape = state.shown.format;
-  openSheet("drafts", "Every draft", ...draftList());
+  showDrafts();
 }
 
 export function refreshDrafts(state) {
   if (openedSheet() !== "drafts") return;
   listed = state;
-  openSheet("drafts", "Every draft", ...draftList());
+  showDrafts();
 }
+
+const showDrafts = () => openSheet("drafts", "Every draft", ...draftList());
 
 function draftList() {
   const { drafts, shown, versions, onOpen } = listed;
@@ -48,7 +50,7 @@ function draftList() {
     const names = shapeNames(formats);
     const pick = (format) => {
       shape = format;
-      openSheet("drafts", "Every draft", ...draftList());
+      showDrafts();
     };
     const row = (draft) => {
       const open = () => {
@@ -119,7 +121,7 @@ function version({ id, differs, sides, picked, why }) {
   };
   const half = ({ draft, does }, n) => {
     buttons[n] = button("chip", "", () => pick(n + 1));
-    const source = draft && `/made/${encodeURIComponent(draft.name)}`;
+    const source = draft && madeVideo(draft.name);
     return el(
       "div",
       {},

@@ -136,7 +136,8 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     assert active_folder() == folder
 
     code, _, body = ask(address, "/api/folder/choose", "POST", **ours)
-    both = {"folder": str(chosen), "recent": [str(chosen), str(folder.root)]}
+    recent = [str(chosen), str(folder.root)]
+    both = {"folder": str(chosen), "track": "first", "recent": recent}
     assert (code, json.loads(body)) == (200, both)
     assert active_folder().root == chosen
     monkeypatch.setattr(server, "choose_folder", lambda: None)
@@ -183,7 +184,8 @@ def test_the_page_is_served_and_cannot_be_framed(address, tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path))
     status, _, body = ask(address, "/")
     assert (status, b"PocketMagpie" in body) == (200, True)
-    assert json.loads(ask(address, "/api/folder")[2]) == {"folder": None, "recent": []}
+    found = json.loads(ask(address, "/api/folder")[2])
+    assert found == {"folder": None, "track": None, "recent": []}
 
 
 SAFETY_HEADERS = {

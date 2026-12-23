@@ -1,4 +1,4 @@
-import { button, change, clock, draw, el, post, refreshNow, say, shapeName, span } from "./common.js";
+import { button, change, clock, draw, el, keepTyping, post, refreshNow, say, shapeName, span } from "./common.js";
 import { draftTitle } from "./drafts.js";
 
 const QUICK = ["Take this out", "Shorter", "Longer", "Too loud", "Seen this already", "More like my inspo"];
@@ -25,6 +25,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   let from = null;
   let sending = false;
   let writtenOn = null;
+  const typing = keepTyping(words, "note");
 
   const part = () => {
     if (from === null) return null;
@@ -43,13 +44,13 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     onMark();
   }
 
-  function moment(text) {
+  function moment(text, on = now()) {
     const marked = part();
     if (marked) {
       const [start, end] = marked;
       return [start, end - start > SHORTEST_PART ? end : null];
     }
-    const { at, shot } = now();
+    const { at, shot } = on;
     if (text === "Take this out" && !spot) return [shot.start, shot.start + shot.length];
     return [spot?.at ?? at, null];
   }
@@ -81,12 +82,13 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     return send(text, false, ...moment(text));
   }
 
-  const whereTyped = () => (spot || part() ? now() : (writtenOn ?? now()));
+  const typedOnAnotherDraft = () => writtenOn && writtenOn.draft.name !== now().draft.name;
+  const whereTyped = () => (!spot && !part() && typedOnAnotherDraft() ? writtenOn : now());
 
   async function keep() {
     const typed = words.value;
     const on = typed.trim() ? whereTyped() : now();
-    if (await send(typed.trim() || "Keep this bit", true, ...moment(), on)) emptyIfStill(typed);
+    if (await send(typed.trim() || "Keep this bit", true, ...moment("", on), on)) emptyIfStill(typed);
   }
 
   function emptyIfStill(sent) {
@@ -94,17 +96,22 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     words.value = "";
     writtenOn = null;
     add.hidden = true;
+    typing.save();
   }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const typed = words.value;
-    if (typed.trim() && (await send(typed.trim(), false, ...moment(), whereTyped()))) emptyIfStill(typed);
+    const text = typed.trim();
+    if (!text) return;
+    const on = whereTyped();
+    if (await send(text, false, ...moment(text, on), on)) emptyIfStill(typed);
   });
   words.addEventListener("input", () => {
     const empty = !words.value.trim();
     add.hidden = empty;
     writtenOn = empty ? null : (writtenOn ?? now());
+    typing.save(writtenOn);
   });
   words.addEventListener("focus", () => {
     quick.hidden = false;
@@ -160,6 +167,18 @@ export function noteBox({ now, onStart, onGo, onMark }) {
       spot = pointed;
     },
     write: () => words.focus({ preventScroll: true }),
+    leaveDraft() {
+      if (!writtenOn || typedOnAnotherDraft()) return;
+      writtenOn = now();
+      typing.save(writtenOn);
+    },
+    restore() {
+      const [value, on] = typing.kept();
+      if (words.value || !value) return;
+      words.value = value;
+      writtenOn = on;
+      add.hidden = false;
+    },
     leave() {
       clear();
       words.blur();

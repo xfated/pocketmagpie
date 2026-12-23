@@ -375,8 +375,12 @@ def _folder(request: Request) -> Response:
 
 def _folders() -> dict[str, Any]:
     saved = config()
+    track = None
+    with suppress(UserError, OSError, ValidationError):
+        track = saved.active_folder and active_folder().track
     return {
         "folder": saved.active_folder and str(saved.active_folder),
+        "track": track,
         "recent": [str(path) for path in saved.recent_folders],
     }
 

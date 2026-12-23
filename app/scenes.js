@@ -1,6 +1,6 @@
 import { $, ask, button, change, count, el, icon, post, refreshNow } from "./common.js";
 import { drawChanges, readScenes } from "./changes.js";
-import { noClips } from "./notices.js";
+import { clipsAreComing, noClips, notReady } from "./notices.js";
 import { sceneGroups } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
@@ -156,7 +156,10 @@ function matches(all) {
 function renderEmpty(all, matching) {
   const unready = all.filter((scene) => !scene.proxy).length;
   view.preparing.hidden = !unready;
-  view.preparing.textContent = `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`;
+  const coming = status && clipsAreComing(status);
+  view.preparing.textContent = coming
+    ? `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`
+    : notReady(unready);
   view.title.hidden = view.tools.hidden = !all.length;
   if (!all.length) view.tags.hidden = view.findRow.hidden = true;
   const clips = status?.project.clips;

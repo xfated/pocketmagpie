@@ -1,4 +1,4 @@
-import { $, APP_STOPPED, ask, button, clock, draw, el, icon, longDate, named, prefersStillness, refreshNow, say, shownFolder, span, UNEXPECTED, whileBusy } from "./common.js";
+import { $, APP_STOPPED, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, prefersStillness, refreshNow, say, span, UNEXPECTED, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 
 const NOTE_LENGTH = 300;
@@ -208,7 +208,7 @@ function keptList(kept, folder) {
 
 function keptRow({ id, text, start, end }) {
   const stop = ({ target }) =>
-    whileBusy([target], () => send("/api/comment/keep", { folder: shownFolder(), id, keep: false }));
+    whileBusy([target], () => send("/api/comment/keep", inShownPlace({ id, keep: false })));
   const when = end === null ? clock(start) : span(start, end);
   return el(
     "li",

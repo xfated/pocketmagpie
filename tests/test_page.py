@@ -19,7 +19,7 @@ from test_server import (
 )
 from test_talk import claude
 
-from pocketmagpie import chat, proxies, server, techniques, tools
+from pocketmagpie import chat, proxies, server, techniques, tools, tracks
 from pocketmagpie.assemble import Clip, Head, Revision, load_revision
 from pocketmagpie.comments import (
     add_comment,
@@ -36,7 +36,7 @@ from pocketmagpie.project import ProjectSettings, project_folder
 from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
 from pocketmagpie.taste import add_taste, taste_rows
 from pocketmagpie.variants import add_variant, variants
 from pocketmagpie.vet import Vetting
@@ -783,9 +783,26 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
     wait_for_in(page, lambda: list((folder.state / "proxies").glob("*.mp4")))
     for proxy in (folder.state / "proxies").glob("*.mp4"):
         proxy.unlink()
-    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
+    expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
+    expect(page.get_by_text("Still getting")).to_have_count(0)
     page.wait_for_timeout(300)
     assert len(asked) == 1
+
+
+def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
+    next((trip.state / "proxies").glob("*.mp4")).unlink()
+    page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
+    working = {"ready": 2, "total": 3, "working": True}
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: found | {"project": found["project"] | {"clips": working}},
+    )
+    visit(page, address, "scenes")
+    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
+    working["working"] = False
+    expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
+    expect(page.get_by_text("Still getting")).to_have_count(0)
 
 
 def saved_final(folder, name, size, at):
@@ -1355,19 +1372,21 @@ def test_a_stopped_video_is_not_a_problem(page, address, trip):
     expect(page.get_by_text("Stopped.")).to_have_count(0)
 
 
-def test_a_side_request_that_failed_once_clears_its_message(page, address, trip):
-    failures = []
+def test_a_side_request_that_failed_clears_its_message_once_it_works(
+    page, address, trip
+):
+    broken = [True]
 
-    def fail_once(route):
-        if failures:
-            return route.continue_()
-        failures.append(route)
-        route.fulfill(status=500, json={"error": "Talk broke."})
+    def fail(route):
+        if broken:
+            route.fulfill(status=500, json={"error": "Talk broke."})
+        else:
+            route.continue_()
 
-    page.route("**/api/talk", fail_once)
+    page.route("**/api/talk", fail)
     visit(page, address, "scenes")
-    wait_for_in(page, lambda: failures)
-    expect(checkbox(page, WAVES)).to_be_visible()
+    expect(page.get_by_text("Talk broke.")).to_be_visible()
+    broken.clear()
     expect(page.get_by_text("Talk broke.")).to_have_count(0)
 
 
@@ -1502,3 +1521,110 @@ def test_space_plays_with_the_focus_on_a_clicked_button(page, address, trip):
     page.keyboard.press("Space")
     expect(draft).to_have_js_property("paused", True)
     expect(button(page, "Half speed")).to_be_visible()
+
+
+def make_another_track(trip):
+    tracks.new_track(trip.root, "Grand", copy=True, chat_running=False)
+    return Folder(trip.root, "grand")
+
+
+def test_a_note_typed_on_one_track_is_never_saved_in_another(page, address, trip):
+    watch(page, address)
+    words = note_box(page)
+    words.fill("Only for the first")
+    looking = Held(page, "**/api/folder", answered=False)
+    looking.holding = True
+    wait_for_in(page, lambda: looking.routes)
+    looking.holding = False
+    grand = make_another_track(trip)
+
+    words.press("Enter")
+
+    expect(page.get_by_text("Another track was opened")).to_be_visible()
+    assert (comments(trip), comments(grand)) == ([], [])
+    with page.expect_navigation():
+        looking.release()
+    expect(page.locator("#watch")).to_contain_text("No draft yet")
+    expect(words).to_be_hidden()
+    with page.expect_navigation():
+        tracks.switch_track(trip.root, "first", chat_running=False)
+    expect(words).to_have_value("Only for the first")
+    assert (comments(trip), comments(grand)) == ([], [])
+
+
+def test_a_tick_sent_as_the_track_changes_is_saved_in_neither(page, address, trip):
+    visit(page, address, "scenes")
+    saving = Held(page, "**/api/picks", answered=False)
+    saving.holding = True
+    checkbox(page, WAVES).click()
+    wait_for_in(page, lambda: saving.routes)
+    looking = Held(page, "**/api/folder", answered=False)
+    looking.holding = True
+    wait_for_in(page, lambda: looking.routes)
+    looking.holding = False
+    grand = make_another_track(trip)
+
+    with page.expect_response("**/api/picks") as answer:
+        saving.release()
+
+    assert answer.value.status == 400
+    assert (ticked(trip, "c002"), ticked(grand, "c002")) == (True, True)
+    with page.expect_navigation():
+        looking.release()
+    expect(checkbox(page, WAVES)).to_be_checked()
+
+
+def test_a_note_sent_on_another_draft_keeps_the_last_moment_of_its_own(
+    page, address, trip
+):
+    draft = watch(page, address)
+    words = note_box(page)
+    page.keyboard.press("ArrowRight")
+    on_frame(draft, FPS // 2)
+    words.fill("Too long")
+    box = strip(page).bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.625, box["y"] + 20)
+    wait_for_in(page, lambda: time_of(draft) > 2)
+    shown_last = time_of(draft)
+
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    sheet(page).get_by_role("button", name=re.compile("Draft 1")).click()
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    words.press("Escape")
+    page.keyboard.press("ArrowLeft")
+    words.press("Enter")
+
+    expect(words).to_have_value("")
+    [said] = comments(trip)
+    assert (said.revision, said.start) == (2, pytest.approx(shown_last, abs=0.001))
+
+
+def test_a_note_is_gone_to_on_its_own_frame(page, address, trip):
+    add_comment(trip, "Here", 37 / 30, revision=2, alternative="a")
+    draft = watch(page, address)
+    page.locator("#watch li").get_by_role("button", name="0:01").click()
+    on_frame(draft, 37)
+
+
+def test_a_draft_that_cannot_be_read_can_still_be_left(
+    page, address, trip, monkeypatch
+):
+    timeline = server._timeline
+
+    def broken(folder, video):
+        if video.revision == 2:
+            raise UserError("That draft can’t be read.")
+        return timeline(folder, video)
+
+    monkeypatch.setattr(server, "_timeline", broken)
+    visit(page, address, "watch")
+    expect(page.get_by_text("That draft can’t be read.")).to_be_visible()
+    draft, _ = videos(page)
+    expect(draft).to_be_hidden()
+    expect(note_box(page)).to_be_hidden()
+
+    page.get_by_role("button", name=re.compile("^Draft 2")).click()
+    sheet(page).get_by_role("button", name=re.compile("Draft 1")).click()
+
+    expect(draft).to_have_attribute("src", re.compile("-r1-draft-"))
+    expect(draft).to_be_visible()

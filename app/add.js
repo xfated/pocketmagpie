@@ -1,4 +1,4 @@
-import { ask, askAndWait, button, el, named, post, refreshNow, say, shownFolder, whileBusy } from "./common.js";
+import { ask, askAndWait, button, el, inShownPlace, named, post, refreshNow, say, shownFolder, whileBusy } from "./common.js";
 import { prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
 
@@ -11,7 +11,7 @@ export async function openAdd(hint) {
   const rows = el("div", { className: "more" });
   const run = async (path, busy, what = {}) => {
     say(busy);
-    const done = await askAndWait(path, { folder: shownFolder(), ...what });
+    const done = await askAndWait(path, inShownPlace(what));
     if (!done) return;
     if (done.added === false) return say("");
     say("Done.");

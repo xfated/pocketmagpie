@@ -1,4 +1,4 @@
-import { $, ask, button, change, draw, el, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
+import { $, ask, button, change, count, draw, el, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
 import { openTalk } from "./talk.js";
 
 export const JOBS = {
@@ -13,13 +13,16 @@ const SHORT_OF_MEMORY = ["warn", "critical"];
 const BYTES_PER_GB = 1e9;
 
 let preparedFor = null;
+let preparing = 0;
 let warnings = [];
 
 // pocketmagpie/colour.py ends a colour warning with a command, and the page never asks for one. Change both together.
 const withoutCommands = (warning) => warning.split(" To correct it: ")[0];
 
 export async function prepare() {
+  preparing++;
   const done = await post("/api/prepare");
+  preparing--;
   if (done) warnings = (done.warnings ?? []).map(withoutCommands);
   refreshNow();
   return done;
@@ -49,13 +52,22 @@ async function prepareOnce(folder) {
   if (found) sessionStorage.setItem(triedKey(folder), clipsReady(found.project.clips));
 }
 
-function prepareWhenNeeded({ folder, steps, project }) {
+function preparationIsDue({ folder, steps, project }) {
   const { clips, ours } = project;
   const unscanned = steps.scan.status === "missing";
   const tried = !unscanned && sessionStorage.getItem(triedKey(folder)) === clipsReady(clips);
-  if (preparedFor === folder || !(unscanned || clips.ready < clips.total) || tried || ours || clips.working) return;
-  preparedFor = folder;
-  prepareOnce(folder);
+  return preparedFor !== folder && (unscanned || clips.ready < clips.total) && !tried && !ours && !clips.working;
+}
+
+export const clipsAreComing = (status) =>
+  status.project.clips.working || status.project.ours || preparing > 0 || preparationIsDue(status);
+
+export const notReady = (clips) => `${count(clips, "clip")} ${clips === 1 ? "isn’t" : "aren’t"} ready.`;
+
+function prepareWhenNeeded(status) {
+  if (!preparationIsDue(status)) return;
+  preparedFor = status.folder;
+  prepareOnce(status.folder);
 }
 
 const closedKey = (job) => `closed:${JSON.stringify(job)}`;

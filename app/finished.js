@@ -1,4 +1,4 @@
-import { $, ask, button, change, draw, el, icon, longDate, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
+import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
 import { openSheet, openedSheet } from "./sheet.js";
 
 const UNDER_WAY = ["queued", "running"];
@@ -74,7 +74,7 @@ const shelved = (film) =>
 function play(film) {
   openSheet(`video:${film.name}`, film.title, film.name, () => {
     const video = el("video", {
-      src: `/made/${encodeURIComponent(film.name)}`,
+      src: madeVideo(film.name),
       poster: posterOf(film.name),
       controls: true,
       autoplay: true,

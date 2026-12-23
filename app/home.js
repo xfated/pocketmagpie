@@ -1,6 +1,6 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
-import { NO_CLIPS, prepare } from "./notices.js";
+import { NO_CLIPS, notReady, prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -95,7 +95,7 @@ function happening(status, pitches, videos) {
       buttons: [getTheRest, [...toScenes, "plain"]],
     };
   }
-  if (unready) return { ...next, aside: [`${count(unready, "clip")} ${unready === 1 ? "isn’t" : "aren’t"} ready.`, ...getTheRest] };
+  if (unready) return { ...next, aside: [notReady(unready), ...getTheRest] };
   return next ?? { title: "Your clips are ready", text: "Tick the ones you like, then Claude makes the first draft.", buttons: [toScenes] };
 }
 
