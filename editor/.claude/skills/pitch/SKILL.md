@@ -156,7 +156,8 @@ words on screen, or choose a simpler idea.
   In one pass you choose (the one-pass skill). Otherwise, only on the user's words: chose one,
   `pmag pitch choose <id>`. Mixed, add a new pitch with `"mixes": [ids]`, then choose it. Sent
   back, `pmag pitch back <id> --why "<their words>"`
-  for each, then pitch again. The user may also do this on the app's Pitches screen: before
+  for each, then pitch again. The user may also do this on the page, under **Ideas** (on **Watch**,
+  in the menu of the draft's name): before
   asking, run `pmag pitch --json`. Its `chosen` field is their choice, and a sent-back
   pitch's `answer` holds their words.
 

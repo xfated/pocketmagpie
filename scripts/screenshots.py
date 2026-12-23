@@ -19,13 +19,7 @@ from pocketmagpie.tools import find_tool
 OUT = Path(__file__).parents[1] / "docs/screenshots"
 CACHE = Path.home() / ".cache/pocketmagpie-screenshots"
 DRAFT_VIDEO = "video[aria-label^='Your draft']"
-SHOWN_WHEN_READY = {
-    "home": "#home h1",
-    "scenes": "#scenes li img",
-    "watch": DRAFT_VIDEO,
-    "finished": "#finished li img",
-    "style": "#style h1",
-}
+SHOWN_WHEN_READY = {"scenes": "#scenes li img", "watch": DRAFT_VIDEO}
 VIEWPORT: ViewportSize = {"width": 1280, "height": 860}
 CLIP_SECONDS = 8
 DOWNLOAD_SECONDS = 300

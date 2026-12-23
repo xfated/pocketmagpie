@@ -145,15 +145,15 @@ folder and ask: "color grade everything in this folder". `pmag claude-skill --re
 ## A tour of the app
 
 The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app`. Everything
-you need while making a video is on it, so you don't have to go back to the terminal.
+you need while making a video is on it. When you use `pmag chat`, talk to Claude there, or quit
+it and ask on the page.
 
 **The little planet** is where you start. It says what is happening now and what to do next.
 Press the name of your trip on any page to come back here. **Your trips** opens another folder.
 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
 it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
-This uses your own Claude Code, so sign in to it once first. Claude is either in the page or in
-`pmag chat`, never in both at once.
+This uses your own Claude Code, so sign in to it once first.
 
 ### Scenes: choose what goes in
 
@@ -410,8 +410,8 @@ would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 
 **The app on its own.** `pmag app` opens Chrome, or your default browser when Chrome can't
 open. If no browser opens, it keeps running and prints the link to open yourself. That page can
-watch but not comment; start the app again once a browser can open for that. If the app already
-runs, `pmag app` opens its page again, with the key to comment, instead of failing on the port.
+only look; start the app again once a browser can open to make changes. If the app already runs,
+`pmag app` opens its page again, with the key to make changes, instead of failing on the port.
 If it crashed or hangs, `pmag app --restart` stops the one on the port and starts it again. It
 only stops a PocketMagpie app, and says so otherwise.
 

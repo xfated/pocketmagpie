@@ -160,7 +160,7 @@ To match the sound of a reference:
 
 A technique is a part of one of the user's own edits, kept by name for every folder: its
 shots without their clips, with their transitions, moves, effects, insets, collages and
-sounds, and a short example clip the user can watch on the Taste page.
+sounds, and a short example clip the user can watch on the My style page, under **Looks to use again**.
 
 - **Save** when the user likes a part and asks to keep it, or says yes when you offer. Use
   their name for it, or offer one that says what it looks like (`black_grid_cells_land`):
