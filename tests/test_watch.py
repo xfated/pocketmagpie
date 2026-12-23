@@ -1737,7 +1737,7 @@ def test_a_clip_is_unread_until_its_results_were_shown_and_again_when_they_chang
     assert watch.unread_results(folder) == ["c001", "c002"]
     pmag("watch", "--results", "c001")
     assert watch.unread_results(folder) == ["c002"]
-    CliRunner().invoke(app, ["watch", "--results"])
+    pmag("watch", "--results")
     assert watch.unread_results(folder) == []
     pmag("set-folder", "watch.margin=0.2")
     watch.watch_all(folder, Fake())
@@ -1758,7 +1758,7 @@ def test_only_the_clips_on_the_page_of_results_that_was_shown_are_read(
     assert watch.unread_results(folder) == ["c002"]
 
 
-def test_a_clip_is_read_once_claude_was_shown_its_last_part(folder, monkeypatch):
+def test_a_clip_is_read_once_claude_was_shown_every_part(folder, monkeypatch):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     pmag("set-folder", "watch.max_seconds=1", "watch.margin=0")
@@ -1768,16 +1768,15 @@ def test_a_clip_is_read_once_claude_was_shown_its_last_part(folder, monkeypatch)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
     pages = pmag("watch", "--results", "c001")["pages"]
-    assert pages > 1 and "c001" in watch.unread_results(folder)
-    pmag("watch", "--results", "c001", "--page", str(pages))
+    assert pages > 1
+    for page in range(pages, 1, -1):
+        assert "c001" in watch.unread_results(folder)
+        pmag("watch", "--results", "c001", "--page", str(page))
     assert "c001" not in watch.unread_results(folder)
 
 
-def test_a_part_watched_while_the_results_are_shown_stays_unread(folder, monkeypatch):
+def test_an_unreadable_list_of_read_results_does_not_stop_a_pitch(folder, monkeypatch):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
-    monkeypatch.setenv("PMAG_ACTOR", "claude")
-    before = watch.saved_results(folder, "c001").fingerprint
-    watch.watch_all(folder, Fake())
-    watch.note_read(folder, {"c001": before})
-    assert "c001" in watch.unread_results(folder)
+    (folder.state / "watch-read.json").write_text("{")
+    assert watch.unread_results(folder) == []

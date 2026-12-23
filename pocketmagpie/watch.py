@@ -912,7 +912,7 @@ class Everything(NamedTuple):
 
 
 class ClipSummary(State):
-    fingerprint: str = Field(default="", exclude=True)
+    kept: list[ClipResult] = Field(exclude=True)
     clip: str
     parts: int
     failed: int = OMIT_ZERO
@@ -928,12 +928,6 @@ class Summary(State):
 class KeptResults(NamedTuple):
     parts: list[ClipResult]
     missing: int
-
-    @property
-    def fingerprint(self) -> str:
-        return fingerprint(
-            [part.model_dump(mode="json", exclude={"watched"}) for part in self.parts]
-        )
 
 
 def _queue_path(folder: Folder) -> Path:
@@ -1364,7 +1358,7 @@ def saved_results(folder: Folder, clip: str) -> KeptResults:
 
 
 class ReadResults(State):
-    clips: dict[str, str] = Field(default_factory=dict)
+    parts: list[str] = Field(default_factory=list)
 
 
 def _read_path(folder: Folder) -> Path:
@@ -1376,21 +1370,25 @@ def _read_results(folder: Folder) -> ReadResults:
     return ReadResults.load(path) if path.exists() else ReadResults()
 
 
-def note_read(folder: Folder, fingerprints: dict[str, str]) -> None:
+def _part_fingerprint(part: ClipResult) -> str:
+    return fingerprint(part.model_dump(mode="json", exclude={"watched"}))
+
+
+def note_read(folder: Folder, parts: Iterable[ClipResult]) -> None:
     if actor() != "claude":
         return
     with locked(folder.state / "stamps/watch-read.lock"):
         read = _read_results(folder)
-        read.clips.update(fingerprints)
+        read.parts = sorted({*read.parts, *map(_part_fingerprint, parts)})
         read.save(_read_path(folder))
 
 
 def unread_results(folder: Folder) -> list[str]:
     try:
         view = _saved_view(folder)
-    except UserError:
+        read = set(_read_results(folder).parts)
+    except (UserError, OSError, ValidationError):
         return []
-    read = _read_results(folder).clips
     unread = []
     for file in kept_clips(folder):
         assert file.clip
@@ -1398,7 +1396,7 @@ def unread_results(folder: Folder) -> list[str]:
             kept = _kept_results(folder, file, *view)
         except UserError:
             continue
-        if kept.parts and read.get(file.clip) != kept.fingerprint:
+        if any(_part_fingerprint(part) not in read for part in kept.parts):
             unread.append(file.clip)
     return unread
 
@@ -1441,7 +1439,7 @@ def _cut(text: str) -> str:
 
 def _clip_summary(clip: str, kept: KeptResults, reason: str | None) -> ClipSummary:
     return ClipSummary(
-        fingerprint=kept.fingerprint,
+        kept=kept.parts,
         clip=clip,
         parts=len(kept.parts) + kept.missing,
         notes=[_part_note(each) for each in kept.parts],

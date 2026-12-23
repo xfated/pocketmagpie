@@ -415,7 +415,7 @@ def revise_pitch(
     folder: Folder, number: int, text: str, changes: str
 ) -> tuple[Pitch, Path, list[str]]:
     said = checked_text(changes, LONGEST_TEXT, "What changed", minimum=1)
-    merged, kept = _laid_over(_find(pitches(folder), number), text)
+    merged, kept = _laid_over(_live(pitches(folder), number, "revise"), text)
     made, sheet = add_pitch(folder, merged, number, said)
     return made, sheet, kept
 

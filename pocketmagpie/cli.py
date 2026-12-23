@@ -6131,7 +6131,7 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         names = {row["clip"] for row in shown["clips"]}
         watching.note_read(
             folder,
-            {one.clip: one.fingerprint for one in summary.clips if one.clip in names},
+            [part for one in summary.clips if one.clip in names for part in one.kept],
         )
         return
     for one in summary.clips:
@@ -6141,7 +6141,6 @@ def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
         if one.reason:
             line += f" ({one.reason})"
         say(f"{line}: " + " | ".join(one.notes))
-    watching.note_read(folder, {one.clip: one.fingerprint for one in summary.clips})
 
 
 def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> None:
@@ -6149,13 +6148,13 @@ def _show_clip_results(folder: Folder, clip: str, as_json: bool, page: int) -> N
     if as_json:
         parts = [each.model_dump(mode="json") for each in kept.parts]
         shown = _print_page({"parts": parts, "missing": kept.missing}, page, "parts")
-        if shown["parts"][-1:] != parts[-1:]:
-            return
-    else:
-        for each in kept.parts:
-            say(watching.summary(each))
-        say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
-    watching.note_read(folder, {clip: kept.fingerprint})
+        watching.note_read(
+            folder, map(watching.ClipResult.model_validate, shown["parts"])
+        )
+        return
+    for each in kept.parts:
+        say(watching.summary(each))
+    say(f"{len(kept.parts)} parts, {kept.missing} without notes.")
 
 
 def _queue_folder(given: Path | None, only_all: bool) -> Folder:
