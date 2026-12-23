@@ -12,6 +12,7 @@ from helpers import pmag
 from pocketmagpie import cli, reference, reference_check, sheets, to_fix
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import _print_json
+from pocketmagpie.ink import Ink
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
 from pocketmagpie.reference_check import (
@@ -244,6 +245,65 @@ def a_check(off: list[tuple[str, float]], matched: int = 9) -> ReferenceCheck:
         pace=[],
         transitions=Transitions(reference={}, draft={}),
     )
+
+
+def inked(ink: tuple[str, str | None] | None, *names: str) -> list[ShownWord]:
+    drawn = ink and Ink(kind=ink[0], colour=ink[1])
+    return [
+        ShownWord(name, n, n + 1, 0.5, 0.5, 0.1, drawn) for n, name in enumerate(names)
+    ]
+
+
+def test_the_ink_of_each_video_is_the_most_common_of_its_matched_words():
+    theirs = inked(("inverts", "#90b0a0"), "ONE", "TWO") + [
+        each._replace(at=each.at + 2) for each in inked(("solid", "#ffffff"), "THREE")
+    ]
+    theirs[1] = theirs[1]._replace(ink=Ink(kind="inverts", colour="#a0c0b0"))
+    ours = inked(None, "ONE", "TWO", "THREE")
+
+    found = compare_words(theirs, ours, 0.05, 9).ink
+
+    assert found.reference == Ink(kind="inverts", colour="#98b8a8")
+    assert found.draft is None
+
+
+@pytest.mark.parametrize(
+    ("theirs", "ours", "line"),
+    [
+        (
+            ("inverts", "#93baaa"),
+            ("solid", "#ffffff"),
+            (
+                "reference_ink: the words of kai_reel invert what is behind them (text colour "
+                "#93baaa, blend difference); the draft's are solid #ffffff"
+            ),
+        ),
+        (
+            ("see_through", None),
+            ("solid", "#ffffff"),
+            (
+                "reference_ink: the words of kai_reel let the picture through; the draft's "
+                "are solid #ffffff"
+            ),
+        ),
+        (("solid", "#000000"), ("solid", "#ffffff"), None),
+        (("inverts", "#93baaa"), None, None),
+    ],
+)
+def test_captions_drawn_another_way_than_the_references_are_an_entry(
+    theirs, ours, line
+):
+    words = inked(theirs, "ONE", "TWO")
+    check = a_check([])
+    check.words = compare_words(words, inked(ours, "ONE", "TWO"), 0.05, 9)
+
+    found = [
+        each.line()
+        for each in reference_entries(check, CheckSettings())
+        if each.what == "reference_ink"
+    ]
+
+    assert found == ([line] if line else [])
 
 
 def test_the_words_off_their_times_are_one_entry_with_the_largest_first():

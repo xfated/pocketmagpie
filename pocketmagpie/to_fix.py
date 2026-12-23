@@ -18,8 +18,10 @@ from pocketmagpie.state import (
 from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
+    from pocketmagpie.ink import Ink
     from pocketmagpie.moments import UnusedMoment
     from pocketmagpie.reference_check import (
+        Inks,
         Places,
         ReferenceCheck,
         RunCompared,
@@ -40,6 +42,7 @@ type What = Literal[
     "reference_words",
     "reference_left_out",
     "reference_place",
+    "reference_ink",
     "even_pace",
     "cut_short",
     "repeated",
@@ -207,6 +210,7 @@ def reference_entries(
             reference_words_entry(check),
             _left_out_entry(check.name, check.words.left_out),
             _place_entry(check.name, check.words.place, checks),
+            _ink_entry(check.name, check.words.ink),
         ]
     return [each for each in found if each]
 
@@ -264,6 +268,24 @@ def _place_entry(
         f"{here} in the draft"
     )
     return _entry("reference_place", detail)
+
+
+def _ink_entry(name: str, inks: Inks | None) -> ToFix | None:
+    if not inks or not inks.reference or not inks.draft:
+        return None
+    if inks.reference.kind == inks.draft.kind:
+        return None
+    theirs, ours = map(_ink_said, (inks.reference, inks.draft))
+    return _entry("reference_ink", f"the words of {name} {theirs}; the draft's {ours}")
+
+
+def _ink_said(ink: Ink) -> str:
+    return {
+        "inverts": f"invert what is behind them (text colour {ink.colour}, "
+        "blend difference)",
+        "see_through": "let the picture through",
+        "solid": f"are solid {ink.colour}",
+    }[ink.kind]
 
 
 def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:

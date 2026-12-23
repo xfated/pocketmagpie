@@ -9,6 +9,8 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.assemble import Revision
+from pocketmagpie.effects.base import colour_channels
+from pocketmagpie.ink import Ink, hex_colour
 from pocketmagpie.reference import (
     HIDDEN_PLACE,
     Look,
@@ -57,12 +59,18 @@ class Places(State):
     draft: Place
 
 
+class Inks(State):
+    reference: Ink | None
+    draft: Ink | None
+
+
 class WordCheck(State):
     matched: int
     off: list[WordOff]
     left_out: list[str]
     added: list[str]
     place: Places | None
+    ink: Inks | None = None
 
 
 class PaceSide(State):
@@ -139,6 +147,7 @@ class ShownWord(NamedTuple):
     x: float
     y: float
     height: float
+    ink: Ink | None = None
 
 
 class Moment(NamedTuple):
@@ -410,6 +419,7 @@ def shown_words(
                         span.x,
                         span.y,
                         span.height,
+                        span.ink,
                     )
                 )
     return found
@@ -471,6 +481,12 @@ def compare_words(
         )
         if matched
         else None,
+        ink=Inks(
+            reference=_usual_ink([their for their, _ in matched]),
+            draft=_usual_ink([our for _, our in matched]),
+        )
+        if matched
+        else None,
     )
 
 
@@ -521,6 +537,18 @@ def _median_place(words: Sequence[ShownWord]) -> Place:
         y=round(median(each.y for each in words), 3),
         height=round(median(each.height for each in words), 3),
     )
+
+
+def _usual_ink(words: Sequence[ShownWord]) -> Ink | None:
+    inks = [each.ink for each in words if each.ink]
+    if not inks:
+        return None
+    kind = Counter(ink.kind for ink in inks).most_common(1)[0][0]
+    colours = [
+        colour_channels(ink.colour) for ink in inks if ink.kind == kind and ink.colour
+    ]
+    colour = hex_colour(np.median(colours, axis=0)) if colours else None
+    return Ink(kind=kind, colour=colour)
 
 
 def _word_moments(words: Sequence[ShownWord], length: Seconds) -> list[Moment]:

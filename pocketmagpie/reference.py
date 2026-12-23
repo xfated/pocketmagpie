@@ -19,6 +19,7 @@ from pydantic import Field
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image, vision_box
+from pocketmagpie.ink import Ink, ink_of
 from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.project import project_settings
@@ -55,7 +56,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-READING_VERSION = 7
+READING_VERSION = 8
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -228,6 +229,7 @@ class OnScreenText(State):
     height: float
     reel: Seconds | None = None
     reel_end: Seconds | None = None
+    ink: Ink | None = None
 
 
 class SameSong(SongPlace):
@@ -1224,14 +1226,76 @@ def read_texts(
     path: Path, video: Video, every: Seconds, recognise: Recognise | None = None
 ) -> list[OnScreenText]:
     count = round(video.duration * video.fps)
+
+    def frames(wanted: range) -> Pictures:
+        return _window(path, video, wanted)
+
     found = find_texts(
         _sample_frames(count, every * video.fps),
-        lambda wanted: _window(path, video, wanted),
+        frames,
         count,
         video.fps,
         recognise or recognise_text,
     )
-    return merged_titles(found, every)
+    return with_ink(merged_titles(found, every), frames, count, video.fps)
+
+
+def with_ink(
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+) -> list[OnScreenText]:
+    return [
+        text.model_copy(update={"ink": _ink(text, texts, frames, count, fps)})
+        for text in texts
+    ]
+
+
+def _ink(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+) -> Ink | None:
+    start, end = round(text.start * fps), round(text.end * fps)
+    appears, leaves = (start - 1, start), (end, end - 1)
+
+    def other_words_behind(pair: tuple[int, int]) -> bool:
+        return any(
+            other is not text
+            and abs(other.y - text.y) < (other.height + text.height) / 2
+            and round(other.start * fps) <= pair[0] < round(other.end * fps)
+            for other in texts
+        )
+
+    for behind, shown in sorted((appears, leaves), key=other_words_behind):
+        if not 0 <= behind < count:
+            continue
+        first = min(behind, shown)
+        pictures = frames(range(first, first + 2))
+        if len(pictures) < 2:
+            continue
+        before, after = pictures[behind - first], pictures[shown - first]
+        rows = _rows_of(text, len(before))
+        if _cut_between(before, after, rows):
+            continue
+        if found := ink_of(before, after, rows):
+            return found
+    return None
+
+
+def _rows_of(text: OnScreenText, height: int) -> slice:
+    top, bottom = (text.y - text.height / 2, text.y + text.height / 2)
+    return slice(max(0, round(top * height)), min(height, round(bottom * height)))
+
+
+def _cut_between(before: Picture, after: Picture, rows: slice) -> bool:
+    outside = [np.delete(picture, rows, axis=0) for picture in (before, after)]
+    return bool(outside[0].size) and changed_shares(np.stack(outside))[1] >= (
+        CUT_LEAST_SHARE
+    )
 
 
 def merged_titles(texts: Sequence[OnScreenText], every: Seconds) -> list[OnScreenText]:
