@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import time
 
@@ -235,7 +237,11 @@ def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
     until(claude)
     tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
-    assert talking.state(reel) == {"lines": [], "working": False}
+    assert talking.state(reel) == {
+        "lines": [],
+        "working": False,
+        "in_terminal": False,
+    }
     talking.send(reel, "hello")
     claude.go()
     until(lambda: not any("waiting" in line for line in talking.state(reel)["lines"]))
@@ -265,3 +271,107 @@ def test_stop_and_a_broken_talk_leave_the_messages_of_other_tracks(
         ("you", "for the reel"),
         ("claude", "Heard for the reel"),
     ]
+
+
+TERMINAL_CHAT = """
+import sys
+from pocketmagpie import chat
+
+class App:
+    def stop(self):
+        print("app stopped", flush=True)
+
+chat.start_app = lambda *asked: App()
+chat._say_where_the_app_is = lambda app: None
+sys.exit(chat.start(4793, None))
+"""
+WAITING_CLAUDE = f"""#!{sys.executable}
+import json, sys, time
+from pathlib import Path
+
+(Path(__file__).parent / "terminal.json").write_text(json.dumps(sys.argv[1:]))
+time.sleep(60)
+"""
+
+
+@pytest.fixture
+def terminal(claude, tmp_path):
+    program = tmp_path / "programs/claude"
+    program.write_text(WAITING_CLAUDE)
+    chat.install_kit()
+    running = subprocess.Popen(
+        [sys.executable, "-c", TERMINAL_CHAT], stdout=subprocess.PIPE, text=True
+    )
+    args = tmp_path / "programs/terminal.json"
+    until(lambda: args.exists() and args.read_text().endswith("]"))
+    program.write_text(FAKE)
+    given = json.loads(args.read_text())
+    running.session = given[given.index("--session-id") + 1]
+    yield running
+    running.kill()
+    if not running.stdout.closed:
+        running.communicate()
+
+
+def test_the_page_carries_on_the_conversation_of_the_terminal(
+    claude, folder, talking, terminal
+):
+    assert talking.state(folder)["in_terminal"]
+    with pytest.raises(UserError, match="open in a terminal"):
+        talking.send(folder, "hello")
+
+    talking.bring_from_terminal(folder)
+    out, _ = terminal.communicate(timeout=10)
+    assert (terminal.returncode, chat.MOVED_NOTE in out) == (0, True)
+    assert "app stopped" not in out
+    assert not talking.state(folder)["in_terminal"]
+    talking.send(folder, "hello")
+    assert said(talking, folder)[-1] == ("claude", "Heard hello")
+    [call] = claude()
+    assert call["args"][call["args"].index("--resume") + 1] == terminal.session
+
+
+def test_a_conversation_cleared_in_the_terminal_is_not_the_one_carried_on(
+    folder, talking, terminal
+):
+    settings = json.loads((chat.KIT / ".claude/settings.json").read_text())
+    [[hook]] = [each["hooks"] for each in settings["hooks"]["SessionStart"]]
+    after_clear = json.dumps({"session_id": "after-clear", "source": "clear"})
+    subprocess.run(
+        hook["command"], shell=True, input=after_clear, text=True, check=True
+    )
+    talking.bring_from_terminal(folder)
+    assert talk.conversation(folder).session == "after-clear"
+
+
+def test_the_conversation_goes_to_the_track_that_claude_was_on(
+    folder, talking, terminal
+):
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    assert reel.track != folder.track
+    talking.bring_from_terminal(reel)
+    assert talk.conversation(reel).session is None
+    assert talk.conversation(folder).session == terminal.session
+
+
+def test_a_move_asked_for_before_claude_starts_starts_no_claude(
+    claude, tmp_path, monkeypatch, capsys
+):
+    def ask_to_move(*asked):
+        os.kill(os.getpid(), chat.MOVE_SIGNAL)
+
+    chat.install_kit()
+    monkeypatch.setattr(chat, "start_app", ask_to_move)
+    monkeypatch.setattr(
+        tools, "run_attached", lambda *asked: pytest.fail("started Claude")
+    )
+    assert chat.start(4793, None) == 0
+    assert chat.MOVED_NOTE in capsys.readouterr().out
+
+
+def test_a_chat_of_an_older_pmag_is_left_alone(claude, folder, talking):
+    with chat.chat_lock(), pytest.raises(UserError, match="older pmag"):
+        talking.bring_from_terminal(folder)
+    talking.bring_from_terminal(folder)
+    assert talk.conversation(folder).session is None

@@ -13,6 +13,7 @@
 #talk .said.pmag .who { position: static; width: auto; height: auto; clip-path: none; font-size: 14px; font-weight: 700; }
 #talk .said small { color: var(--soft); font-size: 14px; }
 #talk .talk-working { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 650; }
+#talk .talk-elsewhere { display: grid; gap: 8px; justify-items: start; padding: 12px 16px; border-radius: var(--round); background: var(--band); }
 #talk .talk-working .plain { background: var(--bg); }
 #talk .talk-ideas .chip { background: var(--bg); }
 #talk .talk-ideas:empty, #talk .talk-problem:empty { display: none; }

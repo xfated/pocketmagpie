@@ -1,5 +1,5 @@
 import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
-import { openTalk, talkIsWorking } from "./talk.js";
+import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
 const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false };
 
@@ -12,7 +12,7 @@ export async function readScenes() {
 export function makeDraft({ target }, ticksSaved) {
   return whileBusy([target], async () => {
     await ticksSaved?.();
-    if (await change("/api/draft/make")) openTalk();
+    await askClaude(async () => ((await change("/api/draft/make")) ? openTalk() : openWithProblem()));
   });
 }
 
