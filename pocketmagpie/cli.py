@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -211,7 +211,7 @@ from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
-from pocketmagpie.vet import set_verdicts
+from pocketmagpie.vet import Vetting, set_verdicts, vetting
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -2665,7 +2665,7 @@ def render(
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
-    _print_videos(render_reel(folder, final=final), as_json)
+    _print_videos(folder, render_reel(folder, final=final), as_json)
 
 
 @app.command()
@@ -2926,11 +2926,25 @@ def _print_cancel(found: Cancel, as_json: bool) -> None:
     say(found.words)
 
 
-def _print_videos(result: Rendered, as_json: bool) -> None:
+def _unchecked_lines(found: Vetting) -> Iterator[str]:
+    def places(count: int) -> str:
+        return f"{count} place{'' if count == 1 else 's'}"
+
+    if found.not_vetted:
+        yield (
+            f"Not checked yet: {found.not_vetted} of {places(found.places)}. "
+            "Next: pmag vet"
+        )
+    if found.bad:
+        yield f"Judged bad: {places(found.bad)}. Next: pmag review-pack"
+
+
+def _print_videos(folder: Folder, result: Rendered, as_json: bool) -> None:
+    found = vetting(folder)
     if as_json:
-        _print_json(result.model_dump())
+        _print_json(result.model_dump() | {"vetting": found.model_dump()})
         return
-    for line in [*result.warnings, *result.files]:
+    for line in [*result.warnings, *result.files, *_unchecked_lines(found)]:
         say(line)
     say(f"Cut: revision {result.revision}")
     if result.credits:
@@ -2969,7 +2983,7 @@ def make_reel(
         given = "song" if song else "assemble" if changes else None
         return _print_steps_to_run(steps, as_json, given)
     result = pipeline.make_reel(folder, song=song, changes=changes)
-    _print_videos(result, as_json)
+    _print_videos(folder, result, as_json)
 
 
 @app.command()

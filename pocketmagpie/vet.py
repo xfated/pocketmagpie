@@ -55,6 +55,12 @@ class Verdicts(State):
     shown: list[str] = Field(default_factory=list)
 
 
+class Vetting(State):
+    places: int
+    not_vetted: int
+    bad: int
+
+
 class Place(NamedTuple):
     id: str
     kind: Kind
@@ -444,6 +450,15 @@ def vetted(folder: Folder) -> list[Vetted]:
             named = place._replace(id=id, format=name)
             found.append(Vetted(named, made, saved.get(made)))
     return sorted(found, key=lambda each: each.place.at)
+
+
+def vetting(folder: Folder) -> Vetting:
+    verdicts = [each.verdict for each in vetted(folder)]
+    return Vetting(
+        places=len(verdicts),
+        not_vetted=verdicts.count(None),
+        bad=sum(1 for each in verdicts if each and not each.good),
+    )
 
 
 @contextmanager

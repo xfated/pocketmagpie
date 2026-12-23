@@ -33,7 +33,7 @@ export async function refresh() {
   if (!found) return false;
   if (location.hash !== asked || wanted !== askedDraft) return true;
   if (wanted === found.newest) wanted = null;
-  const choices = (found.drafts ?? []).map((draft) => [draft.name, choice(draft, found.comments)]);
+  const choices = (found.drafts ?? []).map((draft) => [draft.name, choice(draft, found.comments, found.vetting)]);
   draw($("review-which"), choices, () => which(choices));
   if (choices.length) $("review-which").firstChild.value = found.shown;
   now = found.timeline ?? null;
@@ -79,9 +79,15 @@ function stepDraft(by) {
   if (next) openDraft(next.name);
 }
 
-function choice(draft, comments) {
+function checkedWord({ not_vetted, bad }) {
+  if (not_vetted) return "not checked yet";
+  return bad ? "has a place judged bad" : "checked";
+}
+
+function choice(draft, comments, vetting) {
   const open = comments.filter(sameCut(draft)).filter(({ done }) => !done).length;
-  return [draftLabel(draft), open && count(open, "open comment")].filter(Boolean).join(", ");
+  const checked = draft.current && vetting && checkedWord(vetting);
+  return [draftLabel(draft), open && count(open, "open comment"), checked].filter(Boolean).join(", ");
 }
 
 function which(choices) {

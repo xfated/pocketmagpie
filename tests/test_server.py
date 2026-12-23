@@ -59,6 +59,7 @@ from pocketmagpie.state import (
 from pocketmagpie.taste import add_taste, taste_rows
 from pocketmagpie.tools import ToolError
 from pocketmagpie.variants import add_variant
+from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -1141,6 +1142,44 @@ def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
     expect(listed).to_have_count(0)
     page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(newer).to_be_disabled()
+    assert errors == []
+
+
+def test_the_review_says_whether_a_current_draft_was_checked_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    readable_drafts(trip)
+    found = {"not_vetted": 1, "bad": 1}
+    drafts = server._unfinished
+
+    def newest_cut_is_current(folder):
+        return [
+            video.model_copy(update={"current": video.revision == 4})
+            for video in drafts(folder)
+        ]
+
+    monkeypatch.setattr(server, "_unfinished", newest_cut_is_current)
+
+    def counted(_):
+        if not found:
+            raise UserError("The proxies are gone.")
+        return Vetting(places=3, **found)
+
+    monkeypatch.setattr(server, "vetting", counted)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    choices = page.get_by_label("Draft", exact=True).locator("option")
+    current = choices.filter(has_text="Revision 4")
+    expect(current).to_contain_text("not checked yet")
+    expect(choices.filter(has_text="Revision 3")).not_to_contain_text("checked")
+    found["not_vetted"] = 0
+    expect(current).to_contain_text("has a place judged bad")
+    found["bad"] = 0
+    expect(current).to_contain_text(", checked")
+    found.clear()
+    expect(current).not_to_contain_text("checked")
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r4-draft-"))
     assert errors == []
 
 
