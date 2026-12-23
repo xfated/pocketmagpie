@@ -135,8 +135,8 @@ function popUp(bubble, shown, x, y, z, t) {
 }
 
 function chatBubbles(scene) {
-  const ask = speechBubble('Start with\nthe balloon!', { width: 1.9, fill: '#c2472b', ink: '#fffaf0', fontSize: 86, tail: 1 });
-  const reply = speechBubble('On it. Cutting\nto the beat.', { width: 2.1, fill: '#fffdf7', ink: '#2b2a33', fontSize: 82, tail: -1 });
+  const ask = speechBubble('Start with\nthe balloon!', { width: 1.9, fill: '#c2472b', ink: '#fffaf0', fontSize: 76, tail: 1 });
+  const reply = speechBubble('On it. Cutting\nto the beat.', { width: 2.1, fill: '#fffdf7', ink: '#2b2a33', fontSize: 72, tail: -1 });
   scene.add(ask, reply);
   return (t, chat, tall) => {
     const size = tall ? 0.8 : 1;

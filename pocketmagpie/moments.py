@@ -27,12 +27,16 @@ def _moments(folder: Folder) -> Moments:
     return Moments.load(path) if path.exists() else Moments()
 
 
-def _tags(tags: str) -> list[str]:
+def saved_moments(folder: Folder) -> list[Moment]:
+    return _moments(folder).moments
+
+
+def checked_tags(tags: str) -> list[str]:
     checked_text(tags, len(tags), "Tags")
     found = [tag.strip().lower() for tag in tags.split(",")]
     found = [checked_text(tag, TAG_LENGTH, "A tag", minimum=1) for tag in found if tag]
     if not found:
-        raise UserError("A moment needs at least one tag.")
+        raise UserError("Give at least one tag.")
     return list(dict.fromkeys(found))
 
 
@@ -72,7 +76,7 @@ def add_moment(
             f"A moment is between 0 and {duration:.2f} s, and starts before it ends. "
             "Fix: change --start and --end"
         )
-    kept_tags = _tags(tags)
+    kept_tags = checked_tags(tags)
     kept_text = checked_text(text, MOMENT_LENGTH, "A moment", minimum=1)
     kept_people = _people(folder, people)
     with locked(folder.state / "stamps/moments.lock"):

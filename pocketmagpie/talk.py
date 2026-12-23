@@ -104,11 +104,20 @@ def _checked_message(text: str) -> str:
     return text
 
 
+def _kit_permissions() -> list[str]:
+    # Claude Code 2.1.357 ignores the allow rules and the default mode of a project's
+    # settings with -p until someone has trusted the folder in a terminal.
+    saved = json.loads((chat.KIT / ".claude/settings.json").read_text())["permissions"]
+    allowed = ",".join(saved["allow"])
+    return ["--permission-mode", saved["defaultMode"], "--allowedTools", allowed]
+
+
 def command(session: str | None) -> list[str]:
     settings = chat.COMMAND[: chat.COMMAND.index("--")]
     resume = ["--resume", session] if session else []
     return [
         *settings,
+        *_kit_permissions(),
         *NEW_SESSION_ARGS,
         "--append-system-prompt",
         PAGE_PROMPT,
@@ -202,7 +211,6 @@ class Talk:
     def send(self, folder: Folder, text: str) -> None:
         text = _checked_message(text)
         chat.require_claude()
-        chat.install_kit()
         item = Queued(folder, _line("you", text))
         with self._lock:
             if self._worker:
@@ -214,6 +222,7 @@ class Talk:
             except UserError:
                 raise UserError(BUSY_IN_A_TERMINAL) from None
             try:
+                chat.install_kit()
                 _add(folder, item.line)
                 self._folder, self._stopped = folder.root, threading.Event()
                 self._worker = threading.Thread(

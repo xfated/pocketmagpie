@@ -434,6 +434,19 @@ In its editing session, Claude works under firm rules:
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
+## Find clips by what is in them
+
+`pmag tags groups` lists what your clips show, such as cars, trains, waterfalls, trails or
+walking, and which clips have each. `pmag tags find waterfall walking` lists the clips that have
+all the words. A clip can have several tags. The tags come from the text already saved: what the
+video model wrote, your moments and notes. Nothing is watched again, and clips not watched yet
+have few tags until `pmag watch --all --background` has read them.
+
+Tags are hints and can be wrong, so check a shot before you use it. Fix one with
+`pmag tags add waterfall c014` or `pmag tags remove car c014`. When your own
+description of a clip (`pmag notes set`) names something that can be tagged, its words replace the
+video model's for that clip.
+
 ## The shell
 
 Type `pmag` on its own in a terminal to open the shell. It first asks which folder to work
@@ -603,6 +616,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
 | `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
+| `pmag tags find <words>` | Find clips by what is in them. Also `tags list`, `groups`, `add` and `remove` |
 | `pmag why <step>` | Explain why a step is out of date |
 | `pmag tool-requests` | List the tools that were asked for, and whether each was sent |
 | `pmag send-request <number>` | Preview a tool request, then send it with `--yes` as a public GitHub issue |

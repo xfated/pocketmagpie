@@ -1,50 +1,31 @@
-import importlib
 import re
-from collections import Counter
 from datetime import datetime
-from types import ModuleType
 from typing import Any
 
+from pocketmagpie import tags
 from pocketmagpie.assemble import HISTORY, Edit, last_revision
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
 from pocketmagpie.project import project_folder
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
-from pocketmagpie.state import OWNER_ACTORS, Folder, UserError
+from pocketmagpie.state import OWNER_ACTORS, Folder
 
 NAME_CHARACTERS = 60
 SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
-TAGS_MODULE = "pocketmagpie.tags"
 
 Head = tuple[str, int]
 
 
-def _tags_module() -> ModuleType | None:
-    try:
-        return importlib.import_module(TAGS_MODULE)
-    except ModuleNotFoundError as error:
-        if error.name != TAGS_MODULE:
-            raise
-        return None
-
-
 def saved_tags(folder: Folder) -> dict[str, list[str]]:
-    module = _tags_module()
-    if not module:
-        return {}
     return {
-        each.clip: [tag.tag for tag in each.tags]
-        for each in module.tagged_clips(folder)
+        each.clip: [tag.tag for tag in each.tags] for each in tags.tagged_clips(folder)
     }
 
 
 def set_tag(folder: Folder, clip: str, tag: str, on: bool) -> None:
-    module = _tags_module()
-    if not module:
-        raise UserError("This PocketMagpie can't change tags yet. Fix: update it")
-    change = module.add_tags if on else module.remove_tags
-    change(folder, [tag], [clip])
+    change = tags.add_tags if on else tags.remove_tags
+    change(folder, tag, [clip])
 
 
 def short_name(text: str) -> str:
@@ -82,16 +63,11 @@ def _words(clip: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _moment_tags(clip: dict[str, Any]) -> list[str]:
-    found = Counter(tag for moment in clip["moments"] for tag in moment["tags"])
-    return [tag for tag, _ in found.most_common()]
-
-
 def scene_cards(folder: Folder, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = pick_rows(folder)
     taken = {file.id: file.taken for file in library(folder).files}
     days = sorted({at.date() for clip in facts if (at := taken[clip["id"]])})
-    tags = saved_tags(folder) if _tags_module() else None
+    found_tags = saved_tags(folder)
     cards = []
     for clip in facts:
         at = taken[clip["id"]]
@@ -104,9 +80,7 @@ def scene_cards(folder: Folder, facts: list[dict[str, Any]]) -> list[dict[str, A
                 "proxy": clip["proxy"],
                 "day": days.index(at.date()) + 1 if at else None,
                 **rows[clip["id"]].model_dump(mode="json", exclude={"clip"}),
-                "tags": _moment_tags(clip)
-                if tags is None
-                else tags.get(clip["clip"], []),
+                "tags": found_tags.get(clip["clip"], []),
                 "moments": clip["moments"],
                 "watched": clip["watched"],
                 "watch_failed": clip["watch_failed"],

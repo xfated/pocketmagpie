@@ -7,6 +7,8 @@ from pydantic import Discriminator, Field, Tag
 from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.effects.base import (
     POINTED,
+    STAND_IN_HALF_HEIGHT,
+    STAND_IN_HALF_WIDTH,
     ZONE_OUTLINE,
     Canvas,
     MotionFps,
@@ -40,7 +42,6 @@ from pocketmagpie.pointed import PointedObject, ZoneOutline
 
 OFFSET = Keyed(-0.1, 0.2)
 STAND_IN_LINES = 480
-STAND_IN_HALF_WIDTH, STAND_IN_HALF_HEIGHT = 0.25, 0.2
 
 
 def _zone_or_object(value: Any) -> str:

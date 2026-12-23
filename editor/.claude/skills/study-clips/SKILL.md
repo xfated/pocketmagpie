@@ -22,6 +22,10 @@ those moments, not for everything.
 
 1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
    that exist. Don't look at those clips again unless you are choosing a moment in one.
+   `pmag tags groups --json` gives an overview of what is in which clip. To look for one
+   thing, shortlist with `pmag tags find waterfall walking --json` before you read results
+   clip by clip. Tags are hints like the model's text: when stills show a tag is wrong or
+   missing, run `pmag tags remove <tag> <clip>` or `pmag tags add <tags> <clip>`.
 2. The first look at clips without notes is the video model on this Mac, which watches every
    clip in the background, so you don't:
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in

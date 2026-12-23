@@ -41,6 +41,10 @@ def owner_notes(folder: Folder) -> dict[str, str]:
     }
 
 
+def saved_notes(folder: Folder) -> dict[str, Note]:
+    return _notes(folder).notes
+
+
 def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     notes = _notes(folder).notes
     rows = [

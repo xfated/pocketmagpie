@@ -5,7 +5,7 @@ from helpers import cut, fails, pmag
 from test_moments import make_folder
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import Head
+from pocketmagpie.assemble import Head, last_revision
 from pocketmagpie.cli import app
 from pocketmagpie.moments import add_moment
 from pocketmagpie.project import change_settings, project_settings
@@ -65,11 +65,13 @@ def test_with_a_cut_its_clips_are_ticked_until_a_tick_is_saved(folder):
     assert rows()["c003"]["by"] == "you" and "changed" not in rows()["c003"]
 
 
-def test_ticking_a_left_out_clip_brings_it_back(folder):
+def test_ticking_a_left_out_clip_brings_it_back_and_keeps_the_edit(folder):
+    use_clips(folder, "a", "b")
     change_settings(folder, {"exclude_clips": ["c001", "c002"]})
     assert rows()["c001"]["ticked"] is False
     pmag("picks", "tick", "c001")
     assert project_settings(folder).exclude_clips == ["c002"]
+    assert last_revision(folder).revision == 1
 
 
 def test_claude_does_not_change_the_owners_tick_unless_asked(folder, claude):
