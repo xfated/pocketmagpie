@@ -35,13 +35,7 @@ def test_only_grading_changes_the_light_of_a_reel(folder, monkeypatch):
     plain = light(folder)
     assert plain.draft == pytest.approx(plain.ungraded, abs=0.005)
 
-    over_it_all = {
-        "clip": "c001",
-        "in": 0,
-        "box": {"width": 1, "height": 1},
-        **WHOLE_REEL,
-    }
-    change(folder, insets=[over_it_all])
+    change(folder, insets=[OVER_IT_ALL])
     covered = light(folder)
     assert covered.draft == pytest.approx(covered.ungraded, abs=0.005)
     assert abs(covered.draft - plain.draft) > 0.05
@@ -63,6 +57,21 @@ def test_every_way_to_darken_a_reel_is_measured(folder, monkeypatch, graded):
         part = {"grade": dark} if graded == "clip" else {"zones": [zone]}
         change(folder, clips=[clip | part for clip in clips])
     assert "darker" in [entry["what"] for entry in pmag("review-pack")["to_fix"]]
+
+
+def test_the_light_is_measured_when_an_effect_follows_a_zone(folder, monkeypatch):
+    test_transitions.two_shots(folder, monkeypatch, CUT)
+    corners = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+    zone = {"shape": {"points": corners, "at": 1.1}, "grade": {"exposure": -0.1}}
+    clips = json.loads(CliRunner().invoke(app, ["build"]).stdout)["clips"]
+    round_it = {
+        "effect": "trace",
+        "from": 0,
+        "to": 0.4,
+        "settings": {"around": {"zone": 1}},
+    }
+    change(folder, clips=[clips[0] | {"zones": [zone]}, clips[1]], effects=[round_it])
+    assert light(folder).ungraded > 0
 
 
 @pytest.mark.parametrize("problem", [Busy, ShortOfMemory])

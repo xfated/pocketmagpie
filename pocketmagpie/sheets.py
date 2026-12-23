@@ -1674,11 +1674,16 @@ def ungraded_reel(cut: Revision) -> Revision:
     return cut.model_copy(update={"settings": settings})
 
 
+def _with_neutral_zones(clip: Clip) -> Clip:
+    zones = [zone.model_copy(update={"grade": Grade()}) for zone in clip.zones]
+    return clip.model_copy(update={"grade": Grade(), "zones": zones})
+
+
 def _without_grading(cut: Revision) -> Revision:
     plain = ungraded_reel(cut)
     return plain.model_copy(
         update={
-            "clips": [ungraded(clip) for clip in cut.clips],
+            "clips": [_with_neutral_zones(clip) for clip in cut.clips],
             "insets": [
                 inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
             ],
