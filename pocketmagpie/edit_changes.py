@@ -102,22 +102,28 @@ class Changing:
     def _edits_of(self, items: list[Any]) -> ListEdits:
         return self.lists.setdefault(id(items), ListEdits(items))
 
-    def _place(self, asked: Asked, parts: list[Segment]) -> tuple[Any, Any]:
+    def _place(
+        self, asked: Asked, parts: list[Segment], *, removing: bool = False
+    ) -> tuple[Any, Any]:
+        *above, last = parts
         holder: Any = self.edit
-        for depth, part in enumerate(parts[:-1]):
+        for depth, part in enumerate(above):
             key = _key_in(holder, part, asked, parts[:depth])
-            if isinstance(holder, dict):
-                holder.setdefault(key, {})
+            if isinstance(holder, dict) and key not in holder:
+                if removing:
+                    raise _nothing_to_remove(asked, parts[: depth + 1])
+                holder[key] = {}
             holder = holder[key]
-        last = _key_in(holder, parts[-1], asked, parts[:-1])
-        return holder, last
+        key = _key_in(holder, last, asked, above)
+        if removing and isinstance(holder, dict) and key not in holder:
+            raise _nothing_to_remove(asked, parts)
+        return holder, key
 
     def _remove(self, asked: Asked) -> None:
         top, *below = asked.parts
         if not below and top in ALWAYS_KEPT:
             raise asked.refusal(f"{top} can't be removed", f"set {top} instead")
-        _require_there(self.edit, asked)
-        holder, key = self._place(asked, asked.parts)
+        holder, key = self._place(asked, asked.parts, removing=True)
         if isinstance(holder, list):
             self._edits_of(holder).removed.add(key)
         elif not below and top in EMPTIED_WHEN_REMOVED:
@@ -219,16 +225,11 @@ def _overlap(one: Asked, other: Asked) -> bool:
     return False
 
 
-def _require_there(edit: dict[str, Any], asked: Asked) -> None:
-    holder: Any = edit
-    parts = asked.parts
-    for depth, part in enumerate(parts):
-        if isinstance(holder, dict) and isinstance(part, str) and part not in holder:
-            raise asked.refusal(
-                f"there is no {_joined(parts[: depth + 1])} to remove",
-                "remove only what pmag build prints",
-            )
-        holder = holder[_key_in(holder, part, asked, parts[:depth])]
+def _nothing_to_remove(asked: Asked, parts: list[Segment]) -> UserError:
+    return asked.refusal(
+        f"there is no {_joined(parts)} to remove",
+        "remove only what pmag build prints",
+    )
 
 
 def _key_in(holder: Any, part: Segment, asked: Asked, above: list[Segment]) -> Any:

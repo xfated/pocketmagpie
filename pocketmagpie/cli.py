@@ -1,5 +1,3 @@
-"""The `pmag` command."""
-
 import json
 import os
 import re

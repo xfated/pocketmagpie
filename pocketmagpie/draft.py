@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from pocketmagpie import edit
-from pocketmagpie.assemble import assemble_step, last_revision
+from pocketmagpie.assemble import assemble_step
 from pocketmagpie.cutouts import IouSpread, Of, Point, Unjudged, made_when_missing
 from pocketmagpie.edit_changes import changed
 from pocketmagpie.moments import Action
@@ -30,10 +30,6 @@ class UncheckedCutout(State):
     sheet: str
     empty_share: float
     jump: IouSpread | None
-
-
-class LastBuild(State):
-    build: edit.Built | None
 
 
 class Draft(State):
@@ -88,21 +84,24 @@ def make_draft(
         raise UserError(
             f"Revision {built.revision} is saved, but its draft isn't finished: {error}"
         ) from error
-    built = _same_build_on_every_page(folder, built, page)
+    built = _same_build_on_every_page(folder, built, page, review.revision)
     return Draft(build=built, cutouts=cutouts, review=review, vet=vet)
 
 
 def _same_build_on_every_page(
-    folder: Folder, built: edit.Built | None, page: int
+    folder: Folder, built: edit.Built | None, page: int, reviewed: str
 ) -> edit.Built | None:
     path = project_folder(folder) / "draft-build.json"
-    if page == 1:
-        LastBuild(build=built).save(path)
-        return built
-    kept = LastBuild.load(path).build if path.exists() else None
-    head = last_revision(folder)
-    current = head and (head.revision, head.alternative)
-    return kept if kept and (kept.revision, kept.alternative) == current else None
+    if page > 1:
+        kept = edit.Built.load(path) if path.exists() else None
+        return (
+            kept if kept and f"{kept.revision}{kept.alternative}" == reviewed else None
+        )
+    if built:
+        built.save(path)
+    else:
+        path.unlink(missing_ok=True)
+    return built
 
 
 def _unchecked(folder: Folder, id: str, cutout: Unjudged) -> UncheckedCutout:
