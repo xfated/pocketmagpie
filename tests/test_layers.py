@@ -54,6 +54,8 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
         assert f"HYPERFRAMES_{name}=1" in words
     assert "DO_NOT_TRACK=1" in words
     assert f"HYPERFRAMES_CACHE_DIR={cache}/engine" in words
+    assert f"NODE_COMPILE_CACHE={text_engine.compiled_code()}" in words
+    assert not text_engine.compiled_code().is_relative_to(cache)
     assert f"HYPERFRAMES_BROWSER_PATH={found['browser']}" in words
     assert [f.name for f in cache.iterdir() if f.name != "engine"] == [made.name]
     seen.unlink()

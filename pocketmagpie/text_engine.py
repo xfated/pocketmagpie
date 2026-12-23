@@ -55,6 +55,12 @@ def fetched_launcher() -> Path:
     return _folder() / LAUNCHER
 
 
+# Node runs the compiled code it finds here without checking it against the source, so it
+# is never kept in a project's folder, which may come from someone else.
+def compiled_code() -> Path:
+    return Path.home() / ".pocketmagpie/engines/text-compiled"
+
+
 def _found_launcher() -> Path:
     if configured := config().graphics_launcher:
         return configured

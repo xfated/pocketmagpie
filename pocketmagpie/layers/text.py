@@ -167,6 +167,7 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
         **os.environ,
         **text_engine.REPORTS_AND_UPDATES_OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
+        "NODE_COMPILE_CACHE": str(text_engine.compiled_code()),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
         "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],
         "HYPERFRAMES_FFPROBE_PATH": media["ffprobe"],
