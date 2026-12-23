@@ -14,7 +14,8 @@ export function player(video, { silent }) {
     if (Math.abs(video.currentTime - to) > SAME_TIME) video.currentTime = to;
   }
 
-  function stopWaking() {
+  function stopWaking({ pause = false } = {}) {
+    if (pause) video.pause();
     waking = false;
     video.muted = silent;
   }

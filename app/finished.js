@@ -1,22 +1,9 @@
-import { $, ask, button, change, draw, el, icon, picture, say, why } from "./common.js";
+import { $, ask, button, change, draw, el, icon, longDate, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
 import { openSheet, openedSheet } from "./sheet.js";
 
 const UNDER_WAY = ["queued", "running"];
 const ratios = new Map();
 let latest = 0;
-
-export const longDate = (date) => {
-  const when = new Date(date);
-  const year = when.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
-};
-
-export function shapeOf(ratio) {
-  if (!ratio) return "Video";
-  if (ratio > 1.15) return "Wide";
-  if (ratio < 0.7) return "Upright";
-  return ratio < 0.87 ? "Tall" : "Square";
-}
 
 export async function refresh() {
   const mine = ++latest;
@@ -24,14 +11,13 @@ export async function refresh() {
   if (!project || !status) return false;
   const videos = Array.isArray(project.videos) ? project.videos : [];
   const finals = videos.filter(({ final }) => final);
-  await Promise.all(finals.map(measure));
+  finals.forEach(measure);
   if (mine !== latest) return true;
   const films = titledFilms(finals);
   const job = status.project.jobs.find(({ step }) => step === "final");
   const making = UNDER_WAY.includes(job?.state);
-  const failure = job?.state === "failed" ? why(job.reason) : "";
   const trouble = project.videos.error ?? "";
-  draw($("finished"), { films, making, failure, trouble }, () => [
+  draw($("finished"), { films, making, trouble }, () => [
     el(
       "div",
       {},
@@ -39,8 +25,7 @@ export async function refresh() {
       el("p", { className: "soft" }, "A new one never replaces an old one."),
     ),
     making && beingMade(),
-    failure && el("p", { className: "problem" }, `The last video couldn’t be made: ${failure}`),
-    trouble && el("p", { className: "problem" }, trouble),
+    trouble && el("p", { className: "warning" }, trouble),
     films.length ? el("ul", { className: "shelf" }, ...films.map(shelved)) : !making && !trouble && nothingYet(),
   ]);
   const playing = films.find((film) => openedSheet() === `video:${film.name}`);
@@ -48,21 +33,21 @@ export async function refresh() {
   return true;
 }
 
-async function measure({ name }) {
+function measure({ name }) {
   if (ratios.has(name)) return;
+  ratios.set(name, null);
   const poster = new Image();
-  poster.src = `/poster/${encodeURIComponent(name)}`;
-  const loaded = await poster.decode().then(
-    () => true,
-    () => false,
-  );
-  if (loaded) ratios.set(name, poster.naturalWidth / poster.naturalHeight);
+  poster.onload = () => {
+    ratios.set(name, poster.naturalWidth / poster.naturalHeight);
+    refreshNow();
+  };
+  poster.src = posterOf(name);
 }
 
 function titledFilms(finals) {
-  const titled = finals.map(({ name, at }) => {
-    const ratio = ratios.get(name) ?? null;
-    return { name, at, ratio, shape: shapeOf(ratio), title: `${shapeOf(ratio)}, ${longDate(at)}` };
+  const titled = finals.map(({ name, format, at }) => {
+    const shape = shapeName(format);
+    return { name, at, shape, ratio: ratios.get(name), title: `${shape}, ${longDate(at)}` };
   });
   return titled.map((film) => {
     if (titled.filter(({ title }) => title === film.title).length < 2) return film;
@@ -71,7 +56,7 @@ function titledFilms(finals) {
   });
 }
 
-const FITS = { Wide: "For a TV or a laptop", Upright: "For a phone", Tall: "For a feed", Square: "For a feed" };
+const FITS = { Wide: "For a TV or a laptop", Upright: "For a phone", Portrait: "For a feed", Square: "For a feed" };
 
 const shelved = (film) =>
   el(
@@ -80,7 +65,7 @@ const shelved = (film) =>
     el(
       "button",
       { type: "button", id: `film-${film.name}`, onclick: () => play(film) },
-      el("span", { className: film.ratio < 1 ? "frame upright" : "frame" }, picture(`/poster/${encodeURIComponent(film.name)}`), icon("play")),
+      el("span", { className: film.ratio < 1 ? "frame upright" : "frame" }, picture(posterOf(film.name)), icon("play")),
       el("b", {}, film.title),
       el("span", { className: "soft small" }, FITS[film.shape]),
     ),
@@ -90,7 +75,7 @@ function play(film) {
   openSheet(`video:${film.name}`, film.title, film.name, () => {
     const video = el("video", {
       src: `/made/${encodeURIComponent(film.name)}`,
-      poster: `/poster/${encodeURIComponent(film.name)}`,
+      poster: posterOf(film.name),
       controls: true,
       autoplay: true,
       playsInline: true,
@@ -116,10 +101,7 @@ function play(film) {
 }
 
 function beingMade() {
-  const stop = async ({ target }) => {
-    target.disabled = true;
-    if (!(await change("/api/stop"))) target.disabled = false;
-  };
+  const stop = ({ target }) => whileBusy([target], () => change("/api/stop"));
   return el(
     "section",
     { className: "making" },

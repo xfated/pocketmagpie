@@ -1,10 +1,12 @@
+import { stillAt } from "./common.js";
+
 const middleOfBestPart = (scene) => {
   const moment = scene.moments[0];
   const [start, end] = scene.part ?? (moment ? [moment.start, moment.end] : [0, scene.length ?? 0]);
   return (start + end) / 2;
 };
 
-export const stillAddress = (scene) => `/still/${scene.id}?at=${middleOfBestPart(scene).toFixed(1)}`;
+export const stillAddress = (scene) => stillAt(scene.id, middleOfBestPart(scene).toFixed(1));
 
 export const stillOf = (scene) => (scene.proxy ? stillAddress(scene) : `/thumbnail/${scene.id}`);
 

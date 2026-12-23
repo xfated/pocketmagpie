@@ -16,7 +16,6 @@
 #talk .talk-working .plain { background: var(--bg); }
 #talk .talk-ideas .chip { background: var(--bg); }
 #talk .talk-ideas:empty, #talk .talk-problem:empty { display: none; }
-#talk .talk-problem { padding: 10px 16px; border-radius: 18px; background: var(--deep); }
 #talk .talk-form { display: flex; align-items: flex-end; gap: 6px; padding: 6px; border-radius: 28px; background: var(--bg); }
 #talk .talk-form .arrow { background: var(--card); }
 #talk textarea { flex: 1; min-height: 46px; max-height: 30vh; padding: 10px 6px; border: 0; background: none; resize: none; field-sizing: content; outline: none; line-height: 1.4; }

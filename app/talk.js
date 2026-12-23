@@ -1,5 +1,7 @@
-import { $, ask, askAndWait, button, change, el, named, post, refreshNow, say, shownFolder } from "./common.js";
-import { openSheet } from "./sheet.js";
+import { $, ask, button, change, el, post, refreshNow } from "./common.js";
+import { openAdd } from "./add.js";
+import { readScenes } from "./changes.js";
+import { tagCounts } from "./scene-tags.js";
 
 const NEAR_END_PIXELS = 40;
 const WIDE = window.matchMedia("(min-width: 1001px)");
@@ -14,10 +16,6 @@ export const lastWords = () => {
   const last = state.lines.findLast((line) => !line.waiting);
   return last?.from === "claude" ? last.text : null;
 };
-
-// Make draft sends talk.NEXT_DRAFT_MESSAGE from the engine, which names commands. Change both together.
-const plainWords = ({ from, text }) =>
-  from === "you" && text.startsWith("Make the next draft. ") ? "Make the next draft." : text;
 
 export async function refresh() {
   const found = await ask("/api/talk");
@@ -35,11 +33,21 @@ export function openTalk(text) {
   $("talk").hidden = false;
   document.body.classList.add("chatting");
   $("open-talk").ariaExpanded = "true";
-  if (text) view.box.value = text;
+  if (text) addToBox(text);
   render();
   view.lines.scrollTop = view.lines.scrollHeight;
   if (text || KEYBOARD.matches) view.box.focus({ preventScroll: true });
   else view.close.focus({ preventScroll: true });
+}
+
+function addToBox(text) {
+  const before = view.box.value.trimEnd();
+  if (!before.endsWith(text)) view.box.value = before ? `${before}\n${text}` : text;
+}
+
+async function stopClaude() {
+  const stopped = await change("/api/talk/stop");
+  if (stopped?.dropped?.length) addToBox(stopped.dropped.join("\n"));
 }
 
 function closeTalk() {
@@ -56,10 +64,10 @@ function build() {
     "div",
     { className: "talk-working", role: "status" },
     el("p", {}, "Claude is working…"),
-    button("plain", "Stop", () => change("/api/talk/stop")),
+    button("plain", "Stop", stopClaude),
   );
   const ideas = el("div", { className: "row talk-ideas" });
-  const problem = el("p", { className: "talk-problem", role: "alert" });
+  const problem = el("p", { className: "talk-problem warning", role: "alert" });
   const box = el("textarea", {
     id: "talk-box",
     rows: 2,
@@ -70,7 +78,7 @@ function build() {
   const form = el(
     "form",
     { className: "talk-form" },
-    button("arrow", "+", openAdd, { ariaLabel: "Add a song, a video or more clips" }),
+    button("arrow", "+", () => openAdd(), { ariaLabel: "Add a song, a video or more clips" }),
     box,
     el("button", { type: "submit", className: "go" }, "Send"),
   );
@@ -111,7 +119,7 @@ function lineNode(line) {
     "div",
     { className: `said ${line.from}${line.waiting ? " waiting" : ""}` },
     el("span", { className: "who" }, SPEAKERS[line.from]),
-    el("p", {}, plainWords(line)),
+    el("p", {}, line.text),
     line.waiting && el("small", {}, "Waiting for Claude to finish"),
   );
 }
@@ -125,7 +133,7 @@ function render() {
     const key = JSON.stringify(line);
     const old = lines.children[at];
     if (old?.drawn === key) return;
-    const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you'd like different, or ask a question.");
+    const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you’d like different, or ask a question.");
     node.drawn = key;
     if (old) old.replaceWith(node);
     else lines.append(node);
@@ -141,13 +149,10 @@ async function suggest() {
   const key = `${state.lines.length} ${state.working}`;
   if (suggestedFor === key) return;
   suggestedFor = key;
-  const found = await ask("/api/scenes");
-  if (!found) return (suggestedFor = null);
+  const found = await readScenes();
+  if (!found || found.error) return (suggestedFor = null);
   const most = (ticked) => {
-    const counts = new Map();
-    for (const scene of found.scenes.filter((each) => each.ticked === ticked)) {
-      for (const tag of scene.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
+    const counts = tagCounts(found.scenes.filter((scene) => scene.ticked === ticked));
     return [...counts].sort(([, one], [, two]) => two - one)[0]?.[0];
   };
   const more = most(false);
@@ -160,68 +165,15 @@ async function suggest() {
   view.ideas.replaceChildren(...words.map((text) => button("chip", text, () => send(text, false))));
 }
 
-const CHOOSE = "Choose it in the window on your Mac.";
-
-async function openAdd() {
-  const project = await ask("/api/project");
-  if (!project) return;
-  const rows = el("div", { className: "more" });
-  const run = async (path, busy, what = {}) => {
-    say(busy);
-    if (!(await askAndWait(path, { folder: shownFolder(), ...what }))) return;
-    say("Done.");
-    const now = await ask("/api/project");
-    if (now) fill(now);
-    refreshNow();
-  };
-  const showClips = async () => {
-    if (!(await post("/api/clips/show"))) return;
-    say("Put the new clips in the folder that opened, then look for them.");
-    look.hidden = false;
-  };
-  const look = button("go", "Look for new clips", async () => {
-    look.disabled = true;
-    say("Looking. This can take a few minutes, and you can close this.");
-    if (await post("/api/prepare")) say("Your new clips are in Scenes.");
-    look.disabled = false;
-    refreshNow();
-  });
-  look.hidden = true;
-  const entry = (title, text, onclick) =>
-    el("li", {}, el("button", { type: "button", onclick }, el("span", {}, el("b", {}, title), el("small", {}, text))));
-  function fill({ song, references }) {
-    const inspo = Array.isArray(references) ? references : [];
-    const names = inspo.map((each) => named(each.name));
-    rows.replaceChildren(
-      el(
-        "ul",
-        { className: "list" },
-        entry("A song", song?.kept ? `${named(song.kept)} is in use` : "Any music file", () =>
-          run("/api/song/add", CHOOSE),
-        ),
-        entry("An inspo video", names.length ? `In use: ${names.join(", ")}` : "Claude follows its pace, text and cuts", () =>
-          run("/api/inspo/add", CHOOSE),
-        ),
-        ...inspo.map((each, at) =>
-          entry(`The song from ${names[at]}`, "Use it for yours", () =>
-            run("/api/song/from-inspo", "Taking the song.", { name: each.name }),
-          ),
-        ),
-        entry("More clips", "From this Mac", showClips),
-      ),
-    );
-  }
-  fill(project);
-  openSheet("add", "Add to this trip", null, () => [rows, look]);
-}
-
 $("open-talk").onclick = () => (isOpen() ? closeTalk() : openTalk());
 $("open-talk").ariaExpanded = "false";
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !isOpen() || $("sheet").open || event.defaultPrevented || event.isComposing) return;
   const elsewhere = !$("talk").contains(event.target) && event.target.closest?.("input, textarea, select");
-  if (!elsewhere) closeTalk();
+  if (elsewhere) return;
+  event.preventDefault();
+  closeTalk();
 });
 
 WIDE.addEventListener("change", () => isOpen() && view.lines.scrollTo(0, view.lines.scrollHeight));

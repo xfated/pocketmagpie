@@ -1,8 +1,8 @@
-import { button, change, clock, draw, el, post, refreshNow } from "./common.js";
+import { button, change, clock, draw, el, post, refreshNow, say, shapeName, span } from "./common.js";
+import { draftTitle } from "./drafts.js";
 
 const QUICK = ["Take this out", "Shorter", "Longer", "Too loud", "Seen this already", "More like my inspo"];
 const SHORTEST_PART = 0.2;
-const hundredths = (seconds) => Math.round(seconds * 100) / 100;
 
 export function noteBox({ now, onStart, onGo, onMark }) {
   const words = el("input", {
@@ -16,7 +16,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   const quick = el(
     "div",
     { className: "quick", hidden: true, ariaLabel: "Quick notes" },
-    ...QUICK.map((text) => button("chip", text, () => say(text))),
+    ...QUICK.map((text) => button("chip", text, () => sendNote(text))),
     button("chip keep", "Keep this bit", () => keep()),
   );
   quick.setAttribute("role", "group");
@@ -24,6 +24,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
   let spot = null;
   let from = null;
   let sending = false;
+  let writtenOn = null;
 
   const part = () => {
     if (from === null) return null;
@@ -53,15 +54,15 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     return [spot?.at ?? at, null];
   }
 
-  async function send(text, liked, start, end) {
-    const { draft, length } = now();
-    if (!draft || sending) return false;
+  async function send(text, liked, start, end, on = now()) {
+    if (sending) return false;
     sending = true;
+    const { draft, length } = on;
     const about = {
       text,
       liked,
-      start: hundredths(start),
-      end: end === null ? null : hundredths(Math.min(end, length)),
+      start,
+      end: end === null ? null : Math.min(end, length),
       alternative: draft.alternative,
       revision: draft.revision,
     };
@@ -69,33 +70,42 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     const saved = await post("/api/comment", about);
     sending = false;
     if (!saved) return false;
+    if (draft.name !== now().draft.name) say(`Your note is saved on ${draftTitle(draft).toLowerCase()}.`);
     clear();
     refreshNow();
     onMark();
     return true;
   }
 
-  function say(text) {
+  function sendNote(text) {
     return send(text, false, ...moment(text));
   }
 
+  const whereTyped = () => (spot || part() ? now() : (writtenOn ?? now()));
+
   async function keep() {
     const typed = words.value;
-    if (await send(typed.trim() || "Keep this bit", true, ...moment())) emptyIfStill(typed);
+    const on = typed.trim() ? whereTyped() : now();
+    if (await send(typed.trim() || "Keep this bit", true, ...moment(), on)) emptyIfStill(typed);
   }
 
   function emptyIfStill(sent) {
     if (words.value !== sent) return;
     words.value = "";
+    writtenOn = null;
     add.hidden = true;
   }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const typed = words.value;
-    if (typed.trim() && (await send(typed.trim(), false, ...moment()))) emptyIfStill(typed);
+    if (typed.trim() && (await send(typed.trim(), false, ...moment(), whereTyped()))) emptyIfStill(typed);
   });
-  words.addEventListener("input", () => (add.hidden = !words.value.trim()));
+  words.addEventListener("input", () => {
+    const empty = !words.value.trim();
+    add.hidden = empty;
+    writtenOn = empty ? null : (writtenOn ?? now());
+  });
   words.addEventListener("focus", () => {
     quick.hidden = false;
     onStart();
@@ -108,20 +118,24 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     });
   }
 
-  function row(note) {
-    const { id, start, end, text, x, done, liked, sort } = note;
-    const moments = end === null ? clock(start) : `${clock(start)} to ${clock(end)}`;
+  const keepAgain = (id) =>
+    button("link", "Keep again", () => change("/api/comment/keep", { id, keep: true }), { id: `watch-keep-${id}` });
+
+  function row(note, shownFormat) {
+    const { id, start, end, text, x, format, done, liked, sort } = note;
+    const moments = end === null ? clock(start) : span(start, end);
     const words = done
       ? el("p", {}, el("span", { className: "soft" }, text), el("br"), el("b", {}, "Done. "), done.note)
       : el("p", {}, text);
-    const staying = liked && sort?.keep && el("b", { className: "staying" }, "Staying");
+    const kept = liked && (sort?.keep ? el("b", { className: "keeping" }, "Keeping") : keepAgain(id));
+    const elsewhere = format && format !== shownFormat && el("small", { className: "soft" }, `On the ${shapeName(format)} draft`);
     const reopen =
       done && button("link", "Open again", () => change("/api/reopen", { id }), { id: `watch-reopen-${id}` });
     return el(
       "li",
       {},
       button("moment", x === null ? moments : `${moments}, a spot`, () => onGo(note), { id: `watch-note-${id}` }),
-      el("div", { className: "note-words" }, words, staying, reopen),
+      el("div", { className: "note-words" }, words, elsewhere, kept, reopen),
       button("x", "×", () => change("/api/comment/remove", { id }), {
         id: `watch-remove-${id}`,
         ariaLabel: `Remove the note: ${text}`,
@@ -136,7 +150,7 @@ export function noteBox({ now, onStart, onGo, onMark }) {
     clear,
     part,
     keep,
-    takeOut: () => say("Take this out"),
+    takeOut: () => sendNote("Take this out"),
     get spot() {
       return spot;
     },
@@ -151,22 +165,27 @@ export function noteBox({ now, onStart, onGo, onMark }) {
       words.blur();
       quick.hidden = true;
     },
-    show(notes) {
-      draw(list, notes, () => notes.map(row));
+    show(notes, format) {
+      draw(list, [notes, format], () => notes.map((note) => row(note, format)));
     },
-    follow(at) {
+    follow(at, length) {
       const marked = part();
       const open = marked && marked[1] - marked[0] <= SHORTEST_PART;
       const label = marked
-        ? `${clock(marked[0])} to ${open ? "…" : clock(marked[1])}`
+        ? open
+          ? `${clock(marked[0])} to …`
+          : span(...marked)
         : spot
           ? `${clock(spot.at)}, this spot`
-          : clock(at);
+          : `${clock(at)} of ${clock(length)}`;
       if (when.textContent !== label) when.textContent = label;
       words.placeholder = marked ? "Slide to where it ends" : "What would you change here?";
     },
     get typing() {
       return document.activeElement === words;
+    },
+    get busy() {
+      return document.activeElement === words || Boolean(words.value.trim() || spot || part());
     },
   };
 }

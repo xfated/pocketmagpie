@@ -1,4 +1,4 @@
-import { clock, el } from "./common.js";
+import { clock, el, span } from "./common.js";
 
 const SHORTEST_PART_SECONDS = 0.3;
 const PART_STEP_SECONDS = 0.5;
@@ -7,10 +7,7 @@ const ROUNDING_SECONDS = 0.01;
 
 const partOf = (scene, end) => scene.part ?? [0, end];
 
-function seek(video, at) {
-  if (video.seeking) video.nextSeek = at;
-  else video.currentTime = at;
-}
+const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
 export function partPicker(made, length, { sceneOf, choose }) {
   const end = Math.max(0, length - ROUNDING_SECONDS);
@@ -36,16 +33,19 @@ export function partPicker(made, length, { sceneOf, choose }) {
   const keep = (part) => {
     made.dragging = null;
     choose([sceneOf(made.id)], true, part.map((value) => Number(value.toFixed(3))));
-    if (!made.video) return;
-    made.video.nextSeek = undefined;
-    made.video.currentTime = part[0];
-    made.video.play().catch(() => {});
+    made.player?.seek(part[0]);
+    made.video?.play().catch(() => {});
   };
-  const move = (from, to) => {
-    made.dragging = [Math.min(from, to), Math.max(from, to)];
-    show(made.dragging);
-    hint.textContent = `Using ${clock(made.dragging[0])} to ${clock(made.dragging[1])}`;
-    if (made.video) seek(made.video, to);
+  const preview = (part, seen) => {
+    made.dragging = part;
+    show(part);
+    hint.textContent = `Using ${span(...part)}`;
+    made.player?.seek(seen);
+  };
+  const move = (from, to) => preview([Math.min(from, to), Math.max(from, to)], to);
+  const forget = () => {
+    made.dragging = null;
+    made.showPart(sceneOf(made.id));
   };
   let from = null;
   bar.onpointerdown = (event) => {
@@ -63,40 +63,38 @@ export function partPicker(made, length, { sceneOf, choose }) {
     if (from === null) return;
     from = null;
     const [start, stop] = made.dragging;
-    if (stop - start >= SHORTEST_PART_SECONDS) return keep(made.dragging);
-    made.dragging = null;
-    updateSheet();
+    if (stop - start >= SHORTEST_PART_SECONDS) keep(made.dragging);
+    else forget();
   };
   bar.onpointercancel = () => {
-    from = made.dragging = null;
-    updateSheet();
+    from = null;
+    forget();
   };
+  const nudge = (which, way) => {
+    const part = [...(made.dragging ?? partOf(sceneOf(made.id), end))];
+    const low = which ? part[0] + SHORTEST_PART_SECONDS : 0;
+    const high = which ? end : part[1] - SHORTEST_PART_SECONDS;
+    part[which] = Math.min(high, Math.max(low, part[which] + way * PART_STEP_SECONDS));
+    made.video?.pause();
+    preview(part, part[which]);
+  };
+  const settle = () => made.dragging && from === null && keep(made.dragging);
   handles.forEach((handle, which) => {
     handle.onkeydown = (event) => {
-      const way = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-      if (!way) return;
+      if (!ARROWS[event.key]) return;
       event.preventDefault();
-      const part = [...(made.dragging ?? partOf(sceneOf(made.id), end))];
-      const low = which ? part[0] + SHORTEST_PART_SECONDS : 0;
-      const high = which ? end : part[1] - SHORTEST_PART_SECONDS;
-      part[which] = Math.min(high, Math.max(low, part[which] + way * PART_STEP_SECONDS));
-      made.video?.pause();
-      made.dragging = part;
-      show(part);
-      hint.textContent = `Using ${clock(part[0])} to ${clock(part[1])}`;
-      if (made.video) seek(made.video, part[which]);
+      nudge(which, ARROWS[event.key]);
     };
-    const settle = () => made.dragging && from === null && keep(made.dragging);
     handle.onkeyup = settle;
     handle.onblur = settle;
   });
   made.showPart = (scene) => {
     if (made.dragging) return;
-    show(partOf(scene, end));
+    const part = partOf(scene, end);
+    show(part);
     bar.classList.toggle("off", !scene.ticked);
-    const [start, stop] = partOf(scene, end);
     hint.textContent = scene.part
-      ? `Using ${clock(start)} to ${clock(stop)} of ${clock(length)}. Slide along the bar to pick another part.`
+      ? `Using ${span(...part)} of ${clock(length)}. Slide along the bar to pick another part.`
       : "Slide along the bar to pick the part to use.";
   };
   return el("div", { className: "part" }, bar, hint);

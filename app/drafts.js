@@ -1,18 +1,9 @@
-import { ask, button, clock, count, el, facts, named, picture, post, refreshNow } from "./common.js";
+import { ask, button, clock, count, el, facts, named, picture, post, posterOf, refreshNow, shapeName, stillAt } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 let listed = null;
 let shape = null;
 const typed = new Map();
-
-const SHAPES = [
-  [/^landscape/, "Wide"],
-  [/vertical/, "Upright"],
-  [/portrait/, "Portrait"],
-  [/^square/, "Square"],
-];
-
-const shapeName = (format) => SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
 
 function shapeNames(formats) {
   const names = formats.map(shapeName);
@@ -67,7 +58,7 @@ function draftList() {
       const chosen = button("", "", open, { id: `watch-draft-${draft.name}` });
       if (draft.name === shown.name) chosen.ariaCurrent = "true";
       chosen.append(
-        picture(`/poster/${encodeURIComponent(draft.name)}`),
+        picture(posterOf(draft.name)),
         el("span", {}, el("b", {}, draftTitle(draft)), el("small", {}, said(draft))),
       );
       return el("li", {}, chosen);
@@ -134,7 +125,7 @@ function version({ id, differs, sides, picked, why }) {
       {},
       source
         ? el("video", { src: source, controls: true, playsInline: true, preload: "metadata" })
-        : el("p", { className: "soft" }, "This video was cleaned away."),
+        : el("p", { className: "soft" }, "This version was deleted."),
       el("p", {}, does),
       buttons[n],
     );
@@ -142,7 +133,7 @@ function version({ id, differs, sides, picked, why }) {
   const made = el(
     "section",
     { className: "watch-version" },
-    el("p", { className: "soft" }, `What's different: ${differs}`),
+    el("p", { className: "soft" }, `What’s different: ${differs}`),
     el("div", { className: "pair" }, ...sides.map(half)),
     el("div", { className: "say" }, words),
   );
@@ -171,7 +162,7 @@ export async function openSave(onSave) {
     el(
       "p",
       {},
-      "Your computer makes it in full quality, which takes a few minutes. You can't edit until it is done.",
+      "Your Mac makes it in full quality, which takes a few minutes. You can’t edit until it is done.",
       finished ? ` It joins your ${count(finished, "other finished video")}.` : "",
     ),
     facts(summary),
@@ -179,30 +170,15 @@ export async function openSave(onSave) {
       "ol",
       { className: "watch-shots" },
       ...cut.shots.map(({ file, clip, at }) =>
-        el("li", {}, clip === null ? "Missing" : picture(`/still/${file}?at=${at}`)),
+        el("li", {}, clip === null ? "Missing" : picture(stillAt(file, at))),
       ),
     ),
-    stale && el("p", { className: "watch-warn" }, "Settings or clips changed after this video was put together."),
+    stale && el("p", { className: "warning" }, "Your clips or settings changed after this draft was made."),
     button("go", "Save it", save),
   ]);
 }
 
-const KEYS = [
-  ["Space", "Play or pause"],
-  ["← →", "Back or forward one beat"],
-  [", .", "Back or forward one frame"],
-  ["[ ]", "Previous or next shot"],
-  ["F", "Frame by frame on or off"],
-  ["R", "Hold to see your inspo over the draft"],
-  ["C", "Write a note"],
-  ["X", "Take this shot out"],
-  ["K", "Keep this bit"],
-  ["Esc", "Leave the note box"],
-  ["?", "This list"],
-];
-
-export const openKeys = () =>
-  openSheet("keys", "Shortcuts", KEYS, () => [
-    el("dl", { className: "watch-keys" }, ...KEYS.flatMap(([key, does]) => [el("dt", {}, el("kbd", {}, key)), el("dd", {}, does)])),
+export const openKeys = (keys) =>
+  openSheet("keys", "Shortcuts", keys, () => [
+    el("dl", { className: "watch-keys" }, ...keys.flatMap(([key, does]) => [el("dt", {}, el("kbd", {}, key)), el("dd", {}, does)])),
   ]);
-

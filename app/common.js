@@ -16,23 +16,26 @@ export function el(tag, props, ...children) {
 export const button = (className, text, onclick, more = {}) =>
   el("button", { type: "button", className, onclick, ...more }, text);
 
-export function icon(name) {
-  const SVG = "http://www.w3.org/2000/svg";
-  const drawn = document.createElementNS(SVG, "svg");
-  const use = document.createElementNS(SVG, "use");
-  drawn.setAttribute("aria-hidden", "true");
-  drawn.setAttribute("class", `icon ${name}`);
-  use.setAttribute("href", `#${name}`);
-  if (name === "mark") drawn.setAttribute("viewBox", $("mark").getAttribute("viewBox"));
-  drawn.append(use);
-  return drawn;
+export function svg(tag, attributes, ...children) {
+  const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+  made.append(...children);
+  return made;
 }
 
+export function icon(name) {
+  const attributes = { "aria-hidden": "true", class: `icon ${name}` };
+  if (name === "mark") attributes.viewBox = $("mark").getAttribute("viewBox");
+  return svg("svg", attributes, svg("use", { href: `#${name}` }));
+}
+
+export const stillAt = (file, at) => `/still/${encodeURIComponent(file)}?at=${at}`;
+export const posterOf = (name) => `/poster/${encodeURIComponent(name)}`;
 export const picture = (src) => el("img", { src, alt: "", loading: "lazy", draggable: false });
 
 export function say(text, failed = false) {
   for (const place of [$("message"), $("sheet").open && $("sheet-said")]) {
-    if (!place) continue;
+    if (!place || (place.textContent === text && place.classList.contains("failed") === failed)) continue;
     place.textContent = text;
     place.classList.toggle("failed", failed);
   }
@@ -52,21 +55,26 @@ export const facts = (pairs) =>
     ...pairs.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]),
   );
 
-export const APP_STOPPED = "PocketMagpie isn't running. Start it again, then use the page that it opens.";
+export const APP_STOPPED = "PocketMagpie isn’t running. Start it again, then use the page that it opens.";
 export const UNEXPECTED = "Something went wrong in PocketMagpie. Try again, or ask Claude about it.";
 
-export async function ask(path, change) {
+export async function answerOf(path, change) {
   if (change) forgetSheetProblem();
   try {
     const headers = { "Pmag-Key": localStorage.getItem("key") ?? "" };
     const options = change && { method: "POST", headers, body: JSON.stringify(change) };
     const answer = await fetch(path, options);
     const result = await answer.json().catch(() => ({ error: UNEXPECTED }));
-    if (answer.ok) return result;
-    say(result.error, true);
+    return answer.ok ? { result } : { error: result.error };
   } catch {
-    say(APP_STOPPED, true);
+    return { error: APP_STOPPED, unreachable: true };
   }
+}
+
+export async function ask(path, change) {
+  const { result, error } = await answerOf(path, change);
+  if (error) say(error, true);
+  return result;
 }
 
 export async function askAndWait(path, change) {
@@ -105,8 +113,34 @@ export const clock = (seconds) => {
 
 export const named = (name) => name.replaceAll("_", " ");
 
-export const why = (reason) =>
-  reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
+export const span = (start, end) => `${clock(start)} to ${clock(end)}`;
+
+export const folderName = (path) => path.split("/").at(-1) || path;
+
+export const longDate = (date) => {
+  const when = new Date(date);
+  const year = when.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
+};
+
+const SHAPES = [
+  [/^landscape/, "Wide"],
+  [/vertical/, "Upright"],
+  [/portrait/, "Portrait"],
+  [/^square/, "Square"],
+];
+export const shapeName = (format) => SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
+
+export const plainReason = (reason) => reason.replace(/^\w+(Error|Approval|Busy): /, "");
+
+export async function whileBusy(controls, work) {
+  for (const each of controls) each.disabled = true;
+  try {
+    return await work();
+  } finally {
+    for (const each of controls) each.disabled = false;
+  }
+}
 
 export const refreshNow = () => window.dispatchEvent(new Event("pmag:changed"));
 

@@ -1,5 +1,4 @@
-import { $, ask, button, change, draw, el, facts, named, picture } from "./common.js";
-import { shapeOf } from "./finished.js";
+import { $, ask, button, change, draw, el, facts, picture, shapeName, stillAt, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { openTalk } from "./talk.js";
 
@@ -9,7 +8,6 @@ const CARD_PICTURES = 3;
 const typed = new Map();
 let latest = 0;
 let parts = null;
-let formats = null;
 
 export async function refresh() {
   const mine = ++latest;
@@ -22,7 +20,7 @@ export async function refresh() {
   const back = ideas.filter(({ state }) => state === "sent_back");
   const trouble = found.error ?? "";
   draw(parts.notice, [trouble, ideas.length === 0], () => [
-    trouble ? el("p", { className: "problem" }, trouble) : !ideas.length && nothingYet(),
+    trouble ? el("p", { className: "warning" }, trouble) : !ideas.length && nothingYet(),
   ]);
   draw(parts.open, open, () => open.map(card));
   draw(parts.back, back, () => back.map(card));
@@ -58,29 +56,18 @@ const nothingYet = () =>
     button("go", "Ask Claude for ideas", () => openTalk(ASK_FOR_IDEAS), { id: "ideas-ask" }),
   );
 
-const still = ({ file, at }) => picture(`/still/${encodeURIComponent(file)}?at=${at}`);
+const still = ({ file, at }) => picture(stillAt(file, at));
 
 function card(idea) {
   const pictures = idea.storyboard.filter(({ file }) => file).slice(0, CARD_PICTURES);
   return el(
     "button",
-    { type: "button", id: `idea-${idea.id}`, className: idea.state, onclick: () => open(idea) },
+    { type: "button", id: `idea-${idea.id}`, className: idea.state, onclick: () => show(idea) },
     el("span", { className: `pics of-${pictures.length}` }, ...pictures.map(still)),
     el("b", {}, idea.title),
     el("span", {}, idea.idea),
     idea.state === "chosen" && el("span", { className: "picked" }, "You picked this one"),
   );
-}
-
-async function open(idea) {
-  formats ??= (await ask("/api/details"))?.settings?.presets?.formats ?? null;
-  show(idea);
-}
-
-function shapeNamed(name) {
-  const { size, aspect } = formats?.[name] ?? {};
-  const [width, height] = (size?.split("x") ?? aspect?.split(":") ?? []).map(Number);
-  return height ? shapeOf(width / height) : named(name);
 }
 
 function wordsFor(id) {
@@ -111,7 +98,7 @@ const shotsNamed = (shots) => (shots.length ? ` (shot${shots.length === 1 ? "" :
 function ideaFacts({ length, formats: names, shape, song, look, needs, unsure }) {
   const rows = [
     ["Length", `${length} seconds`],
-    ["Shape", [...new Set(names.map(shapeNamed))].join(" and ")],
+    ["Shape", [...new Set(names.map(shapeName))].join(" and ")],
     ["How it goes", shape],
     ["Song", song || "Not chosen yet"],
     ["Look", look || "Not chosen yet"],
@@ -124,16 +111,17 @@ function ideaFacts({ length, formats: names, shape, song, look, needs, unsure })
 function show(idea) {
   const { id, title, state, answer, storyboard, earlier, changes } = idea;
   const words = wordsFor(id);
-  openSheet(`idea:${id}`, title, [idea, formats], () => {
-    const choose = async ({ target }) => {
-      target.disabled = true;
-      if (!(await change("/api/pitch/choose", { id }))) return (target.disabled = false);
-      closeSheet();
-      openTalk(`Make a first draft of the idea “${title}”.`);
-    };
+  openSheet(`idea:${id}`, title, idea, () => {
+    const choose = ({ target }) =>
+      whileBusy([target], async () => {
+        if (!(await change("/api/pitch/choose", { id }))) return;
+        closeSheet();
+        openTalk(`Make a first draft of the idea “${title}”.`);
+      });
     const sendBack = async (event) => {
       event.preventDefault();
-      if (!(await change("/api/pitch/back", { id, why: words.value.trim() }))) return;
+      const sent = words.value;
+      if (!(await change("/api/pitch/back", { id, why: sent.trim() })) || words.value !== sent) return;
       words.value = "";
       closeSheet();
     };

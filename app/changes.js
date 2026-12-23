@@ -1,11 +1,19 @@
-import { button, change, count, draw, el } from "./common.js";
+import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
 import { openTalk, talkIsWorking } from "./talk.js";
 
-export async function makeDraft({ target }, ticksSaved) {
-  target.disabled = true;
-  await ticksSaved?.();
-  if (await change("/api/draft/make")) openTalk();
-  target.disabled = false;
+const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false };
+
+export async function readScenes() {
+  const { result, error, unreachable } = await answerOf("/api/scenes");
+  if (unreachable) return say(error, true);
+  return { ...NO_SCENES, ...result, ...(error && { error }) };
+}
+
+export function makeDraft({ target }, ticksSaved) {
+  return whileBusy([target], async () => {
+    await ticksSaved?.();
+    if (await change("/api/draft/make")) openTalk();
+  });
 }
 
 function waiting({ has_cut, added, taken_out, open_notes }, ticked) {

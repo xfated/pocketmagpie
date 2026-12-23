@@ -1,5 +1,4 @@
-import { $, APP_STOPPED, ask, button, clock, draw, el, icon, named, prefersStillness, refreshNow, say, shownFolder, UNEXPECTED } from "./common.js";
-import { longDate } from "./finished.js";
+import { $, APP_STOPPED, ask, button, clock, draw, el, icon, longDate, named, prefersStillness, refreshNow, say, shownFolder, span, UNEXPECTED, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 
 const NOTE_LENGTH = 300;
@@ -11,6 +10,7 @@ const GROUPS = [
 let latest = 0;
 let parts = null;
 let opened = null;
+const unsaved = new Map();
 
 export async function refresh(folders) {
   const mine = ++latest;
@@ -28,6 +28,8 @@ export async function refresh(folders) {
   draw(parts.looks, techniques, () => [lookList(techniques)]);
   draw(parts.samples, samples, () => [sampleList(samples)]);
   refreshSheet(found);
+  const samplesShown = $("style-samples");
+  if (samplesShown.open) makeSamples(samplesShown);
   return true;
 }
 
@@ -56,13 +58,16 @@ function build() {
     el("p", { className: "soft" }, "Every built-in one, with a short sample to play."),
     made.samples,
   );
-  samples.ontoggle = () => samples.open && makeSamples(samples);
+  samples.ontoggle = () => {
+    for (const slot of samples.querySelectorAll("[data-failed]")) delete slot.dataset.failed;
+    if (samples.open) makeSamples(samples);
+  };
   $("style").replaceChildren(
     el("div", {}, el("h1", {}, "What Claude thinks you like"), made.about),
     made.unsure,
     made.likes,
     adding(),
-    folded("style-kept", "Only for this trip", made.kept),
+    folded("style-kept", "Kept for this trip", made.kept),
     folded("style-looks", "Looks to use again", made.looks),
     samples,
   );
@@ -70,11 +75,8 @@ function build() {
 }
 
 function guess({ id, question }) {
-  const answer = async (yes, target) => {
-    const buttons = target.parentElement.querySelectorAll("button");
-    for (const each of buttons) each.disabled = true;
-    if (!(await send("/api/taste/answer", { id, yes }))) for (const each of buttons) each.disabled = false;
-  };
+  const answer = (yes, target) =>
+    whileBusy(target.parentElement.querySelectorAll("button"), () => send("/api/taste/answer", { id, yes }));
   return el(
     "section",
     { className: "guess" },
@@ -135,9 +137,7 @@ function adding() {
   const add = async (kind) => {
     const text = words.value.trim();
     if (!text) return words.focus();
-    for (const each of buttons) each.disabled = true;
-    const added = await send("/api/taste/add", { kind, topic: "other", text });
-    for (const each of buttons) each.disabled = false;
+    const added = await whileBusy(buttons, () => send("/api/taste/add", { kind, topic: "other", text }));
     if (added && words.value.trim() === text) words.value = "";
   };
   const buttons = [
@@ -154,12 +154,13 @@ function adding() {
 function openNote(note) {
   const words = el("input", {
     id: "style-words",
-    value: note.text,
+    value: unsaved.get(note.id) ?? note.text,
     maxLength: NOTE_LENGTH,
     required: true,
     autocomplete: "off",
     ariaLabel: "In your words",
   });
+  words.oninput = () => unsaved.set(note.id, words.value);
   opened = { name: `note:${note.id}`, words };
   drawNote(note);
 }
@@ -172,10 +173,15 @@ function drawNote(note) {
       const { id, kind, topic } = note;
       const text = words.value.trim();
       if (!text) return words.focus();
-      if (await send("/api/taste/edit", { id, kind, topic, text })) closeSheet();
+      const sent = words.value;
+      if (!(await send("/api/taste/edit", { id, kind, topic, text })) || words.value !== sent) return;
+      unsaved.delete(id);
+      closeSheet();
     };
     const forget = async () => {
-      if (await send("/api/taste/remove", { id: note.id })) closeSheet();
+      if (!(await send("/api/taste/remove", { id: note.id }))) return;
+      unsaved.delete(note.id);
+      closeSheet();
     };
     return [
       el("p", { className: "soft" }, `${GROUPS.find(([kind]) => kind === note.kind)[1]}. ${learned(note)}`),
@@ -201,12 +207,9 @@ function keptList(kept, folder) {
 }
 
 function keptRow({ id, text, start, end }) {
-  const stop = async ({ target }) => {
-    target.disabled = true;
-    if (await send("/api/comment/keep", { folder: shownFolder(), id, keep: false })) return;
-    target.disabled = false;
-  };
-  const when = end === null ? clock(start) : `${clock(start)} to ${clock(end)}`;
+  const stop = ({ target }) =>
+    whileBusy([target], () => send("/api/comment/keep", { folder: shownFolder(), id, keep: false }));
+  const when = end === null ? clock(start) : span(start, end);
   return el(
     "li",
     { className: "kept" },
@@ -312,8 +315,8 @@ async function makeSamples(section) {
   if (makingSamples) return;
   makingSamples = true;
   try {
-    for (const slot of section.querySelectorAll("p.slot")) {
-      if (!section.open || !slot.isConnected) return;
+    for (const slot of section.querySelectorAll("p.slot:not([data-failed])")) {
+      if (!section.open || !slot.isConnected || section.closest("main").hidden) return;
       await showSample(slot);
     }
   } finally {
@@ -331,5 +334,6 @@ async function showSample(slot) {
     return;
   }
   const { error } = (await answer?.json().catch(() => null)) ?? {};
+  slot.dataset.failed = "yes";
   slot.textContent = answer ? (error ?? UNEXPECTED) : APP_STOPPED;
 }

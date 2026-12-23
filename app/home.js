@@ -1,56 +1,58 @@
-import { $, ask, askAndWait, button, change, count, draw, el, facts, icon, named, post, refreshNow, say, shownFolder } from "./common.js";
-import { changesWaiting } from "./changes.js";
+import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
+import { changesWaiting, readScenes } from "./changes.js";
+import { NO_CLIPS, prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
 
-const SVG = "http://www.w3.org/2000/svg";
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
 
-let preparedFor = null;
 let view = null;
 let scenes = null;
 let seen = "";
 let turns = 0;
 let stops = [];
 
-export function prepareWhenNeeded({ folder, steps, project }) {
-  const { clips, ours } = project;
-  const missing = steps.scan.status === "missing" || clips.ready < clips.total;
-  if (preparedFor === folder || !missing || ours || clips.working) return;
-  preparedFor = folder;
-  post("/api/prepare").then(refreshNow);
-}
-
 export async function refresh({ folder, recent }) {
   view ??= build();
   view.trips.hidden = !folder;
   if (!folder) {
-    announce("Hello! Let's make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
+    announce("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
       ["Choose a folder", choose],
-    ], null, recent);
+    ], { recent });
     placeStops([]);
     return true;
   }
-  const status = await ask("/api/status");
-  if (!status) return false;
-  const stamp = JSON.stringify([status.project.videos, status.project.clips, status.steps]);
-  if (!scenes || stamp !== seen || turns++ % SCENES_EVERY === 0) {
-    const found = await ask("/api/scenes");
+  const status = await answerOf("/api/status");
+  if (status.unreachable) return false;
+  if (status.error) return needsFixing(status.error);
+  const { project, steps } = status.result;
+  const stamp = JSON.stringify([project.videos, project.clips, steps]);
+  if (!scenes || scenes.error || stamp !== seen || turns++ % SCENES_EVERY === 0) {
+    const found = await readScenes();
     if (!found) return false;
     scenes = found;
     seen = stamp;
   }
-  const pitches = await ask("/api/pitches");
-  if (!pitches) return false;
-  const videos = [...status.project.videos].sort((one, two) => two.at.localeCompare(one.at));
+  const pitches = await answerOf("/api/pitches");
+  if (pitches.unreachable) return false;
+  const broken = scenes.error ?? pitches.error ?? pitches.result.error;
+  if (broken) return needsFixing(broken);
+  const videos = [...project.videos].sort((one, two) => two.at.localeCompare(one.at));
   const drafts = videos.filter((video) => !video.final);
   const finals = videos.filter((video) => video.final);
-  const now = happening(status, pitches.pitches, videos);
-  announce(now.title, now.text, now.buttons, now.progress);
+  const now = happening(status.result, pitches.result.pitches, videos);
+  announce(now.title, now.text, now.buttons, now);
   placeStops(stopsFor(drafts[0], finals[0]));
+  return true;
+}
+
+function needsFixing(problem) {
+  const fix = () => openTalk(`PocketMagpie says: “${problem}” Can you fix it?`);
+  announce("Something needs fixing", problem, [["Ask Claude", fix]]);
+  placeStops(stopsFor());
   return true;
 }
 
@@ -59,7 +61,7 @@ const draftNumber = () => scenes.next_draft - 1;
 function sinceTheDraft() {
   const changes = changesWaiting(scenes);
   if (changes) return `${changes} since then.`;
-  if (scenes.waiting) return `Claude changed ${count(scenes.waiting, "tick")}. Have a look in Scenes.`;
+  if (scenes.waiting) return `Claude changed ${count(scenes.waiting, "scene")}. Have a look in Scenes.`;
   return "Have a look, then tell Claude what to change.";
 }
 
@@ -70,7 +72,7 @@ function happening(status, pitches, videos) {
     return {
       title: "Getting your clips ready",
       text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
-      progress: clips.total ? [clips.ready, clips.total] : [],
+      progress: clips.total ? [clips.ready, clips.total] : null,
       buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop"), "plain"]] : [])] : [],
     };
   }
@@ -82,51 +84,43 @@ function happening(status, pitches, videos) {
       buttons: talkIsWorking() ? [["See what Claude says", () => openTalk()]] : [toScenes],
     };
   }
-  if (!clips.total) {
+  if (!clips.total) return NO_CLIPS;
+  const next = nextStep(pitches, videos);
+  const unready = clips.total - clips.ready;
+  const getTheRest = ["Get the rest ready", prepare];
+  if (unready && !next) {
     return {
-      title: "No clips here yet",
-      text: "Put your videos and photos in this folder, then look again.",
-      buttons: [
-        ["Open the folder", () => change("/api/clips/show")],
-        ["Look for new clips", () => change("/api/prepare"), "plain"],
-      ],
-    };
-  }
-  if (clips.ready < clips.total) {
-    return {
-      title: "Some clips aren't ready",
+      title: "Some clips aren’t ready",
       text: `${clips.ready} of ${clips.total} are ready.`,
-      buttons: [["Get the rest ready", () => change("/api/prepare")], [...toScenes, "plain"]],
+      buttons: [getTheRest, [...toScenes, "plain"]],
     };
   }
+  if (unready) return { ...next, aside: [`${count(unready, "clip")} ${unready === 1 ? "isn’t" : "aren’t"} ready.`, ...getTheRest] };
+  return next ?? { title: "Your clips are ready", text: "Tick the ones you like, then Claude makes the first draft.", buttons: [toScenes] };
+}
+
+function nextStep(pitches, videos) {
   const newest = videos[0];
-  const hasDraft = videos.some((video) => !video.final);
-  const open = pitches.filter((pitch) => pitch.state === "open");
   if (newest?.final && !changesWaiting(scenes)) {
     return {
       title: "Your video is saved",
-      text: "It's on the shelf with your finished videos.",
+      text: "It’s on the shelf with your finished videos.",
       buttons: [["Watch it", () => (location.hash = "#finished")]],
     };
   }
-  if (hasDraft) {
+  if (videos.some((video) => !video.final)) {
     return {
       title: `Draft ${draftNumber()} is ready`,
       text: sinceTheDraft(),
       buttons: [["Watch it", () => (location.hash = "#watch")]],
     };
   }
-  if (open.length) {
-    return {
-      title: `Claude has ${count(open.length, "idea")} for you`,
-      text: "Pick the one you like, or say what would make it better.",
-      buttons: [["See the ideas", () => (location.hash = "#ideas")]],
-    };
-  }
+  const open = pitches.filter((pitch) => pitch.state === "open");
+  if (!open.length) return null;
   return {
-    title: "Your clips are ready",
-    text: "Tick the ones you like, then Claude makes the first draft.",
-    buttons: [toScenes],
+    title: `Claude has ${count(open.length, "idea")} for you`,
+    text: "Pick the one you like, or say what would make it better.",
+    buttons: [["See the ideas", () => (location.hash = "#ideas")]],
   };
 }
 
@@ -141,23 +135,21 @@ function build() {
   return { hello, planet, trips };
 }
 
-function announce(title, text, buttons, progress, recent = []) {
-  const others = recent.filter((path) => path !== shownFolder());
-  const key = [title, text, buttons.map(([label]) => label), progress, others];
+function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {
+  const key = [title, text, buttons.map(([label]) => label), progress, aside?.[0], recent];
   draw(view.hello, key, () => [
     el("h1", {}, title),
     el("p", {}, text),
-    progress?.length && el("progress", { value: progress[0], max: progress[1], ariaLabel: "Clips ready" }),
+    progress && el("progress", { value: progress[0], max: progress[1], ariaLabel: "Clips ready" }),
     el(
       "div",
       { className: "row" },
       ...buttons.map(([label, onclick, kind = "go"]) => button(kind, label, onclick, { id: `home-${label}` })),
     ),
-    others.length && el("div", { className: "row" }, ...others.map(tripButton)),
+    aside && el("p", { className: "soft small" }, `${aside[0]} `, button("link", aside[1], aside[2], { id: "home-aside" })),
+    recent.length && el("div", { className: "row" }, ...recent.map(tripButton)),
   ]);
 }
-
-const folderName = (path) => path.split("/").at(-1) || path;
 
 const tripButton = (path) =>
   button("chip", folderName(path), () => openTrip(path), { id: `trip-${path}`, title: path });
@@ -175,14 +167,14 @@ async function choose() {
 }
 
 const goodStills = () =>
-  scenes.scenes
+  (scenes?.scenes ?? [])
     .filter((scene) => scene.proxy)
     .sort((one, two) => two.good - one.good || two.ticked - one.ticked)
     .map(stillAddress);
 
 function stopsFor(draft, final) {
   const [first, second = first] = goodStills();
-  const poster = (video) => video && `/poster/${encodeURIComponent(video.name)}`;
+  const poster = (video) => video && posterOf(video.name);
   const watch = draft ? `Draft ${draftNumber()}` : "Watch";
   return [
     ["#scenes", "Scenes", first],
@@ -200,12 +192,6 @@ function placeStops(wanted) {
   drawPlanet();
 }
 
-const shape = (tag, attributes) => {
-  const made = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
-  return made;
-};
-
 function drawPlanet() {
   const box = view.planet;
   const width = box.clientWidth;
@@ -222,15 +208,15 @@ function drawPlanet() {
   const put = (degrees, thing, size = 1) => {
     const [x, y] = at(degrees);
     const transform = `translate(${x} ${y}) rotate(${degrees}) scale(${size * (small ? 0.72 : 1)})`;
-    return shape("use", { href: `#land-${thing}`, transform });
+    return svg("use", { href: `#land-${thing}`, transform });
   };
   const lane = Array.from({ length: 41 }, (_, step) => at(-34 + step * 1.7, small ? -64 : -84).join(" ")).join(" L");
   const road = (stroke, thick, dashes) =>
-    shape("path", { d: `M${lane}`, fill: "none", stroke, "stroke-width": thick, "stroke-linecap": "round", ...dashes });
-  const land = shape("svg", { class: "land", "aria-hidden": "true" });
+    svg("path", { d: `M${lane}`, fill: "none", stroke, "stroke-width": thick, "stroke-linecap": "round", ...dashes });
+  const land = svg("svg", { class: "land", "aria-hidden": "true" });
   land.append(
-    shape("circle", { cx: middle, cy: centre, r: radius + 7, fill: "#c3d99c" }),
-    shape("circle", { cx: middle, cy: centre, r: radius - 6, fill: "#a9c77f" }),
+    svg("circle", { cx: middle, cy: centre, r: radius + 7, fill: "#c3d99c" }),
+    svg("circle", { cx: middle, cy: centre, r: radius - 6, fill: "#a9c77f" }),
     put(small ? -25 : -31, "hill"),
     put(small ? -17 : -20, "tree"),
     put(small ? -9 : -12, "tent"),

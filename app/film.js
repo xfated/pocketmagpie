@@ -22,6 +22,46 @@ export function paintFrame(node, { film, name, inspo }, frame, width, height) {
   });
 }
 
+const DRAGGED_PIXELS = 3;
+
+function turnWheelSideways(scroller, onGrab) {
+  scroller.addEventListener(
+    "wheel",
+    (event) => {
+      onGrab();
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      scroller.scrollLeft += event.deltaY;
+    },
+    { passive: false },
+  );
+}
+
+function dragWithMouse(scroller, onGrab, onPick) {
+  let dragged = null;
+  scroller.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "mouse" || event.button) return;
+    onGrab();
+    dragged = { from: event.clientX, scrolled: scroller.scrollLeft, moved: false };
+    scroller.setPointerCapture(event.pointerId);
+  });
+  scroller.addEventListener("pointermove", (event) => {
+    if (!dragged) return;
+    dragged.moved ||= Math.abs(event.clientX - dragged.from) > DRAGGED_PIXELS;
+    if (dragged.moved) scroller.scrollLeft = dragged.scrolled + dragged.from - event.clientX;
+  });
+  scroller.addEventListener("pointerup", (event) => {
+    const clicked = dragged && !dragged.moved;
+    dragged = null;
+    if (clicked) onPick(document.elementFromPoint(event.clientX, event.clientY));
+  });
+  scroller.addEventListener("pointercancel", () => (dragged = null));
+}
+
+function tapWithFinger(scroller, onPick) {
+  scroller.addEventListener("click", ({ target, pointerType }) => pointerType !== "mouse" && onPick(target));
+}
+
 export function filmStrip({ onFrame, onGrab }) {
   const rows = el("div", { className: "rows" });
   const scroller = el("div", { className: "film" }, rows);
@@ -31,7 +71,6 @@ export function filmStrip({ onFrame, onGrab }) {
   let built = "";
   let held = false;
   let middle = 0;
-  let dragged = null;
 
   const cellWidth = () => rows.querySelector("i")?.offsetWidth ?? 0;
 
@@ -66,44 +105,16 @@ export function filmStrip({ onFrame, onGrab }) {
     onGrab();
     held = true;
   };
+  const pick = (cell) => {
+    if (cell?.column === undefined) return;
+    held = false;
+    onFrame(cell.column);
+  };
 
   scroller.addEventListener("touchstart", grab, { passive: true });
-  scroller.addEventListener(
-    "wheel",
-    (event) => {
-      grab();
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      event.preventDefault();
-      scroller.scrollLeft += event.deltaY;
-    },
-    { passive: false },
-  );
-  scroller.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "mouse" || event.button) return;
-    grab();
-    dragged = { from: event.clientX, scrolled: scroller.scrollLeft, moved: false };
-    scroller.setPointerCapture(event.pointerId);
-  });
-  scroller.addEventListener("pointermove", (event) => {
-    if (!dragged) return;
-    dragged.moved ||= Math.abs(event.clientX - dragged.from) > 3;
-    if (dragged.moved) scroller.scrollLeft = dragged.scrolled + dragged.from - event.clientX;
-  });
-  scroller.addEventListener("pointerup", (event) => {
-    const clicked = dragged && !dragged.moved;
-    dragged = null;
-    if (!clicked) return;
-    const under = document.elementFromPoint(event.clientX, event.clientY);
-    if (under?.column === undefined) return;
-    held = false;
-    onFrame(under.column);
-  });
-  scroller.addEventListener("pointercancel", () => (dragged = null));
-  scroller.addEventListener("click", ({ target, pointerType }) => {
-    if (pointerType === "mouse" || target.column === undefined) return;
-    held = false;
-    onFrame(target.column);
-  });
+  turnWheelSideways(scroller, grab);
+  dragWithMouse(scroller, grab, pick);
+  tapWithFinger(scroller, pick);
   scroller.addEventListener("scroll", () => {
     const width = cellWidth();
     if (!width) return;

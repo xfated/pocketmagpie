@@ -1,4 +1,4 @@
-import { $, ask, say, showFolder, shownFolder } from "./common.js";
+import { $, ask, folderName, say, showFolder, shownFolder } from "./common.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
@@ -25,7 +25,7 @@ async function refresh() {
     if (mine !== turn) return;
     const found = folders && (await refreshPage(folders));
     if (mine !== turn) return;
-    if (found && lost) say("");
+    if (found && lost && $("message").classList.contains("failed")) say("");
     lost = !found;
     if (document.hidden) return;
     // tests/test_page.py shortens exactly this 1000 ms wait; change both together.
@@ -37,17 +37,20 @@ async function refreshPage(folders) {
   const path = folders.folder ?? "";
   if (shownFolder() && shownFolder() !== path) return location.reload();
   showFolder(path);
-  $("trip").textContent = path.split("/").at(-1) || "PocketMagpie";
+  $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
   const around = path ? [talk.refresh(), notices.refresh()] : [];
-  const [found] = await Promise.all([PAGES[current()].refresh(folders), ...around]);
-  return found;
+  const found = await Promise.all([PAGES[current()].refresh(folders), ...around]);
+  return found.every(Boolean);
 }
 
 function open() {
   const name = current();
-  for (const page of document.querySelectorAll("main")) page.hidden = page.id !== name;
+  for (const page of document.querySelectorAll("main")) {
+    page.hidden = page.id !== name;
+    if (page.hidden) for (const video of page.querySelectorAll("video")) video.pause();
+  }
   document.body.dataset.page = name;
   for (const link of document.querySelectorAll("#tabs a")) {
     if (link.hash === `#${name === "ideas" ? "watch" : name}`) link.setAttribute("aria-current", "page");

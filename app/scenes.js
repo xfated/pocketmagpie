@@ -1,5 +1,6 @@
 import { $, ask, button, change, count, el, icon, post, refreshNow } from "./common.js";
-import { drawChanges } from "./changes.js";
+import { drawChanges, readScenes } from "./changes.js";
+import { noClips } from "./notices.js";
 import { sceneGroups } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
@@ -20,14 +21,14 @@ let sending = Promise.resolve();
 
 export async function refresh() {
   const mine = ++asked;
-  const found = await ask("/api/scenes");
+  const found = await readScenes();
   if (!found) return false;
   if (!found.scenes.length || found.scenes.some((scene) => !scene.proxy)) {
     status = await ask("/api/status");
   }
   if (mine < applied) return true;
   applied = mine;
-  data = found;
+  data = found.error && !found.scenes.length && data ? { ...data, error: found.error } : found;
   for (const [id, wanted] of pending) if (wanted.after !== null && mine > wanted.after) pending.delete(id);
   render();
   return true;
@@ -58,10 +59,11 @@ function choose(chosen, ticked, part) {
 
 function build() {
   const bar = el("div", { className: "bar" });
-  const told = el("div", { className: "told" });
-  const toldText = el("p", {});
-  told.append(
-    toldText,
+  const problem = el("p", { className: "warning", role: "alert" });
+  const claudeChanges = el("div", { className: "told" });
+  const claudeChangesText = el("p", {});
+  claudeChanges.append(
+    claudeChangesText,
     button("plain", "Undo", () => change("/api/picks/undo")),
     button("plain", "OK", () => change("/api/picks/seen")),
   );
@@ -96,11 +98,11 @@ function build() {
     "div",
     {},
     el("h2", {}, "Tick what goes in your video"),
-    el("p", { className: "soft" }, "★ is a hint: a good moment, used or not."),
+    el("p", { className: "soft" }, "★ marks a good moment, in your video or not."),
   );
   const tools = el("div", { className: "row filter-row" }, seg, find, foldAll);
-  $("scenes").replaceChildren(bar, title, told, tools, findRow, tags, preparing, groups.list, empty);
-  return { bar, title, told, toldText, tools, filters, find, foldAll, word, sort, findRow, tags, preparing, groups, empty };
+  $("scenes").replaceChildren(bar, problem, title, claudeChanges, tools, findRow, tags, preparing, groups.list, empty);
+  return { bar, problem, title, claudeChanges, claudeChangesText, tools, filters, find, foldAll, word, sort, findRow, tags, preparing, groups, empty };
 }
 
 function toggleFinding() {
@@ -119,8 +121,10 @@ function render() {
   const all = scenes();
   const ticked = all.filter((scene) => scene.ticked).length;
   drawChanges(view.bar, data, { ticked, ticksSaved: () => sending });
-  view.toldText.textContent = `Claude changed ${count(data.waiting, "tick")}`;
-  view.told.hidden = !data.waiting;
+  view.problem.hidden = !data.error;
+  view.problem.textContent = data.error ?? "";
+  view.claudeChangesText.textContent = `Claude changed ${count(data.waiting, "scene")}`;
+  view.claudeChanges.hidden = !data.waiting;
   Object.keys(FILTERS).forEach((name, at) => (view.filters[at].ariaPressed = String(shown === name)));
   view.find.ariaPressed = String(finding);
   view.findRow.hidden = !finding;
@@ -152,12 +156,12 @@ function matches(all) {
 function renderEmpty(all, matching) {
   const unready = all.filter((scene) => !scene.proxy).length;
   view.preparing.hidden = !unready;
-  view.preparing.textContent = `Still preparing ${count(unready, "clip")}. You can tick them already.`;
+  view.preparing.textContent = `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`;
   view.title.hidden = view.tools.hidden = !all.length;
   if (!all.length) view.tags.hidden = view.findRow.hidden = true;
   const clips = status?.project.clips;
   const looking = !all.length && (status?.steps.scan.status === "missing" || clips?.working || status?.project.ours);
-  const kind = all.length ? (matching.length ? "" : "nothing") : looking ? "looking" : "none";
+  const kind = all.length ? (matching.length ? "" : "nothing") : data.error ? "" : looking ? "looking" : "none";
   view.empty.hidden = !kind;
   if (view.empty.drawn === kind) return;
   view.empty.drawn = kind;
@@ -175,16 +179,7 @@ const EMPTY = {
   nothing: () => [el("p", {}, "No scenes like that."), button("plain", "Show everything", showEverything)],
   looking: () => [
     el("h2", {}, "Looking through your folder"),
-    el("p", {}, "Your clips are still being prepared. They show up here as soon as they're found."),
+    el("p", {}, "Your clips are still getting ready. They show up here as soon as they’re found."),
   ],
-  none: () => [
-    el("h2", {}, "No clips yet"),
-    el("p", {}, "Put your videos and photos in this trip's folder, then look again."),
-    el(
-      "div",
-      { className: "row" },
-      button("go", "Open the folder", () => change("/api/clips/show")),
-      button("plain", "Look for new clips", () => change("/api/prepare")),
-    ),
-  ],
+  none: () => noClips(),
 };

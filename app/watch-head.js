@@ -1,6 +1,7 @@
-import { button, change, draw, el, post, refreshNow, say } from "./common.js";
+import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
 import { makeDraft } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
+import { JOBS, noClips } from "./notices.js";
 import { talkIsWorking } from "./talk.js";
 
 let saving = false;
@@ -13,7 +14,7 @@ export function drawWarnings(told, { error, vetting }, shown) {
       el(
         "p",
         { className: "warning" },
-        `Claude checked this draft and ${bad === 1 ? "one place doesn't" : `${bad} places don't`} look right. Ask Claude to fix it.`,
+        `Claude checked this draft and ${bad === 1 ? "one place doesn’t" : `${bad} places don’t`} look right. Ask Claude to fix it.`,
       ),
   ]);
 }
@@ -21,13 +22,15 @@ export function drawWarnings(told, { error, vetting }, shown) {
 export function drawNoDraft(empty, found, ideas) {
   const none = !found.shown && !found.error;
   const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
+  const noneYet = found.clips?.total === 0 && !working && !found.ours;
   const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
   empty.hidden = !none;
-  draw(empty, [none, working, toPick, talkIsWorking(), found.clips, found.ours], () => {
+  draw(empty, [none, working, toPick, talkIsWorking(), found.clips, found.ours, found.jobs], () => {
     if (!none) return [];
+    if (noneYet) return noClips();
     return [
       el("h2", {}, "No draft yet"),
-      working && el("p", {}, "Something is being made. It shows up here when it's ready."),
+      working && el("p", {}, "Something is being made. It shows up here when it’s ready."),
       working && progress(found),
       !working && el("p", {}, toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now."),
       !working &&
@@ -42,11 +45,9 @@ function progress({ jobs, clips, ours }) {
   const job = jobs.find(({ state }) => state === "running");
   const copying = !job && clips.ready < clips.total;
   const text = job
-    ? job.step === "final"
-      ? "Saving your video"
-      : "Making a draft"
+    ? JOBS[job.step]
     : copying
-      ? `Getting your clips ready: ${clips.ready} of ${clips.total}`
+      ? `${JOBS.proxies}: ${clips.ready} of ${clips.total}`
       : "Looking at your clips";
   const stop = () => post("/api/stop");
   return el(
@@ -74,7 +75,7 @@ export function drawTop(topRow, state, onPick) {
       el("h2", {}, pick),
       ofNewestCut
         ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving })
-        : button("plain", "Go back to this one", () => goBack(shown), { id: "watch-restore" }),
+        : button("plain", "Use this draft again", () => goBack(shown), { id: "watch-restore" }),
     ];
   });
 }
@@ -91,6 +92,24 @@ async function saveFinal(confirmed, redraw) {
   redraw();
   const result = await post("/api/render", { confirmed });
   saving = false;
-  if (result) say(["Saved. You'll find it under Finished.", ...(result.warnings ?? [])].join(" "));
+  if (result) say(["Saved. You’ll find it under Finished.", ...(result.warnings ?? [])].join(" "));
+  else if (await wasStopped()) say("Stopped. Nothing was saved.");
   refreshNow();
+}
+
+async function wasStopped() {
+  const status = await ask("/api/status");
+  return status?.project.jobs.some(({ step, stopped }) => step === "final" && stopped);
+}
+
+export function drawNewer(place, newer, onOpen) {
+  draw(place, newer && [newer.name, newer.number], () => [
+    newer &&
+      el(
+        "div",
+        { className: "told" },
+        el("p", { role: "status" }, `${draftTitle(newer)} is ready`),
+        button("plain", "Open it", () => onOpen(newer.name), { id: "watch-newer" }),
+      ),
+  ]);
 }

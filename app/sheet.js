@@ -17,7 +17,10 @@ export function openSheet(name, title, data, make) {
   }
   sheet.querySelector("h2").textContent = title;
   const changed = draw(sheet.querySelector(".more"), data, make);
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    window.dispatchEvent(new Event("pmag:sheet"));
+    sheet.showModal();
+  }
   return changed;
 }
 

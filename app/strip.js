@@ -1,16 +1,9 @@
-import { clock, el, icon } from "./common.js";
+import { clock, el, icon, stillAt, svg } from "./common.js";
 import { frameAt, paintFrame } from "./film.js";
 
 const MOVED_PIXELS = 4;
 const NARROWEST_PICTURE = 30;
 const GLANCE = { width: 112, height: 63 };
-
-function svg(tag, values, ...children) {
-  const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [name, value] of Object.entries(values)) made.setAttribute(name, value);
-  made.append(...children);
-  return made;
-}
 
 function wave({ peaks, peaks_per_second: rate, beats, downbeats }, length) {
   const top = peaks.map((peak, n) => `L${n / rate} ${100 - 85 * peak}`).join("");
@@ -106,7 +99,7 @@ export function timeline({ onSeek, onDrag }) {
         built = key;
         pictures.replaceChildren(
           ...data.clips.map((clip) => {
-            const src = `/still/${clip.file}?at=${(clip.in + clip.out) / 2}`;
+            const src = stillAt(clip.file, (clip.in + clip.out) / 2);
             const image = el("img", { src, alt: "", draggable: false });
             const item = el("li", {}, image);
             item.style.flexGrow = clip.length;

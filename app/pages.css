@@ -1,6 +1,5 @@
 #ideas:not([hidden]), #finished:not([hidden]), #style:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 #ideas h1, #finished h1, #style h1 { font-size: clamp(25px, 3vw, 32px); line-height: 1.15; }
-#ideas .problem, #finished .problem { padding: 12px 20px; border-radius: var(--round); background: var(--deep); overflow-wrap: anywhere; }
 #ideas .nothing, #finished .nothing { display: grid; justify-items: start; gap: 14px; padding: 22px; border-radius: var(--round); background: var(--card); }
 
 #finished .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; }
@@ -59,6 +58,6 @@
 @media (max-width: 500px) {
   #sheet .say { flex-wrap: wrap; border-radius: 24px; }
   #sheet .say input { flex: 1 1 100%; }
-  #sheet .say button { flex: 1; background: var(--bg); }
+  #sheet .say button { flex: 1; }
 }
 #sheet .say .plain { background: var(--bg); }

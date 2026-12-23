@@ -1,12 +1,12 @@
-import { $, ask, button, draw, el, icon } from "./common.js";
-import { drawChanges } from "./changes.js";
+import { $, ask, button, draw, el, icon, refreshNow } from "./common.js";
+import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
 import { noteBox } from "./notes.js";
 import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
-import { drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
+import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
   [1, "Normal speed"],
@@ -37,9 +37,11 @@ let beside = true;
 let peeking = null;
 let frameRequest = 0;
 let asks = 0;
+let openingNewest = false;
 
 const bar = el("div", { className: "bar" });
-const told = el("div", { className: "warnings" });
+const warnings = el("div", { className: "warnings" });
+const newer = el("div", { className: "warnings" });
 const empty = el("div", { className: "empty" });
 const topRow = el("div", { className: "top" });
 const work = el("div", { className: "work-place" });
@@ -73,7 +75,7 @@ const frames = el(
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
 const notes = noteBox({ now, onStart: halt, onGo: goTo, onMark: follow });
-const keysLink = button("link keys-link", "Keyboard shortcuts", openKeys);
+const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
 keysLink.append(" ", el("kbd", {}, "?"));
 const stage = el(
   "div",
@@ -89,7 +91,7 @@ const stage = el(
   notes.list,
   keysLink,
 );
-page.append(bar, told, empty, stage);
+page.append(bar, warnings, newer, empty, stage);
 
 const linkedDraft = () => {
   const [screen, ...name] = location.hash.slice(1).split("/");
@@ -102,18 +104,33 @@ const linkedDraft = () => {
 };
 
 function openDraft(name) {
-  const hash = name === state.found.newest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
+  openingNewest = name === state.found.newest;
+  const hash = openingNewest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
   if (location.hash !== hash) location.hash = hash;
+  else refreshNow();
+}
+
+const holding = () => draft.playing || framing || notes.busy;
+const staying = () => !linkedDraft() && !openingNewest && loaded;
+const review = (video) => ask(`/api/review?${new URLSearchParams(video && { video })}`);
+
+const startedHolding = ({ shown, drafts }) =>
+  staying() && shown !== loaded && holding() && drafts?.some(({ name }) => name === loaded);
+
+async function draftToShow() {
+  const held = staying();
+  const found = await review(linkedDraft() || held);
+  if (!held || !found || found.newest === found.shown || holding()) return found;
+  return review("");
 }
 
 export async function refresh() {
   const asked = location.hash;
   const mine = ++asks;
   const stale = () => mine !== asks || location.hash !== asked;
-  const query = new URLSearchParams(linkedDraft() && { video: linkedDraft() });
-  const [found, scenes] = await Promise.all([ask(`/api/review?${query}`), ask("/api/scenes")]);
+  const [found, scenes] = await Promise.all([draftToShow(), readScenes()]);
   if (!found || !scenes) return false;
-  if (stale()) return true;
+  if (stale() || startedHolding(found)) return true;
   const shown = found.drafts?.find(({ name }) => name === found.shown);
   const data = found.timeline;
   const ofNewestCut = !shown || shown.current;
@@ -121,7 +138,9 @@ export async function refresh() {
   offer(found.reference_facts);
   if (stale()) return true;
   drawChanges(bar, scenes);
-  drawWarnings(told, found, shown);
+  drawWarnings(warnings, found, shown);
+  const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
+  drawNewer(newer, newest, openDraft);
   drawNoDraft(empty, found, ideas);
   stage.hidden = !data || !shown;
   if (stage.hidden) {
@@ -133,6 +152,7 @@ export async function refresh() {
   state = { found, shown, data: { ...data, name: shown.name }, names, scenes, ofNewestCut };
   showNotes();
   load(shown, data);
+  if (found.shown === found.newest) openingNewest = false;
   drawTop(topRow, state, chooseDraft);
   draftScreen.lastChild.textContent = draftTitle(shown);
   drawWork(work, found);
@@ -184,7 +204,7 @@ function notesShown() {
 
 function showNotes() {
   const all = notesShown();
-  notes.show(all);
+  notes.show(all, state.shown.format);
   strip.show(state.data, all.filter(openNote));
 }
 
@@ -291,7 +311,6 @@ function shotAt(time) {
 }
 
 function now() {
-  if (!state) return { at, draft: null };
   return { at, draft: state.shown, length: state.data.length, shot: state.data.clips[shotAt(at)] };
 }
 
@@ -359,7 +378,7 @@ function follow() {
   keepInStep();
   const marked = notes.part();
   strip.follow(at, marked);
-  notes.follow(at);
+  notes.follow(at, state.data.length);
   showPlayButton();
   showLine();
   showSpots();
@@ -384,7 +403,7 @@ function showLine() {
   draw(line, [name, words], () => [el("b", {}, name), " ", el("span", { className: "soft" }, words)]);
 }
 
-function picture() {
+function pictureBox() {
   const { clientWidth, clientHeight, videoWidth, videoHeight, offsetLeft, offsetTop } = draftVideo;
   const scale = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
   const width = videoWidth * scale;
@@ -396,7 +415,7 @@ function showSpots() {
   const { format } = state.shown;
   const here = (note) => note.x !== null && note.format === format && Math.abs(note.start - at) < NEAR_A_NOTE;
   const found = [...notesShown().filter(openNote).filter(here), ...(notes.spot ? [notes.spot] : [])];
-  const box = found.length && draftVideo.videoWidth ? picture() : null;
+  const box = found.length && draftVideo.videoWidth ? pictureBox() : null;
   draw(spots, [box && found, box], () =>
     (box ? found : []).map(({ x, y }) => {
       const pin = el("i", { className: "pin" });
@@ -408,8 +427,9 @@ function showSpots() {
 }
 
 function point({ clientX, clientY }) {
-  if (!state || !draftVideo.videoWidth || draft.waking) return;
-  const box = picture();
+  if (!state || !draftVideo.videoWidth) return;
+  if (draft.waking) draft.stopWaking({ pause: true });
+  const box = pictureBox();
   const outer = draftScreen.getBoundingClientRect();
   const x = (clientX - outer.left - draftScreen.clientLeft - box.left) / box.width;
   const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
@@ -460,24 +480,35 @@ window.addEventListener("hashchange", () => {
   notes.leave();
 });
 window.addEventListener("resize", refit);
+window.addEventListener("pmag:sheet", () => page.hidden || halt());
 const resized = new ResizeObserver(refit);
 for (const each of [page, $("notices"), $("message")]) resized.observe(each);
 
-const KEYS = {
-  " ": toggle,
-  ArrowLeft: () => stepBeat(-1),
-  ArrowRight: () => stepBeat(1),
-  ",": () => stepFrame(-1),
-  ".": () => stepFrame(1),
-  "[": () => stepShot(-1),
-  "]": () => stepShot(1),
-  f: toggleFrames,
-  c: () => notes.write(),
-  x: () => notes.takeOut(),
-  k: () => notes.keep(),
-  "?": openKeys,
-};
-const HELD_DOWN_MAY_REPEAT = ["ArrowLeft", "ArrowRight", ",", ".", "[", "]"];
+const SHORTCUTS = [
+  ["Space", "Play or pause", { " ": toggle }],
+  ["← →", "Back or forward one beat", { ArrowLeft: () => stepBeat(-1), ArrowRight: () => stepBeat(1) }, "repeats"],
+  [", .", "Back or forward one frame", { ",": () => stepFrame(-1), ".": () => stepFrame(1) }, "repeats"],
+  ["[ ]", "Previous or next shot", { "[": () => stepShot(-1), "]": () => stepShot(1) }, "repeats"],
+  ["F", "Frame by frame on or off", { f: toggleFrames }],
+  ["R", "Hold to see your inspo over the draft", { r: cover }],
+  ["C", "Write a note", { c: () => notes.write() }],
+  ["X", "Take this shot out", { x: () => notes.takeOut() }],
+  ["K", "Keep this bit", { k: () => notes.keep() }],
+  ["Esc", "Leave the note box", {}],
+  ["?", "This list", { "?": showKeys }],
+];
+const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));
+const HELD_DOWN_MAY_REPEAT = SHORTCUTS.filter(([, , , repeats]) => repeats).flatMap(([, , keys]) => Object.keys(keys));
+const PRESSED_BY_SPACE = "button, a[href], summary, input";
+
+let tabbedTo = null;
+// Chrome starts to match :focus-visible on a clicked button at the first key press, so it is read on focus.
+document.addEventListener("focusin", ({ target }) => (tabbedTo = target.matches(":focus-visible") ? target : null));
+document.addEventListener("pointerdown", () => (tabbedTo = null), true);
+
+function showKeys() {
+  openKeys(SHORTCUTS.map(([key, does]) => [key, does]));
+}
 
 function escape() {
   if (notes.typing || notes.spot || notes.part()) notes.leave();
@@ -489,14 +520,20 @@ document.addEventListener("keydown", (event) => {
   const { key, code, target, ctrlKey, metaKey, altKey, repeat, isComposing } = event;
   if (page.hidden || !state || ctrlKey || metaKey || altKey || isComposing || openedSheet()) return;
   if (key === "Escape") {
-    if (!target.closest("#talk, dialog")) escape();
+    if (!event.defaultPrevented && !target.closest("#talk, dialog")) escape();
     return;
   }
   if (target.closest("input, select, textarea, dialog, #talk")) return;
+  if (key === " " && target === tabbedTo && target.matches(PRESSED_BY_SPACE)) {
+    if (target.matches("a")) {
+      event.preventDefault();
+      target.click();
+    }
+    return;
+  }
   const name = key.length === 1 ? key.toLowerCase() : key;
-  if (name !== "r" && !KEYS[name]) return;
+  if (!KEYS[name]) return;
   event.preventDefault(); // Space would also press the button that has the focus.
   if (repeat && !HELD_DOWN_MAY_REPEAT.includes(name)) return;
-  if (name === "r") cover(code);
-  else KEYS[name]();
+  KEYS[name](code);
 });

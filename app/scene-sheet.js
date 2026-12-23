@@ -1,4 +1,5 @@
 import { $, change, button, clock, el, facts, prefersStillness } from "./common.js";
+import { player } from "./player.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { showStill, stillOf } from "./still.js";
 import { partPicker } from "./trim.js";
@@ -6,6 +7,12 @@ import { partPicker } from "./trim.js";
 let sceneOf = null;
 let choose = null;
 let sheetView = null;
+const unsaved = { words: new Map(), tag: new Map() };
+
+function remember(kept, id, typed, saved) {
+  if (typed === saved) kept.delete(id);
+  else kept.set(id, typed);
+}
 
 export function sceneSheet(ticking) {
   ({ sceneOf, choose } = ticking);
@@ -37,12 +44,7 @@ function playerOf(scene) {
     playsInline: true,
   });
   video.onloadedmetadata = () => video.style.setProperty("--ratio", video.videoWidth / video.videoHeight);
-  video.onseeked = () => {
-    const next = video.nextSeek;
-    video.nextSeek = undefined;
-    if (next !== undefined) video.currentTime = next;
-  };
-  return { video };
+  return { video, player: player(video, { silent: true }) };
 }
 
 function buildSheet(first) {
@@ -54,21 +56,31 @@ function buildSheet(first) {
     change("/api/picks/good", { clip, good: !good });
   });
   made.why = el("p", {});
-  made.words = el("textarea", { id: "sheet-words", rows: 2, oninput: () => updateSheet() });
-  made.save = button("go", "Save", async () => {
-    const text = made.words.value;
-    if (await change("/api/describe", { clip: sceneOf(id).clip, text })) made.filled = undefined;
-  });
-  made.claudes = button("link", "Use Claude's words again", async () => {
-    if (await change("/api/describe", { clip: sceneOf(id).clip, text: "" })) made.filled = undefined;
-  });
+  made.words = el("textarea", { id: "sheet-words", rows: 2 });
+  made.words.oninput = () => {
+    remember(unsaved.words, id, made.words.value, sceneOf(id).description ?? "");
+    updateSheet();
+  };
+  const describe = async (text) => {
+    const before = made.words.value;
+    if (!(await change("/api/describe", { clip: sceneOf(id).clip, text })) || made.words.value !== before) return;
+    unsaved.words.delete(id);
+    made.filled = before;
+  };
+  made.save = button("go", "Save", () => describe(made.words.value));
+  made.claudes = button("link", "Use Claude’s words again", () => describe(""));
   made.tags = el("div", { className: "row" });
   made.tag = el("input", { id: "sheet-tag", ariaLabel: "Add a tag", placeholder: "+ tag", maxLength: 30, autocomplete: "off" });
+  made.tag.value = unsaved.tag.get(id) ?? "";
+  made.tag.oninput = () => remember(unsaved.tag, id, made.tag.value, "");
   const addTag = el("form", { className: "add-tag" }, made.tag);
   addTag.onsubmit = async (event) => {
     event.preventDefault();
-    const tag = made.tag.value.trim();
-    if (tag && (await change("/api/tag", { clip: sceneOf(id).clip, tag, on: true }))) made.tag.value = "";
+    const typed = made.tag.value;
+    const tag = typed.trim();
+    if (!tag || !(await change("/api/tag", { clip: sceneOf(id).clip, tag, on: true })) || made.tag.value !== typed) return;
+    made.tag.value = "";
+    unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
   made.nodes = [
@@ -99,8 +111,9 @@ function updateSheet() {
   made.why.textContent = scene.why ?? "";
   made.why.hidden = !scene.why;
   const description = scene.description ?? "";
-  const untouched = made.filled === undefined || made.words.value === made.filled;
-  if (untouched) made.words.value = made.filled = description;
+  if (made.filled === undefined) made.words.value = unsaved.words.get(made.id) ?? description;
+  else if (made.words.value === made.filled) made.words.value = description;
+  made.filled = description;
   made.save.disabled = made.words.value.trim() === description.trim();
   made.claudes.hidden = scene.described_by !== "you";
   renderSheetTags(scene);
@@ -117,14 +130,14 @@ function renderSheetTags(scene) {
   place.replaceChildren(
     ...scene.tags.map((tag) =>
       button("chip", `${tag} ×`, () => change("/api/tag", { clip: scene.clip, tag, on: false }), {
-        ariaLabel: `Take off the tag ${tag}`,
+        ariaLabel: `Remove the tag ${tag}`,
       }),
     ),
   );
   if (focused) sheetView.tag.focus({ preventScroll: true });
 }
 
-function seen(scene) {
+function whatClaudeSaw(scene) {
   const notes = scene.watched.map((part) => part.notes);
   const joined = (read) => [...new Set(notes.flatMap(read).filter(Boolean))].join(" ");
   const found = [
@@ -136,12 +149,12 @@ function seen(scene) {
     ["Good moments", scene.moments.map((each) => `${clock(each.start)} ${each.text}`).join(". ")],
   ].filter(([, text]) => text);
   if (found.length) return facts(found);
-  return el("p", { className: "soft" }, scene.watch_failed ? "Claude couldn't watch this one." : "Claude hasn't watched this one yet.");
+  return el("p", { className: "soft" }, scene.watch_failed ? "Claude couldn’t watch this one." : "Claude hasn’t watched this one yet.");
 }
 
 function renderSaw(scene) {
   const key = JSON.stringify([scene.watched, scene.moments, scene.watch_failed]);
   if (sheetView.saw.drawn === key) return;
   sheetView.saw.drawn = key;
-  sheetView.saw.replaceChildren(seen(scene));
+  sheetView.saw.replaceChildren(whatClaudeSaw(scene));
 }
