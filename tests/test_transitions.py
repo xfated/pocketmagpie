@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from contracts.checks import rgb_frames
 from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
 from typer.testing import CliRunner
@@ -516,3 +517,53 @@ def test_a_very_short_dip_keeps_every_frame_of_the_reel(folder, monkeypatch, fra
     dip = {"transition": "dip", "length": round(frames / FPS, 6)}
     two_shots(folder, monkeypatch, dip)
     assert len(middles()) == round(1.1 * FPS)
+
+
+TWO_TILES = {
+    "matte": "tiles",
+    "settings": {"columns": 2, "rows": 1, "order": "columns"},
+}
+
+
+def flashed(frames, seconds=2 / FPS):
+    flash = {"colour": "#00ff00", "seconds": seconds}
+    then = Then(
+        transition="reveal",
+        length=frames / FPS,
+        settings={"matte": TWO_TILES, "flash": flash},
+    )
+    drawn = graph(then, Window(64, 64, FPS, frames, Path(".")))
+    shots = [
+        f"color=c={colour}:s=64x64:r={FPS},format=gbrp,trim=end_frame={frames}[{name}]"
+        for name, colour in (("a", "red"), ("b", "blue"))
+    ]
+    pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
+    names = {(1, 0, 0): "a", (0, 0, 1): "b", (0, 1, 0): "flash"}
+    return [
+        [names[tuple(int(level > 128) for level in row[x])] for x in (16, 48)]
+        for row in pictures[:, 32]
+    ]
+
+
+def test_a_flashing_tile_shows_the_colour_before_the_next_shot():
+    shown = flashed(12)
+    assert shown[0] == ["a", "a"]
+    assert ["b", "flash"] in shown
+    assert shown[-1] == ["b", "b"]
+
+
+@pytest.mark.parametrize("frames", [2, 3])
+def test_a_reveal_as_short_as_its_flash_still_ends_on_the_next_shot(frames):
+    shown = flashed(frames, seconds=1)
+    assert len(shown) == frames
+    assert "flash" in shown[0] + shown[1]
+    assert shown[-1] == ["b", "b"]
+
+
+def test_a_reveal_without_flash_saves_and_draws_what_it_did():
+    matte = {"matte": "wipe"}
+    assert "flash" not in transitions.check("reveal", {"matte": matte})
+    then = Then(transition="reveal", length=0.4, settings={"matte": matte})
+    drawn = graph(then, Window(32, 32, FPS, 12, Path(".")))
+    assert drawn.endswith(",format=gbrp[m];[a][b][m]maskedmerge")
+    assert "tpad" not in drawn and "split" not in drawn

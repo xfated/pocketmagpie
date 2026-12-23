@@ -7,6 +7,7 @@ from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     LINE,
     Canvas,
+    Fraction,
     KeyedColour,
     KeyedFraction,
     MotionFps,
@@ -100,6 +101,21 @@ def _whole_when_filled(value: Moving, info: ValidationInfo) -> Moving:
             "draw_to at 1, or use form closed"
         )
     return value
+
+
+def _on_a_solid_open_line(taper: float, info: ValidationInfo) -> float:
+    form = info.data.get("form")
+    if taper and form in ("closed", "filled"):
+        raise ValueError(
+            f"taper needs an open line with a tail to thin, and a {form} path has none. "
+            "Fix: use form open, or leave taper out"
+        )
+    if taper and info.data.get("dash"):
+        raise ValueError(
+            "taper works on a solid line only. Fix: leave dash and gap at 0, or "
+            "leave taper out"
+        )
+    return taper
 
 
 DrawnEnd = Annotated[End, AfterValidator(_only_on_an_open_path)]
@@ -242,6 +258,16 @@ def poses_of(
             "motion_fps": 12,
             "colour": "#ffd400",
         },
+        {
+            "points": [[-0.1, 0.7], [0.3, 0.35], [0.7, 0.45], [1.1, 0.2]],
+            "smooth": True,
+            "line": 0.012,
+            "taper": 0.8,
+            "glow": 0.02,
+            "draw_from": [{"at": 0.2, "value": 0}, {"at": 1, "value": 1}],
+            "draw_to": [{"at": 0, "value": 0}, {"at": 0.8, "value": 1}],
+            "colour": "#fff2c0",
+        },
     ],
     draws=True,
 )
@@ -292,6 +318,26 @@ def path(
     ] = 4,
     dash: Dash = 0,
     gap: Gap = 0,
+    taper: Annotated[
+        Fraction,
+        Field(
+            exclude_if=lambda taper: taper == 0,
+            description="How much thinner the line is where the drawn part starts "
+            "than where it ends, following draw_from and draw_to; 1 comes to a "
+            "point. Arrows, dots and bars keep their size. Solid open lines only.",
+        ),
+        AfterValidator(_on_a_solid_open_line),
+    ] = 0,
+    glow: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.2,
+            exclude_if=lambda glow: glow == 0,
+            description="How far a soft light in the line's colour reaches round "
+            "it, part of the height; 0 is none.",
+        ),
+    ] = 0,
     x: Annotated[
         Moving, SHIFT, Field(description="Shift to the right, part of the width.")
     ] = 0,
@@ -317,7 +363,7 @@ def path(
     seed: Seed = 0,
     motion_fps: MotionFps = 0,
 ) -> str:
-    """A line through any points over the video, straight, curved, closed or filled, which can draw itself on, carry arrows, dots or bars, be dashed and wobble like a hand-drawn one: arrows, routes, circles round things, underlines and crosses."""
+    """A line through any points over the video, straight, curved, closed or filled, which can draw itself on, carry arrows, dots or bars, be dashed, taper, glow and wobble like a hand-drawn one: arrows, routes, circles round things, underlines, crosses and streaks of flying light."""
     if not shown_frames(on):
         return "null"
     drawn_form = Form(
@@ -351,5 +397,6 @@ def path(
         (on.width, on.height),
         on.fps,
         on.cache,
+        drawing.Finish(taper, glow * on.height),
     )
     return layer_over_shot(on, made, "path", coloured_on_reel(colour, on.fps))

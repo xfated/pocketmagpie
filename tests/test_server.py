@@ -1102,6 +1102,88 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     assert errors == []
 
 
+def readable_drafts(trip):
+    draft_tracks(trip)
+    (trip.state / "renders/trip-square-r1d-draft-0123abcd.mp4").unlink()
+
+
+def test_the_review_lists_only_the_comments_on_the_open_draft_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    for revision, words in ((4, "Newest"), (3, "Third"), (3, "Third, fixed")):
+        about = {"text": words, "start": 0.5, "end": None, "revision": revision}
+        said = {"folder": str(trip.root), "alternative": "a", **about}
+        assert post(address, "comment", **said)[0] == 200
+    finish_comment(trip, 3, "Cut it")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/trip-square-r4-draft-0123abcd.mp4")
+    listed = page.locator("#comments .words")
+    earlier = page.get_by_role("button", name="Earlier draft")
+    newer = page.get_by_role("button", name="Newer draft")
+    choices = page.get_by_label("Draft", exact=True).locator("option")
+    expect(listed).to_have_text(["Newest"])
+    expect(page.locator("#comments-on")).to_have_text("Comments on revision 4")
+    expect(choices.filter(has_text="Revision 3")).to_contain_text(", 1 open comment")
+    expect(choices.filter(has_text="Revision 2")).not_to_contain_text("comment")
+    earlier.click()
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(listed).to_have_text(["Third", "Third, fixed"])
+    expect(page.locator("#comments-on")).to_have_text("Comments on revision 3")
+    newer.click()
+    expect(listed).to_have_text(["Newest"])
+    earlier.dblclick()
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r1b-draft-"))
+    page.get_by_label("Draft", exact=True).select_option(index=choices.count() - 1)
+    expect(earlier).to_be_disabled()
+    expect(newer).to_be_enabled()
+    expect(listed).to_have_count(0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
+    expect(newer).to_be_disabled()
+    assert errors == []
+
+
+def test_the_review_says_why_nothing_can_be_read_in_chrome(
+    address, trip, chrome, monkeypatch
+):
+    def fail(_):
+        raise UserError("The state is broken. Fix: ask for help")
+
+    monkeypatch.setattr(server.pipeline, "status", fail)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    expect(page.locator("#review-empty")).to_contain_text("The state is broken")
+    assert errors == []
+
+
+def test_escape_leaves_the_comment_box_and_keeps_the_words_in_chrome(
+    address, trip, chrome
+):
+    readable_drafts(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review")
+    words = page.get_by_label("Comment", exact=True)
+    expect(page.locator("#timeline")).to_be_visible()
+    strip = page.locator("#timeline").bounding_box()
+    page.mouse.move(strip["x"] + strip["width"] * 0.25, strip["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(strip["x"] + strip["width"] * 0.5, strip["y"] + 10)
+    page.mouse.up()
+    expect(words).to_be_focused()
+    expect(page.locator("#part")).to_be_visible()
+    page.keyboard.type("Too long")
+    page.keyboard.press("Escape")
+    expect(words).not_to_be_focused()
+    expect(page.locator("#part")).to_be_hidden()
+    expect(words).to_have_value("Too long")
+    page.keyboard.press("c")
+    expect(words).to_be_focused()
+    assert errors == []
+
+
 def test_a_revised_pitch_shows_its_version_and_what_it_is_behind_on_in_chrome(
     address, trip, chrome
 ):
