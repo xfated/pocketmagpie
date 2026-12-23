@@ -47,7 +47,7 @@ where one can go into the other.
 
 ## 4. Get the song
 
-pmag can't download songs. The user can record one, such as from TikTok, with nobody talking over
+No command downloads songs. The user can record one, such as from TikTok, with nobody talking over
 it and at least as long as the video, and put the file in the open folder. A video is fine:
 `pmag song <file> --json` takes its sound. Then go on with `kept.proposed` as pmag-driver says.
 The next scan also reads a video recording as a clip: leave it out with
