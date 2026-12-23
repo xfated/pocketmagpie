@@ -17,8 +17,13 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, Video, original
-from pocketmagpie.sound import Decibels, Placed
-from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
+from pocketmagpie.sound import Decibels, Echo, Placed
+from pocketmagpie.sound.cleanup import (
+    RESTART,
+    clean_filters,
+    high_cut_filters,
+    low_cut_filters,
+)
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import facts_of, read_sound, sounds
 from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
@@ -239,23 +244,40 @@ def _inset_span(inset: Inset, reel: Reel) -> tuple[Seconds, Seconds]:
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = [
-        effect_voice_of(number, use, reel, warnings)
+        (use, voice)
         for number, use in enumerate(cut.sounds, 1)
+        if (voice := effect_voice_of(number, use, reel, warnings))
     ]
-    return Voices([voice for voice in found if voice])
+    return Voices(
+        [voice for _, voice in found],
+        keys=tuple(voice for use, voice in found if use.voice),
+    )
+
+
+class Timing(NamedTuple):
+    begins: Seconds
+    head: Seconds
+    played: Seconds
+
+    @property
+    def heard(self) -> Seconds:
+        return self.played - self.head
+
+
+def timing_of(use: Placed, path: Path) -> Timing:
+    whole = read_sound(path)
+    played = min(whole, use.length or whole)
+    lead = facts_of(path).peak if use.align == "peak" else 0
+    return Timing(max(use.at - lead, 0), max(lead - use.at, 0), played)
 
 
 def effect_voice_of(
     number: int, use: Placed, reel: Reel, warnings: list[str]
 ) -> Voice | None:
     path = sounds.check(use.sound)
-    whole = read_sound(path)
-    played = min(whole, use.length or whole)
-    lead = facts_of(path).peak if use.align == "peak" else 0
-    head = max(lead - use.at, 0)
-    begins = max(use.at - lead, 0)
-    heard = played - head
-    if heard <= 0:
+    timing = timing_of(use, path)
+    begins, head = timing.begins, timing.head
+    if timing.heard <= 0:
         warnings.append(
             f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
         )
@@ -265,11 +287,11 @@ def effect_voice_of(
             f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
         )
         return None
-    if begins + heard > reel.length:
+    if begins + timing.heard + use.tail > reel.length:
         warnings.append(
             f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
         )
-    chain = effect_voice(use, heard, head, begins)
+    chain = effect_voice(use, timing.heard, head, begins)
     return Voice(["-i", path], chain, hash_of(path))
 
 
@@ -279,7 +301,9 @@ VOICE_SOURCES: list[Source] = [song_voice, clip_voices, inset_voices, effect_voi
 def voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = join(*(source(cut, reel, warnings) for source in VOICE_SOURCES))
     if found.duck and not found.keys:
-        warnings.append("The song is not ducked: no shot has sound.")
+        warnings.append(
+            "The song is not ducked: no shot has sound and no placed sound is a voice."
+        )
     return found
 
 
@@ -536,12 +560,31 @@ def _fades(fade_in: Seconds, fade_out: Seconds, heard: Seconds) -> list[str]:
     return chain
 
 
+def _echo(echo: Echo | None, heard: Seconds, tail: Seconds) -> list[str]:
+    if echo is None or not echo.repeats:
+        return []
+    delays = "|".join(
+        f"{number * echo.delay * 1000:.3f}"
+        for number in range(1, len(echo.repeats) + 1)
+    )
+    decays = "|".join(f"{level:.6f}" for level in echo.repeats)
+    return [
+        # In 16 bits the sum of a loud sound and its repeats would clip.
+        "aformat=sample_fmts=fltp",
+        f"apad=pad_dur={tail:.6f}",
+        f"aecho=in_gain=1:out_gain=1:delays={delays}:decays={decays}",
+        f"atrim=duration={heard + tail:.6f}",
+    ]
+
+
 def effect_voice(
     use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
 ) -> list[str]:
     chain = [f"atrim=start={head:.6f}:duration={heard:.6f}", RESTART]
+    chain += low_cut_filters(use.low_cut) + high_cut_filters(use.high_cut)
     chain += _fades(use.fade_in, use.fade_out, heard)
+    chain += _echo(use.echo, heard, use.tail)
     if use.pan_ends != (0, 0):
-        chain += _constant_power_pan(use.pan_ends, head, head + heard)
+        chain += _constant_power_pan(use.pan_ends, head, head + heard + use.tail)
     start = use.at if begins is None else begins
     return [*chain, f"volume={use.volume:g}dB", *_placed_to_the_sample(start)]

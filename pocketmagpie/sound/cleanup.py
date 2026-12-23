@@ -27,6 +27,10 @@ def low_cut_filters(below: float | None) -> list[str]:
     return [] if below is None else _cut("highpass", below)
 
 
+def high_cut_filters(above: float | None) -> list[str]:
+    return [] if above is None else _cut("lowpass", above)
+
+
 def clean_filters(clean: Decibels | None) -> list[str]:
     if clean is None:
         return []
@@ -102,7 +106,7 @@ def _fades(cleanup: Cleanup) -> list[str]:
 def _before_fades(cleanup: Cleanup) -> list[str]:
     return [
         *low_cut_filters(cleanup.low_cut),
-        *([] if cleanup.high_cut is None else _cut("lowpass", cleanup.high_cut)),
+        *high_cut_filters(cleanup.high_cut),
         *clean_filters(cleanup.clean),
         *_gate(cleanup.gate),
         *_trim(cleanup),

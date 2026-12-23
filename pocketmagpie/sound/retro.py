@@ -33,6 +33,9 @@ CASH_REGISTER_SECONDS = 1.2
 CLAW_TICKS_PER_SECOND = (18, 24)
 CRACKLES_PER_SECOND = 12
 SHIMMER_SECONDS = 1.8
+CHIME_NOTES_HZ = (659.26, 523.25)
+CHIME_SECOND_NOTE_AT = 0.3
+CHIME_PARTIALS = ((1.0, 1.0), (2.0, 0.25), (2.76, 0.1))
 SHIMMER_SEMITONES = (0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31)
 
 
@@ -236,6 +239,24 @@ def _clock(
     return made
 
 
+def _chime(
+    time: np.ndarray, settings: Settings, rng: np.random.Generator
+) -> np.ndarray:
+    length = seconds_of(time)
+    pitch = 0.5 + settings.brightness
+    ring = times(length)
+    made = np.zeros(len(time))
+    for hz, start in zip(
+        CHIME_NOTES_HZ, (0, CHIME_SECOND_NOTE_AT * length), strict=True
+    ):
+        bell = sum(
+            level * tone(hz * pitch * ratio, ring) for ratio, level in CHIME_PARTIALS
+        )
+        bell *= ramp_in(ring, 0.008) * np.exp(-ring * 6 / length)
+        place(made, bell, start)
+    return made
+
+
 def _shimmer(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
@@ -278,6 +299,7 @@ KINDS: dict[str, Kind] = {
         120,
         True,
     ),
+    "chime": Kind(1.8, _chime, "Two falling soft bell notes: an announcement comes."),
     "shimmer": Kind(
         SHIMMER_SECONDS, _shimmer, "A run of little bells going up: magic.", 6
     ),

@@ -367,7 +367,7 @@ def test_a_shimmer_rises():
     assert centroid_hz(fifths[2]) > centroid_hz(fifths[0])
 
 
-STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting"}
+STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting", "chime"}
 
 
 @pytest.mark.parametrize("kind", [name for name in KINDS if name not in STEADY_KINDS])
@@ -621,3 +621,81 @@ def test_the_echo_of_a_loops_end_is_heard_at_its_start():
     click[-1] = 1
     echoed = reverbed_round(click, 0.5, np.random.default_rng(0), 1)
     assert rms(echoed[: MADE_RATE // 10]) > 0.001
+
+
+def test_only_a_placed_voice_keys_the_ducking_of_the_song(home, tmp_path):
+    path = home / "w.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.2", path)
+    sounds.add(path, "w")
+    uses = [Placed(sound="w", at=0, voice=True), Placed(sound="w", at=1)]
+    reel = mix.Reel(None, tmp_path, {}, [], 3, 30)
+    found = mix.effect_voices(SimpleNamespace(sounds=uses), reel, [])
+    assert found.keys == (found.each[0],)
+
+
+def test_a_sound_without_voice_or_treatment_is_saved_as_before():
+    assert set(Placed(sound="w", at=1).model_dump()) == {
+        "sound",
+        "at",
+        "volume",
+        "fade_in",
+        "fade_out",
+        "length",
+        "align",
+    }
+
+
+def treated(tmp_path, source, length, **treatment):
+    path = tmp_path / "bed.wav"
+    ffmpeg("-y", "-f", "lavfi", "-i", source, path)
+    use = Placed(sound="bed", at=0, **treatment)
+    voice = mix.Voice(["-i", path], mix.effect_voice(use, read_sound(path)), "bed")
+    return mixed([voice], length)
+
+
+@pytest.mark.parametrize(
+    ("cut", "hertz"), [({"low_cut": 800}, 100), ({"high_cut": 1500}, 8000)]
+)
+def test_a_cut_takes_out_what_is_past_it(cut, hertz, tmp_path):
+    tone = f"sine=f={hertz}:d=1:r=48000"
+    plain = treated(tmp_path, tone, 1)
+    cut_off = treated(tmp_path, tone, 1, **cut)
+    assert np.abs(cut_off[12000:36000]).max() < np.abs(plain[12000:36000]).max() / 10
+
+
+def test_an_echo_repeats_fainter_and_the_sound_is_longer_by_its_repeats(tmp_path):
+    click = "aevalsrc='0.5*lt(t,0.01)':s=48000:d=0.1"
+    heard = treated(tmp_path, click, 2, echo={"delay": 0.2, "strength": 0.5})
+    at = [heard[round((0.2 * number + 0.005) * MIXED_RATE)] for number in range(5)]
+    assert np.array(at) / at[0] == pytest.approx(
+        [1, 0.5, 0.25, 0.125, 0.0625], abs=0.01
+    )
+    assert len(heard) / MIXED_RATE == pytest.approx(0.1 + 0.8, abs=0.02)
+    assert Placed(sound="w", at=0, echo={"delay": 0.2, "strength": 0.5}).tail == 0.8
+    assert Placed(sound="w", at=0, echo={"delay": 0.1, "strength": 0.9}).tail == 0.8
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"low_cut": 10},
+        {"high_cut": 500},
+        {"low_cut": 1500, "high_cut": 1200},
+        {"echo": {"delay": 2, "strength": 0.5}},
+        {"echo": {"delay": 0.2, "strength": 1}},
+    ],
+)
+def test_treatment_out_of_range_is_refused(given):
+    with pytest.raises(ValidationError):
+        Placed(sound="w", at=0, **given)
+
+
+def test_a_chime_is_two_notes_that_fall():
+    made = render("chime", Settings())
+    half = len(made) // 4
+
+    def strongest(samples):
+        return np.argmax(np.abs(np.fft.rfft(samples, MADE_RATE)))
+
+    assert strongest(made[:half]) > strongest(made[2 * half : 3 * half]) * 1.1

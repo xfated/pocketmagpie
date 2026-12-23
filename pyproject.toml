@@ -115,6 +115,7 @@ module = [
   "SoundAnalysis",
   "Vision",
   "huggingface_hub",
+  "kokoro_onnx",
   "mlx_vlm.*",
   "transformers",
 ] # They have no type hints, or are only installed for the separate video model program.

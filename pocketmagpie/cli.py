@@ -48,6 +48,7 @@ from pocketmagpie import (
 )
 from pocketmagpie import captions as speech
 from pocketmagpie import fonts as font_set
+from pocketmagpie import say as voiceover
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -172,6 +173,7 @@ from pocketmagpie.state import (
     Brief,
     Config,
     Folder,
+    HealthSettings,
     Seconds,
     StepStatus,
     UserError,
@@ -4949,6 +4951,49 @@ def make_sound(
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
+@sounds.command("say")
+def say_a_sound(
+    text: Annotated[
+        str, typer.Argument(help="What is said, at most 5000 characters, in English.")
+    ],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    voice: Annotated[
+        str, typer.Option(help="One of pmag sounds voices.")
+    ] = voiceover.DEFAULT_VOICE,
+    speed: Annotated[
+        float, typer.Option(help="0.5 is half as fast, 2 is twice as fast.")
+    ] = 1.0,
+    as_json: Json = False,
+) -> None:
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence. The voices are fixed ones: none is a copy of a person's. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    made = voiceover.say_sound(text, name, voice, speed, HealthSettings())
+    lines = [line.model_dump() for line in made.lines]
+    if as_json:
+        _print_json(
+            {
+                "name": made.path.stem,
+                "file": tilde(made.path),
+                "voice": voice,
+                "lines": lines,
+            }
+        )
+        return
+    for line in made.lines:
+        say(f"{line.start:6.2f}-{line.end:.2f} s  {printable(line.text)}")
+    say(f'Made {made.path.stem}. Place it in pmag build with "voice": true.')
+
+
+@sounds.command("voices")
+def sound_voices(as_json: Json = False) -> None:
+    """List the voices that `sounds say` can speak with, the best graded by their maker first."""
+    rows = [each._asdict() for each in voiceover.voices()]
+    if as_json:
+        _print_json({"voices": rows, "default": voiceover.DEFAULT_VOICE})
+        return
+    for row in rows:
+        say(f"{row['voice']:<12} {row['accent']}")
+
+
 @sounds.command("kinds")
 def sound_kinds(as_json: Json = False) -> None:
     """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam. Also lists the recordings that `sounds get` can download."""
@@ -5948,7 +5993,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "text", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "text", "voice", "watch", "whisper")
 
 
 @models.command()
@@ -5975,6 +6020,10 @@ def fetch(
     if what in (None, "text"):
         text_engine.fetch()
         say("The parts that draw text are ready.")
+    if what == "voice":
+        voiceover.fetch_model()
+        say("The voice model is ready.")
+        return
     if what is None and not localmodel.runs_here():
         say(
             "Skipped the video model and the cut-out model: they need a Mac with "
@@ -5989,6 +6038,11 @@ def fetch(
     if what in (None, "cutouts"):
         sam.fetch_model()
         say("The cut-out model is ready.")
+    if what is None:
+        say(
+            "Skipped the voice model, to save memory and disk. For voiceovers from "
+            "text: pmag models fetch voice"
+        )
 
 
 def _check_watch_options(
