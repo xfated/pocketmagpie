@@ -385,6 +385,8 @@ function turned(across, down, degrees) {
   return [cos * across - sin * down, sin * across + cos * down];
 }
 
+const arcOf = (piece) => Number(piece.parentElement.dataset.arc || 0);
+
 function movementWhileOpen(n, piece, ink, time) {
   const open = S.motion_blur / FPS;
   const [first, last] = [-open / 2, open / 2].map((offset) => {
@@ -395,6 +397,7 @@ function movementWhileOpen(n, piece, ink, time) {
   return {
     keyed: [movedInAFrame(S.x, frame) * S.motion_blur * W, movedInAFrame(S.y, frame) * S.motion_blur * H],
     own: [last.across - first.across, last.down - first.down],
+    arc: arcOf(piece),
   };
 }
 
@@ -421,16 +424,15 @@ function blurFilter(name, [sideways, down], box) {
 }
 
 /* Chrome applies a filter in the element's own axes, before its transforms. */
-function blurAlongItsMovement(n, piece, ink, { keyed, own }, scale, turn) {
-  const arc = Number(piece.parentElement.dataset.arc || 0);
+function blurAlongItsMovement(n, piece, ink, { keyed, own, arc }, scale, turn) {
   const inBlock = turned(...keyed, -S.angle - arc).map((keyedWay, way) => keyedWay + own[way]);
   if (Math.hypot(...inBlock) < LEAST_BLURRED_MOVEMENT || scale === 0) { return ""; }
   const deviations = turned(...inBlock, -turn).map((movement) => deviationOf(movement / scale));
   return blurFilter(`motion-${n}`, deviations, { ...ink, height: piece.offsetHeight });
 }
 
-function onScreen({ keyed, own }) {
-  return turned(...own, S.angle).map((ownWay, way) => ownWay + keyed[way]);
+function onScreen({ keyed, own, arc }) {
+  return turned(...own, S.angle + arc).map((ownWay, way) => ownWay + keyed[way]);
 }
 
 const softs = [];

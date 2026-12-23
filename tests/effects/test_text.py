@@ -2136,6 +2136,34 @@ def test_a_key_that_jumps_is_not_blurred(chrome, drawn):
     page.close()
 
 
+def test_tilted_letters_on_a_curve_are_blurred_along_their_own_way(chrome, drawn):
+    page = opened(
+        chrome,
+        words="HHH",
+        piece="letter",
+        curve=180,
+        tilt_y=5,
+        from_y=0.5,
+        in_time=1,
+        ease="linear",
+        fade=False,
+        motion_blur=1,
+    )
+    seek(page, 0.5)
+    found = page.eval_on_selector_all(
+        "div",
+        """(boxes) => boxes.map((box) => box.style.filter.match(/#(scene-motion[^"]+)/))
+          .filter(Boolean)
+          .map(([, name]) => document.getElementById(name).firstElementChild
+            .getAttribute("stdDeviation").split(" ").map(Number))""",
+    )
+    page.close()
+    down = 0.5 * 640 / FPS / 12**0.5
+    upright, leaning = sorted(found)
+    assert upright == pytest.approx([0, down], abs=0.25)
+    assert leaning == pytest.approx([down * 3**0.5 / 2, down / 2], abs=0.25)
+
+
 @pytest.mark.parametrize("tilted", [{}, {"tilt_y": 5}])
 def test_the_blur_is_drawn_along_the_movement_and_not_across_it(chrome, drawn, tilted):
     found = []
