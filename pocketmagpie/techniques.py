@@ -151,10 +151,12 @@ def _moved(value: Any, change: Callable[[float], float]) -> Any:
         return [_moved(each, change) for each in value]
     if not isinstance(value, dict):
         return value
+    # A part of screen counts its from and to from the start of its effect.
+    own = OWN_TIMES | ({"from", "to"} if "part" in value else set())
     return {
         key: (
             each
-            if key in OWN_TIMES
+            if key in own
             else change(each)
             if key in REEL_TIMES and isinstance(each, int | float)
             else _moved(each, change)
