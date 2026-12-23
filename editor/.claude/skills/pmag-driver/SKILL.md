@@ -207,8 +207,14 @@ While it is on, place one per video, no more, with the `magpie` effect
   It needs clear sky, water or plain ground behind it, because black gets lost against
   branches, cars and dark buildings. Keep it off faces, titles and the shot's subject.
 - `x` and `y` are the point its feet hold, read off a frame at the effect's start.
-- A short shot (about 1.2 s or more): it lands and stays. About 2 s or more: it can fly out.
-  A render that says it is too short names the seconds it needs.
+- It touches down within 0.75 s of the effect's start and, when it leaves, is gone within
+  0.6 s of taking off. A short shot (1.2 s or more): it lands and stays. About 2.1 s or
+  more: it sits for at least 0.7 s and flies out. A render that says it is too short names
+  the seconds it needs.
+- It moves only as its perch moves: a camera that pulls back or turns doesn't shrink or tilt
+  it.
+- Leave `from_y` and `to_y` unset unless the flight has to pass something. Close to the edge
+  it flies from or to, the render refuses them.
 - Keep the effect inside the shot, unless `follow` is `none`. With the default `here` the
   perch moves with the picture around it.
 - Vary the perch, `comes_from`, `sits` and `seed` from the earlier videos.

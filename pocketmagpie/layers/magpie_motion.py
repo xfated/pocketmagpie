@@ -2,13 +2,14 @@ import math
 from collections.abc import Sequence
 from functools import lru_cache
 from itertools import pairwise
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie.layers import smooth
 from pocketmagpie.layers.magpie_assets import TAIL_SEGMENTS
-from pocketmagpie.state import Seconds
+from pocketmagpie.state import Seconds, UserError
 
 Sits = Literal["looks", "pecks"]
 Series = NDArray[np.float64]
@@ -16,7 +17,10 @@ BirdUnits = float
 
 STEPS_A_SECOND = 960
 RUN_UP: Seconds = 0.25
-LONGEST_FLIGHT: Seconds = 1.1
+# The mock-up that was approved lands after 0.6 to 0.78 s and is gone about 0.6 s after
+# take-off.
+LONGEST_APPROACH: Seconds = 0.72
+LONGEST_DEPARTURE: Seconds = 0.57
 SHORTEST_APPROACH: Seconds = 0.45
 STEADY_AT_THE_PERCH: Seconds = 0.3
 SETTLES: Seconds = 0.42
@@ -31,6 +35,8 @@ OUTSIDE_WHEN_LEFT = 135
 ABOVE_WHEN_LEFT = 90
 CLEAR_OF_THE_TOP = 60
 CLEAR_OF_THE_BOTTOM = 40
+CEILING_BEND = 40.0
+LOWEST_CEILING = 10.0
 
 RESTING_PITCH = 20
 BEATS_A_SECOND = 6.2
@@ -139,11 +145,6 @@ def along(curve: Spline, at: Series) -> Series:
     return np.asarray(found + past)
 
 
-def smooth_step(at: Series, start: float, end: float) -> Series:
-    share = np.clip((at - start) / (end - start), 0, 1)
-    return np.asarray(share * share * (3 - 2 * share))
-
-
 class Leg(NamedTuple):
     forward: Spline
     up: Spline
@@ -152,18 +153,32 @@ class Leg(NamedTuple):
     lift: float
     lift_starts: Seconds
     lift_is_full: Seconds
+    ceiling: float = math.inf
 
 
 def _curve_time(leg: Leg, away: Series) -> Series:
     spare = leg.seconds - STEADY_AT_THE_PERCH
-    hurry = (leg.curve_seconds - leg.seconds) / spare**2 if spare > 0 else 0
-    return np.asarray(away + hurry * np.maximum(away - STEADY_AT_THE_PERCH, 0) ** 2)
+    if spare <= 0:
+        return away
+    hurry = (leg.curve_seconds - leg.seconds) / spare**2
+    far = np.maximum(away - STEADY_AT_THE_PERCH, 0)
+    eased = np.minimum(far, spare)
+    return np.asarray(away + hurry * (eased**2 + 2 * spare * (far - eased)))
 
 
 def flown(leg: Leg, seconds_from_perch: Series) -> tuple[Series, Series]:
     at = _curve_time(leg, seconds_from_perch)
-    lift = leg.lift * smooth_step(at, leg.lift_starts, leg.lift_is_full)
-    return along(leg.forward, at), along(leg.up, at) + lift
+    lift = leg.lift * smooth(leg.lift_starts, leg.lift_is_full, at)
+    return along(leg.forward, at), _held_under(along(leg.up, at) + lift, leg.ceiling)
+
+
+def _held_under(height: Series, ceiling: BirdUnits) -> Series:
+    if math.isinf(ceiling):
+        return height
+    bend = min(CEILING_BEND, ceiling / 2)
+    knee = ceiling - bend
+    bent = knee + bend * np.tanh((height - knee) / bend)
+    return np.asarray(np.where(height > knee, bent, height))
 
 
 def _reaches(curve: Spline, distance: float) -> Seconds:
@@ -206,13 +221,28 @@ def _kept_in_the_picture(height: float, room: Room) -> float:
     return min(max(height, lowest), highest)
 
 
-def _lifted(leg: Leg, room: Room, wanted: float | None, starts: Seconds) -> Leg:
+def _lifted(
+    leg: Leg,
+    room: Room,
+    wanted: float | None,
+    starts: Seconds,
+    setting: Literal["from_y", "to_y"],
+) -> Leg:
     crosses = _reaches(leg.forward, room.side)
     if crosses <= starts + 0.05:
-        return leg
+        if wanted is None:
+            return leg
+        raise UserError(
+            f"The magpie can't cross the edge at {setting}: the perch is too close to "
+            f"that edge. Fix: leave {setting} unset, or use a perch farther from it"
+        )
     natural = float(along(leg.up, np.array(crosses)))
     height = _kept_in_the_picture(natural, room) if wanted is None else wanted
     return leg._replace(lift=height - natural, lift_starts=starts, lift_is_full=crosses)
+
+
+def _under_the_top(leg: Leg, room: Room) -> Leg:
+    return leg._replace(ceiling=max(room.above, LOWEST_CEILING))
 
 
 def approach(room: Room, from_height: float | None, variation: Varied) -> Leg:
@@ -220,8 +250,10 @@ def approach(room: Room, from_height: float | None, variation: Varied) -> Leg:
     ahead = spline(times, forward, start=TOUCHDOWN_SPEED[0])
     height = spline(times, up, start=-TOUCHDOWN_SPEED[1])
     seconds = max(_reaches(ahead, room.side + OUTSIDE_WHEN_ENTERING), SHORTEST_APPROACH)
-    leg = Leg(ahead, height, seconds, min(seconds, LONGEST_FLIGHT), 0, 0, 1)
-    return _lifted(leg, room, from_height, APPROACH[-2][0])
+    leg = Leg(ahead, height, seconds, min(seconds, LONGEST_APPROACH), 0, 0, 1)
+    return _under_the_top(
+        _lifted(leg, room, from_height, APPROACH[-2][0], "from_y"), room
+    )
 
 
 def departure(room: Room, to_height: float | None, variation: Varied) -> Leg:
@@ -230,10 +262,10 @@ def departure(room: Room, to_height: float | None, variation: Varied) -> Leg:
     height = spline(times, up, start=TAKEOFF_SPEED[1])
     leg = Leg(ahead, height, 1, 1, 0, 0, 1)
     if to_height is not None:
-        leg = _lifted(leg, room, to_height, 0.05)
+        leg = _under_the_top(_lifted(leg, room, to_height, 0.05, "to_y"), room)
     past_the_side = _reaches(ahead, room.side + OUTSIDE_WHEN_LEFT)
     gone = _first_above(leg, room.above + ABOVE_WHEN_LEFT, past_the_side)
-    return leg._replace(curve_seconds=gone, seconds=min(gone, LONGEST_FLIGHT))
+    return leg._replace(curve_seconds=gone, seconds=min(gone, LONGEST_DEPARTURE))
 
 
 def _first_above(leg: Leg, height: float, before: Seconds) -> Seconds:
@@ -261,9 +293,13 @@ def seconds_to_leave(comes: Leg, goes: Leg) -> Seconds:
     return comes.seconds + SITS_AT_LEAST + goes.seconds + GONE_BEFORE_THE_END
 
 
-def takeoff_time(comes: Leg, goes: Leg, seconds: Seconds, seed: int) -> Seconds:
+def longest_to_leave(comes: Leg) -> Seconds:
+    return comes.seconds + SITS_AT_LEAST + LONGEST_DEPARTURE + GONE_BEFORE_THE_END
+
+
+def takeoff_time(comes: Leg, goes: Leg, seconds: Seconds, variation: Varied) -> Seconds:
     latest = seconds - goes.seconds - GONE_BEFORE_THE_END
-    wanted = comes.seconds + SITS_AT_LEAST + varied(seed).sits_longer
+    wanted = comes.seconds + SITS_AT_LEAST + variation.sits_longer
     return min(wanted, latest)
 
 
@@ -317,55 +353,41 @@ def _spring(target: Series, hz: float, damping: float) -> Series:
     return np.array(found)
 
 
-class Track(NamedTuple):
-    x: Series
-    y: Series
-    pitch: Series
-    roll: Series
-    yaw: Series
-    arm: Series
-    hand: Series
-    flex: Series
-    fold: Series
-    tail_pitch: Series
-    tail_yaw: Series
-    fan: Series
-    neck: Series
-    head_pitch: Series
-    head_yaw: Series
-    legs: Series
-    grip: Series
+class Moves[Value, Tails](NamedTuple):
+    x: Value
+    y: Value
+    pitch: Value
+    roll: Value
+    yaw: Value
+    arm: Value
+    hand: Value
+    flex: Value
+    fold: Value
+    tail_pitch: Tails
+    tail_yaw: Tails
+    fan: Value
+    neck: Value
+    head_pitch: Value
+    head_yaw: Value
+    legs: Value
+    grip: Value
 
 
-class Pose(NamedTuple):
-    x: float
-    y: float
-    pitch: float
-    roll: float
-    yaw: float
-    arm: float
-    hand: float
-    flex: float
-    fold: float
-    tail_pitch: tuple[float, ...]
-    tail_yaw: tuple[float, ...]
-    fan: float
-    neck: float
-    head_pitch: float
-    head_yaw: float
-    legs: float
-    grip: float
+Track = Moves[Series, Series]
+Pose = Moves[float, tuple[float, ...]]
 
 
 def pose_at(plan: Plan, at: Seconds) -> Pose:
     track = simulated(plan)
     step = round((at + RUN_UP) * STEPS_A_SECOND)
     step = min(max(step, 0), len(track.x) - 1)
-    found = [
-        tuple(float(n) for n in part[:, step]) if part.ndim == 2 else float(part[step])
-        for part in track
-    ]
-    return Pose._make(found)
+
+    def now(part: Series) -> Any:
+        if part.ndim == 2:
+            return tuple(float(n) for n in part[:, step])
+        return float(part[step])
+
+    return Pose(**{name: now(part) for name, part in track._asdict().items()})
 
 
 @lru_cache(maxsize=4)
@@ -380,10 +402,10 @@ def simulated(plan: Plan) -> Track:
     in_the_air = (~perched).astype(float)
 
     def rises(start: float, end: float) -> Series:
-        return smooth_step(t, start, end)
+        return np.asarray(smooth(start, end, t))
 
     def falls(start: float, end: float) -> Series:
-        return 1 - smooth_step(t, start, end)
+        return np.asarray(1 - smooth(start, end, t))
 
     back, up = flown(plan.approach, np.maximum(lands - t, 0))
     x = np.where(t < lands, -back, 0.0)
@@ -528,21 +550,21 @@ def simulated(plan: Plan) -> Track:
     neck = _spring(stretched, 4, 0.7)
 
     return Track(
-        x,
-        y,
-        pitch,
-        roll,
-        yaw,
-        arm,
-        hand,
-        flex,
-        fold,
-        np.array(tail_pitch),
-        np.array(tail_yaw),
-        fan,
-        neck,
-        head_pitch,
-        head_yaw,
-        legs,
-        grip,
+        x=x,
+        y=y,
+        pitch=pitch,
+        roll=roll,
+        yaw=yaw,
+        arm=arm,
+        hand=hand,
+        flex=flex,
+        fold=fold,
+        tail_pitch=np.array(tail_pitch),
+        tail_yaw=np.array(tail_yaw),
+        fan=fan,
+        neck=neck,
+        head_pitch=head_pitch,
+        head_yaw=head_yaw,
+        legs=legs,
+        grip=grip,
     )

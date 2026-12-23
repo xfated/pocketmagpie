@@ -5,6 +5,7 @@ from typing import Annotated, Literal, NamedTuple
 import numpy as np
 from pydantic import Field
 
+from pocketmagpie import shape_follow
 from pocketmagpie.effects.base import (
     Canvas,
     Colour,
@@ -107,14 +108,15 @@ def planned(
     )
     needed = motion.seconds_to_leave(comes, goes)
     if leaves == "yes" and seconds < needed:
-        _refuse(seconds, needed, fps, "land, sit and leave", ", or set leaves to auto")
+        longest = motion.longest_to_leave(comes)
+        _refuse(seconds, longest, fps, "land, sit and leave", ", or set leaves to auto")
     if seconds < motion.seconds_to_land(comes):
         _refuse(seconds, motion.seconds_to_land(comes), fps, "land", "")
     flies_out = leaves != "no" and seconds >= needed
     return motion.Plan(
         approach=comes,
         departure=goes if flies_out else None,
-        leaves_at=motion.takeoff_time(comes, goes, seconds, seed)
+        leaves_at=motion.takeoff_time(comes, goes, seconds, variation)
         if flies_out
         else None,
         turns_back=flights.leaves_to == flights.comes_from,
@@ -124,33 +126,30 @@ def planned(
     )
 
 
-def _moved_to(point: tuple[float, float], scene: drawing.Affine) -> tuple[float, float]:
-    a, b, c, d, e, f = scene
-    x, y = point
-    return (a * x + b * y + c, d * x + e * y + f)
-
-
 def _patch(on: Canvas, perch: tuple[float, float], length: float) -> Patch:
     half = max(HERE_LENGTHS * length, HERE_LEAST_OF_HEIGHT * on.height)
     x, y = perch
     return (x - half, y - half, x + half, y + half)
 
 
-def _scene(on: Canvas, follow: Follow, patch: Patch) -> list[drawing.Affine]:
+def _perch_moves(
+    on: Canvas, follow: Follow, patch: Patch, perch: tuple[float, float]
+) -> list[drawing.Shift]:
     covered = covered_frames(on)
     if follow == "none" or on.scenery is None:
         return [drawing.STILL] * len(covered)
     moved = on.scenery(patch if follow == "here" else None)
     found = []
     for frame in covered:
-        a, b, c, d, e, f = (float(n) for n in np.round(moved(frame)[:2], 5).ravel())
-        found.append((a, b, c, d, e, f))
+        [at] = shape_follow.moved(np.array([perch]), moved(frame))
+        across, down = (round(float(n), 3) for n in at - perch)
+        found.append((across, down))
     return found
 
 
 @effect(
     draws=True,
-    version=3,
+    version=4,
     examples=[
         {"size": 0.3, "x": 0.7},
         {"size": 0.3, "x": 0.3, "comes_from": "left", "sits": "pecks", "seed": 3},
@@ -201,7 +200,8 @@ def magpie(
             ge=0,
             le=1,
             description="The height where it crosses the edge coming in, part of the "
-            "height. Unset: a natural slope from above.",
+            "height. Unset: a natural slope from above. Refused where the perch is "
+            "too close to that edge.",
         ),
     ] = None,
     to_y: Annotated[
@@ -210,15 +210,19 @@ def magpie(
             ge=0,
             le=1,
             description="The height where it crosses the edge going out. Unset: a "
-            "natural climb, out of the top from a high perch.",
+            "natural climb, out of the top from a high perch. Set, it stays under the "
+            "top edge until it crosses the side. Refused where the perch is too "
+            "close to that edge.",
         ),
     ] = None,
     leaves: Annotated[
         Leaves,
         Field(
             description="auto: it flies out when there is time to land, sit for about "
-            "0.7 s and leave the picture before the effect ends, and otherwise stays "
-            "perched until the end. yes: it must leave. no: it stays."
+            "0.7 s and leave the picture before the effect ends, which about 2.1 s "
+            "always allows, and otherwise stays perched until the end. It touches "
+            "down within 0.75 s of the start and is gone within 0.6 s of taking off. "
+            "yes: it must leave. no: it stays."
         ),
     ] = "auto",
     sits: Annotated[
@@ -243,8 +247,9 @@ def magpie(
         Field(
             description="here: the perch moves with the picture around it, so the "
             "feet stay on it as the camera or a boat moves. scene: it moves with the "
-            "whole picture. none: it stays on the screen. With here or scene the "
-            "effect stays inside one shot."
+            "whole picture. none: it stays on the screen. The bird moves with its "
+            "perch and keeps its size and angle. With here or scene the effect stays "
+            "inside one shot."
         ),
     ] = "here",
     colour: Annotated[
@@ -270,7 +275,7 @@ def magpie(
     flights = Flights(
         perch, unit, (on.width, on.height), comes_from, leaves_to or onward
     )
-    scene = _scene(on, follow, _patch(on, perch, length))
+    moves = _perch_moves(on, follow, _patch(on, perch, length), perch)
     plan = planned(
         flights,
         (from_y, to_y),
@@ -279,13 +284,13 @@ def magpie(
         seed,
         len(covered) / on.fps,
         on.fps,
-        [_moved_to(perch, each) for each in scene],
+        [(perch[0] + across, perch[1] + down) for across, down in moves],
     )
     frames = [
         drawing.Frame(
             drawing.shutter_poses(plan, (held - covered.start) / on.fps), moved
         )
-        for held, moved in zip(held_frames(on, motion_fps), scene, strict=True)
+        for held, moved in zip(held_frames(on, motion_fps), moves, strict=True)
     ]
     made = drawing.layer(
         drawing.Place(perch, unit, comes_from == "right"),

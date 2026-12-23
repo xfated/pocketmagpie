@@ -2,7 +2,7 @@ import math
 from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -13,7 +13,7 @@ from pocketmagpie.layers.magpie_assets import FEATHERS, TAIL_SEGMENTS, Bird, bir
 from pocketmagpie.layers.magpie_motion import Plan, Pose, pose_at
 from pocketmagpie.state import Seconds
 
-VERSION = 3
+VERSION = 4
 # Of a 1/30 s frame whatever the fps, so the blur matches the look that was approved.
 SHUTTER: Seconds = 0.85 / 30
 SHUTTER_MOMENTS = 24
@@ -27,8 +27,8 @@ MOST_SUPERSAMPLED_PIXELS = 3_000_000
 
 Points = NDArray[np.float64]
 Mask = NDArray[np.uint8]
-Affine = tuple[float, float, float, float, float, float]
-STILL: Affine = (1, 0, 0, 0, 1, 0)
+Shift = tuple[float, float]
+STILL: Shift = (0, 0)
 
 
 class Place(NamedTuple):
@@ -44,7 +44,7 @@ class Look(NamedTuple):
 
 class Frame(NamedTuple):
     poses: tuple[Pose, ...]
-    scene: Affine
+    perch_moved: Shift
 
 
 def shutter_poses(plan: Plan, at: Seconds) -> tuple[Pose, ...]:
@@ -233,22 +233,20 @@ def outlines(pose: Pose) -> list[Points]:
 def beak_to_tail_tip_units() -> float:
     made = bird()
     still_tail = (0.0,) * TAIL_SEGMENTS
-    level = Pose._make([0.0] * 9 + [still_tail] * 2 + [0.0] * 6)
+    level_and_still: dict[str, Any] = dict.fromkeys(Pose._fields, 0.0)
+    level = Pose(**level_and_still | {"tail_pitch": still_tail, "tail_yaw": still_tail})
     body = turned(0, 0, 0)
     head_at = _head(made, level, body @ np.array([*made.head.neck_base, 0]))[1]
     tail_tip = made.tail.root[0] - made.tail.segment * len(level.tail_pitch)
     return float(head_at[:, 0].max() - tail_tip)
 
 
-def on_screen(pose: Pose, place: Place, scene: Affine) -> list[Points]:
+def on_screen(pose: Pose, place: Place, perch_moved: Shift) -> list[Points]:
     across = -place.pixels_per_unit if place.faces_left_on_arrival else None
     scale = np.array([across or place.pixels_per_unit, place.pixels_per_unit])
-    rests = np.array(place.perch) - [0, bird().legs.stand * place.pixels_per_unit]
-    matrix = np.array(scene).reshape(2, 3)
-    return [
-        np.asarray((shape * scale + rests) @ matrix[:, :2].T + matrix[:, 2])
-        for shape in outlines(pose)
-    ]
+    perch = np.array(place.perch) + perch_moved
+    rests = perch - [0, bird().legs.stand * place.pixels_per_unit]
+    return [np.asarray(shape * scale + rests) for shape in outlines(pose)]
 
 
 def _covered(
@@ -271,7 +269,7 @@ def _supersampling(pixels: int) -> int:
 
 
 def picture(frame: Frame, place: Place, look: Look, size: tuple[int, int]) -> Mask:
-    moments = [on_screen(pose, place, frame.scene) for pose in frame.poses]
+    moments = [on_screen(pose, place, frame.perch_moved) for pose in frame.poses]
     everything = np.concatenate([shape for shapes in moments for shape in shapes])
     pad = 3 * look.soft_sigma + 2
     rows, columns = reached(

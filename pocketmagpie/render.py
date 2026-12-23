@@ -49,7 +49,6 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
-from pocketmagpie.layers import magpie as magpie_layer
 from pocketmagpie.layers import paint
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
@@ -146,7 +145,6 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     found = presets(folder)
     drawn = _drawn_effects(cut, found, found.defaults.fps)
     cells = [cell for each in cut.collages for cell in each.cells]
-    shows_magpie = any(use.effect == magpie.NAME for use in drawn)
     return {
         "revision": fingerprint(cut.fingerprinted()),
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
@@ -170,7 +168,6 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
-        **({"magpie": str(magpie_layer.VERSION)} if shows_magpie else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),

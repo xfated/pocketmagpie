@@ -1,5 +1,6 @@
 import json
 import shutil
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -8,7 +9,7 @@ import pytest
 from helpers import fails, ffmpeg, pmag, song_and_lengths
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, recipe_apply
+from pocketmagpie import effects, recipe_apply, vet
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.effects.magpie import Flights, planned
@@ -19,6 +20,7 @@ from pocketmagpie.presets import config, presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_inputs
 from pocketmagpie.scan import scan
+from pocketmagpie.sheets import review_pack
 from pocketmagpie.state import FolderSettings, UserError, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -48,12 +50,17 @@ def plan_for(
     seed=0,
     sits="looks",
     leaves="auto",
+    heights=(None, None),
+    perch_pixels_a_frame=0,
 ):
     width, height = frame
     at = (perch[0] * width, perch[1] * height)
     unit = size * height / drawing.beak_to_tail_tip_units()
     flights = Flights(at, unit, frame, comes_from, leaves_to)
-    plan = planned(flights, (None, None), leaves, sits, seed, seconds, FPS)
+    perches = [
+        (at[0] + perch_pixels_a_frame * n, at[1]) for n in range(round(seconds * FPS))
+    ]
+    plan = planned(flights, heights, leaves, sits, seed, seconds, FPS, perches)
     return plan, drawing.Place(at, unit, comes_from == "right")
 
 
@@ -72,12 +79,129 @@ def test_it_enters_from_outside_on_the_named_side_and_leaves(shape, size, side, 
     onward = {"left": "right", "right": "left"}[side]
     plan, place = plan_for(frame, size, (across, 0.7), side, onward)
     assert not picture(plan, place, 0, frame).any()
-    times = np.arange(1, LONG * FPS) / FPS
+    times = np.arange(1, LONG * 240) / 240
     first = next(m for t in times if (m := picture(plan, place, t, frame)).any())
     edge = 0 if side == "left" else frame[0] - 1
     assert first[:, edge].any()
     assert plan.leaves_at is not None
     assert not picture(plan, place, LONG - 1 / FPS, frame).any()
+
+
+LAKE = {"perch": (0.439, 0.841), "size": 0.065, "comes_from": "right"}
+CLOCK = {"perch": (0.597, 0.502), "size": 0.062, "comes_from": "right"}
+BRIDGE = {"perch": (0.413, 0.486), "size": 0.042, "comes_from": "left"}
+LANDS_WITHIN, GONE_WITHIN = 0.75, 0.6
+
+
+@pytest.mark.parametrize(
+    ("spot", "seconds", "flies_out"),
+    [(LAKE, 1.4, False), (CLOCK, 3, True), (BRIDGE, 2.1, True)],
+    ids=["lake", "clock", "bridge"],
+)
+def test_it_lands_and_is_gone_as_quickly_as_in_the_approved_sample(
+    spot, seconds, flies_out
+):
+    onward = {"left": "right", "right": "left"}[spot["comes_from"]]
+    plan, _ = plan_for(seconds=seconds, leaves_to=onward, **spot)
+    assert plan.approach.seconds <= LANDS_WITHIN
+    assert (plan.departure is not None) == flies_out
+    if plan.departure:
+        assert plan.departure.seconds <= GONE_WITHIN
+        assert plan.leaves_at - plan.approach.seconds >= motion.SITS_AT_LEAST - 1e-9
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("across", [0, 0.5, 1])
+def test_any_perch_lands_in_1_2_s_and_leaves_in_2_1_s(shape, size, across):
+    for side, onward in (("left", "right"), ("right", "left")):
+        spot = (SHAPES[shape], size, (across, 0.5), side, onward)
+        plan_for(*spot, seconds=1.2)
+        plan, _ = plan_for(*spot, seconds=2.1, leaves="yes")
+        assert plan.departure is not None
+
+
+def test_only_the_far_part_of_a_long_flight_is_hurried():
+    far, _ = plan_for((640, 360), 0.015, (0.97, 0.5), "left", "right")
+    leg = far.approach
+    unhurried = leg._replace(seconds=leg.curve_seconds)
+    near = np.linspace(0, motion.STEADY_AT_THE_PERCH, 30)
+    assert np.allclose(motion.flown(leg, near), motion.flown(unhurried, near))
+    step = 1 / motion.STEPS_A_SECOND
+    ahead, _ = motion.flown(leg, np.arange(0, leg.seconds, step))
+    speed = np.diff(ahead) / step
+    assert np.abs(np.diff(speed)).max() < 0.02 * speed.max()
+
+
+def times_in_the_picture(plan, place, frame):
+    seen = [
+        picture(plan, place, at, frame).any()
+        for at in np.arange(0, plan.seconds, 1 / FPS)
+    ]
+    return int(seen[0]) + sum(now and not before for before, now in pairwise(seen))
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "heights", "size"),
+    [
+        (0.03, 0.05, (None, None), 0.03),
+        (0.3, 0.1, (None, None), 0.06),
+        (0.95, 0.05, (None, 0), 0.06),
+        (0.7, 0.02, (None, 0), 0.03),
+        (0.3, 0.05, (0.3, None), 0.06),
+    ],
+)
+def test_once_in_or_out_of_the_picture_at_the_top_it_stays_so(x, y, heights, size):
+    frame = SHAPES["9:16"]
+    plan, place = plan_for(frame, size, (x, y), seconds=3, heights=heights)
+    assert plan.departure is not None
+    assert times_in_the_picture(plan, place, frame) == 1
+
+
+@pytest.mark.parametrize(
+    ("comes_from", "across", "heights", "named"),
+    [("right", 0.8, (0.2, None), "from_y"), ("left", 0.97, (None, 0.2), "to_y")],
+)
+def test_a_height_that_cannot_be_met_near_the_edge_is_refused(
+    comes_from, across, heights, named
+):
+    with pytest.raises(UserError, match=f"leave {named} unset"):
+        spot = ((1080, 1920), 0.12, (across, 0.7), comes_from, "right")
+        plan_for(*spot, heights=heights)
+
+
+def test_the_time_named_for_a_panning_shot_then_works():
+    spot = {"perch": (0.05, 0.7), "leaves": "yes", "perch_pixels_a_frame": 6}
+    with pytest.raises(UserError) as refusal:
+        plan_for(seconds=1.4, **spot)
+    enough = float(str(refusal.value).split("at least ")[1].split(" s")[0])
+    plan_for(seconds=enough, **spot)
+
+
+def test_a_camera_pulling_back_neither_shrinks_the_flight_nor_keeps_it_in_view(
+    tmp_path,
+):
+    perch = np.array([0.8 * WIDTH, 0.6 * HEIGHT])
+    frames = SECONDS * 2 * FPS
+
+    def pulled_back(frame):
+        scale = 1 - 0.7 * frame / frames
+        return np.array(
+            [
+                [scale, 0, (1 - scale) * perch[0]],
+                [0, scale, (1 - scale) * perch[1]],
+                [0, 0, 1],
+            ]
+        )
+
+    settings = {"size": 0.1, "x": 0.8, "y": 0.6}
+    seconds = SECONDS * 2
+    still = layer_frames(tmp_path / "still", settings, seconds=seconds)
+    zoomed = layer_frames(
+        tmp_path / "zoomed", settings, seconds=seconds, scenery=lambda _: pulled_back
+    )
+    assert not zoomed[-1].any()
+    assert np.array_equal(still, zoomed)
 
 
 @pytest.mark.parametrize("sits", ["looks", "pecks"])
@@ -114,10 +238,10 @@ def test_too_short_is_refused_with_a_time_that_then_works(seconds, leaves):
     plan_for(seconds=enough, leaves=leaves)
 
 
-def layer_frames(cache, settings, fps=FPS, seconds=SECONDS):
+def layer_frames(cache, settings, fps=FPS, seconds=SECONDS, scenery=None):
     canvas = effects.Canvas(
         WIDTH, HEIGHT, fps, 0, seconds, cache, 0, seconds * fps, "effect"
-    )
+    )._replace(scenery=scenery)
     use = effects.Use(effect="magpie", to=seconds, settings=settings, **{"from": 0})
     effects.filters(use, canvas)
     [made] = cache.glob("magpie-*.mkv")
@@ -188,7 +312,7 @@ def test_no_joint_jumps_and_the_tail_bends_no_further_than_its_limit(leaves_to, 
 @pytest.mark.parametrize(
     "broken",
     [
-        lambda data: data["head"]["beak"].pop(0) and data["head"].update(beak=[[0, 0]]),
+        lambda data: data["head"].update(beak=[[0, 0]]),
         lambda data: data["body"][0].__setitem__(2, -1),
         lambda data: data["wing"]["folded"].pop(),
         lambda data: data["tail"]["width"].pop(),
@@ -279,9 +403,9 @@ def test_the_switch_shows_it_and_leaves_it_out_without_a_rebuild(folder):
     built = build(PERCHED)
     assert "Fix: pmag magpie --hide" in " ".join(built["warnings"])
     assert np.array_equal(pictures(), plain)
-    assert "magpie" not in inputs(folder)
+    assert "effects/magpie" not in inputs(folder)
     pmag("magpie", "--hide")
-    assert "magpie" in inputs(folder)
+    assert "effects/magpie" in inputs(folder)
     changed = np.abs(pictures() - plain)
     assert changed.max() > 60
     assert changed[0].max() <= 3
@@ -351,6 +475,53 @@ def test_one_that_follows_stays_inside_its_shot_and_one_that_does_not_need_not(f
     use["settings"] = PERCHED | {"follow": "none"}
     pmag("build", json.dumps({"clips": shots, "effects": [use]}))
     pictures()
+
+
+def test_a_switched_off_one_is_not_a_moment_of_the_review(folder):
+    use = {"effect": "magpie", "from": 0.5, "to": 1.9, "settings": PERCHED}
+    clips = [{"clip": "c001", "in": 0, "until": SECONDS}]
+    pmag("build", json.dumps({"clips": clips, "effects": [use]}))
+    off = review_pack(folder, [])
+    pmag("magpie", "--hide")
+    on = review_pack(folder, [])
+    assert len(on.moments_sheet.times) == len(off.moments_sheet.times) + 1
+
+
+def test_switching_it_on_drops_the_verdict_on_what_shares_the_screen(folder):
+    ring = {"shape": "ellipse", "x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2}
+    text = {"effect": "shape", "from": 0.5, "to": 1.5, "settings": ring}
+    bird_too = {"effect": "magpie", "from": 0, "to": SECONDS, "settings": PERCHED}
+    clips = [{"clip": "c001", "in": 0, "until": SECONDS}]
+    pmag("build", json.dumps({"clips": clips, "effects": [text, bird_too]}))
+
+    def of_the_ring():
+        [found] = [
+            each.fingerprint
+            for each in vet.vetted(folder)
+            if each.place.removable == ("effects", 0)
+        ]
+        return found
+
+    off = of_the_ring()
+    pmag("magpie", "--hide")
+    assert of_the_ring() != off
+
+
+def recorded_presets(folder):
+    pmag("render", "--draft")
+    recipes = sorted(
+        (folder.state / "recipes").glob("*.json"), key=lambda each: each.stat().st_mtime
+    )
+    return json.loads(recipes[-1].read_text())["presets"]
+
+
+def test_a_recipe_records_that_the_magpie_was_on_only_when_it_showed(folder):
+    build(PERCHED)
+    assert "magpie" not in recorded_presets(folder)
+    pmag("magpie", "--hide")
+    assert recorded_presets(folder)["magpie"] == {"hidden_in_videos": True}
+    build()
+    assert "magpie" not in recorded_presets(folder)
 
 
 def command(*args):
