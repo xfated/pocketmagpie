@@ -206,6 +206,7 @@ def test_the_model_detail_and_guess_make_another_cache_file_only_where_they_are_
     where, _ = cache_in(tmp_path)
     point = (0.5, 0.5)
     assert where(at=point) != where(at=point, by=CutoutsSettings(detail="careful"))
+    assert where(at=point) != where(at=point, by=CutoutsSettings(model="large"))
     assert where(at=point) != where(at=point, guess=Guess.largest)
     assert where(at=point) != where(at=point, also=((0.1, 0.1),))
     assert where(at=point) != where(at=point, without=((0.1, 0.1),))
@@ -377,7 +378,7 @@ def test_a_range_with_no_clear_subject_is_refused_again_without_asking_vision(
 def sam_cuts(monkeypatch, empty=()):
     asked = []
 
-    def cut_out(frames, count, points, labels, guess, detail, scratch, limits):
+    def cut_out(frames, count, points, labels, guess, detail, scratch, limits, model):
         pictures = np.load(frames, mmap_mode="r")
         asked.append(
             (pictures.shape, count, points, labels, guess, detail, frames.parent)
@@ -388,7 +389,7 @@ def sam_cuts(monkeypatch, empty=()):
         ]
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(sam, "check_ready", lambda: None)
+    monkeypatch.setattr(sam, "check_ready", lambda model: None)
     monkeypatch.setattr(sam, "cut_out", cut_out)
     monkeypatch.setattr(
         "pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("asked Vision")

@@ -9,8 +9,8 @@ from pocketmagpie import localmodel, sam
 from pocketmagpie.state import HealthSettings, UserError
 
 
-def fake_model():
-    folder = sam.model_path()
+def fake_model(model="small"):
+    folder = sam.model_path(model)
     folder.mkdir(parents=True)
     (folder / "config.json").write_text("{}")
 
@@ -42,7 +42,7 @@ def test_a_model_that_is_not_fetched_names_both_fixes(
     sam.check_ready(never_run)
 
 
-def cut(tmp_path, run, count=2, detail="fast"):
+def cut(tmp_path, run, count=2, detail="fast", model="small"):
     return sam.cut_out(
         tmp_path / "f.npy",
         count,
@@ -53,10 +53,14 @@ def cut(tmp_path, run, count=2, detail="fast"):
         tmp_path,
         HealthSettings(),
         run,
+        model,
     )
 
 
-def test_the_program_is_asked_for_the_frames_the_points_and_the_edge(mac, uv, tmp_path):
+@pytest.mark.parametrize("model", ["small", "large"])
+def test_the_program_is_asked_for_the_frames_the_points_and_the_edge(
+    mac, uv, tmp_path, model
+):
     seen = {}
 
     def program(command, **options):
@@ -66,10 +70,10 @@ def test_the_program_is_asked_for_the_frames_the_points_and_the_edge(mac, uv, tm
         )
         np.savez(reply, bits=np.zeros((2, 1), np.uint8), present=np.array([True, True]))
 
-    cut(tmp_path, program, detail="careful")
+    cut(tmp_path, program, detail="careful", model=model)
     assert seen["command"][-3] == "cut"
     assert seen["asked"] == {
-        "model": str(sam.model_path()),
+        "model": str(sam.model_path(model)),
         "frames": str(tmp_path / "f.npy"),
         "count": 2,
         "points": [[0.3, 0.4], [0.5, 0.6]],
@@ -77,7 +81,8 @@ def test_the_program_is_asked_for_the_frames_the_points_and_the_edge(mac, uv, tm
         "guess": "largest",
         "edge": 1024,
     }
-    assert seen["options"]["timeout"] == sam.LOAD_SECONDS + 2 * sam.SECONDS_PER_FRAME
+    a_frame = sam.SECONDS_PER_FRAME[model]
+    assert seen["options"]["timeout"] == sam.LOAD_SECONDS + 2 * a_frame
     assert seen["options"]["what"] == sam.MODEL_NAME
 
 
@@ -100,7 +105,16 @@ def test_a_reply_with_the_wrong_number_of_mattes_is_refused(mac, uv, tmp_path):
         cut(tmp_path, program)
 
 
-def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(monkeypatch, uv):
+def test_the_large_model_is_missing_while_only_the_small_one_is_fetched(mac, never_run):
+    fake_model()
+    with pytest.raises(UserError, match="missing.*pmag models fetch cutouts-large"):
+        sam.check_ready(never_run, "large")
+
+
+@pytest.mark.parametrize("model", ["small", "large"])
+def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(
+    monkeypatch, uv, model
+):
     monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
     commands = []
 
@@ -110,12 +124,12 @@ def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(monkeypatch, 
             Path(command[-1]).mkdir(parents=True)
         if "fetch" in command:
             asked = json.loads(Path(command[-1]).read_text())
-            assert asked["folder"] == str(sam.model_path())
-            assert asked["repo"] == sam.model_list().repo
+            assert asked["folder"] == str(sam.model_path(model))
+            assert asked["repo"] == sam.model_list(model).repo
             raise UserError("stop here")
 
     with pytest.raises(UserError, match="stop here"):
-        sam.fetch_model(program)
+        sam.fetch_model(program, model)
     assert commands[0][1] == "venv"
 
 
@@ -129,7 +143,8 @@ def test_parts_that_cannot_be_installed_stop_the_cut_out(mac, uv):
         sam.check_ready(program)
 
 
-def test_the_pinned_files_are_safe_ones_to_load():
-    files = sam.model_list().files
+@pytest.mark.parametrize("model", ["small", "large"])
+def test_the_pinned_files_are_safe_ones_to_load(model):
+    files = sam.model_list(model).files
     assert files
     assert all(name.endswith((".safetensors", ".json")) for name in files)

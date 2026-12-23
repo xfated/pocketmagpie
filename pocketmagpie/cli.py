@@ -4375,7 +4375,7 @@ def cutouts_(
     following the picture's motion, so that an edge stops flickering and a part missed
     on a few frames comes back.
 
-    Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
+    Settings (pmag set-folder): cutouts.engine, cutouts.model, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
     yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
     the saved cut-outs.
@@ -7434,7 +7434,16 @@ def comments_(
 
 
 FETCHABLE = (
-    *("beat", "cutouts", "sounds", "subjects", "text", "voice", "watch"),
+    *(
+        "beat",
+        "cutouts",
+        "cutouts-large",
+        "sounds",
+        "subjects",
+        "text",
+        "voice",
+        "watch",
+    ),
     "whisper",
 )
 
@@ -7451,7 +7460,8 @@ def fetch(
     what: Annotated[
         str | None,
         typer.Argument(
-            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned."
+            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned, "
+            "without voice and cutouts-large."
         ),
     ] = None,
 ) -> None:
@@ -7473,6 +7483,10 @@ def fetch(
     if what == "voice":
         voiceover.fetch_model()
         say("The voice model is ready.")
+        return
+    if what == "cutouts-large":
+        sam.fetch_model(model="large")
+        say("The large cut-out model is ready.")
         return
     skip_watch = what is None and not localmodel.on_apple_silicon()
     if sys.platform == "linux" and what in (None, "watch"):

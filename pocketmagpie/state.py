@@ -1136,6 +1136,9 @@ class MotionSettings(State):
     )
 
 
+CutoutModel = Literal["small", "large"]
+
+
 class CutoutsSettings(State):
     engine: Literal["sam", "vision"] = Field(
         default="sam",
@@ -1143,6 +1146,13 @@ class CutoutsSettings(State):
         "sam (the SAM 2.1 model, which also finds trees and cars; needs `pmag models "
         "fetch cutouts`) or vision (Apple Vision, or off a Mac the subject finder; "
         "both miss scenery).",
+    )
+    model: CutoutModel = Field(
+        default="small",
+        description="With sam and --at, the size of the model: small, or large, which "
+        "can find more of an object from one point and needs `pmag models fetch "
+        "cutouts-large`. On four cloud cores large took about 1.5 times as long. Not "
+        "measured on a Mac yet.",
     )
     detail: Literal["fast", "careful"] = Field(
         default="fast",
