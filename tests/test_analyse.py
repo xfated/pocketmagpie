@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import cv2
@@ -184,6 +185,7 @@ PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
 
 def computer(monkeypatch, *, finds_subjects):
     found = [PERSON] if finds_subjects else []
+    monkeypatch.setattr(sys, "platform", "darwin" if finds_subjects else "linux")
     monkeypatch.setattr(analyse, "can_find_subjects", lambda: finds_subjects)
     monkeypatch.setattr(
         analyse,
