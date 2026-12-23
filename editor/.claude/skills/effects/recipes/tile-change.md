@@ -1,0 +1,1 @@
+**Tile change** between places, tiles turning over in random order with a click each: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 6, "rows": 4, "order": "random", "seed": 3, "stagger": 0.85}}}}, "sounds": [{"sound": "click", "at": "32b"}, {"sound": "click", "at": "32.5b"}]}`

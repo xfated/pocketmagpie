@@ -1360,7 +1360,7 @@ class CheckSettings(State):
         default=7,
         ge=0,
         description="The most kinds of transition, not counting cuts, before the draft "
-        "check names them. A reel that the user called coherent had about 7.",
+        "check names them. A reel with about 7 was called coherent by the person it was made for.",
     )
     reference_cuts: Seconds = Field(
         default=0.05,

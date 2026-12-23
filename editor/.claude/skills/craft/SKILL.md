@@ -27,12 +27,11 @@ An old look is fine when it is the idea, such as home video, and wrong when it i
 
 What looks current changes, and what you learned has a date. Take it first from what this user
 shows you: their references, the techniques they saved, the drafts they picked and their newest
-taste notes. When nothing there tells you, choose the stronger idea of the two you have, and
-ask for a video they like when you show the draft.
+taste notes. When nothing there tells you, ask for a video they like when you show the draft.
 
 **Playing safe is a fault too.** Clean and forgettable is not what they asked for. In a creative
-reel, try the bold version first, look at the draft, and tone down only what fails there. In a
-simple or a cinematic one, be as bold with the choice and the length of the shots.
+reel, build the bold version first, look at the draft, and tone down only what fails there. In a
+simple or cinematic video, be as bold with the choice and the length of the shots.
 
 ## Story
 
@@ -61,35 +60,21 @@ A match of shapes works only when a viewer sees it at phone size without being t
 clear outline, about as big and in about the same place in both shots. When you have to look
 for it on the sheet, link the two shots another way and use a plain cut.
 
-**One thread through the whole video.** Links from shot to shot still leave a list when each is
-about something else. What makes a video feel like one hand made it is a thread: one thing from
-this footage that the viewer meets early, meets again changed, and finds at the end. It can be a
-light, a colour, a shape, a line, a movement, a person, an object or the title itself.
+**One thread through the whole video.** A video feels like one hand made it when one thing from
+this footage runs through it: a light, a colour, a shape, a line, a movement, a person, an object
+or the title itself. The viewer meets it early, meets it again changed, and finds it at the end.
 
-- Choose it from what several clips really hold, never from an effect you would like to use, and
-  say it in one line with the places where it returns.
-- The links that matter carry it. Each starts from something the viewer can see in one shot and
-  ends on something they can see in the next, in that thing's own place, size and colour: a
-  red umbrella closes and a red door opens there. A drawn shape or light that starts nowhere, or
-  lands on nothing, is decoration.
-- It changes a little each time, and at the strongest turns of the song most. The same trick
-  again, with nothing new, is a repeat and not a return.
-- Everything else belongs to the same family: words in one type and place, frames and lines of
-  one weight, one light and one pair of colours, sounds of one kind.
-- It runs to the last shot. Most edits spend their ideas in the first half and end as a row of
-  nice shots: plan the last third with as much invention as the first, and bring the thread back
-  there at its strongest.
-- The ending answers the opening in the picture and not only in words: the shape closes, the
-  light goes back to where it came from, and it gets the time to be seen.
+- Choose it from what several clips really hold, never from an effect you would like to use.
+- The links that matter carry it. Each starts from something seen in one shot and ends on
+  something seen in the next, in its place, size and colour: a red umbrella closes and a red door
+  opens there. Something may also come in from off the frame, but it always lands on something.
+- It changes each time, most at the strongest turns of the song.
+- Many edits spend their ideas in the first half and end as a row of nice shots. Give the last
+  third as much invention, and let the ending answer the opening in the picture, not only in words.
 
-**Chain the moves.** The strongest stretches have no loose cut in them: each move leaves something
-on the screen that the next one picks up. A camera swing goes on as the next shot's pan, a light
-runs along an edge there, the edge stays as a line, the line divides the frame, and new places come
-in on both sides of it. To plan one, ask after every move what is left on the screen (a line, a shape, a
-direction, an empty area, a cut-out, a word) and what could start from it. One idea then carries
-several shots, where a new trick at each cut would only show several tricks. Build one or two
-such chains where the song asks for them, three to six shots each, and let a held shot stand
-before or after.
+**Chain the moves.** In the strongest stretches each move leaves something on the screen that the
+next one starts from, so one idea carries several shots (effects, **Chains**). Plan one or two where
+the song asks for them, with a held shot before or after.
 
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
@@ -108,7 +93,7 @@ searching, and you lose them:
 
 Group like shots before you order them, and change the shot size inside a group. A group can
 build and then open up: a collage of footsteps, then one shot that pans from feet to the full
-body. Break the chain only on purpose, best where the song changes.
+body. Break the group only on purpose, best where the song changes.
 
 ## Shots
 
@@ -189,8 +174,6 @@ body. Break the chain only on purpose, best where the song changes.
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with
   several, along the light that is already there.
 - A change of look marks a change of part, such as night after day, or the past.
-- Ask what each effect does for the idea. Give one that does nothing a job, or it makes the reel look
-  cheaper.
 
 ### What makes it look filmed
 

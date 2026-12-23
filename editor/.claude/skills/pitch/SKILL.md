@@ -31,12 +31,10 @@ get-creative skill before you pitch.
 - How it opens and how it ends, and which clips carry it.
 - How it follows the reference, if there is one: `from_reference` in the pitch. Every pitch
   follows it closely (follow-reference), and they differ in story and shots.
-- The thread (craft, "One thread through the whole video"): what it is, where it starts, each
-  place it returns and how it ends. It is the first of the motifs, its `returns` names those
-  places, and the `link` of each shot that carries it says what is seen on both sides of the
-  cut. A plain video can have a quiet one, such as a colour or the words. Let the pitches
-  differ in it. In a creative reel, name also the shots that a chain of moves joins (craft, "Chain
-  the moves") and what each move leaves for the next, and say what happens in the last third.
+- The thread (craft): what it is, where it returns and how it ends, in `idea`. When an effect or a
+  transition carries it, make it the first motif too. The `link` of each shot that carries it says
+  what is seen on both sides of the cut. Let the pitches differ in it. In a creative reel, name the
+  shots that a chain joins and what each move leaves for the next.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is

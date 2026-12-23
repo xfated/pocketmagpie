@@ -45,9 +45,8 @@ and when the user's last video had the same style, check that this one really as
   the next, look like two templates. A big change of part can go calmer or stronger inside the
   same style.
 - The style is for the few places where something has to move: the opening, a change of part,
-  the end, or the same label on each place. It covers words and graphics and says nothing against
-  transitions between the other shots. A set of 25 pictures
-  still lands only a few at a time in one or two places.
+  the end, or the same label on each place. A set of 25 pictures
+  lands only a few at a time in one or two places.
 - One font, or two that build-edit allows, one accent colour and one set of times for the whole video. The fonts in the
   recipes only show the kind of letter that suits the style: choose from `pmag fonts`.
 - What moves has a reason to come from where it comes from: the way the camera goes, the side

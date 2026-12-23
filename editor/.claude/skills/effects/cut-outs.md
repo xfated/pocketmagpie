@@ -1,0 +1,56 @@
+# Cut-outs
+
+`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] --json`
+cuts a subject out of a range, frame by frame, and saves the mattes. People use Apple
+Vision. With `--of things` and `--at`, trees, cars and other scenery are cut out and
+followed by the SAM model (needs `pmag models fetch cutouts`). Without `--at` Vision
+follows the biggest thing, and a crowd or a flash gives nothing: the command refuses with
+"No clear subject".
+
+- **First pick what the shot is about.** Look at stills of the clip and name the target in
+  words before you choose a point: who or what the shot shows, together with what they use or
+  hold (a man cooking: him and his pot, not the car behind him). Sharp, central, moving or
+  looked-at things are more likely to be it than the biggest thing. A target can be several
+  objects: give each its own piece with the same `lands`, and they snap in as one (`--of
+  people` for him, `--of things` at the pot). How much of the frame it may fill is your call
+  for each shot. If a shot has no clear target, let it come in whole.
+- For people start with `--of people`: it keeps a couple whole where `--of things` may keep
+  one person or lose a face. It cuts out every person, and can miss a small or crouching one:
+  then use `--of things --at` on them.
+- **Look at every cut-out before it is used.** Read its `sheet` once: up to 8 frames, cropped
+  around each frame's cut-out, each as the picture with the matte's outline and the cut-out on
+  magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
+  "what the sheet shows"`. The `subject` matte, `object-keys`, grade zones and `object` refuse one
+  that is not judged good. `check` in the answer is the verdict already given: don't look again.
+- Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
+  held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
+  front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
+  that comes and goes). Only part of a building or mountain, or a flat or ragged lower edge,
+  is bad too, and so is a bite where something stands in front of it: no point repairs that,
+  so take a moment or an object with nothing in front. Look at the picture side too, for a
+  part the outline leaves out. When in doubt
+  it is bad: a person half cut off is worse than no effect.
+- Read every point off `pmag frames <clip> --start <the command's --start> --count 1`, never
+  off the sheet, whose cells are cropped. The same goes for a piece's `at`.
+- Repair a bad one, then look at the new sheet. Try `--also x,y` on a missing part,
+  `--without x,y` on something extra (both repeat, all points on the first frame, `--of
+  things --at` only), `--guess largest`, another `--at`, or the other `--of`. Or take another
+  moment of the clip (the inset's `in` or a piece's `lands`; for `object-keys` its `--from`
+  and `--to`), then run the command the render or `object-keys` prints. Put the same points
+  in the piece or in `object-keys`. An edge smeared by motion on the sheet: `pmag set-folder
+  cutouts.steady=0`. `cutouts.steady` and `cutouts.detail` (`careful`) are for the whole
+  folder, so changing one makes every cut-out need cutting and checking again. After three
+  tries, judge it bad, leave the effect out and tell the user.
+- `empty_share` (over 0.3 is poor: the subject was lost or swapped) and `jump` (how much a
+  cut-out overlaps the one before; a median under 0.8 or a `p10` under 0.5 means a flicker)
+  are hints only: good numbers don't say the right thing was cut out.
+- With SAM, sky between bare branches stays in. A thing that is covered or leaves the
+  picture has empty frames, never filled. One covered by a crowd is lost, and at
+  `cutouts.detail` fast it may drift onto people: use careful.
+- Vision only: `--at` is refused, with the subjects it found, when the point is not on one
+  on the first frame with a subject (for people too); people close together merge into one
+  thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
+  frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "With a person or thing cut out"), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak, passer-by and flying light recipes do it with insets.
+
+Off a Mac, a cut-out of people needs `pmag models fetch subjects`.

@@ -9,8 +9,14 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`. When it has `pages`, read each one
-   (`pmag review-pack --json --page 2`, and so on). Together they give:
+`pmag draft --json` renders the draft and gives steps 1 and 2 in one answer: `review` and `vet`.
+With `--changes` or an edit it builds that first (build-edit). When the answer has `pages`, ask for
+all the others in one call (`pmag draft --json --page 2; pmag draft --json --page 3`), without the
+edit. Each cut-out in `cutouts` was just made and nobody has looked at it: read its sheet and judge
+it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refuses it until then.
+Then read all the sheets in one go.
+
+1. `review` is what `pmag review-pack --json` gives:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, cuts, words and lettering that differ from
@@ -46,19 +52,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      done ones that the user's sort keeps and the liked moments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
-2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
-   half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
-   A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
-   very still tripod shot: look before you fix one.
-   It does not judge anything else.
-3. `pmag watch --draft --story --json` lets the video model watch the draft cold, without the
-   brief or the pitch. For each part of about 6 s it gives `what_happens`, `who`, `mood` and
-   timed `events`, in seconds of the reel. It costs no tokens but takes about 11 s a part
-   (measured on clips) and waits while the model watches clips, so give it a timeout of 10
-   minutes. Read `pmag health --json` first and skip this step if `room` is false. Parts of
-   an unchanged draft are not watched again. Read the parts in order as one story.
-4. `pmag vet --json` gives every place that has no verdict yet, on sheets: the frames around
-   each cut and through each transition, the cells of a collage as they land, each inset, and
+2. `vet` is what `pmag vet --json` gives: every place that has no verdict yet, on
+   sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
    different shapes, each has its own places (`c3@square`). Read every sheet. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
@@ -75,8 +70,19 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
    Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"` (ids with
    commas between), or `bad`. Say what you saw and not what was meant. A place changes its look
-   with the edit, and then it comes back. Fix a bad one, or replace it with something plainer, and
+   with the edit, and then it comes back. Fix a bad one, or do the same job another way, and
    vet it again. The user never sees a draft with a place that is bad or not vetted.
+3. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
+   half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
+   A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
+   very still tripod shot: look before you fix one.
+   It does not judge anything else.
+4. `pmag watch --draft --story --json` lets the video model watch the draft cold, without the
+   brief or the pitch. For each part of about 6 s it gives `what_happens`, `who`, `mood` and
+   timed `events`, in seconds of the reel. It costs no tokens but takes about 11 s a part
+   (measured on clips) and waits while the model watches clips, so give it a timeout of 10
+   minutes. Read `pmag health --json` first and skip this step if `room` is false. Parts of
+   an unchanged draft are not watched again. Read the parts in order as one story.
 5. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look, such as a mask over its whole time.
 
@@ -100,9 +106,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   `shortest` and `longest`. When they are much the same, recut (craft, "Pacing"), unless the
   pitch chose an even pace.
 - Each shot follows from the one before, as its `link` in the pitch says.
-- The thread can be followed on the sheet of shots alone (craft): it is there early, it comes back
-  changed, and the last shot answers the first. Each link that carries it leaves something seen
-  and lands on something seen, in the same place. Fix one that comes from nowhere.
+- The thread (craft) can be followed on the sheet of shots alone, from the opening to the ending.
 - Each strong moment in `unused_moments` has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
@@ -126,16 +130,16 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   meant, and no shot is too dark or falls out of it. When the video still looks like it came
   from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated, unfinished or too safe, and fix it. A run of plain cuts that nothing holds
-  together is the most common one, and it sits mostly in the last third.
-- A drawn thing, such as a line, a grid or a caption, leaves when its job is done. It doesn't
-  lie over the best picture, and a small caption that stays is read on the busiest shot under it.
+  template, dated, unfinished or too safe, and fix it. Plain cuts are too safe where nothing links
+  them and neither the mode nor the reference asks for them.
+- A line, grid or caption leaves when its job is done and never covers the best picture. Read a
+  caption that stays on the busiest shot under it.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
   used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
-  flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, **Cut-outs**).
+  flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, `cut-outs.md`).
   Look at `pmag frames --draft` where each piece lands: it does not land on a face of the
   shot before or slice across a person. If it does, move the landing or choose another piece.
 - No frame is clipped to white or crushed to black, unless it is meant to be.

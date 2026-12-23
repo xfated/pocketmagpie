@@ -1,0 +1,1 @@
+**Light trails**, bright things leave a fading tail, best on lamps and headlights against dark: `{"effects": [{"effect": "echo", "from": 4.0, "to": 8.0, "settings": {"count": 8, "gap": 0.06, "decay": 0.85, "join": "lighten"}}]}`

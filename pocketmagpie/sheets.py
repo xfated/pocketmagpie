@@ -413,7 +413,7 @@ def _video_stills(
     times = [round(frame / fps, 3) for frame in frames]
     columns, box = _grid(len(times), size.width, size.height)
     moments = [
-        (video, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        (video, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
@@ -996,15 +996,19 @@ def _draw_sheets(
             path = _still_sheet(folder, draft, group)
             sheet_of |= {each.place.id: path for each in group}
     paired = [each for each in wanted if each.place.removable]
-    if paired:
+    undrawn = [each for each in paired if not _drawn_pair_sheet(folder, each)]
+    if undrawn:
         with partial_drafts(folder, "vet") as cache:
-            for each in paired:
+            for each in undrawn:
                 draft = drafts[each.place.format]
                 without = _draft_without(folder, cut, each.place, cache)
-                path, shows = _pair_sheet(folder, without, draft, each)
-                sheet_of[each.place.id] = path
-                if not shows:
-                    shows_nothing.add(each.place.id)
+                _draw_pair_sheet(folder, without, draft, each)
+    for each in paired:
+        drawn = _drawn_pair_sheet(folder, each)
+        assert drawn
+        sheet_of[each.place.id] = str(share_sheet(folder, drawn))
+        if drawn == _pair_sheet_path(folder, each, shows=False):
+            shows_nothing.add(each.place.id)
     return sheet_of, shows_nothing
 
 
@@ -1107,9 +1111,20 @@ def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]
     return columns, (max(1, int(wide * scale)), max(1, int(high * scale)))
 
 
-def _pair_sheet(
+def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
+    key = short_fingerprint([each.fingerprint, each.place.frames])
+    ending = "" if shows else "-nothing"
+    return project_folder(folder) / "sheets" / f"vet-{each.place.id}-{key}{ending}.jpg"
+
+
+def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
+    paths = [_pair_sheet_path(folder, each, shows=shows) for shows in (True, False)]
+    return next((path for path in paths if path.exists()), None)
+
+
+def _draw_pair_sheet(
     folder: Folder, without: Path, draft: DraftVideo, each: Vetted
-) -> tuple[str, bool]:
+) -> None:
     video, size, fps, _ = draft
     whole = size.width, size.height
     pictures = [
@@ -1140,14 +1155,9 @@ def _pair_sheet(
             caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
             without_it, with_it = panes
             cells.append((caption, _side_by_side(without_it, with_it, VET_GREY)))
-    path = (
-        project_folder(folder)
-        / "sheets"
-        / f"vet-{each.place.id}-{short_fingerprint(each.fingerprint)}.jpg"
-    )
+    path = _pair_sheet_path(folder, each, shows=bool(boxes))
     both = 2 * pane[0] + GAP_PIXELS, pane[1]
     replace_file(path, _jpg(_cells(cells, columns, both, VET_GREY)))
-    return str(share_sheet(folder, path)), bool(boxes)
 
 
 def contact_sheet(

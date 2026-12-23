@@ -1,0 +1,1 @@
+**Landing**, a two-second fade out to black at the end, with the song keyed down: `{"effects": [{"effect": "fade", "from": 56.0, "to": 58.0, "settings": {"way": "out", "colour": "black"}}], "mix": {"song_volume": [{"at": 56.0, "value": 0}, {"at": 58.0, "value": -30, "ease": "cubic-in"}]}}`

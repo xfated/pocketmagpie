@@ -1,0 +1,1 @@
+**Slide over**, the next shot sliding down over a shot that holds still, with a swish that peaks as it lands (`way: out` slides the shot before away instead; any `angle`): `{"then": {"transition": "slide", "length": 0.5, "align": "before", "settings": {"angle": 90, "ease": "cubic-out", "blur": 0.3}}, "sounds": [{"sound": "swish", "at": "40b", "align": "peak", "volume": -12}]}`

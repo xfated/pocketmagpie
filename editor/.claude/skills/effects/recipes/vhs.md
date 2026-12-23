@@ -1,0 +1,1 @@
+**VHS**, smeared colour, wobbling lines, scan lines and streaks of noise (the words REC and the date are `text` effects): `{"effects": [{"effect": "tape", "from": 4.0, "to": 8.0, "settings": {"bleed": 0.8, "wobble": 0.35, "lines": 0.45, "noise": 0.45}}]}`

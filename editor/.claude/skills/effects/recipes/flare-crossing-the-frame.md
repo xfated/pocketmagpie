@@ -1,0 +1,1 @@
+**Flare crossing the frame**, a lens flare whose light passes from left to right, its ghosts moving the other way, with a swish: `{"effects": [{"effect": "flare", "from": 8.0, "to": 10.0, "settings": {"x": [{"at": 8.0, "value": -0.3}, {"at": 10.0, "value": 1.3, "ease": "cubic-in-out"}], "y": 0.3}}], "sounds": [{"sound": "swish", "at": 9.0, "align": "peak", "volume": -12}]}`

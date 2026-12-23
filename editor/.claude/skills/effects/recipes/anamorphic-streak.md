@@ -1,0 +1,1 @@
+**Anamorphic streak**, a blue level line through each small bright light, for night lamps and car lights: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"streaks": 1, "size": 0.4, "threshold": 0.85, "colour": "#4a90ff", "tint": 0.8, "strength": 0.8}}]}`

@@ -1,0 +1,1 @@
+**Super 8 gate**, a film gate with rounded, slightly soft corners (on an upright frame it leaves a wide window with deep bars; `scale` shrinks it further): `{"effects": [{"effect": "gate", "from": 4.0, "to": 8.0, "settings": {"ratio": 1.33, "round": 0.12, "softness": 0.004}}]}`

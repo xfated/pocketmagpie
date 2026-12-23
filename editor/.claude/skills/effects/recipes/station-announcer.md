@@ -1,0 +1,2 @@
+**Station announcer**, two chime notes and then a voice as if in a station hall. Make the sound first (`pmag sounds say "<words>" --name announce1 --style announcer`, build-edit, Voiceover): the chime is in it, and the words start 1.35 s after its `at`: `{"sounds": [{"sound": "announce1", "at": 1.0, "voice": true}], "mix": {"duck": {"threshold": -30, "ratio": 4, "attack": 0.5, "release": 1.0, "lead": 0.5}}}`
+**Ask:** which voice, and how it sounds.

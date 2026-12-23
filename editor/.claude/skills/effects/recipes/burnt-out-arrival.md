@@ -1,0 +1,1 @@
+**Burnt-out arrival**, the next shot starts white-hot and settles in 0.15 s, for a cut at 8.0. It is softer than a flash and says "bright day": `{"effects": [{"effect": "tone", "from": 8.0, "to": 8.1667, "settings": {"exposure": [{"at": 8.0, "value": 3}, {"at": 8.0333, "value": 2.2}, {"at": 8.1333, "value": 0, "ease": "cubic-out"}]}}]}`

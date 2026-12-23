@@ -1,0 +1,1 @@
+**Flash hold**, the screen goes white and stays a beat before the next shot (`hold` is part of the length): `{"then": {"transition": "dip", "length": 0.5, "settings": {"colour": "white", "hold": 0.2}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
