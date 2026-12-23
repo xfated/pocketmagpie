@@ -19,6 +19,7 @@ from pocketmagpie.state import (
     active_folder,
     config,
     for_page,
+    in_words,
     locked,
     one_line,
     saved_tracks,
@@ -98,8 +99,11 @@ def _add(folder: Folder, line: Line | None = None, session: str | None = None) -
 
 def _keep(message: inbox.Message, problem: str | None = None) -> None:
     folder = Folder(message.folder, message.track)
+    said = _line("you", message.text, message.at)
     with _changed(folder) as saved:
-        saved.lines.append(_line("you", message.text, message.at))
+        if said in saved.lines:
+            return
+        saved.lines.append(said)
         if problem:
             saved.lines.append(_line("pmag", for_page(problem)))
 
@@ -260,18 +264,19 @@ class Talk:
         try:
             if session := chat.end_in_terminal_and_give_session():
                 _add(where, session=session)
-            while unread:
-                self._send_here(unread[0])
-                unread.pop(0)
+            unread = [each for each in unread if not self._sent_or_kept(each)]
         finally:
             inbox.put_back(unread)
 
-    def _send_here(self, message: inbox.Message) -> None:
+    def _sent_or_kept(self, message: inbox.Message) -> bool:
         try:
             self.send(Folder(message.folder, message.track), message.text)
         except (UserError, OSError) as error:
-            with suppress(UserError, OSError):
-                _keep(message, one_line(error))
+            try:
+                _keep(message, in_words(error))
+            except (UserError, OSError):
+                return False
+        return True
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

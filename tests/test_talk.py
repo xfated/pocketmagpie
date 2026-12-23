@@ -597,3 +597,37 @@ def test_a_message_sent_again_while_the_move_fails_is_asked_once(
     talking.send(folder, "One")
     inbox.put_back(taken)
     assert [each.text for each in inbox.unread()] == ["One"]
+
+
+def test_a_message_for_a_track_that_can_not_be_saved_is_kept_by_the_move(
+    folder, talking, listener
+):
+    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    reel = active_folder()
+    reel.own.mkdir(parents=True, exist_ok=True)
+    (reel.own / "talk.json").write_text("broken")
+    listener()
+    talking.send(reel, "One")
+    talking.bring_from_terminal(reel)
+    (reel.own / "talk.json").unlink()
+    talking.state(reel)
+    assert ("you", "One") in said(talking, reel)
+
+
+def test_a_message_is_said_once_while_the_inbox_can_not_be_saved(
+    folder, talking, terminal, listener, monkeypatch
+):
+    def full(*asked):
+        raise OSError("No space left")
+
+    listener()
+    talking.send(folder, "One")
+    terminal.kill()
+    until(lambda: not chat.is_running())
+    with monkeypatch.context() as patched:
+        patched.setattr(inbox.Inbox, "save", full)
+        for _ in range(2):
+            with pytest.raises(OSError):
+                talking.state(folder)
+    talking.state(folder)
+    assert said(talking, folder) == [("you", "One"), ("pmag", talk.CLOSED_IN_TERMINAL)]
