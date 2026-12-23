@@ -166,6 +166,10 @@ class Signoff(State):
     background: CardBackground
 
 
+class HiddenMagpie(State):
+    hidden_in_videos: bool
+
+
 class Presets(State):
     proxy: Proxy
     photo: Photo
@@ -176,10 +180,11 @@ class Presets(State):
     defaults: Defaults
     graded_copy: GradedCopy = Field(alias="copy")
     signoff: Signoff
+    magpie: HiddenMagpie
 
 
 def unrendered_parts(found: Presets) -> set[str]:
-    return set() if found.signoff.end_card else {"signoff"}
+    return {"magpie"} if found.signoff.end_card else {"magpie", "signoff"}
 
 
 def _built_in(name: str) -> dict[str, Any]:
@@ -258,15 +263,20 @@ def signoff_answered(folder: Folder) -> bool:
     return any("end_card" in each.get("signoff", {}) for each in kept)
 
 
-def change_signoff(
-    folder: Folder, changes: dict[str, Any], *, every_video: bool, save: bool
-) -> Signoff:
+def change_presets(
+    folder: Folder,
+    part: str,
+    changes: dict[str, Any],
+    *,
+    every_video: bool,
+    save: bool,
+) -> Presets:
     if not changes:
-        return presets(folder).signoff
-    wanted = {"signoff": changes}
+        return presets(folder)
+    wanted = {part: changes}
     if not every_video:
         changed = change_folder(folder, {"presets": wanted}, save=save)
-        return presets(folder, changed).signoff
+        return presets(folder, changed)
     with locked(config_lock()):
         saved = config()
         saved.presets = merge_settings(saved.presets, wanted)
@@ -275,7 +285,7 @@ def change_signoff(
         used = _checked(merge_settings(every, folder_settings(folder).presets))
         if save:
             _save_with_backup(saved, config_path())
-    return used.signoff
+    return used
 
 
 def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:

@@ -15,7 +15,7 @@ from pocketmagpie.beat_cuts import CutOnBeat, cuts_of
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.cutout_checks import TEXT_LENGTH
 from pocketmagpie.cutouts import cutout_inputs
-from pocketmagpie.effects import Use
+from pocketmagpie.effects import Use, magpie
 from pocketmagpie.insets import Inset, matte_names
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -211,7 +211,10 @@ def _place_over(
 
 
 def _drawn(reel: _Reel) -> Iterator[Place]:
+    found = presets(reel.folder)
     for number, use in enumerate(reel.cut.effects):
+        if magpie.left_out(use, found):
+            continue
         if not _over_the_whole_picture(use):
             limits = _limits(use)
             limited = f" with {' and '.join(limits)}" if limits else ""

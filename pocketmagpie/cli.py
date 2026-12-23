@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shlex
+from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
@@ -52,7 +53,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision
+from pocketmagpie.assemble import Revision, last_revision, reel_starts
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -106,7 +107,7 @@ from pocketmagpie.presets import (
     CardBackground,
     CardLook,
     change_folder,
-    change_signoff,
+    change_presets,
     presets,
     save_vibe,
     signoff_answered,
@@ -178,6 +179,7 @@ from pocketmagpie.state import (
     and_joined,
     ask_user_to,
     config,
+    frame_at,
     mark_built,
     merge_settings,
     open_folder,
@@ -1458,9 +1460,9 @@ def signoff_(
         "background": background,
     }
     changes = {name: value for name, value in given.items() if value is not None}
-    used = change_signoff(
-        folder, changes, every_video=every_video, save=not dry_run
-    ).model_dump()
+    used = change_presets(
+        folder, "signoff", changes, every_video=every_video, save=not dry_run
+    ).signoff.model_dump()
     kept_here = [name for name, value in changes.items() if used[name] != value]
     answered = signoff_answered(folder)
     if as_json:
@@ -1478,6 +1480,70 @@ def signoff_(
         say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
     if changes and not dry_run and (used["end_card"] or "end_card" in changes):
         say("A new render shows it: pmag render")
+
+
+@app.command("magpie")
+def magpie_(
+    hide: Annotated[
+        bool | None,
+        typer.Option(
+            "--hide/--no-hide",
+            help="Show the small magpie that the edit has hidden in a shot, or leave "
+            "it out of the render.",
+        ),
+    ] = None,
+    every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="For all videos, not only this folder's."),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """The hidden magpie, an easter egg that is off unless you turn it on. Shows whether
+    it is on and where the cut has one, if no option is given."""
+    folder = announced_folder()
+    changes = {} if hide is None else {"hidden_in_videos": hide}
+    used = change_presets(
+        folder, "magpie", changes, every_video=every_video, save=not dry_run
+    )
+    found = used.magpie.model_dump()
+    kept_here = [name for name, value in changes.items() if found[name] != value]
+    placed = _placed_magpies(folder, used.defaults.fps)
+    if as_json:
+        answer = {"magpie": found, "folder_overrides": kept_here, "placed": placed}
+        _print_json(answer)
+        return
+    if changes:
+        where = "every video" if every_video else "this video"
+        options = " ".join(f"{name}={value}" for name, value in changes.items())
+        say(f"{'Would change' if dry_run else 'Changed'} {options} for {where}.")
+    _print_settings(found, "magpie.")
+    for each in placed:
+        times = f"{each['from']:g} to {each['to']:g} s"
+        say(f"Shot {each['shot']}, {times}: {each['does']}.")
+    if not placed:
+        say("The cut has no magpie.")
+    if kept_here:
+        say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
+    if changes and not dry_run and placed:
+        say("A new render shows it: pmag render")
+
+
+def _placed_magpies(folder: Folder, fps: float) -> list[dict[str, Any]]:
+    cut = last_revision(folder)
+    if not cut:
+        return []
+    firsts = [frame_at(starts, fps) for _, starts in reel_starts(cut.clips)]
+    return [
+        {
+            "from": use.from_,
+            "to": use.to,
+            "shot": bisect_right(firsts, frame_at(use.from_, fps)),
+            "does": use.settings.get("does", "sit"),
+        }
+        for use in cut.effects
+        if use.effect == "magpie"
+    ]
 
 
 @app.command("save-vibe")

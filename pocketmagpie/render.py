@@ -44,10 +44,12 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import cutout_inputs, picture_frame
+from pocketmagpie.effects import magpie
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
+from pocketmagpie.layers import magpie as magpie_layer
 from pocketmagpie.layers import paint
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
@@ -78,11 +80,13 @@ from pocketmagpie.proxies import (
     reads_original,
     ready_proxy,
 )
-from pocketmagpie.scan import File, original
+from pocketmagpie.scan import File, clip_video, original
 from pocketmagpie.shot_object import (
+    Shot,
     object_in_shot,
     refuse_past_shot,
     refuse_unfollowed,
+    scenery_in_shot,
     shot_shown_at,
     visible_part,
     zone_in_shot,
@@ -139,9 +143,10 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
     song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
-    drawn = _drawn_effects(cut, presets(folder).defaults.fps)
-    cells = [cell for each in cut.collages for cell in each.cells]
     found = presets(folder)
+    drawn = _drawn_effects(cut, found, found.defaults.fps)
+    cells = [cell for each in cut.collages for cell in each.cells]
+    shows_magpie = any(use.effect == magpie.NAME for use in drawn)
     return {
         "revision": fingerprint(cut.fingerprinted()),
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
@@ -165,6 +170,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
+        **({"magpie": str(magpie_layer.VERSION)} if shows_magpie else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
@@ -172,14 +178,14 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     }
 
 
-def _drawn_effects(cut: Revision, fps: float) -> list[effects.Use]:
+def _drawn_effects(cut: Revision, found: Presets, fps: float) -> list[effects.Use]:
     made = [
         use
         for clip, starts in reel_starts(cut.clips)
         if clip.making_of
         for use in making_of.uses(clip.making_of, clip.zones, starts, clip.length, fps)
     ]
-    return [*cut.effects, *made]
+    return [*magpie.shown_uses(cut.effects, found), *made]
 
 
 def _making_of_inputs(shown: list[Clip]) -> dict[str, str]:
@@ -374,6 +380,8 @@ def render_cut(
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
+        if magpie.left_out(use, found):
+            continue
         covered = effects.frames_between(use.from_, use.to, style.fps)
         if covered.start >= total_frames:
             warnings.append(
@@ -411,7 +419,7 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    drawn = _drawn_effects(cut, style.fps)
+    drawn = _drawn_effects(cut, found, style.fps)
     if astray := object_problems(drawn, counts, windows, style.fps):
         raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
@@ -1248,14 +1256,43 @@ class Shoot:
         shot = shot_shown_at(self.folder, self.cut, use.from_, fps)
         refuse_unfollowed(shot, unfollowed)
         refuse_past_shot(shot, use.from_, use.to, fps)
-        path = self._playback(shot.clip, shot.file).follow
-        part = visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
+        part = self._visible_part(shot, unfollowed)
         surround = self._surround(shot.clip)
         if isinstance(around, ZoneOutline):
             return zone_in_shot(
                 self.folder, shot, around.zone, part, self.size, surround, fps
             )
         return object_in_shot(self.folder, shot, around, part, self.size, surround, fps)
+
+    def _visible_part(self, shot: Shot, unfollowed: str) -> Box:
+        path = self._playback(shot.clip, shot.file).follow
+        return visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
+
+    def _scenery(
+        self, use: effects.Use, patch: effects.Patch | None
+    ) -> effects.Scenery:
+        fps = self.style.fps
+        unfollowed = "the magpie doesn't follow"
+        shot = shot_shown_at(self.folder, self.cut, use.from_, fps, clip_video)
+        refuse_unfollowed(shot, unfollowed)
+        refuse_past_shot(
+            shot,
+            use.from_,
+            use.to,
+            fps,
+            "the magpie stays on one shot",
+            "or set its follow to none",
+        )
+        return scenery_in_shot(
+            self.folder,
+            shot,
+            patch,
+            self._visible_part(shot, unfollowed),
+            self.size,
+            self._surround(shot.clip),
+            use.from_,
+            fps,
+        )
 
     def _under(
         self,
@@ -1279,6 +1316,7 @@ class Shoot:
                     f"effect{number}",
                     matte_of,
                     partial(self._object_in_shot, use),
+                    partial(self._scenery, use),
                 ),
             )
             for number, use in enumerate(self.uses)

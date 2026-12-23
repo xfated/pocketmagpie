@@ -12,5 +12,6 @@
   "copy": { "bits_per_pixel": 0.2, "jpeg_quality": 95 },
   "audio": { "bitrate_kbps": 256, "loudness_lufs": -14 },
   "defaults": { "formats": ["reels_vertical"], "fps": 30 },
-  "signoff": { "end_card": false, "seconds": 1.8, "look": "magpie", "background": "auto" }
+  "signoff": { "end_card": false, "seconds": 1.8, "look": "magpie", "background": "auto" },
+  "magpie": { "hidden_in_videos": false }
 }
