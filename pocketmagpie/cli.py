@@ -48,6 +48,7 @@ from pocketmagpie import (
 )
 from pocketmagpie import captions as speech
 from pocketmagpie import fonts as font_set
+from pocketmagpie import say as voiceover
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -167,6 +168,7 @@ from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
 from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound import make as sound_make
+from pocketmagpie.sound import room as sound_room
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
@@ -176,6 +178,7 @@ from pocketmagpie.state import (
     Brief,
     Config,
     Folder,
+    HealthSettings,
     Seconds,
     StepStatus,
     UserError,
@@ -183,6 +186,7 @@ from pocketmagpie.state import (
     and_joined,
     ask_user_to,
     config,
+    folder_settings,
     mark_built,
     merge_settings,
     open_folder,
@@ -1628,11 +1632,14 @@ def captions(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Turn the speech in the cut's clips into text, with its time in the reel.
+    """Turn the speech in the cut's clips and placed voices into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times,
-    its speed, its sound_before or its sound_after change.
+    once. A placed sound with voice has its words too: a generated one brings them, and a
+    recorded one is heard once. With no speech model, a cut whose shots are all silent and
+    whose voices are all generated gets the voices' words, and not_heard names the clips.
+    The text is kept in the project, and is out of date when a clip, its times, its speed,
+    its sound_before, its sound_after or a placed voice change.
     """
     folder = announced_folder()
     if dry_run:
@@ -1640,7 +1647,7 @@ def captions(
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
-            say(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+            say(f"It would listen to {len(needed)}: {' '.join(needed)}")
         return
     made = speech.make_captions(folder, language)
     found = made.captions
@@ -1653,11 +1660,19 @@ def captions(
                 "reused": made.reused,
                 "captions": [each.model_dump() for each in found.captions],
             }
+            | ({"not_heard": made.not_heard} if made.not_heard else {})
         )
         return
     for each in found.captions:
-        say(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
-    say(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
+        say(
+            f"{each.start:7.2f}-{each.end:.2f} s  {each.sound or each.clip:3}  {each.text}"
+        )
+    say(f"{len(found.captions)} captions ({made.transcribed} clips and sounds heard).")
+    if made.not_heard:
+        say(
+            f"Not heard, with no speech model: {' '.join(made.not_heard)}. "
+            "Fix: pmag models fetch whisper"
+        )
 
 
 @app.command()
@@ -1685,9 +1700,9 @@ def build(
     them short with a warning in the draft. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
-    song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
+    song while shots with sound or placed voices are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
-    at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
+    at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
     middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks
     a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how
@@ -1718,9 +1733,14 @@ def build(
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
     flash, shadow, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
-    {x, y, width, height, scale, opacity}: x and y are the centre and width and height
-    are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
-    and opacity can be keys in reel times. The box's `rest` {x, y, scale} is written by
+    {x, y, width, height, scale, opacity, rotation, motion_blur}: x and y are the centre
+    and width and height are parts of the frame, so two boxes of width 0.5 are side by
+    side. x, y, scale, opacity and rotation can be keys in reel times. `rotation` is
+    degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y
+    turn with the box. `motion_blur` blurs the box along the movement of its keyed x and
+    y (scale and rotation do not smear): the part of a frame that the shutter is open, 0
+    (default) to 1, 0.5 as on a film camera; a slanted movement blurs softer, on both
+    axes. The box's `rest` {x, y, scale} is written by
     pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
@@ -1760,7 +1780,8 @@ def build(
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
-    `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
+    `moves`. The box can't have keyed x, y or scale, rotation or motion_blur, and must
+    lie inside the frame.
     An inset's `blend` is how its picture joins what is under it, within its box, matte
     and opacity: normal (the default), add, screen, multiply, overlay, soft-light,
     lighten, darken or difference.
@@ -1807,7 +1828,9 @@ KEYED_NOTE = (
     "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
-    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or "
+    '`{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, '
+    "swings back and comes to rest on it. "
     "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
     "or with `hold` snap on the key's frame."
 )
@@ -3128,7 +3151,7 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
 def sound_levels_(as_json: Json = False) -> None:
     """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
 
-    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
     """
     found = sound_levels(announced_folder())
     if as_json:
@@ -5060,6 +5083,126 @@ def make_sound(
     say(f"Made {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
+@sounds.command("treat")
+def treat_a_sound(
+    sound: Annotated[str, typer.Argument(help="A name from pmag sounds list.")],
+    name: Annotated[
+        str, typer.Option(help="The new sound's name: letters, digits and _.")
+    ],
+    low_cut: Annotated[
+        float | None, typer.Option(help="Hz, 20 to 2000: sound below it goes.")
+    ] = None,
+    high_cut: Annotated[
+        float | None, typer.Option(help="Hz, 1000 to 20000: sound above it goes.")
+    ] = None,
+    room: Annotated[
+        float, typer.Option(help="0 to 1: how loud the echo of a room is added.")
+    ] = 0,
+    room_seconds: Annotated[
+        float, typer.Option(help="0.2 to 3: how long the room's echo takes to fade.")
+    ] = sound_room.DEFAULT_ROOM_SECONDS,
+    as_json: Json = False,
+) -> None:
+    """Make a new sound from one in the library, with cuts of low or high sound, a room's soft echo, or both. The original stays. The new one is longer by the echo, and keeps the licence, credit and spoken lines. It is turned down only if its peak would pass -1 dBFS, and is never clipped or limited."""
+    try:
+        treatment = sound_room.Treatment(
+            low_cut=low_cut, high_cut=high_cut, room=room, room_seconds=room_seconds
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = f"{first['loc'][-1]}: " if first["loc"] else ""
+        raise typer.BadParameter(place + first["msg"]) from None
+    made = sound_room.treat_sound(sound, name, treatment)
+    length = round(library.read_sound(made), 3)
+    if as_json:
+        _print_json(
+            {"name": made.stem, "file": tilde(made), "from": sound, "length": length}
+        )
+        return
+    say(f"Made {made.stem} ({length} s) from {sound}. {sound} is as it was.")
+
+
+@sounds.command("say")
+def say_a_sound(
+    text: Annotated[
+        str, typer.Argument(help="What is said, at most 5000 characters, in English.")
+    ],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    voice: Annotated[
+        str, typer.Option(help="A voice from pmag sounds voices.")
+    ] = voiceover.DEFAULT_VOICE,
+    style: Annotated[
+        str,
+        typer.Option(help="plain, or announcer: a chime, then a station hall voice."),
+    ] = voiceover.DEFAULT_STYLE,
+    speed: Annotated[
+        float | None,
+        typer.Option(help="0.5 (half as fast) to 2. Left out, the style's own."),
+    ] = None,
+    chime: Annotated[
+        bool | None,
+        typer.Option(
+            "--chime/--no-chime",
+            help="Two bell notes before the words. Left out, the style's own.",
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    folder = _open_folder_or_none()
+    limits = folder_settings(folder).health if folder else HealthSettings()
+    made = voiceover.say_sound(
+        text,
+        name,
+        voice,
+        style,
+        limits=limits,
+        speed=speed,
+        chime=chime,
+    )
+    lines = [line.model_dump() for line in made.lines]
+    if as_json:
+        _print_json(
+            {
+                "name": made.path.stem,
+                "file": tilde(made.path),
+                "voice": voice,
+                "style": style,
+                "speed": made.speed,
+                "chime": made.chime,
+                "lines": lines,
+            }
+        )
+        return
+    for line in made.lines:
+        say(f"{line.start:6.2f}-{line.end:.2f} s  {printable(line.text)}")
+    say(f'Made {made.path.stem}. Place it in pmag build with "voice": true.')
+
+
+@sounds.command("voices")
+def sound_voices(as_json: Json = False) -> None:
+    """List the voices and the styles that `sounds say` can speak with."""
+    voices = [each._asdict() for each in voiceover.voices()]
+    styles = [
+        {"name": name} | style.model_dump()
+        for name, style in voiceover.presets().styles.items()
+    ]
+    if as_json:
+        _print_json(
+            {
+                "voices": voices,
+                "styles": styles,
+                "default_voice": voiceover.DEFAULT_VOICE,
+                "default_style": voiceover.DEFAULT_STYLE,
+            }
+        )
+        return
+    for voice in voices:
+        say(f"{voice['name']:<10} {voice['accent']}  {voice['about']}")
+    for style in styles:
+        say(f"--style {style['name']:<10} {style['about']}")
+
+
 @sounds.command("kinds")
 def sound_kinds(as_json: Json = False) -> None:
     """List every sound that `sounds make` can make, by group: what each is for, its own length and its longest in seconds, and whether it loops with no seam. Also lists the recordings that `sounds get` can download."""
@@ -6100,7 +6243,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "cutouts", "text", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "text", "voice", "watch", "whisper")
 
 
 @models.command()
@@ -6127,6 +6270,10 @@ def fetch(
     if what in (None, "text"):
         text_engine.fetch()
         say("The parts that draw text are ready.")
+    if what == "voice":
+        voiceover.fetch_model()
+        say("The voice model is ready.")
+        return
     if what is None and not localmodel.runs_here():
         say(
             "Skipped the video model and the cut-out model: they need a Mac with "
@@ -6141,6 +6288,11 @@ def fetch(
     if what in (None, "cutouts"):
         sam.fetch_model()
         say("The cut-out model is ready.")
+    if what is None:
+        say(
+            "Skipped the voice model, to save memory and disk. For voiceovers from "
+            "text: pmag models fetch voice"
+        )
 
 
 def _check_watch_options(

@@ -56,6 +56,7 @@ model or notes, so ask none of the questions above.
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |
 | Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
+| How titles, labels, lines and pictures move: one of five styles for the whole video | motion-styles |
 | A tutorial, an app demo or a how-it's-made, or a screen recording | tutorial |
 
 For a new video: brief, study-clips, pitch, build-edit, grade, judge-draft, then fix-comments.
@@ -110,6 +111,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `"align": "peak"` peaks on its `at` instead of starting there, and `pan` (-1 left to 1
   right, or `[from, to]`) places it. The facts of a long sound
   come from its first 30 seconds.
+- `pmag sounds say "<text>" --name <name>` makes a voiceover in a generated voice (build-edit,
+  Voiceover), plain or with `--style announcer`. The user's own voice is theirs to add with `pmag sounds add`, and
+  `pmag sounds treat` makes a copy of either with cuts or a room's echo.
 - `pmag sounds find <words> --json` looks for sounds that may be used: real recordings of
   places, water, weather, fire, birds and insects first, then online ones (only the words are sent).
   `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes (for a kit

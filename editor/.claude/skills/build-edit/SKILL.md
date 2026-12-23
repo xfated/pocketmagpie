@@ -77,15 +77,18 @@ The values here are made up. Only the keys are fixed.
   talking clips no strength made an audible difference, so use it only when the user hears
   noise or `pmag sound-timeline` hears `wind_noise`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
-  For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
-  `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
-  `low_cut` and `clean`, and if the user still hears a roar, leave that shot's sound out.
+  For the rumble of a car or the inside of a train, start at 200, unless that sound is part
+  of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
+  ask the user how it sounds. Where `pmag sound-timeline` hears `wind_noise`, wind is
+  blowing on the microphone: start with `low_cut` and `clean`, and if the user still hears a
+  roar, leave that shot's sound out.
   `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
   microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
-  and lowers the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  and lowers the song by itself while the clips' own sound, or a placed sound with
+  `"voice": true`, is loud. It follows loudness only, so wind
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
   under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
   the dip up to that long before the sound, and keeps the song low across pauses shorter than
@@ -100,6 +103,8 @@ The values here are made up. Only the keys are fixed.
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
   amount, `follow` enlarges it only as much as each moment needs, `black` leaves black edges.
+  Start with `zoom`: the changing size of `follow` can look like the picture breathes in and
+  out, so use it only when `zoom` cuts off too much, and with a much higher `smoothing`.
   The first render of a shot measures it once, and a new setting does not measure it again.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
@@ -152,8 +157,9 @@ A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own pic
 An inset is a second clip on its own track over the shots, in `insets` next to `effects`.
 It has `clip`, `in` (seconds, or `"follow"`), `from` and `to` (reel times or beats), a `box`
 and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` (the centre),
-`width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
-`y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
+`width` and `height` (parts of the frame, so its shape is fixed), `scale`, `opacity` and `rotation` (degrees
+clockwise). `x`, `y`, `scale`, `opacity` and `rotation` can be keys in reel times, and
+`motion_blur` (0.5) smears a box along its keyed `x` and `y`. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
 as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. `fill` paints an
@@ -180,7 +186,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
   shot: `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "window": true, "box": {"x": 0.7, "y": 0.35, "width": 0.4, "height": 0.3}}`.
   Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
-  `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
+  `scale`, a `rotation` or `motion_blur`, and must lie inside the frame; `opacity` can still be keyed. A window is framed
   and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
 - **Blend:** `blend` on an inset joins its picture with what is under it, by the names of an
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
@@ -202,9 +208,40 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   photo shot or inset can be any length. Automatic assembly leaves photos out: place them
   with `pmag build`.
 
+## Voiceover
+
+- Ask whose voice it is before you make one: the user's own recording, or a generated voice.
+  For their own, ask them to record it and run `/sounds add <file>` in the `pmag` pane.
+- For a generated one, ask which voice and style, or suggest one. The voices are `emma` (the
+  default) and `isabella` (British women), `heart` and `bella` (American women), `george`
+  (British man), `michael` and `fenrir` (American men); `pmag sounds voices --json` lists them
+  with the styles' settings. `pmag sounds say "<text>" --name <name> --voice <voice> --style
+  <style>` makes the sound. `plain` (the default) is the voice as it is. `announcer` is a
+  two-note chime and then the voice as in a station hall, all in one sound, with the words
+  1.35 s in. `--speed` (0.5 to 2), `--chime` and `--no-chime` change the style. It speaks
+  English only, on a Mac. The voices are the model's own fixed set, and there is no way to
+  copy someone's voice with them. If the voice model is missing, ask the user before
+  `pmag models fetch voice`, a download of several hundred MB.
+- The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or
+  a title can meet it. A line break in the text is a longer pause than a full stop.
+- A place name or other name can come out wrong: respell it as it sounds in the text, and
+  write it right in any title. Write short forms out (Saint Kilda, not St. Kilda). Put a name that a title shows in a sound of its own, so that
+  you can place it to land on the title. A second announcer sound takes `--no-chime`.
+- Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
+  in `mix`) and `pmag captions` writes its words.
+- Keep any treatment light, so that the voice stays clean. For the user's own
+  recording, or for other settings than a style's, `pmag sounds treat <sound> --name <new>`
+  makes a treated copy and keeps the original: `--low-cut` and `--high-cut` (Hz) trim the low and high
+  sound, and `--room` (0 to 1, keep it low) adds a room's soft echo that fades over
+  `--room-seconds` (0.2 to 3, default 0.7). Place the new sound, not the original. To change
+  the treatment, treat the original again under another name.
+- You can't hear it. Ask the user how it sounds: whether it is clean, the voice, the names
+  and the level.
+
 ## Speech and captions
 
-`pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
+`pmag captions --json` gives what is said in the clips and by placed voices, with its time in
+the reel. Show it, or any title,
 name or date, with the `text` effect: `pmag effects text` lists its settings.
 
 ## Choosing fonts
@@ -236,10 +273,12 @@ A search that finds many answers with names by kind and the moods to narrow it b
 
 Starting points for the settings of a `text` effect. Add `words`, `font`, `size` and `colour`,
 which have no default. Every value can be changed, and none is used unless you choose it.
+When the video has a motion style (motion-styles), its recipe and its times come first.
 The times must fit inside the effect's length, or the render says how long it needs to be.
 
 - Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
 - A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
+- A title with weight, each word passing its place a little and settling, then leaving faster than it came: `{"piece": "word", "gap": 0.05, "in_time": 0.5, "out_time": 0.25, "from_y": 0.6, "to_y": -0.7, "ease": {"settle": 0.1}, "trail": 0.04, "from_turn": 6, "fade": false, "motion_blur": 0.5}`
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
 - A masked title, the words rising from behind the edge of their own line: `{"piece": "line", "gap": 0.1, "in_time": 0.4, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false}`
 - A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`; keep it short or small enough to fit at its widest

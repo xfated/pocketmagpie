@@ -159,6 +159,10 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
         "The parts that draw text are ready.",
         "The video model is ready.",
         "The cut-out model is ready.",
+        (
+            "Skipped the voice model, to save memory and disk. For voiceovers from "
+            "text: pmag models fetch voice"
+        ),
     ]
 
 

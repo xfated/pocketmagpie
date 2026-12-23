@@ -225,16 +225,20 @@ function placeLettersOnTheArc() {
       const across = radius * Math.sin(turn) - along;
       const down = radius * (1 - Math.cos(turn));
       letter.style.transform = `translate(${across}px, ${down}px) rotate(${turn}rad)`;
+      letter.dataset.arc = turn * 180 / Math.PI;
     }
   }
 }
 
 const powers = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5 };
-const tableRise = (progress) => S.ease.reduce(
-  (sum, rise, n) => sum + rise * Math.min(1, Math.max(0, S.ease.length * progress - n)), 0);
-const power = powers[S.ease];
-const slow = power ? (p) => 1 - Math.pow(1 - p, power) : tableRise;
+const tableRise = (rises) => (progress) => rises.reduce(
+  (sum, rise, n) => sum + rise * Math.min(1, Math.max(0, rises.length * progress - n)), 0);
+const curveOf = (ease) => powers[ease] ? (p) => 1 - Math.pow(1 - p, powers[ease]) : tableRise(ease);
+const slow = curveOf(S.ease);
 const quick = (p) => 1 - slow(1 - p);
+const leaving = S.out_ease === null ? quick : curveOf(S.out_ease);
+const cubicOut = curveOf("power2");
+const cubicIn = (p) => p * p * p;
 const frameOf = (time) => Math.round(time * FPS);
 const part = (since, length) => length > 0 ? Math.min(Math.max(since / length, 0), 1) : Math.round(since * FPS) >= 0 ? 1 : 0;
 
@@ -288,9 +292,14 @@ function stateOf(n, time) {
   const leaveEnd = leaveEndOf(n);
   const started = frameOf(time) >= frameOf(start);
   const left = leaveEnd !== null && frameOf(time) >= frameOf(leaveEnd);
-  const arrived = slow(part(time - start, S.in_time));
-  const gone = left ? 1 : S.out_time > 0 ? quick(part(time - (leaveEnd - S.out_time), S.out_time)) : 0;
-  return { started, left, arrived, gone };
+  const arrival = part(time - start, S.in_time);
+  const departure = left ? 1 : S.out_time > 0 ? part(time - (leaveEnd - S.out_time), S.out_time) : 0;
+  const arrived = slow(arrival);
+  const followed = S.trail > 0 ? slow(part(time - start - S.trail, S.in_time)) : arrived;
+  const gone = left ? 1 : S.out_time > 0 ? leaving(departure) : 0;
+  const fadedIn = S.fade_in_without_swing ? cubicOut(arrival) : arrived;
+  const fadedOut = S.fade_out_without_swing ? cubicIn(departure) : gone;
+  return { started, left, arrived, followed, gone, fadedIn, fadedOut };
 }
 
 function showOnlyTheShownPieces(states) {
@@ -331,8 +340,7 @@ function revealMove(piece, ink, way, hidden, sign) {
 const shadowRoomAtRest = (travelled) =>
   shadowReach * Math.max(0, 1 - travelled / (GLYPH_OVERHANG * fontSize));
 
-function reveal(piece, arrived, gone) {
-  const ink = inkSpan(piece);
+function revealMoves(piece, ink, { arrived, gone }) {
   const moves = [];
   if (S.reveal_in !== "none") {
     moves.push({ ...revealMove(piece, ink, S.reveal_in, 1 - arrived, -1), edge: reveals[S.reveal_in].from });
@@ -340,6 +348,10 @@ function reveal(piece, arrived, gone) {
   if (S.reveal_out !== "none") {
     moves.push({ ...revealMove(piece, ink, S.reveal_out, gone, 1), edge: reveals[S.reveal_out].towards });
   }
+  return moves;
+}
+
+function clipAtTheEdges(piece, ink, moves) {
   const clipping = moves.filter((move) => move.travelled > 0.001);
   const overflow = { top: 0, right: ink.right - piece.offsetWidth, bottom: 0, left: -ink.left };
   const inset = (side) => {
@@ -348,11 +360,96 @@ function reveal(piece, arrived, gone) {
     return (cut.length ? Math.max(...cut) : openSide) + "px";
   };
   piece.style.clipPath = clipping.length ? `inset(${sides.map(inset).join(" ")})` : "none";
+}
+
+function placeOf({ arrived, gone }, moves) {
+  const coming = 1 - arrived;
+  const revealed = (way) => moves.reduce((sum, move) => sum + move[way], 0);
   return {
-    across: moves.reduce((sum, move) => sum + move.across, 0),
-    down: moves.reduce((sum, move) => sum + move.down, 0),
+    across: (coming * S.from_x + gone * S.to_x) * W + revealed("across"),
+    down: (coming * S.from_y + gone * S.to_y) * H + revealed("down"),
   };
 }
+
+function movedInAFrame(value, frame) {
+  if (!Array.isArray(value)) { return 0; }
+  const step = (n) => n > 0 && n < value.length ? value[n] - value[n - 1] : null;
+  const [before, after] = [step(frame), step(frame + 1)];
+  if (before === null || after === null) { return before ?? after ?? 0; }
+  if (before * after <= 0) { return 0; }
+  return Math.abs(before) < Math.abs(after) ? before : after;
+}
+
+function turned(across, down, degrees) {
+  const [cos, sin] = [Math.cos(toRadians(degrees)), Math.sin(toRadians(degrees))];
+  return [cos * across - sin * down, sin * across + cos * down];
+}
+
+const arcOf = (piece) => Number(piece.parentElement.dataset.arc || 0);
+
+function movingStateOf(n, time, now) {
+  const state = stateOf(n, time);
+  return {
+    ...state,
+    arrived: S.in_time > 0 ? state.arrived : now.arrived,
+    gone: S.out_time > 0 ? state.gone : now.gone,
+  };
+}
+
+function movementWhileOpen(n, piece, ink, time) {
+  const now = stateOf(n, time);
+  const open = S.motion_blur / FPS;
+  const [first, last] = [-open / 2, open / 2].map((offset) => {
+    const state = movingStateOf(n, time + offset, now);
+    return placeOf(state, revealMoves(piece, ink, state));
+  });
+  const frame = frameOf(time);
+  return {
+    keyed: [movedInAFrame(S.x, frame) * S.motion_blur * W, movedInAFrame(S.y, frame) * S.motion_blur * H],
+    own: [last.across - first.across, last.down - first.down],
+    arc: arcOf(piece),
+  };
+}
+
+const LEAST_BLURRED_MOVEMENT = 0.5;
+const deviationOf = (movement) => Math.abs(movement) / Math.sqrt(12);
+/* Written as markup so that the page holds no address, such as the one of SVG's namespace. */
+function addedFilter(name) {
+  const holder = where.parentNode.appendChild(document.createElement("div"));
+  holder.innerHTML = `<svg width="0" height="0" style="position: absolute"><filter id="${name}"
+    filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur/></filter></svg>`;
+  return document.getElementById(name);
+}
+
+function blurFilter(name, [sideways, down], box) {
+  const filter = document.getElementById(name) || addedFilter(name);
+  const grown = inkRoom + shadowReach;
+  const region = {
+    x: box.left - grown - 3 * sideways, y: -grown - 3 * down,
+    width: box.right - box.left + 2 * (grown + 3 * sideways), height: box.height + 2 * (grown + 3 * down),
+  };
+  for (const [side, size] of Object.entries(region)) { filter.setAttribute(side, size); }
+  filter.firstElementChild.setAttribute("stdDeviation", `${sideways} ${down}`);
+  return `url(#${name})`;
+}
+
+/* Chrome applies a filter in the element's own axes, before its transforms. */
+function blurAlongItsMovement(n, piece, ink, { keyed, own, arc }, scale, turn) {
+  const inBlock = turned(...keyed, -S.angle - arc).map((keyedWay, way) => keyedWay + own[way]);
+  if (Math.hypot(...inBlock) < LEAST_BLURRED_MOVEMENT || scale === 0) { return ""; }
+  const deviations = turned(...inBlock, -turn).map((movement) => deviationOf(movement / scale));
+  return blurFilter(`motion-${n}`, deviations, { ...ink, height: piece.offsetHeight });
+}
+
+function onScreen({ keyed, own, arc }) {
+  return turned(...own, S.angle + arc).map((ownWay, way) => ownWay + keyed[way]);
+}
+
+const scaleOf = ({ followed, gone }) =>
+  Math.max(0, 1 + (1 - followed) * (S.from_scale - 1) + gone * (S.to_scale - 1));
+
+const softs = [];
+const movements = [];
 
 let plateLayer = null;
 if (S.plate) {
@@ -408,8 +505,10 @@ const wipes = {
 };
 
 function plateShare(time) {
-  const on = slow(part(time - S.plate_delay, S.plate_in));
-  const off = S.plate_out > 0 ? quick(part(time - (LAST - S.plate_out), S.plate_out)) : 0;
+  const wipedOn = S.fade_in_without_swing ? cubicOut : slow;
+  const wipedOff = S.fade_in_without_swing ? cubicIn : quick;
+  const on = wipedOn(part(time - S.plate_delay, S.plate_in));
+  const off = S.plate_out > 0 ? wipedOff(part(time - (LAST - S.plate_out), S.plate_out)) : 0;
   return on * (1 - off);
 }
 
@@ -457,18 +556,22 @@ function drawAt(seconds) {
   if (S.one_at_a_time) { showOnlyTheShownPieces(states); }
   placeLettersOnTheArcWhenChanged(family + perFrame(S.spacing, frame) + states.map((state) => state.started && !state.left ? "1" : "0").join(""));
   pieces.forEach((piece, n) => {
-    const { started, left, arrived, gone } = states[n];
-    const coming = 1 - arrived;
+    const { started, left, followed, gone, fadedIn, fadedOut } = states[n];
+    const coming = 1 - followed;
     const shown = started && !left ? 1 : 0;
-    piece.style.opacity = S.fade ? arrived * (1 - gone) : shown;
-    const revealed = reveal(piece, arrived, gone);
-    const across = (coming * S.from_x + gone * S.to_x) * W + revealed.across;
-    const down = (coming * S.from_y + gone * S.to_y) * H + revealed.down;
-    const scale = 1 + coming * (S.from_scale - 1) + gone * (S.to_scale - 1);
+    piece.style.opacity = S.fade ? fadedIn * (1 - fadedOut) : shown;
+    const ink = inkSpan(piece);
+    const moves = revealMoves(piece, ink, states[n]);
+    clipAtTheEdges(piece, ink, moves);
+    const { across, down } = placeOf(states[n], moves);
+    const scale = scaleOf(states[n]);
     const turn = coming * S.from_turn + gone * S.to_turn;
     const blur = (coming * S.from_blur + gone * S.to_blur) * H;
     piece.style.transform = `translate(${across}px, ${down}px) scale(${scale}) rotate(${turn}deg)`;
-    piece.style.filter = blur > 0 ? `blur(${blur}px)` : "none";
+    movements[n] = S.motion_blur > 0 ? movementWhileOpen(n, piece, ink, time) : null;
+    const swept = movements[n] ? blurAlongItsMovement(n, piece, ink, movements[n], scale, turn) : "";
+    softs[n] = blur > 0 ? `blur(${blur}px)` : "";
+    piece.style.filter = [softs[n], swept].filter(Boolean).join(" ") || "none";
   });
   drawPlates(time);
 }

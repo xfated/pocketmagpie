@@ -367,7 +367,7 @@ def test_a_shimmer_rises():
     assert centroid_hz(fifths[2]) > centroid_hz(fifths[0])
 
 
-STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting"}
+STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting", "chime"}
 
 
 @pytest.mark.parametrize("kind", [name for name in KINDS if name not in STEADY_KINDS])
@@ -621,3 +621,36 @@ def test_the_echo_of_a_loops_end_is_heard_at_its_start():
     click[-1] = 1
     echoed = reverbed_round(click, 0.5, np.random.default_rng(0), 1)
     assert rms(echoed[: MADE_RATE // 10]) > 0.001
+
+
+def test_only_a_placed_voice_keys_the_ducking_of_the_song(home, tmp_path):
+    path = home / "w.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.2", path)
+    sounds.add(path, "w")
+    uses = [Placed(sound="w", at=0, voice=True), Placed(sound="w", at=1)]
+    reel = mix.Reel(None, tmp_path, {}, [], 3, 30)
+    found = mix.effect_voices(SimpleNamespace(sounds=uses), reel, [])
+    assert found.keys == (found.each[0],)
+
+
+def test_a_sound_without_voice_is_saved_as_before():
+    assert set(Placed(sound="w", at=1).model_dump()) == {
+        "sound",
+        "at",
+        "volume",
+        "fade_in",
+        "fade_out",
+        "length",
+        "align",
+    }
+
+
+def test_a_chime_is_two_notes_that_fall():
+    made = render("chime", Settings())
+    half = len(made) // 4
+
+    def strongest(samples):
+        return np.argmax(np.abs(np.fft.rfft(samples, MADE_RATE)))
+
+    assert strongest(made[:half]) > strongest(made[2 * half : 3 * half]) * 1.1

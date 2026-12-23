@@ -1967,7 +1967,247 @@ def test_text_that_passes_the_viewer_is_refused(tmp_path, drawn, change):
     assert drawn == []
 
 
+@pytest.mark.parametrize(
+    "leaving", [{"to_scale": 2}, {"to_x": 0.4}, {"to_tilt_x": 30}, {"to_tilt_y": 10}]
+)
+def test_text_that_swings_past_the_viewer_as_it_leaves_is_refused(
+    tmp_path, drawn, leaving
+):
+    on = canvas(tmp_path, start=0, end=60)
+    wide = {"words": "A WIDE TITLE", "size": 0.2, "perspective": 0.3}
+    near = wide | {"tilt_y": 10, "out_time": 0.5} | leaving
+    tool = effects.EFFECTS["text"]
+
+    def made(out_ease):
+        settings = {**WORDS, **near, "out_ease": out_ease}
+        tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+    made("linear")
+    with pytest.raises(UserError, match="Fix: a larger perspective"):
+        made({"settle": 0.5})
+
+
 def test_small_tilted_words_and_wide_flat_ones_are_not_refused(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=60)
     make(on, tilt_y=80, depth=0.3)
     make(on, words="A WIDE TITLE", size=0.2, perspective=0.3)
+
+
+def test_an_overshooting_curve_near_the_viewer_is_taken_as_before(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=60)
+    curve = [0.34, 1.56, 0.64, 1]
+    flying = {"from_scale": 0, "from_x": -1, "from_tilt_x": 60, "in_time": 0.3}
+    make(on, words="HELLO", size=0.2, perspective=0.3, ease=curve, **flying)
+
+
+def box_at(page, time):
+    seek(page, time)
+    return box_of(page)
+
+
+def transform_at(page, time):
+    seek(page, time)
+    return page.eval_on_selector("#text", "(piece) => piece.style.transform")
+
+
+SETTLING = {"ease": {"settle": 0.2}, "in_time": 1, "from_y": 0.2}
+
+
+def test_a_settling_piece_passes_its_place_and_ends_exactly_on_it(chrome, drawn):
+    page = opened(chrome, **SETTLING)
+    tops = [box_at(page, frame / FPS)[1] for frame in range(31)]
+    rest = box_at(page, LAST_FRAME)[1]
+    page.close()
+    assert min(tops) == pytest.approx(rest - 0.2 * 0.2 * 640, abs=2)
+    assert tops[-1] == pytest.approx(rest, abs=0.01)
+
+
+def test_a_fade_does_not_swing_with_a_settling_ease(chrome, drawn):
+    page = opened(chrome, words="a", piece="word", **SETTLING)
+    found = []
+    for frame in range(31):
+        seek(page, frame / FPS)
+        found.append(opacities(page)[0])
+    page.close()
+    assert found == sorted(found)
+    assert found[15] == pytest.approx(1 - 0.5**3, abs=0.01)
+
+
+def test_a_plate_wipe_does_not_swing_with_a_settling_ease(chrome, drawn):
+    settling = opened(chrome, plate="black", plate_in=1, ease={"settle": 0.5})
+    eased_out = opened(chrome, plate="black", plate_in=1, ease="cubic-out")
+    for time in (0.2, 0.5):
+        seek(settling, time)
+        seek(eased_out, time)
+        assert clips(settling, ".plate") == clips(eased_out, ".plate")
+    settling.close()
+    eased_out.close()
+
+
+@pytest.mark.parametrize(
+    ("settings", "gone_half_way"),
+    [
+        ({"ease": "linear"}, 0.5),
+        ({"ease": "linear", "out_ease": "cubic-in"}, 0.125),
+        ({"ease": "linear", "out_ease": "cubic-out"}, 0.875),
+        ({"ease": {"settle": 0.2}}, 0.125),
+    ],
+)
+def test_out_ease_shapes_leaving_and_after_a_settle_it_is_cubic_in(
+    chrome, drawn, settings, gone_half_way
+):
+    page = opened(chrome, out_time=1, to_y=0.2, **settings)
+    moved = box_at(page, LAST_FRAME - 0.5)[1] - box_at(page, 0.5)[1]
+    page.close()
+    assert moved == pytest.approx(gone_half_way * 0.2 * 640, abs=2)
+
+
+def test_with_trail_the_turn_arrives_after_the_position(chrome, drawn):
+    page = opened(
+        chrome, ease="linear", in_time=0.5, trail=0.5, from_y=0.2, from_turn=90
+    )
+    assert transform_at(page, 0.5) == "translate(0px, 0px) scale(1) rotate(90deg)"
+    assert transform_at(page, 0.75) == "translate(0px, 0px) scale(1) rotate(45deg)"
+    assert transform_at(page, 1) == "translate(0px, 0px) scale(1) rotate(0deg)"
+    page.close()
+
+
+def test_the_time_check_counts_trail_as_part_of_the_arrival(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=10)
+    with pytest.raises(UserError, match="need 0.40 s"):
+        make(on, in_time=0.2, trail=0.2)
+    with pytest.raises(UserError, match=r"in_time \+ trail \+ out_time \(0\.20 s\)"):
+        make(
+            canvas(tmp_path, start=0, end=30),
+            words="a b",
+            piece="word",
+            gap=0.15,
+            in_time=0.1,
+            trail=0.1,
+            one_at_a_time=True,
+        )
+
+
+def test_motion_blur_with_motion_fps_is_refused(tmp_path, drawn):
+    with pytest.raises(UserError, match="held pictures have no movement to blur"):
+        make(canvas(tmp_path), motion_blur=0.5, motion_fps=12)
+
+
+def blur_of(page, time):
+    seek(page, time)
+    return page.eval_on_selector(
+        "#text",
+        """(piece) => {
+          const found = piece.style.filter.match(/url\\("#([^"]+)"\\)/);
+          if (!found) { return null; }
+          const blur = document.getElementById(found[1]).firstElementChild;
+          return blur.getAttribute("stdDeviation").split(" ").map(Number);
+        }""",
+    )
+
+
+SIDEWAYS = {"ease": "linear", "in_time": 1, "from_x": -0.5, "motion_blur": 0.5}
+BLURRED_SIDEWAYS = 0.5 * 360 / FPS * 0.5 / 12**0.5
+
+
+def test_a_piece_moving_sideways_gets_a_sideways_blur_only(chrome, drawn):
+    page = opened(chrome, **SIDEWAYS)
+    assert blur_of(page, 0.5) == pytest.approx([BLURRED_SIDEWAYS, 0], abs=0.01)
+    assert blur_of(page, 1.5) is None
+    page.close()
+
+
+@pytest.mark.parametrize(
+    "turned", [{"angle": 90}, {"from_turn": 90, "to_turn": 90, "trail": 9}]
+)
+def test_keyed_movement_is_blurred_along_the_pieces_own_axes(chrome, drawn, turned):
+    across = keys((0, 0.2), (59, 0.8))
+    page = opened(chrome, x=across, motion_blur=1, in_time=0.1, **turned)
+    sideways, down = blur_of(page, 1)
+    page.close()
+    assert sideways == pytest.approx(0, abs=0.01) and down > 0.5
+
+
+def test_a_piece_without_in_time_or_out_time_is_never_smeared_as_it_cuts(chrome, drawn):
+    page = opened(
+        chrome,
+        words="one two three",
+        piece="word",
+        one_at_a_time=True,
+        gap=0.3,
+        delay=0.1,
+        from_x=-0.5,
+        to_x=0.5,
+        motion_blur=1,
+    )
+    smeared = []
+    for frame in range(60):
+        seek(page, frame / FPS)
+        filters = page.eval_on_selector_all(
+            ".word", "(boxes) => boxes.map((box) => box.style.filter)"
+        )
+        smeared += [frame for found in filters if "url" in found]
+    page.close()
+    assert smeared == []
+
+
+def test_a_key_that_jumps_is_not_blurred(chrome, drawn):
+    jump = [
+        {"at": START, "value": 0.2},
+        {"at": START + 1, "value": 0.8, "ease": "hold"},
+    ]
+    page = opened(chrome, x=jump, motion_blur=1)
+    assert [blur_of(page, frame / FPS) for frame in (29, 30, 31)] == [None] * 3
+    page.close()
+
+
+def test_tilted_letters_on_a_curve_are_blurred_along_their_own_way(chrome, drawn):
+    page = opened(
+        chrome,
+        words="HHH",
+        piece="letter",
+        curve=180,
+        tilt_y=5,
+        from_y=0.5,
+        in_time=1,
+        ease="linear",
+        fade=False,
+        motion_blur=1,
+    )
+    seek(page, 0.5)
+    found = page.eval_on_selector_all(
+        "div",
+        """(boxes) => boxes.map((box) => box.style.filter.match(/#(scene-motion[^"]+)/))
+          .filter(Boolean)
+          .map(([, name]) => document.getElementById(name).firstElementChild
+            .getAttribute("stdDeviation").split(" ").map(Number))""",
+    )
+    page.close()
+    down = 0.5 * 640 / FPS / 12**0.5
+    upright, leaning = sorted(found)
+    assert upright == pytest.approx([0, down], abs=0.25)
+    assert leaning == pytest.approx([down * 3**0.5 / 2, down / 2], abs=0.25)
+
+
+@pytest.mark.parametrize("tilted", [{}, {"tilt_y": 5}])
+def test_the_blur_is_drawn_along_the_movement_and_not_across_it(chrome, drawn, tilted):
+    found = []
+    for motion_blur in (0, 1):
+        settings = {**SIDEWAYS, "from_x": -1, "fade": False, **tilted}
+        page = opened(chrome, words="I", **{**settings, "motion_blur": motion_blur})
+        seek(page, 0.9)
+        found.append(ink(page))
+        page.close()
+    (sharp_left, sharp_top, sharp_right, sharp_bottom), blurred = found
+    left, top, right, bottom = blurred
+    assert left < sharp_left - 2 and right > sharp_right + 2
+    assert (top, bottom) == pytest.approx((sharp_top, sharp_bottom), abs=1)
+
+
+def test_a_page_without_the_new_settings_has_no_blur_and_no_trail(chrome, drawn):
+    page = opened(chrome, ease="cubic-out", in_time=1, from_x=-0.5, from_turn=30)
+    seek(page, 0.5)
+    assert page.query_selector("svg") is None
+    assert page.eval_on_selector("#text", "(t) => t.style.filter") == "none"
+    assert transform_at(page, 0.5) == "translate(-22.5px, 0px) scale(1) rotate(3.75deg)"
+    page.close()

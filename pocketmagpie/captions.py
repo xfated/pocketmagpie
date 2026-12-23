@@ -1,7 +1,7 @@
 import json
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -9,10 +9,20 @@ from typing import Any, NamedTuple, Protocol
 from pydantic import Field
 
 from pocketmagpie import timing
-from pocketmagpie.assemble import Clip, heard_footage, load_revision, reel_starts
+from pocketmagpie.assemble import (
+    Clip,
+    Revision,
+    heard_footage,
+    load_revision,
+    reel_starts,
+)
 from pocketmagpie.download import download
+from pocketmagpie.library import hash_of
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
+from pocketmagpie.sound import Placed, Spoken
+from pocketmagpie.sound.library import read_record, read_sound, sounds
+from pocketmagpie.sound.mix import PlacedSpan, span_of
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     AUTO_LANGUAGE,
@@ -53,10 +63,7 @@ DTW_PRESETS = (
 )
 
 
-class Segment(State):
-    start: Seconds = Field(ge=0)
-    end: Seconds = Field(ge=0)
-    text: str
+class Segment(Spoken):
     words: list[Word] = Field(default_factory=list)
 
 
@@ -68,7 +75,8 @@ class Caption(State):
     start: Seconds
     end: Seconds
     text: str
-    clip: int
+    clip: int | None = None
+    sound: str | None = None
 
 
 class Captions(State):
@@ -319,25 +327,43 @@ def _source(transcriber: Transcriber) -> str:
 
 
 def _cache_path(
-    folder: Folder, file: File, transcriber: Transcriber, language: str
+    folder: Folder, heard: str, transcriber: Transcriber, language: str
 ) -> Path:
     source = _source(transcriber).removeprefix("b2:")[:12]
-    return folder.state / "cache/captions" / f"{file.id}-{source}-{language}.json"
+    return folder.state / "cache/captions" / f"{heard}-{source}-{language}.json"
 
 
-def _timing(clips: list[Clip]) -> str:
-    return fingerprint(
-        [
-            [c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)]
-            + ([c.freeze, c.reverse] if c.freeze or c.reverse else [])
-            + (
-                [c.sound_before, c.sound_after]
-                if c.sound_before or c.sound_after
-                else []
-            )
-            for c in clips
-        ]
-    )
+class _Voice(NamedTuple):
+    use: Placed
+    path: Path
+    lines: list[Spoken] | None
+
+    @property
+    def cache_key(self) -> str:
+        return f"sound-{hash_of(self.path).removeprefix('b2:')}"
+
+
+def _placed_voices(cut: Revision) -> list[_Voice]:
+    found = []
+    for use in cut.sounds:
+        if use.voice:
+            path = sounds.check(use.sound)
+            found.append(_Voice(use, path, read_record(path).lines))
+    return found
+
+
+def _timing(clips: list[Clip], voices: Sequence[_Voice] = ()) -> str:
+    shots = [
+        [c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)]
+        + ([c.freeze, c.reverse] if c.freeze or c.reverse else [])
+        + ([c.sound_before, c.sound_after] if c.sound_before or c.sound_after else [])
+        for c in clips
+    ]
+    placed = [
+        [each.use.sound, each.cache_key, each.use.at, each.use.length, each.use.align]
+        for each in voices
+    ]
+    return fingerprint(shots + ([["voices", placed]] if placed else []))
 
 
 def _speed_fingerprint(speed: Speed) -> object:
@@ -355,7 +381,9 @@ def stored(folder: Folder) -> Captions | None:
     if not path.exists():
         return None
     found = Captions.load(path)
-    return found if found.timing == _timing(load_revision(folder).clips) else None
+    cut = load_revision(folder)
+    timing = _timing(cut.clips, _placed_voices(cut))
+    return found if found.timing == timing else None
 
 
 def _cut_files(folder: Folder, clips: list[Clip]) -> dict[str, tuple[File, Video]]:
@@ -375,8 +403,12 @@ def _cut_files(folder: Folder, clips: list[Clip]) -> dict[str, tuple[File, Video
     return found
 
 
-def to_reel(clips: list[Clip], heard: dict[str, list[Segment]]) -> list[Caption]:
-    found = []
+def to_reel(
+    clips: list[Clip],
+    heard: dict[str, list[Segment]],
+    voices: list[Caption] | None = None,
+) -> list[Caption]:
+    found = list(voices or [])
     for clip, reel_start in reel_starts(clips):
         found += _place(clip, reel_start, heard.get(clip.file, []))
     end = round(sum(clip.length for clip in clips), 3)
@@ -410,10 +442,46 @@ def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Cap
     return found
 
 
+def _voice_captions(
+    voice: _Voice, span: PlacedSpan, lines: Sequence[Spoken]
+) -> list[Caption]:
+    begins, head, played = span
+    found = []
+    for line in lines:
+        first, last = max(line.start, head), min(line.end, played)
+        start = round(begins + first - head, 3)
+        stop = round(begins + last - head, 3)
+        if stop > start:
+            found.append(
+                Caption(start=start, end=stop, text=line.text, sound=voice.use.sound)
+            )
+    return found
+
+
+def _unheard(
+    folder: Folder, voices: list[_Voice], transcriber: Transcriber, language: str
+) -> dict[str, _Voice]:
+    return {
+        each.cache_key: each
+        for each in voices
+        if not each.lines
+        and not _cache_path(folder, each.cache_key, transcriber, language).exists()
+    }
+
+
+def _only_generated_voices_are_audible(cut: Revision, voices: list[_Voice]) -> bool:
+    return (
+        bool(voices)
+        and all(each.lines for each in voices)
+        and all(clip.sound is None for clip in cut.clips)
+    )
+
+
 class Result(NamedTuple):
     captions: Captions
     transcribed: int
     reused: bool
+    not_heard: Sequence[str] = ()
 
 
 def _uncached(
@@ -425,7 +493,7 @@ def _uncached(
     return {
         id: found
         for id, found in files.items()
-        if not _cache_path(folder, found[0], transcriber, language).exists()
+        if not _cache_path(folder, found[0].id, transcriber, language).exists()
     }
 
 
@@ -435,9 +503,14 @@ def pending(
     transcriber: Transcriber | None = None,
 ) -> list[str]:
     transcriber = transcriber or chosen_transcriber()
-    files = _cut_files(folder, load_revision(folder).clips)
-    todo = _uncached(folder, files, transcriber, chosen_language(language))
-    return [file.clip or id for id, (file, _) in todo.items()]
+    language = chosen_language(language)
+    cut = load_revision(folder)
+    files = _cut_files(folder, cut.clips)
+    todo = _uncached(folder, files, transcriber, language)
+    unheard = _unheard(folder, _placed_voices(cut), transcriber, language)
+    return [file.clip or id for id, (file, _) in todo.items()] + [
+        each.use.sound for each in unheard.values()
+    ]
 
 
 def make_captions(
@@ -453,34 +526,69 @@ def make_captions(
     if done and (done.language, done.source) == (language, source):
         return Result(done, 0, reused=True)
     files = _cut_files(folder, cut.clips)
+    voices = _placed_voices(cut)
     todo = _uncached(folder, files, transcriber, language)
+    unheard = _unheard(folder, voices, transcriber, language)
     heard = {
-        id: Transcript.load(_cache_path(folder, file, transcriber, language)).segments
+        id: Transcript.load(
+            _cache_path(folder, file.id, transcriber, language)
+        ).segments
         for id, (file, _) in files.items()
         if id not in todo
     }
-    if todo:
-        transcriber.check_ready()
+    not_heard: list[str] = []
+    if todo or unheard:
+        try:
+            transcriber.check_ready()
+        except UserError:
+            if not _only_generated_voices_are_audible(cut, voices):
+                raise
+            not_heard = [file.clip or id for id, (file, _) in todo.items()]
+            todo = {}
+    if todo or unheard:
         work = folder.state / "cache/captions"
         work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
-            for id, (file, video) in todo.items():
-                heard[id] = transcriber.transcribe(
-                    original(folder, file),
-                    video.start,
-                    video.start + video.duration,
+
+            def transcribe(
+                key: str, source: Path, start: Seconds, end: Seconds
+            ) -> list[Segment]:
+                found = transcriber.transcribe(
+                    source,
+                    start,
+                    end,
                     None if language == AUTO_LANGUAGE else language,
                     Path(scratch),
                 )
-                Transcript(segments=heard[id]).save(
-                    _cache_path(folder, file, transcriber, language)
+                Transcript(segments=found).save(
+                    _cache_path(folder, key, transcriber, language)
                 )
+                return found
+
+            for id, (file, video) in todo.items():
+                heard[id] = transcribe(
+                    file.id,
+                    original(folder, file),
+                    video.start,
+                    video.start + video.duration,
+                )
+            for key, voice in unheard.items():
+                transcribe(key, voice.path, 0, read_sound(voice.path))
+    spoken = []
+    for voice in voices:
+        lines: Sequence[Spoken] = (
+            voice.lines
+            or Transcript.load(
+                _cache_path(folder, voice.cache_key, transcriber, language)
+            ).segments
+        )
+        spoken += _voice_captions(voice, span_of(voice.use, voice.path), lines)
     found = Captions(
-        timing=_timing(cut.clips),
+        timing=_timing(cut.clips, voices),
         language=language,
         model=transcriber.model.stem,
-        source=source,
-        captions=to_reel(cut.clips, heard),
+        source="" if not_heard else source,
+        captions=to_reel(cut.clips, heard, spoken),
     )
     found.save(_captions_path(folder))
-    return Result(found, len(todo), reused=False)
+    return Result(found, len(todo) + len(unheard), reused=False, not_heard=not_heard)

@@ -31,6 +31,9 @@ get-creative skill before you pitch.
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
   lit. Then the transitions and effects, by their names in the tools.
+- How titles, labels and pictures move: one motion style for the whole video, or none, chosen
+  with the motion-styles skill and named in `look` with its reason. Let the pitches differ in
+  it only where their ideas do.
 - Motifs: two to five techniques that come back, each with its sound, if one belongs, and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
   yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
