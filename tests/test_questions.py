@@ -1,14 +1,19 @@
+import fcntl
 import json
+import os
 import shutil
 import threading
+import time
 
 import pytest
 from helpers import fails, ffmpeg, make_trip, pmag, prepare_two_shots
 
+from pocketmagpie import cli, question_media
 from pocketmagpie import questions as asked
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.project import project_folder
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.render import partial_drafts
+from pocketmagpie.state import FolderSettings, is_locked, open_folder
 from pocketmagpie.tools import run_tool
 
 SMALL = {"proxy": {"long_edge": 192}, "draft": {"long_edge": 192}}
@@ -129,15 +134,63 @@ def test_an_options_edit_is_laid_over_the_shared_one(folder):
     )
 
 
-def test_a_trial_needs_no_song(folder):
+def test_a_trial_needs_no_song_even_with_a_start_in_it(folder):
     shutil.rmtree(project_folder(folder) / "audio")
     (project_folder(folder) / "beats.json").unlink()
-    ask({"ask": "This cut?", "show": [{"edit": WHOLE_EDIT}]})
+    ask({"ask": "This cut?", "show": [{"edit": WHOLE_EDIT | {"song_start": 30}}]})
     [video] = asked.question(folder, 1).media.show
     kinds = {
         each["codec_type"] for each in probed(media_file(folder, video))["streams"]
     }
     assert kinds == {"video", "audio"}
+
+
+def test_a_trial_is_checked_in_the_format_it_is_drawn_in(folder):
+    grid = {"from": 0, "to": 1, "columns": 1, "rows": 4, "gap": 0.2}
+    grid["cells"] = [{"clip": "c001", "in": 1}]
+    shown = {"edit": WHOLE_EDIT | {"collages": [grid]}, "at": 0.2}
+    question = {"ask": "This grid?", "format": "landscape_1080", "show": [shown]}
+    assert "gaps leave no room" in fails("ask", json.dumps(question))
+
+
+def test_the_trial_scratch_is_locked_where_every_project_sees_it(folder):
+    with partial_drafts(folder, "trials"):
+        assert is_locked(folder.state / "stamps/trials.lock")
+
+
+@pytest.mark.parametrize(
+    ("given", "value"),
+    [
+        ({"show": [{"reference": "51.50722, -0.12758"}]}, "51.50722"),
+        ({"show": [{"sample": "/home/someone/a"}]}, "someone"),
+        ({"show": [{"sound": "/home/someone/a.wav"}]}, "someone"),
+        ({"show": [{"technique": "/home/someone/a"}]}, "someone"),
+        ({"show": [{"draft": "51.50722, -0.12758"}]}, "51.50722"),
+        ({"options": [{"label": "A", "show": [{"clip": "~someone"}]}] * 2}, "someone"),
+        ({"format": "/home/someone"}, "someone"),
+    ],
+)
+def test_a_place_or_path_as_a_name_is_neither_repeated_nor_logged(folder, given, value):
+    message = fails("ask", json.dumps({"ask": "Which?"} | given))
+    assert "Fix:" in message
+    assert value not in message
+    assert value not in (folder.state / "activity.jsonl").read_text()
+
+
+def test_a_blank_label_is_refused_with_a_fix(folder):
+    question = {"ask": "Which?", "options": [{"label": "  "}, {"label": "B"}]}
+    assert "Fix:" in fails("ask", json.dumps(question))
+
+
+def test_a_sheet_that_can_not_be_shared_leaves_no_open_question(folder, monkeypatch):
+    def full(*args):
+        raise OSError("No space left")
+
+    monkeypatch.setattr(question_media, "share_sheet", full)
+    with pytest.raises(OSError, match="No space"):
+        question_media.ask(folder, '{"ask": "This?", "show": [{"clip": "c001"}]}')
+    [found] = asked.questions(folder)
+    assert found.state == "withdrawn"
 
 
 def test_other_is_refused_as_an_option(folder):
@@ -224,3 +277,47 @@ def test_two_projects_of_a_folder_keep_their_pictures_apart(folder):
     assert first.id == second.id
     assert first.media.folder != second.media.folder
     assert asked.media_path(folder, first.media, "1.jpg").is_file()
+
+
+@pytest.mark.parametrize("command", [["wait", 1], ["list"]])
+def test_an_answer_stays_unread_when_it_can_not_be_printed(
+    folder, monkeypatch, command
+):
+    open_question()
+    asked.answer_question(folder, 1, [1], None)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+
+    def gone(result):
+        raise BrokenPipeError
+
+    monkeypatch.setattr(cli, "_print_json", gone)
+    fails("questions", *command)
+    assert not asked.question(folder, 1).read
+
+
+def test_a_wait_whose_parent_has_gone_stops_without_reading(folder, monkeypatch):
+    open_question()
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    parents = iter([100])
+    monkeypatch.setattr(os, "getppid", lambda: next(parents, 1))
+    began = time.monotonic()
+    assert "Fix:" in fails("questions", "wait", 1, "--seconds", 20)
+    assert time.monotonic() - began < 5
+    assert asked.question(folder, 1).state == "open"
+
+
+@pytest.mark.parametrize(("who", "held"), [("claude", True), ("you-terminal", False)])
+def test_only_claude_says_that_it_waits(folder, monkeypatch, who, held):
+    open_question()
+    monkeypatch.setenv("PMAG_ACTOR", who)
+    seen = []
+
+    def look_then_answer():
+        seen.append(is_locked(asked.wait_lock(folder, 1), fcntl.LOCK_EX))
+        asked.answer_question(folder, 1, [1], None)
+
+    later = threading.Timer(0.2, look_then_answer)
+    later.start()
+    asked.wait_for(folder, 1, 20)
+    later.join()
+    assert seen == [held]

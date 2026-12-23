@@ -39,6 +39,7 @@ from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
+from pocketmagpie.questions import questions
 from pocketmagpie.send_request import QUOTED_INDENT
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
@@ -447,12 +448,12 @@ def _brief_line(found: Brief) -> str:
     return "Brief: " + "; ".join(parts)
 
 
-def _waiting_lines(found: pipeline.Status) -> list[str]:
+def _waiting_lines(folder: Folder, found: pipeline.Status) -> list[str]:
     return [
         f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
-    ] + [_question_line(ask) for ask in found.open_questions]
+    ] + [_question_line(each.ask) for each in questions(folder) if each.state == "open"]
 
 
 def _question_line(ask: str) -> str:
@@ -494,7 +495,7 @@ def _status_lines(folder: Folder, port: int) -> list[Text | str]:
         f"Next: {found.next.replace('pmag ', '/', 1)}"
         if found.next
         else "Everything is up to date.",
-        *_waiting_lines(found),
+        *_waiting_lines(folder, found),
         *_watching_lines(folder),
         *_health_lines(folder),
         _app_line(port),

@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shlex
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from contextvars import ContextVar
@@ -6660,6 +6661,11 @@ def _question_text(shown: dict[str, Any]) -> str:
     return line
 
 
+def _mark_read_once_shown(folder: Folder, found: list[Question]) -> None:
+    sys.stdout.flush()
+    mark_read(folder, found)
+
+
 @app.command("ask")
 def ask_(
     text: Annotated[str, typer.Argument(help="The question, as JSON.")],
@@ -6686,6 +6692,7 @@ def ask_(
     found = wait_for_answer(folder, made.id, wait)
     extra = {"sheet": str(sheet) if sheet else None}
     _print_question(found, extra, as_json)
+    _mark_read_once_shown(folder, [found])
 
 
 @questions_group.command("list")
@@ -6712,7 +6719,7 @@ def list_questions(
             say(_question_text(row))
         if not rows:
             say("No questions are waiting.")
-    mark_read(folder, found)
+    _mark_read_once_shown(folder, found)
 
 
 @questions_group.command("wait")
@@ -6724,8 +6731,10 @@ def wait_for_a_question(
     as_json: Json = False,
 ) -> None:
     """Wait for the answer to a question. Its state stays open if none comes."""
-    found = wait_for_answer(announced_folder(), id_, seconds)
+    folder = announced_folder()
+    found = wait_for_answer(folder, id_, seconds)
     _print_question(found, {}, as_json)
+    _mark_read_once_shown(folder, [found])
 
 
 @questions_group.command("answer")

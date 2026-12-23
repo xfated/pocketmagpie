@@ -1,8 +1,10 @@
+import fcntl
+import os
 import re
 import secrets
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -12,7 +14,6 @@ from pydantic import AwareDatetime, Field, field_validator, model_validator
 from pocketmagpie.notes import checked_text
 from pocketmagpie.project import project_folder
 from pocketmagpie.state import (
-    Busy,
     Folder,
     Seconds,
     State,
@@ -257,13 +258,21 @@ def _still_open(found: Question) -> None:
 
 
 def answer_question(
-    folder: Folder, id_: int, picked: list[int], words: str | None
+    folder: Folder,
+    id_: int,
+    picked: list[int],
+    words: str | None,
+    key: str | None = None,
 ) -> Question:
     said = _one_line(words or "")
     checked = checked_text(said, LONGEST_WORDS, "The answer") if said else None
     chosen = sorted(set(picked))
     with _changed(folder) as kept:
         found = _among(kept, id_)
+        if key is not None and key != found.media.folder:
+            raise UserError(
+                "That question is no longer on the page. Fix: reload the page"
+            )
         _still_open(found)
         if not chosen and not checked:
             raise UserError("An answer is empty. Fix: pick an option, or give words")
@@ -318,30 +327,33 @@ def wait_lock(folder: Folder, id_: int) -> Path:
     return project_folder(folder) / f"stamps/question-{id_}.wait"
 
 
-@contextmanager
-def _telling_that_claude_waits(folder: Folder, id_: int) -> Iterator[None]:
-    held = locked(wait_lock(folder, id_), patience=0)
-    try:
-        held.__enter__()
-    except Busy:
-        yield
-        return
-    try:
-        yield
-    finally:
-        held.__exit__(None, None, None)
+def _telling_that_claude_waits(
+    folder: Folder, id_: int
+) -> AbstractContextManager[None]:
+    if actor() != "claude":
+        return nullcontext()
+    return locked(wait_lock(folder, id_), kind=fcntl.LOCK_SH)
 
 
 def wait_for(folder: Folder, id_: int, seconds: float) -> Question:
     end = time.monotonic() + seconds
+    parent = os.getppid()
     found = question(folder, id_)
     if found.state == "open" and seconds > 0:
         with _telling_that_claude_waits(folder, id_):
-            while found.state == "open" and time.monotonic() < end:
+            while (
+                found.state == "open"
+                and time.monotonic() < end
+                and os.getppid() == parent
+            ):
                 time.sleep(WAIT_POLL_SECONDS)
                 found = question(folder, id_)
+        if os.getppid() != parent:
+            raise UserError(
+                "Stopped waiting, because the program that asked has gone. Fix: "
+                "pmag questions --json"
+            )
         found = question(folder, id_)
-    mark_read(folder, [found])
     return found
 
 

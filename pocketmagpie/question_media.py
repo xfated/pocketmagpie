@@ -32,6 +32,7 @@ from pocketmagpie.questions import (
     add_question,
     media_folder,
     media_path,
+    withdraw_question,
 )
 from pocketmagpie.reference import reference_path
 from pocketmagpie.render import (
@@ -66,6 +67,8 @@ NOT_PLAIN = re.compile(r"://|www\.|</?[A-Za-z!]|(?:^|\s)(?:~|\.{1,2})?/[^\s/]+/"
 
 
 def _plain(text: str, limit: int, noun: str, minimum: int = 0) -> str:
+    if minimum and not text.strip():
+        raise UserError(f"{noun} is blank. Fix: give it some words")
     checked = checked_text(text, limit, noun, minimum)
     if NOT_PLAIN.search(checked):
         raise UserError(
@@ -98,7 +101,21 @@ def _refuse_places(given: dict[str, Any] | None) -> None:
             )
 
 
+NAMES_SHOWN = ("clip", "draft", "reference", "technique", "sample", "sound")
+# A name has none of these. Refused before a lookup can repeat it into activity.jsonl.
+PATH_SIGNS = re.compile(r"[/\\~]|^\.")
+
+
+def _refuse_a_path_or_place(value: str | None, noun: str) -> None:
+    if value and (place_rule(value) or PATH_SIGNS.search(value)):
+        raise UserError(
+            f"{noun} is a name, not a path or a place. Fix: give the name alone"
+        )
+
+
 def _checked_shown(shown: Shown) -> Shown:
+    for name in NAMES_SHOWN:
+        _refuse_a_path_or_place(getattr(shown, name), f"A picture's {name}")
     _refuse_places(shown.edit)
     caption = _optional(shown.caption, LONGEST_CAPTION, "A caption")
     return shown.model_copy(update={"caption": caption})
@@ -133,6 +150,7 @@ def checked_draft(text: str) -> QuestionDraft:
             'with "ask"'
         ) from None
     _refuse_places(draft.edit)
+    _refuse_a_path_or_place(draft.format, "The format")
     return draft.model_copy(
         update={
             "ask": _plain(draft.ask, LONGEST_ASK, "The question", minimum=1),
@@ -435,6 +453,10 @@ def ask(folder: Folder, text: str) -> tuple[Question, Path | None]:
         added = add_question(folder, draft, media, made)
     if sheet is None:
         return added, None
-    path = media_path(folder, added.media, f"question-{added.id}.jpg")
-    replace_file(path, sheet)
-    return added, share_sheet(folder, path)
+    try:
+        path = media_path(folder, added.media, f"question-{added.id}.jpg")
+        replace_file(path, sheet)
+        return added, share_sheet(folder, path)
+    except BaseException:
+        withdraw_question(folder, added.id)
+        raise

@@ -66,6 +66,7 @@ from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
 from pocketmagpie.project import (
+    ProjectSettings,
     SongSettings,
     change_settings,
     project_folder,
@@ -83,6 +84,7 @@ from pocketmagpie.song import (
     Song,
     Time,
     analyse_song,
+    analysis_path,
     load_song,
     read_length,
     song_step,
@@ -644,13 +646,17 @@ class Checked(NamedTuple):
 
 
 def _checked(
-    folder: Folder, text: str, settings: SongSettings, song: Song, old: Revision | None
+    folder: Folder,
+    text: str,
+    settings: ProjectSettings,
+    song: Song,
+    old: Revision | None,
 ) -> Checked:
     fps = presets(folder).defaults.fps
-    plan, heard, beats = _plan(text, settings, song, fps)
+    plan, heard, beats = _plan(text, settings.song, song, fps)
     problems: list[str] = []
     if plan.clips is not None:
-        clips, cuts = _clips(folder, plan, beats, problems)
+        clips, cuts = _clips(folder, settings, plan, beats, problems)
     elif old:
         clips = old.clips
         cuts = [round(t, 6) for t in accumulate(clip.length for clip in clips)]
@@ -660,18 +666,24 @@ def _checked(
     end = length if not problems else LONGEST_TIME_SECONDS
     added = None if plan.effects is None else _effects(plan, end, beats, problems)
     kept_effects = added if added is not None else old.effects if old else []
-    laid = None if plan.insets is None else _insets(folder, plan, beats, end, problems)
+    laid = (
+        None
+        if plan.insets is None
+        else _insets(folder, settings, plan, beats, end, problems)
+    )
     gathered = (
-        None if plan.collages is None else _collages(folder, plan, beats, end, problems)
+        None
+        if plan.collages is None
+        else _collages(folder, settings, plan, beats, end, problems)
     )
     placed = None if plan.sounds is None else _sounds(plan, beats, problems)
     mixed = None if plan.mix is None else _mix(plan, beats, problems)
     if plan.clips is not None and not problems:
-        problems += _unjoinable(folder, clips, cuts)
-        problems += _out_of_reach(folder, clips, cuts)
+        problems += _unjoinable(folder, settings, clips, cuts)
+        problems += _out_of_reach(folder, settings, clips, cuts)
     warnings: list[str] = []
     if not problems:
-        astray = _astray(folder, clips, cuts, kept_effects)
+        astray = _astray(folder, settings, clips, cuts, kept_effects)
         if added is None:
             warnings += astray
         else:
@@ -710,16 +722,20 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         song = load_song(folder)
         settings = project_settings(folder)
         old = last_revision(folder)
-        checked = _checked(folder, text, settings.song, song, old)
-        plan, heard, clips, cuts = (
-            checked.plan,
-            checked.heard,
-            checked.clips,
-            checked.cuts,
-        )
-        added, laid, gathered = checked.added, checked.laid, checked.gathered
-        placed, mixed = checked.placed, checked.mixed
-        kept_effects, length = checked.kept_effects, cuts[-1]
+        (
+            plan,
+            heard,
+            clips,
+            cuts,
+            added,
+            kept_effects,
+            laid,
+            gathered,
+            placed,
+            mixed,
+            warnings,
+        ) = _checked(folder, text, settings, song, old)
+        length = cuts[-1]
         counted = Beats.counted(song, heard.start)
         bars = [
             number
@@ -738,7 +754,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             cuts=cuts,
             bars=bars,
             warnings=[
-                *checked.warnings,
+                *warnings,
                 *moves_past_the_picture(folder, clips, cuts),
                 *(
                     each.text
@@ -817,21 +833,19 @@ def _stand_in_song() -> Song:
 
 
 def trial(folder: Folder, given: dict[str, Any], format_: str) -> Revision:
-    settings = project_settings(folder)
-    heard_song = (project_folder(folder) / "beats.json").exists()
+    settings = project_settings(folder).model_copy(update={"formats": [format_]})
+    heard_song = analysis_path(folder).exists()
     song = load_song(folder) if heard_song else _stand_in_song()
     if not heard_song:
         settings = settings.model_copy(update={"song": SongSettings()})
-    checked = _checked(folder, json.dumps(given), settings.song, song, None)
+    checked = _checked(folder, json.dumps(given), settings, song, None)
     length = checked.cuts[-1]
     if length > LONGEST_TRIAL_SECONDS + ROUNDED_TIME_SECONDS:
         raise UserError(
             f"A picture of an edit is at most {LONGEST_TRIAL_SECONDS} s, and this is "
             f"{length:.2f} s. Fix: make the edit shorter"
         )
-    settings = settings.model_copy(
-        update={"song": checked.heard, "length": length, "formats": [format_]}
-    )
+    settings = settings.model_copy(update={"song": checked.heard, "length": length})
     clips, laid, gathered = framed_parts(
         folder, settings, checked.clips, checked.laid or [], checked.gathered or []
     )
@@ -925,13 +939,18 @@ def _effects(
 
 
 def _insets(
-    folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
+    folder: Folder,
+    settings: ProjectSettings,
+    plan: Plan,
+    beats: Beats,
+    length: float,
+    problems: list[str],
 ) -> list[insets.Inset]:
     where = _Where(
         folder,
         {file.clip: file for file in videos(folder) if file.clip},
         load_shots(folder).lengths,
-        output_fps(folder, project_settings(folder)),
+        output_fps(folder, settings),
         presets(folder),
         beats,
         length,
@@ -952,7 +971,12 @@ def _insets(
 
 
 def _collages(
-    folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
+    folder: Folder,
+    settings: ProjectSettings,
+    plan: Plan,
+    beats: Beats,
+    length: float,
+    problems: list[str],
 ) -> list[collage.Collage]:
     files = {file.clip: file for file in videos(folder) if file.clip}
     footage = collage.Footage(
@@ -973,30 +997,34 @@ def _collages(
         made, wrong = collage.gathered(each, footage)
         problems += [f"{label}: {text}" for text in wrong]
         if made:
-            problems += _crowded_by_gaps(folder, made, label)
-            problems += _opens_into_bars(folder, made, label)
+            problems += _crowded_by_gaps(folder, settings, made, label)
+            problems += _opens_into_bars(folder, settings, made, label)
             found.append(made)
     return found
 
 
-def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+def _crowded_by_gaps(
+    folder: Folder, settings: ProjectSettings, made: collage.Collage, label: str
+) -> list[str]:
     return [
         f"{label}: in {name} the gaps leave no room for the cells. Fix: a smaller "
         "gap, fewer columns or rows, or a bigger area"
-        for name, shape in _format_shapes(folder).items()
+        for name, shape in _format_shapes(folder, settings).items()
         if not collage.gaps_leave_room(made, shape)
     ]
 
 
-def _opens_into_bars(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+def _opens_into_bars(
+    folder: Folder, settings: ProjectSettings, made: collage.Collage, label: str
+) -> list[str]:
     if not made.opens:
         return []
     cell = made.cells[made.opens.cell - 1]
-    styles, settings = presets(folder).formats, project_settings(folder)
+    styles = presets(folder).formats
     return [
         f"{label}: in {name} the clip fits the frame, and a cell can only open into "
         "one that fills it. Fix: use a format or crop that fills, or leave out opens"
-        for name in _format_shapes(folder)
+        for name in _format_shapes(folder, settings)
         if fits_whole(
             cell.crops.get(name),
             styles[name].mode or settings.framing.default_mode,
@@ -1018,14 +1046,16 @@ def _opens_facts(found: list[collage.Collage]) -> list[OpensFacts]:
     ]
 
 
-def _format_shapes(folder: Folder) -> dict[str, tuple[float, float]]:
+def _format_shapes(
+    folder: Folder, settings: ProjectSettings
+) -> dict[str, tuple[float, float]]:
     styles = presets(folder).formats
-    names = project_settings(folder).formats or presets(folder).defaults.formats
+    names = settings.formats or presets(folder).defaults.formats
     return {name: styles[name].shape() for name in names if name in styles}
 
 
 def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]:
-    shapes = _format_shapes(folder)
+    shapes = _format_shapes(folder, project_settings(folder))
     return [
         CellFacts(
             collage=number,
@@ -1469,8 +1499,10 @@ class Joins(NamedTuple):
     fps: float
 
 
-def _joins(folder: Folder, clips: list[Clip], cuts: list[float]) -> Joins:
-    fps = output_fps(folder, project_settings(folder))
+def _joins(
+    folder: Folder, settings: ProjectSettings, clips: list[Clip], cuts: list[float]
+) -> Joins:
+    fps = output_fps(folder, settings)
     edges = [frame_at(cut, fps) for cut in (0.0, *cuts)]
     counts = [b - a for a, b in pairwise(edges)]
     windows, refused = plan_windows(clips, counts, fps, load_shots(folder).lengths)
@@ -1478,23 +1510,31 @@ def _joins(folder: Folder, clips: list[Clip], cuts: list[float]) -> Joins:
 
 
 def _astray(
-    folder: Folder, clips: list[Clip], cuts: list[float], uses: list[effects.Use]
+    folder: Folder,
+    settings: ProjectSettings,
+    clips: list[Clip],
+    cuts: list[float],
+    uses: list[effects.Use],
 ) -> list[str]:
     if not any(use.settings.get("object") for use in uses):
         return []
-    joins = _joins(folder, clips, cuts)
+    joins = _joins(folder, settings, clips, cuts)
     return object_problems(uses, joins.counts, joins.windows, joins.fps)
 
 
-def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
-    refused = _joins(folder, clips, cuts).refused
+def _unjoinable(
+    folder: Folder, settings: ProjectSettings, clips: list[Clip], cuts: list[float]
+) -> list[str]:
+    refused = _joins(folder, settings, clips, cuts).refused
     last = last_shot_problem(clips[-1]) if clips else None
     return [*refused, *([last] if last else [])]
 
 
-def _out_of_reach(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+def _out_of_reach(
+    folder: Folder, settings: ProjectSettings, clips: list[Clip], cuts: list[float]
+) -> list[str]:
     lengths = load_shots(folder).lengths
-    frame = 1 / output_fps(folder, project_settings(folder))
+    frame = 1 / output_fps(folder, settings)
     found = []
     spans = pairwise([0.0, *cuts])
     for number, (clip, span) in enumerate(zip(clips, spans, strict=True), 1):
@@ -1586,12 +1626,16 @@ def _moment_end(last: Seconds, fps: float, length: Seconds) -> Seconds:
 
 
 def _clips(
-    folder: Folder, plan: Plan, beats: Beats, problems: list[str]
+    folder: Folder,
+    settings: ProjectSettings,
+    plan: Plan,
+    beats: Beats,
+    problems: list[str],
 ) -> tuple[list[Clip], list[float]]:
     fps = beats.fps
     files = {file.clip: file for file in videos(folder)}
     lengths = load_shots(folder).lengths
-    output = output_fps(folder, project_settings(folder))
+    output = output_fps(folder, settings)
     formats = presets(folder)
     clips: list[Clip] = []
     cuts: list[float] = []
