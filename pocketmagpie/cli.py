@@ -1982,9 +1982,11 @@ def build(
     matte's settings) as parts of the frame, and the inset shows the part under its
     box, while its picture still fills the box. So the cells of a grid with the same
     line keys fit with no gap, also where the lines bend, and `outline` follows the
-    lines, not the box. It needs `matte`, a box that lies inside the frame and has no
-    keys for x, y, scale or rotation (opacity can), no `window`, and no matte cut from
-    the inset's own clip.
+    lines, not the box. x and y of its box can be keys, and the box can reach outside
+    the frame: the matte stays put on the frame while the box slides under it, so a box
+    can slide out while a matte of a line bends its lower edge. It needs `matte`, no
+    keys for scale or rotation (opacity can), no rotation or motion_blur, no `window`,
+    and no matte cut from the inset's own clip.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's

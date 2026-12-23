@@ -280,9 +280,11 @@ class Laid(State):
         "are drawn at the frame's size, so every place and size of theirs is a part "
         "of the frame, and the inset shows the part that lies under its box. So the "
         "cells of a grid whose lines bend share one line's keys and fit with no gap. "
-        "outline then follows the matte and not the box. Needs matte. The box can't "
-        "move, scale or turn by keys and must lie inside the frame. Not with window, "
-        "or a matte cut from the inset's own clip.",
+        "outline then follows the matte and not the box. Needs matte. x and y of the "
+        "box can be keys, and the box can reach outside the frame: the matte stays "
+        "put on the frame while the box slides under it. The box can't have keyed "
+        "scale or rotation, a rotation or motion_blur. Not with window, or a matte "
+        "cut from the inset's own clip.",
     )
     window: bool = Field(
         default=False,
@@ -1302,19 +1304,20 @@ def _matte_over_problem(each: Laid) -> str | None:
             f"the {each.matte.matte} matte is cut from the inset's own clip, so it "
             "lies where the picture does. Fix: leave out matte_over"
         )
-    for name in ("x", "y", "scale", "rotation"):
+    for name in ("scale", "rotation"):
         if isinstance(getattr(each.box, name), list):
             return (
                 f"keys of {name} are not allowed with matte_over frame, because "
-                f"the matte stays on the frame. Fix: give {name} as one number, or "
-                "leave out matte_over"
+                f"only x and y can move under the matte. Fix: give {name} as one "
+                "number, or leave out matte_over"
             )
-    if _reaches_outside_the_frame(each.box):
-        return (
-            "the box reaches outside the frame, where a matte over the frame is not "
-            "drawn. Fix: move or shrink the box to lie inside the frame, or leave "
-            "out matte_over"
-        )
+    for name in ("rotation", "motion_blur"):
+        if getattr(each.box, name):
+            return (
+                f"{name} is not allowed with matte_over frame, because it would "
+                f"move the matte with the picture. Fix: leave out {name}, or "
+                "matte_over"
+            )
     return None
 
 

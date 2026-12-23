@@ -56,6 +56,8 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
+SNAPS_IN_A_PIXEL = 256
+PAD_SPARE_PIXELS = 2
 
 
 class Layer(NamedTuple):
@@ -598,7 +600,11 @@ def _shadow_chain(
     assert inset.shadow
     label = f"shadow{number}"
     shape = _shadow_cast(inset, scene.frame[1])
-    still = not inset.paint and all(mask.matte == STILL_MATTE for mask in inset.mattes)
+    still = (
+        not inset.paint
+        and not _slides_under_its_matte(inset)
+        and all(mask.matte == STILL_MATTE for mask in inset.mattes)
+    )
     if still:
         outline += ",trim=end_frame=1"
     canvas = _canvas(on, scene)
@@ -768,13 +774,55 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), surround)
 
 
-def _cut_to_the_box(inset: Inset, frame: tuple[int, int]) -> str:
+def _slides_under_its_matte(inset: Inset) -> bool:
+    box = inset.box
+    keyed = isinstance(box.x, list) or isinstance(box.y, list)
+    return inset.matte_over == "frame" and keyed
+
+
+def _cut_to_the_box(on: Placed, scene: Scene, shot_first: int) -> str:
+    inset = on.layer.inset
     if inset.matte_over == "box":
         return ""
-    across, down = _box_spans(inset, frame)
+    if not _slides_under_its_matte(inset):
+        across, down = _box_spans(inset, scene.frame)
+        inside = all(
+            span.start >= 0 and span.stop <= edge
+            for span, edge in zip((across, down), scene.frame, strict=True)
+        )
+        if inside:
+            return (
+                f",crop={across.stop - across.start}:{down.stop - down.start}"
+                f":{across.start}:{down.start}"
+            )
+    return _padded_cut(on, scene, shot_first)
+
+
+# crop moves a cut that reaches past an edge back inside, so the matte is padded first.
+def _padded_cut(on: Placed, scene: Scene, shot_first: int) -> str:
+    inset = on.layer.inset
+    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    pads, starts, padded = [], [], []
+    for frame_edge, box_edge, keys in zip(
+        scene.frame, size, (inset.box.x, inset.box.y), strict=True
+    ):
+        at = on_frames(keys, scene.fps, POSITION)
+        reached = [
+            math.trunc(frame_edge * at(frame) - box_edge / 2)
+            for frame in range(on.first, on.stop)
+        ]
+        before = max(0, -min(reached)) + PAD_SPARE_PIXELS
+        after = max(0, max(reached) + box_edge - frame_edge) + PAD_SPARE_PIXELS
+        pads.append(before)
+        padded.append(before + frame_edge + after)
+    time = f"((n+{on.first - shot_first})/{scene.fps}+{shot_first / scene.fps:.6f})"
+    for centre, box_edge, before in zip(
+        _centre_at(inset, scene, scene.frame, time), size, pads, strict=True
+    ):
+        starts.append(f"trunc({centre}-{box_edge}/2)+{before}")
     return (
-        f",crop={across.stop - across.start}:{down.stop - down.start}"
-        f":{across.start}:{down.start}"
+        f",pad={padded[0]}:{padded[1]}:{pads[0]}:{pads[1]},"
+        f"crop={size[0]}:{size[1]}:x='{starts[0]}':y='{starts[1]}'"
     )
 
 
@@ -1016,7 +1064,7 @@ def _chain(
     outline = f"[inset{number}_outline]null"
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
-        cut_to_box = _cut_to_the_box(inset, scene.frame)
+        cut_to_box = _cut_to_the_box(on, scene, shot_first)
         if inset.outline:
             picture, matte = _outlined(
                 picture,
@@ -1062,12 +1110,26 @@ def _enabled_while_on(on: Placed, scene: Scene, shot_first: int) -> str:
 
 
 def _centre(on: Placed, scene: Scene, shot_first: int) -> tuple[str, str]:
-    box = on.layer.inset.box
     time = f"(t+{shot_first / scene.fps:.6f})"
-    return (
-        f"main_w*({expression(box.x, scene.fps, POSITION, variable=time)})",
-        f"main_h*({expression(box.y, scene.fps, POSITION, variable=time)})",
+    return _centre_at(on.layer.inset, scene, ("main_w", "main_h"), time)
+
+
+def _centre_at(
+    inset: Inset, scene: Scene, frame: tuple[str, str] | tuple[int, int], time: str
+) -> tuple[str, str]:
+    x, y = (
+        f"{edge}*({expression(keys, scene.fps, POSITION, variable=time)})"
+        for edge, keys in zip(frame, (inset.box.x, inset.box.y), strict=True)
     )
+    if not _slides_under_its_matte(inset):
+        return x, y
+    return _snapped(x), _snapped(y)
+
+
+# overlay takes a frame's time from its timestamp and crop counts frames, which can
+# differ in the last bit of a double: enough to truncate a whole-pixel place to two different pixels.
+def _snapped(pixels: str) -> str:
+    return f"round(({pixels})*{SNAPS_IN_A_PIXEL})/{SNAPS_IN_A_PIXEL}"
 
 
 def _overlay_at(x: str, y: str, shown: str) -> str:
