@@ -1,14 +1,16 @@
-import { $, ask, askAndWait, el, say, shownFolder } from "./common.js";
+import { $, ask, askAndWait, draw, el, say, shownFolder } from "./common.js";
 
 const NEXT = {
-  waiting: "Saved. Claude is waiting for it and carries on now.",
-  told: "Saved. Claude has been told and carries on from your answer.",
-  later: "Saved. Claude couldn't be told from here, so it reads your answer when you next write to it in its terminal.",
+  waiting: () => "Saved. Claude is waiting for it and carries on.",
+  told: () => "Saved. Telling Claude…",
+  later: ({ why }) => why,
 };
+const CLOSED = "Claude closed this question.";
 const LAID_OUT = new Set(["picture", "video"]);
 
 const drawn = new Map();
 const sent = new Set();
+const telling = new Map();
 let page = null;
 let open = 0;
 
@@ -18,10 +20,11 @@ export async function refresh() {
   const found = await ask("/api/questions");
   if (!found) return false;
   page ??= build();
-  const asked = found.open.filter(({ id }) => !sent.has(id));
+  const asked = found.open.filter(({ key }) => !sent.has(key));
   open = asked.length;
   arrange(asked);
   page.none.hidden = drawn.size > 0;
+  followUp(found.answered);
   showAnswers(found.answered);
   return true;
 }
@@ -35,26 +38,49 @@ function build() {
 }
 
 function arrange(asked) {
-  const ids = new Set(asked.map(({ id }) => id));
-  for (const [id, node] of drawn) {
-    if (ids.has(id) || sent.has(id)) continue;
-    node.remove();
-    drawn.delete(id);
+  const keys = new Set(asked.map(({ key }) => key));
+  for (const [key, node] of drawn) {
+    if (keys.has(key) || sent.has(key) || node.dataset.closed) continue;
+    if (holdsAnAnswer(node)) close(node);
+    else {
+      node.remove();
+      drawn.delete(key);
+    }
   }
   for (const question of asked) {
-    if (drawn.has(question.id)) continue;
-    const node = draw(question);
-    drawn.set(question.id, node);
+    if (drawn.has(question.key)) continue;
+    const node = questionNode(question);
+    drawn.set(question.key, node);
     page.list.append(node);
   }
 }
 
-function draw(question) {
-  const { id, several } = question;
+const holdsAnAnswer = (node) =>
+  node.querySelector(".ask-mark:checked") !== null || node.querySelector(".ask-words").value.trim() !== "";
+
+function close(node) {
+  node.dataset.closed = "yes";
+  node.querySelector(".ask-send").disabled = true;
+  node.querySelector(".ask-words").readOnly = true;
+  node.querySelector(".ask-bar").before(el("p", { className: "ask-next", role: "status" }, CLOSED));
+}
+
+function followUp(answered) {
+  for (const { key, read, problem } of answered) {
+    const line = telling.get(key);
+    if (!line) continue;
+    if (read) line.textContent = "Claude has your answer.";
+    else if (problem) line.textContent = `Your answer is saved, but Claude didn't get it: ${problem}`;
+    if (read || problem) telling.delete(key);
+  }
+}
+
+function questionNode(question) {
+  const { id, key, several } = question;
   const node = el("section", { className: "ask-question" });
   const words = el("textarea", {
     className: "ask-words",
-    id: `ask-${id}-words`,
+    id: `ask-${key}-words`,
     placeholder: "Type your own answer",
     maxLength: 1000,
     rows: 3,
@@ -73,19 +99,18 @@ function draw(question) {
     ...cards,
     other,
   );
-  options.setAttribute("aria-labelledby", `ask-${id}-title`);
+  options.setAttribute("aria-labelledby", `ask-${key}-title`);
   const form = el(
     "form",
-    { className: "ask-form" },
+    {},
     several && el("p", { className: "ask-hint" }, "Pick as many as you like."),
     options,
     el("div", { className: "ask-bar" }, send),
   );
   const picked = () => [...form.querySelectorAll(".ask-mark:checked")].map((mark) => Number(mark.value));
-  const check = () => (send.disabled = !picked().length && !words.value.trim());
+  const check = () => (send.disabled = Boolean(node.dataset.closed) || (!picked().length && !words.value.trim()));
   if (!several) letUnpick(form, check);
   form.oninput = check;
-  form.onchange = check;
   words.onkeydown = (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.requestSubmit(send);
   };
@@ -93,19 +118,17 @@ function draw(question) {
     event.preventDefault();
     if (send.disabled) return;
     send.disabled = true;
-    const body = { folder: shownFolder(), id, picked: picked(), words: words.value.trim() || null };
-    sent.add(id);
+    const body = { folder: shownFolder(), id, key, picked: picked(), words: words.value.trim() || null };
+    sent.add(key);
     const result = await askAndWait("/api/question/answer", body);
     if (!result) {
-      sent.delete(id);
+      sent.delete(key);
       return check();
     }
     say("");
-    open = Math.max(0, open - 1);
-    node.replaceChildren(
-      title(question),
-      el("p", { className: "ask-next", role: "status" }, NEXT[result.claude] ?? "Saved."),
-    );
+    const next = el("p", { className: "ask-next", role: "status" }, NEXT[result.claude](result));
+    if (result.claude === "told") telling.set(key, next);
+    node.replaceChildren(title(question), next);
     node.scrollIntoView({ block: "nearest" });
   };
   node.append(
@@ -117,7 +140,7 @@ function draw(question) {
   return node;
 }
 
-const title = ({ id, ask: text }) => el("h2", { className: "ask-title", id: `ask-${id}-title` }, text);
+const title = ({ key, ask: text }) => el("h2", { className: "ask-title", id: `ask-${key}-title` }, text);
 
 function letUnpick(form, changed) {
   let last = null;
@@ -129,17 +152,17 @@ function letUnpick(form, changed) {
   });
 }
 
-function shared(show = []) {
+function shared(show) {
   if (!show.length) return null;
   return el("div", { className: "ask-shared" }, ...show.map((item) => captioned(item, preview(item))));
 }
 
-function card({ id, several }, { number, label, detail, show = [] }, node) {
+function card({ key, several }, { number, label, detail, show }, node) {
   const mark = el("input", {
     type: several ? "checkbox" : "radio",
     className: "ask-mark",
-    name: `ask-${id}`,
-    id: `ask-${id}-${number}`,
+    name: `ask-${key}`,
+    id: `ask-${key}-${number}`,
     value: number,
   });
   const media = show.map((item) => {
@@ -193,18 +216,13 @@ function shapeFrom(media, node) {
     node.dataset.shape = shape;
     node.style.setProperty("--ask-shape", shape);
     node.classList.toggle("ask-tall", shape < 1);
-    node.classList.toggle("ask-wide", shape >= 1);
   };
   media.addEventListener(media.tagName === "IMG" ? "load" : "loadedmetadata", learn);
 }
 
 function showAnswers(answered) {
-  const place = page.answers;
-  const text = JSON.stringify(answered);
-  place.hidden = !answered.length;
-  if (place.drawn === text) return;
-  place.drawn = text;
-  place.replaceChildren(el("summary", {}, "Your last answers"), el("ul", {}, ...answered.map(past)));
+  page.answers.hidden = !answered.length;
+  draw(page.answers, answered, () => [el("summary", {}, "Your last answers"), el("ul", {}, ...answered.map(past))]);
 }
 
 function past({ ask: text, options, answer }) {

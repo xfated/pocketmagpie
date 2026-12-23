@@ -1,5 +1,6 @@
 """The local server behind the UI. Only its own page, on this Mac, may use it."""
 
+import fcntl
 import logging
 import os
 import re
@@ -7,6 +8,7 @@ import secrets
 import shlex
 import socket
 import threading
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager, suppress
@@ -83,6 +85,7 @@ from pocketmagpie.questions import (
     QuestionMedia,
     answer_question,
     media_path,
+    question,
     saved_media,
     wait_lock,
 )
@@ -719,11 +722,30 @@ def _questions(request: Request) -> Response:
             "open": [
                 _question_card(folder, each) for each in kept if each.state == "open"
             ],
-            "answered": [
-                _question_card(folder, each) for each in answered[:ANSWERS_SHOWN]
-            ],
+            "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN]),
         }
     )
+
+
+def _answered_cards(folder: Folder, answered: list[Question]) -> list[dict[str, Any]]:
+    said = talk.conversation(folder).lines
+    return [
+        _question_card(folder, each)
+        | {"read": each.read, "problem": _telling_problem(said, each)}
+        for each in answered
+    ]
+
+
+def _telling_problem(said: list[talk.Line], found: Question) -> str | None:
+    assert found.answer
+    message = ANSWERED_MESSAGE.format(found.id)
+    telling = False
+    for line in said:
+        if line.from_ == "you":
+            telling = line.text == message and line.at >= found.answer.at
+        elif telling and line.from_ == "pmag":
+            return line.text
+    return None
 
 
 def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
@@ -733,6 +755,7 @@ def _question_card(folder: Folder, found: Question) -> dict[str, Any]:
     pictures = found.media.options
     card: dict[str, Any] = {
         "id": found.id,
+        "key": found.media.folder,
         "ask": found.ask,
         "detail": found.detail,
         "several": found.several,
@@ -774,6 +797,7 @@ def _question_media(request: Request) -> Response:
 
 class AnswerQuestion(InFolder):
     id: int
+    key: str
     picked: list[int]
     words: str | None = None
 
@@ -793,13 +817,30 @@ def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
     words = ["questions", "answer", str(asked.id)]
     words += [part for number in asked.picked for part in ("--pick", str(number))]
     words += ["--words", asked.words] if asked.words else []
+    was_waiting = _claude_waits(folder, asked.id)
     with recorded(logged(words)):
-        answer_question(folder, asked.id, asked.picked, asked.words)
-    return _tell_claude(folder, asked.id)
+        answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
+    return _tell_claude(folder, asked.id, was_waiting)
 
 
-def _tell_claude(folder: Folder, id_: int) -> dict[str, str]:
-    if is_locked(wait_lock(folder, id_)):
+WAITER_PRINTS_SECONDS = 1.0
+
+
+def _claude_waits(folder: Folder, id_: int) -> bool:
+    return is_locked(wait_lock(folder, id_), fcntl.LOCK_EX)
+
+
+def _read_soon(folder: Folder, id_: int) -> bool:
+    end = time.monotonic() + WAITER_PRINTS_SECONDS
+    while not question(folder, id_).read:
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _tell_claude(folder: Folder, id_: int, was_waiting: bool) -> dict[str, str]:
+    if _claude_waits(folder, id_) or (was_waiting and _read_soon(folder, id_)):
         return {"claude": "waiting"}
     try:
         _talk.send(folder, ANSWERED_MESSAGE.format(id_))

@@ -60,10 +60,7 @@
   max-width: 100%;
 }
 
-.ask-shared .ask-swatches {
-  width: min(24rem, 100vw - 32px);
-}
-
+.ask-shared .ask-swatches,
 .ask-shared audio {
   width: min(24rem, 100vw - 32px);
 }

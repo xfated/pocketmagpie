@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
-from helpers import ffmpeg, look_at_every_clip
+from helpers import add_question_of, ffmpeg, look_at_every_clip
 from playwright.sync_api import expect, sync_playwright
 from test_talk import claude
 from typer.testing import CliRunner
@@ -24,6 +24,7 @@ from pocketmagpie import (
     questions,
     samples,
     server,
+    talk,
     techniques,
     tools,
 )
@@ -2051,18 +2052,14 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
 
 
-def ask_on_the_page(folder, tmp_path):
-    made = tmp_path / "made"
-    made.mkdir()
-    questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
-    draft = questions.QuestionDraft.model_validate(
-        {"ask": "Which colours?", "options": [{"label": "Warm"}, {"label": "Cool"}]}
-    )
-    questions.add_question(folder, draft, questions.QuestionMedia(), made)
+TWO_COLOURS = {
+    "ask": "Which colours?",
+    "options": [{"label": "Warm"}, {"label": "Cool"}],
+}
 
 
 def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome(
-    address, chrome, folder, tmp_path, claude, monkeypatch
+    address, chrome, folder, claude, monkeypatch
 ):
     page, errors = chrome
     send = server.talk.Talk.send
@@ -2072,7 +2069,7 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome
         send(*args)
 
     monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
-    ask_on_the_page(folder, tmp_path)
+    add_question_of(folder, TWO_COLOURS)
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#ask")
     box = page.get_by_placeholder("Type your own answer")
@@ -2085,9 +2082,57 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed_in_chrome
     page.get_by_text("Saved.").wait_for()
     assert questions.question(folder, 1).answer.picked == [2]
 
-    ask_on_the_page(folder, tmp_path)
+    add_question_of(folder, TWO_COLOURS)
     page.get_by_placeholder("Type your own answer").fill("Something greener")
     page.get_by_role("button", name="Send answer").click()
     page.get_by_text("Saved.").nth(1).wait_for()
     assert questions.question(folder, 2).answer.words == "Something greener"
+    assert not errors
+
+
+def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one_in_chrome(
+    address, chrome, folder, monkeypatch
+):
+    page, errors = chrome
+    refusals = [None, None, UserError(talk.NOT_SIGNED_IN)]
+
+    def send(*args):
+        if refusal := refusals.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(server.talk.Talk, "send", send)
+    for _ in range(4):
+        add_question_of(folder, TWO_COLOURS)
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#ask")
+    cards = page.locator(".ask-question")
+
+    def pick_on(card):
+        card.get_by_text("Cool").click()
+        card.get_by_role("button", name="Send answer").click()
+
+    pick_on(cards.nth(0))
+    expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
+    with questions._changed(folder) as kept:
+        kept[0].read = True
+    expect(cards.nth(0)).to_contain_text("Claude has your answer.")
+
+    pick_on(cards.nth(1))
+    expect(cards.nth(1)).to_contain_text("Telling Claude")
+    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(2)))
+    talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
+    expect(cards.nth(1)).to_contain_text(
+        f"Your answer is saved, but Claude didn't get it: {talk.ENDED_EARLY}"
+    )
+
+    pick_on(cards.nth(2))
+    expect(cards.nth(2)).to_contain_text(f"Your answer is saved. {talk.NOT_SIGNED_IN}")
+
+    words = cards.nth(3).get_by_placeholder("Type your own answer")
+    words.fill("greener")
+    questions.withdraw_question(folder, 4)
+    expect(cards.nth(3)).to_contain_text("Claude closed this question.")
+    expect(cards.nth(3).get_by_role("button", name="Send answer")).to_be_disabled()
+    words.press("End")
+    expect(words).to_have_value("greener")
     assert not errors
