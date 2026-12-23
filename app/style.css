@@ -116,7 +116,7 @@ kbd { display: inline-block; min-width: 27px; padding: 5px 8px; border-radius: 7
 .say input::placeholder { color: var(--soft); opacity: 1; }
 .say .go { min-height: 46px; }
 
-.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 input[type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0; border: 3px solid var(--soft); border-radius: 9px; background: #fff; cursor: pointer; }
 input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate { background: var(--pop); border-color: var(--pop); }
 input[type="checkbox"]:checked::after { content: ""; width: 7px; height: 13px; border: solid #fff; border-width: 0 3.5px 3.5px 0; transform: translateY(-2px) rotate(45deg); }

@@ -86,7 +86,7 @@ function buildSheet(first) {
   made.nodes = [
     made.video ?? made.picture,
     length && partPicker(made, length, { sceneOf, choose }),
-    el("div", { className: "row" }, el("label", { className: "tick yes" }, made.ticked, "In the video"), made.good),
+    el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
       "div",

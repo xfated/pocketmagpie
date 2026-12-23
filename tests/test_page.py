@@ -1806,9 +1806,11 @@ def test_starting_a_track_ends_at_home_even_when_its_answer_is_late(
     sheet(page).get_by_label("Name of the new track").fill("Third")
     starting = Held(page, "**/api/tracks/new")
     starting.holding = True
-    button(sheet(page), "Start").click()
+    page.keyboard.press("Enter")
     wait_for_in(page, lambda: starting.routes)
+    page.keyboard.press("Enter")
     page.wait_for_timeout(300)
+    assert len(starting.routes) == 1
     with page.expect_navigation(url="**/#home"):
         starting.release()
     expect(tracks_button(page, "Third")).to_be_visible()
@@ -1824,3 +1826,18 @@ def test_the_menu_shows_new_names_after_a_switch_fails(page, address, trip):
     old.click()
     expect(sheet(page)).to_contain_text("There is no such track")
     expect(sheet(page)).to_contain_text("Couple")
+
+
+def test_a_failed_switch_does_not_open_a_closed_menu_again(page, address, trip):
+    make_another_track(trip)
+    visit(page, address)
+    tracks_button(page, "Grand").click()
+    switching = Held(page, "**/api/tracks/switch", answered=False)
+    switching.holding = True
+    sheet(page).get_by_role("button", name=re.compile("First track")).click()
+    wait_for_in(page, lambda: switching.routes)
+    page.keyboard.press("Escape")
+    tracks.rename_track(trip.root, "first", "Couple")
+    switching.release()
+    expect(page.get_by_role("status")).to_contain_text("There is no such track")
+    expect(sheet(page)).to_be_hidden()

@@ -1,5 +1,5 @@
 import { $, ask, askAndWait, count, draw, el, icon, inShownPlace, named, refreshNow, say } from "./common.js";
-import { closeSheet, openSheet } from "./sheet.js";
+import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 export function showTrack(track) {
   const name = track?.count > 1 ? track.name : "";
@@ -29,32 +29,33 @@ const row = (track) =>
     {},
     el(
       "button",
-      { type: "button", ariaCurrent: track.current ? "true" : null, onclick: () => (track.current ? closeSheet() : switchTo(track)) },
+      { id: `track-${track.id}`, type: "button", ariaCurrent: track.current ? "true" : null, onclick: () => (track.current ? closeSheet() : switchTo(track)) },
       el("span", {}, el("b", {}, track.name), el("small", {}, about(track))),
     ),
   );
 
 const NOTE = "track-note";
 
-async function moveTo(path, change) {
-  const moved = await askAndWait(path, inShownPlace(change));
-  if (moved?.note) sessionStorage.setItem(NOTE, moved.note);
-  return moved;
+async function changeTrack(path, change) {
+  if (document.body.inert) return;
+  const changed = await askAndWait(path, inShownPlace(change));
+  if (changed?.note) sessionStorage.setItem(NOTE, changed.note);
+  return changed;
 }
 
-export function sayWhatTheLastMoveLeft() {
+export function sayTrackNote() {
   say(sessionStorage.getItem(NOTE) ?? "");
   sessionStorage.removeItem(NOTE);
 }
 
 async function switchTo(track) {
-  if (await moveTo("/api/tracks/switch", { name: track.name })) refreshNow();
-  else openTracks();
+  if (await changeTrack("/api/tracks/switch", { name: track.name })) refreshNow();
+  else if (openedSheet() === "tracks") openTracks();
 }
 
-async function start(name, copy) {
-  say("Starting it.");
-  if (!(await moveTo("/api/tracks/new", { name: name.value, copy }))) return name.focus();
+async function start(nameBox, copy) {
+  say("Starting the new track.");
+  if (!(await changeTrack("/api/tracks/new", { name: nameBox.value, copy }))) return nameBox.focus();
   location.hash = "#home";
   refreshNow();
 }
@@ -62,7 +63,7 @@ async function start(name, copy) {
 export async function openTracks() {
   const found = await ask("/api/tracks");
   if (!found) return;
-  const name = el("input", { id: "track-name", placeholder: "Like “Grand and scenic”", ariaLabel: "Name of the new track", autocomplete: "off", required: true });
+  const name = el("input", { id: "new-track", placeholder: "Like “Grand and scenic”", ariaLabel: "Name of the new track", autocomplete: "off", required: true });
   const copy = el("input", { type: "checkbox" });
   const onsubmit = (event) => {
     event.preventDefault();
@@ -76,7 +77,7 @@ export async function openTracks() {
       { className: "more", onsubmit },
       el("h3", {}, "Make another video"),
       el("div", { className: "say" }, name, el("button", { className: "go" }, "Start")),
-      el("label", { className: "tick" }, copy, "Begin with a copy of the one you’re on"),
+      el("label", { className: "check-row" }, copy, "Begin with a copy of the one you’re on"),
     ),
     el("p", { className: "soft small" }, "To rename or remove a track, ask Claude."),
   ]);
