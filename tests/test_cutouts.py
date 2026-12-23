@@ -602,3 +602,20 @@ def test_off_a_mac_a_cut_out_saved_on_a_mac_is_still_the_one_used(
     mac_path.parent.mkdir(parents=True)
     mac_path.touch()
     assert where() == mac_path
+
+
+def test_the_chosen_model_is_the_one_checked_and_asked(pmag_in_folder, monkeypatch):
+    used = []
+    sam_cuts(monkeypatch)
+    monkeypatch.setattr(sam, "check_ready", lambda model: used.append(model))
+    cut_out = sam.cut_out
+
+    def seen(*given, model):
+        used.append(model)
+        return cut_out(*given, model=model)
+
+    monkeypatch.setattr(sam, "cut_out", seen)
+    disc_clip(pmag_in_folder)
+    pmag("set-folder", "cutouts.model=large")
+    pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5)
+    assert used == ["large", "large"]

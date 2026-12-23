@@ -41,7 +41,8 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   cutouts.steady=0`. When SAM keeps missing parts of clear objects,
   `cutouts.model=large` can find more of them (`pmag models fetch cutouts-large`, a
   download: ask first). `cutouts.steady`, `cutouts.detail` (`careful`) and `cutouts.model` are for the
-  whole folder, so changing one makes every cut-out need cutting and checking again. After three
+  whole folder, so changing one makes every cut-out it applies to need cutting
+  and checking again (`model`: those SAM made at a point). After three
   tries, judge it bad, leave the effect out and tell the user.
 - `empty_share` (over 0.3 is poor: the subject was lost or swapped) and `jump` (how much a
   cut-out overlaps the one before; a median under 0.8 or a `p10` under 0.5 means a flicker)

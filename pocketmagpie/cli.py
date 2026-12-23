@@ -7434,16 +7434,14 @@ def comments_(
 
 
 FETCHABLE = (
-    *(
-        "beat",
-        "cutouts",
-        "cutouts-large",
-        "sounds",
-        "subjects",
-        "text",
-        "voice",
-        "watch",
-    ),
+    "beat",
+    "cutouts",
+    "cutouts-large",
+    "sounds",
+    "subjects",
+    "text",
+    "voice",
+    "watch",
     "whisper",
 )
 
