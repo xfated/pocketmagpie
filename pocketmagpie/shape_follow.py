@@ -144,7 +144,7 @@ def _shrunk(mask: Picture) -> Picture:
     return np.asarray(cv2.erode(mask, np.ones((side, side), np.uint8)), np.uint8)
 
 
-def _corners(
+def corners(
     picture: Picture, where: Picture | None, apart: int = FEATURES_APART[0]
 ) -> Any:
     return cv2.goodFeaturesToTrack(
@@ -152,20 +152,20 @@ def _corners(
     )
 
 
-def _enough(points: Any) -> bool:
+def enough(points: Any) -> bool:
     return points is not None and len(points) >= FEWEST_GOOD
 
 
 def _features(picture: Picture, inside: Polygon | None) -> Any:
     if inside is None:
-        return _corners(picture, None)
+        return corners(picture, None)
     filled = _filled(inside, picture.shape)
     clear_of_the_edge = _shrunk(filled)
     for apart in FEATURES_APART:
-        found = _corners(picture, clear_of_the_edge, apart)
-        if _enough(found):
+        found = corners(picture, clear_of_the_edge, apart)
+        if enough(found):
             return found
-    return _corners(picture, filled)
+    return corners(picture, filled)
 
 
 def _flowed(before: Picture, after: Picture, points: Any) -> tuple[Any, Any, Any]:
@@ -174,8 +174,10 @@ def _flowed(before: Picture, after: Picture, points: Any) -> tuple[Any, Any, Any
 
 def _motion(before: Picture, after: Picture, inside: Polygon | None) -> Matrix | None:
     points = _features(before, inside)
-    if not _enough(points):
-        return None
+    return motion_of(points, before, after) if enough(points) else None
+
+
+def motion_of(points: Any, before: Picture, after: Picture) -> Matrix | None:
     there, found, _ = _flowed(before, after, points)
     back, returned, _ = _flowed(after, before, there)
     round_trip = np.linalg.norm((back - points).reshape(-1, 2), axis=1)
