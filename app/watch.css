@@ -18,6 +18,13 @@
 #watch .duo.two .theirs { justify-self: start; }
 #watch .duo.peek .theirs { position: absolute; top: 0; bottom: 0; z-index: 2; max-width: none; pointer-events: none; }
 #watch .duo.peek .theirs video { height: 100%; aspect-ratio: auto; }
+#watch .watching { display: contents; }
+#watch .watching:fullscreen { --picture: calc(100vh - 170px); display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 12px 24px; background: var(--bg); }
+#watch .watching:fullscreen .duo { max-width: none; }
+#watch .watching:fullscreen .road { flex: none; }
+#watch .watching:fullscreen .mine video { cursor: pointer; }
+#watch .watching:fullscreen .spots { display: none; }
+#watch .large { position: absolute; right: 16px; bottom: 16px; width: 44px; height: 44px; border-radius: 50%; background: #2b2a33cc; color: var(--card); display: grid; place-items: center; }
 #watch .label { display: none; position: absolute; left: 16px; top: 16px; background: #2b2a33cc; color: var(--card); border-radius: 99px; padding: 2px 12px; font-size: 14px; font-weight: 650; pointer-events: none; }
 #watch .duo.two .label, #watch .duo.peek .theirs .label { display: block; }
 #watch .pin { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; border: 4px solid var(--on-pop); background: var(--pop); box-shadow: 0 2px 8px #0006; pointer-events: none; }
@@ -66,6 +73,7 @@
 
 #watch .quick { display: flex; flex-wrap: wrap; gap: 8px; }
 #watch .keep { background: var(--band); }
+#watch .say { scroll-margin-block: 12px; }
 #watch .say .when { flex: none; min-height: 46px; padding: 0 14px; border-radius: 99px; background: var(--bg); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #watch .say input { text-overflow: ellipsis; }
 #watch .say .go { flex: none; }
