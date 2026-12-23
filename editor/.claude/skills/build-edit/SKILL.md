@@ -77,9 +77,11 @@ The values here are made up. Only the keys are fixed.
   talking clips no strength made an audible difference, so use it only when the user hears
   noise or `pmag sound-timeline` hears `wind_noise`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
-  For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
-  `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
-  `low_cut` and `clean`, and if the user still hears a roar, leave that shot's sound out.
+  For the rumble of a car or the inside of a train, start at 200, unless that sound is part
+  of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
+  ask the user how it sounds. Where `pmag sound-timeline` hears `wind_noise`, wind is
+  blowing on the microphone: start with `low_cut` and `clean`, and if the user still hears a
+  roar, leave that shot's sound out.
   `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
   microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
@@ -100,6 +102,8 @@ The values here are made up. Only the keys are fixed.
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
   amount, `follow` enlarges it only as much as each moment needs, `black` leaves black edges.
+  Start with `zoom`: the changing size of `follow` can look like the picture breathes in and
+  out, so use it only when `zoom` cuts off too much, and with a much higher `smoothing`.
   The first render of a shot measures it once, and a new setting does not measure it again.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
