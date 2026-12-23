@@ -38,8 +38,8 @@ def time_budget() -> int:
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
-    # GitHub's computers took 444 to 767 s for about the same tests in December 2026.
-    return 30 + 5 * (len(command_tree().commands) + sum(map(len, registries)))
+    # GitHub's computers took 605 to 1020 s for about the same tests on 23 December 2026.
+    return 30 + 6 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)

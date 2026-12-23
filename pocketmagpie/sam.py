@@ -9,19 +9,30 @@ from numpy.typing import NDArray
 
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
-from pocketmagpie.state import HealthSettings, UserError, tilde
+from pocketmagpie.state import CutoutModel, HealthSettings, UserError, tilde
 from pocketmagpie.tools import run_program
 
-MODEL_FOLDER = Path("~/.pocketmagpie/models/cutouts/sam2.1-hiera-small")
-FETCH_COMMAND = "pmag models fetch cutouts"
+MODELS_FOLDER = Path("~/.pocketmagpie/models/cutouts")
+MODEL_FOLDERS: dict[CutoutModel, str] = {
+    "small": "sam2.1-hiera-small",
+    "large": "sam2.1-hiera-base-plus",
+}
+FETCH_COMMANDS: dict[CutoutModel, str] = {
+    "small": "pmag models fetch cutouts",
+    "large": "pmag models fetch cutouts-large",
+}
 USE_VISION = "pmag set-folder cutouts.engine=vision"
 ENGINE = Path(__file__).parent / "engines/sam_torch.py"
-MODEL_LIST = Path(__file__).parent / "engines/sam_models.json"
+MODEL_LISTS: dict[CutoutModel, Path] = {
+    "small": ENGINE.with_name("sam_models.json"),
+    "large": ENGINE.with_name("sam_large_models.json"),
+}
 MODEL_NAME = "cut-out model"
 EDGES = {"fast": 512, "careful": 1024}
 LOAD_SECONDS = 300
-# Careful took about 1.3 s a frame on an M1.
-SECONDS_PER_FRAME = 4
+# Careful took about 1.3 s a frame on an M1 with the small model. The large one took up to
+# 1.6 times as long as the small one on four cloud cores.
+SECONDS_PER_FRAME: dict[CutoutModel, int] = {"small": 4, "large": 8}
 
 
 class Guess(StrEnum):
@@ -29,12 +40,12 @@ class Guess(StrEnum):
     largest = "largest"
 
 
-def model_list() -> ModelList:
-    return ModelList.load(MODEL_LIST)
+def model_list(model: CutoutModel = "small") -> ModelList:
+    return ModelList.load(MODEL_LISTS[model])
 
 
-def model_path() -> Path:
-    return MODEL_FOLDER.expanduser().resolve()
+def model_path(model: CutoutModel = "small") -> Path:
+    return (MODELS_FOLDER / MODEL_FOLDERS[model]).expanduser().resolve()
 
 
 def _vision_instead() -> str:
@@ -43,18 +54,28 @@ def _vision_instead() -> str:
     return f", or use Apple Vision instead: {USE_VISION}"
 
 
-def check_ready(run: Callable[..., None] = run_program) -> None:
-    if not (model_path() / "config.json").is_file():
+def check_ready(
+    run: Callable[..., None] = run_program, model: CutoutModel = "small"
+) -> None:
+    folder, command = model_path(model), FETCH_COMMANDS[model]
+    if not (folder / "config.json").is_file():
         raise UserError(
-            f"The cut-out model is missing: {tilde(model_path())}. Fix: run: "
-            f"{FETCH_COMMAND}{_vision_instead()}"
+            f"The cut-out model is missing: {tilde(folder)}. Fix: run: "
+            f"{command}{_vision_instead()}"
         )
-    localmodel.ensure_packages(ENGINE, MODEL_NAME, FETCH_COMMAND, run)
+    localmodel.ensure_packages(ENGINE, MODEL_NAME, command, run)
 
 
-def fetch_model(run: Callable[..., None] = run_program) -> None:
+def fetch_model(
+    run: Callable[..., None] = run_program, model: CutoutModel = "small"
+) -> None:
     localmodel.fetch_pinned(
-        model_list(), model_path(), ENGINE, MODEL_NAME, FETCH_COMMAND, run
+        model_list(model),
+        model_path(model),
+        ENGINE,
+        MODEL_NAME,
+        FETCH_COMMANDS[model],
+        run,
     )
 
 
@@ -68,6 +89,7 @@ def cut_out(
     scratch: Path,
     limits: HealthSettings,
     run: Callable[..., None] = run_program,
+    model: CutoutModel = "small",
 ) -> list[NDArray[np.uint8] | None]:
     asked = {
         "points": [list(each) for each in points],
@@ -75,7 +97,7 @@ def cut_out(
         "guess": guess.value,
         "edge": EDGES[detail],
     }
-    return _mattes("cut", asked, frames, count, scratch, limits, run)
+    return _mattes("cut", asked, frames, count, scratch, limits, run, model)
 
 
 def follow_seed(
@@ -87,7 +109,9 @@ def follow_seed(
     limits: HealthSettings,
 ) -> list[NDArray[np.uint8] | None]:
     asked: dict[str, object] = {"seed": str(seed), "edge": EDGES[detail]}
-    return _mattes("follow", asked, frames, count, scratch, limits, run_program)
+    return _mattes(
+        "follow", asked, frames, count, scratch, limits, run_program, "small"
+    )
 
 
 def _mattes(
@@ -98,9 +122,10 @@ def _mattes(
     scratch: Path,
     limits: HealthSettings,
     run: Callable[..., None],
+    model: CutoutModel,
 ) -> list[NDArray[np.uint8] | None]:
     request, reply = scratch / "request.json", scratch / "reply.npz"
-    asked = {"model": str(model_path()), "frames": str(frames), "count": count}
+    asked = {"model": str(model_path(model)), "frames": str(frames), "count": count}
     request.write_text(json.dumps(asked | more))
     localmodel.run_engine(
         run,
@@ -108,7 +133,7 @@ def _mattes(
         [mode, request, reply],
         what=MODEL_NAME,
         failure="could not cut out",
-        timeout=LOAD_SECONDS + SECONDS_PER_FRAME * count,
+        timeout=LOAD_SECONDS + SECONDS_PER_FRAME[model] * count,
         scratch=scratch,
         settings=limits,
     )

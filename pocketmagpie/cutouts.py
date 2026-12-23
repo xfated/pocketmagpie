@@ -415,7 +415,7 @@ def _engine_key(
     elif sam_point(target, settings) is None:
         engine = ["vision", settings.quality, settings.follow, settings.fill]
     else:
-        revision = sam.model_list().revision
+        revision = sam.model_list(settings.model).revision
         engine = ["sam", revision, settings.detail, target.guess.value]
         engine += [target.also, target.without]
     return [*engine, settings.steady]
@@ -810,6 +810,7 @@ def _sam_mattes(
             settings.detail,
             scratch,
             limits,
+            model=settings.model,
         )
 
 
@@ -901,7 +902,7 @@ def clip_cutouts(
 
     kept: list[Packed | None] | None = None
     if point is not None:
-        sam.check_ready()
+        sam.check_ready(model=settings.model)
         kept = _sam_mattes(folder, pictures(), size, total, target, settings)
     elif finder:
         subjects.check_ready()
