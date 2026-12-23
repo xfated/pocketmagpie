@@ -138,8 +138,8 @@ def test_a_taken_name_is_refused(add):
     assert "already used" in refused("--room", "0.3", name="dry")
 
 
-def test_a_sound_over_10_minutes_is_refused(add):
-    add("anullsrc=r=4000:d=601", rate=4000)
+def test_a_sound_over_5_minutes_is_refused(add):
+    add("anullsrc=r=4000:d=301", rate=4000)
     assert "5 minutes" in refused("--room", "0.3")
 
 
