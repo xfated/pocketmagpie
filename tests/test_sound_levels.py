@@ -1,5 +1,3 @@
-import json
-
 import numpy as np
 import pytest
 import test_transitions
@@ -58,7 +56,7 @@ def test_a_tone_far_under_noise_of_its_band_is_buried_and_not_in_an_empty_band()
     buried, _ = compared(at(tone(900, amplitude), 1), under)
     clear, _ = compared(at(tone(7000, amplitude), 1), under)
     assert buried == pytest.approx(-20, abs=3)
-    assert clear > 20
+    assert clear > 0
     assert standing.problem(buried, -20, CheckSettings()) == "buried"
     assert standing.problem(clear, -20, CheckSettings()) is None
 
@@ -75,7 +73,7 @@ def test_over_silence_a_short_sound_at_either_end_has_finite_numbers(seconds):
     stands_out, louder = compared(
         at(tone(900, 0.5, 0.01), seconds), np.zeros(3 * SECOND)
     )
-    assert stands_out == standing.MOST_DECIBELS
+    assert stands_out > 40
     assert louder is None
 
 
@@ -124,13 +122,34 @@ def noise_song(folder, monkeypatch):
     pmag("set", "song.fade_out=0")
 
 
-def build_with_tick(volume, **mix):
-    clips = [
-        {"clip": "c001", "in": 1, "until": 0.5},
-        {"clip": "c002", "in": 0.5, "until": 1.1},
-    ]
-    sounds = [{"sound": "tick", "at": 0.6, "volume": volume}]
-    pmag("build", json.dumps({"clips": clips, "sounds": sounds, "mix": mix}))
+def build_with_tick(folder, monkeypatch, volume, pan=0, **mix):
+    sounds = [{"sound": "tick", "at": 0.6, "volume": volume, "pan": pan}]
+    build_two_shots(folder, monkeypatch, sounds=sounds, mix=mix)
+
+
+def test_wide_and_panned_sounds_count_with_all_their_power(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "tick", "--name", "tick")
+    noise_song(folder, monkeypatch)
+    build_with_tick(folder, monkeypatch, -20)
+    [middle] = pmag("sound-levels")["sounds"]
+    build_with_tick(folder, monkeypatch, -20, pan=1)
+    [right] = pmag("sound-levels")["sounds"]
+    assert right["louder"] == pytest.approx(middle["louder"], abs=0.3)
+
+    song = folder.state / "project/audio/song.flac"
+    song.unlink()
+    opposite = "aevalsrc=0.2*sin(5000*t)|-0.2*sin(5000*t):s=48000:d=10"
+    ffmpeg("-f", "lavfi", "-i", opposite, song)
+    [over_opposite] = pmag("sound-levels")["sounds"]
+    assert over_opposite["louder"] is not None
+
+
+def test_a_sound_too_quiet_to_hear_is_buried_in_silence_too():
+    stands_out, _ = compared(at(tone(900, 0.0001), 1), np.zeros(3 * SECOND))
+    assert standing.problem(stands_out, None, CheckSettings()) == "buried"
 
 
 def test_a_sound_lost_under_the_song_is_named_by_the_command_and_the_review_pack(
@@ -140,11 +159,11 @@ def test_a_sound_lost_under_the_song_is_named_by_the_command_and_the_review_pack
     pmag("sounds", "make", "tick", "--name", "tick")
     noise_song(folder, monkeypatch)
 
-    build_with_tick(0)
+    build_with_tick(folder, monkeypatch, 0)
     [heard] = pmag("sound-levels")["sounds"]
     assert heard["problem"] != "buried"
 
-    build_with_tick(-60)
+    build_with_tick(folder, monkeypatch, -60)
     [lost] = pmag("sound-levels")["sounds"]
     assert (lost["number"], lost["sound"], lost["at"]) == (1, "tick", 0.6)
     assert lost["problem"] == "buried"
@@ -155,7 +174,10 @@ def test_a_sound_lost_under_the_song_is_named_by_the_command_and_the_review_pack
     assert "sound_buried" in [entry["what"] for entry in entries]
 
     build_with_tick(
-        -60, song_volume=[{"at": 0.4, "value": 0}, {"at": 0.5, "value": -40}]
+        folder,
+        monkeypatch,
+        -60,
+        song_volume=[{"at": 0.4, "value": 0}, {"at": 0.5, "value": -40}],
     )
     [uncovered] = pmag("sound-levels")["sounds"]
     assert uncovered["stands_out"] > lost["stands_out"] + 30

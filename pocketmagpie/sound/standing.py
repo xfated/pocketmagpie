@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from typing import Literal
 
@@ -8,6 +9,7 @@ from numpy.typing import NDArray
 from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.render import draft_reel
 from pocketmagpie.sound import mix
+from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import (
     CheckSettings,
     Folder,
@@ -23,9 +25,9 @@ HOP_SAMPLES = WINDOW_SAMPLES // 2
 WINDOWS_AT_ONCE = 512
 BAND_EDGES_HZ = (40, 150, 300, 600, 1200, 2400, 4800, 9600, 16000)
 COUNTED_UNDER_STRONGEST_DECIBELS = 30
-FLOOR_POWER = 1e-10
-SILENT_POWER = 1e-7
+SILENT_POWER = 1e-6
 MOST_DECIBELS = 60.0
+DECODED_AT_ONCE = 4
 # The mix upmixes a mono source to stereo at 3 dB less on each side, so both sides of a
 # comparison go through stereo.
 AS_IN_THE_MIX = "aformat=channel_layouts=stereo"
@@ -69,15 +71,13 @@ def band_powers(samples: Samples, length: int) -> Powers:
 def _decibels(ratio: float) -> float:
     if ratio <= 0:
         return -MOST_DECIBELS
-    return float(np.clip(10 * np.log10(ratio), -MOST_DECIBELS, MOST_DECIBELS))
+    decibels = np.clip(10 * np.log10(ratio), -MOST_DECIBELS, MOST_DECIBELS)
+    return round(float(decibels), 1)
 
 
 def _stands_out(effect: Powers, under: Powers) -> float:
-    strongest = effect.max()
-    counted = effect >= strongest * 10 ** (-COUNTED_UNDER_STRONGEST_DECIBELS / 10)
-    if strongest <= 0:
-        return -MOST_DECIBELS
-    return _decibels(float(np.max(effect[counted] / (under[counted] + FLOOR_POWER))))
+    counted = effect >= effect.max() * 10 ** (-COUNTED_UNDER_STRONGEST_DECIBELS / 10)
+    return _decibels(float(np.max(effect[counted] / (under[counted] + SILENT_POWER))))
 
 
 def _louder(effect: Powers, under: Powers) -> float | None:
@@ -89,11 +89,7 @@ def _louder(effect: Powers, under: Powers) -> float | None:
 
 
 def compare(effect: Powers, under: Powers) -> tuple[float, float | None]:
-    louder = _louder(effect, under)
-    return (
-        round(_stands_out(effect, under), 1),
-        None if louder is None else round(louder, 1),
-    )
+    return _stands_out(effect, under), _louder(effect, under)
 
 
 def problem(
@@ -106,15 +102,18 @@ def problem(
     return None
 
 
-def _decoded(voices: mix.Voices, length: Seconds) -> Samples:
+def _heard_powers(voices: mix.Voices, length: Seconds) -> Powers:
+    last = f"{limiter()},{AS_IN_THE_MIX}"
     raw = run_tool(
         "ffmpeg",
         *voices.inputs,
-        *("-map", voices.output(0), *voices.filters(length, 0, AS_IN_THE_MIX)),
-        *("-ac", "1", "-ar", str(RATE), "-f", "f32le"),
+        *("-map", voices.output(0), *voices.filters(length, 0, last)),
+        *("-t", f"{length:.6f}", "-ar", str(RATE), "-f", "f32le"),
         timeout=60 + 10 * length,
     )
-    return np.frombuffer(raw, np.float32)
+    left, right = np.frombuffer(raw, np.float32).reshape(-1, 2).T
+    samples = round(length * RATE)
+    return band_powers(left, samples) + band_powers(right, samples)
 
 
 def _all_but_placed_sounds(cut: Revision, reel: mix.Reel) -> mix.Voices:
@@ -125,17 +124,23 @@ def _all_but_placed_sounds(cut: Revision, reel: mix.Reel) -> mix.Voices:
 def measured_sounds(
     cut: Revision, reel: mix.Reel, checks: CheckSettings
 ) -> SoundLevels:
-    length = round(reel.length * RATE)
-    under_voices = _all_but_placed_sounds(cut, reel)
-    under = band_powers(_decoded(under_voices, reel.length), length)
-    found = SoundLevels(sounds=[], warnings=[])
-    for number, use in enumerate(cut.sounds, 1):
-        voice = mix.effect_voice_of(number, use, reel, found.warnings)
-        if voice is None:
-            continue
-        alone = _decoded(mix.Voices([voice]), reel.length)
-        stands_out, louder = compare(band_powers(alone, length), under)
-        found.sounds.append(
+    warnings: list[str] = []
+    voices = {
+        number: voice
+        for number, use in enumerate(cut.sounds, 1)
+        if (voice := mix.effect_voice_of(number, use, reel, warnings))
+    }
+    each_alone = [mix.Voices([voice]) for voice in voices.values()]
+    with ThreadPoolExecutor(DECODED_AT_ONCE) as pool:
+        under, *alone = pool.map(
+            lambda heard: _heard_powers(heard, reel.length),
+            [_all_but_placed_sounds(cut, reel), *each_alone],
+        )
+    found = []
+    for number, effect in zip(voices, alone, strict=True):
+        use = cut.sounds[number - 1]
+        stands_out, louder = compare(effect, under)
+        found.append(
             SoundLevel(
                 number=number,
                 sound=use.sound,
@@ -145,7 +150,7 @@ def measured_sounds(
                 problem=problem(stands_out, louder, checks),
             )
         )
-    return found
+    return SoundLevels(sounds=found, warnings=warnings)
 
 
 def sound_levels(folder: Folder) -> SoundLevels:
