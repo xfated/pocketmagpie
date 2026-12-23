@@ -7,7 +7,7 @@ import numpy as np
 
 from pocketmagpie import colour, health
 from pocketmagpie.presets import decoder, fit, h264, presets
-from pocketmagpie.project import project_folder, project_settings
+from pocketmagpie.project import analysis_folder, project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
@@ -102,7 +102,7 @@ def proxies_step(folder: Folder) -> Step:
         files = clips(folder)
         return {str(file.clip): proxy_path(folder, file).stem for file in files}
 
-    return Step("proxies", project_folder(folder) / "stamps", inputs)
+    return Step("proxies", analysis_folder(folder) / "stamps", inputs)
 
 
 class Progress(State):

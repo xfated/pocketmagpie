@@ -10,6 +10,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -35,8 +36,9 @@ from pocketmagpie import (
     samples,
     techniques,
     tools,
+    tracks,
 )
-from pocketmagpie.analyse import load_shots
+from pocketmagpie.analyse import analysed, load_shots
 from pocketmagpie.assemble import (
     HISTORY,
     Edit,
@@ -55,7 +57,6 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
-from pocketmagpie.machines import cancel_render
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import (
     behind,
@@ -96,6 +97,7 @@ from pocketmagpie.state import (
     actor,
     config,
     folder_settings,
+    follow_every_switch,
     open_folder,
     recorded,
     storage,
@@ -144,9 +146,15 @@ class Server(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
+def _follow_the_users_track() -> None:
+    os.environ.pop("PMAG_TRACK", None)
+    follow_every_switch()
+
+
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
     """Only a page that knows the key can change anything."""
     os.environ["PMAG_ACTOR"] = "you-ui"
+    _follow_the_users_track()
     settings = uvicorn.Config(
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
@@ -211,6 +219,12 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
+            Route("/api/tracks", _track_list),
+            _post("/api/tracks/new", NewTrack, _new_track),
+            _post("/api/tracks/switch", OneTrack, _switch_track),
+            _post("/api/tracks/rename", RenamedTrack, _rename_track),
+            _post("/api/tracks/remove", OneTrack, _remove_track),
+            _post("/api/tracks/restore", RestoredTrack, _restore_track),
             Route("/api/status", _status),
             _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
@@ -325,7 +339,7 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [job.model_dump(mode="json") for job in found.jobs],
         "clips": progress(folder).model_dump(),
-        "ours": project_folder(folder) in _stops,
+        "ours": folder.root in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
     }
@@ -335,6 +349,7 @@ def _status(request: Request) -> Response:
             "project": project_status,
             "health": _health(folder),
             "claude": _claude_working(folder),
+            "track": tracks.header(folder),
         }
     )
 
@@ -490,13 +505,13 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
-        "ours": project_folder(folder) in _stops,
+        "ours": folder.root in _stops,
         "drafts": [video.model_dump(mode="json") for video in drafts],
         "shown": shown and shown.name,
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference": newest_reference(folder),
+        "reference": _followed_reference(folder),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(errors)} if errors else {}),
     }
@@ -550,13 +565,91 @@ def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, A
 
 class InFolder(State):
     folder: Path
+    track: str | None = None
 
     def open(self) -> Folder:
-        """The folder that the page shows, unless another one was opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
+        if self.track is not None and self.track != folder.track:
+            raise UserError("Another track was opened. Fix: reload the page.")
         return folder
+
+
+def _followed_reference(folder: Folder) -> str | None:
+    with suppress(UserError, OSError):
+        named = brief(folder).reference
+        if _is_added(folder, named):
+            return named
+    return newest_reference(folder)
+
+
+def _is_added(folder: Folder, name: str) -> bool:
+    return is_reference_name(name) and _reference_file(folder, name).is_file()
+
+
+def _reference_file(folder: Folder, name: str) -> Path:
+    return references_folder(folder) / f"{name}.mp4"
+
+
+def _track_list(request: Request) -> Response:
+    return JSONResponse(tracks.listing(active_folder().root))
+
+
+class OneTrack(InFolder):
+    name: str
+
+
+class NewTrack(OneTrack):
+    copied: bool = Field(default=False, alias="copy")
+
+
+class RenamedTrack(OneTrack):
+    to: str
+
+
+class RestoredTrack(OneTrack):
+    to: str | None = None
+
+
+def _changed_track(
+    asked: InFolder, words: list[str], change: Callable[[Path], dict[str, Any]]
+) -> dict[str, Any]:
+    root = asked.open().root
+    with recorded(logged(["track", *words])):
+        return change(root)
+
+
+def _new_track(asked: NewTrack) -> dict[str, Any]:
+    words = ["new", asked.name, *(["--copy"] if asked.copied else [])]
+    running = chat.is_running()
+    make = partial(
+        tracks.new_track, name=asked.name, copy=asked.copied, chat_running=running
+    )
+    return _changed_track(asked, words, make)
+
+
+def _switch_track(asked: OneTrack) -> dict[str, Any]:
+    running = chat.is_running()
+    switch = partial(tracks.switch_track, asked=asked.name, chat_running=running)
+    return _changed_track(asked, ["switch", asked.name], switch)
+
+
+def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
+    rename = partial(tracks.rename_track, asked=asked.name, name=asked.to)
+    return _changed_track(asked, ["rename", asked.name, asked.to], rename)
+
+
+def _remove_track(asked: OneTrack) -> dict[str, Any]:
+    running = chat.is_running()
+    remove = partial(tracks.remove_track, asked=asked.name, chat_running=running)
+    return _changed_track(asked, ["remove", asked.name], remove)
+
+
+def _restore_track(asked: RestoredTrack) -> dict[str, Any]:
+    words = ["restore", asked.name, *(["--as", asked.to] if asked.to else [])]
+    restore = partial(tracks.restore_track, asked=asked.name, name=asked.to)
+    return _changed_track(asked, words, restore)
 
 
 class Choose(InFolder):
@@ -603,9 +696,9 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
 _stops: dict[Path, threading.Event] = {}
 
 
-def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
+def _stoppable[T](root: Path, work: Callable[[], T]) -> T:
     stop = threading.Event()
-    if _stops.setdefault(place, stop) is not stop:
+    if _stops.setdefault(root, stop) is not stop:
         raise Busy("The app is already working on this project.")
     tools.stop.set(stop)
     try:
@@ -613,7 +706,7 @@ def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
     except KeyboardInterrupt:
         raise UserError("Stopped.") from None
     finally:
-        del _stops[place]
+        del _stops[root]
 
 
 def _make_proxies(asked: InFolder) -> dict[str, Any]:
@@ -623,7 +716,7 @@ def _make_proxies(asked: InFolder) -> dict[str, Any]:
         with recorded("proxies"):
             return make_proxies(folder).model_dump()
 
-    return _stoppable(project_folder(folder), work)
+    return _stoppable(folder.root, work)
 
 
 class Render(InFolder):
@@ -640,7 +733,7 @@ def _render(asked: Render) -> dict[str, Any]:
             made = render(folder, final=final, confirmed=asked.confirmed)
         return made.model_dump()
 
-    return _stoppable(project_folder(folder), work)
+    return _stoppable(folder.root, work)
 
 
 def _made(name: str) -> tuple[Folder, Path]:
@@ -720,8 +813,7 @@ def _saved(folder: Folder) -> dict[str, Any]:
 
 
 def _warnings(folder: Folder) -> list[str]:
-    analysed = (project_folder(folder) / "shots.json").exists()
-    tones = load_shots(folder).tones if analysed else {}
+    tones = load_shots(folder).tones if analysed(folder) else {}
     return colour.warnings(folder, proxies.clips(folder), tones)
 
 
@@ -914,12 +1006,11 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    project = project_folder(folder)
-    if stop := _stops.get(project):
+    if stop := _stops.get(folder.root):
         stop.set()
         return {}
     with recorded("render --cancel"):
-        found = cancel_render(project / "stamps")
+        found = pipeline.cancel_renders(folder)
         if not found.cancelled:
             raise UserError(found.words)
     return {}
@@ -1144,10 +1235,9 @@ def _song(request: Request) -> Response:
 def _reference(request: Request) -> Response:
     folder = active_folder()
     name = request.path_params["name"]
-    path = references_folder(folder) / f"{name}.mp4"
-    if not is_reference_name(name) or not path.is_file():
+    if not _is_added(folder, name):
         raise HTTPException(404)
-    return _send(folder, path)
+    return _send(folder, _reference_file(folder, name))
 
 
 def _technique_example(request: Request) -> Response:
