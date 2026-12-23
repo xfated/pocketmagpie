@@ -264,7 +264,7 @@ async function showTrips() {
     ],
   ];
   const others = folders.recent.filter((path) => path !== folders.folder);
-  const colours = (Array.isArray(project.sheets) ? project.sheets : []).filter(({ name }) => name.startsWith("files-"));
+  const colours = (Array.isArray(project.sheets) ? project.sheets : []).filter((name) => name.startsWith("files-"));
   openSheet("trips", "Your trips", [about, others, colours], () => [
     el(
       "details",
@@ -278,7 +278,7 @@ async function showTrips() {
         "details",
         { id: "graded" },
         el("summary", {}, "Colours, before and after"),
-        ...colours.map(({ name }) =>
+        ...colours.map((name) =>
           el("img", { className: "graded", src: `/sheet/${encodeURIComponent(name)}`, alt: "Your clips before and after", loading: "lazy" }),
         ),
       ),

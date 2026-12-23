@@ -147,7 +147,8 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     assert active_folder() == folder
     assert activities(folder)[-1].command == f"open {folder.root}"
     found = status(address)
-    assert (found["project"]["clips"]["total"], found["next"]) == (0, "pmag scan")
+    assert found["project"]["clips"]["total"] == 0
+    assert found["steps"]["scan"]["status"] == "missing"
 
 
 def test_the_page_is_opened_again_with_the_key_but_only_for_this_app(
@@ -318,26 +319,10 @@ def status(address):
     return json.loads(ask(address, "/api/status")[2])
 
 
-def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
-    address, trip, monkeypatch
-):
-    monkeypatch.setenv("PMAG_ACTOR", "claude")
-    with recorded("brief"):
-        pass
-    assert status(address)["claude"] is None
+def test_status_says_whether_claude_is_working(address, trip):
+    assert status(address)["claude"] is False
     with chat.chat_lock():
-        assert status(address)["claude"] == {"last": None}
-        with recorded("notes"):
-            pass
-        monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
-        with recorded("status"):
-            pass
-        last = status(address)["claude"]["last"]
-        unknown_start = chat.RunningChat(pid=0, pane=None)
-        monkeypatch.setattr(chat, "running_chat", lambda: unknown_start)
-        assert status(address)["claude"] == {"last": None}
-    assert last["command"] == "notes"
-    assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
+        assert status(address)["claude"] is True
 
 
 def test_status_shows_the_cut(address, trip):
@@ -485,7 +470,9 @@ def wait_for(check):
         time.sleep(0.02)
 
 
-def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
+def test_the_clips_are_prepared_and_the_preparing_can_be_stopped(
+    address, trip, monkeypatch
+):
     shutil.copy(SYNTHETIC / "landscape.mp4", trip.root / "a.mp4")
     project = {"folder": str(trip.root)}
 
@@ -501,18 +488,19 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
         path.touch()
 
     monkeypatch.setattr("pocketmagpie.proxies._make", make)
+    monkeypatch.setattr(server, "scan", lambda _: None)
     idle = {"ready": 0, "total": 2, "working": False}
     assert (first()["clips"], first()["ours"]) == (idle, False)
     assert post(address, "stop", **project)[0] == 400
     answers = []
     working = threading.Thread(
-        target=lambda: answers.append(post(address, "proxies", **project))
+        target=lambda: answers.append(post(address, "prepare", **project))
     )
     working.start()
     half = {"ready": 1, "total": 2, "working": True}
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
-    assert post(address, "proxies", **project)[0] == 400
+    assert post(address, "prepare", **project)[0] == 400
     assert post(address, "tracks/new", **project, name="Grand")[0] == 200
     assert first()["ours"] is True
     assert post(address, "stop", **project)[0] == 200
@@ -521,39 +509,12 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     assert first()["clips"] == half | {"working": False}
 
     monkeypatch.setattr("pocketmagpie.proxies._make", lambda *_: None)
-    code, made = post(address, "proxies", **project)
+    code, made = post(address, "prepare", **project)
     assert (code, made["ready"]) == (200, 2)
-    shown = json.loads(ask(address, "/api/activity")[2])["commands"]
-    last = shown[0]
-    assert (last["command"], last["actor"]) == ("proxies", "you-ui")
-    assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
-
-
-def test_a_broken_file_hides_only_its_own_details(address, trip):
-    def details():
-        return json.loads(ask(address, "/api/details")[2])
-
-    known = library(trip)
-    known.files[0].camera = "dji"
-    known.save(trip.state / "library.json")
-    first = trip.state / "project"
-    (trip.state / "folder.json").write_text("{")
-    first.mkdir(parents=True)
-    (first / "project.json").write_text("{")
-    found = details()
-    assert "folder.json" in found["settings"]["error"]
-    assert "project.json" in found["project"]["saved"]["error"]
-    assert "folder.json" in found["project"]["warnings"]["error"]
-    footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {"dji": 1}, "seconds": 3}
-    footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
-    assert found["footage"] == footage
-    (trip.state / "library.json").write_text("{")
-    (trip.state / "folder.json").unlink()
-    assert details()["settings"]["colour_profiles"] == {}
-    (trip.state / "cache").mkdir()
-    (trip.state / "cache/part").write_bytes(b"12345")
-    sizes = {"proxies": 0, "cache": 5, "renders": 0, "Exports": 0}
-    assert details()["storage"] == sizes
+    shown = activities(trip)
+    assert (shown[-1].command, shown[-1].actor) == ("proxies", "you-ui")
+    copying = [line.result for line in shown if line.command == "proxies"]
+    assert copying[-2:] == ["stopped", "ok"]
 
 
 def keep_pitches(folder, *numbers):
@@ -667,13 +628,6 @@ def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, tr
     assert compared["pitch"] == 3
 
 
-def test_the_home_lists_only_the_newest_versions_of_the_pitches(address, trip):
-    keep_pitches(trip, 1, 2, 3)
-    revise_pitch_one(trip)
-    home = json.loads(ask(address, "/api/project")[2])
-    assert [each["id"] for each in home["pitches"]] == [2, 3]
-
-
 def test_drafts_under_a_pitch_and_its_revision_are_compared_as_one_pitch(trip):
     revised_drafts(trip, ((2, 1), (3, 3), (4, 2)))
     assert add_variant(trip, "pacing", "2", "fast", "3", "slow").pitch == 3
@@ -689,11 +643,12 @@ def add_reference_file(folder, name, seconds_long, added):
     os.utime(path, (added, added))
 
 
-def test_the_review_names_the_reference_that_was_added_last(address, trip):
-    assert json.loads(ask(address, "/api/review")[2])["reference"] is None
+def test_the_review_shows_the_reference_that_was_added_last(address, trip):
+    assert json.loads(ask(address, "/api/review")[2])["reference_facts"] is None
     add_reference_file(trip, "zebra", 1, added=1)
     add_reference_file(trip, "ant", 1, added=2)
-    assert json.loads(ask(address, "/api/review")[2])["reference"] == "ant"
+    found = json.loads(ask(address, "/api/review")[2])
+    assert found["reference_facts"]["name"] == "ant"
 
 
 SHEETS = {
@@ -760,11 +715,10 @@ def test_the_project_lists_what_the_engine_made(address, kept):
     assert (watched["start"], watched["notes"]["mood"]) == (0, "calm")
     assert watched["notes"]["events"][0]["what"] == "A wave breaks."
     assert first["moments"][0]["tags"] == ["wave"]
-    assert first["scenes"] == "c001-scenes.jpg"
-    assert (second["note"], second["watched"], second["scenes"]) == (None, [], None)
+    assert (second["note"], second["watched"]) == (None, [])
     [reference] = found["references"]
-    assert (reference["name"], reference["sheet"]) == ("ref", "reference-ref.jpg")
-    assert {each["name"]: each["group"] for each in found["sheets"]} == SHEETS
+    assert reference["name"] == "ref"
+    assert set(found["sheets"]) == set(SHEETS)
     assert found["videos"] == []
 
 
@@ -803,13 +757,12 @@ def test_a_value_that_cannot_be_worked_out_hides_only_its_own_part(address, kept
 
 def test_a_link_to_nothing_is_not_a_sheet(address, kept):
     (kept.state / "project/sheets/gone.jpg").symlink_to(kept.root / "nowhere.jpg")
-    assert {each["name"] for each in project(address)["sheets"]} == set(SHEETS)
+    assert set(project(address)["sheets"]) == set(SHEETS)
     assert ask(address, "/sheet/top.jpg")[0] == 200
 
 
-def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, kept):
+def test_a_sheet_and_a_reference_are_served_by_a_listed_name(address, kept):
     assert ask(address, "/sheet/top.jpg")[2] == b"\xff\xd8jpg"
-    assert ask(address, "/song")[2] == b"flac"
     status, headers, body = ask(address, "/reference/ref")
     assert (status, headers["Content-Type"]) == (200, "video/mp4")
     assert body == (kept.state / "references/ref.mp4").read_bytes()
@@ -817,19 +770,14 @@ def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, k
         assert ask(address, path)[0] == 404
     for path in ("/reference/nope", "/reference/..%2fref", "/reference/.."):
         assert ask(address, path)[0] == 404
-    (kept.state / "project/audio/song.flac").unlink()
-    assert ask(address, "/song")[0] == 404
 
 
-def test_status_gives_the_memory_line_and_its_pressure(address, folder, monkeypatch):
+def test_status_gives_the_memory_pressure(address, folder, monkeypatch):
     short = Health.unknown().model_copy(
         update={"pressure": "warn", "swap_used_gb": 9.1}
     )
     monkeypatch.setattr(health, "read", lambda: short)
-    assert status(address)["health"] == {
-        "pressure": "warn",
-        "line": "Mac: memory warn, swap 9.1 GB",
-    }
+    assert status(address)["health"] == {"pressure": "warn"}
 
 
 def kept_comment(trip, text="slow down"):
@@ -848,7 +796,6 @@ def test_taste_is_listed_added_edited_and_removed_by_the_app(address, trip):
     _, _, body = ask(address, "/api/taste")
     shown = json.loads(body)
     assert [row["id"] for row in shown["taste"]] == ["t1"]
-    assert "pacing" in shown["topics"] and "habit" in shown["kinds"]
     assert shown["kept"] == [
         {
             "id": saved.id,
@@ -915,9 +862,7 @@ def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
     assert ask(address, "/technique/grid")[0] == 404
 
 
-def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
-    address, trip
-):
+def test_a_technique_is_removed_by_the_app_and_that_is_recorded(address, trip):
     kept = techniques.folder()
     kept.mkdir(parents=True)
     facts = {"length": 1.5, "shots": 2, "holes": [], "fragment": {"clips": []}}
@@ -928,13 +873,9 @@ def test_a_technique_is_renamed_and_removed_by_the_app_and_each_is_recorded(
             at=datetime.now().astimezone(),
             **facts,
         ).save(kept / f"{name}.json")
-    assert post(address, "technique/rename", name="grid", to="cells")[1] == {}
-    assert techniques.names() == ["cells", "taken"]
-    assert post(address, "technique/rename", name="cells", to="taken")[0] == 400
-    assert post(address, "technique/remove", name="cells")[1] == {}
+    assert post(address, "technique/remove", name="grid")[1] == {}
     assert techniques.names() == ["taken"]
-    commands = [line.command for line in activities(trip)]
-    assert commands == ["<text>", "<text>", "<text> remove"]
+    assert [line.command for line in activities(trip)] == ["<text> remove"]
 
 
 @pytest.fixture

@@ -9,7 +9,6 @@ import shutil
 import signal
 import socket
 import threading
-from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
@@ -32,7 +31,6 @@ from starlette.staticfiles import StaticFiles
 from pocketmagpie import (
     cards,
     chat,
-    colour,
     edit,
     film,
     health,
@@ -46,14 +44,10 @@ from pocketmagpie import (
     tracks,
 )
 from pocketmagpie import songs as song_library
-from pocketmagpie.analyse import analysed, load_shots
 from pocketmagpie.assemble import (
-    HISTORY,
-    Edit,
     Head,
     Revision,
     footage_span,
-    last_revision,
     load_revision,
     reel_starts,
 )
@@ -119,10 +113,8 @@ from pocketmagpie.state import (
     State,
     UserError,
     active_folder,
-    activities,
     actor,
     config,
-    folder_settings,
     follow_every_switch,
     for_page,
     frame_at,
@@ -132,8 +124,6 @@ from pocketmagpie.state import (
     strictly,
 )
 from pocketmagpie.taste import (
-    KINDS,
-    TOPICS,
     about_style,
     add_taste,
     answer_guess,
@@ -309,7 +299,6 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/tracks/remove", OneTrack, _remove_track),
             _post("/api/tracks/restore", RestoredTrack, _restore_track),
             Route("/api/status", _status),
-            _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", InFolder, _stop),
@@ -322,17 +311,13 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/taste/answer", GuessAnswer, _answer_guess),
             _post("/api/taste/edit", EditedTaste, _edit_taste),
             _post("/api/taste/remove", RemovedTaste, _remove_taste),
-            _post("/api/technique/rename", RenamedTechnique, _rename_technique),
             _post("/api/technique/remove", RemovedTechnique, _remove_technique),
             _post("/api/comment/keep", Keep, _keep),
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
-            Route("/api/details", _details),
-            Route("/api/activity", _activity),
             Route("/api/project", _project),
-            Route("/song", _song),
             Route("/reference/{name}", _reference),
             Route("/technique/{name}", _technique_example),
             Route("/sample/{name}", _sample),
@@ -401,25 +386,8 @@ def _open_folder(asked: Open) -> dict[str, Any]:
     return _folders()
 
 
-def _claude_working(folder: Folder) -> dict[str, Any] | None:
-    running = chat.running_chat()
-    if not running:
-        return None
-    since = running.started
-    last = since and next(
-        (
-            each
-            for each in reversed(activities(folder))
-            if each.actor == "claude" and each.at >= since
-        ),
-        None,
-    )
-    return {"last": last and last.model_dump(mode="json", include={"command", "at"})}
-
-
 def _health(folder: Folder) -> dict[str, str]:
-    found = health.now(folder)
-    return {"pressure": found.pressure, "line": found.line}
+    return {"pressure": health.now(folder).pressure}
 
 
 def _page_job(job: Job) -> dict[str, Any]:
@@ -444,10 +412,10 @@ def _status(request: Request) -> Response:
     }
     return JSONResponse(
         {
-            **found.model_dump(mode="json", include={"folder", "steps", "next"}),
+            **found.model_dump(mode="json", include={"folder", "steps"}),
             "project": project_status,
             "health": _health(folder),
-            "claude": _claude_working(folder),
+            "claude": chat.is_running(),
             "requests": [
                 _request(each) for each in found.approvals if each.state == "pending"
             ],
@@ -649,14 +617,15 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference": (reference := _followed_reference(folder)),
-        "reference_facts": reference and _newest_facts(folder, reference),
+        "reference_facts": _newest_facts(folder, _followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),
     }
 
 
-def _newest_facts(folder: Folder, name: str) -> dict[str, Any] | None:
+def _newest_facts(folder: Folder, name: str | None) -> dict[str, Any] | None:
+    if not name:
+        return None
     try:
         video = reference_path(folder, name)[1]
     except UserError:
@@ -875,16 +844,6 @@ def _stoppable[T](root: Path, work: Callable[[], T]) -> T:
         del _stops[root]
 
 
-def _make_proxies(asked: InFolder) -> dict[str, Any]:
-    folder = asked.open()
-
-    def work() -> dict[str, Any]:
-        with recorded("proxies"):
-            return make_proxies(folder).model_dump()
-
-    return _stoppable(folder.root, work)
-
-
 class Render(InFolder):
     confirmed: str | None  # What the page showed before you chose the final.
 
@@ -922,65 +881,6 @@ class VideoName(State):
 def _reveal(asked: VideoName) -> dict[str, Any]:
     show_in_finder(_made(asked.name)[1])
     return {}
-
-
-def _details(request: Request) -> Response:
-    folder = active_folder()
-
-    return JSONResponse(
-        {
-            "footage": _part(lambda: _footage(folder)),
-            "settings": _part(lambda: _folder_settings(folder)),
-            "project": _part(
-                lambda: {
-                    "name": folder.root.name,
-                    "clips": len(proxies.clips(folder)),
-                    "saved": _part(lambda: _saved(folder)),
-                    "warnings": _part(lambda: _warnings(folder)),
-                }
-            ),
-            "storage": _part(lambda: storage(folder)),
-        }
-    )
-
-
-def _footage(folder: Folder) -> dict[str, Any]:
-    files = library(folder).files
-    days = sorted(file.taken.date() for file in files if file.taken)
-    return {
-        "kinds": Counter(file.kind for file in files),
-        "cameras": Counter(file.camera for file in files if file.camera),
-        "seconds": sum(file.video.duration for file in files if file.video),
-        "days": [str(day) for day in (days[:1] + days[-1:])],
-        "duplicates": sum(len(file.copies) for file in files),
-        "missing": sum(file.missing for file in files),
-    }
-
-
-def _folder_settings(folder: Folder) -> dict[str, Any]:
-    return {
-        **folder_settings(folder).model_dump(),
-        "presets": presets(folder).model_dump(),
-    }
-
-
-def _saved(folder: Folder) -> dict[str, Any]:
-    place = project_folder(folder)
-    cut = last_revision(folder)
-    return {
-        "settings": project_settings(folder).model_dump(),
-        "song": song_path(folder).exists(),
-        "cut": cut and {"alternative": cut.alternative, "revision": cut.revision},
-        "history": [
-            line.model_dump(mode="json")
-            for line in Edit.load_lines(place / HISTORY)[::-1]
-        ],
-    }
-
-
-def _warnings(folder: Folder) -> list[str]:
-    tones = load_shots(folder).tones if analysed(folder) else {}
-    return colour.warnings(folder, proxies.clips(folder), tones)
 
 
 class NewSpot(State):
@@ -1083,8 +983,6 @@ def _taste(request: Request) -> Response:
     return JSONResponse(
         {
             "taste": rows,
-            "kinds": KINDS,
-            "topics": TOPICS,
             "kept": kept,
             "techniques": _technique_rows(),
             "samples": samples.listed(),
@@ -1151,17 +1049,6 @@ def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
     return {}
 
 
-class RenamedTechnique(State):
-    name: str
-    to: str
-
-
-def _rename_technique(asked: RenamedTechnique) -> dict[str, Any]:
-    with recorded(logged(["technique", "rename", asked.name, asked.to])):
-        techniques.rename(asked.name, asked.to)
-    return {}
-
-
 class RemovedTechnique(State):
     name: str
 
@@ -1182,11 +1069,6 @@ def _stop(asked: InFolder) -> dict[str, Any]:
         if not found.cancelled:
             raise UserError(found.words)
     return {}
-
-
-def _activity(request: Request) -> Response:
-    last = activities(active_folder())[:-201:-1]
-    return JSONResponse({"commands": [line.model_dump(mode="json") for line in last]})
 
 
 def _video(request: Request) -> Response:
@@ -1217,22 +1099,16 @@ def _part(read: Callable[[], Any]) -> Any:
 
 def _project(request: Request) -> Response:
     folder = active_folder()
-    listed = _part(lambda: list(_sheet_files(folder)))
-    sheets = listed if isinstance(listed, list) else None
-    names = sheets or []
     cut = _part(lambda: pipeline.current_cut(folder))
     inputs = cut[1] if isinstance(cut, tuple) else None
     return JSONResponse(
         {
             "brief": _part(lambda: _brief(folder)),
             "song": _part(lambda: _song_facts(folder)),
-            "clips": _part(lambda: _clip_facts(folder, names)),
-            "references": _part(lambda: _reference_facts(folder, names)),
-            "pitches": _part(lambda: _pitch_facts(folder)),
+            "clips": _part(lambda: _clip_facts(folder)),
+            "references": _part(lambda: _reference_facts(folder)),
             "videos": _part(lambda: _video_facts(folder, inputs)),
-            "sheets": listed
-            if sheets is None
-            else [{"name": name, "group": _sheet_group(name)} for name in sheets],
+            "sheets": _part(lambda: list(_sheet_files(folder))),
         }
     )
 
@@ -1242,10 +1118,6 @@ def _video_facts(folder: Folder, inputs: str | None) -> list[dict[str, Any]]:
         rendered(folder, inputs).values(), key=lambda video: video.at, reverse=True
     )
     return [video.model_dump(mode="json") for video in newest_first]
-
-
-def _if_listed(name: str, listed: list[str]) -> str | None:
-    return name if name in listed else None
 
 
 def _brief(folder: Folder) -> dict[str, Any] | None:
@@ -1319,9 +1191,7 @@ def _loaded[Saved: State](path: Path, model: type[Saved]) -> Saved:
     return model.load(path) if path.exists() else model()
 
 
-def _clip_facts(
-    folder: Folder, sheets: list[str], read: Reading = strictly
-) -> list[dict[str, Any]]:
+def _clip_facts(folder: Folder, read: Reading = strictly) -> list[dict[str, Any]]:
     notes = read(lambda: _loaded(folder.state / "notes.json", Notes).notes, {})
     moments = read(lambda: _loaded(folder.state / "moments.json", Moments).moments, [])
     watched = _watched(folder)
@@ -1350,46 +1220,13 @@ def _clip_facts(
                 for moment in moments
                 if moment.file == file.id
             ],
-            "scenes": _if_listed(f"{file.clip}-scenes.jpg", sheets),
         }
         for file in proxies.clips(folder)
     ]
 
 
-def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
-    return [
-        {
-            **_watched_reference(name, video),
-            "sheet": _if_listed(f"reference-{name}.jpg", sheets),
-        }
-        for name, video in reference_videos(folder)
-    ]
-
-
-def _pitch_facts(folder: Folder) -> list[dict[str, Any]]:
-    return [
-        each.model_dump(
-            mode="json", include={"id", "title", "state", "length", "formats"}
-        )
-        for each in pitches(folder)
-        if each.state != "revised"
-    ]
-
-
-SHEET_GROUPS = (
-    ("scenes", re.compile(r".+-scenes[.]jpg")),
-    ("comment", re.compile(r"comment-.+")),
-    ("reference", re.compile(r"reference-.+")),
-    ("grade", re.compile(r"(grade|files?)-.+")),
-    ("storyboard", re.compile(r"pitch-.+")),
-    ("contact", re.compile(r"(top|draft)[.]jpg")),
-)
-
-
-def _sheet_group(name: str) -> str:
-    return next(
-        (group for group, rule in SHEET_GROUPS if rule.fullmatch(name)), "frames"
-    )
+def _reference_facts(folder: Folder) -> list[dict[str, Any]]:
+    return [_watched_reference(name, video) for name, video in reference_videos(folder)]
 
 
 def _sheet_files(folder: Folder) -> dict[str, Path]:
@@ -1399,11 +1236,6 @@ def _sheet_files(folder: Folder) -> dict[str, Path]:
     for path in reversed(_oldest_first(found)):
         listed.setdefault(path.name, path)
     return listed
-
-
-def _song(request: Request) -> Response:
-    folder = active_folder()
-    return _send(folder, song_path(folder), "audio/flac")
 
 
 def _added_reference(folder: Folder, name: str) -> Path:
@@ -1457,7 +1289,7 @@ def _send(folder: Folder, path: Path, media_type: str | None = None) -> Response
 def _scenes(request: Request) -> Response:
     folder = active_folder()
     read = Forgiving()
-    facts = _clip_facts(folder, [], read)
+    facts = _clip_facts(folder, read)
     shown = {
         "scenes": cards.scene_cards(folder, facts, read),
         **cards.scene_summary(folder, _unfinished(folder), read),

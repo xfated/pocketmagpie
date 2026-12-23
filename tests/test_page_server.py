@@ -193,7 +193,6 @@ def test_opening_another_folder_stops_claude(address, empty, claude, tmp_path):
     assert got(address, "/api/talk") == {
         "lines": [],
         "working": False,
-        "waiting": False,
     }
 
 
@@ -476,7 +475,6 @@ def test_a_review_gives_the_facts_of_the_reference(address, empty, monkeypatch):
     monkeypatch.setattr(server, "choose_file", lambda *a: SYNTHETIC / "landscape.mp4")
     sent(address, empty, "inspo/add")
     review = got(address, "/api/review")
-    assert review["reference"] == "landscape"
     facts = review["reference_facts"]
     assert (facts["name"], facts["fps"], facts["length"]) == ("landscape", 30, 3)
     assert facts["film"]["across"] == 10

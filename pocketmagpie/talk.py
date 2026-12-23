@@ -213,7 +213,7 @@ class Talk:
             working = self._worker is not None and self._own == folder.own
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
-        return {"lines": said + waiting, "working": working, "waiting": bool(queued)}
+        return {"lines": said + waiting, "working": working}
 
     def send(self, folder: Folder, text: str) -> None:
         text = checked_text(text, MESSAGE_LENGTH, "A message", minimum=1, lines=True)

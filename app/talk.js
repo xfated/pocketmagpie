@@ -7,7 +7,7 @@ const NEAR_END_PIXELS = 40;
 const WIDE = window.matchMedia("(min-width: 1001px)");
 const KEYBOARD = window.matchMedia("(pointer: fine)");
 
-let state = { lines: [], working: false, waiting: false };
+let state = { lines: [], working: false };
 let view = null;
 let suggestedFor = null;
 
