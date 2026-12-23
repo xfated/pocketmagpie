@@ -260,6 +260,7 @@ BLEND_MODES = {
     "darken": BlendMode("darken", "white"),
     "difference": BlendMode("difference", "black"),
 }
+DIFFERENCE_VERSION = 2
 DEFAULTS = {"mask": None, "blend": "normal", "object": None}
 # blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
 # after it.
@@ -420,7 +421,13 @@ def effect[F: Callable[..., str]](
             object: EffectObject | None = None,
             **named: Any,
         ) -> str:
-            return _joined(on, make(on, *given, **named), mask, blend, object)
+            def drawn(canvas: Canvas) -> str:
+                return make(canvas, *given, **named)
+
+            chain_on_white = ""
+            if blend == "difference":
+                chain_on_white = drawn(on._replace(instance=f"{on.instance}_white"))
+            return _joined(on, drawn(on), mask, blend, object, chain_on_white)
 
         EFFECTS[make.__name__] = registered._replace(
             settings=settings, make=with_mask_and_blend
@@ -563,11 +570,24 @@ def matte_frames(
     return f"{drawn}{finished_matte(mask, size, fps)}"
 
 
-def blended(name: str, chain: str, blend: Blend, base: str, enabled: str = "") -> str:
+def _filled(colour: str) -> str:
+    return f"drawbox=x=0:y=0:w=iw:h=ih:color={colour}:t=fill"
+
+
+def blended(
+    name: str,
+    chain: str,
+    blend: Blend,
+    base: str,
+    enabled: str = "",
+    chain_on_white: str = "",
+) -> str:
     if blend == "normal":
         return f"[{name}_draw]{chain},format=gbrp"
+    if blend == "difference":
+        return _soft_difference(name, chain, chain_on_white, base)
     mode = BLEND_MODES[blend]
-    backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
+    backdrop = _filled(mode.backdrop)
     joined = f"blend=all_mode={mode.filter}:shortest=1{enabled and f':{enabled}'}"
     if mode.pixels == "gbrp":
         return (
@@ -581,9 +601,40 @@ def blended(name: str, chain: str, blend: Blend, base: str, enabled: str = "") -
     )
 
 
-def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
+def _soft_difference(name: str, chain: str, chain_on_white: str, base: str) -> str:
+    # A plain difference takes a half covered pixel as |a*c - shot|, a dark line round
+    # every edge. Drawn on black (B = a*c) and on white, white - black is what stays
+    # uncovered, so the result is shot*(1-a) + |shot*a - B|.
+    def joined(top: str, bottom: str, mode: str) -> str:
+        return f"[{name}_{top}][{name}_{bottom}]blend=all_mode={mode}:shortest=1"
+
+    return ";".join(
+        [
+            f"[{name}_draw]split=2[{name}_to_black][{name}_to_white]",
+            (
+                f"[{name}_to_black]{_filled('black')},{chain},format=gbrp,"
+                f"split=2[{name}_black][{name}_black_again]"
+            ),
+            (
+                f"[{name}_to_white]{_filled('white')},{chain_on_white},format=gbrp"
+                f"[{name}_white]"
+            ),
+            f"{joined('white', 'black', 'subtract')}[{name}_uncovered]",
+            f"[{base}]split=2[{name}_shot][{name}_shot_again]",
+            (
+                f"{joined('shot', 'uncovered', 'multiply')},"
+                f"split=2[{name}_left][{name}_left_again]"
+            ),
+            f"{joined('shot_again', 'left', 'subtract')}[{name}_covered]",
+            f"{joined('covered', 'black_again', 'difference')}[{name}_inverted]",
+            joined("inverted", "left_again", "addition"),
+        ]
+    )
+
+
+def _blend_only(on: Canvas, chain: str, blend: Blend, chain_on_white: str) -> str:
     name = on.instance
-    drawn = blended(name, chain, blend, f"{name}_keep")
+    drawn = blended(name, chain, blend, f"{name}_keep", chain_on_white=chain_on_white)
     return f"split=2[{name}_keep][{name}_draw];{drawn}"
 
 
@@ -625,12 +676,14 @@ def _shown_where(on: Canvas, mask: Mask | None, thing: EffectObject | None) -> s
     )
 
 
-def _masked(on: Canvas, chain: str, matte: str, blend: Blend) -> str:
+def _masked(
+    on: Canvas, chain: str, matte: str, blend: Blend, chain_on_white: str
+) -> str:
     name = on.instance
     copies = 2 if blend == "normal" else 3
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
     timed = (
-        f"{blended(name, chain, blend, f'{name}_base')},"
+        f"{blended(name, chain, blend, f'{name}_base', chain_on_white=chain_on_white)},"
         f"{_shown_part(on, on.shot_first_frame)}[{name}_timed]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
@@ -646,14 +699,16 @@ def _joined(
     mask: Mask | None,
     blend: Blend,
     thing: EffectObject | None,
+    chain_on_white: str,
 ) -> str:
     if not touches(on):
         return chain
     if mask or thing:
-        return _masked(on, chain, _shown_where(on, mask, thing), blend)
+        where = _shown_where(on, mask, thing)
+        return _masked(on, chain, where, blend, chain_on_white)
     if blend == "normal":
         return chain
-    return _blend_only(on, chain, blend)
+    return _blend_only(on, chain, blend, chain_on_white)
 
 
 def filters(use: Use, on: Canvas) -> str:

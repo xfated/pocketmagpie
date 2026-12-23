@@ -126,9 +126,9 @@ def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
         done, error = handler.performRequests_error_([faces, bodies, salient], None)
         if not done:
             raise RuntimeError(f"Apple Vision failed: {error}")
-        people = map(_box, [*faces.results(), *bodies.results()])
+        people = map(vision_box, [*faces.results(), *bodies.results()])
         objects = [
-            _box(each)
+            vision_box(each)
             for heat in salient.results()
             for each in heat.salientObjects() or []
             if each.confidence() >= SUREST
@@ -149,7 +149,7 @@ def cg_image(picture: NDArray[np.uint8]) -> Any:
     return Quartz.CGImageCreate(*layout)
 
 
-def _box(found: Any) -> Box:
+def vision_box(found: Any) -> Box:
     box = found.boundingBox()
     # Vision counts from the bottom, and a face can be partly outside the picture.
     edges = (

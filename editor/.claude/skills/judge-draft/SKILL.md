@@ -13,9 +13,11 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    (`pmag review-pack --json --page 2`, and so on). Together they give:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
-     It has the open comments, the warnings, a song change with nothing on it, an even pace, a
-     reel with no look of its own, actions cut short, a clip that keeps coming back (put another
-     clip there), repeated footage, unused moments, more kinds of transition than
+     It has the open comments, the warnings, cuts, words and lettering that differ from
+     the reference's (`reference_...`), a song change with nothing on it, an even pace, a reel
+     with no look of its own, actions cut short, a clip that keeps coming back (put another
+     clip there; in a loop that the reference has too, only when the user minds repeats),
+     repeated footage, unused moments, more kinds of transition than
      `checks.transition_kinds`, one kind used with different lengths or angles, and sound
      effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
@@ -32,6 +34,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      the moment names people or a person was seen during the action (null when that can't
      be told). Events from the
      notes are hints: when one has `sure: false`, check it on frames before you act on it;
+   - `reference`: the draft against the brief's reference, shot by shot and word by word, with
+     its `sheets` to read (follow-reference). It is null when the brief names none;
    - `song_parts`: the reel split where a listener hears the song change. For each part, the
      `change` that starts it, `cut` (the nearest cut minus the change, in seconds),
      `on_screen` (what else starts there), and how many `shots` start in it, the `shortest`
@@ -80,6 +84,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
   (`pmag taste --json`).
+- It follows the reference, if there is one: every point of follow-reference, "After every
+  render". No cut or caption is off its time without a reason.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch

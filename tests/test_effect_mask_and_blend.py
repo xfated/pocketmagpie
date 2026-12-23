@@ -1,10 +1,18 @@
 import numpy as np
 import pytest
+import test_transitions
 from contracts import checks
 from contracts.checks import EDGE, run_effect
 
 from pocketmagpie import effects, mattes
-from pocketmagpie.effects.base import BLEND_MODES
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.effects.base import BLEND_MODES, Use
+from pocketmagpie.insets import Inset
+from pocketmagpie.render import render_inputs
+
+trip = test_transitions.trip
+folder = test_transitions.folder
+two_shots = test_transitions.two_shots
 
 HALF = EDGE // 2
 FLAT = {"colour": "white", "opacity": 1}
@@ -94,6 +102,15 @@ def test_a_blend_leaves_the_shot_where_nothing_is_drawn_and_changes_it_where_som
     outside = np.concatenate([change[: HALF // 2 - 2], change[-HALF // 2 + 2 :]])
     assert outside.max() == 0
     assert inside.max(axis=2).mean() > 20
+
+
+@pytest.mark.parametrize("masked", [{}, {"mask": {"matte": "wipe"}}])
+def test_a_half_covered_pixel_in_difference_is_half_inverted_not_dark(canvas, masked):
+    before = run_effect("null")
+    frames = drawn(canvas, colour="#808080", opacity=0.5, blend="difference", **masked)
+    last = effects.covered_frames(canvas)[-1]
+    expected = (before[last] + np.abs(before[last] - 128)) / 2
+    assert np.abs(frames[last] - expected).max() <= 3
 
 
 def wipe_edge_levels(canvas, **mask) -> np.ndarray:
@@ -204,3 +221,31 @@ def test_a_mask_follows_a_shot_that_starts_later_in_the_reel(library):
     half_white = (before[index] + 255) / 2
     assert np.abs(frames[index] - half_white)[:, : HALF // 2].max() <= 4
     assert np.abs(frames[index] - before[index])[:, -HALF // 2 :].max() <= 3
+
+
+def a_difference_effect(cut):
+    use = {"effect": "flat", "from": 0, "to": 1}
+    settings = FLAT | {"blend": "difference"}
+    return {"effects": [Use.model_validate(use | {"settings": settings})]}
+
+
+def a_difference_inset(cut):
+    clip = cut.clips[0]
+    box = {"x": 0, "y": 0, "width": 0.5, "height": 0.5}
+    inset = {"shot": clip.shot, "file": clip.file, "in": 0, "out": 1, "from": 0}
+    given = inset | {"to": 1, "box": box, "blend": "difference"}
+    return {"insets": [Inset.model_validate(given)]}
+
+
+@pytest.mark.usefixtures("drawn")
+@pytest.mark.parametrize("change", [a_difference_effect, a_difference_inset])
+def test_a_draft_that_draws_with_difference_renders_again_when_it_changes(
+    folder, monkeypatch, change
+):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    cut = load_revision(folder)
+
+    drawn_so = cut.model_copy(update=change(cut))
+
+    assert "blend" not in render_inputs(folder, cut)
+    assert "blend" in render_inputs(folder, drawn_so)

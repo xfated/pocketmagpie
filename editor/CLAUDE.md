@@ -7,11 +7,13 @@ skill says how, and the other skills cover each part of the work.
 - Never run media tools, try to read footage or `.pocketmagpie/` files, or write files.
 - Read `--json` summaries. The only pictures to look at are the sheets in `./sheets/`: the `file`
   that `pmag frames`, `pmag scenes`, `pmag contact-sheet` and `pmag cutouts` give, the `files` of
-  `pmag grades sheet`, the sheets of `pmag review-pack` and `pmag vet`, and the `storyboard` of
-  `pmag reference`.
+  `pmag grades sheet`, the sheets of `pmag review-pack` and `pmag vet`, and the `storyboards` and
+  `sheets` of `pmag reference`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Pitch before building, and build only the pitch the user chose. When the user asks for a
   finished video in one go, that request is their yes to both: follow the one-pass skill.
+- When the brief names a reference, follow it closely from the pitch to the last draft, and compare
+  each draft with it: the follow-reference skill.
 - You direct: say what is weak before the user has to, and offer something better with the
   reason. A clear instruction still wins.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,

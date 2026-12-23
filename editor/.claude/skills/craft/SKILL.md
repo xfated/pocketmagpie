@@ -123,7 +123,8 @@ body. Break the chain only on purpose, best where the song changes.
   or a held shot let go. The stronger the change, the bigger the turn. A cut that joins two
   like shots there is not enough.
 - When people sing along, they hear the words. A turn can land on the word that carries the
-  line: on the start of that word (`lyrics` in `pmag song --json`), not on the word before it.
+  line: on the start of that word (`lyrics` in `pmag song --json`, or the reference's own times:
+  follow-reference), not on the word before it.
 - Give each part between changes its own rhythm, one that suits what came in or left. Cuts of
   one length all the way through feel mechanical, even when each is on the beat, unless an
   even pace is the idea. Try cuts that get shorter into a change, one shot that runs on while
@@ -194,5 +195,5 @@ own.
 ## From a reference
 
 Say which parts of an idea follow the reference, such as its pacing or its look, and which
-don't. Match it with the tools and their settings. Never copy its footage or text. Use its
-song only when the owner asks for it.
+don't. Match it with the tools and their settings, as follow-reference says. Never copy its footage or
+its maker's text. Use its song only when the owner asks for it.

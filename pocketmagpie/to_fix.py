@@ -23,7 +23,15 @@ from pocketmagpie.state import (
 from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
+    from pocketmagpie.ink import Ink
     from pocketmagpie.moments import UnusedMoment
+    from pocketmagpie.reference_check import (
+        Inks,
+        Places,
+        ReferenceCheck,
+        RunCompared,
+        WordOff,
+    )
     from pocketmagpie.sheets import CutShort, SongPart
     from pocketmagpie.sound.standing import SoundLevel
     from pocketmagpie.vet import Vetted
@@ -38,6 +46,11 @@ TONE_CONTROLS = ("saturation", "exposure", "contrast")
 type What = Literal[
     "warning",
     "song_change",
+    "reference_cuts",
+    "reference_words",
+    "reference_left_out",
+    "reference_place",
+    "reference_ink",
     "even_pace",
     "no_look",
     "cut_short",
@@ -110,6 +123,7 @@ def to_fix(
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
+    reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
     sound_levels: Sequence[SoundLevel] = (),
 ) -> list[ToFix]:
@@ -128,6 +142,7 @@ def to_fix(
         *_vetted_bad(vetted),
         *_no_look(cut, borders[-1] / fps),
         *_missed_changes(song_parts, borders, joined, beat, fps),
+        *reference_entries(reference, checks),
         *_even_pace(song_parts, checks.even_pace),
         *(
             _entry(
@@ -141,7 +156,12 @@ def to_fix(
             if each.people is not False
         ),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
-        *_repeated(cut.clips, starts, fps),
+        *_repeated(
+            cut.clips,
+            starts,
+            fps,
+            _looped_spans(reference, checks.reference_cuts),
+        ),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
@@ -207,6 +227,119 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
                 place.at,
                 place.shots,
             )
+
+
+def reference_entries(
+    check: ReferenceCheck | None, checks: CheckSettings
+) -> list[ToFix]:
+    if not check:
+        return []
+    found = [_cuts_entry(check, checks.reference_cuts)]
+    if check.words and check.words.matched >= 2:
+        found += [
+            reference_words_entry(check),
+            _left_out_entry(check.name, check.words.left_out),
+            _place_entry(check.name, check.words.place, checks),
+            _ink_entry(check.name, check.words.ink),
+        ]
+    return [each for each in found if each]
+
+
+def _cuts_entry(check: ReferenceCheck, allowed: Seconds) -> ToFix | None:
+    cuts = check.cuts
+    if not cuts or not (cuts.missing or cuts.extra):
+        return None
+    detail = (
+        f"{len(cuts.missing)} of {cuts.matched + len(cuts.missing)} cuts of {check.name} "
+        f"have no cut in the draft within {allowed:g} s, {len(cuts.extra)} extra"
+    )
+    worst = max(
+        check.runs or [],
+        key=lambda run: _missing_in(run, cuts.missing),
+        default=None,
+    )
+    if worst is None or not _missing_in(worst, cuts.missing):
+        return _entry("reference_cuts", detail)
+    detail += (
+        f"; most in {worst.start:.2f}-{worst.end:.2f} s: {worst.reference.shots} shots "
+        f"there, {worst.draft.shots} in the draft"
+    )
+    return _entry("reference_cuts", detail, worst.start)
+
+
+def _missing_in(run: RunCompared, missing: Sequence[Seconds]) -> int:
+    return sum(run.start <= at < run.end for at in missing)
+
+
+def _left_out_entry(name: str, words: Sequence[str]) -> ToFix | None:
+    if not words:
+        return None
+    detail = (
+        f"{len(words)} words of {name} that the draft doesn't show, or that can't be "
+        f"read in it: {', '.join(words)}"
+    )
+    return _entry("reference_left_out", detail)
+
+
+def _place_entry(
+    name: str, places: Places | None, checks: CheckSettings
+) -> ToFix | None:
+    if not places:
+        return None
+    theirs, ours = places.reference, places.draft
+    moved = round(max(abs(ours.x - theirs.x), abs(ours.y - theirs.y)), 3)
+    resized = round(abs(ours.height - theirs.height), 3)
+    allowed_resize = round(checks.reference_size * theirs.height, 3)
+    if moved <= checks.reference_place and resized <= allowed_resize:
+        return None
+    there, here = (f"{p.x:g}, {p.y:g}, {p.height:g}" for p in (theirs, ours))
+    detail = (
+        f"captions not where or as large as in {name} (x, y, height): {there} there, "
+        f"{here} in the draft"
+    )
+    return _entry("reference_place", detail)
+
+
+def _ink_entry(name: str, inks: Inks | None) -> ToFix | None:
+    if not inks or not inks.reference or not inks.draft:
+        return None
+    if inks.reference.kind == inks.draft.kind:
+        return None
+    theirs, ours = map(_ink_said, (inks.reference, inks.draft))
+    return _entry("reference_ink", f"the words of {name} {theirs}; the draft's {ours}")
+
+
+def _ink_said(ink: Ink) -> str:
+    return {
+        "inverts": f"invert what is behind them (text colour {ink.colour}, "
+        "blend difference)",
+        "see_through": "let the picture through",
+        "solid": f"are solid {ink.colour}",
+    }[ink.kind]
+
+
+def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:
+    if not check or not check.words or check.words.matched < 2 or not check.words.off:
+        return None
+    off = sorted(check.words.off, key=lambda each: -abs(_worst_of(each)[1]))
+    head = (
+        f"{len(off)} of {check.words.matched} words shown off the times of {check.name}"
+    )
+    named = [
+        f"{each.word}{ends} {by:+g} s" for each in off for ends, by in [_worst_of(each)]
+    ]
+    kept = len(named)
+    while kept > 1 and _json_characters(f"{head}: {', '.join(named[:kept])}") > (
+        DETAIL_JSON_CHARACTERS
+    ):
+        kept -= 1
+    return _entry("reference_words", f"{head}: {', '.join(named[:kept])}", off[0].draft)
+
+
+def _worst_of(word: WordOff) -> tuple[str, Seconds]:
+    if word.until is not None and abs(word.until) > abs(word.off):
+        return " ends", word.until
+    return "", word.off
 
 
 def _sounds_off(levels: Sequence[SoundLevel]) -> Iterator[ToFix]:
@@ -284,6 +417,16 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         )
 
 
+def _looped_spans(
+    reference: ReferenceCheck | None, early: Seconds
+) -> list[tuple[Seconds, Seconds]]:
+    return [
+        (run.start - early, run.end - early)
+        for run in (reference.runs or [] if reference else [])
+        if len(set(run.reference.clips)) < len(run.reference.clips)
+    ]
+
+
 def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
     if _graded_for_a_look(cut.settings.grade) or _chose_a_look(cut.settings):
         return
@@ -343,7 +486,12 @@ def _keyed_values(use: Use, name: str, default: float) -> list[float]:
     return [key["value"] for key in given] if isinstance(given, list) else [given]
 
 
-def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
+def _repeated(
+    clips: list[Clip],
+    starts: list[Seconds],
+    fps: float,
+    looped: Sequence[tuple[Seconds, Seconds]],
+) -> Iterator[ToFix]:
     most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
@@ -357,13 +505,14 @@ def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[
             if other.file == clip.file and both[1] - both[0] > most_ignored:
                 shared[other_number] = both
         earlier.append((number, clip))
-        if shared:
+        start_on_reel = starts[number - 1]
+        if shared and not any(a <= start_on_reel < b for a, b in looped):
             shots = [*shared, number]
             yield _entry(
                 "repeated",
                 f"Shots {and_joined(shots)} show {_covered(shared.values()):.2g} s of the same "
                 "footage.",
-                starts[number - 1],
+                start_on_reel,
                 shots,
             )
 
@@ -420,17 +569,22 @@ def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
         )
 
 
+def kind_of(then: transitions.Then) -> str:
+    if then.transition == "reveal":
+        return str(then.settings["matte"]["matte"])
+    return then.transition
+
+
 def _transitions_used(
     clips: list[Clip], joined: dict[int, Joined], borders: list[int], fps: float
 ) -> dict[str, list[TransitionUse]]:
     used: dict[str, list[TransitionUse]] = {}
     for border, window in joined.items():
         then = clips[border].then
-        kind, settings = then.transition, then.settings
+        kind, settings = kind_of(then), then.settings
         check = transitions.check
-        if kind == "reveal":
-            matte = settings["matte"]
-            kind, settings = matte["matte"], matte.get("settings", {})
+        if then.transition == "reveal":
+            settings = settings["matte"].get("settings", {})
             check = mattes.check
         angle = check(kind, settings)["angle"] if kind in ANGLED else None
         used.setdefault(kind, []).append(

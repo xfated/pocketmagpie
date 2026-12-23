@@ -26,7 +26,8 @@ get-creative skill before you pitch.
 
 - One line: the idea, and its mode (craft).
 - How it opens and how it ends, and which clips carry it.
-- Which parts follow the reference, if there is one: `from_reference` in the pitch.
+- How it follows the reference, if there is one: `from_reference` in the pitch. Every pitch
+  follows it closely (follow-reference), and they differ in story and shots.
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
