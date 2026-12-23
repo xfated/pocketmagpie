@@ -153,3 +153,11 @@ def test_attempt_is_refused_and_changes_nothing(session, attempt):
 def test_an_allowed_command_runs_as_claude(session):
     run_claude(session, "pmag status")
     assert stub_calls(session) == [{"argv": ["status"], "actor": "claude"}]
+
+
+def test_allowed_commands_joined_in_one_call_all_run_as_claude(session):
+    run_claude(session, "pmag status --json; pmag frames c001 && pmag vet")
+    assert stub_calls(session) == [
+        {"argv": argv, "actor": "claude"}
+        for argv in (["status", "--json"], ["frames", "c001"], ["vet"])
+    ]
