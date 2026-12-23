@@ -58,12 +58,13 @@ function paintAsSide(words, colour) {
   }
 }
 
-function pieceTilt({ followed, gone }) {
+function pieceTilt(state) {
+  const { followed, gone } = state;
   const coming = 1 - followed;
   return {
     x: coming * S.from_tilt_x + gone * S.to_tilt_x,
     y: coming * S.from_tilt_y + gone * S.to_tilt_y,
-    scale: Math.max(0, 1 + coming * (S.from_scale - 1) + gone * (S.to_scale - 1)),
+    scale: scaleOf(state),
   };
 }
 

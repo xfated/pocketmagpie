@@ -2126,6 +2126,31 @@ def test_keyed_movement_is_blurred_along_the_pieces_own_axes(chrome, drawn, turn
     assert sideways == pytest.approx(0, abs=0.01) and down > 0.5
 
 
+def test_a_piece_without_in_time_or_out_time_is_never_smeared_as_it_cuts(
+    chrome, drawn
+):
+    page = opened(
+        chrome,
+        words="one two three",
+        piece="word",
+        one_at_a_time=True,
+        gap=0.3,
+        delay=0.1,
+        from_x=-0.5,
+        to_x=0.5,
+        motion_blur=1,
+    )
+    smeared = []
+    for frame in range(60):
+        seek(page, frame / FPS)
+        filters = page.eval_on_selector_all(
+            ".word", "(boxes) => boxes.map((box) => box.style.filter)"
+        )
+        smeared += [frame for found in filters if "url" in found]
+    page.close()
+    assert smeared == []
+
+
 def test_a_key_that_jumps_is_not_blurred(chrome, drawn):
     jump = [
         {"at": START, "value": 0.2},
