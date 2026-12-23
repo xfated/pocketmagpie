@@ -37,6 +37,12 @@ def _explain_pan(given: Any, check: ValidatorFunctionWrapHandler) -> Any:
 Pan = Annotated[PanPosition | PanPath, WrapValidator(_explain_pan)]
 
 
+class Spoken(State):
+    start: Seconds = Field(ge=0)
+    end: Seconds = Field(ge=0)
+    text: str
+
+
 class Placed(State):
     sound: str = Field(pattern=SOUND_NAME)
     at: Seconds = Field(ge=0)
@@ -61,6 +67,12 @@ class Placed(State):
         exclude_if=lambda pan: pan == 0,
         description="-1 is left, 0 the middle, 1 right. [from, to]: it moves evenly "
         "from one to the other over the sound's whole length, also when the reel cuts it.",
+    )
+    voice: bool = Field(
+        default=False,
+        exclude_if=lambda voice: not voice,
+        description="The sound is speech: the song is ducked under it, and pmag "
+        "captions writes its words.",
     )
 
     @property

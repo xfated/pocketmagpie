@@ -56,6 +56,16 @@ class Voices(NamedTuple):
     duck: Duck | None = None
     keys: tuple[Voice, ...] = ()
     tail: Seconds = 0
+    silent: tuple[Voice, ...] = ()
+
+    def also_ducked_by(self, unheard: list[Voice]) -> "Voices":
+        if not self.duck or not unheard:
+            return self
+        return self._replace(
+            each=[*self.each, *unheard],
+            keys=(*self.keys, *unheard),
+            silent=tuple(unheard),
+        )
 
     @property
     def song(self) -> Voice:
@@ -96,10 +106,26 @@ class Voices(NamedTuple):
             for name, voice in zip(names, self.each, strict=True)
             if voice in self.keys
         ]
+        silent = [
+            name
+            for name, voice in zip(names, self.each, strict=True)
+            if voice in self.silent
+        ]
         if self.duck and keyed:
-            lines += _ducked(self.duck, names[0], keyed, length)
             rest = [name for name in names[1:] if name not in keyed]
-            names = ["[ducked]", "[heard]", *rest]
+            heard = ["[heard]"]
+            if silent:
+                audible = [name for name in keyed if name not in silent]
+                heard = [f"{name[:-1]}_heard]" for name in audible]
+                keyed = [f"{name[:-1]}_key]" for name in audible] + silent
+                lines += [
+                    f"{name}asplit=2{name[:-1]}_key]{name[:-1]}_heard]"
+                    for name in audible
+                ]
+            lines += _ducked(self.duck, names[0], keyed, length)
+            if silent:
+                lines.append("[heard]anullsink")
+            names = ["[ducked]", *heard, *rest]
         stages = [
             _at_least(length, names),
             f"atrim=duration={length:.6f}",
@@ -239,23 +265,40 @@ def _inset_span(inset: Inset, reel: Reel) -> tuple[Seconds, Seconds]:
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = [
-        effect_voice_of(number, use, reel, warnings)
+        (use, voice)
         for number, use in enumerate(cut.sounds, 1)
+        if (voice := effect_voice_of(number, use, reel, warnings))
     ]
-    return Voices([voice for voice in found if voice])
+    return Voices(
+        [voice for _, voice in found],
+        keys=tuple(voice for use, voice in found if use.voice),
+    )
+
+
+class PlacedSpan(NamedTuple):
+    begins: Seconds
+    head: Seconds
+    played: Seconds
+
+    @property
+    def heard(self) -> Seconds:
+        return self.played - self.head
+
+
+def span_of(use: Placed, path: Path) -> PlacedSpan:
+    whole = read_sound(path)
+    played = min(whole, use.length or whole)
+    lead = facts_of(path).peak if use.align == "peak" else 0
+    return PlacedSpan(max(use.at - lead, 0), max(lead - use.at, 0), played)
 
 
 def effect_voice_of(
     number: int, use: Placed, reel: Reel, warnings: list[str]
 ) -> Voice | None:
     path = sounds.check(use.sound)
-    whole = read_sound(path)
-    played = min(whole, use.length or whole)
-    lead = facts_of(path).peak if use.align == "peak" else 0
-    head = max(lead - use.at, 0)
-    begins = max(use.at - lead, 0)
-    heard = played - head
-    if heard <= 0:
+    span = span_of(use, path)
+    begins, head = span.begins, span.head
+    if span.heard <= 0:
         warnings.append(
             f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
         )
@@ -265,11 +308,11 @@ def effect_voice_of(
             f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
         )
         return None
-    if begins + heard > reel.length:
+    if begins + span.heard > reel.length:
         warnings.append(
             f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
         )
-    chain = effect_voice(use, heard, head, begins)
+    chain = effect_voice(use, span.heard, head, begins)
     return Voice(["-i", path], chain, hash_of(path))
 
 
@@ -279,7 +322,9 @@ VOICE_SOURCES: list[Source] = [song_voice, clip_voices, inset_voices, effect_voi
 def voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = join(*(source(cut, reel, warnings) for source in VOICE_SOURCES))
     if found.duck and not found.keys:
-        warnings.append("The song is not ducked: no shot has sound.")
+        warnings.append(
+            "The song is not ducked: no shot has sound and no placed voice is heard."
+        )
     return found
 
 

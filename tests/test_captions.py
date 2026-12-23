@@ -7,6 +7,7 @@ import pytest
 from helpers import (
     PLAIN_HERTZ,
     cut,
+    ffmpeg,
     loudest_hertz,
     make_trip,
     pmag,
@@ -15,7 +16,10 @@ from helpers import (
 
 from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
-from pocketmagpie.captions import Segment, make_captions
+from pocketmagpie.captions import Segment, make_captions, pending
+from pocketmagpie.library import record_file
+from pocketmagpie.sound import Placed, Spoken
+from pocketmagpie.sound.library import SoundRecord, read_record, sounds, store_sound
 from pocketmagpie.state import (
     Config,
     UserError,
@@ -550,3 +554,76 @@ def test_captions_are_stale_when_what_is_heard_changes(name):
         [silent.model_copy(update={"sound_fade_in": 0.5})]
     )
     assert captions._timing([silent]) == fingerprint([[1, "x", 1.0, 2.0, 1.0]])
+
+
+class NoModel(Fake):
+    def check_ready(self):
+        raise UserError("The speech model is missing")
+
+
+def add_voice(name, lines=None, seconds=2.0):
+    record = SoundRecord(lines=lines)
+    sine = f"sine=d={seconds}"
+    store_sound(name, record, lambda path: ffmpeg("-f", "lavfi", "-i", sine, path))
+
+
+def place(folder, *uses):
+    path = folder.state / "project/edits/a/r0001.json"
+    revision = load_revision(folder)
+    sounds = [Placed(**use) for use in uses]
+    revision.model_copy(update={"sounds": sounds}).save(path)
+
+
+def spoken(*times):
+    return [Spoken(start=a, end=b, text=text) for a, b, text in times]
+
+
+def of_voices(found):
+    return [(c.text, c.start, c.end, c.sound, c.clip) for c in found if c.sound]
+
+
+def test_a_generated_voice_is_captioned_where_it_is_heard_with_no_speech_model(folder):
+    add_voice("said", spoken((0, 0.4, "cut off"), (0.5, 0.9, "kept"), (1, 2, "long")))
+    place(
+        folder,
+        {"sound": "said", "at": 0.2, "length": 1.5, "voice": True},
+        {"sound": "said", "at": 1.5, "voice": True},
+        {"sound": "said", "at": 0},
+    )
+    made = run(folder, NoModel(HEARD))
+    assert of_voices(made.captions.captions) == [
+        ("cut off", 0.2, 0.6, "said", None),
+        ("kept", 0.7, 1.1, "said", None),
+        ("long", 1.2, 1.7, "said", None),
+        ("cut off", 1.5, 1.9, "said", None),
+        ("kept", 2.0, 2.1, "said", None),
+    ]
+    assert made.not_heard == ["c001", "c002"]
+    again = run(folder, Fake(HEARD))
+    assert not again.reused and not again.not_heard
+    assert [c.text for c in again.captions.captions if c.clip == 2] == ["mid"]
+
+
+def test_a_voice_aligned_to_its_peak_is_captioned_as_early_as_it_starts(folder):
+    add_voice("said", spoken((0.5, 0.75, "word")))
+    store = read_record(sounds.check("said")).model_copy(update={"peak": 0.5})
+    store.save(record_file(sounds.check("said")))
+    place(folder, {"sound": "said", "at": 0.8, "align": "peak", "voice": True})
+    found = run(folder, Fake(HEARD)).captions.captions
+    assert of_voices(found) == [("word", 0.8, 1.05, "said", None)]
+
+
+def test_a_recorded_voice_is_heard_once(folder):
+    add_voice("mine")
+    place(folder, {"sound": "mine", "at": 1, "voice": True})
+    fake = Fake(HEARD | {"mine.wav": segments((0.25, 0.5, "hello"))})
+    assert pending(folder, transcriber=fake) == ["c001", "c002", "mine"]
+    first = run(folder, fake)
+    assert of_voices(first.captions.captions) == [("hello", 1.25, 1.5, "mine", None)]
+    assert first.transcribed == 3
+    place(folder, {"sound": "mine", "at": 0.5, "voice": True})
+    moved = run(folder, fake)
+    assert not moved.reused and moved.transcribed == 0
+    assert of_voices(moved.captions.captions) == [("hello", 0.75, 1.0, "mine", None)]
+    assert [call[0] for call in fake.calls].count("mine.wav") == 1
+    assert pending(folder, transcriber=fake) == []

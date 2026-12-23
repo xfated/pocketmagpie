@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
@@ -17,7 +17,7 @@ from pocketmagpie.library import (
     record_file,
     write_with_record,
 )
-from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
+from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed, Spoken
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import SoundFacts, measure
 from pocketmagpie.sound.labels import listened
@@ -86,6 +86,7 @@ class SoundRecord(Described):
     cleared: bool = True
     cleanup: Cleanup | None = None
     peak: Seconds | None = None
+    lines: list[Spoken] | None = Field(default=None, exclude_if=lambda lines: not lines)
 
     @model_validator(mode="before")
     @classmethod

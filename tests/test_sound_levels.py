@@ -228,3 +228,21 @@ def test_a_sound_lost_under_the_song_is_named_by_the_command_and_the_review_pack
     )
     [uncovered] = pmag("sound-levels")["sounds"]
     assert uncovered["stands_out"] > lost["stands_out"] + 30
+
+
+def test_a_voice_is_measured_against_the_song_that_dips_under_it(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    pmag("sounds", "make", "beep", "--name", "said", "--length", "0.5")
+    noise_song(folder, monkeypatch)
+    duck = {"threshold": -30, "ratio": 20, "attack": 0.01, "release": 0.1}
+    measured = {}
+    for voice in (False, True):
+        use = {"sound": "said", "at": 0.3, "volume": -6, "voice": voice}
+        build_two_shots(folder, monkeypatch, sounds=[use], mix={"duck": duck})
+        [measured[voice]] = pmag("sound-levels")["sounds"]
+    plain, spoken = measured[False], measured[True]
+    assert spoken["stands_out"] > plain["stands_out"] + 6
+    assert spoken["louder"] > CheckSettings().sound_loud
+    assert spoken["problem"] is None
