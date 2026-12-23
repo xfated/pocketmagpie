@@ -10,6 +10,9 @@ words, the font and the style to build with.
 
 ## Two ways in
 
+Read `pmag picks list --json` first, and keep to the user's ticks (pmag-driver, **Ticks**).
+Tick each clip you add, with why, and untick each you take out.
+
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
