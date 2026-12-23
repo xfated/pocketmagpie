@@ -1,7 +1,7 @@
 import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
@@ -237,24 +237,48 @@ def _widest_sine(degrees: float) -> float:
     return 1 if abs(degrees) >= 90 else math.sin(math.radians(abs(degrees)))
 
 
-def _scale_swung_past(settings: dict[str, Any]) -> float:
-    ease = settings["ease"]
-    if not isinstance(ease, Settle):
-        return 1
-    return float(1 + ease.settle * (1 - settings["from_scale"]))
+def _progress_reached(ease: Ease | OldEase) -> tuple[float, float]:
+    drawn = _page_ease(ease)
+    if isinstance(drawn, str):
+        return 0, 1
+    heights = list(accumulate(drawn, initial=0.0))
+    return min(heights), max(heights)
+
+
+def _shares_of_each_way_reached(
+    settings: dict[str, Any],
+) -> dict[str, tuple[float, float]]:
+    low, high = _progress_reached(settings["ease"])
+    coming = (1 - high, 1 - low)
+    leaving = _leaving_ease(settings)
+    gone = coming if leaving is None else _progress_reached(leaving)
+    return {"from": coming, "to": gone}
 
 
 def _refuse_passing_the_viewer(on: Canvas, settings: dict[str, Any]) -> None:
     moving = {"from": _arriving_time(settings), "to": settings["out_time"]}
     ways = [way for way, time in moving.items() if time]
-    scales = [settings[f"{way}_scale"] for way in ways]
-    scale = max([1, _scale_swung_past(settings), *scales])
+    shares = _shares_of_each_way_reached(settings)
+    furthest = {way: max(map(abs, shares[way])) for way in ways}
+    scales = (
+        1 + share * (settings[f"{way}_scale"] - 1)
+        for way in ways
+        for share in shares[way]
+    )
+    scale = max([1, *scales])
     own_x, own_y = (
-        max([0, *(_widest_sine(settings[f"{way}_tilt_{axis}"]) for way in ways)])
+        max(
+            [0]
+            + [
+                _widest_sine(furthest[way] * settings[f"{way}_tilt_{axis}"])
+                for way in ways
+            ]
+        )
         for axis in "xy"
     )
     move_x, move_y = (
-        max([0, *(abs(settings[f"{way}_{axis}"]) for way in ways)]) for axis in "xy"
+        max([0, *(furthest[way] * abs(settings[f"{way}_{axis}"]) for way in ways)])
+        for axis in "xy"
     )
     (width, height), (piece_width, piece_height) = (
         _text_and_piece_boxes_guessed_without_the_font(on, settings)

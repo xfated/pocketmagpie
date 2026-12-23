@@ -1967,6 +1967,31 @@ def test_text_that_passes_the_viewer_is_refused(tmp_path, drawn, change):
     assert drawn == []
 
 
+@pytest.mark.parametrize(
+    "ease",
+    [{"settle": 0.5}, [0.3, 2.5, 0.7, 1]],
+    ids=["settle", "overshooting curve"],
+)
+@pytest.mark.parametrize(
+    "leaving", [{"to_scale": 2}, {"to_x": 0.4}, {"to_tilt_x": 30}, {"to_tilt_y": 10}]
+)
+def test_text_that_swings_past_the_viewer_as_it_leaves_is_refused(
+    tmp_path, drawn, leaving, ease
+):
+    on = canvas(tmp_path, start=0, end=60)
+    wide = {"words": "A WIDE TITLE", "size": 0.2, "perspective": 0.3}
+    near = wide | {"tilt_y": 10, "out_time": 0.5} | leaving
+    tool = effects.EFFECTS["text"]
+
+    def made(out_ease):
+        settings = {**WORDS, **near, "out_ease": out_ease}
+        tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+    made("linear")
+    with pytest.raises(UserError, match="Fix: a larger perspective"):
+        made(ease)
+
+
 def test_small_tilted_words_and_wide_flat_ones_are_not_refused(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=60)
     make(on, tilt_y=80, depth=0.3)
