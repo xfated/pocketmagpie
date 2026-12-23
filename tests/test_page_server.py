@@ -193,6 +193,7 @@ def test_opening_another_folder_stops_claude(address, empty, claude, tmp_path):
     assert got(address, "/api/talk") == {
         "lines": [],
         "working": False,
+        "in_terminal": False,
     }
 
 
