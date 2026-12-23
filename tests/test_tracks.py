@@ -417,7 +417,10 @@ def test_an_imported_track_never_shares_a_name(pmag, old_project, tmp_path):
     pmag("track", "rename", "first", "Grand")
     assert pmag("import", zip_path, "--project").exit_code == 0
     names = [track.name for track in saved_tracks(old_project.root).tracks]
-    assert names == ["Grand", "Grand 2"]
+    assert names == ["Grand", "Grand (2)"]
+    assert "the id of another" in pmag("track", "remove", "grand").stderr
+    for name, found in [("Grand", "first"), ("Grand (2)", "grand")]:
+        assert answered(pmag, "track", "switch", name)["current"]["id"] == found
 
 
 def test_an_import_reports_no_list_that_it_did_not_write(pmag, old_project, tmp_path):

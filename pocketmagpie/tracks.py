@@ -125,7 +125,13 @@ def _found(candidates: Iterable[Track], asked: str) -> Track:
     candidates = list(candidates)
     wanted = asked.strip().casefold()
     by_id = [track for track in candidates if track.id == asked]
-    named = by_id or [each for each in candidates if each.name.casefold() == wanted]
+    by_name = [track for track in candidates if track.name.casefold() == wanted]
+    if by_id and by_name and by_id[0] not in by_name:
+        raise UserError(
+            f"{asked} is the name of one track and the id of another. "
+            "Fix: write the name as pmag track shows it"
+        )
+    named = by_id or by_name
     if len(named) > 1:
         raise UserError(
             "More than one track had that name. Fix: give its id, from pmag track"
@@ -156,7 +162,7 @@ def _free_name(kept: Tracks, name: str) -> str:
     found, number = name, 1
     while found.casefold() in taken:
         number += 1
-        ending = f" {number}"
+        ending = f" ({number})"
         found = name[: NAME_LENGTH - len(ending)] + ending
     return found
 
@@ -310,8 +316,8 @@ def holds_work(folder: Folder) -> bool:
 def adds_tracks(root: Path, theirs: Tracks) -> bool:
     if _tracks_only_in(theirs, saved_tracks(root)):
         return True
-    named = theirs.named(FIRST_TRACK).name != FIRST_TRACK_NAME
-    return named and not tracks_path(root).exists()
+    first_renamed = theirs.named(FIRST_TRACK).name != FIRST_TRACK_NAME
+    return first_renamed and not tracks_path(root).exists()
 
 
 def _tracks_only_in(theirs: Tracks, mine: Tracks) -> list[Track]:
