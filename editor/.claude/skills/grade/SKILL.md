@@ -168,7 +168,11 @@ ungraded shots makes the odd ones stand out more. Before the first draft:
 
 1. **Light.** `pmag edit grade` without `--clip` sets how dark and how contrasty the reel is, with
    `exposure`, `contrast`, `highlights` and `shadows`: down and stronger for a low sun or a night
-   feel, up and softer for a bright, airy one.
+   feel, up and softer for a bright, airy one. What the video is about decides: spring, a beach day
+   or a party in the sun looks brighter than its clips, and a filmed look there comes from soft
+   highlights and few colours. Shot grades, zones, a `colour_map`, a `vignette` and `grain` each
+   take a little light, and `pmag scopes` measures only the first two. The draft check adds them
+   all up (`darker`).
 2. **Colour of the light and of the shadows.** A `colour_map` effect over the whole reel, with
    the pitch's two colours, or a look from the list below. Take the colours from what the footage
    has: its sun, its water, its trees.
@@ -179,9 +183,10 @@ Print the edit with `pmag build`, put these effects first in its `effects`, befo
 words stay clean, from 0 to the end of the reel, and send the whole list back: a list without the
 old effects deletes them. When the reel's length changes, change their `to`.
 
-One example, a dark, golden look on ordinary daylight phone clips: exposure -0.55, contrast 0.35,
+Two examples on ordinary daylight phone clips. Dark and golden: exposure -0.55, contrast 0.35,
 highlights -0.2, and a `colour_map` strength of 0.25 to 0.35. At 0.45 snow and white shirts
-turned beige.
+turned beige. Bright and fresh: exposure 0.6, contrast 0.2, highlights -0.35, which made
+four sunny shots about a tenth brighter with nothing clipped.
 
 Then, on the draft, because `pmag contact-sheet --grade` shows no effects:
 

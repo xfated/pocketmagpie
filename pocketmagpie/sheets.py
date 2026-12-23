@@ -23,6 +23,7 @@ from pocketmagpie.assemble import (
     used_files,
 )
 from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, nearest_off
+from pocketmagpie.brightness import brightness
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
@@ -898,6 +899,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
+            brightness=brightness(folder, cut, Path(rendered.files[0])),
         ),
         shots_sheet=str(
             contact_sheet(

@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from pocketmagpie import beat_cuts, cli, sheets, song
 from pocketmagpie.assemble import Clip, Revision, assemble_step
 from pocketmagpie.beat_cuts import cuts_on_beats
+from pocketmagpie.brightness import Brightness
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.effects import Use
@@ -975,6 +976,16 @@ def test_many_actions_cut_short_never_hide_what_else_fails():
     kinds = [each.what for each in entries]
     assert "clip_returns" in kinds
     assert kinds[-2:] == ["cut_short", "more"]
+
+
+def test_a_draft_is_named_when_it_is_darker_than_its_clips_by_more_than_the_setting():
+    assert listed(TWO_FILES, brightness=Brightness(clips=0.4, draft=0.381)) == []
+    [entry] = listed(TWO_FILES, brightness=Brightness(clips=0.4, draft=0.379))
+    assert (entry.what, entry.at, entry.shots) == ("darker", None, [])
+    assert "0.38 of 1, and its clips as filmed 0.40" in entry.detail
+    assert entry.detail.endswith("meant to be darker.")
+    looser = CheckSettings(darker=0.1)
+    assert listed(TWO_FILES, brightness=Brightness(0.4, 0.379), checks=looser) == []
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():

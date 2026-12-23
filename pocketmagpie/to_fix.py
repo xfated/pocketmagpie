@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
+from pocketmagpie.brightness import Brightness
 from pocketmagpie.colour import Grade
 from pocketmagpie.effects import Use
 from pocketmagpie.presets import built_in_vibes
@@ -56,6 +57,7 @@ type What = Literal[
     "plain_run",
     "even_pace",
     "no_look",
+    "darker",
     "cut_short",
     "clip_returns",
     "repeated",
@@ -129,6 +131,7 @@ def to_fix(
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
     sound_levels: Sequence[SoundLevel] = (),
+    brightness: Brightness | None = None,
 ) -> list[ToFix]:
     counts, borders = shot_frames(cut.clips, fps)
     starts = [border / fps for border in borders[:-1]]
@@ -144,6 +147,7 @@ def to_fix(
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
         *_no_look(cut, borders[-1] / fps),
+        *_darker(brightness, checks.darker),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
         *(
@@ -490,6 +494,15 @@ def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
             "no_look",
             "Nobody chose a look: no grade, look, tone or colour_map of yours "
             "colours half the reel.",
+        )
+
+
+def _darker(measured: Brightness | None, most: float) -> Iterator[ToFix]:
+    if measured and measured.draft < measured.clips * (1 - most):
+        yield _entry(
+            "darker",
+            f"The draft's light averages {measured.draft:.2f} of 1, and its clips as "
+            f"filmed {measured.clips:.2f}. Lift it, or say why it is meant to be darker.",
         )
 
 
