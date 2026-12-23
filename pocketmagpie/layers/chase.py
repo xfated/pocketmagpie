@@ -297,7 +297,9 @@ def _fill(
     cv2.fillPoly(drawn, [exact], value, cv2.LINE_8, SUBPIXEL_BITS)
 
 
-def _premultiplied(fills: list[Fill], light: Colour, window: tuple[int, ...]) -> Patch | None:
+def _premultiplied(
+    fills: list[Fill], light: Colour, window: tuple[int, ...]
+) -> Patch | None:
     everything = np.concatenate([fill.outline for fill in fills])
     low = np.maximum(np.floor(everything.min(0)) - 1, window[:2]).astype(int)
     high = np.minimum(np.ceil(everything.max(0)) + 1, window[2:]).astype(int)

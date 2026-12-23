@@ -190,9 +190,13 @@ def run_forwards(mover: Mover, at: Seconds) -> float:
     for time, turned in mover.facing[1:]:
         if at < time:
             break
-        total += facing * (smoothly_through(mover.x, time) - smoothly_through(mover.x, since))
+        total += facing * (
+            smoothly_through(mover.x, time) - smoothly_through(mover.x, since)
+        )
         since, facing = time, turned
-    return total + facing * (smoothly_through(mover.x, at) - smoothly_through(mover.x, since))
+    return total + facing * (
+        smoothly_through(mover.x, at) - smoothly_through(mover.x, since)
+    )
 
 
 def pose_points(pose: Pose) -> np.ndarray:
