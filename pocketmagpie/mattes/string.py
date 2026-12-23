@@ -211,7 +211,7 @@ def _over_problem(over: dict[str, Any], inset: Inset, fps: float) -> str | None:
 def _other_inset_problem(
     settings: dict[str, Any],
     number: int,
-    found: "Sequence[Inset]",
+    found: Sequence[Inset],
     fps: float,
 ) -> str | None:
     over = settings.get("over")
@@ -249,7 +249,7 @@ def _other_inset_problem(
     if other.box.rotation or other.steady is not None:
         return (
             f"string: inset {other_number} is turned or steadied, so the line can't "
-            f"tell where its object is. Fix: leave out its rotation and steady"
+            "tell where its object is. Fix: leave out its rotation and steady"
         )
     begins = max(frame_at(line.from_, fps), frame_at(other.from_, fps))
     if begins >= min(frame_at(line.to, fps), frame_at(other.to, fps)):

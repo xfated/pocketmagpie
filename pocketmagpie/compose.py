@@ -1162,11 +1162,8 @@ def _whole_picture_height(file: File, framing: Through) -> float:
     return inner[1] / framing.part[3]
 
 
-# A soft edge pixel still has the old background mixed into its colour, so it is given the
-# colour of the solid part spread outwards. Where no solid part is near, as around thin
-# things, the spread gets no weight. The times are counted in 1/fps, or maskedmerge can
-# pair a frame with the matte of the one before. 8 bits are too coarse to divide by the
-# blurred alpha, hence the 16.
+# The times are counted in 1/fps, or maskedmerge can pair a frame with the matte of the one
+# before. 8 bits are too coarse to divide by the blurred alpha, hence the 16.
 def solid_colour_spread(
     picture: str, matte: str, height: float, fps: float, label: str
 ) -> str:
