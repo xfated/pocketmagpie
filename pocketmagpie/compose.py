@@ -22,7 +22,14 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
-from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
+from pocketmagpie.insets import (
+    OPACITY,
+    POSITION,
+    ROUNDING_NOISE,
+    SCALE,
+    Inset,
+    Outline,
+)
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.subject import landings
@@ -775,8 +782,10 @@ def _matted(
     if mattes.cut_from_the_inset(inset.matte.matte):
         return _cut_out_matte(on, scene, size, framing, file, inset.matte)
     cache = scene.folder.state / "cache/effects"
-    own_frames = _own_frames(inset, scene.fps)
-    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache, label)
+    source = _source(on, scene, skipped=0)
+    drawn = matte_frames(
+        inset.matte, size, scene.fps, source.frames, cache, label, source
+    )
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
@@ -792,21 +801,11 @@ def _cut_out_matte(
     mask: Mask,
     flash: int | None = None,
 ) -> str:
-    inset = on.layer.inset
     assert file.video
     skipped = on.first - on.layer.first
     held = held_cell_frames(mask.cells, scene.fps) if mask.cells else 0
     lead = min(skipped, held)
-    source = Source(
-        scene.folder,
-        inset.shot,
-        inset.in_,
-        inset.freeze,
-        inset.from_,
-        _own_frames(inset, scene.fps),
-        skipped - lead,
-        flash,
-    )
+    source = _source(on, scene, skipped - lead, flash)
     drawn = drawn_matte(
         mask,
         cut_out_size(file.video),
@@ -821,8 +820,50 @@ def _cut_out_matte(
     return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"
 
 
-def _own_frames(inset: Inset, fps: float) -> int:
-    return frame_at(inset.to, fps) - frame_at(inset.from_, fps)
+def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) -> Source:
+    inset = on.layer.inset
+    own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
+    return Source(
+        scene.folder,
+        inset.shot,
+        inset.in_,
+        inset.freeze,
+        inset.from_,
+        own_frames,
+        skipped,
+        flash,
+    )
+
+
+def _line_pixels(width: float, frame_height: int) -> int:
+    return max(1, round((width * frame_height - 1) / 2))
+
+
+def _spread(morphology: str, pixels: int) -> str:
+    cross, square = 90, 255
+    return ",".join(
+        f"{morphology}=coordinates={square if step % 2 else cross}"
+        for step in range(pixels)
+    )
+
+
+def _outlined(
+    picture: str, matte: str, outline: Outline, frame_height: int, label: str
+) -> tuple[str, str]:
+    pixels = _line_pixels(outline.width, frame_height)
+    grown = (
+        f"{matte},split[{label}_to_grow][{label}_to_shrink];"
+        f"[{label}_to_shrink]{_spread('erosion', pixels)}[{label}_core];"
+        f"[{label}_to_grow]{_spread('dilation', pixels)}"
+    )
+    painted = (
+        f"{picture},split[{label}_plain][{label}_paint];"
+        f"[{label}_paint]{flat_colour(outline.colour)}[{label}_flat];"
+        f"[{label}_core]negate[{label}_rim];"
+        f"[{label}_flat][{label}_rim]alphamerge[{label}_line];"
+        f"[{label}_plain][{label}_line]overlay=format=gbrp:eof_action=pass"
+    )
+    return painted, grown
 
 
 def _flashed(
@@ -940,6 +981,10 @@ def _chain(
     outline = f"[inset{number}_outline]null"
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
+        if inset.outline:
+            picture, matte = _outlined(
+                picture, matte, inset.outline, scene.frame[1], f"inset{number}_edge"
+            )
         if inset.shadow:
             matte += f",split[inset{number}_matte][inset{number}_outline]"
         else:

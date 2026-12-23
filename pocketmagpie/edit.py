@@ -307,6 +307,13 @@ class Laid(State):
         "takes the defaults. Needs freeze, or a photo. Not with matte, fill, flash or "
         "moves.",
     )
+    outline: insets.Outline | None = Field(
+        default=None,
+        description="{width, colour}: a line along the edge of the inset's matte, over "
+        "its picture and under later insets. width is a part of the frame's height "
+        "(0.0015, at most 0.02), colour white; {} takes both. None where the matte "
+        "meets the edge of the box. Needs a matte without soft.",
+    )
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
@@ -602,6 +609,7 @@ def _printed_inset(
         "flash": inset.flash,
         "shadow": inset.shadow,
         "paint": inset.paint,
+        "outline": inset.outline,
         "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
@@ -1086,6 +1094,22 @@ def _shadow_problem(each: Laid) -> str | None:
     return None
 
 
+def _outline_problem(each: Laid) -> str | None:
+    if not each.outline:
+        return None
+    if not each.matte:
+        return (
+            "outline draws the edge of the matte, and this inset has none. "
+            "Fix: give a matte, or leave out outline"
+        )
+    if each.matte.soft:
+        return (
+            "outline is not allowed with a soft matte, which has no edge to draw. "
+            "Fix: leave out soft, or outline"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("rotation", "motion_blur"):
@@ -1146,7 +1170,7 @@ def _inset(
         )
     if problem := _unseen_flash(each):
         return refuse(problem)
-    if problem := _shadow_problem(each):
+    if problem := _shadow_problem(each) or _outline_problem(each):
         return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
@@ -1214,6 +1238,7 @@ def _inset(
             "flash": each.flash,
             "shadow": each.shadow,
             "paint": each.paint,
+            "outline": each.outline,
             "grade": each.grade,
             "crops": each.crops,
         }

@@ -1810,7 +1810,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, shadow, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, shadow, paint, outline, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
@@ -1846,7 +1846,11 @@ def build(
     is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
-    defaults. It is refused with window or a blend other than normal.
+    defaults. It is refused with window or a blend other than normal. `outline` {width,
+    colour} draws a line along the edge of the inset's matte, over its picture and under
+    later insets: width is a part of the frame's height (0.0015, at most 0.02), colour
+    white, and {} takes both. No line where the matte meets the edge of the box. It
+    needs a matte, without soft.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
@@ -3817,7 +3821,11 @@ def _listed(values: dict[str, Any]) -> str:
 def object_keys_(
     shot: Annotated[
         int,
-        typer.Argument(help="The number of the shot in the reel, as for pmag edit."),
+        typer.Argument(
+            help="The number of the shot in the reel, as for pmag edit, or with "
+            "--inset the number of an inset of the edit, from 1, as build's refusals "
+            "count them."
+        ),
     ],
     at: Annotated[
         str | None,
@@ -3861,6 +3869,14 @@ def object_keys_(
             "given.",
         ),
     ] = 0.004,
+    inset: Annotated[
+        bool,
+        typer.Option(
+            "--inset",
+            help="Follow an object of a window inset's clip, not of a shot's: the "
+            "number is the inset's, and --from and --to lie inside its time.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Give x and y keys that follow an object of a shot, to make a call-out stay on it.
@@ -3878,7 +3894,10 @@ def object_keys_(
     mask (they are filled in a straight line, and the ends hold). outside lists the
     reel spans where the point, after --offset, is off the frame. A shot with moves,
     steady or a crop that follows its subject, and a photo, are refused. Transitions
-    and effects that move the whole picture are not followed.
+    and effects that move the whole picture are not followed. With --inset the keys
+    follow an object of a window inset, which is framed as a whole shot is; they are
+    parts of the frame, so for a box over the whole frame they are also parts of its
+    box, as the string matte takes them.
     """
     tracking = Tracking(
         target=_target(of, at, guess, also, without),
@@ -3887,12 +3906,13 @@ def object_keys_(
         smooth=smooth,
         tolerance=tolerance,
     )
-    found = object_keys(announced_folder(), shot, from_, to, tracking)
+    found = object_keys(announced_folder(), shot, from_, to, tracking, of_inset=inset)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
     say(
-        f"Shot {found.shot} ({found.clip}), {found.from_}-{found.to} s. "
+        f"{'Inset' if inset else 'Shot'} {shot} ({found.clip}), "
+        f"{found.from_}-{found.to} s. "
         f"Empty share {found.empty_share:g}. {found.note}"
     )
     for name, keys in found.formats.items():

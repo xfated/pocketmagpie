@@ -285,6 +285,8 @@ def _written(
     version=3,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
+    inset_only="it cuts objects out of the inset's own clip",
+    cut_from_the_inset=True,
     inputs=cutout_inputs,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},

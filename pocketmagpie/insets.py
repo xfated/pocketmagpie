@@ -114,6 +114,16 @@ class Shadow(State):
     )
 
 
+class Outline(State):
+    width: float = Field(
+        default=0.0015,
+        gt=0,
+        le=0.02,
+        description="The width of the line, part of the frame's height.",
+    )
+    colour: Colour = "white"
+
+
 class Paint(State):
     kind: Literal[
         "oil", "watercolour", "marker", "pencil", "ink", "charcoal", "outline"
@@ -211,6 +221,9 @@ class Inset(State):
         default=None, exclude_if=lambda shadow: shadow is None
     )
     paint: Paint | None = Field(default=None, exclude_if=lambda paint: paint is None)
+    outline: Outline | None = Field(
+        default=None, exclude_if=lambda outline: outline is None
+    )
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
