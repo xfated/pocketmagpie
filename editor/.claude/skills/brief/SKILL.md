@@ -22,6 +22,18 @@ If there is, `pmag reference --json` lists the ones the user added. If it isn't 
 the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
 `pmag reference add <file>` in their own terminal): only they can add one.
 
+First decide from the user's words what the video is for:
+
+- **A plan to follow**, as in "like this", "in this style", "the same as this", or a video added
+  with nothing said about it. Go on below.
+- **A standard to reach**, as in "as clean as", "as good as" or "this quality". Look once
+  at the `storyboards` of `pmag reference <name> --json`, and at two or three of its joins with
+  `pmag frames --reference <name> --start <s> --end <s>`. Write in the brief's `--mood` what makes
+  it good (its finish, its light, why its joins look clean), and save no reference
+  (`--reference "" --from-reference ""`). The opening, the words, the shots, the joins and the ending are then yours to invent: a
+  viewer who knows that video must not recognize its parts in this one. Using its
+  music doesn't make it a plan. Go on with section 2.
+
 Read it once with `pmag reference <name> --json`, every page of it, and look at its
 `storyboards`. It gives the `runs` of shots of one length (start here), the shots with their
 lengths, look and the transition into the next, the pace in each part, how the cuts sit on the
