@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from datetime import datetime
 from typing import Any, NamedTuple
 
@@ -16,6 +17,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     locked,
+    saved_tracks,
 )
 
 MOMENT_LENGTH = 500
@@ -40,7 +42,7 @@ def _people(folder: Folder, people: str) -> list[str]:
     asked = [name.strip() for name in people.split(",") if name.strip()]
     if not asked:
         return []
-    named = brief(folder).people
+    named = _named_in_any_brief(folder)
     if not named:
         raise UserError(
             "Name people only once the brief names them. "
@@ -53,6 +55,15 @@ def _people(folder: Folder, people: str) -> list[str]:
             f"Fix: use one of {', '.join(named)}"
         )
     return list(dict.fromkeys(spelled[name.casefold()] for name in asked))
+
+
+def _named_in_any_brief(folder: Folder) -> list[str]:
+    named = list(brief(folder).people)
+    for track in saved_tracks(folder.root).open():
+        if track.id != folder.track:
+            with suppress(UserError, OSError):
+                named += brief(Folder(folder.root, track.id)).people
+    return list({name.casefold(): name for name in reversed(named)}.values())[::-1]
 
 
 def add_moment(

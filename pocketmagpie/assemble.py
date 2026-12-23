@@ -33,6 +33,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
     ProjectSettings,
+    analysis_folder,
     project_folder,
     project_settings,
 )
@@ -305,12 +306,13 @@ def assemble_step(folder: Folder) -> Step:
     place = project_folder(folder)
 
     def inputs() -> dict[str, str]:
-        paths = [place / "shots.json", song_path(folder)]
+        paths = {
+            "shots.json": analysis_folder(folder) / "shots.json",
+            "audio/song.flac": song_path(folder),
+        }
         found = {
-            path.relative_to(place).as_posix(): file_hash(path)
-            if path.exists()
-            else "missing"
-            for path in paths
+            name: file_hash(path) if path.exists() else "missing"
+            for name, path in paths.items()
         }
         settings = project_settings(folder)
         fps = f"{presets(folder).defaults.fps} {output_fps(folder, settings)}"
@@ -349,7 +351,7 @@ def add_revision(
     collages = [each.model_copy(deep=True) for each in collages]
     cells = [cell for collage in collages for cell in collage.cells]
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
-    if (project_folder(folder) / "shots.json").exists():
+    if (analysis_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
         for shot in clips:

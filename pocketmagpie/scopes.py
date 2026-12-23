@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import sheets
-from pocketmagpie.analyse import load_shots
+from pocketmagpie.analyse import analysed, load_shots
 from pocketmagpie.assemble import Clip, Revision, begin, footage_span, load_revision
 from pocketmagpie.colour import (
     DISPLAY_GAMMA,
@@ -22,7 +22,7 @@ from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
 from pocketmagpie.edit import clip_and_file
 from pocketmagpie.presets import fit
-from pocketmagpie.project import Framing, project_folder
+from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, kept_clips
 from pocketmagpie.render import PlannedSize, planned_sizes
 from pocketmagpie.scan import File
@@ -137,7 +137,7 @@ def _without_framing(cut: Revision) -> Revision:
 
 
 def project_tones(folder: Folder) -> ProjectTones | None:
-    if not (project_folder(folder) / "shots.json").exists():
+    if not analysed(folder):
         return None
     measured = load_shots(folder).tones
     found = {

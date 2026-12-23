@@ -19,7 +19,7 @@ from typing import NamedTuple
 from pydantic import AwareDatetime, ValidationError
 
 from pocketmagpie import tools
-from pocketmagpie.project import project_name
+from pocketmagpie.project import video_prefix
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.state import (
     SIGNAL_EXIT_CODES,
@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     refuse_claude,
     replace_file,
     tilde,
+    unpin_claude,
 )
 
 KIT = Path(__file__).parents[1] / "editor"
@@ -490,9 +491,17 @@ def require_claude() -> None:
     refuse_stray_instructions()
 
 
+def _start_on_the_track_the_user_is_on() -> None:
+    with suppress(UserError, OSError):
+        found = config()
+        folders = [found.active_folder, *found.recent_folders]
+        unpin_claude(dict.fromkeys(root for root in folders if root))
+
+
 def start(port: int, wait: str | None) -> int:
     require_claude()
     with chat_lock():
+        _start_on_the_track_the_user_is_on()
         app = None
         try:
             say(TRUST_NOTE)
@@ -514,7 +523,7 @@ def start(port: int, wait: str | None) -> int:
 
 def sheet_prefix(folder: Folder) -> str:
     place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    return f"{project_name(folder)}-{place}-"
+    return f"{video_prefix(folder)}-{place}-"
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
