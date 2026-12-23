@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import reference
+from pocketmagpie import reference, sheets
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import _print_reading, app
 from pocketmagpie.reference import (
@@ -21,6 +21,9 @@ from pocketmagpie.reference import (
     Reading,
     ReferenceShot,
     Rhythm,
+    Run,
+    SameSong,
+    SeenText,
     Transition,
     find_transitions,
     heard_sounds,
@@ -28,9 +31,10 @@ from pocketmagpie.reference import (
     pace,
     rhythm,
     shots_between,
-    text_spans,
 )
-from pocketmagpie.song import RATE
+from pocketmagpie.scan import read_video
+from pocketmagpie.song import RATE, song_path
+from pocketmagpie.song_place import SongPlace
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.state import ReferenceSettings, UserError, Word, open_folder
@@ -58,7 +62,7 @@ def shots_of(pictures: list[np.ndarray]) -> list[ReferenceShot]:
     stacked = np.stack(pictures)
     measures = measure(stacked)
     made = find_transitions(measures, FPS, ReferenceSettings())
-    return shots_between(made, len(pictures) / FPS, stacked, FPS, measures.box)
+    return shots_between(made, len(pictures) / FPS, stacked, FPS, measures)
 
 
 def found(pictures: list[np.ndarray]) -> list[tuple[str, float, float]]:
@@ -108,7 +112,11 @@ def test_windows_over_a_change_come_farthest_first_and_only_when_far_enough():
     between = np.float32([0.5, 0, 0, 0.5])
     histograms = [one] * 10 + [between] * 2 + [other] * 10
     measures = reference.Measures(
-        histograms, np.zeros(22), np.zeros((22, 2, 2)), (slice(None), slice(None))
+        histograms,
+        np.zeros(22),
+        np.zeros((22, 2, 2)),
+        (slice(None), slice(None)),
+        np.zeros(22),
     )
     farthest = reference.distance(one, other)
     assert reference.far_windows(measures, 4, farthest) == [range(8, 13), range(9, 14)]
@@ -216,7 +224,7 @@ def test_mixes_and_tile_changes_in_a_row_are_all_found_and_cut_the_reel_in_shots
         ("mix", 4.367, 4.633, 1.0),
         ("tiles", 5.867, 6.133, 1.0),
     ]
-    shots = shots_between(made, len(pictures) / FPS, stacked, FPS, measures.box)
+    shots = shots_between(made, len(pictures) / FPS, stacked, FPS, measures)
     assert [(s.shot, s.start, s.end, s.length) for s in shots] == [
         (1, 0.0, 1.233, 1.233),
         (2, 1.5, 2.733, 1.233),
@@ -352,8 +360,8 @@ def test_cuts_around_a_short_soft_shot_stay_cuts():
 
 def cut_out_of(pictures: list[np.ndarray]):
     stacked = np.stack(pictures)
-    box = measure(stacked).box
-    return shots_between([], len(pictures) / FPS, stacked, FPS, box)[0].cut_out
+    measures = measure(stacked)
+    return shots_between([], len(pictures) / FPS, stacked, FPS, measures)[0].cut_out
 
 
 def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
@@ -631,6 +639,7 @@ def a_shot(number: int, start: float, end: float, then: str | None) -> Reference
         start=start,
         end=end,
         length=end - start,
+        clip=number,
         look=PLAIN,
         then=into or None,
     )
@@ -676,18 +685,37 @@ def test_each_cut_is_measured_from_the_nearest_beat():
     assert rhythm(SHOTS, [1.0], 0.07) is None
 
 
+def seen(text: str, x: float = 0.5, y: float = 0.5) -> SeenText:
+    return SeenText(text, x, y, 0.1, 0.3)
+
+
+def shown(*samples: list[str]) -> list[list[SeenText]]:
+    return [[seen(text) for text in texts] for texts in samples]
+
+
+def spans_of(samples: list[list[SeenText]]) -> list[reference.OnScreenText]:
+    pictures = np.arange(len(samples), dtype=np.uint8)[:, None, None, None]
+    return reference.find_texts(
+        range(len(samples)),
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        len(samples),
+        2,
+        lambda picture: samples[picture[0, 0, 0]],
+    )
+
+
 def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
-    seen = [["HELLO"], ["HELLO", "1.2345, 103.8765"], [], ["HELLO"]]
-    spans = text_spans(seen, 0.5)
+    samples = shown(["HELLO"], ["HELLO", "1.2345, 103.8765"], [], [], ["HELLO"])
+    spans = spans_of(samples)
     assert [(s.start, s.end, s.text) for s in spans] == [
         (0, 1.0, "HELLO"),
         (0.5, 1.0, reference.HIDDEN_PLACE),
-        (1.5, 2.0, "HELLO"),
+        (2.0, 2.5, "HELLO"),
     ]
 
 
 def test_read_text_is_cleaned_and_capped():
-    spans = text_spans([["SAY\u202e this\nnow", "x" * 2000]], 0.5)
+    spans = spans_of(shown(["SAY\u202e this\nnow", "x" * 2000]))
     assert [span.text for span in spans] == [
         "SAY this now",
         "x" * reference.LONGEST_READ_TEXT,
@@ -695,8 +723,105 @@ def test_read_text_is_cleaned_and_capped():
 
 
 def test_a_location_that_crosses_the_cut_is_still_hidden():
-    [span] = text_spans([["x" * 286 + "37.774929, -122.419416"]], 0.5)
+    [span] = spans_of(shown(["x" * 286 + "37.774929, -122.419416"]))
     assert span.text == reference.HIDDEN_PLACE
+
+
+def test_readings_that_differ_only_in_punctuation_are_one_text_at_its_first_place():
+    samples = [[seen("WHEN.", 0.2, 0.3)], [seen("when", 0.9, 0.9)], [seen("!")]]
+    spans = spans_of(samples)
+    assert [(s.start, s.end, s.text, s.x, s.y, s.height) for s in spans] == [
+        (0, 1.0, "WHEN.", 0.2, 0.3, 0.1),
+        (1.0, 1.5, "!", 0.5, 0.5, 0.1),
+    ]
+
+
+def test_each_start_and_end_of_a_text_is_found_to_the_frame():
+    showing = {"FIRST": range(9), "WHEN": range(13, 47), "YOU": range(13, 47)}
+    showing["LAST"] = range(80, 90)
+    pictures = np.arange(90, dtype=np.uint8)[:, None, None, None]
+    read_frames: list[int] = []
+    windows: list[range] = []
+
+    def recognise(picture):
+        number = int(picture[0, 0, 0])
+        read_frames.append(number)
+        return [seen(text) for text, frames in showing.items() if number in frames]
+
+    def frames(wanted):
+        windows.append(wanted)
+        return pictures[wanted.start : wanted.stop]
+
+    spans = reference.find_texts(range(0, 90, 6), frames, 90, 30, recognise)
+
+    assert [(s.text, s.start, s.end) for s in spans] == [
+        ("FIRST", 0, 0.3),
+        ("WHEN", 0.433, 1.567),
+        ("YOU", 0.433, 1.567),
+        ("LAST", 2.667, 3.0),
+    ]
+    assert len(read_frames) == len(set(read_frames))
+    assert len(windows) == len(set(windows))
+    assert max(map(len, windows)) <= 30
+
+
+def test_a_text_that_one_sample_misses_stays_one_text():
+    pictures = np.arange(90, dtype=np.uint8)[:, None, None, None]
+
+    def recognise(picture):
+        number = int(picture[0, 0, 0])
+        return [seen("OLDER")] if 13 <= number < 60 and number != 30 else []
+
+    [span] = reference.find_texts(
+        range(0, 90, 6),
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        90,
+        30,
+        recognise,
+    )
+
+    assert (span.start, span.end) == (0.433, 2.0)
+
+
+def test_the_silence_before_a_late_sound_track_is_kept(tmp_path):
+    video = tmp_path / "late.mp4"
+    tone = "aevalsrc=sin(2000*t):s=44100:d=1"
+    subprocess.run(
+        [
+            find_tool("ffmpeg"),
+            *("-v", "error", "-f", "lavfi", "-i", "color=s=96x54:d=2"),
+            *("-itsoffset", "0.5", "-f", "lavfi", "-i", tone),
+            *("-c:a", "aac", "-pix_fmt", "yuv420p", video),
+        ],
+        check=True,
+    )
+    parts = reference.Parts(open_folder(tmp_path), video)
+
+    loud = np.argmax(np.abs(parts._samples()) > 0.2) / RATE
+
+    assert loud == pytest.approx(0.5, abs=0.05)
+
+
+def test_text_is_read_from_the_very_frames_of_the_video():
+    video = read_video(FIXTURES / "two_scenes.mp4")
+    assert video is not None
+    scenes = reference.small_pictures(FIXTURES / "two_scenes.mp4", video)
+    first_light = scenes[0].mean()
+
+    def recognise(picture):
+        same = abs(picture.mean() - first_light) < abs(
+            picture.mean() - scenes[-1].mean()
+        )
+        return [seen("ONE" if same else "TWO")]
+
+    spans = reference.read_texts(
+        FIXTURES / "two_scenes.mp4", video, 0.7, [], recognise=recognise
+    )
+
+    assert [(s.text, s.start, s.end) for s in spans] == [
+        ("ONE", 0, 3.0),
+        ("TWO", 3.0, 6.0),
+    ]
 
 
 @pytest.fixture
@@ -787,12 +912,15 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     assert "1.2345" not in json.dumps(read["speech"])
     assert len(read["loudness"]) == 6
     assert read["length"] == 6 and read["fps"] == 30
-    assert read["stills"] == 2 and Path(read["storyboard"]).is_file()
-    assert "reference-my_reel" in read["storyboard"]
+    [board] = read["storyboards"]
+    assert read["stills"] == 2 and Path(board).is_file()
+    assert "reference-my_reel" in board
     assert heard.calls == 1 and heard.ends == [6] and beats == [1]
     assert len(decoded) == 2 and decoded[0] is decoded[1] and len(decoded[0]) > 0
     assert read["sounds"] == []
     assert "text" in read["missing"] or read["text"] is not None
+    assert read["song"] is None
+    assert read["missing"]["song"] == "The project has no song."
     monkeypatch.setattr(reference, "READING_VERSION", reference.READING_VERSION + 1)
     pmag("reference", "my_reel", "--json")
     assert heard.calls == 2 and beats == [1, 1]
@@ -872,7 +1000,18 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         height=54,
         fps=FPS,
         stills=1,
-        storyboard="board.jpg",
+        storyboards=["board.jpg", "board-2.jpg"],
+        runs=[
+            Run(
+                start=0,
+                end=2,
+                first_shot=1,
+                shots=1,
+                length=2,
+                beats=4,
+                clips=[1],
+            )
+        ],
         missing={"loudness": "The reference has no sound."},
         shots=[shot_with_cut_out],
         pace=[
@@ -883,13 +1022,31 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         sounds=[
             HeardSound(at=1.5, role="whoosh", change="zoom", shot=2, from_beat=None)
         ],
-        text=[OnScreenText(start=0, end=1, text="HELLO")],
+        text=[
+            OnScreenText(
+                start=0, end=1, text="HELLO", x=0.5, y=0.5, height=0.1, width=0.3
+            ),
+            OnScreenText(
+                start=1,
+                end=2,
+                text="WORLD",
+                x=0.5,
+                y=0.5,
+                height=0.1,
+                width=0.3,
+                reel=0.75,
+                reel_end=1.75,
+            ),
+        ],
+        song=SameSong(at=10, start=0, end=2, reel=-0.25),
         speech=[Segment(start=1, end=2, text="hi")],
         loudness=[],
     )
     _print_reading(reading, as_json=False)
     assert capsys.readouterr().out.splitlines() == [
         "board.jpg",
+        "board-2.jpg",
+        "Run 0-2 s: 1 shots from shot 1 of 2 s (4 beats), clips 1",
         (
             "1  0-2 s  light 0.5 contrast 0.25 saturation 0.1 warmth -0.2"
             "  then mix (0.75)  cut out on #c81e1e"
@@ -898,9 +1055,408 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         "Pace 1-2 s: 0 cuts, shots -",
         "Rhythm: 120 beats a minute, 50% of cuts on a beat",
         "Sound 1.5 s: whoosh into shot 2 (zoom)",
+        "Song: the reference starts 10 s into the song (reel -0.25 s), same from 0 to 2 s",
         "Text 0-1 s: HELLO",
+        "Text 1-2 s (reel 0.75-1.75 s): WORLD",
         "Said 1-2 s: hi",
         "No loudness: The reference has no sound.",
     ]
     _print_reading(reading, as_json=True)
-    assert json.loads(capsys.readouterr().out)["storyboard"] == "board.jpg"
+    assert json.loads(capsys.readouterr().out)["storyboards"][0] == "board.jpg"
+
+
+def test_the_place_in_the_song_is_given_on_the_reel(tmp_path, monkeypatch):
+    folder = open_folder(tmp_path)
+    path = song_path(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"song")
+    places = [SongPlace(at=at, start=0, end=4) for at in (8, 30)]
+    monkeypatch.setattr(reference, "same_song", lambda ours, theirs: places)
+    monkeypatch.setattr(reference, "decode_song", lambda path: None)
+    monkeypatch.setattr(reference.Parts, "_samples", lambda self: None)
+    parts = reference.Parts(folder, FIXTURES / "two_scenes.mp4")
+    parts.track = object()
+
+    found = parts.song(folder, 29, 4)
+
+    assert found == SameSong(at=30, start=0, end=4, reel=1)
+
+
+def test_a_reading_places_its_texts_by_the_song(folder, reel, monkeypatch):
+    pmag("reference", "add", str(reel))
+    text = OnScreenText(start=1, end=2, text="HI", x=0.5, y=0.5, height=0.1, width=0.3)
+    place = SameSong(at=1, start=0, end=4, reel=1)
+    monkeypatch.setattr(
+        reference.Parts, "text", lambda self, video, every, shots: [text]
+    )
+    monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
+    monkeypatch.setattr(reference, "chosen_transcriber", Fake)
+    monkeypatch.setattr(reference.Parts, "beats", lambda self: None)
+    monkeypatch.setattr(reference.Parts, "onsets", lambda self: None)
+
+    read = json.loads(pmag("reference", "my_reel", "--json").output)
+
+    assert (read["text"][0]["reel"], read["text"][0]["reel_end"]) == (2, 3)
+
+
+def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
+    text = OnScreenText(
+        start=1, end=2.5, text="HI", x=0.5, y=0.5, height=0.1, width=0.3
+    )
+    song = SameSong(at=10, start=0, end=3, reel=-0.25)
+
+    [placed] = reference.with_reel_times([text], song)
+
+    assert (placed.reel, placed.reel_end) == (0.75, 2.25)
+
+
+def test_a_reading_is_printed_whole_where_other_answers_are_cut(capsys):
+    lines = [
+        OnScreenText(
+            start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1, width=0.3
+        )
+        for n in range(120)
+    ]
+    reading = Reading(
+        name="reel",
+        length=120,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=0,
+        storyboards=["board.jpg"],
+        runs=[],
+        missing={},
+        shots=[],
+        pace=[],
+        rhythm=None,
+        sounds=None,
+        text=lines,
+        speech=None,
+        loudness=[],
+    )
+    _print_reading(reading, as_json=True)
+    printed = json.loads(capsys.readouterr().out)
+    assert len(printed["text"]) == 120 and "left_out" not in printed
+
+
+def with_patch(picture: np.ndarray, rows: int) -> np.ndarray:
+    changed = picture.copy()
+    changed[:rows] = 255
+    return changed
+
+
+def test_a_caption_that_swaps_over_a_picture_is_no_cut():
+    under = texture(1, WARM)
+    swapped = with_patch(under, under.shape[0] // 8)
+
+    assert found([under] * 30 + [swapped] * 30) == []
+    assert len(found([under] * 30 + [with_patch(under, under.shape[0] // 3)] * 30)) == 1
+
+
+def test_shots_that_show_one_clip_have_one_clip_number():
+    first, second = shot(1, WARM, 30), shot(2, COOL, 30)
+
+    shots = shots_of([*first, *second, *first, *second[::-1]])
+
+    assert [each.clip for each in shots] == [1, 2, 1, 2]
+
+
+def test_a_flat_picture_is_the_clip_of_no_other_shot():
+    black = np.zeros((60, 8, 8))
+
+    with np.errstate(all="raise"):
+        assert reference.clip_numbers(black, [(0, 30), (30, 60)]) == [1, 2]
+
+
+def shots_lasting(*lengths: float) -> list[ReferenceShot]:
+    starts = np.cumsum([0, *lengths]).round(3).tolist()
+    return [
+        a_shot(number, start, end, "cut")
+        for number, (start, end) in enumerate(pairwise(starts), 1)
+    ]
+
+
+def test_shots_of_about_one_length_are_one_run():
+    shots = shots_lasting(1, 1.14, 0.133, 0.167, 0.133, 2)
+
+    runs = reference.runs(shots, FPS, 0.5)
+
+    assert [(r.first_shot, r.shots, r.length, r.beats, r.clips) for r in runs] == [
+        (1, 2, 1.07, 2.14, [1, 2]),
+        (3, 3, 0.133, 0.27, [3, 4, 5]),
+        (6, 1, 2.0, 4.0, [6]),
+    ]
+    assert [(r.start, r.end) for r in runs] == [
+        (0, 2.14),
+        (2.14, 2.573),
+        (2.573, 4.573),
+    ]
+    assert reference.runs(shots, FPS, None)[0].beats is None
+
+
+def test_the_storyboard_has_each_clip_once_on_as_many_sheets_as_needed(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(sheets, "MAX_STILLS", 2)
+    shots = [
+        each.model_copy(update={"clip": clip})
+        for each, clip in zip(
+            shots_lasting(1, 1, 1, 1, 1), [1, 2, 1, 3, 2], strict=True
+        )
+    ]
+
+    files, stills = sheets.reference_sheet(
+        folder, "liked", FIXTURES / "two_scenes.mp4", (96, 54), shots
+    )
+
+    assert stills == 3
+    assert [Path(each).name for each in files] == [
+        "reference-liked.jpg",
+        "reference-liked-2.jpg",
+    ]
+
+
+def test_a_handle_on_screen_is_no_text():
+    assert [each.text for each in spans_of(shown(["@someone", "HI"]))] == ["HI"]
+
+
+def on_screen(start: float, text: str, x: float = 0.5) -> OnScreenText:
+    return OnScreenText(
+        start=start, end=start + 0.3, text=text, x=x, y=0.5, height=0.1, width=0.3
+    )
+
+
+def merged(*texts: OnScreenText) -> list[tuple[str, float, float]]:
+    found = reference.merged_titles(list(texts), 0.2)
+    return [(each.text, each.start, round(each.end, 3)) for each in found]
+
+
+def test_a_title_read_differently_at_each_cut_is_one_text():
+    found = merged(
+        on_screen(1.0, "HAMICIA"),
+        on_screen(1.3, "NAMIBIA"),
+        on_screen(1.6, "NAMBIA"),
+        on_screen(1.9, "NAMIBIA"),
+    )
+
+    assert found == [("NAMIBIA", 1.0, 2.2)]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        [on_screen(1.0, "NAMIBIA"), on_screen(1.3, "NAMBIA")],
+        [on_screen(1.0, "WHEN"), on_screen(1.3, "WHEN"), on_screen(1.6, "WHEN")],
+        [
+            on_screen(1.0, "OUTSIDE"),
+            on_screen(1.3, "OUTSIDE NOW"),
+            on_screen(1.6, "OUTSIDE NOW GO"),
+        ],
+        [on_screen(n, "NAMIBIA") for n in (1, 3, 5)],
+        [on_screen(1 + n * 0.3, "NAMIBIA", x=0.2 * n) for n in range(3)],
+        [on_screen(1.0, "NAMIBIA"), on_screen(1.3, "OUTSIDE"), on_screen(1.6, "FLAGS")],
+        [on_screen(1.0, "DAY 10"), on_screen(1.3, "DAY 11"), on_screen(1.6, "DAY 10")],
+        [on_screen(n, "SUNSHINE") for n in (1.0, 1.7, 2.4)],
+        [
+            on_screen(1.0, "shaking"),
+            on_screen(1.3, "making"),
+            on_screen(1.6, "taking"),
+            on_screen(1.9, "baking"),
+        ],
+    ],
+    ids=[
+        "two",
+        "short",
+        "building up",
+        "apart",
+        "elsewhere",
+        "other words",
+        "numbered",
+        "sung again",
+        "rhyming",
+    ],
+)
+def test_texts_that_are_no_title_stay_apart(texts):
+    assert len(merged(*texts)) == len(texts)
+
+
+def test_a_title_is_not_carried_over_a_gap_to_the_same_reading():
+    found = merged(
+        on_screen(1.0, "NAMIBIA"),
+        on_screen(1.3, "NAMBIA"),
+        on_screen(1.6, "NAMIBIA"),
+        on_screen(2.3, "NAMIBIA"),
+    )
+
+    assert found == [("NAMIBIA", 1.0, 1.9), ("NAMIBIA", 2.3, 2.6)]
+
+
+def smooth(seed: int, height: int, width: int, levels: int = 255) -> np.ndarray:
+    coarse = np.random.default_rng(seed).random((8, 6, 3)).astype(np.float32)
+    grown = cv2.resize(coarse, (width, height), interpolation=cv2.INTER_CUBIC)
+    return (grown.clip(0, 1) * levels).astype(np.uint8)
+
+
+def on_plain_ground(seed: int) -> np.ndarray:
+    picture = np.full((96, 54, 3), 240, np.uint8)
+    picture[35:65, 18:36] = smooth(seed, 30, 18)
+    return picture
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        (smooth(1, 96, 54, 14), smooth(2, 96, 54, 14)),
+        (on_plain_ground(1), on_plain_ground(2)),
+    ],
+    ids=["two dim shots", "two things on one plain ground"],
+)
+def test_a_cut_that_changes_few_levels_or_few_pixels_is_kept(one, other):
+    pictures = np.stack([one] * 30 + [other] * 30)
+
+    found = reference.find_transitions(
+        reference.measure(pictures), 30, ReferenceSettings()
+    )
+
+    assert [(each.kind, each.start) for each in found] == [("cut", 1.0)]
+
+
+def test_a_caption_that_swaps_over_a_slightly_moving_picture_is_no_cut():
+    before = smooth(1, 96, 54) // 2 + 30
+    after = before.copy()
+    after[40:56, 6:48] = 255
+    specks = np.random.default_rng(2).random((96, 54)) < 0.012
+    specks[40:56] = False
+    after[specks] = before[specks] + 60
+    pictures = np.stack([before] * 30 + [after] * 30)
+
+    found = reference.find_transitions(
+        reference.measure(pictures), 30, ReferenceSettings()
+    )
+
+    assert found == []
+
+
+def test_many_shots_come_in_few_pages_each_within_the_limit(capsys):
+    shots = shots_cut_at(list(range(1, 600)), 600)
+    reading = Reading(
+        name="reel",
+        length=600,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=0,
+        storyboards=["board.jpg"],
+        runs=reference.runs(shots, FPS, 0.5),
+        missing={},
+        shots=shots,
+        pace=reference.pace(shots, 600, 5),
+        rhythm=reference.rhythm(shots, [n / 2 for n in range(1200)], 0.05),
+        sounds=None,
+        text=None,
+        speech=None,
+        loudness=[-14.2] * 600,
+    )
+    pages = []
+    while not pages or len(pages) < pages[0]["pages"]:
+        _print_reading(reading, as_json=True, page=len(pages) + 1)
+        printed = capsys.readouterr().out
+        assert len(printed) <= 28_000
+        pages.append(json.loads(printed))
+
+    assert len(pages) <= 12
+    assert pages[0]["runs"] and sum(len(each["runs"]) for each in pages) == 1
+    for name, count in (("shots", 600), ("pace", 120), ("loudness", 600)):
+        assert sum(len(each[name]) for each in pages) == count
+    assert sum(len(each["rhythm"]["cuts"]) for each in pages) == 599
+
+
+def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
+    lines = [
+        OnScreenText(
+            start=n, end=n + 1, text=f"LINE {n}", x=0.5, y=0.5, height=0.1, width=0.3
+        )
+        for n in range(700)
+    ]
+    reading = Reading(
+        name="reel",
+        length=700,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=0,
+        storyboards=["board.jpg"],
+        runs=[],
+        missing={},
+        shots=shots_cut_at([1, 2]),
+        pace=[PacePart(start=0, end=5, cuts=1, average_shot=1)],
+        rhythm=None,
+        sounds=None,
+        text=lines,
+        speech=None,
+        loudness=[],
+    )
+    pages = []
+    for page in (1, 2, 3, 4):
+        _print_reading(reading, as_json=True, page=page)
+        printed = capsys.readouterr().out
+        assert len(printed) <= 28_000
+        pages.append(json.loads(printed))
+        if page == pages[0]["pages"]:
+            break
+
+    assert len(pages) > 1
+    assert sum(len(each["text"]) for each in pages) == 700
+    assert sum(len(each["shots"]) for each in pages) == 3
+    assert sum(len(each["pace"]) for each in pages) == 1
+    assert all(each["sounds"] is None for each in pages)
+
+
+def on_bars(colour: int, seed: int) -> np.ndarray:
+    frames = np.full((4, 96, 54, 3), colour, np.uint8)
+    frames[:, 33:63] = smooth(seed, 30, 54)
+    return frames
+
+
+@pytest.mark.parametrize("colour", [0, 128, 255])
+def test_still_even_bars_of_any_colour_are_left_out(colour):
+    rows, columns = reference.active_box(on_bars(colour, 1))
+
+    assert (rows, columns) == (slice(33, 63), slice(0, 54))
+
+
+def test_a_title_on_a_bar_ends_the_bar():
+    pictures = on_bars(255, 1)
+    pictures[:, 10:14, 10:30] = 0
+
+    rows, _ = reference.active_box(pictures)
+
+    assert rows == slice(10, 63)
+
+
+def test_a_still_background_behind_a_moving_subject_is_no_bar():
+    pictures = np.stack([smooth(5, 96, 54)] * 4)
+    for number, frame in enumerate(pictures):
+        frame[40:56, 6 + number * 8 : 22 + number * 8] = 255
+
+    assert reference.active_box(pictures) == (slice(0, 96), slice(0, 54))
+
+
+def test_two_even_halves_are_no_bars():
+    pictures = np.zeros((4, 96, 54, 3), np.uint8)
+    pictures[:, 48:] = 255
+
+    assert reference.active_box(pictures) == (slice(0, 96), slice(0, 54))
+
+
+def test_a_caption_jump_is_not_found_again_as_a_mix():
+    shown = np.full((96, 54, 3), 40, np.uint8)
+    shown[:, ::9] = 70
+    frames = [shown] * 40
+    for line in range(4):
+        shown = shown.copy()
+        shown[4 + 10 * line : 10 + 10 * line] = 255
+        frames += [shown] * 8
+
+    assert found(frames + [shown] * 40) == []

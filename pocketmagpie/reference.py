@@ -4,8 +4,9 @@ import sys
 import tempfile
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable
-from itertools import pairwise
+from collections.abc import Callable, Iterator, Sequence
+from difflib import SequenceMatcher
+from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal, NamedTuple
@@ -15,22 +16,35 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie import fonts as font_set
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
-from pocketmagpie.framing import cg_image
+from pocketmagpie.framing import cg_image, vision_box
+from pocketmagpie.ink import Ink, hex_colour, ink_of
+from pocketmagpie.lettering import (
+    Likeness,
+    Word,
+    closest_fonts,
+    comparable_letters,
+    letters_between,
+    letters_by_colour,
+)
 from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
+from pocketmagpie.project import project_settings
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
-from pocketmagpie.sheets import reference_sheet
 from pocketmagpie.song import (
     RATE,
     Band,
+    decode_song,
     find_beats,
     lag_on_hits,
     later_by,
+    song_path,
     tempo_of,
 )
+from pocketmagpie.song_place import SongPlace, nearest_the_reel, same_song
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.sound.timeline import Lufs, loudness
 from pocketmagpie.sound.tracks import best_track, probe_sound
@@ -49,14 +63,22 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ffmpeg_filters, run_tool
 
-READING_VERSION = 4
+READING_VERSION = 11
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
+# Frames of this long are held at once while text is read.
+TEXT_DECODE_SECONDS = 1
+# Without this, ffmpeg drops the silence before a sound track that starts late.
+KEEP_START = ("-af", "aresample=async=1:first_pts=0")
+SONG_NOT_FOUND = (
+    "The reference's sound was not found in the project's song. It is another song, "
+    "version or speed."
+)
 HIDDEN_PLACE = "[hidden: it looks like a location]"
 LONGEST_READ_TEXT = 300
 COMMAND_NAMES = {"add", "list"}
@@ -72,6 +94,26 @@ MIX_MISFIT = 0.35
 MIX_RISE = 0.9
 MIX_EDGE = 0.1
 SAME_PICTURE = 0.002
+# On one real reel a caption that swaps changed 0.08 to 0.17 of the picture, and every
+# real cut over 0.5.
+CUT_LEAST_SHARE = 0.2
+# Levels out of 255. Pictures that span fewer than FULL_RANGE_LEVELS, such as a night
+# shot, are judged by fewer, down to what encoding noise alone does not reach. The frames
+# of that reel span 124 to 145.
+CHANGED_LEVELS = 12
+CHANGED_LEAST_LEVELS = 3
+FULL_RANGE_LEVELS = 120
+# On that reel, 90 % of what a swap changed lay within a third of the height, in a band
+# wider than tall; the rest was the footage moving.
+CAPTION_MOST_ROWS = 0.35
+CAPTION_CHANGE_SHARE = 0.9
+BOX_SPARE_SHARE = 0.1
+# On a real reel and its draft, shots of one clip came to at most 0.142 apart, and shots of
+# different clips to at least 0.152.
+SAME_CLIP = 0.15
+CLIP_FRAMES = 5
+RUN_FRAMES = 1.5
+RUN_SHARE = 0.15
 # Chosen against the synthetic reels in tests/test_reference.py (tiles, wipes, blurred
 # cuts, flat frames with a subject, built sounds). Not measured on real reels yet.
 TILE_PIXEL_SPAN = 0.15
@@ -109,6 +151,12 @@ SOUND_STANDOUT_DB = 6
 SOUND_STANDOUT_REACH = 6.0
 SOUND_STANDOUT_LEAST = 3
 WHOOSH_RISE = 0.12
+# A title whose font changes at each cut is read a little differently each time.
+TITLE_LEAST_READINGS = 3
+TITLE_LEAST_LETTERS = 5
+TITLE_ALIKE = 0.7
+TITLE_GAP_SAMPLES = 2
+TITLE_REACH = 0.05
 
 Kind = Literal["cut", "mix", "dip", "flash", "tiles", "wipe", "zoom", "whip"]
 Role = Literal["whoosh", "hit", "click", "tick"]
@@ -144,9 +192,20 @@ class ReferenceShot(State):
     start: Seconds
     end: Seconds
     length: Seconds
+    clip: int
     look: Look
     then: Transition | None
     cut_out: CutOut | None = None
+
+
+class Run(State):
+    start: Seconds
+    end: Seconds
+    first_shot: int
+    shots: int
+    length: Seconds
+    beats: float | None
+    clips: list[int]
 
 
 class PacePart(State):
@@ -170,10 +229,41 @@ class Rhythm(State):
     cuts: list[CutOnBeat]
 
 
+class SeenText(NamedTuple):
+    text: str
+    x: float
+    y: float
+    height: float
+    width: float
+
+
+Recognise = Callable[[Picture], list[SeenText]]
+
+
 class OnScreenText(State):
     start: Seconds
     end: Seconds
     text: str
+    x: float
+    y: float
+    height: float
+    width: float
+    reel: Seconds | None = None
+    reel_end: Seconds | None = None
+    ink: Ink | None = None
+    fonts: list[Likeness] = Field(default=[], exclude_if=lambda fonts: not fonts)
+
+
+class SameSong(SongPlace):
+    reel: Seconds
+
+
+class SongFound(State):
+    places: list[SongPlace]
+
+
+class Shots(State):
+    shots: list[ReferenceShot]
 
 
 class HeardSound(State):
@@ -191,15 +281,17 @@ class Reading(State):
     height: int
     fps: float
     shots: list[ReferenceShot]
+    runs: list[Run]
     pace: list[PacePart]
     rhythm: Rhythm | None
     sounds: list[HeardSound] | None
     text: list[OnScreenText] | None
     speech: list[Segment] | None
     loudness: list[Lufs | None]
-    storyboard: str
+    storyboards: list[str]
     stills: int
     missing: dict[str, str]
+    song: SameSong | None = None
 
 
 class Beats(State):
@@ -227,6 +319,7 @@ class Measures(NamedTuple):
     light: NDArray[np.float64]
     grey: NDArray[np.float64]
     box: Box
+    only_captions: NDArray[np.bool_]
 
     @property
     def change(self) -> list[float]:
@@ -340,43 +433,71 @@ def _copy(folder: Folder, source: Path, video: Video, target: Path) -> None:
 
 
 def read_reference(folder: Folder, name: str) -> Reading:
+    # Deferred: sheets imports this module for the review pack's reference check.
+    from pocketmagpie.sheets import reference_sheet
+
     path, video = reference_path(folder, name)
     settings = folder_settings(folder).reference
-    pictures = small_pictures(path, video)
-    fps = video.fps
-    length = len(pictures) / fps
-    measures = measure(pictures)
-    found = find_transitions(measures, fps, settings)
-    shots = shots_between(found, length, pictures, fps, measures.box)
-    storyboard, stills = reference_sheet(
-        folder,
-        name,
-        path,
-        (video.width, video.height),
-        [(s.start, s.end) for s in shots],
+    shots, length = find_shots(path, video, settings)
+    storyboards, stills = reference_sheet(
+        folder, name, path, (video.width, video.height), shots
     )
     parts = Parts(folder, path)
     beats = parts.beats()
     onsets = parts.onsets()
+    song = parts.song(folder, project_settings(folder).song.reel_start, length)
+    text = parts.text(video, settings.text_every, shots)
+    if text is not None:
+        text = parts.fonts(text, video, settings.text_every, shots)
+    found_rhythm = None if beats is None else rhythm(shots, beats, settings.on_beat)
+    beat = 60 / found_rhythm.tempo if found_rhythm else None
     return Reading(
         name=name,
         length=round(length, 3),
         width=video.width,
         height=video.height,
-        fps=round(fps, 3),
+        fps=round(video.fps, 3),
         shots=shots,
+        runs=runs(shots, video.fps, beat),
         pace=pace(shots, length, settings.pace_seconds),
-        rhythm=None if beats is None else rhythm(shots, beats, settings.on_beat),
+        rhythm=found_rhythm,
         sounds=None
         if onsets is None
         else heard_sounds(onsets, shots, beats, settings.on_beat),
-        text=parts.text(video, settings.text_every),
+        text=None if text is None else with_reel_times(text, song),
         speech=parts.speech(length),
         loudness=parts.loudness(length),
-        storyboard=storyboard,
+        storyboards=storyboards,
         stills=stills,
         missing=parts.missing,
+        song=song,
     )
+
+
+def with_reel_times(
+    texts: list[OnScreenText], song: SameSong | None
+) -> list[OnScreenText]:
+    return [each.model_copy(update=_reel_times(each, song)) for each in texts]
+
+
+def _reel_times(text: OnScreenText, song: SameSong | None) -> dict[str, Seconds]:
+    if song is None or not song.start <= text.start < song.end:
+        return {}
+    reel = round(text.start + song.reel, 3)
+    if reel < 0:
+        return {}
+    return {"reel": reel, "reel_end": round(text.end + song.reel, 3)}
+
+
+def find_shots(
+    path: Path, video: Video, settings: ReferenceSettings
+) -> tuple[list[ReferenceShot], Seconds]:
+    pictures = small_pictures(path, video)
+    length = len(pictures) / video.fps
+    measures = measure(pictures)
+    found = find_transitions(measures, video.fps, settings)
+    shots = shots_between(found, length, pictures, video.fps, measures)
+    return shots, length
 
 
 def small_pictures(path: Path, video: Video) -> Pictures:
@@ -395,22 +516,82 @@ def small_pictures(path: Path, video: Video) -> Pictures:
 def measure(pictures: Pictures) -> Measures:
     light = pictures.reshape(len(pictures), -1, 3) @ LUMA / 255
     grey = light.reshape(pictures.shape[:3])
+    box = active_box(pictures)
     return Measures(
         [colour_histogram(picture) for picture in pictures],
         light.mean(axis=1),
         grey,
-        active_box(pictures),
+        box,
+        _caption_changes(pictures[:, *box]),
     )
 
 
+def _caption_changes(pictures: Pictures) -> NDArray[np.bool_]:
+    found = [_only_a_caption_changed(a, b) for a, b in pairwise(pictures)]
+    return np.array([False, *found])
+
+
+def changed_pixels(before: Picture, after: Picture) -> NDArray[np.bool_]:
+    low, high = np.percentile(np.stack([before, after]), [1, 99])
+    levels = CHANGED_LEVELS * (high - low) / FULL_RANGE_LEVELS
+    levels = min(CHANGED_LEVELS, max(CHANGED_LEAST_LEVELS, levels))
+    return np.asarray(cv2.absdiff(before, after).max(axis=-1) > levels)
+
+
+def changed_share(before: Picture, after: Picture) -> float:
+    return float(changed_pixels(before, after).mean())
+
+
+def _only_a_caption_changed(before: Picture, after: Picture) -> bool:
+    changed = changed_pixels(before, after)
+    if changed.mean() >= CUT_LEAST_SHARE:
+        return False
+    if not changed.any():
+        return True
+    rows = _narrowest(changed.sum(axis=1), CAPTION_CHANGE_SHARE)
+    columns = _narrowest(changed.sum(axis=0), CAPTION_CHANGE_SHARE)
+    return rows <= CAPTION_MOST_ROWS * len(changed) and columns > rows
+
+
+def _narrowest(counts: NDArray[np.int_], share: float) -> int:
+    reached = np.concatenate([[0], np.cumsum(counts)])
+    wanted = share * reached[-1]
+    ends = np.searchsorted(reached, reached + wanted)
+    widths = ends - np.arange(len(reached))
+    return int(widths[ends < len(reached)].min())
+
+
 def active_box(pictures: Pictures) -> Box:
-    still = np.ptp(pictures, axis=0).max(axis=-1) <= BAR_STILL
-    black = pictures.max(axis=(0, -1)) <= BAR_BLACK
-    bars = still & black
+    rows = _between_bars(pictures)
+    columns = _between_bars(pictures[:, rows].swapaxes(1, 2))
+    return rows, columns
+
+
+def black_box(pictures: Pictures) -> Box:
+    bars = _still_black(pictures)
     rows, columns = bars.all(axis=1), bars.all(axis=0)
     top, bottom = _leading(rows), _leading(rows[::-1])
     left, right = _leading(columns), _leading(columns[::-1])
     return slice(top, len(rows) - bottom), slice(left, len(columns) - right)
+
+
+def _still_black(pictures: Pictures) -> NDArray[np.bool_]:
+    still = np.ptp(pictures, axis=0).max(axis=-1) <= BAR_STILL
+    black = pictures.max(axis=(0, -1)) <= BAR_BLACK
+    return still & black
+
+
+def _between_bars(pictures: Pictures) -> slice:
+    rows = pictures.shape[1]
+    top, bottom = _bar_depth(pictures), _bar_depth(pictures[:, ::-1])
+    return slice(top, rows - bottom) if top + bottom < rows else slice(0, rows)
+
+
+def _bar_depth(pictures: Pictures) -> int:
+    highest = np.maximum.accumulate(pictures.max(axis=(0, 2)).astype(int))
+    lowest = np.minimum.accumulate(pictures.min(axis=(0, 2)).astype(int))
+    even = (highest - lowest).max(axis=-1) <= BAR_STILL
+    return max(_leading(even), _leading(_still_black(pictures).all(axis=1)))
 
 
 def _leading(mask: NDArray[np.bool_]) -> int:
@@ -432,8 +613,18 @@ def find_transitions(
     taken |= {frame for each in changes for frame in _frames(each, fps)}
     found += cuts(measures, taken, fps, settings.cut)
     taken |= {round(each.start * fps) for each in found}
+    taken |= _caption_jumps(measures)
     found += mixes(measures, taken, fps, settings.cut, longest)
     return named_by_blur(sorted(found, key=lambda each: each.start), measures, fps)
+
+
+def _caption_jumps(measures: Measures) -> set[int]:
+    change = measures.picture_change
+    return {
+        frame
+        for frame in np.flatnonzero(measures.only_captions).tolist()
+        if change[frame] >= JUMP_LEAD * max(_side(change, frame), SAME_PICTURE)
+    }
 
 
 def _frames(transition: Transition, fps: float) -> range:
@@ -513,7 +704,7 @@ def cuts(
     moving = [n for n in range(1, len(picture)) if picture[n] > SAME_PICTURE]
     leads = {}
     for frame in moving:
-        if frame in taken:
+        if frame in taken or measures.only_captions[frame]:
             continue
         colour_lead = colour[frame] / max(_side(colour, frame), 1e-6)
         picture_side = _side(picture, frame)
@@ -755,29 +946,99 @@ def blend_fit(
 
 
 def shots_between(
-    found: list[Transition], length: Seconds, pictures: Pictures, fps: float, box: Box
+    found: list[Transition],
+    length: Seconds,
+    pictures: Pictures,
+    fps: float,
+    measures: Measures,
 ) -> list[ReferenceShot]:
     starts = [0.0, *(each.end for each in found)]
     ends = [*(each.start for each in found), length]
     thens: list[Transition | None] = [*found, None]
+    spans = [
+        (round(start * fps), max(round(end * fps), round(start * fps) + 1))
+        for start, end in zip(starts, ends, strict=True)
+    ]
+    clips = clip_numbers(measures.grey[:, *measures.box], spans)
+    black = black_box(pictures)
     shots = []
-    for number, (start, end, then) in enumerate(
-        zip(starts, ends, thens, strict=True), 1
+    for number, (start, end, then, clip, (first, last)) in enumerate(
+        zip(starts, ends, thens, clips, spans, strict=True), 1
     ):
-        first = round(start * fps)
-        last = max(round(end * fps), first + 1)
         shots.append(
             ReferenceShot(
                 shot=number,
                 start=round(start, 3),
                 end=round(end, 3),
                 length=round(end - start, 3),
+                clip=clip,
                 look=look(pictures, first, last),
                 then=then,
-                cut_out=cut_out(pictures, first, last, fps, box),
+                cut_out=cut_out(pictures, first, last, fps, black),
             )
         )
     return shots
+
+
+def clip_numbers(
+    grey: NDArray[np.float64], spans: Sequence[tuple[int, int]]
+) -> list[int]:
+    clips: list[NDArray[np.float64]] = []
+    numbers = []
+    for first, stop in spans:
+        frames = _unit_frames(grey, first, stop)
+        apart = [1 - float((frames @ seen.T).max()) for seen in clips]
+        if apart and min(apart) < SAME_CLIP:
+            number = int(np.argmin(apart))
+            clips[number] = np.vstack([clips[number], frames])
+        else:
+            number = len(clips)
+            clips.append(frames)
+        numbers.append(number + 1)
+    return numbers
+
+
+def _unit_frames(
+    grey: NDArray[np.float64], first: int, stop: int
+) -> NDArray[np.float64]:
+    chosen = np.linspace(first, max(stop, first + 1) - 1, CLIP_FRAMES).astype(int)
+    frames = grey[np.unique(chosen.clip(0, len(grey) - 1))]
+    flat = frames.reshape(len(frames), -1)
+    flat = flat - flat.mean(axis=1, keepdims=True)
+    size = np.linalg.norm(flat, axis=1, keepdims=True)
+    return np.where(size > 1e-6, flat / np.maximum(size, 1e-6), 0.0)
+
+
+def runs(shots: Sequence[ReferenceShot], fps: float, beat: Seconds | None) -> list[Run]:
+    groups: list[list[ReferenceShot]] = []
+    for shot in shots:
+        if groups and _about_as_long(shot, groups[-1][0], fps):
+            groups[-1].append(shot)
+        else:
+            groups.append([shot])
+    return [_run(group, beat) for group in groups]
+
+
+def _about_as_long(shot: ReferenceShot, first: ReferenceShot, fps: float) -> bool:
+    allowed = max(RUN_FRAMES / fps, RUN_SHARE * first.length)
+    return abs(shot.length - first.length) <= allowed + 0.001
+
+
+def _run(shots: list[ReferenceShot], beat: Seconds | None) -> Run:
+    length = median(shot.length for shot in shots)
+    return Run(
+        start=shots[0].start,
+        end=shots[-1].end,
+        first_shot=shots[0].shot,
+        shots=len(shots),
+        length=round(length, 3),
+        beats=None if beat is None else round(length / beat, 2),
+        clips=[shot.clip for shot in shots],
+    )
+
+
+def first_of_each_clip(clips: Sequence[int]) -> list[int]:
+    return [place for place, clip in enumerate(clips) if clip not in clips[:place]]
 
 
 def look(pictures: Pictures, first: int, last: int) -> Look:
@@ -795,7 +1056,15 @@ def look(pictures: Pictures, first: int, last: int) -> Look:
     return Look(**{name: round(float(value), 3) for name, value in values.items()})
 
 
-def pace(shots: list[ReferenceShot], length: Seconds, part: Seconds) -> list[PacePart]:
+class ShotSpan(NamedTuple):
+    start: Seconds
+    end: Seconds
+    length: Seconds
+
+
+def pace(
+    shots: Sequence[ReferenceShot | ShotSpan], length: Seconds, part: Seconds
+) -> list[PacePart]:
     parts = []
     for number in range(math.ceil(length / part - 1e-6)):
         start, end = number * part, min((number + 1) * part, length)
@@ -905,6 +1174,7 @@ def _gap(at: Seconds, change: Transition) -> Seconds:
 class Parts:
     def __init__(self, folder: Folder, path: Path) -> None:
         self.path = path
+        self.settings = folder_settings(folder).reference
         self.missing: dict[str, str] = {}
         self.cache = folder.state / "cache/references"
         self.key = short_fingerprint([READING_VERSION, file_hash(path)])
@@ -945,8 +1215,8 @@ class Parts:
     def _samples(self) -> NDArray[np.float32]:
         if self._decoded is None:
             raw = run_tool(
-                *("ffmpeg", "-i", self.path, "-map", "0:a:0", "-ac", "1"),
-                *("-ar", str(RATE), "-f", "f32le"),
+                *("ffmpeg", "-i", self.path, "-map", "0:a:0", *KEEP_START),
+                *("-ac", "1", "-ar", str(RATE), "-f", "f32le"),
                 timeout=TIMEOUT_BASE_SECONDS + LONGEST_SECONDS,
             )
             self._decoded = np.frombuffer(raw, np.float32)
@@ -973,8 +1243,8 @@ class Parts:
         with tempfile.TemporaryDirectory(dir=self.cache, prefix="work-") as scratch:
             wav = Path(scratch) / "sound.wav"
             run_tool(
-                *("ffmpeg", "-i", self.path, "-map", "0:a:0", "-ac", "1"),
-                *("-c:a", "pcm_s16le"),
+                *("ffmpeg", "-i", self.path, "-map", "0:a:0", *KEEP_START),
+                *("-ac", "1", "-c:a", "pcm_s16le"),
                 output=wav,
                 folder=Path(scratch),
                 timeout=TIMEOUT_BASE_SECONDS + length,
@@ -1000,43 +1270,439 @@ class Parts:
         kept = self._kept(f"speech-{source}", Speech, heard)
         return kept.segments if kept else None
 
-    def text(self, video: Video, every: Seconds) -> list[OnScreenText] | None:
-        if sys.platform != "darwin":
+    def text(
+        self, video: Video, every: Seconds, shots: Sequence[ReferenceShot]
+    ) -> list[OnScreenText] | None:
+        if not can_read_text():
             self.missing["text"] = "Reading text needs a Mac (Apple Vision)."
             return None
         kept = self._kept(
-            f"text-{every:g}",
+            f"text-{every:g}-{short_fingerprint(_spans_of(shots))}",
             Texts,
-            lambda: Texts(texts=read_texts(self.path, video, every)),
+            lambda: Texts(texts=read_texts(self.path, video, every, shots)),
         )
         return kept.texts if kept else None
 
+    def fonts(
+        self,
+        texts: list[OnScreenText],
+        video: Video,
+        every: Seconds,
+        shots: Sequence[ReferenceShot],
+    ) -> list[OnScreenText]:
+        if " drawtext " not in ffmpeg_filters():
+            self.missing["fonts"] = (
+                "This ffmpeg can't draw text (no drawtext filter). Fix: just setup"
+            )
+            return texts
+        if left := len(font_set.not_fetched_by_default()):
+            self.missing["fonts"] = (
+                f"Fonts of the set not downloaded, so not compared: {left}. "
+                f"Fix: {font_set.FETCH_COMMAND}"
+            )
+        there = font_set.downloaded()
+        if not there:
+            return texts
 
-def read_texts(path: Path, video: Video, every: Seconds) -> list[OnScreenText]:
-    width, height = video.width, video.height
+        def frames(wanted: range) -> Pictures:
+            return _window(self.path, video, wanted)
+
+        count = round(video.duration * video.fps)
+        compared = short_fingerprint([sorted(there), _spans_of(shots)])
+        kept = self._kept(
+            f"fonts-{every:g}-{compared}",
+            Texts,
+            lambda: Texts(
+                texts=with_fonts(texts, frames, count, video.fps, there, shots)
+            ),
+        )
+        return kept.texts if kept else texts
+
+    def song(
+        self, folder: Folder, reel_start: Seconds, length: Seconds
+    ) -> SameSong | None:
+        if self._no_sound("song"):
+            return None
+        path = song_path(folder)
+        if not path.is_file():
+            self.missing["song"] = "The project has no song."
+            return None
+        kept = self._kept(
+            f"song-{short_fingerprint(file_hash(path))}",
+            SongFound,
+            lambda: SongFound(places=same_song(self._samples(), decode_song(path))),
+        )
+        if kept is None:
+            return None
+        if not kept.places:
+            self.missing["song"] = SONG_NOT_FOUND
+            return None
+        place = nearest_the_reel(kept.places, reel_start, length)
+        return SameSong(**place.model_dump(), reel=round(place.at - reel_start, 3))
+
+    def shots(self, video: Video) -> list[ReferenceShot]:
+        settings = self.settings
+        found = [
+            settings.cut,
+            settings.dark,
+            settings.bright,
+            settings.longest_transition,
+        ]
+        kept = self._kept(
+            f"shots-{short_fingerprint(found)}",
+            Shots,
+            lambda: Shots(shots=find_shots(self.path, video, settings)[0]),
+        )
+        return kept.shots if kept else []
+
+
+def _spans_of(shots: Sequence[ReferenceShot]) -> list[tuple[Seconds, Seconds]]:
+    return [(shot.start, shot.end) for shot in shots]
+
+
+def can_read_text() -> bool:
+    return sys.platform == "darwin"
+
+
+def read_texts(
+    path: Path,
+    video: Video,
+    every: Seconds,
+    shots: Sequence[ReferenceShot | ShotSpan],
+    recognise: Recognise | None = None,
+) -> list[OnScreenText]:
+    count = round(video.duration * video.fps)
+
+    def frames(wanted: range) -> Pictures:
+        return _window(path, video, wanted)
+
+    found = find_texts(
+        _sample_frames(count, every * video.fps),
+        frames,
+        count,
+        video.fps,
+        recognise or recognise_text,
+    )
+    return with_ink(merged_titles(found, every), frames, count, video.fps, shots)
+
+
+def with_ink(
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
+) -> list[OnScreenText]:
+    return [
+        text.model_copy(update={"ink": _ink(text, texts, frames, count, fps, shots)})
+        for text in texts
+    ]
+
+
+def _ink(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
+) -> Ink | None:
+    for before, after in _at_its_edges(text, texts, frames, count, fps, shots):
+        if found := ink_of(before, after, _rows_of(text, len(before))):
+            return found
+    return None
+
+
+def _at_its_edges(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
+) -> Iterator[tuple[Picture, Picture]]:
+    start, end = round(text.start * fps), round(text.end * fps)
+    appears, leaves = (start - 1, start), (end, end - 1)
+
+    def other_words_behind(pair: tuple[int, int]) -> bool:
+        return any(
+            other is not text
+            and abs(other.y - text.y) < (other.height + text.height) / 2
+            and round(other.start * fps) <= pair[0] < round(other.end * fps)
+            for other in texts
+        )
+
+    for behind, shown in sorted((appears, leaves), key=other_words_behind):
+        if not 0 <= behind < count or not _in_one_shot(behind, shown, shots, fps):
+            continue
+        first = min(behind, shown)
+        pictures = frames(range(first, first + 2))
+        if len(pictures) < 2:
+            continue
+        yield pictures[behind - first], pictures[shown - first]
+
+
+def with_fonts(
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    fonts: dict[str, Path],
+    shots: Sequence[ReferenceShot | ShotSpan],
+) -> list[OnScreenText]:
+    words = [_letters_seen(text, texts, frames, count, fps, shots) for text in texts]
+    return [
+        text.model_copy(update={"fonts": found})
+        for text, found in zip(texts, closest_fonts(words, fonts), strict=True)
+    ]
+
+
+# On a real reel only the first word had a clean frame beside it: the others swapped from
+# one to the next. So letters are also told by their colour, at three places in their time.
+def _letters_seen(
+    text: OnScreenText,
+    texts: Sequence[OnScreenText],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    shots: Sequence[ReferenceShot | ShotSpan],
+) -> list[Word]:
+    letters = comparable_letters(text.text)
+    if letters is None:
+        return []
+    found = [
+        letters_between(before, after, _box_of(text, before), letters)
+        for before, after in _at_its_edges(text, texts, frames, count, fps, shots)
+    ]
+    start, end = round(text.start * fps), round(text.end * fps)
+    for frame in sorted({start, (start + end) // 2, end - 1}):
+        for picture in frames(range(frame, frame + 1)):
+            found.append(letters_by_colour(picture, _box_of(text, picture), letters))
+    return [word for word in found if word]
+
+
+def _box_of(text: OnScreenText, picture: Picture) -> Box:
+    height, across = picture.shape[:2]
+    left, right = text.x - text.width / 2, text.x + text.width / 2
+    spare = BOX_SPARE_SHARE * text.height * height
+    columns = slice(
+        max(0, round(left * across - spare)),
+        min(across, round(right * across + spare)),
+    )
+    return _rows_of(text, height), columns
+
+
+def _rows_of(text: OnScreenText, height: int) -> slice:
+    top, bottom = (text.y - text.height / 2, text.y + text.height / 2)
+    return slice(max(0, round(top * height)), min(height, round(bottom * height)))
+
+
+def _in_one_shot(
+    one: int, other: int, shots: Sequence[ReferenceShot | ShotSpan], fps: float
+) -> bool:
+    return any(
+        {one, other} <= set(range(round(shot.start * fps), round(shot.end * fps)))
+        for shot in shots
+    )
+
+
+def merged_titles(texts: Sequence[OnScreenText], every: Seconds) -> list[OnScreenText]:
+    chains: list[list[OnScreenText]] = []
+    for text in texts:
+        chain = next((c for c in chains if _goes_on(c, text, every)), None)
+        if chain is None:
+            chains.append([text])
+        else:
+            chain.append(text)
+    merged = [text for chain in chains for text in _as_one(chain)]
+    return sorted(merged, key=lambda span: (span.start, span.text))
+
+
+def _goes_on(chain: list[OnScreenText], text: OnScreenText, every: Seconds) -> bool:
+    last = chain[-1]
+    same_again = text_key(text.text) == text_key(last.text)
+    if same_again and text.start > last.end + 0.002:
+        return False
+    return (
+        max(abs(text.x - last.x), abs(text.y - last.y)) <= TITLE_REACH
+        and text.start - max(each.end for each in chain)
+        <= TITLE_GAP_SAMPLES * every + 0.002
+        and any(_read_alike(text.text, usual.text) for usual in _most_read(chain))
+    )
+
+
+def _read_alike(one: str, other: str) -> bool:
+    keys = text_key(one), text_key(other)
+    return (
+        len(one.split()) == len(other.split())
+        and re.findall(r"\d+", one) == re.findall(r"\d+", other)
+        and min(map(len, keys)) >= TITLE_LEAST_LETTERS
+        and SequenceMatcher(None, *keys).ratio() >= TITLE_ALIKE
+    )
+
+
+def _most_read(chain: list[OnScreenText]) -> list[OnScreenText]:
+    readings = Counter(each.text for each in chain)
+    most = max(readings.values())
+    return [each for each in chain if readings[each.text] == most]
+
+
+def _as_one(chain: list[OnScreenText]) -> list[OnScreenText]:
+    if len(chain) < TITLE_LEAST_READINGS or not _flickers(chain):
+        return chain
+    span = {"start": chain[0].start, "end": max(each.end for each in chain)}
+    return [_most_read(chain)[0].model_copy(update=span)]
+
+
+def _flickers(chain: list[OnScreenText]) -> bool:
+    turns = [key for key, _ in groupby(text_key(each.text) for each in chain)]
+    return len(turns) > len(set(turns))
+
+
+def _sample_frames(count: int, step: float) -> list[int]:
+    return [
+        frame
+        for frame in range(count)
+        if math.floor((frame + 1e-6) / step) > math.floor((frame - 1 + 1e-6) / step)
+    ]
+
+
+def _window(path: Path, video: Video, wanted: range) -> Pictures:
+    # Half a frame early, so that rounding of the times can't skip the first one.
+    seek = f"{max(0.0, (wanted.start - 0.5) / video.fps):.6f}"
+    args: list[str | Path] = ["-ss", seek, "-i", path, "-map", "0:V:0"]
+    args += ["-frames:v", str(len(wanted)), "-fps_mode", "passthrough"]
+    args += ["-pix_fmt", "rgb24", "-f", "rawvideo"]
     raw = run_tool(
-        *("ffmpeg", "-i", path, "-map", "0:V:0", "-vf", f"fps=1/{every:g}"),
-        *("-pix_fmt", "rgb24", "-f", "rawvideo"),
+        "ffmpeg",
+        *args,
         timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * video.duration,
     )
-    pictures = np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
-    seen = [recognise_text(picture) for picture in pictures]
-    return text_spans(seen, every)
+    return np.frombuffer(raw, np.uint8).reshape(-1, video.height, video.width, 3)
 
 
-def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
-    spans: list[OnScreenText] = []
-    open_: dict[str, OnScreenText] = {}
-    for number, texts in enumerate([*seen, []]):
-        at = round(number * every, 3)
-        for text in list(open_):
-            if text not in texts:
-                spans.append(open_.pop(text).model_copy(update={"end": at}))
-        for text in texts:
-            open_.setdefault(
-                text, OnScreenText(start=at, end=at, text=_cleaned_text(text))
-            )
-    return sorted(spans, key=lambda span: (span.start, span.text))
+class _FrameReader:
+    def __init__(
+        self, frames: Callable[[range], Pictures], recognise: Recognise
+    ) -> None:
+        self.frames = frames
+        self.recognise = recognise
+        self.window = range(0)
+        self.pictures: Pictures = np.empty(0, np.uint8)
+        self.readings: dict[int, dict[str, SeenText]] = {}
+
+    def read(self, frame: int, picture: Picture) -> dict[str, SeenText]:
+        if frame not in self.readings:
+            found: dict[str, SeenText] = {}
+            for each in self.recognise(picture):
+                found.setdefault(text_key(each.text), each)
+            self.readings[frame] = found
+        return self.readings[frame]
+
+    def first_frame_where(self, window: range, key: str, *, shown: bool) -> int:
+        low, high = window.start, window.stop
+        while low < high:
+            middle = (low + high) // 2
+            if (key in self.read_in(window, middle)) == shown:
+                high = middle
+            else:
+                low = middle + 1
+        return low
+
+    def read_in(self, window: range, frame: int) -> dict[str, SeenText]:
+        if frame in self.readings:
+            return self.readings[frame]
+        if window != self.window:
+            self.window, self.pictures = window, self.frames(window)
+        last = len(self.pictures) - 1
+        return self.read(frame, self.pictures[min(frame - window.start, last)])
+
+
+def find_texts(
+    samples: Sequence[int],
+    frames: Callable[[range], Pictures],
+    count: int,
+    fps: float,
+    recognise: Recognise,
+) -> list[OnScreenText]:
+    reader = _FrameReader(frames, recognise)
+    read, count = _read_samples(
+        reader, samples, count, max(1, round(TEXT_DECODE_SECONDS * fps))
+    )
+    spans = _sample_spans(list(read.values()))
+    every = [*read, count]
+
+    def before(sample: int) -> range:
+        return range(every[sample - 1] + 1, every[sample])
+
+    changes = {
+        (sample, text_key(text.text), shown)
+        for text, first, stop in spans
+        for sample, shown in ((first, True), (stop, False))
+        if sample
+    }
+    # In the order of the video, so that each window is decoded once and then dropped.
+    found = {
+        (sample, key, shown): reader.first_frame_where(before(sample), key, shown=shown)
+        for sample, key, shown in sorted(changes)
+    }
+    texts = []
+    for text, first, stop in spans:
+        if text.text.startswith("@"):
+            continue
+        key = text_key(text.text)
+        start = found[first, key, True] if first else 0
+        texts.append(_span(text, start / fps, found[stop, key, False] / fps))
+    return sorted(texts, key=lambda span: (span.start, span.text))
+
+
+def _read_samples(
+    reader: _FrameReader, samples: Sequence[int], count: int, at_once: int
+) -> tuple[dict[int, dict[str, SeenText]], int]:
+    read = {}
+    for first in range(0, count, at_once):
+        window = range(first, min(first + at_once, count))
+        pictures = reader.frames(window)
+        for frame in samples:
+            if first <= frame < first + len(pictures):
+                read[frame] = reader.read(frame, pictures[frame - first])
+        # A file can state more time than it has pictures.
+        if len(pictures) < len(window):
+            return read, first + len(pictures)
+    return read, count
+
+
+def text_key(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum()) or text
+
+
+# One reading that misses a text, over a busy picture, doesn't split it in two.
+def _sample_spans(
+    seen: list[dict[str, SeenText]],
+) -> list[tuple[SeenText, int, int]]:
+    spans: list[tuple[SeenText, int, int]] = []
+    open_: dict[str, tuple[SeenText, int, int]] = {}
+    for number, found in enumerate([*seen, {}, {}]):
+        for key, (text, first, last) in list(open_.items()):
+            if key not in found and number - last > 1:
+                del open_[key]
+                spans.append((text, first, last + 1))
+        for key, text in found.items():
+            kept, first, _ = open_.get(key, (text, number, number))
+            open_[key] = (kept, first, number)
+    return spans
+
+
+def _span(seen: SeenText, start: Seconds, end: Seconds) -> OnScreenText:
+    return OnScreenText(
+        start=round(start, 3),
+        end=round(end, 3),
+        text=_cleaned_text(seen.text),
+        x=seen.x,
+        y=seen.y,
+        height=seen.height,
+        width=seen.width,
+    )
 
 
 def _cleaned_text(text: str) -> str:
@@ -1048,7 +1714,7 @@ def _cleaned_line(line: Segment) -> Segment:
     return line.model_copy(update={"text": _cleaned_text(line.text), "words": []})
 
 
-def recognise_text(picture: Picture) -> list[str]:
+def recognise_text(picture: Picture) -> list[SeenText]:
     # Imported here because they take long to load.
     import objc
     import Vision
@@ -1062,10 +1728,22 @@ def recognise_text(picture: Picture) -> list[str]:
         if not done:
             raise UserError(f"Apple Vision could not read text: {error}")
         return [
-            str(found.topCandidates_(1)[0].string()).strip()
+            _seen_text(found)
             for found in request.results() or []
             if found.topCandidates_(1)
         ]
+
+
+def _seen_text(found: Any) -> SeenText:
+    text = str(found.topCandidates_(1)[0].string()).strip()
+    left, top, width, height = vision_box(found)
+    return SeenText(
+        text,
+        round(left + width / 2, 3),
+        round(top + height / 2, 3),
+        height,
+        width,
+    )
 
 
 def sharpness(grey: NDArray[np.float64]) -> list[float]:
@@ -1194,11 +1872,7 @@ def flat_with_cut_out(picture: Picture) -> tuple[str, float] | None:
     share = float(flat.mean())
     if not FLAT_LEAST <= share <= FLAT_MOST or not _has_subject(~flat):
         return None
-    return _hex(colour), share
-
-
-def _hex(colour: NDArray[np.float64]) -> str:
-    return "#" + "".join(f"{round(float(channel) * 255):02x}" for channel in colour)
+    return hex_colour(colour * 255), share
 
 
 def _has_subject(detail: NDArray[np.bool_]) -> bool:

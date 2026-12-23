@@ -44,6 +44,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import cutout_inputs, picture_frame
+from pocketmagpie.effects.base import DIFFERENCE_VERSION
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
@@ -142,6 +143,8 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     drawn = _drawn_effects(cut, presets(folder).defaults.fps)
     cells = [cell for each in cut.collages for cell in each.cells]
     found = presets(folder)
+    blends = [use.settings.get("blend") for use in drawn]
+    blends += [inset.blend for inset in cut.insets]
     return {
         "revision": fingerprint(cut.fingerprinted()),
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
@@ -166,6 +169,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **({"collage": str(collage.VERSION)} if cells else {}),
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
+        **({"blend": str(DIFFERENCE_VERSION)} if "difference" in blends else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
         **_making_of_inputs(cut.clips),

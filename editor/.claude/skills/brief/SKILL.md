@@ -22,19 +22,25 @@ If there is, `pmag reference --json` lists the ones the user added. If it isn't 
 the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
 `pmag reference add <file>` in their own terminal): only they can add one.
 
-Read it once with `pmag reference <name> --json`, and look at its `storyboard` sheet. It
-gives the shots with their lengths, look and the transition into the next, the pace in each
-part, how the cuts sit on the beat (`rhythm`), the text on screen, the speech and the
-loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
+Read it once with `pmag reference <name> --json`, every page of it, and look at its
+`storyboards`. It gives the `runs` of shots of one length (start here), the shots with their
+lengths, look and the transition into the next, the pace in each part, how the cuts sit on the
+beat (`rhythm`), the text on screen with how its letters are coloured (`ink`) and the nearest
+`fonts`, the speech and the loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
 `cut_out` (a flat colour behind a cut-out subject), and `sounds` lists the sounds that line up
 with a picture change (tick, click, hit, whoosh), off the beat when the beats are
 known. `missing` says what could not be read.
-A transition with a low `sure` is a guess: check it on the storyboard.
+A transition with a low `sure` is a guess: check it on the storyboards.
 
-Tell the user in two or three plain lines what you found, then shape the next questions from
-it. For example: "Your reference cuts on every beat for 10 s, then slows to long shots.
-Do you want that shape, or only its warm look?" Ask which parts to take (pacing, structure,
-look, text, transitions) and what to change.
+`song` says whether it has the project's song. If the song isn't in the project yet, read the
+reference again once it is.
+
+Tell the user in two or three plain lines what you found, its captions included. The plan is to
+follow it closely: its pace, structure, look, captions and transitions. So don't ask which
+parts to take. Say that you will follow all of it, and ask what should be different. For
+example: "Your reference cuts on every beat for 10 s, then slows to long shots, with one big
+word of the song at a time. I'll follow all of that. Anything you want
+different?" The follow-reference skill says how, from the pitch to the last draft.
 
 Without a file, ask the user to describe it instead, or to name the parts they like.
 
@@ -71,14 +77,15 @@ Once the user says yes, save it with one command (add `--no-one-pass` if the sav
 pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
   --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
   --song "song.m4a" --avoid "..." --reference liked_reel \
-  --from-reference "its pacing and warm look, not its text"
+  --from-reference "all of it: pace, look and one-word lyric captions; a longer ending"
 ```
 
 Set the length and formats in the settings too, with `pmag set`. Change a field later with
 `pmag brief set --<field>`. Repeat the brief at the top of each pitch.
 
-Match a reference with the tools and their settings. Never copy its footage or text into
-the video. Use its song only when the owner asks for it (`pmag song --reference <name>`).
+Match a reference with the tools and their settings. Never copy its footage, or text its maker
+wrote, into the video. Lyrics of the same song are in follow-reference. Use its song only when
+the owner asks for it (`pmag song --reference <name>`).
 
 Each `--person` is one name, as the user says it. Notes and moments use the same names. The
 brief never names a place, like notes.

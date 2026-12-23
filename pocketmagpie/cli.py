@@ -137,6 +137,7 @@ from pocketmagpie.reference import (
     read_reference,
     reference_path,
 )
+from pocketmagpie.reference_check import CutsCompared, ReferenceCheck, RunSide
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sam import Guess
@@ -149,6 +150,7 @@ from pocketmagpie.sheets import (
     check_sheet,
     clip_grade_sheet,
     comment_view,
+    compare_draft,
     cutout_sheet,
     draft_sheet,
     frame_sheet,
@@ -761,16 +763,35 @@ def _print_every_row(result: dict[str, Any]) -> None:
 
 
 def _print_page(result: dict[str, Any], page: int, *lists: str) -> dict[str, list[Any]]:
-    empty: dict[str, list[Any]] = {name: [] for name in lists}
-    around = {"page": 999, "pages": 999} | result | empty
-    rows = [(name, row) for name in lists for row in result[name]]
+    listed = [name for name in lists if _at(result, name) is not None]
+    around = {"page": 999, "pages": 999} | result
+    for name in listed:
+        around = _replaced(around, name, [])
+    rows = [(name, row) for name in listed for row in _at(result, name)]
     pages = _split_into_pages(rows, PAGE_LIMIT - len(_compact(around)))
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
-    shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
-    _print_every_row(numbered | result | shown)
-    return shown
+    of_page = {
+        name: [row for of, row in pages[page - 1] if of == name] for name in listed
+    }
+    shown = numbered | result
+    for name, rows_shown in of_page.items():
+        shown = _replaced(shown, name, rows_shown)
+    _print_every_row(shown)
+    return of_page
+
+
+def _at(result: dict[str, Any], name: str) -> Any:
+    value: Any = result
+    for key in name.split("."):
+        value = None if value is None else value.get(key)
+    return value
+
+
+def _replaced(result: dict[str, Any], name: str, value: object) -> dict[str, Any]:
+    key, _, rest = name.partition(".")
+    return result | {key: _replaced(result[key], rest, value) if rest else value}
 
 
 def _split_into_pages(
@@ -3106,9 +3127,19 @@ def sound_levels_(as_json: Json = False) -> None:
         say("The edit has no sound effects.")
 
 
+COMPARISON_LISTS = (
+    "cuts.missing",
+    "cuts.extra",
+    "runs",
+    "words.off",
+    "words.left_out",
+    "words.added",
+    "sheets",
+)
 REVIEW_PACK_LISTS = (
     "to_fix",
     "open_comments",
+    *(f"reference.{name}" for name in COMPARISON_LISTS),
     "warnings",
     "cut_short",
     "song_parts",
@@ -3138,7 +3169,9 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
+    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
+
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted, vetted_bad and no_look. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; the look is none, at strength 0, the default or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -3149,6 +3182,8 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
     say(pack.shots_sheet)
     say(pack.moments_sheet.file)
     say(pack.video)
+    for sheet in pack.reference.sheets if pack.reference else []:
+        say(sheet)
     for warning in dict.fromkeys(pack.warnings):
         say(f"warning: {warning}")
     for entry in pack.to_fix:
@@ -4322,33 +4357,152 @@ def show_references(
     name: Annotated[
         str | None, typer.Argument(help="A reference to read. Left out: list them.")
     ] = None,
+    as_draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="Compare the current draft with the reference, rendering it first if "
+            "it has changed.",
+        ),
+    ] = False,
+    starts_at: Annotated[
+        float | None,
+        typer.Option(
+            "--from",
+            help="With --draft: the reel second where the reference starts, for when "
+            "the song can't be matched.",
+        ),
+    ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """List the reference videos, or read one to learn its style.
 
-    A reading has the shots, each with its start, end, length, look (light, contrast
-    and saturation from 0 to 1, and warmth, above 0 warmer), then (the transition
-    into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip, with its
-    start, end and how sure it is, 0 to 1; a zoom or whip has the start, end and
-    sureness of the cut or mix under it) and cut_out (a flat colour behind a cut-out
-    subject: its colour, the share of the picture it covers and when it shows); the
-    pace (cuts and average shot length in each part of reference.pace_seconds); the
-    rhythm (tempo, and for each cut its seconds from the nearest beat and whether that
-    is within reference.on_beat); the sounds that stand out from the music and line up
-    with a picture change, each with a role (tick, click, hit or whoosh), the shot it
-    leads into, the kind of change and from_beat (its seconds from the nearest beat,
-    null without beats; when the beats are known, only sounds off the beat are
-    listed); the text on screen with when it shows (on a Mac); the speech as text; the
-    loudness in each second; and storyboard, a sheet with one still per shot (at most
-    48). missing says which parts could not be read, and why. The limits are the
-    reference settings (pmag set-folder). Look at the storyboard before you trust a
-    transition. Use what you learn to shape the brief: never copy a reference's
-    footage or text. Use its song only when the owner asks for it (pmag song
+    A reading has the shots, each with its start, end, length, clip, look (light,
+    contrast and saturation from 0 to 1, and warmth, above 0 warmer), then (the
+    transition into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip,
+    with its start, end and how sure it is, 0 to 1; a zoom or whip has the start, end
+    and sureness of the cut or mix under it) and cut_out (a flat colour behind a
+    cut-out subject: its colour, the share of the picture it covers and when it
+    shows). clip is a number, the same for shots that show the same picture, so a
+    loop of a few clips can be seen; another moment of one video file, framed
+    elsewhere, can get its own number. A change confined to a low, wide band of the
+    picture, such as a caption that swaps, is not a cut.
+
+    runs groups the shots that follow each other at about one length (within a frame
+    and a half, or 15 % of the first): start, end, first_shot, shots, length (the
+    median), beats (length in beats, null without beats) and clips (the clip of each
+    shot, in order). Every shot is in one run. Follow the reference run by run.
+
+    A reading also has the pace (cuts and average shot length in each part of
+    reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
+    nearest beat and whether that is within reference.on_beat); the sounds that stand
+    out from the music and line up with a picture change, each with a role (tick,
+    click, hit or whoosh), the shot it leads into, the kind of change and from_beat
+    (its seconds from the nearest beat, null without beats; when the beats are known,
+    only sounds off the beat are listed); the text on screen (on a Mac); the speech
+    as text; the loudness in each second; and storyboards, sheets with one still for
+    each clip, from its first shot. missing says which parts could not be read, and
+    why. The limits are the reference settings (pmag set-folder).
+
+    With --json a long reading comes in pages: runs (first), shots, sounds, text,
+    speech, pace, rhythm.cuts and loudness are split over them and the rest is on
+    every page. Read every page (--page).
+
+    Each text has start and end, found to the frame, and x, y (its middle, 0 to 1
+    from the top left, as in the text effect), height (part of the frame's height) and
+    width (part of the frame's width). A text shown for less than reference.text_every can be missed. A handle (text that
+    starts with @) is left out. A title whose font changes, read a little differently
+    three times or more in a row, with a reading that comes back and the same digits,
+    is one text.
+
+    ink says how a text's letters are coloured, from the picture just before and just
+    after it appears or leaves: kind solid (one colour), see_through (the picture
+    shows through) or inverts (dark behind a letter shows light, and light shows
+    dark), and colour. For inverts, colour is what to give the text effect with blend
+    difference. ink is null when it can't be told, such as over an even picture or one
+    that moves.
+
+    fonts has up to three fonts of the set whose letters are shaped most like the
+    text's, the nearest first, each with name (for the text effect) and alike (how
+    much of the letters lie on each other, 0 to 1). Only fonts that are downloaded are
+    compared (pmag fetch-fonts). A text has no fonts when its letters can't be taken
+    apart, such as when they touch or the picture behind is busy, when it has fewer
+    than 3 different letters or digits, or other than Latin, Greek and Cyrillic ones.
+
+    song says whether the reference's sound is the project's song, at the same speed:
+    at (the song seconds where the reference starts, negative when it starts before
+    the song), start and end (the reference's seconds that are the song) and reel (at
+    on the reel, from the project's song start; can be negative). Of several places
+    that match equally, such as a repeated chorus, it is the one the reel covers
+    most. Then each text that starts between start and end also has reel and reel_end,
+    its start and end on the reel, unless it starts before the reel does.
+
+    Look at the storyboards before you trust a transition. Use what you learn to shape
+    the brief: never copy a reference's footage or text, except the lyrics when song
+    says it is the same song. Use its song only when the owner asks for it (pmag song
     --reference).
+
+    With --draft the answer is not a reading: it compares the current draft with the
+    reference. It has name, same_song (the reference's sound is the project's song),
+    cuts, runs, words, transitions, look, missing and sheets. The two are lined up by
+    the song, or by --from. With neither, both start at 0 and cuts, runs and words are
+    null. They are null too when the reference lies wholly off the reel, and
+    missing.overlap says which --from would reach it, and missing.words the same. With
+    --json a long comparison comes in pages too.
+
+    cuts looks for each cut of the reference in the draft, where the two overlap. A
+    cut is where a shot starts, and the middle of a transition. matched counts the
+    cuts of the reference that have a cut in the draft within `checks.reference_cuts`;
+    missing lists the reel seconds of the others, and extra those of the draft's cuts
+    that the reference doesn't have. Cuts are paired in order, as many as can be and
+    then the nearest. The draft's cuts come from the edit, a transition's in the middle
+    of its window.
+
+    runs sets each run of the reference (see runs above) beside the draft: start and
+    end (reel seconds), reference and draft, each with shots, average_shot and clips
+    (the clip of each shot), and on_time, the cuts of the run that the draft has. The
+    draft's clips are read from its rendered picture. Clip numbers are per video, so
+    compare only the pattern, such as six clips in a loop.
+
+    look gives for each video the median and spread (interquartile range) over its
+    shots of light, contrast, saturation and warmth.
+
+    The text of both videos is read the same way, the draft's from its rendered
+    picture, so a fade or a mask shows in the times. words is null when text can't be
+    read (it needs a Mac), and missing.words says why. Else matched counts the words
+    that both show, paired in order. off lists those that start or end more than
+    `checks.reference_words` from the reference's, each with word, reference and draft
+    (reel seconds where it first shows), off (draft minus reference) and until (the
+    same for where it stops showing; null when the reference shows it past the reel's
+    end). left_out lists words the reference shows inside the reel and the draft
+    doesn't, or the draft's word could not be read; added the other way round, which
+    takes in text in the footage. place has x, y and height of the matched words in
+    each video, as medians. ink has for each video the most common kind of ink (see
+    ink above) of the matched words, and its colour. A text shown for less than
+    reference.text_every can be missed.
+
+    transitions counts each kind in both, cuts too. When the reference's shots can't
+    be read, its side of transitions and look is null, cuts and runs are null and
+    missing.shots says why.
+
+    sheets are pictures of pairs, the reference left and the draft right at the same
+    reel time, in order of time: the first shot of each clip in each run, and where
+    each word of the reference first shows and in the middle of its time.
     """
+    if starts_at is not None and not as_draft:
+        message = "--from goes with --draft. Fix: add --draft"
+        raise Misuse(message, message)
+    if as_draft and name is None:
+        message = "--draft goes with a reference. Fix: pmag reference <name> --draft"
+        raise Misuse(message, message)
     folder = announced_folder()
+    if as_draft:
+        assert name
+        _print_comparison(compare_draft(folder, name, starts_at), as_json, page)
+        return
     if name is not None:
-        _print_reading(read_reference(folder, name), as_json)
+        _print_reading(read_reference(folder, name), as_json, page)
         return
     rows = list_references(folder)
     if as_json:
@@ -4362,11 +4516,70 @@ def show_references(
         say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
 
 
-def _print_reading(found: Reading, as_json: bool) -> None:
+def _print_comparison(found: ReferenceCheck, as_json: bool, page: int) -> None:
     if as_json:
-        _print_json(found.model_dump(mode="json"))
+        _print_page(found.model_dump(mode="json"), page, *COMPARISON_LISTS)
         return
-    say(found.storyboard)
+    for why in found.missing.values():
+        say(why)
+    if found.cuts:
+        _say_cuts(found.cuts)
+    for run in found.runs or []:
+        say(
+            f"Run {run.start:g}-{run.end:g} s: reference {_run_text(run.reference)}; "
+            f"draft {_run_text(run.draft)}; {run.on_time} cuts on time"
+        )
+    for word in found.words.off if found.words else []:
+        until = "" if word.until is None else f", ends {word.until:+g} s"
+        say(
+            f"{word.word}: reference {word.reference:g} s, draft {word.draft:g} s "
+            f"({word.off:+g} s{until})"
+        )
+    for sheet in found.sheets:
+        say(sheet)
+
+
+def _say_cuts(cuts: CutsCompared) -> None:
+    missing, extra = (
+        " ".join(f"{at:g}" for at in times) for times in (cuts.missing, cuts.extra)
+    )
+    say(
+        f"Cuts: {cuts.matched} matched; missing at {missing or 'none'} s; extra at "
+        f"{extra or 'none'} s"
+    )
+
+
+def _run_text(side: RunSide) -> str:
+    average = "-" if side.average_shot is None else f"{side.average_shot:g} s"
+    clips = " ".join(map(str, side.clips))
+    return f"{side.shots} shots of {average}, clips {clips}"
+
+
+READING_LISTS = (
+    "runs",
+    "shots",
+    "sounds",
+    "text",
+    "speech",
+    "pace",
+    "rhythm.cuts",
+    "loudness",
+)
+
+
+def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:
+    if as_json:
+        _print_page(found.model_dump(mode="json"), page, *READING_LISTS)
+        return
+    for sheet in found.storyboards:
+        say(sheet)
+    for run in found.runs:
+        beats = "" if run.beats is None else f" ({run.beats:g} beats)"
+        say(
+            f"Run {run.start:g}-{run.end:g} s: {run.shots} shots from shot "
+            f"{run.first_shot} of {run.length:g} s{beats}, clips "
+            f"{' '.join(map(str, run.clips))}"
+        )
     for shot in found.shots:
         look = " ".join(f"{name} {value:g}" for name, value in shot.look)
         then = f"  then {shot.then.kind} ({shot.then.sure:g})" if shot.then else ""
@@ -4385,8 +4598,16 @@ def _print_reading(found: Reading, as_json: bool) -> None:
             f"Sound {sound.at:g} s: {sound.role} into shot {sound.shot} "
             f"({sound.change})"
         )
+    if song := found.song:
+        say(
+            f"Song: the reference starts {song.at:g} s into the song (reel "
+            f"{song.reel:g} s), same from {song.start:g} to {song.end:g} s"
+        )
     for text in found.text or []:
-        say(f"Text {text.start:g}-{text.end:g} s: {text.text}")
+        reel = "" if text.reel is None else f" (reel {text.reel:g}-{text.reel_end:g} s)"
+        fonts = ", ".join(f"{font.name} {font.alike:g}" for font in text.fonts)
+        like = f" (font like {fonts})" if fonts else ""
+        say(f"Text {text.start:g}-{text.end:g} s{reel}: {text.text}{like}")
     for line in found.speech or []:
         say(f"Said {line.start:g}-{line.end:g} s: {line.text}")
     for missing, why in found.missing.items():

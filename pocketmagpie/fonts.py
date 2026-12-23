@@ -106,6 +106,20 @@ def not_fetched(family: str) -> list[str]:
     return [name for name, style in every.items() if not _is_there(style)]
 
 
+def downloaded() -> dict[str, Path]:
+    return {
+        name: path_of(style) for name, style in styles().items() if _is_there(style)
+    }
+
+
+def not_fetched_by_default() -> list[str]:
+    return [
+        name
+        for name, style in styles().items()
+        if style.bytes <= LARGE_BYTES and not _is_there(style)
+    ]
+
+
 def _names(family: str, facts: Family) -> list[str]:
     return [family, *styles({family: facts})]
 

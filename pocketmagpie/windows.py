@@ -41,6 +41,13 @@ def _joined(then: Then, length: Seconds, fps: float) -> Joined:
     )
 
 
+def middle_frame(then: Then, border: int, fps: float) -> float:
+    if then.transition == CUT or then.length is None:
+        return border
+    joined = _joined(then, then.length, fps)
+    return border - joined.before + joined.frames / 2
+
+
 def spans_without_windows(
     counts: Sequence[int], windows: Mapping[int, Joined]
 ) -> list[range]:

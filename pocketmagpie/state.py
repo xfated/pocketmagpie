@@ -1176,6 +1176,32 @@ class CheckSettings(State):
         description="The most kinds of transition, not counting cuts, before the draft "
         "check names them. Editors commonly advise two or three styles at most.",
     )
+    reference_cuts: Seconds = Field(
+        default=0.05,
+        ge=0,
+        description="How far a cut of the draft may be from a cut of the reference and "
+        "still count as that cut in the draft check. Not measured on real edits yet.",
+    )
+    reference_words: Seconds = Field(
+        default=0.05,
+        ge=0,
+        description="How far a word of the draft may start or end from its times in "
+        "the reference before the draft check names it. Not measured on real edits yet.",
+    )
+    reference_place: float = Field(
+        default=0.05,
+        ge=0,
+        description="How far, as a part of the frame across or down, the middle of the "
+        "draft's captions may be from the reference's before the draft check names it. "
+        "Not measured on real edits yet.",
+    )
+    reference_size: float = Field(
+        default=0.2,
+        ge=0,
+        description="How much the height of the draft's captions may differ from the "
+        "reference's, as a part of the reference's, before the draft check names it. "
+        "Not measured on real edits yet.",
+    )
     clip_returns: int = Field(
         default=2,
         ge=1,
@@ -1269,7 +1295,10 @@ class ReferenceSettings(State):
         default=5, ge=1, description="The length of each part of the pace over time."
     )
     text_every: Seconds = Field(
-        default=0.5, ge=0.1, description="How often a picture is read for text."
+        default=0.2,
+        ge=0.1,
+        description="How often a picture is read for text. Each start and end is then "
+        "found to the frame. A text shown for less than this can be missed.",
     )
     long_edge: int = Field(
         default=720,

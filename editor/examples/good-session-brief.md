@@ -4,20 +4,21 @@ The clips, names and numbers are made up.
 
 **User:** Make something from Mia's birthday party.
 
-**Claude** runs `pmag active` and `pmag status --json`, then asks which model should study
-the clips. The user picks "haiku first". Claude follows brief and looks at no footage yet.
+**Claude** runs `pmag active` and `pmag status --json`, then follows brief and looks at no
+footage yet.
 
 > Is there a video you'd like this to feel like?
 
 **User:** That wedding teaser I added, `teaser`. Slow, warm, then it kicks in.
 
-**Claude** reads it with `pmag reference <name> --json` and looks at its storyboard.
+**Claude** reads it with `pmag reference <name> --json` and looks at its storyboards.
 
 > Your teaser holds shots of about 3 s for the first 12 s, with mixes between them, then
-> cuts on every beat until a dip to black. The colour is warm and soft. Do you want that
-> shape and look? And should the peak be the cake, a toast or the dancing?
+> cuts on every beat until a dip to black. The colour is warm and soft. I'll follow all
+> of that closely. Anything you want different? And should the peak be the cake, a toast or
+> the dancing?
 
-**User:** That shape and look, the cake as the peak. End on Mia laughing. Not its text.
+**User:** All good, with the cake as the peak. End on Mia laughing. Not its text.
 
 > Who must be in it, and what counts as a great moment for you?
 
@@ -47,7 +48,7 @@ pmag brief set --occasion "Mia's birthday" --audience "friends and family" \
   --person Mia --person "her parents" --person Jun \
   --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
   --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap" \
-  --reference teaser --from-reference "its shape and warm look, not its text"
+  --reference teaser --from-reference "all of it but its text: shape, pace, warm look"
 pmag set length=45 formats=reels_vertical
 ```
 

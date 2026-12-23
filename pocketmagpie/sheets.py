@@ -2,7 +2,7 @@ import math
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from itertools import accumulate, groupby, pairwise
+from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -47,9 +47,21 @@ from pocketmagpie.moments import (
     moment_rows,
     require_moments,
 )
+from pocketmagpie.notes import brief
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
+from pocketmagpie.reference import (
+    ReferenceShot,
+    first_of_each_clip,
+    reference_path,
+)
+from pocketmagpie.reference_check import (
+    Compared,
+    Moment,
+    ReferenceCheck,
+    check_reference,
+)
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
@@ -60,7 +72,7 @@ from pocketmagpie.render import (
     rendered,
     soft_zooms,
 )
-from pocketmagpie.scan import File, moving_video
+from pocketmagpie.scan import File, moving_video, read_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
@@ -406,6 +418,98 @@ SPOT_PIXELS = 960
 SPOT_RED = (0, 0, 255)
 
 
+def compare_draft(
+    folder: Folder, name: str, starts_at: Seconds | None
+) -> ReferenceCheck:
+    reference_path(folder, name)
+    video, _, fps, length = newest_draft(folder)
+    cut = load_revision(folder)
+    return _against_reference(folder, cut, video, fps, length, name, starts_at)
+
+
+def _brief_comparison(
+    folder: Folder, cut: Revision, video: Path, fps: float, length: Seconds
+) -> ReferenceCheck | None:
+    name = brief(folder).reference
+    if not name:
+        return None
+    try:
+        reference_path(folder, name)
+    except UserError:
+        return None
+    return _against_reference(folder, cut, video, fps, length, name, None)
+
+
+def _against_reference(
+    folder: Folder,
+    cut: Revision,
+    video: Path,
+    fps: float,
+    length: Seconds,
+    name: str,
+    starts_at: Seconds | None,
+) -> ReferenceCheck:
+    found = check_reference(folder, name, cut, video, fps, length, starts_at)
+    moments = _one_for_each_frame(found.moments, fps)
+    files = [
+        _side_by_side_sheet(folder, found, video, fps, group, number)
+        for number, group in enumerate(batched(moments, MAX_STILLS // 2), 1)
+    ]
+    return found.check.model_copy(update={"sheets": files})
+
+
+class Pair(NamedTuple):
+    frame: int
+    reel: Seconds
+    words: list[str]
+
+
+def _one_for_each_frame(moments: Sequence[Moment], fps: float) -> list[Pair]:
+    pairs: dict[int, Pair] = {}
+    for moment in moments:
+        # The first draft frame from the moment on, so that it doesn't show the frame
+        # before a word. A moment is rounded to a millisecond.
+        frame = math.ceil((moment.reel - 0.001) * fps)
+        pair = pairs.setdefault(frame, Pair(frame, moment.reel, []))
+        pair.words.append(moment.word)
+    return sorted(pairs.values())
+
+
+def _side_by_side_sheet(
+    folder: Folder,
+    found: Compared,
+    draft: Path,
+    fps: float,
+    pairs: Sequence[Pair],
+    number: int,
+) -> str:
+    drafted = read_video(draft)
+    assert drafted
+    columns, _ = _grid(2 * len(pairs), drafted.width, drafted.height)
+    columns += columns % 2
+    width = SHEET_PIXELS // columns - GAP_PIXELS
+    box = width, round(width * drafted.height / drafted.width)
+    cells = []
+    for frame, moment, words in pairs:
+        reel = frame / fps
+        sides = [
+            (
+                " ".join(["ref", *filter(None, words)]),
+                found.reference,
+                found.video,
+                moment - found.reference_reel,
+            ),
+            (f"draft {reel:.2f}s", draft, drafted, reel),
+        ]
+        for caption, path, video, time in sides:
+            last = round(video.duration * video.fps) - 1
+            shown = min(max(round(time * video.fps), 0), last)
+            picture = _thumbnail(path, _moment(shown, video.fps), box)
+            cells.append((caption, picture))
+    name = f"against-{found.check.name}-{number}.jpg"
+    return write_sheet(folder, name, _cells(cells, columns, box))
+
+
 def comment_view(folder: Folder, comment: Comment) -> dict[str, Any]:
     shown = describe(folder, comment)
     if comment.x is None:
@@ -518,6 +622,7 @@ class ReviewPack(State):
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
     kept_comments: list[dict[str, Any]]
+    reference: ReferenceCheck | None = None
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -737,6 +842,9 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         _saved_subjects(folder),
     )
     parts, beat = _song_parts(folder, cut, fps, footage_lengths)
+    reference = _brief_comparison(
+        folder, cut, Path(rendered.files[0]), fps, _reel_length(cut, fps)
+    )
     open_comments = [
         comment_view(folder, each) for each in comments(folder) if each.is_open
     ]
@@ -764,6 +872,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             open_comments=open_comments,
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
+            reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
         ),
@@ -792,6 +901,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             for each in comments(folder)
             if each.is_kept and not each.is_open
         ],
+        reference=reference,
     )
 
 
@@ -1091,16 +1201,23 @@ def reference_sheet(
     name: str,
     video: Path,
     size: tuple[int, int],
-    shots: list[tuple[Seconds, Seconds]],
-) -> tuple[str, int]:
-    shown = shots[:MAX_STILLS]
-    columns, box = _grid(len(shown), *size)
-    moments = [
-        (video, (start + end) / 2, f"{start:.2f}-{end:.2f}s") for start, end in shown
-    ]
-    path = project_folder(folder) / "sheets" / f"reference-{name}.jpg"
-    replace_file(path, _jpg(_sheet(moments, columns, box)))
-    return str(share_sheet(folder, path)), len(shown)
+    shots: Sequence[ReferenceShot],
+) -> tuple[list[str], int]:
+    stills = [shots[n] for n in first_of_each_clip([shot.clip for shot in shots])]
+    columns, box = _grid(min(len(stills), MAX_STILLS), *size)
+    files = []
+    for number, group in enumerate(batched(stills, MAX_STILLS), 1):
+        cells = [
+            (
+                f"clip {shot.clip}  {shot.start:.2f}s",
+                _thumbnail(video, (shot.start + shot.end) / 2, box),
+            )
+            for shot in group
+        ]
+        part = "" if number == 1 else f"-{number}"
+        picture = _cells(cells, columns, box)
+        files.append(write_sheet(folder, f"reference-{name}{part}.jpg", picture))
+    return files, len(stills)
 
 
 CUTOUT_FRAMES = 8

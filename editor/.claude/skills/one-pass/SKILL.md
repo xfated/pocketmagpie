@@ -13,7 +13,7 @@ do each step; this one says what changes:
   video. Make no variants.
 - Without the video model, study the clips from frames.
 - What only their yes allows stays undone, and goes in the last message if it matters: cutting
-  or joining a song, lyrics on screen, a sound download, clip readers, a final, cleaning.
+  or joining a song, lyrics on screen (unless a reference has them, below), a sound download, clip readers, a final, cleaning.
 
 ## 1. The brief, without a stop
 
@@ -24,6 +24,8 @@ do each step; this one says what changes:
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done.
+- With a reference, follow it closely (follow-reference) and save that in `--from-reference`.
+  If its captions are the song's lyrics, following it is the yes to lyrics on screen.
 - A song that isn't there, or footage that can't be read, stops the work: say what you need.
 
 ## 2. The pitch, chosen by you
@@ -43,7 +45,7 @@ do each step; this one says what changes:
 Build the edit (build-edit), grade it and give it the pitch's look (grade), then render a draft.
 Then each round:
 
-1. Look and check as judge-draft says, all of it.
+1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening

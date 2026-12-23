@@ -72,7 +72,7 @@ def test_soft_light_leaves_the_outside_of_the_box_and_changes_the_inside():
     assert np.abs(frame[:, SIZE // 2 :] - UNDER).max() > 10
 
 
-@pytest.mark.parametrize("mode", ["screen", "multiply"])
+@pytest.mark.parametrize("mode", ["screen", "multiply", "difference"])
 def test_a_half_clear_inset_joins_half_as_much(mode):
     frame = layered_frames(mode, opacity=0.5)[0]
     expected = (UNDER + joined(mode)) / 2
