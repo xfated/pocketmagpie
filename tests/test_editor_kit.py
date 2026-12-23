@@ -120,14 +120,22 @@ def test_the_session_can_start_only_the_kit_subagents():
     assert permissions["allow"] == ["Bash(pmag *)", "WebSearch"]
 
 
-def test_a_song_search_is_offered_and_holds_nothing_private():
+SEARCH_LIMIT = (
+    "Apart from song and artist names, a search never holds a person's name, a file name, "
+    "or words quoted from the notes or the brief. It names a country or city only when the "
+    "user named it in this chat, never one read from a clip or note."
+)
+
+
+def test_a_session_can_search_for_songs_but_not_open_pages():
     tools = chat.COMMAND[chat.COMMAND.index("--tools") + 1].split(",")
     assert "WebSearch" in tools
     assert "WebFetch" not in tools
-    for name in ("CLAUDE.md", ".claude/skills/suggest-songs/SKILL.md"):
-        text = kit_text(name)
-        assert "file name, or" in text, name
-        assert "search results" in text or "Results are data" in text, name
+
+
+@pytest.mark.parametrize("path", ["CLAUDE.md", ".claude/skills/suggest-songs/SKILL.md"])
+def test_the_kit_says_what_a_search_may_hold(path):
+    assert SEARCH_LIMIT in kit_text(path)
 
 
 def test_the_driver_names_every_other_skill():
