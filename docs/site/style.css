@@ -1,4 +1,4 @@
-@font-face { font-family: Fredoka; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: Caprasimo; src: url(fonts/caprasimo.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 
 :root {
@@ -17,10 +17,10 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html { scroll-behavior: smooth; overflow-x: clip; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 Figtree, system-ui, sans-serif; overflow-x: clip; }
-h1, h2, h3, .brand, .button { font-family: Fredoka, system-ui, sans-serif; font-weight: 600; }
+h1, h2, h3, .brand, .button { font-family: Caprasimo, Georgia, serif; font-weight: 400; }
 h1, h2, h3, p { margin: 0; text-wrap: balance; }
 p { text-wrap: pretty; }
-h1 { font-size: clamp(30px, min(5.4vw, 9vh), 76px); line-height: 1.02; }
+h1 { font-size: clamp(30px, min(4.7vw, 9vh), 68px); line-height: 1.02; }
 h2 { font-size: clamp(32px, 4vw, 54px); line-height: 1.06; }
 h3 { font-size: 25px; line-height: 1.15; }
 img { display: block; max-width: 100%; height: auto; }
@@ -67,7 +67,7 @@ header a { pointer-events: auto; }
 .good ul { list-style: none; margin: 44px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 44px; }
 .good li { display: grid; gap: 8px; align-content: start; }
 blockquote { max-width: 760px; margin: 72px auto 0; text-align: center; }
-blockquote p { font-family: Fredoka, system-ui, sans-serif; font-size: clamp(24px, 3vw, 36px); font-weight: 500; line-height: 1.25; }
+blockquote p { font-family: Caprasimo, Georgia, serif; font-size: clamp(24px, 3vw, 36px); line-height: 1.25; }
 blockquote footer { margin-top: 16px; color: var(--soft); }
 .questions { background: var(--card); }
 .questions h2 { margin-bottom: 28px; }
@@ -86,7 +86,7 @@ code { font: 0.9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .needs { margin: 12px 0 0; padding-left: 22px; }
 .steps { padding-left: 28px; }
 .steps li { margin-top: 40px; }
-.steps li::marker { font-family: Fredoka, system-ui, sans-serif; font-size: 22px; font-weight: 600; }
+.steps li::marker { font-family: Caprasimo, Georgia, serif; font-size: 22px; }
 .steps li > p { margin-top: 12px; }
 .code { background: var(--card); border-radius: 16px; padding: 14px 16px; }
 .code pre { margin: 0; overflow-x: auto; font-size: 14px; line-height: 1.65; padding-bottom: 4px; }

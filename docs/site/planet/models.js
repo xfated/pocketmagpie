@@ -111,7 +111,7 @@ export function speechBubble(text, { width, fill, ink, tail, fontSize }) {
   group.add(new THREE.Mesh(new THREE.ExtrudeGeometry([roundRect(width, height, height * 0.36), tip], { depth: 0.06, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 3 }), paper));
   const words = canvasTexture(width * pixelsPerUnit, height * pixelsPerUnit, (context, w, h) => {
     context.fillStyle = ink; context.textAlign = 'center'; context.textBaseline = 'middle';
-    context.font = `600 ${fontSize}px "Fredoka", sans-serif`;
+    context.font = `${fontSize}px "Caprasimo", sans-serif`;
     const lines = text.split('\n');
     lines.forEach((line, i) => context.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * fontSize * 1.18));
   });
