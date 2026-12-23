@@ -107,7 +107,7 @@ from pocketmagpie.picks import (
     tick,
     undo_changes,
 )
-from pocketmagpie.pictures import list_pictures
+from pocketmagpie.pictures import list_pictures, read_picture
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
     add_pitch,
@@ -220,6 +220,7 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
+from pocketmagpie.stickers import sticker_from_clip
 from pocketmagpie.tags import (
     Tag,
     TaggedClip,
@@ -1904,16 +1905,37 @@ def build(
     lighten, darken or difference.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
-    A collage is many clips at once in a grid, over the shots and insets and under the
-    effects, silent: {from, to, columns, rows, area, gap, background, order, reverse,
-    seed, x, y, sequence, together, spacing, cells, highlight, opens}. Each cell is
-    {clip, in, column, row, across, down, lands, speed, freeze, crops, picked}, filled
-    around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free
-    place; one without `lands` lands by the order (as the `tiles` matte's), `together`
-    at a time, `spacing` seconds apart from `from`. Without `collages` the ones there
-    are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row,
-    `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same
-    x, y, width and height covers.
+    A collage is many clips at once, over the shots and insets and under the effects,
+    silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y,
+    sequence, together, spacing, cells, scale, highlight, opens}. Each cell is {clip,
+    in, column, row, across, down, box, lands, until, speed, freeze, crops, picked,
+    border, flash}, filled around its clip's subject. At most 48 cells are on screen at
+    once and 120 are in one collage. Cells are drawn in the order of the list, so a
+    later one covers an earlier one.
+    In the grid of `columns` and `rows` (1 and 1) a cell gives both column and row, or
+    neither to take the next free place. One without `lands` lands by the order (as the
+    `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`.
+    A cell with `box` {x, y, width, height} has a free place instead, with no column,
+    row, across or down: its centre and size as parts of the frame, as an inset's box, x
+    and y from -1 to 2, width and height over 0 to 2. Boxes may overlap and reach outside
+    the frame. One without `lands` lands in the order of cells, `together` at a time,
+    `spacing` seconds apart from `from`; `order` is for the grid.
+    `until` (a reel time or beat, after `lands` and not after `to`) ends a cell before the
+    collage does, and its clip is needed only that far. So a window that changes its clip
+    is several cells with the same box, next to each other in the list, each ending where
+    the next lands: the next covers the one before and stays under later windows.
+    `border` {width, colour} is a line inside the cell's edges, width a part of the
+    frame's height (0.004, over 0 to 0.05), white; {} takes both. `flash` {colour,
+    seconds} starts the cell as a flat colour (white, 0.04 s, at least one frame); {}
+    takes both.
+    A collage's `scale` (0.1 to 4, default 1) is one number, or keys as for `speed`
+    inside the collage: every cell's place and size around the middle of the frame, moved
+    by parts of a pixel. A border grows with its cell. `background` still fills the
+    whole frame.
+    Without `collages` the ones there are stay, and `[]` removes them. The answer gives
+    `cells`: each cell's column and row (null with a box), `lands`, `until` where given,
+    and `boxes`, its box in each format at scale 1, which a `flat` or `tone` with the
+    same x, y, width and height covers.
     A collage's `highlight` is {at, spacing, fade, dim, line, colour}. From `at` the cells
     without `picked` true dim over `fade` seconds (0.25) by `dim` (0.65, the share of the
     background colour, or black, laid over them), and the picked ones get an outline of
@@ -1922,7 +1944,8 @@ def build(
     A collage's `opens` is {cell, from}: from `from` that cell (its number in cells, from
     1) grows over everything until it fills the frame on the collage's last frame. The
     answer's `opens` gives {collage, clip, in}: start the next shot with that clip and
-    `in` and it carries on without a jump. It needs formats that fill the frame.
+    `in` and it carries on without a jump. It needs formats that fill the frame, and is
+    refused with `scale` or for a cell with `until` or `border`.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
@@ -4241,10 +4264,11 @@ def _target(
     guess: Guess,
     also: list[str] | None,
     without: list[str] | None,
+    at_flag: str = "--at",
 ) -> Target:
     return Target(
         of,
-        parse_point(at) if at else None,
+        parse_point(at, at_flag) if at else None,
         guess,
         tuple(parse_point(each, "--also") for each in also or []),
         tuple(parse_point(each, "--without") for each in without or []),
@@ -5751,10 +5775,64 @@ def add_picture(
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
+    _say_how_to_use_picture(f"Added {made.stem}", made)
+
+
+def _say_how_to_use_picture(what_happened: str, picture: Path) -> None:
     say(
-        f"Added {made.stem}. To use it: pmag build, with effects: "
-        f'[{{"effect": "overlay", "settings": {{"picture": "{made.stem}"}}}}]'
+        f"{what_happened}. To use it: pmag build, with effects: "
+        f'[{{"effect": "overlay", "settings": {{"picture": "{picture.stem}"}}}}]'
     )
+
+
+@pictures.command("from-clip")
+def picture_from_clip(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    at: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")],
+    name: Annotated[
+        str, typer.Option(help="Letters, digits, _ and -. Names are never reused.")
+    ],
+    of: Annotated[
+        Of, typer.Option(help="people cuts out every person; things the main objects.")
+    ] = Of.people,
+    at_point: Annotated[
+        str | None,
+        typer.Option(
+            help="The thing at this point of the frame, as two parts of the frame "
+            "from 0 to 1: x,y such as 0.5,0.4."
+        ),
+    ] = None,
+    guess: Annotated[
+        Guess, typer.Option(help="The same --guess as in pmag cutouts.")
+    ] = Guess.best,
+    also: Also = None,
+    without: Without = None,
+    grow: Annotated[
+        float,
+        typer.Option(
+            min=-0.05,
+            max=0.05,
+            help="Widen the cut-out by this part of the frame's height. Below 0 trims "
+            "it, which takes off a rim of the background.",
+        ),
+    ] = -0.002,
+    as_json: Json = False,
+) -> None:
+    """Save the cut-out of one frame of a clip as a picture with a transparent background, a sticker.
+
+    The picture is read from the original at its full size, cut to the thing's edges and
+    kept in ~/.pocketmagpie/pictures, for the overlay effect. It needs a cut-out of that
+    one frame, judged good: without one it is refused with the pmag cutouts command to
+    run first, on a Mac. Choose a frame where the whole thing is in the picture, sharp
+    and not covered.
+    """
+    target = _target(of, at_point, guess, also, without, "--at-point")
+    made = sticker_from_clip(announced_folder(), clip, at, target, name, grow)
+    size = read_picture(made)
+    if as_json:
+        _print_json({"name": made.stem, "file": tilde(made)} | size._asdict())
+        return
+    _say_how_to_use_picture(f"Made {made.stem}, {size.width}x{size.height}", made)
 
 
 @briefs.callback()

@@ -21,7 +21,7 @@ from pocketmagpie.state import Seconds, UserError
 from pocketmagpie.tools import run_tool
 from pocketmagpie.zones import Filmed, cut_out_of_shot
 
-PLATE_VERSION = 1
+PLATE_VERSION = 2
 MOST_SAMPLES = 25
 CLEAR_OF_THE_OBJECT = 0.01
 WELL_CLEAR_OF_THE_OBJECT = 0.03
@@ -37,6 +37,9 @@ LEAST_CORNER = 2e-5
 LIGHT_AROUND_A_POINT = (9, 9)
 MOST_TIMES_THE_USUAL_ERROR = 3
 MOST_UNSEEN = 0.02
+# In a MOV with open GOPs, a seek to a frame just before a keyframe lands on that keyframe.
+# Starting from a keyframe also finds the frame that a long gap holds on to.
+SEEK_EARLIER_SECONDS = 1
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 ROWS_AT_A_TIME = 128
@@ -56,6 +59,12 @@ class Source(NamedTuple):
     clip_starts_at: Seconds
     to_rgb: str
     size: tuple[int, int]
+
+    @property
+    def at_full_size(self) -> str:
+        # Only RGB can have the odd width that a video with wide pixels plays at.
+        width, height = self.size
+        return f"{self.to_rgb},scale={width}:{height}"
 
 
 class PixelBox(NamedTuple):
@@ -160,16 +169,27 @@ def _decoded(
     filters: str,
     pixels: str,
 ) -> bytes:
-    first = frames[0]
-    wanted = "+".join(f"eq(n,{frame - first})" for frame in frames)
+    seek = max(0.0, frames[0] / rate - SEEK_EARLIER_SECONDS) + clip_starts_at
+    from_first_frame = f"setpts=round(PTS-{clip_starts_at:.6f}/TB)"
+    counted_as_in_the_proxy = f"{from_first_frame},fps={rate}:start_time=0"
+    wanted = "+".join(f"eq(n,{frame})" for frame in frames)
     return run_tool(
         "ffmpeg",
-        *("-ss", f"{first / rate + clip_starts_at:.6f}", "-i", path),
+        *("-noaccurate_seek", "-ss", f"{seek:.6f}"),
+        *("-copyts", "-start_at_zero", "-i", path),
         *("-map", "0:V:0", "-an", "-frames:v", str(len(frames))),
-        *("-vf", f"fps={rate}:start_time=0,select='{wanted}',{filters}"),
+        *("-vf", f"{counted_as_in_the_proxy},select='{wanted}',{filters}"),
         *("-fps_mode", "passthrough", "-pix_fmt", pixels, "-f", "rawvideo"),
-        timeout=60 + 10 * (frames[-1] - first) / rate,
+        timeout=60 + 10 * (frames[-1] - frames[0]) / rate,
     )
+
+
+def picture_at(source: Source, rate: float, frame: int) -> NDArray[np.uint8]:
+    width, height = source.size
+    raw = _decoded(
+        source.path, source.clip_starts_at, rate, [frame], source.at_full_size, "rgb24"
+    )
+    return np.frombuffer(raw, np.uint8).reshape(height, width, 3)
 
 
 def _grays(filmed: Filmed, frames: Sequence[int]) -> Gray:
@@ -287,7 +307,7 @@ def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoRet
 
 def _in_rgb(source: Source, rate: float, frames: Sequence[int], box: PixelBox) -> Deep:
     crop = f"crop={box.wide}:{box.high}:{box.left}:{box.top}"
-    filters = f"{crop},{source.to_rgb},format={PIXELS}"
+    filters = f"{source.at_full_size},{crop},format={PIXELS}"
     raw = _decoded(source.path, source.clip_starts_at, rate, frames, filters, PIXELS)
     return np.frombuffer(raw, "<u2").reshape(-1, 3, box.high, box.wide)
 

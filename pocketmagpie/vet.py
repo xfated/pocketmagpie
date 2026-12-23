@@ -305,7 +305,9 @@ def _from_anchor(value: Any, anchor: int, fps: float) -> Any:
         return value
     moved = {}
     for name, each in value.items():
-        if name in ("at", "from", "to", "lands") and isinstance(each, int | float):
+        if name in ("at", "from", "to", "lands", "until") and isinstance(
+            each, int | float
+        ):
             moved[name] = round(each * fps - anchor, 1)
         else:
             moved[name] = _from_anchor(each, anchor, fps)

@@ -111,6 +111,21 @@ def test_the_page_corrects_a_description_and_takes_the_correction_back(address, 
     assert scenes(address)["c001"]["description"] is None
 
 
+def test_taking_back_a_description_brings_claudes_words_back(
+    address, folder, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    set_note(folder, "c001", "A yellow cloth.")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    for text in ("The balloon.", "The hot air balloon.", ""):
+        sent(address, folder, "describe", clip="c001", text=text)
+    found = scenes(address)["c001"]
+    assert (found["description"], found["described_by"]) == (
+        "A yellow cloth.",
+        "claude",
+    )
+
+
 def test_the_page_adds_a_tag_and_takes_it_off(address, folder):
     sent(address, folder, "tag", clip="c001", tag="Red car", on=True)
     assert "red car" in scenes(address)["c001"]["tags"]
