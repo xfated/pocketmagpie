@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -518,6 +519,24 @@ def _halo(core: np.ndarray, line: float, reach: float) -> np.ndarray:
     return np.asarray(np.minimum(grown * gain / SOLID, 1))
 
 
+def widened(size: tuple[int, int], margin: int) -> tuple[int, int]:
+    return size[0] + 2 * margin, size[1] + 2 * margin
+
+
+def with_glow(
+    core_within: Callable[[int], np.ndarray],
+    line: float,
+    size: tuple[int, int],
+    glow: float,
+) -> np.ndarray:
+    width, height = size
+    margin = GLOW_SHRINK * math.ceil(glow / GLOW_SHRINK)
+    core = core_within(margin)
+    unlit = (1 - core / SOLID) * (1 - _halo(core, line, glow))
+    lit = np.rint(SOLID * (1 - unlit)).astype(np.uint8)
+    return np.asarray(lit[margin : margin + height, margin : margin + width])
+
+
 def _glowing(
     course: Course,
     form: Form,
@@ -525,15 +544,12 @@ def _glowing(
     size: tuple[int, int],
     finish: Finish,
 ) -> np.ndarray:
-    width, height = size
-    margin = GLOW_SHRINK * math.ceil(finish.glow / GLOW_SHRINK)
-    wider = (width + 2 * margin, height + 2 * margin)
-    moved = Course(course.points + margin, course.along)
-    core = inked(moved, form, pose, wider, finish.taper)
+    def core_within(margin: int) -> np.ndarray:
+        moved = Course(course.points + margin, course.along)
+        return inked(moved, form, pose, widened(size, margin), finish.taper)
+
     line = math.inf if form.closing == "filled" else pose.line
-    unlit = (1 - core / SOLID) * (1 - _halo(core, line, finish.glow))
-    lit = np.rint(SOLID * (1 - unlit)).astype(np.uint8)
-    return np.asarray(lit[margin : margin + height, margin : margin + width])
+    return with_glow(core_within, line, size, finish.glow)
 
 
 def alpha(

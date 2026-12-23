@@ -2417,13 +2417,14 @@ Examples:
 
 ### trace
 
-A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot.
+A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed, glow and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot.
 
 - `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}], "title": "Around"}
 - `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "title": "Offset", "type": "number"}
 - `smooth`: {"default": 0.002, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
 - `holes`: {"default": false, "description": "Also go round the holes in the object.", "title": "Holes", "type": "boolean"}
 - `begin`: {"default": "bottom", "description": "The side the line starts drawing from.", "enum": ["bottom", "top", "left", "right"], "title": "Begin", "type": "string"}
+- `skyline`: {"default": false, "description": "Draw only the outline from the object's left end over its top to its right end, without its bottom edge. It starts on the left, or on the right with begin right.", "title": "Skyline", "type": "boolean"}
 - `line`: {"default": 0.003, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
 - `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
@@ -2431,6 +2432,7 @@ A line along the outline of a real object of the shot, cut out with `pmag cutout
 - `draw_to`: {"default": 1, "description": "Where what shows ends, as a part of the length: key it from 0 to 1 to draw the line on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw To", "type": "number"}
 - `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "title": "Dash", "type": "number"}
 - `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
+- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "title": "Glow", "type": "number"}
 - `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Wobble", "type": "number"}
 - `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "title": "Wobble Length", "type": "number"}
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}

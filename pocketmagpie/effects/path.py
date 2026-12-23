@@ -229,6 +229,18 @@ def poses_of(
     ]
 
 
+Glow = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=0.2,
+        exclude_if=lambda glow: glow == 0,
+        description="How far a soft light in the line's colour reaches round "
+        "it, part of the height; 0 is none.",
+    ),
+]
+
+
 @effect(
     examples=[
         {
@@ -328,16 +340,7 @@ def path(
         ),
         AfterValidator(_on_a_solid_open_line),
     ] = 0,
-    glow: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=0.2,
-            exclude_if=lambda glow: glow == 0,
-            description="How far a soft light in the line's colour reaches round "
-            "it, part of the height; 0 is none.",
-        ),
-    ] = 0,
+    glow: Glow = 0,
     x: Annotated[
         Moving, SHIFT, Field(description="Shift to the right, part of the width.")
     ] = 0,

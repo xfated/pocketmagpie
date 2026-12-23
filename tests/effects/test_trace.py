@@ -352,6 +352,130 @@ def test_a_start_behind_the_border_draws_over_the_roof_from_one_side(tmp_path):
     assert not lit[195:205, 110].any() and not lit[600, 75:85].any()
 
 
+def stepped_building(frame):
+    return np.maximum(rectangle(80, 300, 280, 500), rectangle(140, 200, 220, 300))
+
+
+def test_a_skyline_goes_over_the_top_and_not_along_the_bottom(tmp_path):
+    [picture], _ = drawn(tmp_path, stepped_building, skyline=True)
+    lit = picture > 127
+    for wall_or_roof in ((400, 80), (300, 110), (250, 140), (200, 180), (400, 280)):
+        row, column = wall_or_roof
+        assert lit[row - 5 : row + 5, column - 5 : column + 5].any(), wall_or_roof
+    assert not lit[490:, 90:270].any()
+
+
+@pytest.mark.parametrize(
+    ("begin", "column"),
+    [("bottom", 80), ("left", 80), ("top", 80), ("right", 280)],
+)
+def test_a_skyline_draws_up_from_its_lower_left_or_right_end(tmp_path, begin, column):
+    [picture], _ = drawn(
+        tmp_path, stepped_building, skyline=True, begin=begin, draw_to=0.2
+    )
+    rows, columns = np.nonzero(picture > 127)
+    assert columns.mean() == pytest.approx(column, abs=4)
+    assert rows.max() > 480 and rows.min() > 330
+
+
+def straight_walls(frame):
+    return rectangle(80, 200, 280, 500)
+
+
+def walls_under_eaves(frame):
+    return np.maximum(rectangle(80, 230, 280, 500), rectangle(72, 200, 288, 230))
+
+
+def walls_that_lean_out(frame):
+    matte = np.zeros(GRID[::-1], np.uint8)
+    corners = np.array([(70, 200), (290, 200), (280, 500), (80, 500)])
+    cv2.fillPoly(matte, [corners], 255)
+    return matte
+
+
+@pytest.mark.parametrize(
+    "matte", [straight_walls, walls_under_eaves, walls_that_lean_out]
+)
+def test_a_skyline_starts_at_the_foot_of_the_wall_on_every_frame(tmp_path, matte):
+    def uneven(frame):
+        return with_noisy_edges(matte(frame), frame)
+
+    frames, _ = drawn(tmp_path, uneven, frames=8, skyline=True)
+    for picture in frames:
+        lit = picture > 127
+        assert lit[485:, 65:95].any() and lit[485:, 265:295].any()
+
+
+def leaning_wall_sliding_off_the_left(frame):
+    matte = np.zeros(GRID[::-1], np.uint8)
+    corners = np.array([(30, 200), (230, 200), (200, 500), (60, 500)])
+    cv2.fillPoly(matte, [corners - (6 * frame, 0)], 255)
+    return matte
+
+
+def test_a_skyline_keeps_a_wall_whose_top_is_past_the_border(tmp_path):
+    frames, _ = drawn(
+        tmp_path,
+        leaning_wall_sliding_off_the_left,
+        frames=9,
+        skyline=True,
+        runs_off=True,
+        glow=0.1,
+    )
+    for frame, picture in enumerate(frames):
+        foot = 60 - 6 * frame
+        assert picture[490:, max(foot - 5, 0) : foot + 5].max() > 200, frame
+
+
+def test_a_wide_glow_does_not_move_the_start_of_an_object_at_the_border(tmp_path):
+    def leaving(frame):
+        return rectangle(max(0, 40 - 6 * frame), 200, 200 - 6 * frame, 360)
+
+    starts = []
+    for glow in (0, 0.2):
+        frames, _ = drawn(
+            tmp_path / str(glow),
+            leaving,
+            frames=14,
+            runs_off=True,
+            begin="top",
+            draw_to=0.03,
+            glow=glow,
+        )
+        starts.append([np.nonzero(each > 200)[1].mean() for each in frames])
+    assert starts[1] == pytest.approx(starts[0], abs=8)
+
+
+def test_a_skyline_leaves_out_what_stands_far_inside_the_widest_part(tmp_path):
+    def tree(frame):
+        return np.maximum(rectangle(60, 100, 300, 300), rectangle(170, 300, 190, 500))
+
+    [picture], _ = drawn(tmp_path, tree, skyline=True)
+    assert np.nonzero(picture > 127)[0].max() < 310
+
+
+def test_glow_lights_the_shot_beside_the_line_within_its_reach(tmp_path):
+    [plain], _ = drawn(tmp_path / "plain", box)
+    [glowing], _ = drawn(tmp_path / "glow", box, glow=0.05)
+    beside, reach = slice(300, 301), round(0.05 * HEIGHT)
+    assert plain[beside, 268] == 0
+    assert 0 < glowing[beside, 280] < glowing[beside, 268] < 255
+    assert glowing[beside, 260 + reach + 8 :].max() == 0
+    assert (glowing >= plain).all()
+
+
+def test_light_from_the_line_past_the_border_reaches_into_the_shot(tmp_path):
+    [picture], _ = drawn(tmp_path, building, runs_off=True, glow=0.03)
+    beside = picture[:, 288].astype(int)
+    assert beside[500] > 0
+    assert beside[HEIGHT - 1] == pytest.approx(beside[500], abs=4)
+
+
+def test_without_glow_or_skyline_neither_is_saved():
+    saved = effects.check("trace", settings(glow=0, skyline=False))
+    assert not {"glow", "skyline"} & saved.keys()
+
+
 def holed(frame):
     matte = rectangle(60, 100, 300, 500)
     matte[200:400, 120:240] = 0

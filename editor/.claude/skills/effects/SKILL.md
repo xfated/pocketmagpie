@@ -235,6 +235,7 @@ Read `cut-outs.md` first.
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**
 - **Glint on an object**: a bar of light that crosses only the object
 - **Trace**: a line along the edge of a real thing. Leaves an outline that can become a line, a frame or the next shape
+- **Skyline light**: a glowing line runs along the top edge of a building or hill, then goes out. Leaves movement along that edge, and its end for the next line or shot to pick up
 - **Call-out that follows**: a dot, a leader line and a name that stay with a moving thing
 - **Sticker from the footage**: a thing out of a clip as a picture of its own
 
