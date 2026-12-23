@@ -34,7 +34,7 @@ from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
-from pocketmagpie import chat, cli, health, pipeline, tools
+from pocketmagpie import chat, cli, health, pipeline, tools, tracks
 from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
@@ -490,7 +490,7 @@ def _status_lines(folder: Folder, port: int) -> list[Text | str]:
     found = pipeline.status(folder)
     cut = last_revision(folder)
     return [
-        tilde(folder.root),
+        tilde(folder.root) + tracks.folder_line_end(folder),
         _steps_line(found),
         f"Next: {found.next.replace('pmag ', '/', 1)}"
         if found.next

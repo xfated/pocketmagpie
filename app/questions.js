@@ -40,6 +40,7 @@ function build() {
 function arrange(asked) {
   const keys = new Set(asked.map(({ key }) => key));
   for (const [key, node] of drawn) {
+    if (keys.has(key) && node.dataset.closed) reopen(node);
     if (keys.has(key) || sent.has(key) || node.dataset.closed) continue;
     if (holdsAnAnswer(node)) close(node);
     else {
@@ -63,6 +64,13 @@ function close(node) {
   node.querySelector(".ask-send").disabled = true;
   node.querySelector(".ask-words").readOnly = true;
   node.querySelector(".ask-bar").before(el("p", { className: "ask-next", role: "status" }, CLOSED));
+}
+
+function reopen(node) {
+  delete node.dataset.closed;
+  node.querySelector(".ask-next").remove();
+  node.querySelector(".ask-send").disabled = false;
+  node.querySelector(".ask-words").readOnly = false;
 }
 
 function followUp(answered) {

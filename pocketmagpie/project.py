@@ -1,6 +1,7 @@
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -16,6 +17,7 @@ from pocketmagpie.colour import Grade
 from pocketmagpie.framing import Behind, Mode
 from pocketmagpie.state import (
     CLEANABLE,
+    FIRST_TRACK,
     NAME_PATTERN,
     Folder,
     Seconds,
@@ -27,6 +29,7 @@ from pocketmagpie.state import (
     merge_settings,
     note_change,
     refuse_claude,
+    saved_tracks,
     storage,
 )
 
@@ -230,7 +233,26 @@ PROJECT = "project"
 
 
 def project_folder(folder: Folder) -> Path:
+    return folder.own / PROJECT
+
+
+def analysis_folder(folder: Folder) -> Path:
     return folder.state / PROJECT
+
+
+def video_stamps(folder: Folder) -> Path:
+    return analysis_folder(folder) / "stamps"
+
+
+@contextmanager
+def _every_track_held(folder: Folder) -> Iterator[None]:
+    with ExitStack() as held:
+        for known in saved_tracks(folder.root).tracks:
+            each = Folder(folder.root, known.id)
+            if each.own.is_dir():
+                held.enter_context(locked(project_folder(each) / "stamps/edit.lock"))
+        held.enter_context(locked(video_stamps(folder) / "video.lock"))
+        yield
 
 
 def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int]:
@@ -239,8 +261,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}
     refuse_claude(f"Only the user cleans up. Fix: {ask_user_to('clean')}.")
-    stamps = project_folder(folder) / "stamps"
-    with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
+    with _every_track_held(folder):
         return {place: empty_place(folder, place) for place in chosen}
 
 
@@ -248,20 +269,40 @@ RENDER_CACHES = ("segments", "effects", "grades", "filters", "steady", "zones")
 
 
 def empty_what_a_render_reuses(folder: Folder, *, proxies: bool) -> None:
-    stamps = project_folder(folder) / "stamps"
-    with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
+    with _every_track_held(folder):
         for inside in RENDER_CACHES:
             empty_place(folder, "cache", inside)
         if proxies:
             empty_place(folder, "proxies")
 
 
-def project_name(folder: Folder) -> str:
-    ascii_name = (
-        unicodedata.normalize("NFKD", folder.root.name).encode("ascii", "ignore")
+def slug(text: str, limit: int, fallback: str) -> str:
+    ascii_text = (
+        unicodedata.normalize("NFKD", text).encode("ascii", "ignore")
     ).decode()
-    plain = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower())
-    return plain.strip("-")[:40].strip("-") or PROJECT
+    plain = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower())
+    return plain.strip("-")[:limit].strip("-") or fallback
+
+
+def project_name(folder: Folder) -> str:
+    return slug(folder.root.name, 40, PROJECT)
+
+
+def video_prefix(folder: Folder) -> str:
+    name = project_name(folder)
+    return name if folder.track == FIRST_TRACK else f"{name}--{folder.track}"
+
+
+VIDEO_OF_A_TRACK = re.compile(
+    r"--(?P<track>[a-z0-9]+(?:-[a-z0-9]+)*)-[a-z0-9_]+-r[0-9]+[a-z]?"
+    r"(?:-draft)?-[0-9a-f]{8}(?:[.]mp4)?$"
+)
+
+
+def track_of_video(folder: Folder, name: str) -> str:
+    found = VIDEO_OF_A_TRACK.search(name)
+    known = {track.id for track in saved_tracks(folder.root).tracks}
+    return found["track"] if found and found["track"] in known else FIRST_TRACK
 
 
 def project_settings(folder: Folder) -> ProjectSettings:
