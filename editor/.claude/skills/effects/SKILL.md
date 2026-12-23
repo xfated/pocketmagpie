@@ -213,8 +213,8 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 A recipe with a `subject` matte or an `object` needs a cut-out of each object over the time
 shown, so a Mac (see **Cut-outs**).
 
-- **Station announcer**, two chime notes and then a voice as if in a station hall. Make the sounds first (`pmag sounds make chime --name chime1`, `pmag sounds say` for the words as `words1`, build-edit, Voiceover, and `pmag sounds treat words1 --name announce1 --low-cut 180 --high-cut 7000 --room 0.28`): `{"sounds": [{"sound": "chime1", "at": 1.0, "volume": -8}, {"sound": "announce1", "at": 2.8, "voice": true}], "mix": {"duck": {"threshold": -30, "ratio": 4, "attack": 0.5, "release": 1.0, "lead": 0.5}}}`
-  **Ask:** how it sounds. This user wants clean sound with no grain: at the first doubt, less `--room` and gentler cuts, or the plain voice.
+- **Station announcer**, two chime notes and then a voice as if in a station hall. Make the sound first (`pmag sounds say "<words>" --name announce1 --style announcer`, build-edit, Voiceover): the chime is in it, and the words start 1.35 s after its `at`: `{"sounds": [{"sound": "announce1", "at": 1.0, "voice": true}], "mix": {"duck": {"threshold": -30, "ratio": 4, "attack": 0.5, "release": 1.0, "lead": 0.5}}}`
+  **Ask:** which voice, and how it sounds. This user wants clean sound with no grain: at the first doubt, the plain style.
 - **Flash cut**, a white dip on a downbeat with a hit: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
 - **White flash cut**, the picture jumps to white on the cut and the next shot comes out of it fast: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white", "fade_out": 0, "ease": "cubic-out"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`

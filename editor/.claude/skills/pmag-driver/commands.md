@@ -639,17 +639,19 @@ Make a new sound from one in the library, with cuts of low or high sound, a room
 
 ### pmag sounds say
 
-Say a text in a generated voice and keep it as a sound, with the start and end of each sentence. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`.
+Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`.
 
 - `<text>` (str, required): What is said, at most 5000 characters, in English.
 - `--name` (str, required): Letters, digits and _.
-- `--voice` (str, default af_heart): One of pmag sounds voices.
-- `--speed` (float, default 1.0): 0.5 is half as fast, 2 is twice as fast.
+- `--voice` (str, default emma): A voice from pmag sounds voices.
+- `--style` (str, default plain): plain, or announcer: a chime, then a station hall voice.
+- `--speed` (float): 0.5 (half as fast) to 2. Left out, the style's own.
+- `--chime, --no-chime` (bool): Two bell notes before the words. Left out, the style's own.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds voices
 
-List the voices that `sounds say` can speak with, the best graded by their maker first.
+List the voices and the styles that `sounds say` can speak with.
 
 - `--json` (bool): Print a short JSON result.
 

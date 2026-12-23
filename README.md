@@ -296,18 +296,25 @@ text in a generated English voice. That needs a model of several hundred MB, whi
 ```bash
 pmag models fetch voice
 pmag sounds voices
-pmag sounds say "Next stop, the harbour." --name stop1 --voice bf_emma
+pmag sounds say "Next stop, the harbour." --name stop1 --voice george
+pmag sounds say "Next stop, the harbour." --name stop2 --style announcer
 ```
+
+The voices are emma and isabella (British women), heart and bella (American women), george
+(British man), and michael and fenrir (American men). Without `--voice` it is emma. The style
+`plain`, the default, is the voice as it is. `announcer` puts a two-note chime before the words
+and makes the voice sound as in a station hall. `--speed`, `--chime` and `--no-chime` change
+either style.
 
 Or just ask Claude for a voiceover. It can dip the song under the voice, and `pmag captions`
 writes its words. The voices are the model's own fixed set, and there is no way to copy
 someone's voice with them.
 
-To trim low or high sound, or add a soft echo of a room, make a treated copy of any sound.
-The original stays:
+For your own recording, or other settings, make a treated copy of any sound: it trims low or
+high sound, or adds a soft echo of a room. The original stays:
 
 ```bash
-pmag sounds treat stop1 --name stop1_hall --low-cut 180 --high-cut 7000 --room 0.28
+pmag sounds treat my_take --name my_take_hall --low-cut 180 --high-cut 7000 --room 0.28
 ```
 
 **Alternatives.** Ask for up to three different cuts of the same footage with

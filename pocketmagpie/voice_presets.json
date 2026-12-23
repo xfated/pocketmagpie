@@ -1,0 +1,23 @@
+{
+  "voices": {
+    "emma": {"model": "bf_emma", "about": "British woman"},
+    "isabella": {"model": "bf_isabella", "about": "British woman"},
+    "heart": {"model": "af_heart", "about": "American woman"},
+    "bella": {"model": "af_bella", "about": "American woman"},
+    "george": {"model": "bm_george", "about": "British man"},
+    "michael": {"model": "am_michael", "about": "American man"},
+    "fenrir": {"model": "am_fenrir", "about": "American man"}
+  },
+  "styles": {
+    "plain": {"about": "The voice as it is.", "speed": 0.9},
+    "announcer": {
+      "about": "A two-note chime, then the voice as in a station hall.",
+      "speed": 0.9,
+      "low_cut": 180,
+      "high_cut": 7000,
+      "room": 0.28,
+      "room_seconds": 0.7,
+      "chime": true
+    }
+  }
+}

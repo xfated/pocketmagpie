@@ -23,6 +23,7 @@ from pocketmagpie.sound.synth import (
     tone,
     whole_cycles_hz,
 )
+from pocketmagpie.state import Seconds
 
 BEEP_HZ = 1000
 SCRATCH_PLACES = (0, 0.15, 0.35, 0.55, 0.75, 0.88, 1)
@@ -34,8 +35,12 @@ CLAW_TICKS_PER_SECOND = (18, 24)
 CRACKLES_PER_SECOND = 12
 SHIMMER_SECONDS = 1.8
 CHIME_NOTES_HZ = (659.26, 523.25)
-CHIME_SECOND_NOTE_AT = 0.3
-CHIME_PARTIALS = ((1.0, 1.0), (2.0, 0.25), (2.76, 0.1))
+CHIME_SECOND_NOTE_AT = 0.45
+CHIME_NOTE_SECONDS = 1.8
+CHIME_SECONDS = CHIME_SECOND_NOTE_AT + CHIME_NOTE_SECONDS
+CHIME_PARTIALS = ((1, 1.0), (2, 0.18))
+CHIME_ATTACK_SECONDS = 0.008
+CHIME_RELEASE_SECONDS = 0.2
 SHIMMER_SEMITONES = (0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31)
 
 
@@ -239,22 +244,30 @@ def _clock(
     return made
 
 
+def chime_notes(rate: int, seconds: Seconds, pitch: float = 1) -> np.ndarray:
+    made = np.zeros(round(seconds * rate))
+    for note_hz, start_seconds in zip(
+        CHIME_NOTES_HZ, (0, CHIME_SECOND_NOTE_AT), strict=True
+    ):
+        start = round(start_seconds * rate)
+        ring = np.arange(min(round(CHIME_NOTE_SECONDS * rate), len(made) - start))
+        time = ring / rate
+        bell = sum(
+            level
+            * np.sin(TWO_PI * note_hz * pitch * number * time)
+            * np.exp(-time * (2.6 + number))
+            for number, level in CHIME_PARTIALS
+        )
+        attack = np.minimum(time / CHIME_ATTACK_SECONDS, 1)
+        release = np.clip((len(ring) / rate - time) / CHIME_RELEASE_SECONDS, 0, 1)
+        made[start : start + len(ring)] += bell * attack * release
+    return made
+
+
 def _chime(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
-    length = seconds_of(time)
-    pitch = 0.5 + settings.brightness
-    ring = times(length)
-    made = np.zeros(len(time))
-    for hz, start in zip(
-        CHIME_NOTES_HZ, (0, CHIME_SECOND_NOTE_AT * length), strict=True
-    ):
-        bell = sum(
-            level * tone(hz * pitch * ratio, ring) for ratio, level in CHIME_PARTIALS
-        )
-        bell *= ramp_in(ring, 0.008) * np.exp(-ring * 6 / length)
-        place(made, bell, start)
-    return made
+    return chime_notes(RATE, seconds_of(time), 0.5 + settings.brightness)
 
 
 def _shimmer(
@@ -299,7 +312,9 @@ KINDS: dict[str, Kind] = {
         120,
         True,
     ),
-    "chime": Kind(1.8, _chime, "Two falling soft bell notes: an announcement comes."),
+    "chime": Kind(
+        CHIME_SECONDS, _chime, "Two falling soft bell notes: an announcement comes."
+    ),
     "shimmer": Kind(
         SHIMMER_SECONDS, _shimmer, "A run of little bells going up: magic.", 6
     ),

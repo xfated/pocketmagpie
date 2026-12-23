@@ -162,7 +162,12 @@ def mac(monkeypatch):
 def uv(monkeypatch):
     from pocketmagpie import localmodel
 
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+    which = localmodel.shutil.which
+
+    def found(name, **options):
+        return "/bin/uv" if name == "uv" else which(name, **options)
+
+    monkeypatch.setattr(localmodel.shutil, "which", found)
 
 
 @pytest.fixture

@@ -9,8 +9,6 @@ from pocketmagpie.sound.cleanup import (
     HighCutHertz,
     LowCutHertz,
     check_high_above_low,
-    high_cut_filters,
-    low_cut_filters,
 )
 from pocketmagpie.sound.library import (
     SoundRecord,
@@ -71,13 +69,19 @@ def _channels(source: Path) -> int:
     return int(found.split()[0])
 
 
+def _gentle_cuts(treatment: Treatment) -> list[str]:
+    # One filter each, 12 dB an octave, as in the sample the user chose. The cuts of
+    # `sounds clean` are two, which takes audibly more off a voice.
+    wanted = (("highpass", treatment.low_cut), ("lowpass", treatment.high_cut))
+    return [f"{name}=f={hertz:g}" for name, hertz in wanted if hertz is not None]
+
+
 def _cut(source: Path, treatment: Treatment) -> np.ndarray:
     channels = _channels(source)
     # In the file's own 16 bits a filter that rings past full scale would clip.
     chain = [
         f"aformat=sample_fmts=dblp:sample_rates={TREATED_RATE}",
-        *low_cut_filters(treatment.low_cut),
-        *high_cut_filters(treatment.high_cut),
+        *_gentle_cuts(treatment),
     ]
     raw = run_tool(
         "ffmpeg",
@@ -121,13 +125,13 @@ def _in_room(dry: np.ndarray, level: float, seconds: Seconds) -> np.ndarray:
     return wet
 
 
-def _under_the_peak_limit(samples: np.ndarray) -> np.ndarray:
+def under_the_peak_limit(samples: np.ndarray) -> np.ndarray:
     limit = 10 ** (PEAK_LIMIT_DECIBELS / 20)
     peak = max(float(np.abs(samples).max()), SILENT_BELOW)
     return samples * min(limit / peak, 1)
 
 
-def _wav_bytes(samples: np.ndarray) -> bytes:
+def wav_bytes(samples: np.ndarray) -> bytes:
     whole = np.round(samples * FULL_SCALE).astype("<i4")
     low_bytes = whole.reshape(-1, 1).view(np.uint8)[:, :BYTES_PER_SAMPLE]
     made = io.BytesIO()
@@ -137,6 +141,22 @@ def _wav_bytes(samples: np.ndarray) -> bytes:
         out.setframerate(TREATED_RATE)
         out.writeframes(low_bytes.tobytes())
     return made.getvalue()
+
+
+def treated(
+    source: Path,
+    treatment: Treatment,
+    silent_before: Seconds = 0,
+    silent_after: Seconds = 0,
+) -> np.ndarray:
+    cut = _cut(source, treatment)
+    if not len(cut):
+        raise UserError(f"{source.stem} has no sound in it")
+    ends = (round(silent_before * TREATED_RATE), round(silent_after * TREATED_RATE))
+    samples = np.pad(cut, (ends, (0, 0)))
+    if treatment.room:
+        return _in_room(samples, treatment.room, treatment.room_seconds)
+    return samples
 
 
 def treat_sound(sound: str, name: str, treatment: Treatment) -> Path:
@@ -153,10 +173,5 @@ def treat_sound(sound: str, name: str, treatment: Treatment) -> Path:
         )
     known = read_record(source).model_dump(include=CARRIED_OVER)
     record = SoundRecord.model_validate(known)
-    samples = _cut(source, treatment)
-    if not len(samples):
-        raise UserError(f"{sound} has no sound in it")
-    if treatment.room:
-        samples = _in_room(samples, treatment.room, treatment.room_seconds)
-    content = _wav_bytes(_under_the_peak_limit(samples))
+    content = wav_bytes(under_the_peak_limit(treated(source, treatment)))
     return store_sound(name, record, lambda target: replace_file(target, content))

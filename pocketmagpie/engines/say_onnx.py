@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 STYLE_SHAPE = (-1, 1, 256)
+FADE_SECONDS = 0.01
 MODEL_LIST = Path(__file__).with_name("say_models.json")
 
 
@@ -56,8 +57,18 @@ def say(request: Path, target: Path, reply: Path) -> None:
                 "text": sentence["text"],
             }
         )
-    write_wav(target, np.concatenate(parts), rate, asked["peak_decibels"])
+    speech = faded_ends(np.concatenate(parts), rate)
+    write_wav(target, speech, rate, asked["peak_decibels"])
     reply.write_text(json.dumps({"lines": lines}))
+
+
+def faded_ends(samples: np.ndarray, rate: int) -> np.ndarray:
+    count = min(round(FADE_SECONDS * rate), len(samples))
+    ramp = np.linspace(0, 1, count)
+    faded = samples.copy()
+    faded[:count] *= ramp
+    faded[len(faded) - count :] *= ramp[::-1]
+    return faded
 
 
 def write_wav(target: Path, samples: np.ndarray, rate: int, peak: float) -> None:

@@ -5,10 +5,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import numpy as np
+from pydantic import Field
+
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.sound import Spoken
 from pocketmagpie.sound.library import SoundRecord, check_free_name, store_sound
+from pocketmagpie.sound.retro import CHIME_SECONDS, chime_notes
+from pocketmagpie.sound.room import (
+    TREATED_RATE,
+    Treatment,
+    treated,
+    under_the_peak_limit,
+    wav_bytes,
+)
 from pocketmagpie.state import (
     HealthSettings,
     Seconds,
@@ -23,8 +34,10 @@ MODEL_FOLDER = Path("~/.pocketmagpie/models/voice/kokoro-82m")
 FETCH_COMMAND = "pmag models fetch voice"
 ENGINE = Path(__file__).parent / "engines/say_onnx.py"
 MODEL_LIST = Path(__file__).parent / "engines/say_models.json"
+PRESETS = Path(__file__).with_name("voice_presets.json")
 MODEL_NAME = "voice model"
-DEFAULT_VOICE = "af_heart"
+DEFAULT_VOICE = "emma"
+DEFAULT_STYLE = "plain"
 ACCENTS = {"a": "US", "b": "UK"}
 LANGUAGES = {"US": "en-us", "UK": "en-gb"}
 MOST_CHARACTERS = 5000
@@ -32,13 +45,37 @@ SLOWEST, FASTEST = 0.5, 2.0
 SENTENCE_PAUSE_SECONDS = 0.25
 LINE_PAUSE_SECONDS = 0.5
 PEAK_DECIBELS = -3
+# The four levels and times below are those of the sample the user heard and chose.
+SPEECH_RMS = 0.11
+QUIET_BELOW_PEAK = 0.02
+CHIME_LEVEL = 0.16
+CHIME_LEAD_SECONDS = 1.35
+LEAD_SECONDS = 0.1
+TAIL_SECONDS = 0.3
 LOAD_SECONDS = 300
 SECONDS_PER_CHARACTER = 0.5
 
 
+class VoicePreset(State):
+    model: str
+    about: str
+
+
+class Style(Treatment):
+    about: str
+    speed: float = Field(ge=SLOWEST, le=FASTEST)
+    chime: bool = False
+
+
+class Presets(State):
+    voices: dict[str, VoicePreset]
+    styles: dict[str, Style]
+
+
 class VoiceChoice(NamedTuple):
-    voice: str
+    name: str
     accent: str
+    about: str
 
 
 class Sentence(NamedTuple):
@@ -49,6 +86,8 @@ class Sentence(NamedTuple):
 class Said(NamedTuple):
     path: Path
     lines: list[Spoken]
+    speed: float
+    chime: bool
 
 
 class _Reply(State):
@@ -63,11 +102,15 @@ def model_path() -> Path:
     return MODEL_FOLDER.expanduser().resolve()
 
 
+def presets() -> Presets:
+    return Presets.load(PRESETS)
+
+
 def voices() -> list[VoiceChoice]:
-    names = [
-        Path(file).stem for file in model_list().files if file.startswith("voices/")
+    return [
+        VoiceChoice(name, ACCENTS[each.model[0]], each.about)
+        for name, each in presets().voices.items()
     ]
-    return [VoiceChoice(name, ACCENTS[name[0]]) for name in names]
 
 
 def fetch_model(run: Callable[..., None] = run_program) -> None:
@@ -87,11 +130,14 @@ def sentences(text: str) -> list[Sentence]:
     return found
 
 
-def _checked(text: str, voice: str, speed: float) -> list[Sentence]:
-    known = {each.voice for each in voices()}
-    if voice not in known:
-        listed = ", ".join(each.voice for each in voices())
-        raise UserError(f"There is no voice {voice}. Fix: choose from {listed}")
+def _chosen[Preset](kind: str, name: str, known: dict[str, Preset]) -> Preset:
+    if name not in known:
+        listed = ", ".join(known)
+        raise UserError(f"There is no {kind} {name}. Fix: choose from {listed}")
+    return known[name]
+
+
+def _checked(text: str, speed: float) -> list[Sentence]:
     if not SLOWEST <= speed <= FASTEST:
         raise UserError(f"--speed is from {SLOWEST:g} to {FASTEST:g}, not {speed:g}.")
     if len(text.strip()) > MOST_CHARACTERS:
@@ -103,6 +149,42 @@ def _checked(text: str, voice: str, speed: float) -> list[Sentence]:
     if not found:
         raise UserError("There are no words to say. Fix: give the text in quotes")
     return found
+
+
+def _at_speech_level(samples: np.ndarray) -> np.ndarray:
+    loudness = np.abs(samples)
+    spoken = samples[loudness > QUIET_BELOW_PEAK * loudness.max()]
+    if not len(spoken):
+        return samples
+    gain = SPEECH_RMS / np.sqrt(np.mean(spoken**2))
+    return np.asarray(samples * gain, dtype=float)
+
+
+def _with_chime(samples: np.ndarray) -> np.ndarray:
+    chime = CHIME_LEVEL * chime_notes(TREATED_RATE, CHIME_SECONDS)
+    length = max(len(samples), len(chime))
+    made = np.pad(samples, ((0, length - len(samples)), (0, 0)))
+    made[: len(chime)] += chime[:, None]
+    return made
+
+
+def styled(
+    speech: Path, lines: list[Spoken], style: Style, chime: bool
+) -> tuple[bytes, list[Spoken]]:
+    lead = CHIME_LEAD_SECONDS if chime else LEAD_SECONDS
+    voice = treated(speech, style, silent_before=lead, silent_after=TAIL_SECONDS)
+    samples = under_the_peak_limit(_at_speech_level(voice))
+    if chime:
+        samples = under_the_peak_limit(_with_chime(samples))
+    moved = [
+        Spoken(
+            start=round(line.start + lead, 3),
+            end=round(line.end + lead, 3),
+            text=line.text,
+        )
+        for line in lines
+    ]
+    return wav_bytes(samples), moved
 
 
 def check_ready(voice: str, run: Callable[..., None] = run_program) -> None:
@@ -123,14 +205,22 @@ def check_ready(voice: str, run: Callable[..., None] = run_program) -> None:
 def say_sound(
     text: str,
     name: str,
-    voice: str,
-    speed: float,
+    voice: str = DEFAULT_VOICE,
+    style: str = DEFAULT_STYLE,
+    *,
     limits: HealthSettings,
+    speed: float | None = None,
+    chime: bool | None = None,
     run: Callable[..., None] = run_program,
 ) -> Said:
-    spoken = _checked(text, voice, speed)
+    known = presets()
+    model = _chosen("voice", voice, known.voices).model
+    chosen = _chosen("style", style, known.styles)
+    speed = chosen.speed if speed is None else speed
+    chime = chosen.chime if chime is None else chime
+    spoken = _checked(text, speed)
     check_free_name(name)
-    check_ready(voice, run)
+    check_ready(model, run)
     with tempfile.TemporaryDirectory(prefix="pmag-say-") as made:
         scratch = Path(made)
         request, wav, reply = (
@@ -140,8 +230,8 @@ def say_sound(
         )
         asked = {
             "model": str(model_path()),
-            "voice": voice,
-            "lang": LANGUAGES[ACCENTS[voice[0]]],
+            "voice": model,
+            "lang": LANGUAGES[ACCENTS[model[0]]],
             "speed": speed,
             "peak_decibels": PEAK_DECIBELS,
             "sentences": [each._asdict() for each in spoken],
@@ -160,8 +250,7 @@ def say_sound(
         lines = _Reply.load(reply).lines
         if len(lines) != len(spoken) or not wav.is_file():
             raise UserError("The voice model gave a reply that is not one line each.")
-        record = SoundRecord(role="voice", source="made", licence="own", lines=lines)
-        path = store_sound(
-            name, record, lambda target: replace_file(target, wav.read_bytes())
-        )
-    return Said(path, lines)
+        content, lines = styled(wav, lines, chosen, chime)
+    record = SoundRecord(role="voice", source="made", licence="own", lines=lines)
+    path = store_sound(name, record, lambda target: replace_file(target, content))
+    return Said(path, lines, speed, chime)

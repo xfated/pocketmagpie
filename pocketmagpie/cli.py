@@ -5010,17 +5010,37 @@ def say_a_sound(
     ],
     name: Annotated[str, typer.Option(help="Letters, digits and _.")],
     voice: Annotated[
-        str, typer.Option(help="One of pmag sounds voices.")
+        str, typer.Option(help="A voice from pmag sounds voices.")
     ] = voiceover.DEFAULT_VOICE,
+    style: Annotated[
+        str,
+        typer.Option(help="plain, or announcer: a chime, then a station hall voice."),
+    ] = voiceover.DEFAULT_STYLE,
     speed: Annotated[
-        float, typer.Option(help="0.5 is half as fast, 2 is twice as fast.")
-    ] = 1.0,
+        float | None,
+        typer.Option(help="0.5 (half as fast) to 2. Left out, the style's own."),
+    ] = None,
+    chime: Annotated[
+        bool | None,
+        typer.Option(
+            "--chime/--no-chime",
+            help="Two bell notes before the words. Left out, the style's own.",
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
+    """Say a text in a generated voice and keep it as a sound, with the start and end of each sentence in it. The voices are the model's own fixed set, and there is no way to copy someone's voice with them. Place it with "voice": true. It needs a Mac and `pmag models fetch voice`."""
     folder = _open_folder_or_none()
     limits = folder_settings(folder).health if folder else HealthSettings()
-    made = voiceover.say_sound(text, name, voice, speed, limits)
+    made = voiceover.say_sound(
+        text,
+        name,
+        voice,
+        style,
+        limits=limits,
+        speed=speed,
+        chime=chime,
+    )
     lines = [line.model_dump() for line in made.lines]
     if as_json:
         _print_json(
@@ -5028,6 +5048,9 @@ def say_a_sound(
                 "name": made.path.stem,
                 "file": tilde(made.path),
                 "voice": voice,
+                "style": style,
+                "speed": made.speed,
+                "chime": made.chime,
                 "lines": lines,
             }
         )
@@ -5039,13 +5062,26 @@ def say_a_sound(
 
 @sounds.command("voices")
 def sound_voices(as_json: Json = False) -> None:
-    """List the voices that `sounds say` can speak with, the best graded by their maker first."""
-    rows = [each._asdict() for each in voiceover.voices()]
+    """List the voices and the styles that `sounds say` can speak with."""
+    voices = [each._asdict() for each in voiceover.voices()]
+    styles = [
+        {"name": name} | style.model_dump()
+        for name, style in voiceover.presets().styles.items()
+    ]
     if as_json:
-        _print_json({"voices": rows, "default": voiceover.DEFAULT_VOICE})
+        _print_json(
+            {
+                "voices": voices,
+                "styles": styles,
+                "default_voice": voiceover.DEFAULT_VOICE,
+                "default_style": voiceover.DEFAULT_STYLE,
+            }
+        )
         return
-    for row in rows:
-        say(f"{row['voice']:<12} {row['accent']}")
+    for voice in voices:
+        say(f"{voice['name']:<10} {voice['accent']}  {voice['about']}")
+    for style in styles:
+        say(f"--style {style['name']:<10} {style['about']}")
 
 
 @sounds.command("kinds")
