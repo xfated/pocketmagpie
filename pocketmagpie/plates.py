@@ -30,8 +30,10 @@ AROUND_THE_OBJECT = 0.03
 # A camera on a tripod measured up to 0.0006 of the height on real clips, a careful hand
 # 0.0015 to 0.005.
 MOST_CAMERA_SHIFT = 0.002
-# Grain on a plain wall measured up to 0.001, real scenes mostly over 0.004.
-LEAST_CORNER = 0.0012
+# After this blur, 640 pixels wide, grain on a plain wall leaves corners of up to 8e-6. Soft
+# scenery measured over 6e-5 and real clips far more.
+GRAIN_SIGMA = 3
+LEAST_CORNER = 2e-5
 LIGHT_AROUND_A_POINT = (9, 9)
 MOST_UNSEEN = 0.02
 LIGHT_STEP = 8
@@ -174,7 +176,12 @@ def _grays(filmed: Filmed, frames: Sequence[int]) -> Gray:
     proxy = ready_proxy(filmed.folder, filmed.file)
     scaled = f"scale={width}:{height}:flags=area"
     raw = _decoded(proxy, 0, filmed.rate, frames, scaled, "gray")
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+    pictures = np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+    return np.stack([_without_grain(picture) for picture in pictures])
+
+
+def _without_grain(picture: Gray) -> Gray:
+    return np.asarray(cv2.GaussianBlur(picture, (0, 0), GRAIN_SIGMA), np.uint8)
 
 
 def _usual_light(pictures: Gray) -> int:
@@ -206,7 +213,7 @@ def _lined_up(
     usual = _usual_light(pictures)
     still, picture_of_still = of_shot[usual], pictures[usual]
     points = _clear_corners(
-        picture_of_still, cut_object.covers(still, CLEAR_OF_THE_OBJECT)
+        picture_of_still, cut_object.covers(still, WELL_CLEAR_OF_THE_OBJECT)
     )
     if not shape_follow.enough(points):
         return _Views(still, of_empty or of_shot, bool(of_empty))

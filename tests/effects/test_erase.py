@@ -13,7 +13,7 @@ from pocketmagpie.effects import check
 from pocketmagpie.plates import _light_change, _median_of_seen, chroma_step
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import FollowPoint
 from pocketmagpie.tools import run_tool
 
@@ -260,7 +260,11 @@ def views_of(monkeypatch, pictures, covered_part=lambda frame: 0):
         found[:, : round(covered_part(frame) * WIDTH)] = True
         return found
 
-    monkeypatch.setattr(plates, "_grays", lambda *_: np.stack(pictures))
+    monkeypatch.setattr(
+        plates,
+        "_grays",
+        lambda *_: np.stack([plates._without_grain(each) for each in pictures]),
+    )
     frames = list(range(len(pictures)))
     return plates._lined_up(filmed, SimpleNamespace(covers=covers), frames, None)
 
@@ -273,6 +277,13 @@ def test_light_that_changes_is_no_moving_camera(monkeypatch):
 
 def test_grain_on_a_plain_wall_is_no_moving_camera(monkeypatch):
     assert views_of(monkeypatch, grain(4)).background == list(range(11))
+
+
+def test_a_pan_over_a_soft_background_is_a_moving_camera(monkeypatch):
+    soft = cv2.GaussianBlur(scene(1), (0, 0), 5)
+    pictures = [np.roll(soft, frame, axis=1) for frame in range(6)]
+    with pytest.raises(UserError, match="the camera moves in c001"):
+        views_of(monkeypatch, pictures)
 
 
 def test_an_object_that_ends_in_front_of_everything_is_no_cut(monkeypatch):
