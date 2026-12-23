@@ -51,6 +51,6 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the recipes after it), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak, passer-by and flying light recipes do it with insets.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "With a person or thing cut out"), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak, passer-by and flying light recipes do it with insets.
 
 Off a Mac, a cut-out of people needs `pmag models fetch subjects`.

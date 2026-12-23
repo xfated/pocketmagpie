@@ -1115,8 +1115,8 @@ def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
 
 
 def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
-    places = [_pair_sheet_path(folder, each, shows=shows) for shows in (True, False)]
-    return next((path for path in places if path.exists()), None)
+    paths = [_pair_sheet_path(folder, each, shows=shows) for shows in (True, False)]
+    return next((path for path in paths if path.exists()), None)
 
 
 def _draw_pair_sheet(

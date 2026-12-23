@@ -122,19 +122,20 @@ shot: a video that chains its first half and then only cuts feels unfinished. Su
 - **A shape closes and opens.** A vignette or a circle closes on the sun, and the next shot opens
   from the same point.
 
-These are examples, not a list to choose from. Every part takes keys, and masks and mattes combine
-freely, so when no recipe does what the idea needs, build it from the parts below and look at it.
+These are examples, not a list to choose from. Most settings of effects, moves and boxes take
+keys, an effect can have a `mask`, and an inset can have two mattes at once. So when no recipe does
+what the idea needs, build it from the parts below and look at it.
 
 ### The parts
 
 `pmag effects <name> --json` gives the settings of one, `pmag transitions <name> --json` those of a
 transition or a matte, and `pmag moves <name> --json` those of a move.
 
-- **Transitions:** cut, dip, burn, dive, drops, mix, outlines, pass_light, planet, push, reveal (any
+- **Transitions:** cut, dip, burn, dive, drops, mix, outlines, pass_light, planet, push, reveal (a
   matte), silk, slide, tear, tide, wall, zoom.
-- **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round corners), noise (ink,
-  a brush), shape (circle or box), string (a line that something pulls), subject (a real object), text
-  (letters), tiles, wipe (an edge).
+- **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
+  corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
+  inset only: string (a line that something pulls) and subject (a real object).
 - **Drawn over the shot:** flare, flat (a colour), gate, grid, light_leak, magpie, map, overlay (a
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
@@ -148,7 +149,6 @@ transition or a matte, and `pmag moves <name> --json` those of a move.
 Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of `effects`,
 `sounds`, `clips` or `insets`, or the song's `mix`. Put it where it belongs in the whole edit.
 Where a recipe has **Look for** points, check them in the frames of the draft.
-A `shape` matte works as an effect `mask` too, like `wipe` and `tiles`.
 
 ### Joins that take under a second
 - **Whip**: a push with heavy blur. From a shot that moves or looks one way, into one that moves the same way
