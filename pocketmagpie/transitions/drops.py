@@ -6,7 +6,8 @@ import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
+from pocketmagpie.layers import smooth
+from pocketmagpie.layers.planes import Grid, Plane, progress
 from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds

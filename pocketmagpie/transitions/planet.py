@@ -4,7 +4,8 @@ from typing import Annotated, NamedTuple
 import numpy as np
 from pydantic import Field
 
-from pocketmagpie.layers.planes import Grid, Plane, progress, smooth
+from pocketmagpie.layers import smooth
+from pocketmagpie.layers.planes import Grid, Plane, progress
 from pocketmagpie.layers.warp import Look, Picture, Side, warped
 from pocketmagpie.transitions.base import Window, transition
 

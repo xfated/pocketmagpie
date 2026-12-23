@@ -8,8 +8,8 @@ from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.keys import Ease, eased_value
-from pocketmagpie.layers import cached_layer
-from pocketmagpie.layers.planes import Grid, Wanted, in_step, planes, progress, smooth
+from pocketmagpie.layers import cached_layer, smooth
+from pocketmagpie.layers.planes import Grid, Wanted, in_step, planes, progress
 from pocketmagpie.layers.threshold import DEEPEST
 from pocketmagpie.layers.warp import Look, directions, pointing, remapped, unbent
 from pocketmagpie.order import Seed
