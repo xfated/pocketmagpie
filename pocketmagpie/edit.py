@@ -362,9 +362,10 @@ class CellFacts(State):
     collage: int
     cell: int
     clip: str
-    column: int
-    row: int
+    column: int | None
+    row: int | None
     lands: Seconds
+    until: Seconds | None = Field(default=None, exclude_if=lambda until: until is None)
     boxes: dict[str, dict[str, float]]
 
 
@@ -546,15 +547,16 @@ def _printed_collage(
             "background": shown.background,
             "highlight": shown.highlight and shown.highlight.model_dump(),
             "opens": shown.opens and shown.opens.model_dump(by_alias=True),
+            "scale": shown.scale,
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
                     "in": cell.in_,
-                    "column": cell.column,
-                    "row": cell.row,
-                    "across": cell.across,
-                    "down": cell.down,
+                    **_printed_place(cell),
                     "lands": cell.lands,
+                    "until": cell.until,
+                    "border": cell.border,
+                    "flash": cell.flash,
                     "speed": cell.speed,
                     "freeze": cell.freeze,
                     "crops": cell.crops,
@@ -565,6 +567,17 @@ def _printed_collage(
         }
     )
     return given.model_dump(exclude_defaults=True, context=beats)
+
+
+def _printed_place(cell: collage.Cell) -> dict[str, Any]:
+    if cell.box:
+        return {"box": cell.box}
+    return {
+        "column": cell.column,
+        "row": cell.row,
+        "across": cell.across,
+        "down": cell.down,
+    }
 
 
 def _printed_inset(
@@ -930,6 +943,7 @@ def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]
             column=cell.column,
             row=cell.row,
             lands=cell.lands,
+            until=cell.until,
             boxes={
                 name: collage.cell_share(each, cell, shape)
                 for name, shape in shapes.items()

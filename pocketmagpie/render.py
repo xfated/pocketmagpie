@@ -853,7 +853,7 @@ def _enlargements(
         yield from enlarged("Inset", number, inset, size, framed, inset.moves, scale)
     for number, shown in enumerate(collages, 1):
         for place, cell in enumerate(shown.cells, 1):
-            size = collage.even_size(collage.cell_pixels(shown, cell, frame))
+            size = collage.even_size(collage.made_pixels(shown, cell, frame, fps))
             if shown.opens and shown.opens.cell == place:
                 size = frame
             yield from enlarged(f"Collage {number} cell", place, cell, size, "fill")
@@ -1370,17 +1370,27 @@ class Shoot:
                 chains.append(collage.background_chain(whole, each.background))
             for place, cell in enumerate(each.cells):
                 on = whole._replace(
-                    start=cell.lands, instance=f"collage{number}cell{place}"
+                    start=cell.lands,
+                    end=collage.ends(each, cell),
+                    instance=f"collage{number}cell{place}",
                 )
                 if effects.touches(on):
-                    box = collage.cell_pixels(each, cell, self.size)
-                    made = self.cell(each, cell)
-                    emphasis = collage.emphasis(on, each, place)
-                    chains.append(
-                        collage.cell_chain(on, made, box, on.instance, emphasis)
-                    )
+                    chains.append(self._laid_cell(on, each, place))
             chains += self._opening(number, each, whole)
         return chains
+
+    def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
+        cell = shown.cells[place]
+        box = collage.cell_pixels(shown, cell, self.size)
+        made = self.cell(shown, cell)
+        if not collage.is_scaled(shown):
+            drawn = collage.drawn_on_cell(on, shown, place, 1)
+            return collage.cell_chain(on, made, box, on.instance, drawn)
+        largest = collage.largest_scale(shown, self.style.fps)
+        drawn = collage.drawn_on_cell(on, shown, place, largest)
+        return collage.moving_chain(
+            on, made, box, shown.scale, largest, on.instance, drawn
+        )
 
     def _opening(
         self, number: int, shown: collage.Collage, whole: effects.Canvas
@@ -1399,12 +1409,12 @@ class Shoot:
 
     def cell(self, shown: collage.Collage, cell: collage.Cell) -> Path:
         file = self.files[cell.file]
-        box = collage.cell_pixels(shown, cell, self.size)
+        fps = self.style.fps
+        box = collage.made_pixels(shown, cell, self.size, fps)
         size = collage.even_size(box)
         part = self._cell_part(cell, size)
         from_original = self._cell_reads_original(file, part, box)
-        fps = self.style.fps
-        frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
+        frames = frame_at(collage.ends(shown, cell), fps) - frame_at(cell.lands, fps)
         return self._cell_segment(cell, part, size, size, (0, frames), from_original)
 
     def opened(
