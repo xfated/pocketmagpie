@@ -14,7 +14,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .stop[aria-current] i { width: 80px; height: 80px; margin-top: -16px; border-color: var(--pop); }
 #home .stop span { padding: 3px 12px; border-radius: 99px; background: var(--card); font-size: 16px; font-weight: 650; white-space: nowrap; }
 #home .stop[aria-current] span { background: var(--pop); color: var(--on-pop); }
-#home .trips { align-self: center; position: relative; margin-bottom: 16px; }
+#home .below { justify-content: center; position: relative; margin-bottom: 16px; }
 @media (max-width: 700px) {
   #home:not([hidden]) { min-height: calc(100vh - 80px); }
   #home .planet { min-height: 300px; }

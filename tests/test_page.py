@@ -1069,6 +1069,9 @@ OFF_THE_SIDE = """() => {
 
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
+    tracks.new_track(trip.root, "W" * 40, copy=True, chat_running=False)
+    tracks.switch_track(trip.root, "first", chat_running=False)
+    tracks.rename_track(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
     visit(page, address)
     for name in PAGES:
@@ -1733,3 +1736,49 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     expect(button(cards, "Send answer")).to_be_disabled()
     words.press("End")
     expect(words).to_have_value("greener")
+
+
+def tracks_button(page, name):
+    return button(page.get_by_role("banner"), f"Track: {name}")
+
+
+def test_a_second_video_is_started_and_tracks_are_switched(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("Grand & scenic")
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    expect(tracks_button(page, "Grand & scenic")).to_be_visible()
+    expect(page.locator("#home")).to_contain_text("Your clips are ready")
+    expect(button(page, "Make another video")).to_be_hidden()
+    page.goto(f"http://{address}/#watch")
+    tracks_button(page, "Grand & scenic").click()
+    expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")
+    with page.expect_navigation():
+        sheet(page).get_by_role(
+            "button", name=re.compile("First track.*2 drafts")
+        ).click()
+    expect(tracks_button(page, "First track")).to_be_visible()
+    expect(page.locator("#watch")).to_contain_text("Draft 2")
+    assert tracks.listing(trip.root)["tracks"][0]["current"]
+
+
+def test_a_new_track_can_begin_as_a_copy(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("Slower")
+    sheet(page).get_by_label("Begin with a copy").check()
+    with page.expect_navigation():
+        button(sheet(page), "Start").click()
+    expect(tracks_button(page, "Slower")).to_be_visible()
+    copied = load_revision(Folder(trip.root, "slower"))
+    assert copied.clips == load_revision(trip).clips
+
+
+def test_a_track_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
+    visit(page, address)
+    button(page, "Make another video").click()
+    sheet(page).get_by_label("Name of the new track").fill("first track")
+    button(sheet(page), "Start").click()
+    expect(sheet(page)).to_contain_text("Another track has that name already")
+    assert len(tracks.listing(trip.root)["tracks"]) == 1
