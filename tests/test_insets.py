@@ -1554,3 +1554,100 @@ def test_build_asks_for_analyse_for_a_clip_scanned_after_it(folder, part):
     assert f"{YELLOW} was added since pmag analyse last ran. Fix: pmag analyse" in (
         fails("build", plan)
     )
+
+
+PASSING = dict.fromkeys(range(3, 6), (0.6, 0.9)) | dict.fromkeys(
+    range(9, 12), (0.2, 0.5)
+)
+OWN_FRAMES = 18
+
+
+def passer_by(spans=PASSING):
+    def area(number):
+        left, right = spans.get(number, (0, 0))
+        return area_of(left, 0.4, right, 0.7)
+
+    return area
+
+
+def ahead_frames(folder, ahead, skipped=0):
+    mask = Mask(
+        matte="subject",
+        settings={"pieces": [piece(FIRST_PIECE, 0.2)], "ahead": ahead},
+    )
+    source = Source(open_folder(folder.root), GREEN, 0, False, 0.2, OWN_FRAMES, skipped)
+    frames = OWN_FRAMES - skipped
+    graph = drawn_matte(mask, (320, 240), FPS, frames, folder.state, source)
+    raw = run_tool(
+        "ffmpeg", "-filter_complex", graph, "-f", "rawvideo", "-pix_fmt", "gray"
+    )
+    return np.frombuffer(raw, np.uint8).reshape(-1, 240, 320) > 128
+
+
+def white_at(frame, *points):
+    return [bool(frame[round(y * 240), round(x * 320)]) for x, y in points]
+
+
+def passing_frames(folder, **more):
+    cached_cutout(folder, FIRST_PIECE, passer_by(), end=OWN_FRAMES / FPS)
+    return ahead_frames(folder, "left", **more)
+
+
+def test_ahead_shows_every_row_up_to_the_far_edge_of_the_passer_by(folder):
+    frame = passing_frames(folder)[4]
+    above, beside, past = (0.1, 0.1), (0.1, 0.55), (0.95, 0.55)
+    assert white_at(frame, above, beside, (0.85, 0.95), past) == [1, 1, 1, 0]
+
+
+def test_ahead_shows_everything_before_the_passer_by_is_seen_and_nothing_after(folder):
+    frames = passing_frames(folder)
+    assert frames[:3].all()
+    assert not frames[12:].any()
+
+
+def test_ahead_holds_the_last_edge_while_the_passer_by_is_missed(folder):
+    frames = passing_frames(folder)
+    assert (frames[6:9] == frames[5]).all()
+
+
+@pytest.mark.parametrize("skipped", [7, 13])
+def test_ahead_draws_the_same_in_a_later_segment(folder, skipped):
+    frames = passing_frames(folder)
+    assert (ahead_frames(folder, "left", skipped) == frames[skipped:]).all()
+
+
+@pytest.mark.parametrize(
+    ("ahead", "shown", "hidden"),
+    [
+        ("right", (0.95, 0.1), (0.1, 0.1)),
+        ("up", (0.1, 0.1), (0.1, 0.9)),
+        ("down", (0.95, 0.9), (0.95, 0.1)),
+    ],
+)
+def test_ahead_shows_the_side_it_names(folder, ahead, shown, hidden):
+    cached_cutout(folder, FIRST_PIECE, passer_by(), end=OWN_FRAMES / FPS)
+    frame = ahead_frames(folder, ahead)[4]
+    assert white_at(frame, shown, hidden) == [1, 0]
+
+
+def test_a_subject_matte_without_ahead_is_saved_as_before():
+    settings = {"pieces": [piece(FIRST_PIECE, 0.3)]}
+    assert "ahead" not in Mask(matte="subject", settings=settings).settings
+
+
+@pytest.mark.parametrize(
+    ("changed", "lands", "says"),
+    [
+        ({"freeze": True}, 0.2, "nothing moves"),
+        ({"flash": {}}, 0.2, "flash"),
+        ({}, 0.4, "lands after the inset starts"),
+    ],
+)
+def test_ahead_that_cannot_follow_a_passer_by_is_refused_with_its_fix(
+    folder, changed, lands, says
+):
+    plan = snapping(piece(FIRST_PIECE, lands), frozen=False, **changed)
+    plan["insets"][0]["matte"]["settings"]["ahead"] = "left"
+    refusal = build_refusal(plan)
+    assert says in refusal
+    assert "Fix:" in refusal
