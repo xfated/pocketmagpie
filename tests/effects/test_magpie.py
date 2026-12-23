@@ -317,13 +317,19 @@ def test_a_broken_bird_is_refused(broken):
         Bird.model_validate(data)
 
 
-def panning_clip(path):
+PAN = f"crop=360:{SOURCE_HEIGHT}:{2 * PAN_PIXELS_A_FRAME}*n:0"
+FAR_BACKGROUND_PANS_SLOWER = (
+    f"split[far][near];[far]crop=360:{SOURCE_HEIGHT}:{PAN_PIXELS_A_FRAME}*n:0[back];"
+    f"[near]crop=360:256:{2 * PAN_PIXELS_A_FRAME}*n:0[front];[back][front]overlay=0:384"
+)
+
+
+def panning_clip(path, pan=PAN):
     seed = np.random.default_rng(1).integers(60, 200, (80, 100), np.uint8)
     size = (100 * 8, SOURCE_HEIGHT)
     texture = cv2.resize(seed, size, interpolation=cv2.INTER_CUBIC)
     picture = path.with_suffix(".png")
     cv2.imwrite(str(picture), texture)
-    pan = f"crop=360:{SOURCE_HEIGHT}:{2 * PAN_PIXELS_A_FRAME}*n:0"
     looped = ["-loop", "1", "-framerate", str(FPS), "-i", picture, "-t", "3"]
     ffmpeg(*looped, "-vf", pan, "-pix_fmt", "yuv420p", path)
     picture.unlink()
@@ -335,6 +341,7 @@ def trip(shared_template):
         panning_clip(made / "a.mp4")
         photo = ["-f", "lavfi", "-i", "color=gray:s=360x640", "-frames:v", "1"]
         ffmpeg(*photo, made / "b.jpg")
+        panning_clip(made / "c.mp4", FAR_BACKGROUND_PANS_SLOWER)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets=SMALL).save(folder.state / "folder.json")
@@ -419,8 +426,13 @@ def built_shot(shot, settings):
 
 @pytest.mark.parametrize(
     ("more", "moved"),
-    [({}, -2), ({"reverse": True}, 2), ({"freeze": True}, 0)],
-    ids=["panning", "reverse", "freeze"],
+    [
+        ({}, -2),
+        ({"reverse": True}, 2),
+        ({"freeze": True}, 0),
+        ({"clip": "c003"}, -2),
+    ],
+    ids=["panning", "reverse", "freeze", "slower background"],
 )
 def test_its_perch_moves_with_the_picture(folder, more, moved):
     pmag("magpie", "--hide")

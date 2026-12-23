@@ -21,7 +21,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.effects.base import ObjectInShot, Patch, Scenery
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.pointed import PointedObject
-from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.proxies import clips, proxy_size, ready_proxy
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import Folder, Seconds, UserError, frame_at
 from pocketmagpie.timing import FollowPath
@@ -272,7 +272,8 @@ def scenery_in_shot(
     frames = _filmed_frames(shot, filmed, fps)
     whole_source = np.array([[0.0, 0.0], [1.0, 1.0]])
     low, high = in_frame(whole_source, shot, part, frame, surround) * frame
-    across, down = (high - low) / filmed.size
+    followed_size = proxy_size(folder, shot.file)
+    across, down = (high - low) / followed_size
     to_frame = np.array([[across, 0, low[0]], [0, down, low[1]], [0, 0, 1]])
     from_frame = np.linalg.inv(to_frame)
     inside = None
@@ -284,7 +285,7 @@ def scenery_in_shot(
         inside = shape_follow.moved(corners, from_frame)
     footage = shape_follow.Footage(
         ready_proxy(folder, shot.file),
-        filmed.size,
+        followed_size,
         filmed.rate,
         min(frames),
         max(frames),

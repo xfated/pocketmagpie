@@ -26,8 +26,11 @@ from pocketmagpie.presets import Presets
 from pocketmagpie.state import Seconds, UserError
 
 NAME = "magpie"
-HERE_LENGTHS = 1.5
-HERE_LEAST_OF_HEIGHT = 0.1
+# What shows above the feet is mostly sky or water far behind, which moves slower: on a
+# clip of a bridge the perch slid off the truss with a patch centred on the feet.
+PATCH_ABOVE, PATCH_BELOW, PATCH_ASIDE = 0.15, 0.5, 0.9
+PATCH_LENGTHS = 1.5
+PATCH_LEAST_OF_HEIGHT = 0.1
 
 Side = Literal["right", "left"]
 Leaves = Literal["auto", "yes", "no"]
@@ -118,9 +121,11 @@ def planned(
 
 
 def _patch(on: Canvas, perch: tuple[float, float], length: float) -> Patch:
-    half = max(HERE_LENGTHS * length, HERE_LEAST_OF_HEIGHT * on.height)
+    reach = max(PATCH_LENGTHS * length, PATCH_LEAST_OF_HEIGHT * on.height)
     x, y = perch
-    return (x - half, y - half, x + half, y + half)
+    bottom = min(y + PATCH_BELOW * reach, on.height)
+    top = bottom - (PATCH_ABOVE + PATCH_BELOW) * reach
+    return (x - PATCH_ASIDE * reach, top, x + PATCH_ASIDE * reach, bottom)
 
 
 def _perch_moves(
