@@ -190,6 +190,29 @@ When they ask for it themselves, `pmag signoff --end-card` is for this video; ad
 `--every-video` only when they say all their videos. `--look magpie|soft` chooses the card
 and `--background auto|white|black` what is behind the magpie. A new render shows it.
 
+## The hidden magpie
+
+An easter egg: a small magpie in one shot of the video, off unless the user turns it on.
+`pmag magpie --json` shows whether `hidden_in_videos` is on, and `placed`: where the cut has
+one. Never offer it or turn it on unasked. When they ask for it, `pmag magpie --hide` is for
+this video; add `--every-video` only when they say all their videos. `--no-hide` leaves it
+out of the next render, with no rebuild.
+
+While it is on, hide one per video, no more, with the `magpie` effect (`pmag effects magpie`),
+near the end of the work, when the shots are settled:
+
+- Pick a shot of 1.5 s or longer with a real ledge, ground, rock, branch or sky for it.
+- Keep it small (`size` 0.02 to 0.04), away from faces, titles and the shot's subject, and
+  never in the first two seconds of the video.
+- Set `follow` to `here` for a perch that moves by itself, such as a boat or a cabin. Keep
+  the effect inside the shot.
+- Match `light`, `haze` and `haze_colour` to the shot.
+- Look at a sheet before and after, and enlarge it. If its feet don't touch, move it, or
+  drop it.
+- If no shot suits, leave it out and say so.
+
+In the draft message, tell the owner where it is in one line.
+
 ## A tool that doesn't exist
 
 Say so, and suggest it. If the user wants it, run

@@ -391,6 +391,18 @@ def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     assert "`pmag signoff --json` says `answered` is false" in kit_text("CLAUDE.md")
 
 
+def test_the_kit_hides_the_magpie_only_when_the_user_has_it_on():
+    driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "## The hidden magpie" in driver
+    assert "Never offer it or turn it on unasked" in driver
+    assert "one per video, no more" in driver
+    assert "`pmag magpie --hide`" in driver
+    assert "never in the first two seconds" in driver
+    assert "If no shot suits, leave it out and say so" in driver
+    assert "`hidden_in_videos` is true" in kit_text(".claude/skills/one-pass/SKILL.md")
+    assert "`pmag magpie`" in kit_text("CLAUDE.md")
+
+
 def test_the_folder_grading_example_is_one_that_grades_set_reads():
     text = (SKILLS / "grade-folder/SKILL.md").read_text()
     [example] = re.findall(r"pmag grades set '(\{.+?\})' --json", text)

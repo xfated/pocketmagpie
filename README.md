@@ -274,6 +274,12 @@ included, or one installed on your Mac (`pmag fonts`), any size and colour, and 
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
 choose it: `pmag effects text` lists every setting.
 
+**The hidden magpie.** An easter egg, off unless you turn it on: with `pmag magpie --hide`,
+the edit tucks a small magpie into one shot of each video, on a ledge, a rock or in the sky,
+where it sits, walks, pecks, lands or flies past. It stays on its perch as the camera moves.
+The command changes this folder's video; add `--every-video` for all of yours. Turn it off
+with `--no-hide`, then render again: the edit stays as it is.
+
 **Made with PocketMagpie.** If you want to say what you edited with, `pmag signoff --end-card`
 adds a short card after your reel, in silence (1.8 seconds, or 1.2 to 5 with `--seconds`). It is
 off unless you say yes; `pmag chat` asks you once. The command changes this folder's
@@ -558,6 +564,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
+| `pmag magpie` | Hide a small magpie in a shot of each video (off by default) |
 | `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
 | `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
