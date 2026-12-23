@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
+from pocketmagpie.project import Look
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
     CheckSettings,
@@ -31,6 +32,7 @@ type What = Literal[
     "warning",
     "song_change",
     "even_pace",
+    "no_look",
     "cut_short",
     "repeated",
     "unused_moments",
@@ -114,6 +116,7 @@ def to_fix(
         *_vetted_bad(vetted),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *_even_pace(song_parts, checks.even_pace),
+        *_no_look(cut, borders[-1] / fps),
         *(
             _entry(
                 "cut_short",
@@ -231,6 +234,27 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
             f"The {len(averages)} parts of the song with two shots or more average "
             f"{shortest:g} to {longest:g} s a shot; they must be "
             f"{least_difference * longest:.2g} s apart.",
+        )
+
+
+def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
+    settings = cut.settings
+    if not settings.grade.is_neutral:
+        return
+    if settings.look != Look() and settings.look.preset is not None:
+        return
+    coloured = [
+        (min(use.from_, reel_length), min(use.to, reel_length))
+        for use in cut.effects
+        if use.effect in ("tone", "colour_map")
+        and not use.settings.get("object")
+        and not use.settings.get("mask")
+    ]
+    if _covered(coloured) < reel_length / 2:
+        yield _entry(
+            "no_look",
+            "Nobody chose a look: the reel has no grade, only the default look or "
+            "none, and no tone or colour_map over half of it.",
         )
 
 

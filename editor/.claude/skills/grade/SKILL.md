@@ -1,6 +1,6 @@
 ---
 name: grade
-description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when a landscape is flat and could be relit, when light or the subject should stand out, when the pitch names a look, or when the user wants to show the grade building up or its mask outlines.
+description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when a landscape is flat and could be relit, when light or the subject should stand out, when the pitch names a look, when a video should look cinematic, filmed or professional, or when the user wants to show the grade building up or its mask outlines.
 ---
 
 # Grading
@@ -31,8 +31,12 @@ Work in this order.
   all before any grade. In a small project the odd shot itself pulls `typical`, so read the
   tones of the other clips one by one, and look at them on `pmag contact-sheet --top 20`. Say
   in a line what they share: how bright, how warm, how much contrast.
-- For each shot, name one thing to fix and one thing to bring out. A shot that needs
-  neither is left alone.
+- **Decide shot by shot**, before the look of the reel goes on and without being asked. Go
+  through every shot of the edit and write its verdict in a line: what is wrong with it, such as
+  a cast, flat light, a glare or a subject lost in the dark, and what deserves to stand out. Then
+  grade it for that, whole (sections 2 and 3) or in parts (section 4). A shot with nothing wrong
+  and its light already on the right thing gets the verdict "leave it" and no grade of its own.
+  The same numbers on every shot mean that nobody looked.
 
 ## 2. Balance
 
@@ -155,7 +159,12 @@ An example, for sun through mist from the top right over a dark wood and a river
 ## 5. The look
 
 Correcting is half of the job. The other half is the look the pitch chose (craft, "Look"), and a
-reel without one isn't graded yet. It sits on the whole reel, over clips that already match:
+reel without one isn't graded yet. It sits on the whole reel, over shots that each had their
+verdict (section 1) and already match. It can't stand in for that: one look over ungraded shots
+makes the odd ones stand out more.
+
+A new project starts with the look `muted_film` at 0.6, which nobody chose. Keep it, replace it
+or take it off, on purpose. `pmag edit look` and `pmag edit grade` need an edit, so build first. Then:
 
 1. **Depth.** `pmag edit grade` without `--clip`: `exposure` down, `contrast` up, `highlights`
    a little down.
@@ -166,11 +175,13 @@ reel without one isn't graded yet. It sits on the whole reel, over clips that al
    `vignette`, fine `grain`, each over the whole reel and too faint to be noticed by itself.
 4. **Then each shot again.** One look never suits all of them. Lift a shot that was dark before,
    hold back one that turned grey or muddy, and give the shots that stay longest, the opening and
-   the ending a light of their own with zones (section 4).
+   the ending a light of their own with zones (section 4). An inset takes a `grade` but no
+   zones, and a collage cell takes neither, so go easy on zones in a shot that lands as pieces.
 
-These effects go first in `effects`, before any text, so that words stay clean. On ordinary
-daylight phone clips, exposure -0.7 with contrast 0.3 and a `colour_map` strength of 0.45 made
-a plain change to a film look, and shots already at dusk went too dark with it.
+These effects go first in `effects`, before any text, so that words stay clean.
+`pmag contact-sheet --grade` shows grades and zones but no effects: judge those on the draft.
+On ordinary daylight phone clips, exposure -0.7 with contrast 0.3 and a `colour_map` strength of
+0.45 made a plain change to a film look, and shots already at dusk went too dark with it.
 
 - `pmag luts list --json` lists the looks: built in, and the user's own.
 - `pmag edit look <name> --strength <0 to 1>` sets the look of the whole reel.
@@ -186,8 +197,8 @@ a plain change to a film look, and shots already at dusk went too dark with it.
   filmed that way. If skin, snow or a white shirt looks wrong, or dark parts lose what matters in
   them, take back that shot, not the whole reel. If you can hardly tell the two apart, the look
   isn't there yet.
-- Tell the user what you saw and did, shot by shot, in a line each: "the road shot was
-  blue from the shade, so I warmed it and kept the sky cool".
+- Tell the user the look in a line, then what you did shot by shot: "the road shot was blue from
+  the shade, so I warmed it and kept the sky cool", and which shots you left alone.
 - Each look you try costs a draft and a sheet, so ask the user before trying many.
 
 ## 7. Show how it was made, only when asked

@@ -194,9 +194,9 @@ def test_the_review_pack_names_places_not_vetted_and_judged_bad(folder, monkeypa
     pmag("vet")
     pmag("vet", "c1", "bad", "--seen", "a flash of white")
 
-    bad, unseen = sorted(
-        pmag("review-pack")["to_fix"], key=lambda entry: entry["what"] != "vetted_bad"
-    )
+    unseen, bad, unchosen = pmag("review-pack")["to_fix"]
+
+    assert unchosen["what"] == "no_look"
 
     assert bad == {
         "what": "vetted_bad",
