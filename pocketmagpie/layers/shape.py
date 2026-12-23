@@ -93,7 +93,7 @@ def _half_box_of_every_shown_pixel(form: Form, pose: Pose) -> tuple[float, float
     )
 
 
-def _painted(
+def painted(
     form: Form, pose: Pose, size: tuple[int, int]
 ) -> tuple[Region, np.ndarray] | None:
     centre_x, centre_y = _centre(form, pose)
@@ -129,9 +129,8 @@ def _painted(
 
 def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
     drawn = np.zeros(size[::-1], np.uint8)
-    painted = _painted(form, pose, size)
-    if painted:
-        region, levels = painted
+    if found := painted(form, pose, size):
+        region, levels = found
         drawn[region] = levels
     return drawn
 
@@ -210,9 +209,8 @@ def _exposed(form: Form, seen: Exposure, size: tuple[int, int]) -> np.ndarray:
         return alpha(softened, seen.poses[0], size)
     total = np.zeros(size[::-1], np.float32)
     for pose in seen.poses:
-        painted = _painted(softened, pose, size)
-        if painted:
-            region, levels = painted
+        if found := painted(softened, pose, size):
+            region, levels = found
             total[region] += levels
     averaged: np.ndarray = np.rint(total / len(seen.poses)).astype(np.uint8)
     return averaged

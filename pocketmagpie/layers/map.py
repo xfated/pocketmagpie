@@ -13,6 +13,7 @@ from pocketmagpie.layers import (
     cached_layer,
     drawn_once_while_held,
     line_width,
+    paint_over,
     reached,
 )
 from pocketmagpie.layers import path as drawing
@@ -107,23 +108,6 @@ def _table(ground: Ground) -> np.ndarray:
     colour = colour / np.maximum(alpha, 1e-9)
     table: np.ndarray = np.rint(np.hstack([colour, alpha * 255])).astype(np.uint8)
     return table[None]
-
-
-def paint(image: np.ndarray, cover: np.ndarray, colour: Bgr, opacity: float) -> None:
-    left, top, width, height = cv2.boundingRect(cover)
-    if not width or opacity <= 0:
-        return
-    part = image[top : top + height, left : left + width]
-    cover = cover[top : top + height, left : left + width]
-    rows, columns = np.nonzero(cover)
-    under = part[rows, columns].astype(np.float32)
-    over = cover[rows, columns].astype(np.float32)[:, None] * (opacity / 255)
-    kept = under[:, 3:] / 255 * (1 - over)
-    alpha = over + kept
-    mixed = (np.array(colour, np.float32) * over + under[:, :3] * kept) / np.maximum(
-        alpha, 1e-9
-    )
-    part[rows, columns] = np.rint(np.hstack([mixed, alpha * 255])).astype(np.uint8)
 
 
 class Frame:
@@ -264,7 +248,7 @@ def ground_picture(
     for (shape, colour), opacity in zip(ground.highlights, highlights, strict=True):
         region = frame.blank()
         frame.fill(region, frame.visible(land.shapes == shape), 255)
-        paint(image, frame.shrunk(cv2.bitwise_and(region, mask)), colour, opacity)
+        paint_over(image, frame.shrunk(cv2.bitwise_and(region, mask)), colour, opacity)
     if ground.border is None or not ground.border_line:
         return image
     if ground.region_borders:
@@ -274,12 +258,12 @@ def ground_picture(
             frame.visible(kinds == maps.REGION_LINE),
             ground.border_line * REGION_LINE_SHARE,
         )
-        paint(image, lines, ground.border, 1)
+        paint_over(image, lines, ground.border, 1)
     lines = np.zeros(share.shape, np.uint8)
     for ink, rings in lakes:
         frame.stroke(lines, rings, ground.border_line, ink / 255)
     frame.stroke(lines, frame.visible(kinds == maps.COUNTRY_LINE), ground.border_line)
-    paint(image, lines, ground.border, 1)
+    paint_over(image, lines, ground.border, 1)
     return image
 
 
@@ -314,7 +298,7 @@ def _draw_route(
             seed=0,
         )
         pose = drawing.Pose(0, 0, 1, 0, route.line, *drawn, 1, 0)
-        paint(image, drawing.alpha(form, pose, (width, height)), route.colour, 1)
+        paint_over(image, drawing.alpha(form, pose, (width, height)), route.colour, 1)
 
 
 def _draw_pin(image: np.ndarray, pin: Pin, view: View) -> None:
@@ -332,7 +316,7 @@ def _draw_pin(image: np.ndarray, pin: Pin, view: View) -> None:
     brush.disc(centre, pin.size)
     if pin.ring:
         brush.disc(centre, pin.size * RING_PIN_HOLE, ink=0)
-    paint(image[rows, columns], brush.shrunk(), pin.colour, 1)
+    paint_over(image[rows, columns], brush.shrunk(), pin.colour, 1)
 
 
 class Painter:

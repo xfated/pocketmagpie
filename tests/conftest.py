@@ -244,6 +244,7 @@ def scratch_tools():
 @pytest.fixture
 def drawn(monkeypatch):
     from helpers import stand_in_layer
+    from stand_in_fonts import stand_in
 
     from pocketmagpie import text_engine
     from pocketmagpie.layers import text
@@ -253,6 +254,7 @@ def drawn(monkeypatch):
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
     monkeypatch.setattr(text_engine, "tools", lambda: ("node", "launcher", "browser"))
+    stand_in(monkeypatch, or_skip=False)
     return found
 
 

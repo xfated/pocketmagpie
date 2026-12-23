@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import SOUND_EDGES, load_revision
+from pocketmagpie.keys import TIMES_FROM_THE_EFFECT
 from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -154,10 +155,11 @@ def _moved(
         return [_moved(each, change, times) for each in value]
     if not isinstance(value, dict):
         return value
+    own = OWN_TIMES | (TIMES_FROM_THE_EFFECT if "part" in value else set())
     return {
         key: (
             each
-            if key in OWN_TIMES
+            if key in own
             else change(each)
             if key in times and isinstance(each, int | float)
             else _moved(each, change, MATTE_TIMES if key == "matte" else times)

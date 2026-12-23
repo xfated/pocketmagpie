@@ -112,6 +112,13 @@ class FrameSheet(State):
     length: float
     times: list[float]
     seconds: list[dict[str, float]]
+    taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
+
+
+def _wall_time_where_filmed(file: File) -> str | None:
+    if not file.taken or not file.wall_time_from_file:
+        return None
+    return file.taken.replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
@@ -200,7 +207,11 @@ def frame_sheet(
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(
-        file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
+        file=str(share_sheet(folder, path)),
+        length=length,
+        times=times,
+        seconds=seconds,
+        taken=_wall_time_where_filmed(file),
     )
 
 

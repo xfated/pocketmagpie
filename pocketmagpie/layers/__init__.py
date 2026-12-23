@@ -107,3 +107,22 @@ def drawn_once_while_held[P](
         if before is None or before[0] != pose:
             before = (pose, draw(pose).tobytes())
         yield before[1]
+
+
+def paint_over(
+    image: np.ndarray, cover: np.ndarray, colour: tuple[int, int, int], opacity: float
+) -> None:
+    left, top, width, height = cv2.boundingRect(cover)
+    if not width or opacity <= 0:
+        return
+    part = image[top : top + height, left : left + width]
+    cover = cover[top : top + height, left : left + width]
+    rows, columns = np.nonzero(cover)
+    under = part[rows, columns].astype(np.float32)
+    over = cover[rows, columns].astype(np.float32)[:, None] * (opacity / 255)
+    kept = under[:, 3:] / 255 * (1 - over)
+    alpha = over + kept
+    mixed = (np.array(colour, np.float32) * over + under[:, :3] * kept) / np.maximum(
+        alpha, 1e-9
+    )
+    part[rows, columns] = np.rint(np.hstack([mixed, alpha * 255])).astype(np.uint8)

@@ -3,9 +3,10 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.effects.base import looped_still
+from pocketmagpie.effects.base import Fraction, looped_still
 from pocketmagpie.effects.gate import (
     MASK_VERSION,
+    PAIR_HELP,
     RATIO,
     RATIO_HELP,
     SCALE,
@@ -14,7 +15,7 @@ from pocketmagpie.effects.gate import (
     CentreY,
     Rounding,
     gate_mask,
-    gate_window,
+    gate_opening,
 )
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.base import matte, refuse_pacing
@@ -49,11 +50,12 @@ def gate(
     x: CentreX = 0.5,
     y: CentreY = 0.5,
     round: Rounding = 0,
+    pair: Annotated[Fraction, Field(description=PAIR_HELP)] = 0,
 ) -> str:
     """White inside the window that the gate effect leaves open, black outside: a box with round corners that holds still. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused."""
     size = (on.width, on.height)
-    window = gate_window(
-        size, ratio or on.width / on.height, scale, (x, y), round, 0, opacity=1
+    window = gate_opening(
+        size, ratio or on.width / on.height, scale, (x, y), round, 0, 1, pair
     )
     made = cached_layer(
         "gate-matte",
