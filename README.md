@@ -276,7 +276,8 @@ choose it: `pmag effects text` lists every setting.
 
 **The hidden magpie.** An easter egg, off unless you turn it on: with `pmag magpie --hide`,
 the edit tucks a small magpie into one shot of each video, on a ledge, a rock or in the sky,
-where it sits, walks, pecks, lands or flies past. It stays on its perch as the camera moves.
+where it sits, hops, pecks, lands or flies past. It is an abstract silhouette of the logo in
+one colour, matched to the shot, and it stays on its perch as the camera moves.
 The command changes this folder's video; add `--every-video` for all of yours. Turn it off
 with `--no-hide`, then render again: the edit stays as it is.
 

@@ -9,11 +9,11 @@ from pocketmagpie.effects.base import (
     Colour,
     MotionFps,
     Use,
-    blue_green_red,
+    coloured_on_reel,
     covered_frames,
     effect,
     held_frames,
-    layer_over_shot,
+    layers_over_shot,
     shown_frames,
 )
 from pocketmagpie.layers import magpie as drawing
@@ -21,10 +21,11 @@ from pocketmagpie.layers.magpie_motion import MOVING, Action, Does, Point, bird_
 from pocketmagpie.presets import Presets
 
 NAME = "magpie"
+SHADOW_COLOUR = "#0c0e14"
 SUBFRAMES = 4
 SHUTTER_OF_A_FRAME = 0.55
 STANDING_HEIGHTS_BEHIND_AND_BELOW: dict[Does, tuple[float, float]] = {
-    "walk": (2.5, 0),
+    "hop": (2, 0),
     "land": (8, -3),
     "fly": (12, 2),
 }
@@ -103,7 +104,7 @@ def _action(
         does,
         (start_x, start_y),
         (x, y),
-        height / drawing.STANDING_HEIGHT_UNITS,
+        height / drawing.standing_height_units(),
         last_frame_at,
     )
     return action, faces_left
@@ -133,9 +134,9 @@ def _scene(
     examples=[
         {"x": 0.5, "y": 0.8, "size": 0.5},
         {"does": "peck", "x": 0.4, "y": 0.9, "size": 0.4, "faces": "left"},
-        {"does": "walk", "x": 0.6, "y": 0.8, "from_x": 0.2, "size": 0.4},
+        {"does": "hop", "x": 0.6, "y": 0.8, "from_x": 0.2, "size": 0.4},
         {"does": "land", "x": 0.5, "y": 0.8, "size": 0.3, "follow": "here"},
-        {"does": "fly", "x": 0.9, "y": 0.4, "from_x": 0.1, "size": 0.3},
+        {"does": "fly", "x": 0.9, "y": 0.4, "from_x": 0.1, "colour": "white"},
     ],
 )
 def magpie(
@@ -143,9 +144,11 @@ def magpie(
     does: Annotated[
         Does,
         Field(
-            description="sit: bobs its tail, looks down and up, blinks. walk: walks in "
-            "and stands. peck: bends down and up twice. land: flies in, flutters and "
-            "settles. fly: crosses, flapping with short glides, and ends at x and y."
+            description="sit: still, with one slow tilt down and back up. hop: three "
+            "small hops with pauses, from from_x to x, then still. peck: tilts down "
+            "once, holds and comes back. land: glides in with few wing beats, leans "
+            "back and settles. fly: crosses with calm wing beats and glides, and ends "
+            "at x and y."
         ),
     ] = "sit",
     x: Annotated[
@@ -153,8 +156,8 @@ def magpie(
         Field(
             ge=-0.5,
             le=1.5,
-            description="Where its feet are once it has arrived, from the left edge, "
-            "part of the width, on the picture at the effect's start.",
+            description="Where it is once it has arrived, from the left edge, part of "
+            "the width, on the picture at the effect's start.",
         ),
     ] = 0.5,
     y: Annotated[
@@ -162,33 +165,39 @@ def magpie(
         Field(
             ge=-0.5,
             le=1.5,
-            description="Where its feet are once it has arrived, from the top edge, "
-            "part of the height. Put it on the ledge or ground it stands on.",
+            description="Where the bottom of its belly line rests once it has "
+            "arrived, from the top edge, part of the height. Put it on the ledge or "
+            "ground it sits on; its tail hangs below.",
         ),
     ] = 0.8,
     from_x: Annotated[
         Start,
         Field(
-            description="Where walk, land and fly start, part of the width. Unset: a "
+            description="Where hop, land and fly start, part of the width. Unset: a "
             "few of its own heights behind x."
         ),
     ] = None,
     from_y: Annotated[
         Start,
         Field(
-            description="Where walk, land and fly start, part of the height. Unset: "
-            "level for walk, above for land, a little below for fly."
+            description="Where hop, land and fly start, part of the height. Unset: "
+            "level for hop, above for land, a little below for fly."
         ),
     ] = None,
     size: Annotated[
         float,
-        Field(ge=0.01, le=0.5, description="Standing height, part of the height."),
+        Field(
+            ge=0.01,
+            le=0.5,
+            description="Height of the sitting bird, from the tip of its tail to the "
+            "top of its head, part of the height.",
+        ),
     ] = 0.03,
     faces: Annotated[
         Faces | None,
         AfterValidator(_the_way_it_goes),
         Field(
-            description="right (the default) or left. walk, land and fly face the way "
+            description="right (the default) or left. hop, land and fly face the way "
             "they go from from_x to x, so leave it out when from_x is given; without "
             "from_x it sets the side they come from."
         ),
@@ -197,26 +206,21 @@ def magpie(
         Follow,
         Field(
             description="scene: it moves with the whole picture, so it stays on its "
-            "perch as the camera moves. here: with what is around its feet, for "
+            "perch as the camera moves. here: with what is around it, for "
             "something that moves by itself, such as a boat or a cabin. none: it stays "
             "on the screen. With scene or here the effect stays inside one shot."
         ),
     ] = "scene",
-    light: Annotated[
+    colour: Annotated[
         Colour,
-        Field(description="The light of the shot, multiplied into its colours."),
-    ] = "#d6d6d6",
-    haze: Annotated[
-        float,
         Field(
-            ge=0,
-            le=1,
-            description="How much of haze_colour it takes on, for distance.",
+            description="The one colour of the silhouette: the darkest tone of the "
+            "shot, or a light colour on a dark shot."
         ),
-    ] = 0.08,
-    haze_colour: Annotated[
-        Colour, Field(description="The colour of the air between it and the camera.")
-    ] = "#8c96a0",
+    ] = "#1b1d22",
+    opacity: Annotated[
+        float, Field(ge=0, le=1, description="0 is clear, 1 is solid.")
+    ] = 1,
     soft: Annotated[
         float,
         Field(ge=0, le=0.01, description="Blur to match the shot, part of the height."),
@@ -226,13 +230,13 @@ def magpie(
         Field(
             ge=0,
             le=1,
-            description="The flat shadow under its feet while it is on the ground; "
+            description="The faint flat shadow under it while it is on the ground; "
             "0 is none.",
         ),
-    ] = 0.5,
+    ] = 0.35,
     motion_fps: MotionFps = 0,
 ) -> str:
-    """A small magpie hidden in a shot, which sits, walks, pecks, lands or flies across, and stays on its perch as the camera moves. It shows only while `pmag magpie --hide` is on."""
+    """A small magpie hidden in a shot, as an abstract one-colour silhouette of the logo, which sits, hops, pecks, lands or flies across, and stays on its perch as the camera moves. It shows only while `pmag magpie --hide` is on."""
     if not shown_frames(on):
         return "null"
     covered = covered_frames(on)
@@ -260,12 +264,13 @@ def magpie(
             strict=True,
         )
     ]
-    look = drawing.Look(
-        blue_green_red(light),
-        haze,
-        blue_green_red(haze_colour),
-        soft * on.height,
-        shadow,
-    )
-    made = drawing.layer(look, frames, (on.width, on.height), on.fps, on.cache)
-    return layer_over_shot(on, made, NAME)
+    look = drawing.Look(soft * on.height, opacity, shadow)
+    size_of_frame = (on.width, on.height)
+    drawn = []
+    if shadow and any(frame.birds[0].on_the_ground for frame in frames):
+        under = drawing.shadow_layer(look, frames, size_of_frame, on.fps, on.cache)
+        dark = coloured_on_reel(SHADOW_COLOUR, on.fps)
+        drawn.append((under, f"{NAME}_shadow", dark))
+    made = drawing.layer(look, frames, size_of_frame, on.fps, on.cache)
+    drawn.append((made, NAME, coloured_on_reel(colour, on.fps)))
+    return layers_over_shot(on, drawn)

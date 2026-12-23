@@ -192,7 +192,9 @@ and `--background auto|white|black` what is behind the magpie. A new render show
 
 ## The hidden magpie
 
-An easter egg: a small magpie in one shot of the video, off unless the user turns it on.
+An easter egg: a small magpie in one shot of the video, off unless the user turns it on. It
+is an abstract silhouette of the logo in one colour, not a cartoon bird: it must stay small and
+calm, something a viewer may or may not notice.
 `pmag magpie --json` shows whether `hidden_in_videos` is on, and `placed`: where the cut has
 one. Never offer it or turn it on unasked. When they ask for it, `pmag magpie --hide` is for
 this video; add `--every-video` only when they say all their videos. `--no-hide` leaves it
@@ -206,9 +208,10 @@ near the end of the work, when the shots are settled:
   never in the first two seconds of the video.
 - Set `follow` to `here` for a perch that moves by itself, such as a boat or a cabin. Keep
   the effect inside the shot.
-- Match `light`, `haze` and `haze_colour` to the shot.
-- Look at a sheet before and after, and enlarge it. If its feet don't touch, move it, or
-  drop it.
+- Match `colour` to the shot: its darkest tone, or a light colour on a dark shot. Its wing
+  slit and belly line let the shot through.
+- Look at a sheet before and after, and enlarge it. If it doesn't rest on its perch, move
+  it, or drop it.
 - If no shot suits, leave it out and say so.
 
 In the draft message, tell the owner where it is in one line.

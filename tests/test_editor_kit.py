@@ -398,6 +398,8 @@ def test_the_kit_hides_the_magpie_only_when_the_user_has_it_on():
     assert "one per video, no more" in driver
     assert "`pmag magpie --hide`" in driver
     assert "never in the first two seconds" in driver
+    assert "abstract silhouette of the logo" in " ".join(driver.split())
+    assert "Match `colour` to the shot" in driver
     assert "If no shot suits, leave it out and say so" in driver
     assert "`hidden_in_videos` is true" in kit_text(".claude/skills/one-pass/SKILL.md")
     assert "`pmag magpie`" in kit_text("CLAUDE.md")
