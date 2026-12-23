@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How to install Pocket Magpie, the AI video editor for Mac</title>
+    <meta name="description" content="Set up Pocket Magpie, the free AI video editor, on a Mac with an Apple chip in four steps: what you need, the commands to paste into Terminal, and your first video." />
+    <link rel="canonical" href="https://xfated.github.io/pocketmagpie/install.html" />
+    <meta name="theme-color" content="#f6ead4" />
+    <meta name="color-scheme" content="light" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pocket Magpie" />
+    <meta property="og:title" content="How to install Pocket Magpie, the AI video editor for Mac" />
+    <meta property="og:description" content="Set up Pocket Magpie, the free AI video editor, on a Mac with an Apple chip in four steps: what you need, the commands to paste into Terminal, and your first video." />
+    <meta property="og:url" content="https://xfated.github.io/pocketmagpie/install.html" />
+    <meta property="og:image" content="https://xfated.github.io/pocketmagpie/site/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A small round planet beside the headline Send everyone the trip, not the clips" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="site/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="site/apple-touch-icon.png" />
+    <link rel="preload" href="site/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="site/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="site/style.css" />
+    <script>document.documentElement.classList.add("js")</script>
+    <script src="site/site.js" defer></script>
+  </head>
+  <body class="guide">
+    <header>
+      <a class="brand" href="./"><svg class="mark" fill="currentColor" viewBox="0 0 177.2 170.3" aria-hidden="true"><path fill-rule="evenodd" d="M177.2 29.6 151.2 20.6 150.8 19.5 150.4 18.4 149.9 17.4 149.4 16.3 148.9 15.3 148.3 14.4 147.8 13.4 147.2 12.5 146.5 11.6 145.9 10.7 145.2 9.9 144.5 9.1 143.7 8.4 143.0 7.6 142.2 6.9 141.4 6.2 140.5 5.6 139.7 5.0 138.8 4.4 137.9 3.9 137.0 3.4 136.1 2.9 135.1 2.4 134.2 2.0 133.2 1.7 132.2 1.3 131.2 1.0 130.2 0.8 129.2 0.6 128.1 0.4 127.1 0.2 126.0 0.1 124.9 0.0 123.8 0.0 122.7 0.0 121.6 0.0 120.5 0.1 119.4 0.3 118.3 0.4 117.2 0.6 116.1 0.9 115.0 1.1 113.9 1.5 112.9 1.8 111.9 2.2 110.9 2.6 110.0 3.1 109.1 3.5 108.2 4.1 107.3 4.6 106.5 5.2 105.7 5.8 104.9 6.4 104.1 7.1 103.4 7.7 102.7 8.4 102.0 9.2 101.3 9.9 100.7 10.7 100.0 11.5 99.4 12.3 98.8 13.1 98.3 14.0 97.7 14.9 97.2 15.8 96.7 16.7 96.2 17.6 95.7 18.5 95.3 19.5 94.8 20.4 94.4 21.4 94.0 22.4 93.6 23.4 93.2 24.4 92.8 25.4 92.5 26.5 92.1 27.5 91.8 28.5 91.5 29.6 91.2 30.6 90.7 32.3 90.2 33.9 89.7 35.5 89.1 37.1 88.5 38.7 87.9 40.3 87.2 41.8 86.5 43.4 85.8 44.9 85.1 46.5 84.3 48.0 83.5 49.5 82.7 51.0 81.9 52.5 81.0 54.0 80.1 55.5 79.2 57.0 78.2 58.4 77.3 59.9 76.3 61.4 75.3 62.8 74.3 64.3 73.2 65.7 72.2 67.2 71.1 68.6 70.0 70.1 68.9 71.5 67.7 73.0 66.6 74.4 65.4 75.9 64.3 77.4 63.1 78.8 61.9 80.3 60.7 81.7 59.4 83.2 58.2 84.7 57.0 86.2 55.7 87.6 54.4 89.1 53.2 90.6 1.2 159.6 0.9 160.1 0.6 160.7 0.4 161.2 0.3 161.7 0.2 162.2 0.1 162.7 0.0 163.2 0.0 163.7 0.0 164.2 0.1 164.7 0.1 165.1 0.2 165.6 0.4 166.0 0.5 166.5 0.7 166.9 0.9 167.3 1.2 167.6 1.4 168.0 1.7 168.3 2.0 168.6 2.4 168.9 2.7 169.2 3.1 169.4 3.5 169.6 3.9 169.8 4.3 170.0 4.7 170.1 5.2 170.2 5.6 170.3 6.1 170.3 6.6 170.3 7.1 170.3 7.6 170.2 8.1 170.1 8.6 170.0 9.1 169.8 9.6 169.5 10.1 169.3 10.6 169.0 11.2 168.6 79.2 121.6 80.8 120.6 82.4 119.5 84.0 118.4 85.5 117.3 87.0 116.2 88.5 115.1 90.0 114.0 91.4 112.8 92.8 111.7 94.2 110.5 95.5 109.3 96.8 108.2 98.1 107.0 99.3 105.7 100.5 104.5 101.7 103.3 102.9 102.0 104.0 100.7 105.1 99.4 106.2 98.1 107.2 96.8 108.2 95.5 109.2 94.1 110.1 92.7 111.0 91.4 111.9 90.0 112.8 88.6 113.6 87.1 114.4 85.7 115.2 84.2 115.9 82.7 116.6 81.2 117.3 79.7 117.9 78.2 118.5 76.6 119.1 75.1 119.7 73.5 120.2 71.9 120.7 70.3 121.2 68.6 122.2 68.8 123.3 69.0 124.3 69.1 125.4 69.2 126.4 69.2 127.4 69.2 128.5 69.1 129.5 69.0 130.5 68.9 131.5 68.7 132.5 68.5 133.5 68.2 134.5 67.9 135.4 67.6 136.4 67.2 137.3 66.8 138.2 66.4 139.2 65.9 140.0 65.4 140.9 64.9 141.8 64.3 142.6 63.7 143.4 63.0 144.2 62.4 145.0 61.6 145.7 60.9 146.4 60.1 147.1 59.3 147.8 58.5 148.4 57.7 149.1 56.8 149.6 55.9 150.2 54.9 150.7 53.9 151.2 53.0 151.7 51.9 152.1 50.9 152.5 49.8 152.8 48.7 153.2 47.6 153.2 47.3 153.3 47.0 153.4 46.7 153.4 46.4 153.5 46.2 153.6 45.9 153.6 45.6 153.7 45.3 153.7 45.1 153.7 44.8 153.8 44.5 153.8 44.3 153.9 44.0 153.9 43.7 153.9 43.5 154.0 43.2 154.0 43.0 154.0 42.7 154.0 42.5 154.0 42.2 154.1 42.0 154.1 41.8 154.1 41.5 154.1 41.3 154.1 41.0 154.1 40.8 154.1 40.6 154.1 40.3 154.1 40.1 154.2 39.9 154.2 39.7 154.2 39.4 154.2 39.2 154.2 39.0 154.2 38.7 154.2 38.5 154.2 38.3 154.2 38.1 154.2 37.8 154.2 37.6 177.2 29.6Z M103.2 39.6 103.7 41.1 104.2 42.6 104.6 44.2 105.0 45.7 105.2 47.2 105.4 48.7 105.6 50.3 105.6 51.8 105.6 53.4 105.5 54.9 105.3 56.4 105.1 58.0 104.8 59.5 104.4 61.1 103.9 62.6 103.4 64.2 102.8 65.7 102.2 67.3 101.5 68.8 100.7 70.4 99.8 71.9 98.9 73.4 97.9 75.0 96.8 76.5 95.7 78.0 94.5 79.5 93.3 81.0 91.9 82.5 90.6 84.0 89.1 85.5 87.6 86.9 86.0 88.4 84.4 89.8 82.7 91.3 80.9 92.7 79.1 94.1 77.2 95.5 75.2 96.9 73.2 98.3 71.2 99.6 71.6 98.0 72.1 96.3 72.6 94.7 73.1 93.0 73.6 91.4 74.1 89.7 74.7 88.1 75.3 86.5 75.8 84.8 76.4 83.2 77.1 81.6 77.7 80.0 78.4 78.4 79.0 76.8 79.7 75.2 80.4 73.6 81.1 72.0 81.9 70.5 82.6 68.9 83.4 67.4 84.2 65.8 85.0 64.3 85.9 62.8 86.7 61.3 87.6 59.8 88.5 58.4 89.4 56.9 90.3 55.5 91.3 54.1 92.3 52.7 93.3 51.3 94.3 49.9 95.3 48.5 96.4 47.2 97.4 45.9 98.5 44.6 99.7 43.3 100.8 42.1 102.0 40.8 103.2 39.6Z M155.2 63.6 155.3 66.2 155.4 68.7 155.3 71.2 155.1 73.7 154.8 76.1 154.4 78.6 153.9 81.0 153.3 83.3 152.5 85.6 151.7 87.9 150.8 90.2 149.7 92.4 148.6 94.5 147.4 96.6 146.0 98.7 144.6 100.7 143.1 102.7 141.5 104.5 139.8 106.4 138.0 108.1 136.2 109.8 134.2 111.4 132.2 113.0 130.1 114.5 127.9 115.8 125.7 117.2 123.3 118.4 120.9 119.5 118.5 120.6 115.9 121.6 113.3 122.4 110.7 123.2 107.9 123.9 105.1 124.5 102.3 124.9 99.4 125.3 96.4 125.5 93.4 125.7 90.3 125.7 87.2 125.6 89.8 125.0 92.5 124.3 95.0 123.6 97.6 122.8 100.0 122.0 102.4 121.1 104.8 120.2 107.1 119.2 109.4 118.1 111.6 117.1 113.7 115.9 115.8 114.7 117.9 113.5 119.9 112.2 121.9 110.9 123.8 109.6 125.6 108.1 127.4 106.7 129.2 105.2 130.9 103.6 132.6 102.0 134.2 100.4 135.8 98.7 137.3 97.0 138.8 95.2 140.2 93.4 141.5 91.5 142.9 89.6 144.2 87.7 145.4 85.7 146.6 83.7 147.7 81.6 148.8 79.5 149.9 77.3 150.9 75.1 151.8 72.9 152.7 70.7 153.6 68.3 154.4 66.0 155.2 63.6Z"/></svg><span>Pocket Magpie</span></a>
+      <a class="button dark" href="install.html">Get it free</a>
+    </header>
+    <main class="wide narrow">
+      <h1>Install Pocket Magpie</h1>
+      <p>You need:</p>
+      <ul class="needs" aria-label="What you need">
+          <li>Mac with Apple silicon</li>
+          <li>macOS 15 or later</li>
+          <li>Claude Pro, Max, Team or an API account</li>
+          <li><a href="https://brew.sh">Homebrew</a></li>
+          <li>About 10 GB free</li>
+        </ul>
+      <p>Terminal is an app already on your Mac. Open it, then paste one step at a time and press Return.</p>
+      <ol class="steps">
+          <li>
+            <h3>Get Claude Code and sign in</h3>
+            <div class="code"><pre><code>brew install --cask claude-code
+claude</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>Follow the sign-in steps, then type <code>/exit</code>.</p>
+          </li>
+          <li>
+            <h3>Get Pocket Magpie</h3>
+            <div class="code"><pre><code>git clone https://github.com/xfated/pocketmagpie.git
+cd pocketmagpie
+(command -v just || HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just) &amp;&amp; just setup</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>The first run downloads tools and models, so it takes a while.</p>
+          </li>
+          <li>
+            <h3>Make <code>pmag</code> work from any folder</h3>
+            <div class="code"><pre><code>echo "alias pmag='uv run --project \"$PWD\" pmag'" &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc</code></pre><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>
+            <h3>Make your first video</h3>
+            <div class="code"><pre><code>pmag chat ~/Movies/"My trip"</code></pre><button class="copy" type="button">Copy</button></div>
+            <p>Then tell Claude what you want. The app opens beside the chat so you can watch.</p>
+            <img src="screenshots/review-light.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" loading="lazy" width="2560" height="1892" />
+          </li>
+        </ol>
+      <p><a href="https://github.com/xfated/pocketmagpie#install">The full guide is on GitHub</a></p>
+    </main>
+
+    <footer class="foot">
+      <p>
+        <a href="https://github.com/xfated/pocketmagpie">GitHub</a> ·
+        <a href="https://github.com/xfated/pocketmagpie/issues">Report a problem</a> ·
+        <a href="https://github.com/xfated/pocketmagpie/blob/main/LICENSE">MIT licence</a>
+      </p>
+      <p>Made by Kai Yang Tay. The clips in the app pictures are free stock video from Pexels.</p>
+    </footer>
+  </body>
+</html>
