@@ -3,6 +3,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -28,6 +29,7 @@ from pocketmagpie.state import (
     folder_settings,
     locked,
 )
+from pocketmagpie.to_fix import DRAWN_OVER_A_CUT, ShotNumber, shots_in_long_runs
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
@@ -348,6 +350,27 @@ def pitch_footage(folder: Folder, draft: PitchDraft) -> Footage:
     return footage(
         folder,
         [(files[shot.clip], shot.start, shot.end) for shot in draft.storyboard],
+    )
+
+
+def plain_runs(folder: Folder, draft: PitchDraft) -> list[list[ShotNumber]]:
+    plain = [
+        shot.clip != before.clip and not any(map(_leads_in, shot.tools))
+        for before, shot in pairwise(draft.storyboard)
+    ]
+    return list(shots_in_long_runs(plain, folder_settings(folder).checks.plain_joins))
+
+
+def _leads_in(tool: str) -> bool:
+    return tool in DRAWN_OVER_A_CUT or (
+        tool != "cut" and tool in transitions.TRANSITIONS
+    )
+
+
+def plain_run_line(shots: list[ShotNumber]) -> str:
+    return (
+        f"Shots {shots[0]} to {shots[-1]} are joined only by plain cuts. "
+        "Let something lead from one to the next, or say why they stay."
     )
 
 
