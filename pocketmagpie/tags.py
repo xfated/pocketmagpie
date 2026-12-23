@@ -118,7 +118,7 @@ SETTINGS = {
     "lake": r"lakes?|ponds?|lagoons?",
     "sea": r"seas?(?![ -]lions?)|oceans?",
     "beach": r"beach|beaches|shores?|shorelines?|seashore",
-    "pool": r"(?:swimming )?pools?",
+    "pool": r"swimming pools?|poolside",
     "mountain": r"mountains?|mountainsides?|peaks?|hills?|hillsides?",
     "cliff": r"cliffs?|clifftops?",
     "canyon": r"canyons?|gorges?|ravines?",
@@ -139,7 +139,7 @@ SETTINGS = {
     "park": r"(?<!car )parks?|playgrounds?",
     "market": r"markets?|market stalls?",
     "stage": r"stages?",
-    "food": r"food|meals?|snacks?|pizza|barbecue|buffet|dishes",
+    "food": r"(?<!for )food|meals?|snacks?|pizza|barbecue|buffet|dishes",
 }
 BROAD = {
     "animal": r"animals?|wildlife",
@@ -259,13 +259,17 @@ def _mentions(source: Source, word: str) -> bool:
     )
 
 
+def _moves_along_a_trail(sentence: str) -> bool:
+    return bool(_CAMERA_MOVES_FORWARD.search(sentence)) and _said("trail", sentence)
+
+
 def _closed_answers(notes: ClipNotes, texts: list[str]) -> list[str]:
     sounds = notes.sound_sources if isinstance(notes.sound_sources, list) else []
     found = [SOUND_TAGS[sound] for sound in sounds if sound in SOUND_TAGS]
     camera = str(notes.camera_in)
     if camera in CAMERA_TAGS:
         found.append(CAMERA_TAGS[camera])
-    if camera == "on foot" and any(map(_CAMERA_MOVES_FORWARD.search, texts)):
+    if camera == "on foot" and any(map(_moves_along_a_trail, texts)):
         found.append("walking")
     return found
 

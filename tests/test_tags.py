@@ -60,6 +60,8 @@ def spans_of(folder, tag, clip="c001"):
         ("An ice cream by the rainforest under a rainbow.", ["rainbow", "forest"]),
         ("Trails of smoke, and a view of the skyline.", []),
         ("A trail of lights.", []),
+        ("A waterfall fills a pool.", ["waterfall"]),
+        ("A bird searches for food.", ["bird", "animal"]),
         ("There is no car, and nobody sees a boat.", ["boat"]),
         ("A lake without boats. A river.", ["lake", "river"]),
         ("A dog walks.", ["dog", "animal"]),
@@ -83,15 +85,17 @@ def test_events_count_only_when_sure_and_shapes_count(folder, watched):
     assert tags_of(folder) == ["train", "bridge"]
 
 
-def test_walking_when_the_camera_on_foot_moves_forward(folder, watched):
-    arc = "The camera slowly moves forward."
+def test_walking_when_the_camera_on_foot_moves_forward_on_a_trail(folder, watched):
+    arc = "The camera moves slowly forward along a path."
     watched["c001"] = [part(arc, camera_in="on foot")]
     watched["c002"] = [part(arc, camera_in="standing still")]
-    watched["c003"] = [part("The camera tilts.", camera_in="on foot")]
+    watched["c003"] = [
+        part("The camera moves forward along a road.", camera_in="on foot")
+    ]
     assert [tags_of(folder, clip) for clip in ("c001", "c002", "c003")] == [
-        ["walking"],
-        [],
-        [],
+        ["walking", "trail"],
+        ["trail"],
+        ["road"],
     ]
 
 
