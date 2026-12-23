@@ -125,7 +125,6 @@ def _gentler(before: float | None, after: float | None) -> float:
 
 
 def _moved_in_a_frame(poses: list[Pose], number: int) -> Pose:
-    # A keyed jump is still on one side of its frame, so it isn't taken for movement.
     def step(to: int) -> list[float] | list[None]:
         if 0 < to < len(poses):
             return [b - a for a, b in zip(poses[to - 1], poses[to], strict=True)]

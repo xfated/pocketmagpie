@@ -209,7 +209,6 @@ function largestShare(fits) {
   return share;
 }
 
-/* A scene is blurred whole, in the axes of the screen, and pieces that move alike share one. */
 function sweptScene(movement) {
   if (!movement) { return ""; }
   const moved = onScreen(movement);

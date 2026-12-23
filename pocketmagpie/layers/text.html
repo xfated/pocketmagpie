@@ -371,7 +371,6 @@ function placeOf({ arrived, gone }, moves) {
   };
 }
 
-/* A keyed jump is still on one side of its frame, so it isn't taken for movement. */
 function movedInAFrame(value, frame) {
   if (!Array.isArray(value)) { return 0; }
   const step = (n) => n > 0 && n < value.length ? value[n] - value[n - 1] : null;
@@ -421,8 +420,7 @@ function blurFilter(name, [sideways, down], box) {
   return `url(#${name})`;
 }
 
-/* The filter of a piece works in the piece's own axes, before its transforms, and a letter on
-   a curve is turned by the arc as well. */
+/* Chrome applies a filter in the element's own axes, before its transforms. */
 function blurAlongItsMovement(n, piece, ink, { keyed, own }, scale, turn) {
   const arc = Number(piece.parentElement.dataset.arc || 0);
   const inBlock = turned(...keyed, -S.angle - arc).map((keyedWay, way) => keyedWay + own[way]);
