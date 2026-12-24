@@ -195,7 +195,7 @@ clockwise). `x`, `y`, `scale`, `opacity` and `rotation` can be keys in reel time
 subject and is never stretched. Insets are over the shots and transitions, and effects such
 as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. For a cut-out from
-another clip, `pmag scene-light <inset>` measures a `grade`, and `shadow` with `ground` makes them stand there (see `cut-outs.md` of the effects skill). `fill` paints an
+another clip, `pmag scene-light <inset>` measures a `grade`, `pmag scene-sharpness <inset>` the `soft` for its box, and `shadow` with `ground` makes them stand there (see `cut-outs.md` of the effects skill). `fill` paints an
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
 (`colour` and `seconds` change it). `paint` `{}`
 draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effects skill,

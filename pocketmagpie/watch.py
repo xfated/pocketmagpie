@@ -501,7 +501,7 @@ def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
 
 def _cache_path(folder: Folder, part: Part, source: str) -> Path:
     name = f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
-    return folder.state / "cache/watch" / name
+    return folder.analysis / "watch" / name
 
 
 def _small_copy(
@@ -823,7 +823,7 @@ def _watch_new(
     viewing: Viewing,
 ) -> dict[Path, ClipResult]:
     watcher.check_ready()
-    work = folder.state / "cache/watch"
+    work = folder.analysis / "watch"
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work, prefix="work-") as made:
         scratch = Path(made)

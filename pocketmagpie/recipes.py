@@ -29,7 +29,6 @@ from pocketmagpie.collage import Cell
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.insets import Inset
 from pocketmagpie.presets import h264, presets, unrendered_parts
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxies_step, proxy_options, proxy_path
 from pocketmagpie.scan import File, scan_step
 from pocketmagpie.song import song_path, song_step
@@ -41,6 +40,7 @@ from pocketmagpie.state import (
     file_hash,
     file_sha256,
     fingerprint,
+    locked,
     refuse_claude,
     replace_file,
     short_fingerprint,
@@ -213,8 +213,9 @@ def full_hash(folder: Folder, path: Path) -> str:
     ):
         return kept[2]
     found = "sha256:" + file_sha256(path)
-    known[key] = [*stamp, found]
-    replace_file(_hash_cache(folder), json.dumps(known).encode())
+    with locked(folder.state / "stamps/hashes.lock"):
+        known = _cached_hashes(folder) | {key: [*stamp, found]}
+        replace_file(_hash_cache(folder), json.dumps(known).encode())
     return found
 
 
@@ -507,7 +508,7 @@ def _edit_time(edits: list[Edit], cut: Revision) -> datetime | None:
 
 
 def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
-    edits = Edit.load_lines(project_folder(folder) / HISTORY)
+    edits = Edit.load_lines(folder.artifacts / HISTORY)
     found: list[RecipeStep] = []
     before = None
     for each in revisions(folder, cut):

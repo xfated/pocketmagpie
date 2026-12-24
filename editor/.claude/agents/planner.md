@@ -15,12 +15,16 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 1. Run `pmag highlights --json` (with the clip names, if you got a list), and every further
    `--page` when the answer has `pages`. It gives the brief, the `length` of the video, the song in seconds of the video
    (its beats, where it changes, how loud each bar is) and the clips. Read the picture (`file`)
-   of every clip. What the video model wrote (`seen`) can be wrong, the pictures are right.
+   of every clip. `left_out` lists the clips that aren't shown, and what is known of each: when one
+   could make the video better, look at it with `pmag highlights <names> --json`. Never pick clips by
+   their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
+   What the video model wrote (`seen`) can be wrong, the pictures are right.
    A clip with `must_use` has to be in the video.
 2. If you got a video to follow, read `pmag reference <name> --json` and its `storyboards`, and
    follow it as closely as you were told, or as `follow` in the brief says. `feel`: only its mood, light
    and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
-   the same order too. `exactly`: its cuts, transitions and captions at their times too. "As clean as" or "as good as"
+   the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
+   `exactly`, keep its story, even where step 4 asks for something else. "As clean as" or "as good as"
    a video only says how polished yours should be: then don't look at it.
 3. Decide what kind of video they want, from their own words and the `mood` in the brief. Unless
    they ask for something else, the real places, people and moments carry it: most shots play as
@@ -32,16 +36,22 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    and say each in one sentence, the way someone would tell a friend about it afterwards. Look at
    what is in the pictures, their shapes, colours, movement and light, and let that give you the
    ideas, also for how one shot becomes the next. Then make the one they would be proudest to send
-   on, even if another is cleverer: what it is about is plain in the first second, and it gives a
-   reason to keep watching until the end. The last shot has something to do: it answers the
-   opening, turns it around or returns to it. A nice shot that runs until the song stops is not
-   an ending.
+   on, even if another is cleverer, and give it a story:
+   - **Hook.** The first second makes plain what the video is about, and makes people want to see
+     how it ends.
+   - **Build.** Each part follows from the one before for a reason the viewer can feel: something
+     is followed, grows, or changes. Place after place is only a list. The parts lead to one high
+     point, the moment you would keep if you could keep only one: nothing before it outdoes it, it
+     usually comes late, where the song carries it, and it gets time to be felt.
+   - **Ending.** The last shot has something to do: it answers the opening, turns it around or
+     returns to it. A nice shot that runs until the song stops is not an ending.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
-   one sentence what the video is about. End with what to protect first if time is short.
+   one sentence what the video is about, the third names the hook, the high point and the last
+   picture, with their times. End with what to protect first if time is short.
 6. Read it once as a stranger with a thumb over the screen: what do they see in the first second,
    where do they stop caring, and what is the last picture they keep? Is it still the kind of video
    that was asked for? Improve what is dull, unclear or out of place.

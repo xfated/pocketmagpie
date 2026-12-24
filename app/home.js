@@ -4,7 +4,7 @@ import { NO_CLIPS, notReady, prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
-import { openTracks } from "./tracks.js";
+import { openWorkflows } from "./workflows.js";
 
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
@@ -16,10 +16,10 @@ let seen = "";
 let turns = 0;
 let stops = [];
 
-export async function refresh({ folder, recent, track }) {
+export async function refresh({ folder, recent, workflow }) {
   view ??= build();
   view.trips.hidden = !folder;
-  view.another.hidden = track?.count !== 1;
+  view.another.hidden = workflow?.count !== 1;
   if (!folder) {
     announce("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
       ["Choose a folder", choose],
@@ -75,7 +75,7 @@ function happening(status, pitches, videos) {
       title: "Getting your clips ready",
       text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : null,
-      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop"), "plain"]] : [])] : [],
+      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
   if (talkIsWorking() || status.claude) {
@@ -132,7 +132,7 @@ function build() {
   const hello = el("div", { className: "hello" });
   const planet = el("div", { className: "planet" });
   const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
-  const another = button("plain", "Make another video", openTracks, { id: "home-another" });
+  const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
   $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
   return { hello, planet, trips, another };

@@ -43,8 +43,9 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
     settings = effects.check("text", TITLE)
     made = drawing.layer(settings, (16, 16), 30, 3, cache)
     assert re.fullmatch(r"text-[0-9a-f]{24}", made.stem)
-    work = f"{cache}/work-{made.stem[5:]}"
     words = seen.read_text().split("\n")
+    work = words[0].split()[2]
+    assert work.startswith(f"{cache}/work-")
     launcher = found["launcher"]
     assert (
         words[0]
@@ -64,19 +65,6 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
     with pytest.raises(UserError, match="layer is wrong.*Expected 4 frames"):
         drawing.layer(settings, (16, 16), 30, 4, cache)
     assert not list(cache.glob("work-*"))
-
-
-def test_what_a_stopped_run_left_behind_is_cleared_before_drawing(
-    tmp_path, drawn, monkeypatch
-):
-    monkeypatch.setattr(
-        drawing, "short_fingerprint", lambda value, length: "f" * length
-    )
-    left = tmp_path / f"work-{'f' * 24}"
-    left.mkdir()
-    (left / "old.txt").write_text("left by a run that was stopped")
-    drawing.layer(effects.check("text", TITLE), (16, 16), 30, 3, tmp_path)
-    assert not left.exists()
 
 
 @pytest.mark.parametrize(

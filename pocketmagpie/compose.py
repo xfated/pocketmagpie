@@ -606,7 +606,7 @@ def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
     box = on.layer.inset.box
     frames = range(on.layer.first, on.layer.stop)
     smear: list[inset_canvas.Deviations] = [(0, 0)] * len(frames)
-    if box.motion_blur:
+    if box.motion_blur or box.soft:
         smear = inset_canvas.deviations(box, frames, scene.fps, scene.frame)
     return inset_canvas.Canvas(box, smear, frames.start, scene.fps)
 
@@ -1182,6 +1182,10 @@ TORN_BLUR_OF_WIDTH = 0.7
 MOST_TORN_LEVELS = 100
 
 
+# The noise is drawn no larger than this and enlarged: at 7680 it took 95 s and 4.6 GB.
+FINEST_TORN_NOISE = 1920
+
+
 class NoiseStill(NamedTuple):
     size: tuple[int, int]
     cache: Path
@@ -1189,25 +1193,25 @@ class NoiseStill(NamedTuple):
 
 
 def _torn_edge(
-    matte: str, outline: Outline, frame_height: int, sheet: NoiseStill, label: str
+    matte: str, outline: Outline, frame_height: int, still: NoiseStill, label: str
 ) -> str:
     grown = max(1, round(outline.width * frame_height))
     sigma = TORN_BLUR_OF_WIDTH * grown
-    width, height = sheet.size
+    width, height = still.size
     noise = noise_table(
-        sheet.cache,
+        still.cache,
         width,
         height,
         size=TORN_BEND_OF_HEIGHT * frame_height / height,
         detail=TORN_DETAIL,
         seed=0,
-        rows=height,
+        rows=math.ceil(height * min(1, FINEST_TORN_NOISE / max(still.size))),
     )
     levels = outline.torn * MOST_TORN_LEVELS / 128
     return (
         f"{matte}split[{label}_to_bend][{label}_whole];"
         f"{colour.movie_filter(noise)},format=gray,scale={width}:{height},"
-        f"lut=c0='128+(val-128)*{levels:.4f}',settb=1/{sheet.fps},setpts=0"
+        f"lut=c0='128+(val-128)*{levels:.4f}',settb=1/{still.fps},setpts=0"
         f"[{label}_noise];"
         f"[{label}_to_bend]{_spread('dilation', grown)},"
         f"gblur=sigma={sigma:.4f}[{label}_grown];"
@@ -1225,7 +1229,7 @@ def _outlined(
     label: str,
     cut_to_box: str,
     enlarged: float,
-    sheet: NoiseStill | None = None,
+    still: NoiseStill,
 ) -> tuple[str, str]:
     pixels = 1 if outline.torn else _line_pixels(outline.width, frame_height)
     smoothed = ""
@@ -1233,8 +1237,7 @@ def _outlined(
         matte += f",{_smooth_edge(BLUR_OF_AN_ENLARGED_PIXEL * enlarged, 4)}"
         smoothed = f",{_smooth_edge(LINE_BLUR_OF_HEIGHT * frame_height, 2)}"
     if outline.torn:
-        assert sheet
-        outer = _torn_edge(f"[{label}_to_grow]", outline, frame_height, sheet, label)
+        outer = _torn_edge(f"[{label}_to_grow]", outline, frame_height, still, label)
     else:
         outer = f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}"
     grown = (

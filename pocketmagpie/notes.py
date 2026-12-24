@@ -178,7 +178,7 @@ def remove_note(folder: Folder, clip: str, asked: bool = False) -> bool:
 
 
 def brief(folder: Folder) -> Brief:
-    path = folder.own / "brief.json"
+    path = folder.artifacts / "brief.json"
     return Brief.load(path) if path.exists() else Brief()
 
 
@@ -210,5 +210,5 @@ def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brie
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
         made = saved.model_copy(update=checked | stamp)
-        made.save(folder.own / "brief.json")
+        made.save(folder.artifacts / "brief.json")
     return made

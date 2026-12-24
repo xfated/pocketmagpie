@@ -29,7 +29,7 @@ from pocketmagpie import (
     talk,
     techniques,
     tools,
-    tracks,
+    workflows,
 )
 from pocketmagpie.assemble import Clip, Head, Revision, load_revision
 from pocketmagpie.comments import (
@@ -43,7 +43,7 @@ from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
 from pocketmagpie.picks import pick_rows, waiting_changes
 from pocketmagpie.pitches import pitches
-from pocketmagpie.project import ProjectSettings, project_folder
+from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
@@ -93,7 +93,7 @@ def save_cut(folder, revision, lengths=(2, 2)):
         for n, length in enumerate(lengths, 1)
     ]
     head = Head(alternative="a", revision=revision)
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     settings = ProjectSettings(formats=[FORMAT])
     facts = {"parent": None, "command": "assemble", "clips": clips}
     Revision(**head.model_dump(), **facts, settings=settings).save(
@@ -106,7 +106,7 @@ def save_what_was_seen(folder, words):
     [file, *_] = library(folder).files
     notes = ClipNotes(action_arc=words, camera="static", mood="calm")
     result = ClipResult(clip="c001", start=0, end=3, watched=True, notes=notes)
-    result.save(folder.state / f"cache/watch/{file.id}-0.000-3.000-local.json")
+    result.save(folder.analysis / f"watch/{file.id}-0.000-3.000-local.json")
 
 
 def make_trip(place):
@@ -126,19 +126,17 @@ def make_trip(place):
     save_cut(folder, 1)
     save_cut(folder, 2)
     for number in (1, 2):
-        draft = folder.state / "renders" / DRAFT.format(number)
+        draft = folder.output / DRAFT.format(number)
         video(draft, "90x160", DRAFT_SECONDS, hue=90 * number)
         os.utime(draft, (number, number))
     add_reference_file(folder, "ref", DRAFT_SECONDS, added=1)
     beats = [n / 2 for n in range(2 * DRAFT_SECONDS)]
     bar = Bar(start=0, end=DRAFT_SECONDS, energy=0, band="low")
     Song(duration=DRAFT_SECONDS, beats=beats, downbeats=[0], bars=[bar]).save(
-        project_folder(folder) / "beats.json"
+        folder.artifacts / "beats.json"
     )
     peaks = [0.5] * (10 * DRAFT_SECONDS)
-    Waveform(peaks_per_second=10, peaks=peaks).save(
-        project_folder(folder) / "waveform.json"
-    )
+    Waveform(peaks_per_second=10, peaks=peaks).save(folder.artifacts / "waveform.json")
 
 
 @pytest.fixture
@@ -779,7 +777,7 @@ def test_watch_says_what_is_wrong_with_a_draft(page, address, trip, monkeypatch)
     watch_page = page.locator("#watch")
     message = watch_page.get_by_text("comments.json")
     expect(watch_page).to_contain_text("one place doesn’t look right")
-    listing = project_folder(trip) / "comments.json"
+    listing = trip.artifacts / "comments.json"
     listing.write_text("{")
     expect(message).to_be_visible()
     expect(videos(page)[0]).to_be_visible()
@@ -852,8 +850,8 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
     visit(page, address, "scenes")
 
     expect(checkbox(page, "c001 is in the video")).to_be_visible()
-    wait_for_in(page, lambda: list((folder.state / "proxies").glob("*.mp4")))
-    for proxy in (folder.state / "proxies").glob("*.mp4"):
+    wait_for_in(page, lambda: list((folder.analysis / "proxies").glob("*.mp4")))
+    for proxy in (folder.analysis / "proxies").glob("*.mp4"):
         proxy.unlink()
     expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
     expect(page.get_by_text("Still getting")).to_have_count(0)
@@ -862,7 +860,7 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
 
 
 def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
-    next((trip.state / "proxies").glob("*.mp4")).unlink()
+    next((trip.analysis / "proxies").glob("*.mp4")).unlink()
     page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
     working = {"ready": 2, "total": 3, "working": True}
     answer_with(
@@ -1051,7 +1049,7 @@ def test_another_trip_opens_from_home(page, address, trip, tmp_path):
 
 
 def test_graded_clips_show_before_and_after(page, address, trip):
-    place = project_folder(trip) / "sheets"
+    place = trip.artifacts / "sheets"
     place.mkdir(parents=True, exist_ok=True)
     for name in ("files-ab-1.jpg", "top.jpg"):
         ffmpeg("-f", "lavfi", "-i", "color=red:s=64x36", "-frames:v", "1", place / name)
@@ -1088,7 +1086,7 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     with chat.chat_lock():
         expect(home).to_contain_text("Claude is working")
     keep_pitches(trip, 1)
-    shutil.rmtree(trip.state / "renders")
+    shutil.rmtree(trip.output)
     expect(home).to_contain_text("Claude has 1 idea for you")
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
@@ -1131,9 +1129,9 @@ OFF_THE_SIDE = """() => {
 
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
-    tracks.new_track(trip.root, "W" * 40, copy=True, chat_running=False)
-    tracks.switch_track(trip.root, "first", chat_running=False)
-    tracks.rename_track(trip.root, "first", "M" * 40)
+    workflows.new_workflow(trip.root, "W" * 40, copy=True, chat_running=False)
+    workflows.switch_workflow(trip.root, "first", chat_running=False)
+    workflows.rename_workflow(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
     visit(page, address)
     for name in PAGES:
@@ -1221,7 +1219,7 @@ def test_taking_a_shot_out_names_only_that_shot(page, address, trip, shot):
 
 def render_a_third_draft(trip):
     save_cut(trip, 3)
-    renders = trip.state / "renders"
+    renders = trip.output
     shutil.copy(renders / DRAFT.format(2), renders / DRAFT.format(3))
 
 
@@ -1347,7 +1345,7 @@ def test_clips_that_cannot_be_copied_are_tried_once_and_hide_nothing(
         raise UserError("It is broken.")
 
     monkeypatch.setattr("pocketmagpie.proxies._make", fail)
-    next((trip.state / "proxies").glob("*.mp4")).unlink()
+    next((trip.analysis / "proxies").glob("*.mp4")).unlink()
     asked = []
     page.on("request", lambda each: "/api/prepare" in each.url and asked.append(each))
     visit(page, address)
@@ -1598,12 +1596,12 @@ def test_space_plays_with_the_focus_on_a_clicked_button(page, address, trip):
     expect(button(page, "Half speed")).to_be_visible()
 
 
-def make_another_track(trip):
-    tracks.new_track(trip.root, "Grand", copy=True, chat_running=False)
+def make_another_workflow(trip):
+    workflows.new_workflow(trip.root, "Grand", copy=True, chat_running=False)
     return Folder(trip.root, "grand")
 
 
-def test_a_note_typed_on_one_track_is_never_saved_in_another(page, address, trip):
+def test_a_note_typed_on_one_workflow_is_never_saved_in_another(page, address, trip):
     watch(page, address)
     words = note_box(page)
     words.fill("Only for the first")
@@ -1611,23 +1609,23 @@ def test_a_note_typed_on_one_track_is_never_saved_in_another(page, address, trip
     looking.holding = True
     wait_for_in(page, lambda: looking.routes)
     looking.holding = False
-    grand = make_another_track(trip)
+    grand = make_another_workflow(trip)
 
     words.press("Enter")
 
-    expect(page.get_by_text("Another track was opened")).to_be_visible()
+    expect(page.get_by_text("Another workflow was opened")).to_be_visible()
     assert (comments(trip), comments(grand)) == ([], [])
     with page.expect_navigation():
         looking.release()
     expect(page.locator("#watch")).to_contain_text("No draft yet")
     expect(words).to_be_hidden()
     with page.expect_navigation():
-        tracks.switch_track(trip.root, "first", chat_running=False)
+        workflows.switch_workflow(trip.root, "first", chat_running=False)
     expect(words).to_have_value("Only for the first")
     assert (comments(trip), comments(grand)) == ([], [])
 
 
-def test_a_tick_sent_as_the_track_changes_is_saved_in_neither(page, address, trip):
+def test_a_tick_sent_as_the_workflow_changes_is_saved_in_neither(page, address, trip):
     visit(page, address, "scenes")
     saving = Held(page, "**/api/picks", answered=False)
     saving.holding = True
@@ -1637,7 +1635,7 @@ def test_a_tick_sent_as_the_track_changes_is_saved_in_neither(page, address, tri
     looking.holding = True
     wait_for_in(page, lambda: looking.routes)
     looking.holding = False
-    grand = make_another_track(trip)
+    grand = make_another_workflow(trip)
 
     with page.expect_response("**/api/picks") as answer:
         saving.release()
@@ -1787,9 +1785,9 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
 
     words = cards.nth(3).get_by_placeholder("Type your own answer")
     words.fill("greener")
-    tracks.new_track(trip.root, "Reel", copy=False, chat_running=False)
+    workflows.new_workflow(trip.root, "Reel", copy=False, chat_running=False)
     expect(cards).to_have_count(0)
-    tracks.switch_track(trip.root, "First track", chat_running=False)
+    workflows.switch_workflow(trip.root, "First workflow", chat_running=False)
     words = cards.get_by_placeholder("Type your own answer")
     expect(words).to_have_value("greener")
     expect(button(cards, "Send answer")).to_be_enabled()
@@ -1800,73 +1798,73 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     expect(words).to_have_value("greener")
 
 
-def tracks_button(page, name):
-    return button(page.get_by_role("banner"), f"Track: {name}")
+def workflows_button(page, name):
+    return button(page.get_by_role("banner"), f"Workflow: {name}")
 
 
-def test_a_second_video_is_started_and_tracks_are_switched(page, address, trip):
+def test_a_second_video_is_started_and_workflows_are_switched(page, address, trip):
     visit(page, address)
     button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new track").fill("Grand & scenic")
+    sheet(page).get_by_label("Name of the new workflow").fill("Grand & scenic")
     with page.expect_navigation():
         page.keyboard.press("Enter")
-    expect(tracks_button(page, "Grand & scenic")).to_be_visible()
+    expect(workflows_button(page, "Grand & scenic")).to_be_visible()
     expect(page.locator("#home")).to_contain_text("Your clips are ready")
     expect(button(page, "Make another video")).to_be_hidden()
     page.goto(f"http://{address}/#watch")
-    tracks_button(page, "Grand & scenic").click()
+    workflows_button(page, "Grand & scenic").click()
     expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")
     with page.expect_navigation():
         sheet(page).get_by_role(
-            "button", name=re.compile("First track.*2 drafts")
+            "button", name=re.compile("First workflow.*2 drafts")
         ).click()
-    expect(tracks_button(page, "First track")).to_be_visible()
+    expect(workflows_button(page, "First workflow")).to_be_visible()
     expect(page.locator("#watch")).to_contain_text("Draft 2")
-    assert tracks.listing(trip.root)["tracks"][0]["current"]
+    assert workflows.listing(trip.root)["workflows"][0]["current"]
 
 
-def test_a_new_track_can_begin_as_a_copy(page, address, trip):
+def test_a_new_workflow_can_begin_as_a_copy(page, address, trip):
     visit(page, address)
     button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new track").fill("Slower")
+    sheet(page).get_by_label("Name of the new workflow").fill("Slower")
     sheet(page).get_by_label("Begin with a copy").check()
     with page.expect_navigation():
         button(sheet(page), "Start").click()
-    expect(tracks_button(page, "Slower")).to_be_visible()
+    expect(workflows_button(page, "Slower")).to_be_visible()
     copied = load_revision(Folder(trip.root, "slower"))
     assert copied.clips == load_revision(trip).clips
 
 
-def test_a_track_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
+def test_a_workflow_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
     visit(page, address)
     button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new track").fill("first track")
+    sheet(page).get_by_label("Name of the new workflow").fill("first workflow")
     button(sheet(page), "Start").click()
-    expect(sheet(page)).to_contain_text("Another track has that name already")
-    assert len(tracks.listing(trip.root)["tracks"]) == 1
+    expect(sheet(page)).to_contain_text("Another workflow has that name already")
+    assert len(workflows.listing(trip.root)["workflows"]) == 1
 
 
 def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(
     page, address, trip, monkeypatch
 ):
-    make_another_track(trip)
+    make_another_workflow(trip)
     monkeypatch.setattr(chat, "is_running_in_a_terminal", lambda: True)
     visit(page, address, f"watch/{DRAFT.format(1)}")
-    tracks_button(page, "Grand").click()
+    workflows_button(page, "Grand").click()
     with page.expect_navigation():
-        sheet(page).get_by_role("button", name=re.compile("First track")).click()
+        sheet(page).get_by_role("button", name=re.compile("First workflow")).click()
     expect(page.get_by_role("status")).to_have_text("Claude carries on in Grand.")
     assert page.url.endswith("#watch")
 
 
-def test_starting_a_track_ends_at_home_even_when_its_answer_is_late(
+def test_starting_a_workflow_ends_at_home_even_when_its_answer_is_late(
     page, address, trip
 ):
     visit(page, address, "watch")
-    make_another_track(trip)
-    tracks_button(page, "Grand").click()
-    sheet(page).get_by_label("Name of the new track").fill("Third")
-    starting = Held(page, "**/api/tracks/new")
+    make_another_workflow(trip)
+    workflows_button(page, "Grand").click()
+    sheet(page).get_by_label("Name of the new workflow").fill("Third")
+    starting = Held(page, "**/api/workflows/new")
     starting.holding = True
     page.keyboard.press("Enter")
     wait_for_in(page, lambda: starting.routes)
@@ -1875,33 +1873,33 @@ def test_starting_a_track_ends_at_home_even_when_its_answer_is_late(
     assert len(starting.routes) == 1
     with page.expect_navigation(url="**/#home"):
         starting.release()
-    expect(tracks_button(page, "Third")).to_be_visible()
+    expect(workflows_button(page, "Third")).to_be_visible()
 
 
 def test_the_menu_shows_new_names_after_a_switch_fails(page, address, trip):
-    make_another_track(trip)
+    make_another_workflow(trip)
     visit(page, address)
-    tracks_button(page, "Grand").click()
-    old = sheet(page).get_by_role("button", name=re.compile("First track"))
+    workflows_button(page, "Grand").click()
+    old = sheet(page).get_by_role("button", name=re.compile("First workflow"))
     expect(old).to_be_visible()
-    tracks.rename_track(trip.root, "first", "Couple")
+    workflows.rename_workflow(trip.root, "first", "Couple")
     old.click()
-    expect(sheet(page)).to_contain_text("There is no such track")
+    expect(sheet(page)).to_contain_text("There is no such workflow")
     expect(sheet(page)).to_contain_text("Couple")
 
 
 def test_a_failed_switch_does_not_open_a_closed_menu_again(page, address, trip):
-    make_another_track(trip)
+    make_another_workflow(trip)
     visit(page, address)
-    tracks_button(page, "Grand").click()
-    switching = Held(page, "**/api/tracks/switch", answered=False)
+    workflows_button(page, "Grand").click()
+    switching = Held(page, "**/api/workflows/switch", answered=False)
     switching.holding = True
-    sheet(page).get_by_role("button", name=re.compile("First track")).click()
+    sheet(page).get_by_role("button", name=re.compile("First workflow")).click()
     wait_for_in(page, lambda: switching.routes)
     page.keyboard.press("Escape")
-    tracks.rename_track(trip.root, "first", "Couple")
+    workflows.rename_workflow(trip.root, "first", "Couple")
     switching.release()
-    expect(page.get_by_role("status")).to_contain_text("There is no such track")
+    expect(page.get_by_role("status")).to_contain_text("There is no such workflow")
     expect(sheet(page)).to_be_hidden()
 
 

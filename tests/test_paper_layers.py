@@ -15,14 +15,14 @@ BARE = {"crumple": 0, "rim": 0, "shadow": 0, "rough": 0, "shape": "circle"}
 shot = partial(whole_shot, frames=FRAMES)
 
 
-def made(cache, frame=SIZE, frames=FRAMES, **settings) -> np.ndarray:
+def made(cache, frame=SIZE, **settings) -> np.ndarray:
     return joined(
         cache,
         "paper_layers",
         BEFORE,
         NEXT,
         frame=frame,
-        frames=frames,
+        frames=FRAMES,
         **settings,
     )
 

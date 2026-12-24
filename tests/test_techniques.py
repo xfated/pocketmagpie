@@ -177,7 +177,7 @@ def test_a_placed_technique_builds(folder):
     )
     lengths = {file.id: file.video.duration for file in library(folder).files}
     shots = {"shots": [], "lengths": lengths}
-    (folder.state / "project/shots.json").write_text(json.dumps(shots))
+    (folder.analysis / "shots.json").write_text(json.dumps(shots))
     plan = pmag("build")
     second, third = placed["fragment"]["clips"]
     plan["clips"] = [plan["clips"][0], second, third | {"in": 1.0}]

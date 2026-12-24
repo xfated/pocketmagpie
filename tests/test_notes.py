@@ -20,7 +20,7 @@ def folder(tmp_path):
         File(id=id, path=f"{id}.mp4", copies=[], kind="video", video=video, clip=clip)
         for id, clip in (("a", "c001"), ("b", "c002"), ("c", "c003"))
     ]
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     return folder
 
 
@@ -49,9 +49,9 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
     assert any(a.command == "status --json" for a in activities(folder))
 
-    library = Library.load(folder.state / "library.json")
+    library = Library.load(folder.analysis / "library.json")
     library.files[1].id = "b2"
-    library.save(folder.state / "library.json")
+    library.save(folder.analysis / "library.json")
     assert [c.get("note") for c in listed()] == [None, None, None]
     old = json.loads((folder.state / "notes.json").read_text())["notes"]
     assert old["b"]["text"] == "Waves at dusk."
@@ -207,7 +207,7 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
     assert emptied["occasion"] == ""
     assert emptied["mood"] == "warm"
     assert brief_json() == emptied
-    saved = json.loads((folder.state / "brief.json").read_text())
+    saved = json.loads((folder.artifacts / "brief.json").read_text())
     assert saved["actor"] == "you-terminal"
     commands = [a.command for a in activities(folder)]
     assert "brief set --occasion <text> --person --person --person" in commands
@@ -240,7 +240,7 @@ def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_saved(
     assert "Cliffs" not in result.stderr
     for a in activities(folder):
         assert "Cliffs" not in a.command + a.result
-    assert not (folder.state / "brief.json").exists()
+    assert not (folder.artifacts / "brief.json").exists()
 
 
 def test_the_permission_for_one_pass_is_kept_until_it_is_taken_back(folder):

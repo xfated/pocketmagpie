@@ -6,7 +6,6 @@ from pocketmagpie import tags
 from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_files
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
-from pocketmagpie.project import project_folder
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
@@ -122,7 +121,7 @@ def scene_cards(
 
 def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
     made: dict[CutKey, datetime] = {}
-    for line in Edit.load_lines(project_folder(folder) / HISTORY):
+    for line in Edit.load_lines(folder.artifacts / HISTORY):
         saved: CutKey = (line.alternative, line.revision)
         made[saved] = min(line.at, made.get(saved, line.at))
     rendered_first: dict[CutKey, datetime] = {}

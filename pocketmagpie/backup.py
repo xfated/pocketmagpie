@@ -4,14 +4,17 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import time
 import unicodedata
 import zipfile
 import zlib
 from collections import defaultdict
-from contextlib import ExitStack
+from collections.abc import Collection, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from importlib.metadata import version as package_version
 from pathlib import Path, PurePosixPath
 from typing import IO, Literal
@@ -30,25 +33,26 @@ from pocketmagpie.state import (
     Config,
     Folder,
     State,
-    Tracks,
     UserError,
+    Workflows,
     active_folder,
     active_root,
     add_own_file,
+    cleaned_folders,
     config,
     config_path,
     file_sha256,
     locked,
     refuse_devices,
     tilde,
-    tracks_path,
+    workflows_path,
     write_atomically,
     write_new,
 )
-from pocketmagpie.tracks import (
-    add_tracks,
-    adds_tracks,
-    checked_track_name,
+from pocketmagpie.workflows import (
+    add_workflows,
+    adds_workflows,
+    checked_workflow_name,
     holds_work,
 )
 
@@ -70,9 +74,10 @@ NEVER_EXPORTED = (
 PROJECT_NEVER_EXPORTED = ("activity.jsonl", APPROVALS_FILE)
 CHAT_SUFFIX = ".jsonl"
 STATE_FOLDER = ".pocketmagpie"
-TRACKS_NAME = "project/tracks.json"
+WORKFLOWS_NAME = "project/workflows.json"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
 CHUNK_BYTES = 1 << 20
+FORMAT_BEFORE_WORKFLOWS = 1
 FILE_MODE = 0o644
 
 Source = Path | bytes
@@ -85,7 +90,7 @@ class Entry(State):
 
 
 class Manifest(State):
-    format: Literal[1]
+    format: Literal[1, 2]
     made: AwareDatetime
     pmag: str
     everything: bool
@@ -145,14 +150,16 @@ def skipped(name: str, *, top: bool, skip_tops: tuple[str, ...]) -> bool:
     )
 
 
-def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], list[str]]:
+def walked(
+    root: Path, skip_tops: tuple[str, ...], left_out: Collection[Path]
+) -> tuple[dict[str, Path], list[str]]:
     found: dict[str, Path] = {}
     links: list[str] = []
     for parent, folders, files in root.walk():
         top = parent == root
         for name in [*folders, *files]:
             path = parent / name
-            if skipped(name, top=top, skip_tops=skip_tops):
+            if path in left_out or skipped(name, top=top, skip_tops=skip_tops):
                 continue
             relative = path.relative_to(root).as_posix()
             if path.is_symlink():
@@ -163,15 +170,20 @@ def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], lis
             name
             for name in folders
             if not (parent / name).is_symlink()
+            and parent / name not in left_out
             and not skipped(name, top=top, skip_tops=skip_tops)
         ]
     return found, links
 
 
 def chosen(
-    part: str, root: Path, skip_tops: tuple[str, ...], suffix: str = ""
+    part: str,
+    root: Path,
+    skip_tops: tuple[str, ...],
+    suffix: str = "",
+    left_out: Collection[Path] = (),
 ) -> tuple[dict[str, Source], list[str]]:
-    found, links = walked(root, skip_tops) if root.is_dir() else ({}, [])
+    found, links = walked(root, skip_tops, left_out) if root.is_dir() else ({}, [])
     return (
         {
             f"{part}/{name}": path
@@ -226,8 +238,13 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
     project_label: str | None = None
     if project:
         folder = active_folder()
-        skip = (*PROJECT_NEVER_EXPORTED, *(() if everything else CLEANABLE))
-        files, project_links = chosen("project", folder.state, skip)
+        remade = {each for name in CLEANABLE for each in cleaned_folders(folder, name)}
+        files, project_links = chosen(
+            "project",
+            folder.state,
+            PROJECT_NEVER_EXPORTED,
+            left_out=() if everything else remade,
+        )
         sources |= files
         links += project_links
         project_label = project_name(folder)
@@ -252,7 +269,7 @@ def write_zip(
             for name, source in sorted(sources.items()):
                 entries[name] = add_member(archive, name, source)
             manifest = Manifest(
-                format=1,
+                format=2,
                 made=datetime.now().astimezone(),
                 pmag=package_version("pocketmagpie"),
                 everything=everything,
@@ -502,28 +519,55 @@ def write_member(
     write(target, lambda file: verified_copy(archive, name, entry, file), root_of(name))
 
 
-def _more_tracks(
+def _more_workflows(
     archive: zipfile.ZipFile,
     manifest: Manifest,
     statuses: dict[str, Status],
     starts_empty: bool,
-) -> Tracks | None:
-    if statuses.get(TRACKS_NAME) not in ("new", "differs"):
+) -> Workflows | None:
+    if statuses.get(WORKFLOWS_NAME) not in ("new", "differs"):
         return None
-    if manifest.files[TRACKS_NAME].bytes > MAX_STATE_FILE_BYTES:
-        raise refuse_zip("The zip's list of tracks is too big")
+    if manifest.files[WORKFLOWS_NAME].bytes > MAX_STATE_FILE_BYTES:
+        raise refuse_zip("The zip's list of workflows is too big")
     try:
-        theirs = Tracks.model_validate_json(archive.read(TRACKS_NAME))
-        for track in theirs.tracks:
-            checked_track_name(track.name)
+        theirs = Workflows.model_validate_json(archive.read(WORKFLOWS_NAME))
+        for workflow in theirs.workflows:
+            checked_workflow_name(workflow.name)
     except (ValidationError, UserError):
-        raise refuse_zip("The zip's list of tracks is broken") from None
-    if not starts_empty and not adds_tracks(active_root(), theirs):
-        statuses[TRACKS_NAME] = "same"
+        raise refuse_zip("The zip's list of workflows is broken") from None
+    if not starts_empty and not adds_workflows(active_root(), theirs):
+        statuses[WORKFLOWS_NAME] = "same"
         return None
     theirs.claude = None
-    del statuses[TRACKS_NAME]
+    del statuses[WORKFLOWS_NAME]
     return theirs
+
+
+@contextmanager
+def in_this_layout(
+    archive: zipfile.ZipFile, manifest: Manifest
+) -> Iterator[tuple[zipfile.ZipFile, Manifest]]:
+    with tempfile.TemporaryDirectory() as made:
+        scratch = Path(made).resolve()
+        size = sum(entry.bytes for entry in manifest.files.values())
+        refuse_full_disks([(scratch, 2 * size)])
+        roots = {part: scratch / part / STATE_FOLDER for part in PARTS}
+        for name, entry in manifest.files.items():
+            part, _, rest = name.partition("/")
+            copy = partial(verified_copy, archive, name, entry)
+            write_new(roots[part] / rest, copy)
+        try:
+            if roots["project"].exists():
+                Folder(roots["project"].parent)
+        except (UserError, OSError):
+            raise refuse_zip("The zip's project can't be read") from None
+        sources: dict[str, Source] = {}
+        for part, root in roots.items():
+            sources |= chosen(part, root, ())[0]
+        moved = scratch / "moved.zip"
+        write_zip(moved, sources, manifest.everything, manifest.project)
+        with zipfile.ZipFile(moved) as now:
+            yield now, read_manifest(now)
 
 
 def import_all(
@@ -541,6 +585,8 @@ def import_all(
         if with_project:
             refuse_other_project(manifest)
         checked_names(archive, manifest)
+        if with_project and manifest.format == FORMAT_BEFORE_WORKFLOWS:
+            archive, manifest = stack.enter_context(in_this_layout(archive, manifest))
         with open(os.devnull, "wb") as discard:
             for name, entry in manifest.files.items():
                 verified_copy(archive, name, entry, discard)
@@ -549,7 +595,7 @@ def import_all(
                 stack.enter_context(locked(lock))
         statuses, targets, left_out = planned(archive, manifest, with_project)
         starts_empty = with_project and not holds_work(Folder(active_root()))
-        more_tracks = _more_tracks(archive, manifest, statuses, starts_empty)
+        more_workflows = _more_workflows(archive, manifest, statuses, starts_empty)
         result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")
@@ -570,8 +616,8 @@ def import_all(
             [(root_of(name), manifest.files[name].bytes) for name in writing]
             + [(home_root(), targets[name].stat().st_size) for name in result.replaced]
         )
-        if more_tracks:
-            result.added.append(TRACKS_NAME)
+        if more_workflows:
+            result.added.append(WORKFLOWS_NAME)
         if dry_run:
             return result
         backup = home_root() / "backups" / f"import-{stamp()}"
@@ -599,9 +645,9 @@ def import_all(
                 f"{backed_up(result.backup)} "
                 "Fix: deal with that, then run pmag import again."
             ) from error
-        if more_tracks:
+        if more_workflows:
             if starts_empty:
-                more_tracks.save(tracks_path(active_root()))
+                more_workflows.save(workflows_path(active_root()))
             else:
-                add_tracks(active_root(), more_tracks)
+                add_workflows(active_root(), more_workflows)
         return result

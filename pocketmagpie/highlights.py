@@ -2,6 +2,7 @@ from typing import NamedTuple
 
 from pydantic import Field
 
+from pocketmagpie.analyse import analysed, load_shots
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
 from pocketmagpie.picks import pick_rows
@@ -51,6 +52,12 @@ class ClipHighlights(State):
     )
 
 
+class LeftOut(State):
+    clip: str
+    must_use: bool = Field(False, description="The owner ticked it.")
+    what: str | None = None
+
+
 class Change(State):
     at: Seconds
     louder: float = Field(description="In dB. Below 0 it gets quieter.")
@@ -76,6 +83,11 @@ class Highlights(State):
     brief: dict[str, str | list[str]]
     song: SongHighlights | None
     clips: list[ClipHighlights]
+    left_out: list[LeftOut] = Field(
+        [],
+        description="Clips not shown, to keep the pictures few. Any of them can be "
+        "asked for by name.",
+    )
     unreadable: list[str] = Field(
         [], description="Clips left out because they have no small copy yet."
     )
@@ -92,11 +104,11 @@ def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
     ]
 
 
-def _refuse_too_many(files: list[File], most: int) -> None:
+def _refuse_too_many_names(files: list[File], most: int) -> None:
     if len(files) > most:
         raise UserError(
-            f"{len(files)} clips are too many to plan from at once. Fix: name the "
-            f"best ones, at most {most}, such as pmag highlights c003 c014"
+            f"{len(files)} clips are too many to plan from at once. Fix: name at most "
+            f"{most}"
         )
 
 
@@ -137,6 +149,36 @@ def _known(folder: Folder, files: list[File]) -> Known:
         if row.by == "you" and row.ticked
     }
     return Known(ticked, notes, moments, seen)
+
+
+def _best_clips(
+    folder: Folder, files: list[File], known: Known, most: int
+) -> list[File]:
+    shots = load_shots(folder).shots if analysed(folder) else []
+    best_first = list(dict.fromkeys(shot.file for shot in shots))
+    rank = {file: place for place, file in enumerate(best_first)}
+    ranked = sorted(
+        files,
+        key=lambda file: (
+            file.id not in known.ticked,
+            file.id not in known.moments,
+            rank.get(file.id, len(rank)),
+        ),
+    )
+    best = {file.id for file in ranked[:most]}
+    return [file for file in files if file.id in best]
+
+
+def _left_out(file: File, known: Known) -> LeftOut:
+    assert file.clip
+    said = [known.notes.get(file.id)]
+    said += [moment.what for moment in known.moments.get(file.id, [])]
+    said += [seen.what for seen in known.seen.get(file.clip, [])]
+    return LeftOut(
+        clip=file.clip,
+        must_use=file.id in known.ticked,
+        what=next(filter(None, said), None),
+    )
 
 
 def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights:
@@ -205,13 +247,17 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
 def highlights(folder: Folder, names: list[str]) -> Highlights:
     files = _chosen_clips(folder, names)
     readable = [file for file in files if names or proxy_path(folder, file).exists()]
-    _refuse_too_many(readable, folder_settings(folder).highlights.most_clips)
+    most = folder_settings(folder).highlights.most_clips
+    if names:
+        _refuse_too_many_names(readable, most)
     wishes = brief(folder).model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
     known = _known(folder, readable)
+    chosen = _best_clips(folder, readable, known, most)
     return Highlights(
         length=project_settings(folder).length,
         brief={name: value for name, value in wishes.items() if value},
         song=_song_highlights(folder),
-        clips=[_clip_highlights(folder, file, known) for file in readable],
+        clips=[_clip_highlights(folder, file, known) for file in chosen],
+        left_out=[_left_out(file, known) for file in readable if file not in chosen],
         unreadable=[file.clip for file in files if file.clip and file not in readable],
     )

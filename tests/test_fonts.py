@@ -207,7 +207,8 @@ def test_installed_fonts_and_letters_a_font_may_lack_make_a_recipe_not_exact():
     def cut(font, *more, words="Hi", labels=False):
         settings = {"font": font, "fonts": list(more), "words": words}
         use = SimpleNamespace(effect="text", settings=settings)
-        clip = SimpleNamespace(making_of=SimpleNamespace(labels=labels))
+        then = SimpleNamespace(transition="cut", settings={})
+        clip = SimpleNamespace(making_of=SimpleNamespace(labels=labels), then=then)
         return SimpleNamespace(effects=[use], clips=[clip])
 
     where = SimpleNamespace(encoder="libx264")

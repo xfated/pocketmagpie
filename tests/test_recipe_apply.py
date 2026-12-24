@@ -78,14 +78,16 @@ def made(shared_template):
             pmag("render")
 
     root = shared_template("recipe_apply", build)
-    [video] = (root / ".pocketmagpie/renders").glob("*.mp4")
+    [video] = (root / ".pocketmagpie/workflows/first/output").glob("*.mp4")
     return root, str(video)
 
 
 @pytest.fixture
 def source(made, tmp_path):
     root = shutil.copytree(made[0], tmp_path / "Source")
-    return open_folder(root), root / ".pocketmagpie/renders" / made[1].rsplit("/", 1)[1]
+    return open_folder(root), root / ".pocketmagpie/workflows/first/output" / made[
+        1
+    ].rsplit("/", 1)[1]
 
 
 @pytest.fixture
@@ -174,7 +176,7 @@ def test_applying_a_recipe_to_new_footage_lays_what_carries_over_and_leaves_the_
         "moves": 0,
     }
     assert result["warnings"] == []
-    assert list((target.state / "renders").glob("*.mp4"))
+    assert list((target.output).glob("*.mp4"))
     assert not (target.root / "Exports").exists()
 
 
@@ -354,7 +356,7 @@ def test_a_song_that_is_not_in_the_library_is_refused_before_anything_runs(
     assert "song is not in the song library" in result.stderr
     assert "Fix: " in result.stderr
     assert scan_step(other).stamp() == stamp
-    assert not (other.state / "project/edits").exists()
+    assert not (other.artifacts / "edits").exists()
 
 
 def test_a_dry_run_lists_steps_and_writes_nothing(source, target):

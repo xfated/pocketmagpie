@@ -18,7 +18,6 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import (
     Folder,
@@ -83,7 +82,7 @@ class Comments(State):
 
 
 def _path(folder: Folder) -> Path:
-    return project_folder(folder) / "comments.json"
+    return folder.artifacts / "comments.json"
 
 
 def _saved(folder: Folder) -> Comments:
@@ -101,7 +100,7 @@ def _next_id(saved: Comments) -> int:
 
 @contextmanager
 def _changing(folder: Folder) -> Iterator[Comments]:
-    with locked(project_folder(folder) / "stamps/comments.lock"):
+    with locked(folder.artifacts / "stamps/comments.lock"):
         saved = _saved(folder)
         saved.next_id = _next_id(saved)
         yield saved
@@ -210,7 +209,7 @@ def _made_at(folder: Folder, head: Head) -> datetime | None:
     return min(
         (
             each.at
-            for each in Edit.load_lines(project_folder(folder) / HISTORY)
+            for each in Edit.load_lines(folder.artifacts / HISTORY)
             if (each.alternative, each.revision) == (head.alternative, head.revision)
         ),
         default=None,

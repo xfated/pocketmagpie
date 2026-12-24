@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from pocketmagpie.notes import checked_text
-from pocketmagpie.project import project_folder
 from pocketmagpie.state import Folder, State, UserError, locked, replace_file
 
 LONGEST_PLAN = 40_000
@@ -13,7 +12,7 @@ class Plan(State):
 
 
 def _folder(folder: Folder) -> Path:
-    return project_folder(folder) / "plans"
+    return folder.artifacts / "plans"
 
 
 def _path(folder: Folder, number: int) -> Path:
@@ -27,7 +26,7 @@ def _numbers(folder: Folder) -> list[int]:
 
 def save_plan(folder: Folder, text: str) -> Plan:
     text = checked_text(text, LONGEST_PLAN, "A plan", minimum=1, lines=True)
-    with locked(project_folder(folder) / "stamps/plans.lock"):
+    with locked(folder.artifacts / "stamps/plans.lock"):
         number = max(_numbers(folder), default=0) + 1
         replace_file(_path(folder, number), text.encode())
     return Plan(id=number, text=text)

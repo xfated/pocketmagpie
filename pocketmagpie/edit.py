@@ -71,7 +71,6 @@ from pocketmagpie.project import (
     ProjectSettings,
     SongSettings,
     change_settings,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, left_out_problem
@@ -348,7 +347,7 @@ class Laid(State):
         "the box's largest scale (0.0015, at most 0.02), colour white; {} takes both. None where the matte "
         "meets the edge of the box. torn (0) above 0 makes it the edge of torn paper, the "
         "higher the more ragged: the whole line then lies outside the matte, as on a "
-        "paper cut-out, about 0.01 wide. Needs a matte without soft.",
+        "paper cut-out. A width of 0.008 reads as paper. Needs a matte without soft.",
     )
     grade: Grade = Field(
         default_factory=Grade,
@@ -863,7 +862,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         try:
             new = step.run(work)
         except BaseException:
-            settings.save(project_folder(folder) / "project.json")
+            settings.save(folder.artifacts / "project.json")
             raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)
@@ -1371,6 +1370,16 @@ def _matte_over_problem(each: Laid) -> str | None:
     return None
 
 
+def _soft_problem(each: Laid) -> str | None:
+    fixed = "window" if each.window else "matte_over frame"
+    if each.box.soft and (each.window or each.matte_over == "frame"):
+        return (
+            f"soft in the box is not allowed with {fixed}, whose picture and edge "
+            f"can't blur together. Fix: leave out soft, or {fixed}"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("rotation", "motion_blur"):
@@ -1437,6 +1446,7 @@ def _inset(
         or _shadow_problem(each)
         or _outline_problem(each)
         or _print_problem(each)
+        or _soft_problem(each)
     ):
         return refuse(problem)
     each = _held(each, file)

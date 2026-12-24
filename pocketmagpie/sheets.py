@@ -53,7 +53,6 @@ from pocketmagpie.moments import (
 from pocketmagpie.notes import brief
 from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.reference import (
     ReferenceShot,
@@ -201,7 +200,7 @@ def frame_sheet(
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
-        project_folder(folder)
+        folder.artifacts
         / "sheets"
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
@@ -308,7 +307,7 @@ def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
     columns = max(3, math.ceil(math.sqrt(len(cells))))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     path = (
-        project_folder(folder)
+        folder.artifacts
         / "sheets"
         / f"check-{result.moments[0].id}-{result.moments[-1].id}-{len(cells)}.jpg"
     )
@@ -346,7 +345,7 @@ def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
         )
         for scene in shown
     ]
-    path = project_folder(folder) / "sheets" / f"{clip}-scenes.jpg"
+    path = folder.artifacts / "sheets" / f"{clip}-scenes.jpg"
     replace_file(path, _jpg(_sheet(moments, columns, box)))
     return SceneSheet(
         clip=clip,
@@ -427,7 +426,7 @@ def _video_stills(
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
-        project_folder(folder)
+        folder.artifacts
         / "sheets"
         / f"{name}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
@@ -561,7 +560,7 @@ def _spot_still(folder: Folder, comment: Comment) -> str | None:
     if picture is None:
         return None
     _mark(picture, comment.x, comment.y)
-    path = project_folder(folder) / "sheets" / f"comment-{comment.id}.jpg"
+    path = folder.artifacts / "sheets" / f"comment-{comment.id}.jpg"
     replace_file(path, _jpg(picture))
     return str(share_sheet(folder, path))
 
@@ -1101,7 +1100,7 @@ def _still_sheet(folder: Folder, draft: DraftVideo, group: list[Vetted]) -> str:
         )
     ]
     key = short_fingerprint([each.fingerprint for each in group])
-    path = project_folder(folder) / "sheets" / f"vet-{group[0].place.id}-{key}.jpg"
+    path = folder.artifacts / "sheets" / f"vet-{group[0].place.id}-{key}.jpg"
     replace_file(path, _jpg(_cells(cells, VET_COLUMNS, box, VET_GREY)))
     return str(share_sheet(folder, path))
 
@@ -1119,8 +1118,7 @@ def _draw_pair_sheets(
     deadline: float,
 ) -> None:
     step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
-    in_turn = partial(render_lock, step, settings, VET_HOLDS_THE_RENDER_LOCK)
+    in_turn = partial(render_lock, folder, step, VET_HOLDS_THE_RENDER_LOCK)
     with cancellable(step.stamps), vetting(step.stamps):
         for number, each in enumerate(undrawn):
             if number and monotonic() >= deadline:
@@ -1196,12 +1194,17 @@ def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]
 def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
     key = short_fingerprint(each.fingerprint)
     ending = "" if shows else "-nothing"
-    return project_folder(folder) / "sheets" / f"vet-pair-{key}{ending}.jpg"
+    return folder.artifacts / "sheets" / f"vet-pair-{key}{ending}.jpg"
 
 
 def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
     paths = [_pair_sheet_path(folder, each, shows=shows) for shows in (True, False)]
     return next((path for path in paths if path.exists()), None)
+
+
+def still_picture(still: Still, size: PlannedSize, fps: float) -> Picture:
+    whole = size.width, size.height
+    return first_frame(still.video, _moment(still.frame, fps), [], whole)
 
 
 def _draw_pair_sheet(
@@ -1215,7 +1218,7 @@ def _draw_pair_sheet(
     whole = size.width, size.height
 
     def picture(still: Still) -> Picture:
-        return first_frame(still.video, _moment(still.frame, fps), [], whole)
+        return still_picture(still, size, fps)
 
     frames = each.place.frames
     with ThreadPoolExecutor() as threads:
@@ -1274,7 +1277,7 @@ def contact_sheet(
             moments.append((proxy, middle, f"{shot.id} {shot.total:.2f}"))
     if not moments:
         raise UserError("There are no shots to show. Fix: add clips to the project.")
-    path = project_folder(folder) / "sheets" / f"{'draft' if draft else 'top'}.jpg"
+    path = folder.artifacts / "sheets" / f"{'draft' if draft else 'top'}.jpg"
     columns = math.ceil(math.sqrt(len(moments)))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
@@ -1429,7 +1432,7 @@ def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
         caption = f"{place}  {saved.start + number / saved.fps:.2f}s{empty}"
         crop = crop_around(nearest_box(boxes, number), size, width, height)
         cells.append((caption, _pair(picture, saved.matte(number), crop, pane)))
-    path = project_folder(folder) / "sheets" / f"cutouts-{Path(report.path).stem}.jpg"
+    path = folder.artifacts / "sheets" / f"cutouts-{Path(report.path).stem}.jpg"
     box = (2 * pane[0] + GAP_PIXELS, pane[1])
     replace_file(path, _jpg(_cells(cells, columns, box)))
     return share_sheet(folder, path)
@@ -1504,7 +1507,7 @@ class GradeSheet(State):
 def grade_sheet(folder: Folder) -> GradeSheet:
     cut = load_revision(folder)
     name = f"grade-{cut.alternative}-{cut.revision}.jpg"
-    path = project_folder(folder) / "sheets" / name
+    path = folder.artifacts / "sheets" / name
     if path.exists() and not any(clip.zones for clip in cut.clips):
         return GradeSheet(file=str(share_sheet(folder, path)), warnings=[])
     names = [f"Clip {number}" for number in range(1, len(cut.clips) + 1)]
@@ -1516,7 +1519,7 @@ def grade_sheet(folder: Folder) -> GradeSheet:
 
 
 def write_sheet(folder: Folder, name: str, picture: Picture) -> str:
-    path = project_folder(folder) / "sheets" / name
+    path = folder.artifacts / "sheets" / name
     replace_file(path, _jpg(picture))
     return str(share_sheet(folder, path))
 
@@ -1722,10 +1725,9 @@ def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness:
         first + count // 2 for first, count in zip(borders, counts, strict=False)
     ]
     step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
     with (
         cancellable(step.stamps),
-        render_lock(step, settings, MEASURING_HOLDS_THE_RENDER_LOCK),
+        render_lock(folder, step, MEASURING_HOLDS_THE_RENDER_LOCK),
     ):
         plain = reel_frames(folder, _without_grading(cut), size.format, middles)
     return Brightness(

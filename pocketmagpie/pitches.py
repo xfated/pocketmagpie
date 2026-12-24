@@ -17,7 +17,6 @@ from pocketmagpie.moments import Footage, checked_since, footage
 from pocketmagpie.notes import checked_text
 from pocketmagpie.plans import require_plan
 from pocketmagpie.presets import check_formats, presets
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.sheets import MAX_STILLS, check_command, storyboard_sheet
 from pocketmagpie.state import (
@@ -162,11 +161,11 @@ class Pitches(State):
 
 
 def _path(folder: Folder) -> Path:
-    return project_folder(folder) / "pitches/pitches.json"
+    return folder.artifacts / "pitches/pitches.json"
 
 
 def _sheet_path(folder: Folder, number: int) -> Path:
-    return project_folder(folder) / f"pitches/pitch-{number}.jpg"
+    return folder.artifacts / f"pitches/pitch-{number}.jpg"
 
 
 def pitches(folder: Folder) -> list[Pitch]:
@@ -176,7 +175,7 @@ def pitches(folder: Folder) -> list[Pitch]:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[list[Pitch]]:
-    with locked(project_folder(folder) / "stamps/pitches.lock"):
+    with locked(folder.artifacts / "stamps/pitches.lock"):
         kept = pitches(folder)
         yield kept
         Pitches(pitches=kept).save(_path(folder))

@@ -157,11 +157,10 @@ def strips(
         on.fps,
         on.cache,
     )
-    chains = ["[b]split[strips_last][strips_next]"]
     if print:
-        chains += _printed(on, print)
+        chains = ["[b]split[strips_last][strips_next]", *_printed(on, print)]
     else:
-        chains.append("[strips_next]null[strips_shown]")
+        chains = ["[b]split[strips_last][strips_shown]"]
     mirrored = (cut.height - on.height) // 2
     faces = "".join(f"[strips_{number}_face]" for number in range(count))
     chains.append(

@@ -15,13 +15,21 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import health, machines, pipeline, render, state, tools, tracks
+from pocketmagpie import health, machines, pipeline, render, state, tools, workflows
 from pocketmagpie.assemble import Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record, cancellable
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import Busy, Folder, activities, is_locked, locked, open_folder
+from pocketmagpie.state import (
+    Busy,
+    Folder,
+    FolderSettings,
+    activities,
+    is_locked,
+    locked,
+    open_folder,
+)
 
 NOW = datetime.now().astimezone()
 
@@ -51,13 +59,13 @@ def test_every_move_is_allowed_or_refused():
 def folder(tmp_path, monkeypatch):
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
-    Library(files=[]).save(folder.state / "library.json")
+    Library(files=[]).save(folder.analysis / "library.json")
     cut(folder, 1)
     (folder.root / "made").write_text("")
 
     def make(folder, revision, name, check, *, final):
         check()
-        assert is_locked(folder.state / "project/stamps/edit.lock") == final
+        assert is_locked(folder.artifacts / "stamps/edit.lock") == final
         path = folder.root / "made"
         path.write_text(path.read_text() + "f" if final else "d")
         return path, []
@@ -68,7 +76,7 @@ def folder(tmp_path, monkeypatch):
 
 def cut(folder, revision):
     head = Head(alternative="a", revision=revision)
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     settings = ProjectSettings(length=10 + revision)
     facts = {"parent": None, "command": "assemble", "settings": settings, "clips": []}
     Revision(**head.model_dump(), **facts).save(edits / f"a/r{revision:04}.json")
@@ -220,8 +228,8 @@ def test_the_state_of_a_render(folder, monkeypatch):
     assert "Last final: failed (ZeroDivisionError" in pmag("status").stdout
 
     log, lock = (
-        folder.state / "project/jobs.jsonl",
-        folder.state / "project/stamps/render.lock",
+        folder.artifacts / "jobs.jsonl",
+        folder.artifacts / "stamps/render.lock",
     )
     Job(id="x", state="running", step="final").append(log)
     assert states()[1] == ("final", "failed")
@@ -264,7 +272,7 @@ def cancel(*args):
 
 
 def jobs(folder):
-    lines = Job.load_lines(folder.state / "project/jobs.jsonl")
+    lines = Job.load_lines(folder.artifacts / "jobs.jsonl")
     return list({line.id: line.state for line in lines}.values())
 
 
@@ -304,7 +312,7 @@ def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypa
         while jobs(folder) != ["running", "queued"]:
             assert time.monotonic() < end
             time.sleep(0.01)
-        found = machines.cancel_render(folder.state / "project/stamps")
+        found = machines.cancel_render(folder.artifacts / "stamps")
         assert found == (True, "final", "The final render was cancelled.")
         for each in (running, waiting):
             with pytest.raises(machines.UserError, match="was cancelled"):
@@ -312,23 +320,56 @@ def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypa
     assert jobs(folder) == ["cancelled", "cancelled"]
 
 
-def test_a_render_of_another_track_can_be_cancelled(folder, monkeypatch):
+def test_cancelling_leaves_the_render_of_another_workflow_running(folder, monkeypatch):
     started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
-    tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
+    workflows.new_workflow(folder.root, "Grand", copy=False, chat_running=False)
     grand = Folder(folder.root, "grand")
-    assert pipeline.cancel_renders(grand).words == machines.NOTHING_RENDERS
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=True)
         assert started.wait(5)
-        assert pipeline.cancel_renders(grand).cancelled
+        found = machines.cancel_render(grand.artifacts / "stamps")
+        assert found.words == machines.NOTHING_RENDERS
+        assert jobs(folder) == ["running"]
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             running.result(0.5)
 
 
-def test_a_draft_waits_for_the_render_of_another_track(folder, monkeypatch):
+@pytest.fixture
+def one_render_at_once(folder):
+    asked = {"health": {"renders_at_once": 1}}
+    FolderSettings.model_validate(asked).save(folder.state / "folder.json")
+
+
+@pytest.mark.parametrize("final", [False, True])
+def test_two_workflows_render_at_once_and_a_third_waits(folder, monkeypatch, final):
+    monkeypatch.setattr(machines, "OTHER_WORKFLOWS_PATIENCE_SECONDS", 0.2)
+    places = [folder]
+    for name in ("Grand", "Quiet"):
+        workflows.new_workflow(folder.root, name, copy=True, chat_running=False)
+        places.append(Folder(folder.root, name.lower()))
+    together = threading.Barrier(3, timeout=10)
+
+    def meet():
+        together.wait()
+        together.wait()
+
+    rendering_with(monkeypatch, meet)
+    with ThreadPoolExecutor() as pool:
+        running = [pool.submit(render.render, each, final=final) for each in places[:2]]
+        together.wait()
+        with pytest.raises(Busy, match="still running"):
+            render.render(places[2], final=False)
+        together.wait()
+        assert all(each.result(30).files for each in running)
+    assert [jobs(each) for each in places] == [["done"], ["done"], ["refused"]]
+
+
+@pytest.mark.usefixtures("one_render_at_once")
+def test_a_draft_waits_for_the_render_of_another_workflow(folder, monkeypatch):
     monkeypatch.setattr(state, "PATIENCE", 0.1)
     monkeypatch.setattr(machines, "PATIENCE", 0.1)
-    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+    workflows.new_workflow(folder.root, "Grand", copy=True, chat_running=False)
     grand = Folder(folder.root, "grand")
     started, _ = rendering_with(monkeypatch, lambda: sleeping(1))
     with ThreadPoolExecutor() as pool:
@@ -343,8 +384,9 @@ def test_a_draft_waits_for_the_render_of_another_track(folder, monkeypatch):
         assert second.result(30).files
 
 
-def test_a_draft_that_waits_for_another_track_can_be_cancelled(folder, monkeypatch):
-    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+@pytest.mark.usefixtures("one_render_at_once")
+def test_a_draft_that_waits_for_another_workflow_can_be_cancelled(folder, monkeypatch):
+    workflows.new_workflow(folder.root, "Grand", copy=True, chat_running=False)
     grand = Folder(folder.root, "grand")
     started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
     with ThreadPoolExecutor() as pool:
@@ -352,25 +394,26 @@ def test_a_draft_that_waits_for_another_track_can_be_cancelled(folder, monkeypat
         assert started.wait(5)
         waiting = pool.submit(render.render, grand, final=False)
         time.sleep(0.5)
-        assert machines.cancel_render(grand.own / "project/stamps")[0]
+        assert machines.cancel_render(grand.artifacts / "stamps")[0]
         with pytest.raises(machines.UserError, match="was cancelled"):
             waiting.result(5)
         assert not first.done()
-        assert cancel().exit_code == 0
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             first.result(5)
 
 
-def test_a_draft_gives_up_when_another_track_renders_too_long(folder, monkeypatch):
-    monkeypatch.setattr(machines, "ANOTHER_TRACK_PATIENCE_SECONDS", 0.2)
-    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+@pytest.mark.usefixtures("one_render_at_once")
+def test_a_draft_gives_up_when_another_workflow_renders_too_long(folder, monkeypatch):
+    monkeypatch.setattr(machines, "OTHER_WORKFLOWS_PATIENCE_SECONDS", 0.2)
+    workflows.new_workflow(folder.root, "Grand", copy=True, chat_running=False)
     started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=False)
         assert started.wait(5)
-        with pytest.raises(Busy, match="still running"):
+        with pytest.raises(Busy, match="other workflows"):
             render.render(Folder(folder.root, "grand"), final=False)
-        assert cancel().exit_code == 0
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             running.result(5)
 
@@ -392,7 +435,7 @@ def test_a_refused_retry_leaves_the_running_render_listed_and_cancellable(
             listed = {job["step"]: job["state"] for job in found}
             assert listed[step] == "running"
             if final:
-                lock = folder.state / "project/stamps/edit.lock"
+                lock = folder.artifacts / "stamps/edit.lock"
                 with pytest.raises(Busy, match=words), locked(lock):
                     pass
             assert cancel().exit_code == 0
@@ -444,7 +487,7 @@ def test_cancel_ends_a_render_that_waits_for_memory(folder, monkeypatch):
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=False)
         assert waiting.wait(5)
-        found = machines.cancel_render(folder.state / "project/stamps")
+        found = machines.cancel_render(folder.artifacts / "stamps")
         assert found == (True, None, "The render was cancelled.")
         with pytest.raises(machines.UserError, match="was cancelled"):
             running.result(1)
@@ -457,13 +500,13 @@ def test_cancel_says_when_nothing_renders(folder):
 
 
 def test_cancel_says_when_the_render_ended_first(folder, monkeypatch):
-    asked = folder.state / "project/stamps/render-cancel"
+    asked = folder.artifacts / "stamps/render-cancel"
 
     started, _ = rendering_with(monkeypatch, lambda: wait_for(asked))
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=False)
         assert started.wait(5)
-        found = machines.cancel_render(folder.state / "project/stamps")
+        found = machines.cancel_render(folder.artifacts / "stamps")
         assert running.result(5).revision == 1
     words = "The draft render ended by itself before it could be cancelled."
     assert found == (False, "draft", words)
@@ -497,7 +540,7 @@ def test_a_ctrl_c_or_the_apps_stop_passes_on_and_leaves_no_stop_behind(folder):
 
 
 def test_a_rebuild_of_a_recipe_can_be_cancelled(folder, monkeypatch):
-    active = folder.state / "project/stamps/render-active.lock"
+    active = folder.artifacts / "stamps/render-active.lock"
 
     def make(*args, **kwargs):
         assert is_locked(active, fcntl.LOCK_EX)
@@ -510,7 +553,7 @@ def test_a_rebuild_of_a_recipe_can_be_cancelled(folder, monkeypatch):
 
 def test_cancel_does_not_wait_for_a_render_that_starts_after_it(folder, monkeypatch):
     monkeypatch.setattr(machines, "CANCEL_WAIT_SECONDS", 3)
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     asked = stamps / "render-cancel"
     release = threading.Event()
 
@@ -531,7 +574,7 @@ def test_cancel_does_not_wait_for_a_render_that_starts_after_it(folder, monkeypa
 
 
 def test_cancel_does_not_claim_a_rebuild_that_ended_by_itself(folder):
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     asked, inside = stamps / "render-cancel", threading.Event()
 
     def rebuild():
@@ -548,7 +591,7 @@ def test_cancel_does_not_claim_a_rebuild_that_ended_by_itself(folder):
 
 
 def test_cancel_during_an_import_says_nothing_renders(folder):
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     with locked(stamps / "render-active.lock"):
         found = machines.cancel_render(stamps)
     assert found == (False, None, "Nothing is rendering.")
@@ -557,7 +600,7 @@ def test_cancel_during_an_import_says_nothing_renders(folder):
 def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
     folder, monkeypatch
 ):
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     obeyed = stamps / "render-cancelled"
     inside = threading.Event()
 
@@ -580,7 +623,7 @@ def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
 
 
 def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     asked = stamps / "render-cancel"
     inside, both_asked = threading.Event(), threading.Event()
 
@@ -605,14 +648,16 @@ def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
         assert second.result(5).cancelled
 
 
-def test_a_refused_render_leaves_the_last_job_as_the_answer(tmp_path, monkeypatch):
+def test_a_refused_render_leaves_the_last_job_as_the_answer(
+    folder, tmp_path, monkeypatch
+):
     monkeypatch.setattr(state, "PATIENCE", 0.1)
     step = state.Step("draft", tmp_path / "stamps", dict)
     step.stamps.mkdir()
-    with machines.job(step):
+    with machines.job(folder, step):
         pass
 
     with ThreadPoolExecutor(1) as pool, locked(step.lock), pytest.raises(Busy):
-        pool.submit(machines.job(step).__enter__).result()
+        pool.submit(machines.job(folder, step).__enter__).result()
 
     assert machines.last_job(step).state == "done"

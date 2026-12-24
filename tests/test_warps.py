@@ -148,8 +148,8 @@ def test_a_planet_spins_clockwise_unless_told_otherwise(tmp_path, spin, side):
 def test_a_planet_begins_and_ends_on_the_plain_shots(tmp_path):
     fine = "nullsrc=d=9,format=gbrp,geq=r='255*mod(X+Y,2)':g=60:b='255*mod(Y,2)'"
     for name, frame in (("first", 0), ("last", -1)):
-        both = {"before": fine, "after": fine, "frame": (270, 480), "frames": 12}
-        shot = joined(tmp_path, "planet", **both)[frame]
+        shots = joined(tmp_path, "planet", fine, fine, frame=(270, 480), frames=12)
+        shot = shots[frame]
         rows, columns = np.mgrid[:480, :270]
         assert np.abs(shot[..., 0] - 255 * ((rows + columns) % 2)).max() < 6, name
 

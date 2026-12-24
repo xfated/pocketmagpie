@@ -78,12 +78,12 @@ class ScanResult(State):
 
 
 def library(folder: Folder) -> Library:
-    path = folder.state / "library.json"
+    path = folder.analysis / "library.json"
     return Library.load(path) if path.exists() else Library(files=[])
 
 
 def scanned_videos(folder: Folder) -> int | None:
-    if not (folder.state / "library.json").exists():
+    if not (folder.analysis / "library.json").exists():
         return None
     return sum(
         file.kind == "video" and not file.missing for file in library(folder).files
@@ -99,7 +99,7 @@ def scan_step(folder: Folder) -> Step:
             files.append([name, facts.st_size, facts.st_mtime_ns])
         return {"files": fingerprint(files)}
 
-    return Step("scan", folder.state / "stamps", inputs)
+    return Step("scan", folder.analysis / "stamps", inputs)
 
 
 def scan(folder: Folder) -> ScanResult:
@@ -148,7 +148,7 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
         file.copies = [path for path in here if path != file.path]
     files = sorted(known.values(), key=lambda file: file.path)
     _name_clips(files)
-    saved = folder.state / "library.json"
+    saved = folder.analysis / "library.json"
     Library(files=files).save(saved)
 
     present = [file for file in files if not file.missing]

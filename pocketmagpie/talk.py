@@ -22,7 +22,7 @@ from pocketmagpie.state import (
     in_words,
     locked,
     one_line,
-    saved_tracks,
+    saved_workflows,
 )
 
 MESSAGE_LENGTH = 4000
@@ -75,7 +75,7 @@ def _line(speaker: Speaker, text: str, at: datetime | None = None) -> Line:
 
 
 def _path(folder: Folder) -> Path:
-    return folder.own / "talk.json"
+    return folder.artifacts / "talk.json"
 
 
 def conversation(folder: Folder) -> Conversation:
@@ -85,7 +85,7 @@ def conversation(folder: Folder) -> Conversation:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[Conversation]:
-    with locked(folder.own / "stamps/talk.lock"):
+    with locked(folder.artifacts / "stamps/talk.lock"):
         saved = conversation(folder)
         yield saved
         saved.save(_path(folder))
@@ -98,7 +98,7 @@ def _add(folder: Folder, line: Line | None = None, session: str | None = None) -
 
 
 def _keep(message: inbox.Message, problem: str | None = None) -> None:
-    folder = Folder(message.folder, message.track)
+    folder = Folder(message.folder, message.workflow)
     said = _line("you", message.text, message.at)
     with _changed(folder) as saved:
         if said in saved.lines:
@@ -152,7 +152,7 @@ def command(session: str | None) -> list[str]:
 
 
 def _env(folder: Folder) -> dict[str, str]:
-    return chat.session_env() | {"PMAG_TRACK": folder.track}
+    return chat.session_env() | {"PMAG_WORKFLOW": folder.workflow}
 
 
 class Outcome(NamedTuple):
@@ -232,7 +232,7 @@ class Talk:
         self._queue: deque[Queued] = deque()
         self._worker: threading.Thread | None = None
         self._folder: Path | None = None
-        self._own: Path | None = None
+        self._artifacts: Path | None = None
         self._process: tools.Streaming | None = None
         self._stopped = threading.Event()
         self._turn_over = threading.Event()
@@ -241,14 +241,16 @@ class Talk:
         _say_what_closed_chats_left(folder)
         with self._lock:
             queued = [
-                each.line for each in self._queue if each.folder.own == folder.own
+                each.line
+                for each in self._queue
+                if each.folder.artifacts == folder.artifacts
             ]
             queued += [
                 _line("you", each.text, each.at)
                 for each in inbox.unread()
                 if each.is_in(folder)
             ]
-            working = self._worker is not None and self._own == folder.own
+            working = self._worker is not None and self._artifacts == folder.artifacts
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
         return {
@@ -259,7 +261,7 @@ class Talk:
         }
 
     def bring_from_terminal(self, folder: Folder) -> None:
-        where = Folder(folder.root, saved_tracks(folder.root).claude_is_on())
+        where = Folder(folder.root, saved_workflows(folder.root).claude_is_on())
         unread = inbox.take()
         try:
             if session := chat.end_in_terminal_and_give_session():
@@ -270,7 +272,7 @@ class Talk:
 
     def _sent_or_kept(self, message: inbox.Message) -> bool:
         try:
-            self.send(Folder(message.folder, message.track), message.text)
+            self.send(Folder(message.folder, message.workflow), message.text)
         except (UserError, OSError) as error:
             try:
                 _keep(message, in_words(error))
@@ -308,7 +310,7 @@ class Talk:
                 raise
 
     def _begin_turn(self, folder: Folder) -> None:
-        self._folder, self._own = folder.root, folder.own
+        self._folder, self._artifacts = folder.root, folder.artifacts
         self._stopped, self._turn_over = threading.Event(), threading.Event()
 
     def _next_or_let_go(self, held: Any) -> Queued | None:
@@ -389,11 +391,13 @@ class Talk:
     ) -> list[str]:
         with self._lock:
             mine = [
-                each for each in self._queue if not only or each.folder.own == only.own
+                each
+                for each in self._queue
+                if not only or each.folder.artifacts == only.artifacts
             ]
             dropped = [each.line.text for each in mine]
             self._queue = deque(each for each in self._queue if each not in mine)
-            if only and self._own != only.own:
+            if only and self._artifacts != only.artifacts:
                 return dropped
             self._stopped.set()
             process = self._process

@@ -54,7 +54,7 @@ def listed_folder(tmp_path):
         File(id=id, path=f"{id}.mp4", copies=[], kind="video", video=video, clip=clip)
         for id, clip in (("a", "c001"), ("b", "c002"))
     ]
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     look_at_every_clip(folder)
     return folder
 
@@ -113,7 +113,7 @@ def added(draft):
 
 
 def proxy_level(folder, number, time):
-    [proxy] = (folder.state / "proxies").glob(
+    [proxy] = (folder.analysis / "proxies").glob(
         f"{library(folder).files[number].id}-*.mp4"
     )
     video = cv2.VideoCapture(str(proxy))
@@ -162,7 +162,7 @@ def test_a_storyboard_says_what_ties_each_shot_to_the_one_before(folder):
 
 def test_a_pitch_saved_without_links_still_loads(folder):
     added(pitch())
-    path = folder.state / "project/pitches/pitches.json"
+    path = folder.artifacts / "pitches/pitches.json"
     kept = json.loads(path.read_text())
     for shot in kept["pitches"][0]["storyboard"]:
         del shot["link"]
@@ -393,14 +393,14 @@ def test_a_pitch_is_refused_when_a_shot_is_outside_its_clip_or_names_a_place(
         result = add(draft)
         assert result.exit_code == 1
         assert "Fix:" in result.stderr or "Choose from" in result.stderr
-    assert not (listed_folder.state / "project/pitches/pitches.json").exists()
+    assert not (listed_folder.artifacts / "pitches/pitches.json").exists()
     commands = [a.command for a in activities(listed_folder)]
     assert not any("Waves" in c or "41.4" in c for c in commands)
     assert "pitch add <text> --json" in commands
     nothing = add(pitch(title="Waves"))
     assert nothing.exit_code == 1
     assert "pmag proxies" in nothing.stderr
-    assert not (listed_folder.state / "project/pitches/pitches.json").exists()
+    assert not (listed_folder.artifacts / "pitches/pitches.json").exists()
 
 
 def saved_looks(folder):
@@ -524,9 +524,9 @@ def test_a_moment_that_runs_past_the_decoded_end_is_checked_by_stills_to_the_end
 
 def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):
     run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "one")
-    library = Library.load(unlooked_folder.state / "library.json")
+    library = Library.load(unlooked_folder.analysis / "library.json")
     library.files = [file for file in library.files if file.clip != "c001"]
-    library.save(unlooked_folder.state / "library.json")
+    library.save(unlooked_folder.analysis / "library.json")
     result = run("moments", "check", "m1")
     assert result.exit_code == 1
     assert "The clip of m1 is gone" in result.stderr
@@ -702,7 +702,7 @@ def test_the_list_shows_only_the_newest_versions_with_the_earlier_ones(folder):
 
 def test_older_pitch_files_without_versions_still_load(folder):
     added(pitch())
-    path = folder.state / "project/pitches/pitches.json"
+    path = folder.artifacts / "pitches/pitches.json"
     kept = json.loads(path.read_text())
     for each in kept["pitches"]:
         each.pop("revises", None)
@@ -728,7 +728,7 @@ def test_a_pitch_is_behind_by_what_came_after_its_version(folder):
     )
     sorted_comment = comment.model_copy(update={"id": 2, "sort": sort})
     comments = [comment, sorted_comment]
-    Comments(comments=comments).save(folder.state / "project/comments.json")
+    Comments(comments=comments).save(folder.artifacts / "comments.json")
     assert listing()["pitches"][0]["behind"] == {
         "taste": ["t2", "t3"], "comments": [2], "moments": ["m2"],
     }  # fmt: skip
@@ -758,7 +758,7 @@ def test_a_change_at_the_very_moment_of_a_version_is_not_behind(folder):
         id=1, at=at, actor="kai", start=0, text="x", alternative="a", revision=1,
         sort=Sort(at=at, actor="kai", keep=True, tastes=[]),
     )  # fmt: skip
-    Comments(comments=[sorted_comment]).save(folder.state / "project/comments.json")
+    Comments(comments=[sorted_comment]).save(folder.artifacts / "comments.json")
     assert sorted_since(folder, at) == []
 
 
@@ -800,6 +800,6 @@ def test_frames_say_when_a_clip_was_filmed_only_in_the_time_there(
     files = library(unlooked_folder)
     files.files[0].taken = datetime.fromisoformat("2026-03-14T14:20:00+11:00")
     files.files[0].wall_time_from_file = wall_time_from_file
-    files.save(unlooked_folder.state / "library.json")
+    files.save(unlooked_folder.analysis / "library.json")
     result = run("frames", "c001", "--count", 2, "--json")
     assert json.loads(result.stdout).get("taken") == said
