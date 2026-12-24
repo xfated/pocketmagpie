@@ -86,6 +86,7 @@ def transition[F: Callable[..., str]](
     length: Seconds | None = None,
     shots_needed: int = 1,
     reads_earlier_shots: bool = False,
+    draws_text: bool = False,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         return TRANSITIONS.register(
@@ -95,6 +96,7 @@ def transition[F: Callable[..., str]](
             length=length,
             shots_needed=shots_needed,
             reads_earlier_shots=reads_earlier_shots,
+            draws_text=draws_text,
         )(make)
 
     return add
@@ -111,6 +113,10 @@ def needs_overlap(name: str) -> bool:
 
 def reads_earlier_shots(name: str) -> bool:
     return bool(find(name).extra["reads_earlier_shots"])
+
+
+def draws_text(name: str) -> bool:
+    return bool(find(name).extra["draws_text"])
 
 
 def shots_needed(name: str) -> int:
