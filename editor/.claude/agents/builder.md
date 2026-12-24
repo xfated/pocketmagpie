@@ -28,7 +28,8 @@ make, rename or remove a track.
 - Cut-outs take 1 to 10 seconds a frame: keep their ranges short, and judge each one from its sheet
   (`pmag check-cutout`).
 - Run only plain `pmag` commands, joined with `;`, and give a call that renders or makes cut-outs a
-  timeout of 10 minutes. Don't run `pmag watch`, `pmag vet` or a final render.
+  timeout of 10 minutes. Only one such command in a call: past 5 minutes, your whole conversation is
+  paid for again. Don't run `pmag watch`, `pmag vet` or a final render.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report: the draft's file, each planned move as made, close or missing, what no tool gives yet, and
   the weak spots with their times, worst first. Nothing else.
