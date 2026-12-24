@@ -2136,6 +2136,7 @@ A sheet of paper with torn edges over the video: a strip under words, a mount be
 - `shadow`: {"default": 0.6, "description": "How dark the soft shadow under the sheet is.", "maximum": 1, "minimum": 0, "type": "number"}
 - `shadow_size`: {"default": 0.02, "description": "How far the shadow spreads, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- `crumple`: {"default": 0, "description": "How crumpled the sheet is: flat facets and sharp creases on its face, lit from the upper left. 0 is smooth.", "maximum": 1, "minimum": 0, "type": "number"}
 - Shared: mask, blend, object
 
 Examples:

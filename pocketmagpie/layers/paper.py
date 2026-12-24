@@ -14,6 +14,7 @@ from pocketmagpie.layers import (
     reached,
     unit,
 )
+from pocketmagpie.layers import crumple as creases
 from pocketmagpie.layers.noise import fade
 
 VERSION = 1
@@ -327,7 +328,7 @@ def cut_sheet(rip: Rip, sheet: Sheet, canvas: tuple[int, int]) -> Cut:
     return Cut(alpha, rim_over(face, rip.rim > 0))
 
 
-def _mottle(rip: Rip, canvas: tuple[int, int], cell: float, salt: int) -> np.ndarray:
+def mottle(rip: Rip, canvas: tuple[int, int], cell: float, salt: int) -> np.ndarray:
     size = max(1.0, cell * rip.height)
     u, v = (np.arange(-half, half) / size + 0.5 / size for half in canvas)
     return _value_noise(rip, u, v, salt)
@@ -361,8 +362,8 @@ def _paper_fibres(rip: Rip, canvas: tuple[int, int]) -> np.ndarray:
 
 
 def core_shading(rip: Rip, canvas: tuple[int, int]) -> np.ndarray:
-    fine = _mottle(rip, canvas, MOTTLE_CELLS[0], MOTTLE * 100 + 7)
-    broad = _mottle(rip, canvas, MOTTLE_CELLS[1], MOTTLE * 100 + 8)
+    fine = mottle(rip, canvas, MOTTLE_CELLS[0], MOTTLE * 100 + 7)
+    broad = mottle(rip, canvas, MOTTLE_CELLS[1], MOTTLE * 100 + 8)
     shading: np.ndarray = CORE_MOTTLE_LEVELS * (0.6 * fine + broad - 0.5)
     return shading
 
@@ -378,15 +379,21 @@ class Surface(NamedTuple):
         return Surface(self.texture[box], self.shading[box])
 
 
-def _surface(rip: Rip, grain: float, canvas: tuple[int, int]) -> Surface:
+def _surface(
+    rip: Rip, grain: float, crumple: float, canvas: tuple[int, int]
+) -> Surface:
     texture = np.zeros((2 * canvas[1], 2 * canvas[0]), np.float32)
     if grain:
         for number, (cell, levels) in enumerate(
             zip(MOTTLE_CELLS, MOTTLE_LEVELS, strict=True)
         ):
-            texture += levels * _mottle(rip, canvas, cell, MOTTLE * 100 + number)
+            texture += levels * mottle(rip, canvas, cell, MOTTLE * 100 + number)
         texture += _paper_fibres(rip, canvas)
         texture *= grain
+    if crumple:
+        size = (2 * canvas[0], 2 * canvas[1])
+        shaded = creases.shading(size, rip.height, rip.seed)
+        texture += crumple * creases.LEVELS * shaded
     return Surface(texture, core_shading(rip, canvas))
 
 
@@ -530,6 +537,7 @@ def _frames(
     hole: Point | None,
     poses: list[Pose],
     size: tuple[int, int],
+    crumple: float,
 ) -> Iterator[bytes]:
     farthest = max(map(_farthest, poses, [size] * len(poses)), default=0)
 
@@ -539,7 +547,7 @@ def _frames(
             max(pose.half_width for pose in poses),
             max(pose.half_height for pose in poses),
         )
-        return _surface(rip, look.grain, _canvas(rip, look, largest, farthest))
+        return _surface(rip, look.grain, crumple, _canvas(rip, look, largest, farthest))
 
     @lru_cache(maxsize=1)
     def drawn(sheet: Sheet) -> Drawn:
@@ -562,11 +570,15 @@ def layer(
     size: tuple[int, int],
     fps: float,
     cache: Path,
+    crumple: float = 0,
 ) -> Path:
+    made_from = [rip, look, sorted(torn), hole, poses, size, fps, VERSION]
+    if crumple:
+        made_from.append(["crumple", crumple])
     return cached_layer(
         "paper",
-        [rip, look, sorted(torn), hole, poses, size, fps, VERSION],
-        _frames(rip, look, torn, hole, poses, size),
+        made_from,
+        _frames(rip, look, torn, hole, poses, size, crumple),
         size,
         fps,
         cache,

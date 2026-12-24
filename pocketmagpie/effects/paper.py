@@ -142,6 +142,14 @@ def paper(
         ),
     ] = 0.02,
     motion_fps: MotionFps = 0,
+    crumple: Annotated[
+        Fraction,
+        Field(
+            exclude_if=lambda crumple: crumple == 0,
+            description="How crumpled the sheet is: flat facets and sharp creases on "
+            "its face, lit from the upper left. 0 is smooth.",
+        ),
+    ] = 0,
 ) -> str:
     """A sheet of paper with torn edges over the video: a strip under words, a mount behind a picture, or with a hole a torn frame."""
     shown = shown_frames(on)
@@ -174,5 +182,6 @@ def paper(
         (on.width, on.height),
         on.fps,
         on.cache,
+        crumple,
     )
     return layer_over_shot(on, made, "paper", repeats=repeats)
