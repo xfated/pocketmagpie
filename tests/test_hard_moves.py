@@ -224,7 +224,7 @@ def test_running_the_printed_commands_lets_the_first_draft_through(
 
     assert "drops of" in unseen and "effect flat with mask" in unseen
     assert "start one new viewer with only these files" in unseen
-    assert "pmag draft --viewed '<the viewer's JSON list>'" in unseen
+    assert "pmag draft --viewed '<the last viewer's JSON list>'" in unseen
     assert "pmag frames" not in unseen
     sheets = sheets_of(unseen)
     assert sheets and len(set(sheets)) == len(sheets)
