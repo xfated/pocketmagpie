@@ -34,6 +34,13 @@ skill says how, and the other skills cover each part of the work.
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
 - Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).
+- To change a built edit, never print or write all of it. `pmag build --outline` names each part with
+  its time; choose from it, then `pmag build --show clips/8-9,insets/13` prints only the parts you change and
+  those that lie across the same time. Send every change in one list, with the same names, counted from 1:
+  `pmag draft --changes '[{"set": "clips/3/until", "to": 9.5}, {"remove": "effects/2"}, {"insert": "sounds",
+  "to": {"sound": "whoosh", "at": 8}}]' --json`.
+- A command of more than 10,000 characters is refused: send a long edit in pieces (build-edit). So is
+  many a list with a minus sign right after `:` or `[`: put a space before it, as in `"value": -0.05`.
 - Every call sends the whole chat again, so put all the `pmag` commands whose answers you don't
   need in between in one call, with `;` between them, and read all the files and sheets you need
   next in one go. Use only plain `pmag` commands: redirects to a file, variables in front of a

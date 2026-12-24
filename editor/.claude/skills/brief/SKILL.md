@@ -88,8 +88,8 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **Mode.** From the vibe they named: cinematic, a creative reel, or simple and clean (craft).
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
-  what `kept.proposed` suggests cutting (pmag-driver); cut times are always the full song's.
-  To find a song by mood, use `pmag recommend` (pmag-driver); it also matches lyrics, such as a song that mentions the sea.
+  what `kept.proposed` suggests cutting (pmag-driver's songs-and-sounds.md); cut times are always the full song's.
+  To find a song by mood, use `pmag recommend` (pmag-driver's songs-and-sounds.md); it also matches lyrics, such as a song that mentions the sea.
   For songs the user doesn't have yet, use suggest-songs.
 - **Real sound.** Whether to keep the clips' own sound where it is worth hearing, such as a
   train going past or chatter at a table, or the song alone. Save the answer in

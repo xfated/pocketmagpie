@@ -146,6 +146,35 @@ def test_the_kit_says_what_a_search_may_hold(path):
     assert SEARCH_LIMIT in kit_text(path)
 
 
+def test_the_driver_is_short_and_says_when_to_read_each_file_beside_it():
+    folder = SKILLS / "pmag-driver"
+    driver = (folder / "SKILL.md").read_text()
+    assert len(driver) < 11_000
+    beside = [path.name for path in folder.glob("*.md") if path.name != "SKILL.md"]
+    assert [name for name in beside if f"[{name}]({name})" not in driver] == []
+
+
+def test_the_driver_keeps_which_song_and_sound_commands_are_the_users():
+    driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    for command in ("sounds add", "songs add", "songs set", "songs remove", "/approve"):
+        assert command in driver, command
+
+
+def test_the_kit_sends_a_long_edit_in_pieces_and_changes_only_what_differs():
+    build = kit_text(".claude/skills/build-edit/SKILL.md")
+    assert "more than 10,000 characters is refused" in build
+    assert "`pmag build --outline`" in build and "`pmag build --show " in build
+    assert "Never write the whole edit again" in build
+    always_read = kit_text("CLAUDE.md")
+    assert "more than 10,000 characters is refused" in always_read
+    assert "`pmag build --outline`" in always_read
+    assert 'as in `"value": -0.05`' in always_read
+    assert (
+        "`pmag build --show " in always_read and "`pmag draft --changes " in always_read
+    )
+    assert "pmag build --changes" in kit_text(".claude/skills/fix-comments/SKILL.md")
+
+
 def test_the_driver_names_every_other_skill():
     driver = (SKILLS / "pmag-driver/SKILL.md").read_text()
     others = [name for name in skill_folders() if name != "pmag-driver"]
@@ -445,6 +474,11 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
 
 def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "When `answered` in `pmag signoff --json` is false, ask once" in driver
+    assert "In one pass, never ask before delivery" in driver
+    assert "Never turn it on without a yes" in driver
+    assert "[sign-off.md](sign-off.md)" in driver
+    driver = kit_text(".claude/skills/pmag-driver/sign-off.md")
     assert "When `answered` is false, ask once" in driver
     assert "after they are happy with a draft and before its final" in driver
     assert "It helps other people find PocketMagpie" in driver
@@ -458,8 +492,12 @@ def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
 
 
 def test_the_kit_places_one_magpie_only_when_the_user_has_it_on():
-    driver = " ".join(kit_text(".claude/skills/pmag-driver/SKILL.md").split())
+    driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
     assert "## The hidden magpie" in driver
+    assert "off unless the user turns it on" in driver
+    assert "Never offer it or turn it on unasked" in driver
+    assert "[magpie.md](magpie.md)" in driver
+    driver = kit_text(".claude/skills/pmag-driver/magpie.md")
     assert "Never offer it or turn it on unasked" in driver
     assert "one per video, no more" in driver
     assert "`pmag magpie --hide`" in driver

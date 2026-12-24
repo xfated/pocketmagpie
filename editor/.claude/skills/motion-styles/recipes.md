@@ -2,7 +2,7 @@
 
 Each recipe is a small edit of its own that starts at 0, for a vertical video. Move its times to
 their place in the reel, put your own clips in, and add its `effects` and `insets` to those the edit
-already has: `pmag build` replaces the whole list. Change the words and colours, and set numbers such as a `y` or a point from your own sheets.
+already has, with `insert` changes of `pmag build --changes`: a whole list replaces the old one. Change the words and colours, and set numbers such as a `y` or a point from your own sheets.
 
 ## Quiet
 

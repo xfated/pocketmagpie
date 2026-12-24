@@ -69,7 +69,9 @@ def test_a_draft_builds_reviews_and_gives_each_new_cut_out_for_a_look(folder, fi
     assert Path(cutout["sheet"]).exists()
     assert made["review"]["revision"] == "2a"
     assert Path(made["review"]["video"]).exists()
-    assert [each["id"] for each in made["vet"]["places"]]
+    places = made["vet"]["places"]
+    assert places and all(Path(each["sheet"]).exists() for each in places)
+    assert made["vet"].keys() == {"places", "left"}
     assert "nobody has checked" in fails("render", "--draft")
     assert "nobody has checked" in fails("render", "--final")
 
@@ -121,6 +123,18 @@ def test_a_draft_is_given_when_another_render_keeps_vet_from_drawing(
     assert drafted["vet"]["places"]
 
 
+def test_a_draft_leaves_out_the_edit_that_build_prints(two_shots):
+    of_the_edit = {"shots", "effects", "insets", "mix", "sounds"}
+    of_the_song = {"song_start", "song_delay"}
+
+    drafted = pmag("draft")["review"]
+    packed = pmag("review-pack")
+
+    assert of_the_edit | of_the_song <= set(packed)
+    assert set(drafted) == set(packed) - of_the_edit - of_the_song
+    assert not {f"review.{name}" for name in of_the_edit} & set(cli.DRAFT_LISTS)
+
+
 def test_the_pages_of_a_draft_are_cut_from_one_answer_without_building_again(
     two_shots, monkeypatch
 ):
@@ -135,7 +149,7 @@ def test_the_pages_of_a_draft_are_cut_from_one_answer_without_building_again(
     pages = [first] + [pmag("draft", "--page", n) for n in range(2, first["pages"] + 1)]
     assert [page["pages"] for page in pages] == [first["pages"]] * len(pages)
     assert [page["build"]["revision"] for page in pages] == [2] * len(pages)
-    assert len([cut for page in pages for cut in page["review"]["shots"]]) == 2
+    assert len([cut for page in pages for cut in page["review"]["cuts"]]) == 1
 
 
 def test_build_takes_changes_to_the_printed_edit_but_not_with_a_whole_edit(two_shots):

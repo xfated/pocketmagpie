@@ -27,7 +27,7 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
 is wrong with `pmag draft --changes`, which puts the other places off. When nothing is left to fix,
 run `pmag vet --json` until `left` is 0.
 
-1. `review` is what `pmag review-pack --json` gives:
+1. `review` is what `pmag review-pack --json` gives, without the edit:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, cuts, words and lettering that differ from
@@ -41,7 +41,8 @@ run `pmag vet --json` until `left` is 0.
      effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
-   - the edit: shots, effects (text too), insets, mix and sounds with their times;
+   - for the edit itself, `pmag build --outline` gives each part with its
+     time, and `pmag build --show <parts>` the ones you need (build-edit);
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in
      seconds, so negative means the step came earlier, and `off_hit`: the nearest song hit
@@ -65,10 +66,10 @@ run `pmag vet --json` until `left` is 0.
      done ones that the user's sort keeps and the liked moments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
-2. `vet` is what `pmag vet --json` gives: every place that has no verdict yet, on
+2. `vet` is what `pmag vet --json` gives, without `sheets`: every place that has no verdict yet, on
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
-   different shapes, each has its own places (`c3@square`). Read every sheet. Look for:
+   different shapes, each has its own places (`c3@square`). Read the `sheet` of every place. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
      and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:

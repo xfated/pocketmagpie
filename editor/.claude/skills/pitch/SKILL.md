@@ -48,7 +48,7 @@ into most of what a plan can ask for.
   says so.
 - `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json` and
   `pmag songs --json` list what else there is. For a sound or a song that fits a mood, use
-  `pmag recommend` (pmag-driver); it also matches song lyrics.
+  `pmag recommend` (pmag-driver's songs-and-sounds.md); it also matches song lyrics.
 - Read what the video model saw, if you haven't: `watched_unread` in the answers of `pmag pitch`
   says how many clips are still unread (`pmag watch --results --json`).
 
