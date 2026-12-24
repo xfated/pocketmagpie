@@ -132,8 +132,9 @@ The values here are made up. Only the keys are fixed.
   peak recipe suit only some pairs of shots: read `joins.md` in the effects skill
   before you use one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
-- `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
-  `keyed` can move over time with keys.
+- `pmag effects <name>` and `pmag transitions <name>` give the settings, and what
+  `shared_settings` names is explained in the list without a name. A setting
+  marked `keyed` can move over time with keys.
 - After its last key a setting stays still. Something that travels has its last key at the
   effect's `to`, unless it is meant to stop: a stop long before the end looks like a mistake.
 - `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.

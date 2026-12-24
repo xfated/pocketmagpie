@@ -39,7 +39,7 @@ from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.subject import (
     Piece,
-    cut_out_number,
+    cut_out_numbers,
     dilated,
     landings,
     saved_paths,
@@ -915,6 +915,8 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         skipped,
         flash,
         partial(_cut_out_on_frame, scene),
+        inset.playback,
+        inset.out - inset.in_,
     )
 
 
@@ -1030,6 +1032,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     settings = inset.matte.settings
     pieces = [Piece.model_validate(each) for each in settings["pieces"]]
     cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
+    numbers = [cut_out_numbers(on, source, cut) for cut in cuts]
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
     held = _picture_in_box(file, framing, scene.frame, size)
@@ -1038,8 +1041,8 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
         if framing.blank or not layer.first <= frame < layer.stop:
             return None
         landed = [
-            cut.matte(cut_out_number(on, source, cut, frame - layer.first))
-            for piece, cut in zip(pieces, cuts, strict=True)
+            cut.matte(shown[frame - layer.first])
+            for piece, cut, shown in zip(pieces, cuts, numbers, strict=True)
             if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
         ]
         if not landed:

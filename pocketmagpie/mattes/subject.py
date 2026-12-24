@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from itertools import chain
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -7,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import colour
+from pocketmagpie import colour, timing
 from pocketmagpie.cutouts import (
     SavedCutouts,
     clip_video,
@@ -36,6 +37,7 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
+from pocketmagpie.timing import Playback
 from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions.base import Source, Window
 
@@ -77,8 +79,8 @@ def _unsupported(reason: str, freezable: bool) -> str:
         ' or set "freeze": true to hold one frame of the clip' if freezable else ""
     )
     return (
-        "subject needs an inset with no moves and, unless it is frozen, at "
-        f"speed 1, forwards, without steady, but this one has {reason}. "
+        "subject needs an inset with no moves and, unless it is frozen, "
+        f"without steady, but this one has {reason}. "
         f"Fix: leave out {reason}{freezing}"
     )
 
@@ -88,6 +90,11 @@ def _ahead_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         return (
             "ahead follows a passer-by, but in a frozen inset nothing moves. "
             'Fix: leave out "freeze", or leave out ahead'
+        )
+    if inset.reverse:
+        return (
+            "ahead follows a passer-by the way they walk in the clip, which reverse "
+            "turns around. Fix: leave out reverse, or leave out ahead"
         )
     if inset.flash:
         return (
@@ -115,15 +122,8 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         return problem
     if inset.moves:
         return _unsupported("moves", False)
-    if inset.freeze:
-        return None
-    freezable = not settings.get("ahead")
-    if inset.speed != 1:
-        return _unsupported(f"speed {inset.speed}", freezable)
-    if inset.reverse:
-        return _unsupported("reverse", freezable)
-    if inset.steady is not None:
-        return _unsupported("steady", freezable)
+    if inset.steady is not None and not inset.freeze:
+        return _unsupported("steady", not settings.get("ahead"))
     return None
 
 
@@ -132,6 +132,35 @@ def _seek(source: Source) -> Seconds:
     from pocketmagpie.assemble import begin
 
     return begin(source.clip_in, clip_video(source.folder, source.clip))
+
+
+def _plays_as_filmed(playback: Playback) -> bool:
+    return playback.speed == 1 and not playback.reverse
+
+
+def _frames_shown(
+    source: Source, span: tuple[int, int], rate: float, fps: float
+) -> list[int]:
+    # zones imports the effects package, which imports this one.
+    from pocketmagpie.zones import clip_frames
+
+    speed, reverse = source.playback.speed, source.playback.reverse
+    offset = timing.seek(speed, *span, fps, reverse, source.footage)
+    read_from = max(0, _seek(source) + offset)
+    in_clip_order = clip_frames(read_from, source.playback, span, fps, rate)
+    return in_clip_order[::-1] if reverse else in_clip_order
+
+
+def _frames_shown_however_split(
+    source: Source, landing: int, rate: float, fps: float
+) -> list[int]:
+    whole = _frames_shown(source, (0, source.frames), rate, fps)[landing:]
+    # A piece that starts in the middle of an inset seeks anew and can start one frame later.
+    each_alone = (
+        _frames_shown(source, (slot, 1), rate, fps)
+        for slot in range(landing, source.frames)
+    )
+    return [*whole, *chain.from_iterable(each_alone)]
 
 
 def _clip_range(
@@ -143,6 +172,9 @@ def _clip_range(
         return rounded(first / rate), rounded((first + 1) / rate)
     begins = frame_at(source.starts, on.fps)
     landing = max(frame_at(lands, on.fps), begins)
+    if not _plays_as_filmed(source.playback):
+        shown = _frames_shown_however_split(source, landing - begins, rate, on.fps)
+        return rounded(min(shown) / rate), rounded((max(shown) + 1) / rate)
     landing_in_clip = seek + (landing - begins) / on.fps
     start = frame_at_or_before(landing_in_clip, rate) / rate
     return rounded(start), rounded(seek + source.frames / on.fps)
@@ -167,12 +199,13 @@ def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
+def cut_out_numbers(on: Window, source: Source, cut: SavedCutouts) -> list[int]:
     if source.freeze:
-        return 0
-    seek = _seek(source) + source.skipped / on.fps
-    shown = picture_frame(slot, seek, cut.fps, on.fps)
-    return cut.number_of(shown)
+        return [0] * on.frames
+    span = (source.skipped, on.frames)
+    return [
+        cut.number_of(shown) for shown in _frames_shown(source, span, cut.fps, on.fps)
+    ]
 
 
 def _grown_union(
@@ -219,10 +252,11 @@ def _landed_frames(
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
     begins = frame_at(source.starts, on.fps)
+    numbers = [cut_out_numbers(on, source, cut) for cut in cuts]
     for slot in range(on.frames):
         landed = [
-            resized(cut.matte(cut_out_number(on, source, cut, slot)), size)
-            for each, cut in zip(pieces, cuts, strict=True)
+            resized(cut.matte(shown[slot]), size)
+            for each, cut, shown in zip(pieces, cuts, numbers, strict=True)
             if _drawn_on(
                 first + slot,
                 max(frame_at(each.lands, on.fps), begins),
@@ -245,10 +279,11 @@ def _ahead_frames(
     turns = QUARTER_TURNS_TO_THE_LEFT[side]
     turned_shape = size if turns % 2 else size[::-1]
     crossings = [crossing(cut, turns, smooth) for cut in cuts]
-    for slot in range(on.frames):
-        numbers = [cut_out_number(on, source, cut, slot) for cut in cuts]
+    for numbers in zip(
+        *(cut_out_numbers(on, source, cut) for cut in cuts), strict=True
+    ):
         turned = shown_up_to(
-            crossings, numbers, turned_shape, _grown_pixels(on.height, dilate)
+            crossings, list(numbers), turned_shape, _grown_pixels(on.height, dilate)
         )
         yield np.rot90(turned, -turns).tobytes()
 
@@ -292,6 +327,11 @@ def _written(
                 source.skipped,
             ),
             *([source.flash] if source.flash else []),
+            *(
+                []
+                if _plays_as_filmed(source.playback)
+                else [repr(source.playback), source.footage]
+            ),
             *([ahead, smooth] if ahead else []),
             fine,
         ],

@@ -129,7 +129,8 @@ what the idea needs, build it from the parts below and look at it.
 ### The parts
 
 `pmag effects <name> --json` gives the settings of one, `pmag transitions <name> --json` those of a
-transition or a matte, and `pmag moves <name> --json` those of a move.
+transition or a matte, and `pmag moves <name> --json` those of a move. What `shared_settings`
+names is explained in the list, `pmag effects` or `pmag transitions`.
 
 - **Transitions:** cut, dip, burn, dive, drops, mix, outlines, pass_light, planet, push, reveal (a
   matte), silk, slide, tear, tide, wall, zoom.
