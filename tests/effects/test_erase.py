@@ -6,13 +6,15 @@ import cv2
 import numpy as np
 import pytest
 from helpers import fails, ffmpeg, pmag, save_fake_cutouts, song_and_lengths
+from test_steady import needs_vidstab
 
 from pocketmagpie import plates
 from pocketmagpie.cutouts import Of
 from pocketmagpie.effects import check
-from pocketmagpie.plates import _light_change, _median_of_seen, chroma_step
+from pocketmagpie.plates import _light_change, chroma_step
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
+from pocketmagpie.settling import median_of_seen
 from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import FollowPoint
 from pocketmagpie.tools import run_tool
@@ -22,10 +24,13 @@ WIDTH, HEIGHT = 320, 240
 TOP, BOX, STEP, WAITS = 100, 40, 4, 30
 CROSSES, ARRIVES, HANDHELD, EMPTY_PLACE = "c001", "c002", "c003", "c004"
 FLASHES, CUTS, PANS_LATER = "c005", "c006", "c007"
+WALKED_WITH, WALKED_WITH_EMPTY = "c008", "c009"
 AT = (0.5, 0.5)
 PIXELS_THE_CODEC_SMEARS = 5
 THING = {"at": AT, "grow": PIXELS_THE_CODEC_SMEARS / HEIGHT}
 MOST_OFF = 6
+MOST_OFF_WHEN_HELD = 10
+HELD_SHORTLY = {"until": 0.7, "steady": {"hold": 1.35, "enlarge": 1.2}}
 GETS_CLOSER = [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]
 
 ARRIVING = f"if(lt(N,{WAITS}),320,140)"
@@ -39,6 +44,36 @@ def filmed(path, box_left, shake="0", flash="0"):
         f"geq=lum='if({flash},250,if({box},250,{pattern}))'"
     )
     ffmpeg("-f", "lavfi", "-i", look, *("-crf", "8", "-pix_fmt", "yuv420p"), path)
+
+
+def swayed(frame):
+    return round(40 + 14 * np.sin(frame / 7)), round(40 + 12 * np.cos(frame / 9))
+
+
+def handheld(path, box_too):
+    noise = np.random.default_rng(4).integers(30, 170, (80, 100), np.uint8)
+    place = cv2.resize(noise, (WIDTH + 80, HEIGHT + 80), interpolation=cv2.INTER_CUBIC)
+    pictures = []
+    for frame in range(3 * FPS):
+        seen = place.copy()
+        if box_too:
+            left = 40 + STEP * frame
+            seen[40 + TOP : 40 + TOP + BOX, left : left + BOX] = 250
+        across, down = swayed(frame)
+        pictures.append(seen[down : down + HEIGHT, across : across + WIDTH])
+    raw = path.with_suffix(".gray")
+    raw.write_bytes(np.stack(pictures).tobytes())
+    size = ("-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{WIDTH}x{HEIGHT}")
+    ffmpeg(*size, "-r", FPS, "-i", raw, "-crf", 8, "-pix_fmt", "yuv420p", path)
+    raw.unlink()
+
+
+def crossing_a_swaying_picture(frame):
+    found = np.zeros((HEIGHT, WIDTH), bool)
+    across, down = swayed(frame)
+    left, top = max(0, 40 + STEP * frame - across), 40 + TOP - down
+    found[top : top + BOX, left : left + BOX] = True
+    return found
 
 
 def crossing(frame):
@@ -68,6 +103,8 @@ def trip(shared_template):
         filmed(made / "e_flashes.mp4", f"{STEP}*N", flash="between(N,43,46)")
         filmed(made / "f_cuts.mp4", f"{STEP}*N", flash="gte(N,50)")
         filmed(made / "g_pans.mp4", ARRIVING, shake="0.5*max(0,N-50)")
+        handheld(made / "h_walks.mp4", box_too=True)
+        handheld(made / "i_walks_empty.mp4", box_too=False)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": 320}}).save(
@@ -90,6 +127,12 @@ def folder(tmp_path, trip):
         save_fake_cutouts(
             folder, clip, 1, 2, Of.things, AT, (HEIGHT, WIDTH), area_of(left)
         )
+    save_fake_cutouts(
+        folder,
+        WALKED_WITH,
+        *(1, 1.7, Of.things, AT, (HEIGHT, WIDTH)),
+        crossing_a_swaying_picture,
+    )
     return folder
 
 
@@ -97,7 +140,8 @@ def build(clip, start=0, end=1, erased=THING, shot=None, **settings):
     use = {"effect": "erase", "from": start, "to": end}
     whole = {"clip": clip, "in": 1, "until": 1, **(shot or {})}
     effects = [use | {"settings": {"object": erased, **settings}}] if erased else []
-    pmag("build", json.dumps({"clips": [whole], "effects": effects}))
+    rest = [{"clip": EMPTY_PLACE, "in": 1, "until": 1}] if whole["until"] < 1 else []
+    pmag("build", json.dumps({"clips": [whole, *rest], "effects": effects}))
 
 
 def rendered(quality="--draft"):
@@ -185,9 +229,29 @@ def test_the_blurred_copy_round_a_smaller_picture_loses_the_object_too(folder):
     assert all(off(shown[n], clean[n]) < MOST_OFF for n in (0, 15, 29))
 
 
+@needs_vidstab
+def test_a_held_shot_that_is_pushed_in_loses_the_object_too(folder):
+    closer = [{"at": 0, "value": 1}, {"at": 0.7, "value": 1.3}]
+    shot = {**HELD_SHORTLY, "moves": [{"move": "frame", "settings": {"zoom": closer}}]}
+    build(WALKED_WITH_EMPTY, erased=None, shot=shot)
+    clean = rendered("--final")
+    build(WALKED_WITH, start=0.2, end=0.7, shot=shot)
+    shown = rendered("--final")
+    assert off(shown[3], clean[3]) > 50
+    assert all(off(shown[n], clean[n]) < MOST_OFF_WHEN_HELD for n in (6, 13, 20))
+
+
+@needs_vidstab
+def test_a_held_shot_can_take_its_background_from_an_empty_time(folder):
+    build(WALKED_WITH_EMPTY, erased=None, shot=HELD_SHORTLY)
+    clean = rendered()
+    build(WALKED_WITH, end=0.7, shot=HELD_SHORTLY, empty=[2.4, 3])
+    assert off(rendered()[10], clean[10]) < MOST_OFF_WHEN_HELD
+
+
 def test_a_steadied_shot_is_refused(folder):
     build(CROSSES, shot={"steady": {"smoothing": 1, "edges": "zoom"}})
-    assert "take steady off the shot" in fails("render", "--draft")
+    assert '"hold": seconds of the clip' in fails("render", "--draft")
 
 
 def test_everything_but_the_object_is_not_erased():
@@ -219,7 +283,7 @@ def test_light_that_changes_between_frames_is_evened_out():
     covered = np.zeros((3, 128, 128), bool)
     covered[0, :, :64], covered[2, :, 60:] = True, True
     lights = [_light_change(s, background, c) for s, c in zip(samples, covered)]
-    found, unseen = _median_of_seen(samples, covered, np.stack(lights))
+    found, unseen = median_of_seen(samples, covered, np.stack(lights))
     assert (found == background).all()
     assert not unseen.any()
 
@@ -318,3 +382,58 @@ def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
     small = ("-f", "lavfi", "-i", "color=s=16x16:d=0.1")
     ffmpeg(*small, "-c:v", "ffv1", "-pix_fmt", pixels, video)
     assert chroma_step(video, turned) == step
+
+
+def camera_that_moved(moved):
+    camera = object.__new__(plates._HeldCamera)
+    camera._size, camera._enlarge = (WIDTH, HEIGHT), 1.0
+    camera._moves = {0: np.array(moved)}
+    return camera
+
+
+def test_a_mask_and_a_larger_picture_move_by_the_same_share():
+    camera = camera_that_moved([[1, 0, 9.4], [0, 1, -5.7]])
+
+    def shares_across(times):
+        wide, high = WIDTH * times, HEIGHT * times
+        across = np.tile(np.arange(wide) * 60000 / wide, (high, 1)).astype(np.uint16)
+        held = camera.as_held(across, 0, (wide, high))
+        return held[high // 2, :: wide // 8][2:6] / 60000
+
+    assert shares_across(4) == pytest.approx(shares_across(1), abs=1.1 / WIDTH)
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [
+        [[0.999, 0.02, 9.4], [-0.02, 0.999, -5.7]],
+        [[1, 0, 0.4], [0, 1, 0.4]],
+        [[1, 0, -0.4], [0, 1, -0.4]],
+    ],
+    ids=["turned and shifted", "half a pixel in", "half a pixel out"],
+)
+def test_no_black_from_beyond_the_picture_counts_as_seen(moved):
+    camera = camera_that_moved(moved)
+    cut_object = plates._CutObject(None, (WIDTH, HEIGHT), 0, camera)
+    size = 4 * WIDTH, 4 * HEIGHT
+    white = np.full(size[::-1], 65535, np.uint16)
+    held = camera.as_held(white, 0, size, flags=cv2.INTER_CUBIC)
+    beyond = cut_object.beyond_the_picture(0).astype(np.uint8)
+    seen = cv2.resize(beyond, size, interpolation=cv2.INTER_NEAREST) == 0
+    assert (held[seen] == 65535).all()
+    assert seen.mean() > 0.85
+
+
+@pytest.mark.parametrize(
+    ("sees_the_shot", "advice"),
+    [(False, "hold a moment closer to it"), (True, "choose another empty")],
+    ids=["the shot", "empty"],
+)
+def test_a_place_the_held_camera_never_sees_is_refused(
+    folder, monkeypatch, sees_the_shot, advice
+):
+    build(WALKED_WITH, end=0.7, shot=HELD_SHORTLY, empty=[0, 0.9])
+    monkeypatch.setattr(
+        plates._HeldCamera, "sees", lambda _, frame: sees_the_shot and frame >= 30
+    )
+    assert advice in fails("render", "--draft")

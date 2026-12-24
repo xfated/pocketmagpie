@@ -2096,21 +2096,42 @@ class Shoot:
         empty: effects.Stretch | None,
         shown: range,
     ) -> str:
-        if clip.steady is not None:
+        stabilising = self._stabilising_of(number)
+        if stabilising and not stabilising.held:
             raise UserError(
-                "erase can't be used on a shot with steady, because it needs a camera "
-                "that stands still. Fix: take steady off the shot, or take erase out"
+                "erase can't be used on a shot whose steady only smooths the camera, "
+                "because it needs one that stands still. Fix: give the shot steady "
+                '{"hold": seconds of the clip}, or take erase out'
             )
         fps, size = self.style.fps, self.size
         filmed = zones.Filmed.of(self.folder, file, clip)
-        played = frames_of_shot(clip, file, fps, playback, span, None, filmed)
+        played = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         in_reel_order = played[::-1] if playback.reverse else played
         assert file.video
         turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
         source = footage_of(self.folder, file, self.final)
         last = len(in_reel_order) - 1
         needed = {in_reel_order[min(slot, last)] for slot in shown}
-        plate = plates.clean_plate(filmed, thing, empty, needed, source)
+        held = None
+        if stabilising and stabilising.held:
+            held = plates.HeldView(
+                stabilising.held.start,
+                stabilising.held.enlarge,
+                partial(
+                    _held_picture,
+                    self.folder,
+                    stabilising,
+                    stabilising.held,
+                    source.path,
+                ),
+            )
+        plate = plates.clean_plate(filmed, thing, empty, needed, source, held)
+        every_pixel_has_its_colour = held and reads_original(file, self.final)
+        chroma_step = (
+            (1, 1)
+            if every_pixel_has_its_colour
+            else plates.chroma_step(source.path, turned)
+        )
         without = clip.model_copy(
             update={"zones": zones.with_object_gone(clip.zones, thing)}
         )
@@ -2142,7 +2163,8 @@ class Shoot:
             surround,
             clip.soft,
             instance,
-            plate=compose.Still(plate, plates.chroma_step(source.path, turned)),
+            stabilising,
+            plate=compose.Still(plate, chroma_step),
         )
         around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
         return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
@@ -2576,32 +2598,60 @@ def _measure_against_held(
     source: Path,
     start: str,
 ) -> None:
+    still = _held_picture(folder, stabilising, held, source)
+    timed = timing.on_reel_frames(
+        stabilising.retime, stabilising.fps, making=stabilising.making
+    )
+    shown = _tracked_pictures(
+        folder,
+        stabilising,
+        held,
+        (source, start, stabilising.speed),
+        timed,
+        stabilising.reading.frames,
+    )
+    moves = camera_hold.moves_from(still, shown)
+    scale = held.size[0] / still.shape[1]
+    with steady.writing(stabilising.trace) as result:
+        camera_hold.write_moves(result, moves, scale, held.enlarge)
+
+
+def _held_picture(
+    folder: Folder, stabilising: Stabilising, held: HeldPicture, source: Path
+) -> camera_hold.Gray:
+    fps = stabilising.fps
+    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
+    at_the_moment = source, held.start, 1
+    pictures = _tracked_pictures(folder, stabilising, held, at_the_moment, as_filmed, 1)
+    still: camera_hold.Gray = pictures[0]
+    return still
+
+
+def _tracked_pictures(
+    folder: Folder,
+    stabilising: Stabilising,
+    held: HeldPicture,
+    played: tuple[Path, str, Speed],
+    timed: str,
+    count: int,
+) -> camera_hold.Gray:
     width, height = fit(*held.size, camera_hold.TRACKED_LONG_EDGE)
 
     def read(*options: str | Path) -> bytes:
         timeout = stabilising.measuring_timeout
         raw = run_tool("ffmpeg", *options, timeout=timeout, while_working=True)
         if not raw:
-            raise ToolError(f"ffmpeg read no picture of {source.name}")
+            raise ToolError(f"ffmpeg read no picture of {played[0].name}")
         return raw
 
-    def pictures(at: str, speed: Speed, timed: str, count: int) -> camera_hold.Gray:
-        filters = f"{timed}scale={width}:{height}:flags=area"
-        options = [
-            *("-map", "0:V:0", "-an", "-vf", filters, "-frames:v", str(count)),
-            *("-pix_fmt", "gray", "-f", "rawvideo"),
-        ]
-        raw = _play(folder, read, [(source, at, speed)], options)
-        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
-
-    fps = stabilising.fps
-    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
-    timed = timing.on_reel_frames(stabilising.retime, fps, making=stabilising.making)
-    [still] = pictures(held.start, 1, as_filmed, 1)
-    shown = pictures(start, stabilising.speed, timed, stabilising.reading.frames)
-    moves = camera_hold.moves_from(still, shown)
-    with steady.writing(stabilising.trace) as result:
-        camera_hold.write_moves(result, moves, held.size[0] / width, held.enlarge)
+    options = [
+        *("-map", "0:V:0", "-an"),
+        *("-vf", f"{timed}scale={width}:{height}:flags=area"),
+        *("-frames:v", str(count), "-pix_fmt", "gray", "-f", "rawvideo"),
+    ]
+    raw: bytes = _play(folder, read, [played], options)
+    pictures = np.frombuffer(raw, np.uint8)
+    return pictures.reshape(-1, height, width)
 
 
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
