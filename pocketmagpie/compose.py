@@ -26,6 +26,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
+from pocketmagpie.effects.halftone import print_filters
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import (
     OPACITY,
@@ -1316,6 +1317,16 @@ def solid_colour_spread(
     )
 
 
+def _printed(
+    picture: str, inset: Inset, scene: Scene, size: tuple[int, int], label: str
+) -> str:
+    if not inset.print:
+        return picture
+    cache = scene.folder.state / "cache/effects"
+    made = print_filters(inset.print, size, scene.frame[1], scene.fps, cache, label)
+    return f"{picture},{made}"
+
+
 def _chain(
     on: Placed, scene: Scene, number: int, shot_first: int
 ) -> tuple[str, str | None]:
@@ -1362,6 +1373,9 @@ def _chain(
         picture = _part_of_movie(made, skipped, frames, scene.fps)
     else:
         picture = f"[{number}:V:0]{drawn}"
+    colours_spread = _takes_its_edge_colour_from_the_solid(inset)
+    if not colours_spread:
+        picture = _printed(picture, inset, scene, size, f"inset{number}_print")
     if inset.fill:
         picture += f",{flat_colour(inset.fill)}"
     if inset.flash:
@@ -1372,7 +1386,7 @@ def _chain(
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
         cut_to_box = _cut_to_the_box(on, scene, shot_first)
         bare = matte + cut_to_box
-        if _takes_its_edge_colour_from_the_solid(inset):
+        if colours_spread:
             tap = f"inset{number}_solid"
             matte += (
                 f",split[{tap}_alpha][{tap}_uncut];"
@@ -1385,6 +1399,7 @@ def _chain(
                 scene.fps,
                 tap,
             )
+            picture = _printed(picture, inset, scene, size, f"inset{number}_print")
         if inset.outline:
             picture, matte = _outlined(
                 picture,
