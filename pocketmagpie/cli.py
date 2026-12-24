@@ -2067,7 +2067,7 @@ def build(
     pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
-    effects. `fill`
+    effects that don't have `under_insets`. `fill`
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
@@ -2145,7 +2145,8 @@ def build(
     lighten, darken or difference.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
-    A collage is many clips at once, over the shots and insets and under the effects,
+    A collage is many clips at once, over the shots and insets and under the effects
+    that don't have `under_insets`,
     silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y,
     sequence, together, spacing, cells, scale, highlight, opens}. Each cell is {clip,
     in, column, row, across, down, box, lands, until, speed, freeze, crops, picked,
