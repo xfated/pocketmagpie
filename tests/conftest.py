@@ -38,7 +38,8 @@ def time_budget() -> int:
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
-    # GitHub's computers took 605 to 1020 s for about the same tests on 23 December 2026.
+    # GitHub's computers took 724 to 1196 s for all tests on 24 December 2026, and one was
+    # stopped at 1254 s. Each of the two in ci.yml runs half of them.
     return 30 + 6 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
@@ -79,6 +80,12 @@ def pytest_collection_modifyitems(items) -> None:
     """`-k` would match parts of names."""
     if only := os.environ.get("PMAG_ONLY_TESTS", "").split():
         items[:] = [item for item in items if item.nodeid.split("[")[0] in only]
+    items[:] = in_part(items, os.environ.get("PMAG_TEST_PART", "1/1"))
+
+
+def in_part(items: list, part: str) -> list:
+    number, parts = map(int, part.split("/"))
+    return items[number - 1 :: parts]
 
 
 @pytest.fixture(autouse=True)
