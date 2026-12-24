@@ -60,6 +60,7 @@ class Stabilising:
     speed: Speed
     fps: float
     search: str
+    making: bool = False
 
     @property
     def retime(self) -> str:
@@ -80,8 +81,11 @@ class Stabilising:
         return transform_filter(self.steady, self.fps, self.trace)
 
     def measuring_filters(self, result: Path) -> str:
+        on_reel_frames = timing.on_reel_frames(
+            self.retime, self.fps, making=self.making
+        )
         return (
-            f"setpts={self.retime},fps={self.fps}:start_time=0,"
+            f"{on_reel_frames}"
             f"{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
         )
 
@@ -122,8 +126,11 @@ def trace_path(
     speed: Speed,
     fps: float,
     search: str,
+    making: bool = False,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
+    if making:
+        retime = timing.on_reel_frames(retime, fps, making=True)
     made = fingerprint([content, start, reading.frames, retime, fps, search])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 

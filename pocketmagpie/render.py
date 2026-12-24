@@ -573,8 +573,9 @@ def _stabilising(
         speed,
         fps,
         search,
+        making := isinstance(shown, Clip) and makes_pictures(shown, file, fps),
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search)
+    return Stabilising(shown.steady, reading, trace, speed, fps, search, making)
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -706,7 +707,13 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     for clip in cut.clips:
         file = files[clip.file]
         assert file.video
-        if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
+        if makes_pictures(clip, file, style.fps):
+            warnings.append(
+                f"Clip {clip.slot} plays slower than its {file.video.fps:.4g} pictures "
+                "per second allow, so pmag makes the pictures in between. Look for "
+                "smears where something moves fast."
+            )
+        elif too_slow(clip, file, style.fps):
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so some are shown twice."
@@ -818,6 +825,23 @@ def _stills_of_piece(
             video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
             found[frame] = Still(video, warm_up)
     return found
+
+
+def too_slow(clip: Clip, file: File, fps: float) -> bool:
+    assert file.video
+    return timing.slowest(clip.speed) < slowest(file.video, fps) / TOLERANCE
+
+
+def makes_pictures(clip: Clip, file: File, fps: float) -> bool:
+    return not (clip.freeze or clip.reverse) and too_slow(clip, file, fps)
+
+
+def _making_run_up(clip: Clip, file: File, fps: float) -> int:
+    if not makes_pictures(clip, file, fps):
+        return 0
+    assert file.video
+    frames_a_picture = fps / (file.video.fps * timing.slowest(clip.speed))
+    return math.ceil(timing.PICTURES_OF_RUN_UP * frames_a_picture)
 
 
 def _frames_to_pick_the_same_picture(
@@ -1345,7 +1369,9 @@ def frames_of_shot(
     assert file.video
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
-    offset = compose.seek(playback, span, fps, footage, stabilising)
+    offset = compose.seek(
+        playback._replace(making_run_up=0), span, fps, footage, stabilising
+    )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
     return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
 
@@ -1953,7 +1979,9 @@ class Shoot:
         path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
-        return clip.playback._replace(follow=path)
+        return clip.playback._replace(
+            follow=path, making_run_up=_making_run_up(clip, file, self.style.fps)
+        )
 
     def _object_matte(
         self,
@@ -2122,7 +2150,7 @@ class Shoot:
             *("-frames:v", str(frames)),
         ]
         later = compose.seek(
-            clip.playback,
+            playback,
             (skip, frames),
             self.style.fps,
             clip.out - clip.in_,
@@ -2189,11 +2217,9 @@ class Shoot:
             file = self.files[each.file]
             assert file.video
             span = (offset, played if each.reverse else joined.frames)
-            seek = compose.seek(
-                each.playback, span, fps, each.out - each.in_, stabilising
-            )
-            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             playback = self._playback(each, file)
+            seek = compose.seek(playback, span, fps, each.out - each.in_, stabilising)
+            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             graded = clip_grading(
                 self.folder,
                 each,
@@ -2342,7 +2368,7 @@ def footage_of(folder: Folder, file: File, final: bool) -> plates.Source:
     return plates.Source(
         path,
         float(start),
-        compose.converted(folder, file, final, None)[1],
+        compose.converted(folder, file, final, in_eight_bits=False)[1],
         compose.source_size(folder, file, reads_original(file, final)),
     )
 

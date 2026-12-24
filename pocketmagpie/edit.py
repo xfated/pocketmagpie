@@ -1799,9 +1799,9 @@ def _clips(
             end = footage_length(lengths, file)
             out = round(start + timing.clip_time(speed, length), 6)
             limit = slowest(file.video, output)
-            if timing.slowest(speed) < limit / TOLERANCE:
+            if part.reverse and timing.slowest(speed) < limit / TOLERANCE:
                 problems.append(
-                    f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
+                    f"{label}: the slowest speed of {part.clip} backwards is {limit:.3g}"
                 )
             elif part.freeze and start > end - 1 / fps + 1e-4:
                 problems.append(
@@ -2153,11 +2153,11 @@ def speed(folder: Folder, number: int, value: float) -> Revision:
             raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
         fps = output_fps(folder, project_settings(folder))
         limit = slowest(video, fps)
-        if not value >= limit / TOLERANCE:
+        lowest = limit / TOLERANCE if old.reverse else SLOWEST_SPEED
+        if not value >= lowest:
             raise UserError(
-                f"Clip {number} has {video.fps:.4g} pictures per second, so its slowest "
-                f"speed is {limit:.3g} in a reel with {fps:g}. Fix: choose {limit:.3g} "
-                "or more"
+                f"The slowest speed of clip {number} is {lowest:.3g}. Fix: choose "
+                f"{lowest:.3g} or more"
             )
         shown = old.length * value
         end = load_shots(folder).lengths[old.file]
