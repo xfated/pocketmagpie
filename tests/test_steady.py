@@ -227,6 +227,16 @@ def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
     assert steady.trace_path(*named, plain) != steady.trace_path(*named, fast)
 
 
+def test_a_trace_is_named_by_the_speed_and_by_pictures_made_between(tmp_path):
+    def trace(speed, first=0, making=False):
+        reading = steady.Reading(first, first + 30)
+        return steady.trace_path(tmp_path, "f", "0", reading, speed, 30, "", making)
+
+    ramp = [Key(at=0, value=1), Key(at=1, value=0.5)]
+    names = {trace(1), trace(0.4), trace(0.4, making=True), trace(ramp), trace(ramp, 9)}
+    assert len(names) == 5
+
+
 @pytest.mark.parametrize(("edges", "zoom"), [("zoom", 1), ("follow", 2), ("black", 0)])
 def test_the_edges_choose_how_vidstab_zooms(edges, zoom):
     steady = Steady(smoothing=1, edges=edges)
