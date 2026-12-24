@@ -136,7 +136,8 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
   matte), silk, slide, strips, tear, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
-  inset only: string (a line that something pulls) and subject (a real object).
+  inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
+  dark or one-coloured parts of its picture, such as all but the sky).
 - **Drawn over the shot:** flare, flat (a colour), gate, grid, light_leak, magpie, map, overlay (a
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
@@ -211,6 +212,7 @@ Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the
 - **Reflection dive**: the reflection becomes the next place and the camera rolls into it. From still water
 - **Memory wall**: the shot shrinks onto a wall of the reel's earlier shots, which becomes the next. For the ending
 - **Rising peak**: the next mountain or skyline rises behind this one. From and into clear skylines
+- **Sky changes first**: the sky becomes the next place while the bridge or trees before it stay. From a clear sky behind fine shapes
 - **Passer-by wipe**: behind the back of someone who crosses is the next shot. From a close crosser, into anything
 - **Dragged line**: the line of a split screen catches on a walker and opens the scene behind them. Leaves a split screen
 - **Plucked lines**: a bird flies through a grid of scenes and bends its lines. Leaves a grid

@@ -162,7 +162,7 @@ def test_the_outline_follows_the_line_with_one_width_and_not_the_box(folder):
                     "settings": {"pieces": [{"at": [0.5, 0.5], "lands": 0.3}]},
                 },
             },
-            "cut from the inset's own clip",
+            "made from the inset's own clip",
         ),
         ({"box": box(0.5, 0.5, 0.4, 0.5) | {"rotation": 10}}, "rotation"),
         ({"box": box(0.5, 0.5, 0.4, 0.5) | {"motion_blur": 0.5}}, "motion_blur"),
