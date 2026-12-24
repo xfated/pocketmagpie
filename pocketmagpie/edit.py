@@ -218,8 +218,8 @@ class Part(State):
     )
     steady: Steadying | None = Field(
         default=None,
-        description="Smooths out the shake of a handheld shot. Left out: the shot "
-        "is shown as it was filmed. The first render measures the shot once.",
+        description="Smooths out the shake of a handheld shot, or holds the camera "
+        "still. Left out: the shot is shown as it was filmed. The first render measures the shot once.",
     )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
@@ -255,8 +255,8 @@ class Laid(State):
     )
     steady: Steadying | None = Field(
         default=None,
-        description="Smooths out the shake of a handheld inset. Left out: the inset "
-        "is shown as it was filmed. The first render measures it once.",
+        description="Smooths out the shake of a handheld inset, or holds the camera "
+        "still. Left out: the inset is shown as it was filmed. The first render measures it once.",
     )
     matte: Mask | None = Field(
         default=None,
@@ -324,8 +324,8 @@ class Laid(State):
         "the shape its matte or paint leaves, that moves, scales, turns and fades with "
         "it, its x and y turning too. "
         "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
-        "scale 1, opacity 0.5, colour black; {} takes the defaults. Not with window "
-        "or a blend other than normal.",
+        "scale 1, opacity 0.5, colour black; {} takes the defaults. A light colour with y 0 "
+        "glows. Not with a blend other than normal, or with window and no matte.",
     )
     paint: insets.Paint | None = Field(
         default=None,
@@ -1264,10 +1264,11 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
 def _shadow_problem(each: Laid) -> str | None:
     if not each.shadow:
         return None
-    if each.window:
+    if each.window and not each.matte:
         return (
-            "shadow is not allowed with window, because a window is a part of the "
-            "frame and doesn't lie over it. Fix: leave out shadow or window"
+            "shadow is not allowed with window without a matte, because such a window "
+            "is a part of the frame and doesn't lie over it. Fix: leave out shadow or "
+            "window, or give it a matte"
         )
     if each.blend != "normal":
         return (

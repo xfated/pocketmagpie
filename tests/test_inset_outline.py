@@ -1,5 +1,6 @@
 import json
 
+import cv2
 import numpy as np
 import pytest
 from helpers import fails, pmag
@@ -16,6 +17,9 @@ from test_insets import (
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.compose import _outlined
+from pocketmagpie.insets import Outline
+from pocketmagpie.tools import run_tool
 
 __all__ = ["folder", "trip"]
 
@@ -96,3 +100,23 @@ def test_an_outline_comes_back_from_what_build_prints(folder):
     printed = CliRunner().invoke(app, ["build"]).stdout
     assert json.loads(printed)["insets"][0]["outline"] == {}
     assert pmag("build", printed)["revision"] == built["revision"]
+
+
+def test_the_edge_of_a_line_round_a_cut_out_has_no_steps(tmp_path):
+    rows, columns = np.mgrid[:200, :100]
+    small = tmp_path / "cut-out.png"
+    cv2.imwrite(str(small), np.uint8(columns + 0.3 * rows > 60) * 255)
+    matte = "[0:V:0]scale=300:600:flags=bilinear,format=gray"
+    line = Outline(width=0.0025)
+    _, grown = _outlined("null", matte, line, 1280, "edge", "", along_a_cut_out=True)
+    unused = "[edge_core]nullsink"
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", small, "-filter_complex", f"{grown}[line];{unused}", "-map", "[line]"),
+        *("-pix_fmt", "gray", "-f", "rawvideo"),
+        allow_stills=True,
+    )
+    lit = np.frombuffer(raw, np.uint8).reshape(600, 300)[100:500] / 255
+    edge = 300 - lit.sum(axis=1)
+    straight = np.polyval(np.polyfit(range(400), edge, 1), range(400))
+    assert np.abs(edge - straight).max() < 0.9

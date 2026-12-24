@@ -24,7 +24,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    a video only says how polished yours should be: then don't look at it.
 3. Decide what kind of video they want, from their own words and the `mood` in the brief. Unless
    they ask for something else, the real places, people and moments carry it: most shots play as
-   they were filmed, long enough to enjoy, in an order that feels like living the trip. Put your
+   they were filmed, long enough to enjoy, in an order that feels like being there. Put your
    invention into how one shot becomes the next, each time from something that is really in the
    picture, such as a colour, a shape, a flame or a movement. An invented story, a running joke or
    an impossible world needs a user who asks for one: fun, adventurous or surprising alone does not.

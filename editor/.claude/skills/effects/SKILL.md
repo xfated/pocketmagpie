@@ -231,6 +231,7 @@ Read `cut-outs.md` first.
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place
 - **Appear on the beat**: the empty place, and on the beat they are there
 - **Clones**: one person two to four times in the same place, also when the camera moved
+- **Clones of light**: the copies as glowing outlines, lines that become the person, or fading echoes
 - **Colour follows someone**: grey ahead of a walker or car, colour behind
 - **Colour pop, object by object**: a dull shot whose things get their colour back one at a time
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**

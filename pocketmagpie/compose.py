@@ -63,10 +63,10 @@ EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
 EVEN_MIDDLE_OVER = "'trunc((W-w)/4)*2':'trunc((H-h)/4)*2'"
 # A clip can end a frame early, and then its last frame stays.
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+# A jump to the exact time of a frame can start after it.
+FRAMES_JUMPED_EARLY = 0.25
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
-# In frames. A jump to the exact time of a frame can start after it.
-BEFORE_THE_FRAME = 0.25
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
@@ -125,7 +125,7 @@ def played(
 ) -> str:
     if playback.freeze:
         return frozen(fps)
-    if playback.made_from is not None:
+    if playback.between_starts_at is not None:
         return timing.on_reel_frames("PTS", fps, making=False)
     first, frames = span[0] - run_up, span[1] + run_up
     retime = timing.on_reel_frames(
@@ -149,8 +149,8 @@ def seek(
 ) -> Seconds:
     if playback.freeze:
         return 0.0
-    if playback.made_from is not None:
-        return max(0, span[0] - playback.made_from - BEFORE_THE_FRAME) / fps
+    if playback.between_starts_at is not None:
+        return max(0, span[0] - playback.between_starts_at - FRAMES_JUMPED_EARLY) / fps
     if stabilising:
         span = stabilising.span
     first, frames = span
@@ -1086,6 +1086,19 @@ def _line_pixels(width: float, frame_height: int) -> int:
     return max(1, round((width * frame_height - 1) / 2))
 
 
+# A saved cut-out is smaller than the frame, so its edge has steps, and a line along them
+# looked like a row of dots on a person in a draft 1280 high.
+STEPS_SMOOTHED_OF_HEIGHT = 3 / 1280
+LINE_SMOOTHED_OF_HEIGHT = 1 / 1280
+
+
+def _smooth_edge(share_of_height: float, frame_height: int, sharper: int) -> str:
+    return (
+        f"gblur=sigma={share_of_height * frame_height:.4f},"
+        f"lut=c0='clip((val-128)*{sharper}+128,0,255)'"
+    )
+
+
 def _spread(morphology: str, pixels: int) -> str:
     cross, square = 90, 255
     return ",".join(
@@ -1101,12 +1114,17 @@ def _outlined(
     frame_height: int,
     label: str,
     cut_to_box: str,
+    along_a_cut_out: bool,
 ) -> tuple[str, str]:
     pixels = _line_pixels(outline.width, frame_height)
+    smoothed = ""
+    if along_a_cut_out:
+        matte += f",{_smooth_edge(STEPS_SMOOTHED_OF_HEIGHT, frame_height, 4)}"
+        smoothed = f",{_smooth_edge(LINE_SMOOTHED_OF_HEIGHT, frame_height, 2)}"
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
-        f"[{label}_to_shrink]{_spread('erosion', pixels)}{cut_to_box}[{label}_core];"
-        f"[{label}_to_grow]{_spread('dilation', pixels)}{cut_to_box}"
+        f"[{label}_to_shrink]{_spread('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
+        f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}{cut_to_box}"
     )
     painted = (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -1304,6 +1322,7 @@ def _chain(
                 scene.frame[1],
                 f"inset{number}_edge",
                 cut_to_box,
+                mattes.cut_from_the_inset(inset.matte.matte),
             )
         else:
             matte += cut_to_box
@@ -1474,7 +1493,6 @@ class PicturesBetween(NamedTuple):
     start: str
     speed: Speed
     filters: str
-    first: int
     frames: int
 
 

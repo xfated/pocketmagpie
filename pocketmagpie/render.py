@@ -1393,7 +1393,7 @@ def frames_of_shot(
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
     offset = compose.seek(
-        playback._replace(making_run_up=0, made_from=None),
+        playback._replace(making_run_up=0, between_starts_at=None),
         span,
         fps,
         footage,
@@ -2024,14 +2024,16 @@ class Shoot:
         filters = compose.played(playback, span, fps, run_up).removesuffix(",")
         made = short_fingerprint([name, filters, reading.frames], 24)
         between = compose.PicturesBetween(
-            self.folder.state / "cache/between" / f"{made}.mp4",
+            self.folder.state / "cache/between" / f"{made}.mkv",
             path,
             start,
             speed,
             filters,
-            *span,
+            reading.frames,
         )
-        return playback._replace(making_run_up=0, made_from=reading.first), between
+        return playback._replace(
+            making_run_up=0, between_starts_at=reading.first
+        ), between
 
     def _object_matte(
         self,
@@ -2526,7 +2528,7 @@ def _make_pictures_between(folder: Folder, between: compose.PicturesBetween) -> 
     )
     options = [
         *("-map", "0:V:0", "-an", "-vf", between.filters),
-        *("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0"),
+        *("-c:v", "ffv1", "-g", "1"),
         *("-frames:v", str(between.frames)),
     ]
     _play(folder, make, [(between.source, between.start, between.speed)], options)
