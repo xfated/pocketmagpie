@@ -40,7 +40,9 @@ def test_every_setting_is_explained_by_its_tool_or_once_by_the_list(
 def test_a_setting_that_differs_from_the_shared_one_is_explained_by_its_tool():
     shared = shown("effects")["shared_settings"]["effects"]
     assert {"mask", "blend", "object"} <= shared.keys()
-    assert shown("effects", "lens")["shared_settings"] == ["mask", "blend", "object"]
+    lens = shown("effects", "lens")
+    assert lens["shared_settings"] == ["mask", "blend", "object"]
+    assert lens["shared_settings_explained_by"] == "pmag effects --json"
     assert shown("effects", "erase")["settings"]["object"] != shared["object"]
 
 
@@ -56,4 +58,6 @@ def test_help_that_is_read_by_a_program_is_whole_and_not_padded():
     assert "[from, to] to move evenly" in build
     assert not any(line.endswith("  ") for line in build.splitlines())
     commands = CliRunner().invoke(app, ["--help"]).stdout
-    assert "say what to run next." in commands
+    assert "say what to run next. Only a person can do this." in commands
+    luts = CliRunner().invoke(app, ["luts", "--help"]).stdout
+    assert "Only a person can do this." in luts

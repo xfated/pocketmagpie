@@ -659,9 +659,23 @@ def _unrecorded(args: list[str]) -> bool:
     return args[:1] in ([], ["shell"]) or args == ["inbox", "--wake"]
 
 
+AT_A_TERMINAL = sys.stdout.isatty()
+UNWRAPPED_COLUMNS = 100_000
+
+
+# Click cuts a summary that it makes from the help at the first sentence.
+def _keep_whole_summaries(group: TyperGroup) -> None:
+    for command in group.commands.values():
+        command.short_help = " ".join((command.help or "").split("\n\n")[0].split())
+        if isinstance(command, TyperGroup):
+            _keep_whole_summaries(command)
+
+
 class Commands(TyperGroup):
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         ctx.obj = list(args)
+        if not AT_A_TERMINAL:
+            _keep_whole_summaries(self)
         try:
             return super().parse_args(ctx, args)
         except typer.TyperException as error:
@@ -706,9 +720,6 @@ class ListByDefault(TyperGroup):
             return super().parse_args(ctx, args)
         return super().parse_args(ctx, ["list", *args])
 
-
-AT_A_TERMINAL = sys.stdout.isatty()
-UNWRAPPED_COLUMNS = 100_000
 
 app = typer.Typer(
     cls=Commands,
@@ -2180,13 +2191,13 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
         say("\n".join(lines))
 
 
-def _tool_lines(name: str, shown: dict[str, Any], listed_by: str) -> list[str]:
+def _tool_lines(name: str, shown: dict[str, Any], command: str) -> list[str]:
     lines = [f"{name}: {shown['description']}"]
     if "default_length" in shown:
         lines.append(f"  length left out: {shown['default_length']:g} s")
     if shown["shared_settings"]:
         shared = ", ".join(shown["shared_settings"])
-        lines.append(f"  also takes {shared}, explained by {listed_by}")
+        lines.append(f"  also takes {shared}, explained by {command}")
     if "keyed" in shown:
         lines.append(f"  keyed ({', '.join(shown['keyed'])}): {KEYED_NOTE}")
     return lines + _setting_lines(shown["settings"])
@@ -2226,6 +2237,8 @@ def _list_tools(
             raise UserError(f"There is no {kinds} {name!r}. Choose from: {known}")
         shown = _tool_facts(registry, name)
         lines = _tool_lines(name, shown, command)
+        if shown["shared_settings"]:
+            shown["shared_settings_explained_by"] = f"{command} --json"
     if as_json:
         _print_every_row(shown)
     else:
