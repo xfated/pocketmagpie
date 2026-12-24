@@ -390,6 +390,25 @@ def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
     assert chroma_step(video, turned) == step
 
 
+def camera_that_moved(moved):
+    camera = object.__new__(plates._HeldCamera)
+    camera._size, camera._enlarge = (WIDTH, HEIGHT), 1.0
+    camera._moves = {0: np.array(moved)}
+    return camera
+
+
+def test_a_mask_and_a_larger_picture_move_by_the_same_share():
+    camera = camera_that_moved([[1, 0, 9.4], [0, 1, -5.7]])
+
+    def shares_across(times):
+        wide, high = WIDTH * times, HEIGHT * times
+        across = np.tile(np.arange(wide) * 60000 / wide, (high, 1)).astype(np.uint16)
+        held = camera.as_held(across, 0, (wide, high))
+        return held[high // 2, :: wide // 8][2:6] / 60000
+
+    assert shares_across(4) == pytest.approx(shares_across(1), abs=1.1 / WIDTH)
+
+
 @pytest.mark.parametrize(
     "moved",
     [
@@ -400,9 +419,7 @@ def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
     ids=["turned and shifted", "half a pixel in", "half a pixel out"],
 )
 def test_no_black_from_beyond_the_picture_counts_as_seen(moved):
-    camera = object.__new__(plates._HeldCamera)
-    camera._size, camera._enlarge = (WIDTH, HEIGHT), 1.0
-    camera._moves = {0: np.array(moved)}
+    camera = camera_that_moved(moved)
     cut_object = plates._CutObject(None, (WIDTH, HEIGHT), 0, camera)
     size = 4 * WIDTH, 4 * HEIGHT
     white = np.full(size[::-1], 65535, np.uint16)
