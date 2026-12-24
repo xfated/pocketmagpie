@@ -39,6 +39,15 @@ def test_near_things_that_moved_more_than_far_ones_come_to_rest(seen):
     assert (off(samples) < before / 4).all()
 
 
+def test_a_picture_larger_than_the_one_measured_comes_to_rest_too(seen):
+    samples, covered, still, hidden = (
+        np.repeat(np.repeat(each, 3, axis=-1), 3, axis=-2) for each in seen
+    )
+    before = off(samples[..., 1::3, 1::3])
+    settle(samples, covered, still, hidden)
+    assert (off(samples[..., 1::3, 1::3]) < before / 3).all()
+
+
 def test_what_covered_a_sample_moves_along_with_it(seen):
     covered = seen[1]
     left, right = 100, 140
