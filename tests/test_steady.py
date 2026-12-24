@@ -50,19 +50,23 @@ def shaking_clip(path):
     ffmpeg("-f", "lavfi", "-i", source, "-t", 3, "-pix_fmt", "yuv420p", path)
 
 
+def scan_with_proxies(made, home):
+    folder = open_folder(made)
+    scan(folder)
+    FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
+        folder.state / "folder.json"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(home))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(folder)
+
+
 @pytest.fixture(scope="module")
 def shaking(shared_template, tmp_path_factory):
     def build(made):
         shaking_clip(made / "shaking.mp4")
-        folder = open_folder(made)
-        scan(folder)
-        FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
-            folder.state / "folder.json"
-        )
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-            patch.setattr("pocketmagpie.presets.HARDWARE", False)
-            make_proxies(folder)
+        scan_with_proxies(made, tmp_path_factory.mktemp("home"))
 
     return shared_template("steady", build)
 
@@ -221,6 +225,16 @@ def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
     named = (tmp_path, "file", "0", Reading(0, 30), 1, 30)
     plain, fast = (steady.search_options(edge) for edge in (1280, 3840))
     assert steady.trace_path(*named, plain) != steady.trace_path(*named, fast)
+
+
+def test_a_trace_is_named_by_the_speed_and_by_pictures_made_between(tmp_path):
+    def trace(speed, first=0, making=False):
+        reading = steady.Reading(first, first + 30)
+        return steady.trace_path(tmp_path, "f", "0", reading, speed, 30, "", making)
+
+    ramp = [Key(at=0, value=1), Key(at=1, value=0.5)]
+    names = {trace(1), trace(0.4), trace(0.4, making=True), trace(ramp), trace(ramp, 9)}
+    assert len(names) == 5
 
 
 @pytest.mark.parametrize(("edges", "zoom"), [("zoom", 1), ("follow", 2), ("black", 0)])

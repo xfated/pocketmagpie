@@ -132,6 +132,14 @@ The values here are made up. Only the keys are fixed.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
+- `"steady": {"hold": 12.4, "enlarge": 1.05}` holds the camera still instead: every picture is
+  lined up with the one at 12.4 s of the clip, as if the phone had stood on a tripod there. Two
+  parts of one clip held at the same moment show the place in the same spot, so a person from
+  one can stand in the other (see the effects skill, **Clones**). Pick a moment near the middle of the parts: a
+  part is refused if any of its pictures shows too little of what is seen at that moment. `enlarge`, 1 to 1.5, hides the black edges
+  where the camera had moved away: raise it until none is left on the draft, and give all parts
+  held together the same. It lines up what is far away. Things close to the camera still shift
+  when it was carried along.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both, and for the look of the whole reel: grade
   before the first draft render, because a draft without its look can't be judged.

@@ -111,7 +111,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
 )
-from pocketmagpie.steady import Steady
+from pocketmagpie.steady import HELD, SMOOTHED, Held, Steadying
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
@@ -216,10 +216,10 @@ class Part(State):
         description="Fade out of the shot's own sound where it is last heard, in "
         "seconds or beats. Left out: none.",
     )
-    steady: Steady | None = Field(
+    steady: Steadying | None = Field(
         default=None,
-        description="Smooths out the shake of a handheld shot. Left out: the shot "
-        "is shown as it was filmed. The first render measures the shot once.",
+        description="Smooths out the shake of a handheld shot, or holds the camera "
+        "still. Left out: the shot is shown as it was filmed. The first render measures the shot once.",
     )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
@@ -253,10 +253,10 @@ class Laid(State):
         default=None,
         description="Cut the inset's own sound below this many Hz, for wind and rumble.",
     )
-    steady: Steady | None = Field(
+    steady: Steadying | None = Field(
         default=None,
-        description="Smooths out the shake of a handheld inset. Left out: the inset "
-        "is shown as it was filmed. The first render measures it once.",
+        description="Smooths out the shake of a handheld inset, or holds the camera "
+        "still. Left out: the inset is shown as it was filmed. The first render measures it once.",
     )
     matte: Mask | None = Field(
         default=None,
@@ -324,8 +324,8 @@ class Laid(State):
         "the shape its matte or paint leaves, that moves, scales, turns and fades with "
         "it, its x and y turning too. "
         "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
-        "scale 1, opacity 0.5, colour black; {} takes the defaults. Not with window "
-        "or a blend other than normal.",
+        "scale 1, opacity 0.5, colour black; {} takes the defaults. A light colour with y 0 "
+        "glows. Not with a blend other than normal, or with window and no matte.",
     )
     paint: insets.Paint | None = Field(
         default=None,
@@ -927,7 +927,9 @@ def wrong_fields(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
         where = ": ".join(
-            str(part) for part in [*place, *each["loc"]] if part not in UNION_TAGS
+            str(part)
+            for part in [*place, *each["loc"]]
+            if part not in UNION_TAGS | {SMOOTHED, HELD}
         )
         found.append(f"{where}: {each['msg'].removeprefix('Value error, ')}")
     return found
@@ -1145,6 +1147,17 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
 PHOTO_UNSET = ("sound", "clean", "low_cut", "steady", *SOUND_EDGES)
 
 
+def _hold_problem(
+    steadying: Steadying | None, clip: str, end: Seconds, fps: float
+) -> str | None:
+    if not isinstance(steadying, Held) or steadying.hold <= end - 1 / fps + 1e-4:
+        return None
+    return (
+        f"{clip} ends at {end:.2f} s, so hold can be at most "
+        f"{int((end - 1 / fps) * 100) / 100:.2f}"
+    )
+
+
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
     if file.kind != "photo":
         return None
@@ -1251,10 +1264,11 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
 def _shadow_problem(each: Laid) -> str | None:
     if not each.shadow:
         return None
-    if each.window:
+    if each.window and not each.matte:
         return (
-            "shadow is not allowed with window, because a window is a part of the "
-            "frame and doesn't lie over it. Fix: leave out shadow or window"
+            "shadow is not allowed with window without a matte, because such a window "
+            "is a part of the frame and doesn't lie over it. Fix: leave out shadow or "
+            "window, or give it a matte"
         )
     if each.blend != "normal":
         return (
@@ -1416,6 +1430,8 @@ def _inset(
         return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
     if each.freeze and start > end - 1 / where.output_fps - 1e-4:
         return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
+    if problem := _hold_problem(each.steady, each.clip, end, where.output_fps):
+        return refuse(problem)
     if out > end + 1e-4:
         room = timing.reel_time(speed, max(0, end - start))
         most = int((start_time + room) * fps) / fps
@@ -1812,6 +1828,8 @@ def _clips(
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {lowest:.3g}"
                 )
+            elif problem := _hold_problem(part.steady, part.clip, end, fps):
+                problems.append(f"{label}: {problem}")
             elif part.freeze and start > end - 1 / fps + 1e-4:
                 problems.append(
                     f"{label}: {part.clip} ends at {end:.2f} s, so a frozen shot's in "

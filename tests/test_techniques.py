@@ -323,3 +323,15 @@ def test_a_technique_moves_the_reel_times_inside_a_matte_but_not_its_pace():
         inset(0, "subject", {"pieces": [pieces[0] | {"lands": 0.5}]}),
         inset(0, "wipe", {"from": 0.2, "to": 0.8}),
     ]
+
+
+def test_a_technique_drops_a_held_camera_because_its_moment_is_of_the_old_clip():
+    held, smoothed = {"hold": 12.4}, {"smoothing": 1, "edges": "zoom"}
+    kept = [
+        techniques._without_clip({"clip": "c001", "in": 11, "steady": each}, "?1")
+        for each in (held, smoothed)
+    ]
+    assert kept == [
+        {"clip": "?1", "in": 0},
+        {"clip": "?1", "in": 0, "steady": smoothed},
+    ]

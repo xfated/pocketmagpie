@@ -26,7 +26,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 - To copy a technique from a reference, read `pmag reference <name> --json`: it names the
   tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
 - Read `pmag fits --json` once per project to see what the clips allow: still shots with
-  a clear subject for clones and the vanish, same framing for match cuts and day/night swaps, places
+  a clear subject for the vanish, same framing for match cuts and day/night swaps, places
   with many shots for bursts and grids, the song's gaps for drop-outs. Say in the pitch
   which fact a motif rests on.
 - Read a still's `cut_out` as facts to judge by. A `matte_share` close to 1
@@ -230,7 +230,8 @@ Read `cut-outs.md` first.
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place
 - **Appear on the beat**: the empty place, and on the beat they are there
-- **Clones**: one person two to four times in the same room
+- **Clones**: one person two to four times in the same place, also when the camera moved
+- **Clones of light**: the copies as glowing outlines, lines that become the person, or fading echoes
 - **Colour follows someone**: grey ahead of a walker or car, colour behind
 - **Colour pop, object by object**: a dull shot whose things get their colour back one at a time
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**

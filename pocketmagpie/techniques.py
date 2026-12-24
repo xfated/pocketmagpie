@@ -190,7 +190,9 @@ class _Holes:
 
 
 def _without_clip(part: dict[str, Any], hole: str) -> dict[str, Any]:
-    emptied = {key: value for key, value in part.items() if key != "out"}
+    held = "hold" in (part.get("steady") or {})
+    of_the_clip = {"out", "steady"} if held else {"out"}
+    emptied = {key: value for key, value in part.items() if key not in of_the_clip}
     return emptied | {"clip": hole, "in": 0}
 
 

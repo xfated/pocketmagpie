@@ -48,7 +48,7 @@ from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, frame_at
-from pocketmagpie.steady import Stabilising
+from pocketmagpie.steady import Held, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import CutOutOnFrame, Source
 from pocketmagpie.transitions.base import Window as ReelWindow
@@ -63,6 +63,8 @@ EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
 EVEN_MIDDLE_OVER = "'trunc((W-w)/4)*2':'trunc((H-h)/4)*2'"
 # A clip can end a frame early, and then its last frame stays.
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+# A jump to the exact time of a frame can start after it.
+FRAMES_JUMPED_EARLY = 0.25
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
@@ -123,6 +125,8 @@ def played(
 ) -> str:
     if playback.freeze:
         return frozen(fps)
+    if playback.between_starts_at is not None:
+        return timing.on_reel_frames("PTS", fps, making=False)
     first, frames = span[0] - run_up, span[1] + run_up
     retime = timing.on_reel_frames(
         timing.retime(playback.speed, first, frames, fps, playback.reverse),
@@ -145,6 +149,8 @@ def seek(
 ) -> Seconds:
     if playback.freeze:
         return 0.0
+    if playback.between_starts_at is not None:
+        return max(0, span[0] - playback.between_starts_at - FRAMES_JUMPED_EARLY) / fps
     if stabilising:
         span = stabilising.span
     first, frames = span
@@ -902,7 +908,8 @@ def _cut_out_matte(
     assert file.video
     skipped = on.first - on.layer.first
     held = held_cell_frames(mask.cells, scene.fps) if mask.cells else 0
-    lead = min(skipped, held)
+    stabilising = on.layer.stabilising
+    lead = skipped if stabilising else min(skipped, held)
     source = _source(on, scene, skipped - lead, flash)
     drawn = drawn_matte(
         mask,
@@ -913,6 +920,10 @@ def _cut_out_matte(
         source,
     )
     framed = _framed_like_the_picture(file, framing, scene.frame, size)
+    if stabilising:
+        whole = source_size(scene.folder, file, reads_original(file, scene.final))
+        scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
+        framed = stabilised(stabilising, 0, scaled) + framed
     finished = finished_matte(mask, size, scene.fps)
     warmed_up = f",trim=start_frame={lead}" if lead else ""
     return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"
@@ -1075,6 +1086,16 @@ def _line_pixels(width: float, frame_height: int) -> int:
     return max(1, round((width * frame_height - 1) / 2))
 
 
+# On a person cut out 640 high and drawn 1280 high, a line along the enlarged pixels of the
+# cut-out looked like a row of dots, and with this blur it was smooth.
+BLUR_OF_AN_ENLARGED_PIXEL = 1.5
+LINE_BLUR_OF_HEIGHT = 1 / 1280
+
+
+def _smooth_edge(sigma: float, sharper: int) -> str:
+    return f"gblur=sigma={sigma:.4f},lut=c0='clip((val-128)*{sharper}+128,0,255)'"
+
+
 def _spread(morphology: str, pixels: int) -> str:
     cross, square = 90, 255
     return ",".join(
@@ -1090,12 +1111,17 @@ def _outlined(
     frame_height: int,
     label: str,
     cut_to_box: str,
+    enlarged: float,
 ) -> tuple[str, str]:
     pixels = _line_pixels(outline.width, frame_height)
+    smoothed = ""
+    if enlarged > 1:
+        matte += f",{_smooth_edge(BLUR_OF_AN_ENLARGED_PIXEL * enlarged, 4)}"
+        smoothed = f",{_smooth_edge(LINE_BLUR_OF_HEIGHT * frame_height, 2)}"
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
-        f"[{label}_to_shrink]{_spread('erosion', pixels)}{cut_to_box}[{label}_core];"
-        f"[{label}_to_grow]{_spread('dilation', pixels)}{cut_to_box}"
+        f"[{label}_to_shrink]{_spread('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
+        f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}{cut_to_box}"
     )
     painted = (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -1174,6 +1200,14 @@ def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
         return False
     wide_blend = inset.matte.soft or (inset.within and inset.within.soft)
     return not wide_blend and mattes.edge_is_soft(inset.matte)
+
+
+def _cut_out_enlarged(inset: Inset, file: File, framing: Through) -> float:
+    assert inset.matte and file.video
+    if inset.matte.cells or not mattes.cut_from_the_inset(inset.matte.matte):
+        return 1
+    held = inset.steady.enlarge if isinstance(inset.steady, Held) else 1
+    return held * _whole_picture_height(file, framing) / cut_out_size(file.video)[1]
 
 
 def _whole_picture_height(file: File, framing: Through) -> float:
@@ -1293,6 +1327,7 @@ def _chain(
                 scene.frame[1],
                 f"inset{number}_edge",
                 cut_to_box,
+                _cut_out_enlarged(inset, file, framing),
             )
         else:
             matte += cut_to_box
@@ -1457,12 +1492,22 @@ def stack(
     return parts, label
 
 
+class PicturesBetween(NamedTuple):
+    video: Path
+    source: Path
+    start: str
+    speed: Speed
+    filters: str
+    frames: int
+
+
 class Fed(NamedTuple):
     in_: float
     file: File
     offset: float
     speed: Speed
     stabilising: Stabilising | None = None
+    between: PicturesBetween | None = None
 
 
 def fed(on: Placed, fps: float) -> Fed:
