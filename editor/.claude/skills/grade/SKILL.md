@@ -18,6 +18,8 @@ Work in this order.
   grade, `graded` is after. `light`, `black` and `white` run from 0 to 1, `crushed` and `blown`
   are the shares of the picture lost to black or clipped, and `red` and `blue` are the cast of the
   grey parts (`blue` above 0 is a blue cast).
+- iPhone clips are usually HDR, which comes in darker than it looks on the phone. Lift them, unless
+  the look is meant to be dark.
 - Read the `warnings` of `pmag analyse --json` first. Flat grey footage needs a conversion:
   `pmag set-folder colour_profiles.<camera>=<profile>`, where the profile is normal, hdr,
   dlog, dlog2, or one from `pmag luts list --json`.

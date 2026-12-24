@@ -345,7 +345,9 @@ def sheet(folder: Folder, names: Sequence[str], *, before_only: bool) -> Sheets:
     files = _files(folder)
     chosen = _chosen(files, names)
     cut = _cut_of(files, chosen, load_grades(folder))
-    drawable, warnings = sheets.without_missing_cut_outs(folder, cut, chosen)
+    drawable, warnings = sheets.without_missing_cut_outs(
+        folder, cut, _planned(folder), chosen
+    )
     rows = ("before",) if before_only else ("before", "after")
     columns = min(sheets.GRADE_COLUMNS, len(chosen))
     on_a_page = columns * (ROWS_ON_A_SHEET // len(rows))
@@ -389,7 +391,9 @@ def clip_sheet(folder: Folder, name: str, count: int) -> ClipSheet:
 def compare_sheet(folder: Folder, name: str) -> Sheets:
     files = _files(folder)
     cut = _cut_of(files, _chosen(files, [name]), load_grades(folder))
-    drawable, warnings = sheets.without_missing_cut_outs(folder, cut, [name])
+    drawable, warnings = sheets.without_missing_cut_outs(
+        folder, cut, _planned(folder), [name]
+    )
     video = files[name].video
     assert video
     height = round(sheets.SHEET_PIXELS * video.height / video.width / 2) * 2

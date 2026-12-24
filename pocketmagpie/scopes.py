@@ -21,7 +21,7 @@ from pocketmagpie.colour import (
 from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
 from pocketmagpie.edit import clip_and_file
-from pocketmagpie.presets import fit
+from pocketmagpie.presets import fit, presets
 from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, kept_clips
 from pocketmagpie.render import PlannedSize, planned_sizes
@@ -182,7 +182,8 @@ def clip_scopes(
     start = begin(clip.in_, file.video)
     times = sheets.times_across(clip, start, frames)
     shot = before.pictures(times)
-    refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones)
+    fps = presets(folder).formats[planned.format].fps
+    refusals = missing_cut_outs(Filmed.of(folder, file, clip), clip.zones, fps)
     return ClipScopes(
         clip=label,
         footage=file.clip,
