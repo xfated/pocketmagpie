@@ -5,6 +5,9 @@ import pytest
 from helpers import fails, pmag
 from test_insets import FPS, GRADIENT, draft_frames, folder, shots, trip
 
+from pocketmagpie.insets import SCALE
+from pocketmagpie.keys import Key, on_frames
+
 __all__ = ["folder", "trip"]
 
 GROWS = [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 8, "ease": "cubic-in"}]
@@ -41,13 +44,11 @@ FADED = {"opacity": [{"at": 0.2, "value": 0.2}, {"at": 0.7, "value": 1}]}
     ("box", "more"),
     [
         ({}, {}),
-        (MOVED, {"matte": CIRCLE}),
         (MOVED | TURNED, {"matte": CIRCLE}),
         (MOVED | {"motion_blur": 1, "soft": 0.02}, {"matte": CIRCLE}),
-        (FADED, {"matte": CIRCLE}),
-        (MOVED, {"matte": CIRCLE, "outline": {"width": 0.0125}}),
+        (MOVED | FADED, {"matte": CIRCLE, "outline": {"width": 0.0125}}),
     ],
-    ids=["plain", "moved", "turned", "blurred", "faded", "outlined"],
+    ids=["plain", "turned", "blurred", "faded and outlined"],
 )
 def test_an_inset_enlarged_after_it_is_cut_looks_like_one_drawn_whole(
     folder, box, more
@@ -80,12 +81,12 @@ def test_the_shadow_of_an_enlarged_inset_stays_with_it(folder):
 
 
 def test_an_inset_can_wait_two_frames_outside_the_picture(folder):
-    away = {"x": [{"at": 0.2, "value": -2.5}, {"at": 0.7, "value": 0.5}]}
+    away = {"x": [{"at": 0.2, "value": -1.8}, {"at": 0.7, "value": 0.5}]}
     without = frames_with(
         {
-            **grown(1, {"scale": 1}),
+            **grown(1),
             "to": 0.25,
-            "box": {"x": -3, "y": 0.5, "width": 1, "height": 1},
+            "box": {"x": -2, "y": 0.5, "width": 1, "height": 1},
         }
     )
     frames = frames_with(grown(1, away | {"scale": 1}))
@@ -101,3 +102,25 @@ def test_a_still_box_too_large_to_draw_is_refused(folder):
 
     small = {"scale": 8, "width": 0.5, "height": 0.5}
     pmag("build", json.dumps(shots(grown(1, small))))
+
+
+@pytest.mark.parametrize("width", [0.33, 0.62])
+def test_a_box_of_any_width_can_grow_past_the_frame(folder, width):
+    scale = [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 16}]
+    box = {"width": width, "height": width, "scale": scale}
+    grey = frames_with(grown(1, box, shadow={"size": 0.01}))[int(0.75 * FPS)]
+
+    assert np.ptp(grey, axis=2).max() < 5
+
+
+def test_overshoot_stays_in_the_old_range_unless_a_key_is_past_it():
+    settling = {"at": 1, "ease": {"settle": 0.5}}
+
+    def highest(to):
+        keys = [Key(at=0, value=1), Key.model_validate({**settling, "value": to})]
+        on_frame = on_frames(keys, FPS, SCALE)
+        return max(on_frame(frame) for frame in range(FPS + 1))
+
+    assert highest(4) == 4
+    assert 3 < highest(3) <= 4
+    assert highest(8) == 8

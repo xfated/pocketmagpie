@@ -595,6 +595,7 @@ def _resized(
     scene: Scene,
     offset: float,
     name: str,
+    drawn: tuple[int, int],
     base: tuple[float, float] | None = None,
 ) -> str:
     box = on.layer.inset.box
@@ -605,9 +606,9 @@ def _resized(
     wide, high = (_scaled_edge(edge, box.scale, scene.fps, time) for edge in base)
     if box.enlarged_when_shown() <= 1:
         return f",scale=w='{wide}':h='{high}':eval=frame"
-    drawn = _drawn_edges(on, base)
     frames = range(on.first, _last_frame_made(on, scene) + 1)
-    cuts = [_seen_when_enlarged(on, scene, base, frame).cut for frame in frames]
+    seen = _seen_around_the_middle(on, scene, base, drawn, frames)
+    cuts = [each.cut for each in seen]
     target = f"crop@{name}_seen"
     script = sendcmd_script(
         range(len(cuts)),
@@ -625,32 +626,31 @@ def _resized(
     )
 
 
-def _drawn_edges(on: Placed, base: tuple[float, float]) -> tuple[int, int]:
-    drawn_scale = on.layer.inset.box.drawn_scale()
-    wide, high = (even_up(edge * drawn_scale) for edge in base)
-    return wide, high
-
-
 class Seen(NamedTuple):
     cut: tuple[int, int]
     shown: tuple[int, int]
 
 
-# Cut alike on both sides of the box's centre, so that placing, turning and blurring it
-# by its middle stay right.
-def _seen_when_enlarged(
-    on: Placed, scene: Scene, base: tuple[float, float], frame: int
-) -> Seen:
-    scale = on_frames(on.layer.inset.box.scale, scene.fps, SCALE)(frame)
-    cut, shown = [], []
-    for edge, drawn, reach in zip(
-        base, _drawn_edges(on, base), _reach_to_the_frame(on, scene, frame), strict=True
-    ):
-        whole = max(2, math.trunc(edge * scale / 2) * 2)
-        kept = min(drawn, even_up(2 * reach * drawn / whole))
-        cut.append(kept)
-        shown.append(max(2, round(whole * kept / drawn / 2) * 2))
-    return Seen((cut[0], cut[1]), (shown[0], shown[1]))
+def _seen_around_the_middle(
+    on: Placed,
+    scene: Scene,
+    base: tuple[float, float],
+    drawn: tuple[int, int],
+    frames: range,
+) -> list[Seen]:
+    scale_on = on_frames(on.layer.inset.box.scale, scene.fps, SCALE)
+    reach_on = _reach_to_the_frame(on, scene)
+
+    def seen(frame: int) -> Seen:
+        cut, shown = [], []
+        for edge, whole, reach in zip(base, drawn, reach_on(frame), strict=True):
+            enlarged = max(2, math.trunc(edge * scale_on(frame) / 2) * 2)
+            kept = min(whole, even_up(2 * reach * whole / enlarged))
+            cut.append(kept)
+            shown.append(max(2, round(enlarged * kept / whole / 2) * 2))
+        return Seen((cut[0], cut[1]), (shown[0], shown[1]))
+
+    return [seen(frame) for frame in frames]
 
 
 def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
@@ -672,16 +672,16 @@ def _largest_picture(
     on: Placed,
     scene: Scene,
     base: tuple[float, float],
-    unkeyed: tuple[int, int],
+    drawn: tuple[int, int],
 ) -> tuple[int, int]:
     scale = on.layer.inset.box.scale
     if not isinstance(scale, list):
-        return unkeyed
+        return drawn
     scale_on = on_frames(scale, scene.fps, SCALE)
     through_to = range(on.layer.first, _last_frame_made(on, scene) + 1)
     if on.layer.inset.box.enlarged_when_shown() > 1:
-        shown = [_seen_when_enlarged(on, scene, base, at).shown for at in through_to]
-        return max(wide for wide, _ in shown), max(high for _, high in shown)
+        seen = _seen_around_the_middle(on, scene, base, drawn, through_to)
+        return max(each.shown[0] for each in seen), max(each.shown[1] for each in seen)
     largest = max(map(scale_on, through_to))
     wide, high = (even_up(edge * largest) for edge in base)
     return wide, high
@@ -743,7 +743,7 @@ def _shadow_chain(
         chain += f",{shadows.faded(share, shadows.canvas(size, shape), label)}"
     chain += f",{shadows.inked(inset.shadow, label)}"
     base = _shadow_base(inset, scene, shape, size)
-    resized = _resized(on, scene, offset, label, base)
+    resized = _resized(on, scene, offset, label, shadows.canvas(size, shape), base)
     faded = "" if isinstance(opacity, list) else _translucent(on, scene, offset)
     spread = ""
     if canvas.needed:
@@ -770,24 +770,26 @@ def _laid_on_the_ground(
     return ground.layer(bare, lies, shape.sigma, size, room, frames, scene.fps, cache)
 
 
-def _reach_to_the_frame(on: Placed, scene: Scene, frame: int) -> tuple[float, float]:
+def _reach_to_the_frame(
+    on: Placed, scene: Scene
+) -> Callable[[int], tuple[float, float]]:
     box = on.layer.inset.box
     smears = _canvas(on, scene).smear
-    smear = smears[min(frame - on.layer.first, len(smears) - 1)]
-    across, down = (
-        max(abs(centre), abs(1 - centre)) * edge
-        + shadows.BLUR_REACH_IN_SIGMAS * spread
-        + EVEN_SIZE_LOSES_PIXELS
-        for centre, edge, spread in zip(
-            (on_frames(keys, scene.fps, POSITION)(frame) for keys in (box.x, box.y)),
-            scene.frame,
-            smear,
-            strict=True,
+    centres = [on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y)]
+
+    def reach(frame: int) -> tuple[float, float]:
+        smear = smears[min(frame - on.layer.first, len(smears) - 1)]
+        across, down = (
+            max(abs(centre(frame)), abs(1 - centre(frame))) * edge
+            + shadows.BLUR_REACH_IN_SIGMAS * spread
+            + EVEN_SIZE_LOSES_PIXELS
+            for centre, edge, spread in zip(centres, scene.frame, smear, strict=True)
         )
-    )
-    if box.rotation:
-        across = down = math.hypot(across, down)
-    return across, down
+        if box.rotation:
+            across = down = math.hypot(across, down)
+        return across, down
+
+    return reach
 
 
 def _room_to_the_frame(
@@ -795,9 +797,10 @@ def _room_to_the_frame(
 ) -> tuple[float, float]:
     box = on.layer.inset.box
     scale = on_frames(box.scale, scene.fps, SCALE)
+    reach_on = _reach_to_the_frame(on, scene)
     furthest = np.zeros(2)
     for frame in range(on.first, on.stop):
-        reach = np.array(_reach_to_the_frame(on, scene, frame))
+        reach = np.array(reach_on(frame))
         shown = np.array(size)
         if isinstance(box.scale, list):
             shown = np.array(box_pixels(on.layer.inset, scene.frame, 1)) * scale(frame)
@@ -846,8 +849,10 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
 
 # geq keeps the size of the first frame it is given, so keyed opacity goes before a keyed
 # scale.
-def _scaled_and_faded(on: Placed, scene: Scene, offset: float, name: str) -> str:
-    resized = _resized(on, scene, offset, name)
+def _scaled_and_faded(
+    on: Placed, scene: Scene, offset: float, name: str, drawn: tuple[int, int]
+) -> str:
+    resized = _resized(on, scene, offset, name, drawn)
     faded = _translucent(on, scene, offset)
     if isinstance(on.layer.inset.box.opacity, list):
         return faded + resized
@@ -1570,7 +1575,7 @@ def _chain(
     shadow = None
     if inset.shadow:
         shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
-    picture += _scaled_and_faded(on, scene, offset, f"inset{number}")
+    picture += _scaled_and_faded(on, scene, offset, f"inset{number}", size)
     canvas = _canvas(on, scene)
     if canvas.needed:
         largest = _largest_picture(on, scene, box_pixels(inset, scene.frame, 1), size)

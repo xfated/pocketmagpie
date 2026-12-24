@@ -2053,10 +2053,10 @@ def build(
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
-    side. x, y, scale, opacity and rotation can be keys in reel times. x and y go from -3
-    to 4 and scale from 0.01 to 16, so an inset can come from far outside the frame and
-    grow past the camera. A scale above 4 needs keys, unless the longer edge of the box
-    stays within 4 frames. `rotation` is
+    side. x, y, scale, opacity and rotation can be keys in reel times. x and y go from -2
+    to 3 and scale from 0.01 to 16, so an inset can come from far outside the frame and
+    grow past the camera. A scale above 4 needs keys, unless width and height times the
+    scale are at most 4. `rotation` is
     degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y
     turn with the box. `motion_blur` blurs the box along the movement of its keyed x and
     y (scale and rotation do not smear): the part of a frame that the shutter is open, 0
