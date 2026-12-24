@@ -28,9 +28,6 @@ from pocketmagpie.transitions.base import (
     transition,
 )
 
-# Levels of 255 added at contrast 1, picked by eye on real clips.
-LIFT = 70
-
 OneLine = Annotated[str, Field(max_length=80, pattern=r"\S")]
 
 
@@ -175,9 +172,9 @@ def front_page(
         Fraction,
         Field(
             description="How much the lights and darks of the photos are pushed "
-            "apart and lifted for print; 0 prints the shots as they are."
+            "away from the tones round them for print; 0 prints the shots as they are."
         ),
-    ] = 0.25,
+    ] = 0.6,
     seed: Seed = 0,
 ) -> str:
     """The shot becomes a printed photo on the front page of a newspaper, the view pulls back to the whole page and dives into another photo on it, which becomes the next shot. Both shots play on in their photos. Place it with align."""
@@ -197,13 +194,10 @@ def front_page(
     still = text.drawn_page(html, files, on.fps, 1, pages, "front-page")
     look = drawing.Sheet(ink, paper, table, crumple, seed)
     layer = drawing.moving_page(laid, look, still, pages)
-    printed = Print(size=dots, ink=ink, paper=paper, grey=grey)
-    return _graph(on, laid, printed, contrast, layer)
-
-
-def _pushed_apart(contrast: float) -> str:
-    level = f"clip((val-128)*{1 + contrast:.6f}+128+{LIFT * contrast:.6f},0,255)"
-    return f"lutrgb=r='{level}':g='{level}':b='{level}'"
+    printed = Print(
+        size=dots, ink=ink, paper=paper, grey=grey, contrast=contrast, detail=0.4
+    )
+    return _graph(on, laid, printed, layer)
 
 
 class _Picture(NamedTuple):
@@ -230,9 +224,7 @@ def _pictures(on: Window, laid: drawing.Plan, printed: Print) -> list[_Picture]:
     ]
 
 
-def _prints(
-    on: Window, pictures: list[_Picture], contrast: float, shot: str
-) -> list[str]:
+def _prints(on: Window, pictures: list[_Picture], shot: str) -> list[str]:
     copies = "".join(f"[{shot}_to_print{number}]" for number in range(len(pictures)))
     chains = [f"[{shot}]{in_step(on)},split={1 + len(pictures)}[{shot}_plain]{copies}"]
     for number, picture in enumerate(pictures):
@@ -249,7 +241,7 @@ def _prints(
         red, green, blue = colour_channels(picture.printed.paper)
         chains.append(
             f"[{shot}_to_print{number}]scale={width}:{height}:flags=area,format=gbrp,"
-            f"{_pushed_apart(contrast)},{made},"
+            f"{made},"
             f"pad={wide}:{high}:{picture.edge}:{picture.edge}"
             f":color=0x{red:02x}{green:02x}{blue:02x}[{shot}_print{number}]"
         )
@@ -299,9 +291,7 @@ class _Atlas:
         return [across * self.levels, down * self.levels]
 
 
-def _graph(
-    on: Window, laid: drawing.Plan, printed: Print, contrast: float, layer: Path
-) -> str:
+def _graph(on: Window, laid: drawing.Plan, printed: Print, layer: Path) -> str:
     pictures = _pictures(on, laid, printed)
     atlas = _Atlas(pictures)
     pixels = f"lut=c0='val/{atlas.levels}'"
@@ -318,8 +308,8 @@ def _graph(
 
     return ";".join(
         [
-            *_prints(on, pictures, contrast, "a"),
-            *_prints(on, pictures, contrast, "b"),
+            *_prints(on, pictures, "a"),
+            *_prints(on, pictures, "b"),
             *atlas.chains(),
             *planes(on, "front_page", made_from, wanted, draw),
             (

@@ -2074,11 +2074,13 @@ def build(
     widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
     paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
     0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
-    `grade` is a clip's grade for the inset alone. `print` {size, angle, ink, paper, grey, detail}
+    `grade` is a clip's grade for the inset alone. `print` {size, angle, ink, paper, grey,
+    contrast, detail}
     prints the inset's picture as dots, like newsprint, after its grade: size is from one
     dot to the next, a part of the frame's height (0.006), angle 45, ink and paper the two
-    colours, grey how much of the smooth picture stays under the dots (0.4), detail how
-    much fine detail is brought up first (0.7), and {} takes the defaults; not with paint. `shadow` {size, opacity, colour, x, y}
+    colours, grey how much of the smooth picture stays under the dots (0.4), contrast how
+    far lights and darks are pushed away from the tones round them (0.6), detail how much
+    fine detail is brought up (0.4), and {} takes the defaults; not with paint. `shadow` {size, opacity, colour, x, y}
     is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the

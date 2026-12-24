@@ -127,9 +127,9 @@ def strips(
     print: Annotated[
         Print | None,
         Field(
-            description="{size, angle, ink, paper, grey}: the strips arrive printed "
-            "as newsprint and turn to colour as they settle. null leaves them in "
-            "colour."
+            description="{size, angle, ink, paper, grey, contrast, detail}: the strips "
+            "arrive printed as newsprint and turn to colour as they settle. null "
+            "leaves them in colour."
         ),
     ] = Print(),  # noqa: B008
     offset: Annotated[

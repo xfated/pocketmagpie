@@ -50,6 +50,20 @@ SCREEN_VERSION = 1
 # With a detail of 0.7, the fur of a dull kangaroo at 1080x1920 read in dots of 11 pixels.
 DETAIL_BLUR_OF_HEIGHT = 3 / 960
 MOST_DETAIL_GAIN = 3
+# Matched by eye to the approved sample of the transitions, on frames of five real clips.
+AROUND_BLUR_OF_HEIGHT = 0.06
+APART_AT_FULL_CONTRAST, TONE_KEPT_AT_FULL_CONTRAST = 1.5, 0.5
+LIFT_AT_FULL_CONTRAST = 18
+# A blur this wide looks the same made on a copy shrunk until it is 8 pixels, and is faster.
+BLUR_PIXELS_ON_THE_SHRUNK_COPY = 8
+LocalContrast = Annotated[
+    Fraction,
+    Field(
+        description="How much each light and dark is pushed away from the tones "
+        "round it before it is printed, so that a face stands out from what is "
+        "behind it. 0 leaves it.",
+    ),
+]
 FineDetail = Annotated[
     Fraction,
     Field(
@@ -130,6 +144,31 @@ def _detailed(name: str, detail: float, sigma: float, when: str) -> str:
     )
 
 
+def _locally_contrasted(
+    name: str,
+    contrast: float,
+    size: tuple[int, int],
+    frame_height: int,
+    when: str,
+) -> str:
+    enabled = f":{when}" if when else ""
+    sigma = AROUND_BLUR_OF_HEIGHT * frame_height
+    shrink = max(1, round(sigma / BLUR_PIXELS_ON_THE_SHRUNK_COPY))
+    width, height = size
+    small = f"{max(1, round(width / shrink))}:{max(1, round(height / shrink))}"
+    apart = 1 + APART_AT_FULL_CONTRAST * contrast
+    kept = 1 - TONE_KEPT_AT_FULL_CONTRAST * contrast
+    lift = 128 + LIFT_AT_FULL_CONTRAST * contrast
+    level = f"'clip((x-y)*{apart:.6f}+(y-128)*{kept:.6f}+{lift + 0.5:.6f},0,255)'"
+    return (
+        f",split[{name}_near][{name}_far];"
+        f"[{name}_far]scale={small}:flags=area,"
+        f"gblur=sigma={sigma / shrink:.4f}:steps=3{enabled},"
+        f"scale={width}:{height}:flags=bilinear,format=gbrp[{name}_around];"
+        f"[{name}_near][{name}_around]lut2=c0={level}:c1={level}:c2={level}{enabled}"
+    )
+
+
 def _screened(
     name: str,
     screen: Path,
@@ -170,7 +209,8 @@ class Print(State):
     ink: Ink = "#1c1a18"
     paper: PaperColour = "#ece6da"
     grey: SmoothShare = 0.4
-    detail: FineDetail = 0.7
+    contrast: LocalContrast = 0.6
+    detail: FineDetail = 0.4
 
 
 def print_filters(
@@ -186,6 +226,8 @@ def print_filters(
     screen = _screen(size, pitch, [made.angle] * 3, 128 / gain, cache)
     dots, paper = colour_channels(made.ink), colour_channels(made.paper)
     tones = LUMA_AS_GREY
+    if made.contrast:
+        tones += _locally_contrasted(name, made.contrast, size, frame_height, "")
     if made.detail:
         sigma = DETAIL_BLUR_OF_HEIGHT * frame_height
         tones += _detailed(name, made.detail, sigma, "")
@@ -218,6 +260,9 @@ def halftone(
         ),
     ] = False,
     grey: Annotated[SmoothShare, Field(exclude_if=lambda grey: grey == 0)] = 0,
+    contrast: Annotated[
+        LocalContrast, Field(exclude_if=lambda contrast: contrast == 0)
+    ] = 0,
     detail: Annotated[FineDetail, Field(exclude_if=lambda detail: detail == 0)] = 0,
 ) -> str:
     """Print the shot as dots, like a newspaper or a comic."""
@@ -231,6 +276,10 @@ def halftone(
     angles = [angle + turn if colour else angle for turn in CHANNEL_ANGLES]
     screen = _screen((on.width, on.height), pitch, angles, 128 / gain, on.cache)
     tones = "null" if colour else f"{LUMA_AS_GREY}:{when}"
+    if contrast:
+        tones += _locally_contrasted(
+            name, contrast, (on.width, on.height), on.height, when
+        )
     if detail:
         sigma = DETAIL_BLUR_OF_HEIGHT * on.height
         tones += _detailed(name, detail, sigma, when)
