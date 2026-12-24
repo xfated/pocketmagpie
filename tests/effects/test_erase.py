@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 from helpers import fails, ffmpeg, pmag, save_fake_cutouts, song_and_lengths
+from test_steady import needs_vidstab
 
 from pocketmagpie import plates
 from pocketmagpie.cutouts import Of
@@ -22,10 +23,12 @@ WIDTH, HEIGHT = 320, 240
 TOP, BOX, STEP, WAITS = 100, 40, 4, 30
 CROSSES, ARRIVES, HANDHELD, EMPTY_PLACE = "c001", "c002", "c003", "c004"
 FLASHES, CUTS, PANS_LATER = "c005", "c006", "c007"
+WALKED_WITH, WALKED_WITH_EMPTY = "c008", "c009"
 AT = (0.5, 0.5)
 PIXELS_THE_CODEC_SMEARS = 5
 THING = {"at": AT, "grow": PIXELS_THE_CODEC_SMEARS / HEIGHT}
 MOST_OFF = 6
+MOST_OFF_WHEN_HELD = 10
 GETS_CLOSER = [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]
 
 ARRIVING = f"if(lt(N,{WAITS}),320,140)"
@@ -39,6 +42,36 @@ def filmed(path, box_left, shake="0", flash="0"):
         f"geq=lum='if({flash},250,if({box},250,{pattern}))'"
     )
     ffmpeg("-f", "lavfi", "-i", look, *("-crf", "8", "-pix_fmt", "yuv420p"), path)
+
+
+def swayed(frame):
+    return round(40 + 14 * np.sin(frame / 7)), round(40 + 12 * np.cos(frame / 9))
+
+
+def handheld(path, box_too):
+    noise = np.random.default_rng(4).integers(30, 170, (80, 100), np.uint8)
+    place = cv2.resize(noise, (WIDTH + 80, HEIGHT + 80), interpolation=cv2.INTER_CUBIC)
+    pictures = []
+    for frame in range(3 * FPS):
+        seen = place.copy()
+        if box_too:
+            left = 40 + STEP * frame
+            seen[40 + TOP : 40 + TOP + BOX, left : left + BOX] = 250
+        across, down = swayed(frame)
+        pictures.append(seen[down : down + HEIGHT, across : across + WIDTH])
+    raw = path.with_suffix(".gray")
+    raw.write_bytes(np.stack(pictures).tobytes())
+    size = ("-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{WIDTH}x{HEIGHT}")
+    ffmpeg(*size, "-r", FPS, "-i", raw, "-crf", 8, "-pix_fmt", "yuv420p", path)
+    raw.unlink()
+
+
+def crossing_a_swaying_picture(frame):
+    found = np.zeros((HEIGHT, WIDTH), bool)
+    across, down = swayed(frame)
+    left, top = max(0, 40 + STEP * frame - across), 40 + TOP - down
+    found[top : top + BOX, left : left + BOX] = True
+    return found
 
 
 def crossing(frame):
@@ -68,6 +101,8 @@ def trip(shared_template):
         filmed(made / "e_flashes.mp4", f"{STEP}*N", flash="between(N,43,46)")
         filmed(made / "f_cuts.mp4", f"{STEP}*N", flash="gte(N,50)")
         filmed(made / "g_pans.mp4", ARRIVING, shake="0.5*max(0,N-50)")
+        handheld(made / "h_walks.mp4", box_too=True)
+        handheld(made / "i_walks_empty.mp4", box_too=False)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": 320}}).save(
@@ -90,6 +125,12 @@ def folder(tmp_path, trip):
         save_fake_cutouts(
             folder, clip, 1, 2, Of.things, AT, (HEIGHT, WIDTH), area_of(left)
         )
+    save_fake_cutouts(
+        folder,
+        WALKED_WITH,
+        *(1, 2, Of.things, AT, (HEIGHT, WIDTH)),
+        crossing_a_swaying_picture,
+    )
     return folder
 
 
@@ -185,9 +226,38 @@ def test_the_blurred_copy_round_a_smaller_picture_loses_the_object_too(folder):
     assert all(off(shown[n], clean[n]) < MOST_OFF for n in (0, 15, 29))
 
 
+@needs_vidstab
+@pytest.mark.parametrize(
+    "more",
+    [
+        {},
+        {"moves": [{"move": "frame", "settings": {"zoom": GETS_CLOSER}}]},
+    ],
+    ids=["plain", "pushed in"],
+)
+@pytest.mark.parametrize("quality", ["--draft", "--final"])
+def test_a_held_shot_loses_the_object_too(folder, more, quality):
+    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}, **more}
+    build(WALKED_WITH_EMPTY, erased=None, shot=shot)
+    clean = rendered(quality)
+    build(WALKED_WITH, start=0.5, shot=shot)
+    shown = rendered(quality)
+    assert off(shown[5], clean[5]) > 50
+    assert all(off(shown[n], clean[n]) < MOST_OFF_WHEN_HELD for n in (15, 20, 29))
+
+
+@needs_vidstab
+def test_a_held_shot_can_take_its_background_from_an_empty_time(folder):
+    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}}
+    build(WALKED_WITH_EMPTY, erased=None, shot=shot)
+    clean = rendered()
+    build(WALKED_WITH, shot=shot, empty=[2.4, 3])
+    assert off(rendered()[15], clean[15]) < MOST_OFF_WHEN_HELD
+
+
 def test_a_steadied_shot_is_refused(folder):
     build(CROSSES, shot={"steady": {"smoothing": 1, "edges": "zoom"}})
-    assert "take steady off the shot" in fails("render", "--draft")
+    assert '"hold": seconds of the clip' in fails("render", "--draft")
 
 
 def test_everything_but_the_object_is_not_erased():
