@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
 from pocketmagpie import edit as edit_module
+from pocketmagpie import edit_parts
 from pocketmagpie import song as songlib
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.assemble import (
@@ -2033,6 +2034,34 @@ def test_show_gives_the_named_parts_as_build_prints_them(folder, drawn):
     }
 
 
+def test_a_plain_edit_has_an_outline_and_empty_parts(folder, drawn):
+    vignette = {"effect": "vignette", "from": 0, "to": 1}
+    clips = [{"clip": "c001", "in": 1, "until": 2}]
+    built(folder, {"clips": clips, "effects": [vignette]})
+
+    assert outline_lines()[2:] == [
+        "clips/1 0.00-2.00 c001 in 1.00",
+        "effects/1 0.00-1.00 vignette",
+    ]
+    assert shown_parts("mix,insets") == {"mix": {}}
+    assert "has 0 insets" in pmag("build", "--show", "insets/1").stderr
+
+
+@pytest.mark.parametrize(
+    ("settings", "timed"),
+    [
+        ({"pins": [{"place": "Banff"}, {"place": "Tokyo", "from": 3}]}, ["pins"]),
+        ({"views": [{"at": 1.5, "show": ["Canada"]}]}, ["views"]),
+        ({"matte": {"over": {"inset": 2, "until": 2.0}}}, ["matte/over/until"]),
+        ({"opens": {"from": 1.0}}, ["opens/from"]),
+        ({"highlight": {"at": 4.6}}, ["highlight/at"]),
+        ({"mask": {"settings": {"from": 0.4}}}, []),
+    ],
+)
+def test_the_outline_marks_settings_with_times_of_their_own(settings, timed):
+    assert edit_parts.timed_settings(settings) == timed
+
+
 def test_each_path_of_the_outline_can_be_shown_and_set_back_unchanged(folder, drawn):
     build_an_edit_with_every_part(folder)
     before = printed(folder)
@@ -2057,6 +2086,7 @@ def test_each_path_of_the_outline_can_be_shown_and_set_back_unchanged(folder, dr
         ("clips/4", "has 3 clips, counted from 1"),
         ("clips/0", "has 3 clips, counted from 1"),
         ("effects/2-1", "has 2 effects, counted from 1"),
+        ("clips/a-1", "has 3 clips, counted from 1"),
         ("mix/1", "mix is one part"),
     ],
 )
