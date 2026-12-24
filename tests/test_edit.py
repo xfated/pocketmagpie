@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.edit import Part, wrong_fields
+from pocketmagpie.edit import Heard, Part, wrong_fields
 from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
@@ -30,7 +30,7 @@ from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
+from pocketmagpie.song import Bar, Beats, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
 from pocketmagpie.state import (
     State,
@@ -695,14 +695,16 @@ def printed(folder):
     return json.loads(pmag("build").stdout)
 
 
-def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
-    tune = load_song(folder)
+def off_frame_beats(folder):
+    slow_second_file(folder)
     beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
     path = folder.state / "project/beats.json"
+    tune = load_song(folder)
     tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
-    footage = Library.load(folder.state / "library.json")
-    footage.files[1].video.fps = 60
-    footage.save(folder.state / "library.json")
+
+
+def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
+    off_frame_beats(folder)
     before = now(folder)
     plan = {
         "song_start": 1.0,
@@ -990,6 +992,95 @@ def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
     built(folder, plan)
     again = pmag("build", json.dumps({"clips": printed(folder)["clips"]}), "--json")
     assert again.exit_code == 0, again.stderr
+
+
+def ramp(first, last, values=(1, 0.6)):
+    return [{"at": at, "value": value} for at, value in zip((first, last), values)]
+
+
+def assert_builds_the_same_again(folder, plan):
+    built(folder, plan)
+    before = now(folder)
+    built(folder, printed(folder))
+    again = now(folder)
+    assert (again.clips, again.insets) == (before.clips, before.insets)
+
+
+@pytest.mark.parametrize(("name", "values"), [("speed", (1, 0.6)), ("soft", (0.05, 0))])
+@pytest.mark.parametrize("cut", ["3b", "4b"], ids=["end of a shot", "start of a shot"])
+def test_a_key_on_a_cut_that_is_between_frames_builds_again(folder, name, values, cut):
+    off_frame_beats(folder)
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": cut, name: ramp(0, cut, values)},
+            {"clip": "c002", "in": 3, "until": "8b", name: ramp(cut, "8b", values)},
+        ]
+    }
+    assert_builds_the_same_again(folder, plan)
+
+
+def test_keys_beside_a_beat_keep_their_own_times(folder):
+    off_frame_beats(folder)
+    speed = [
+        {"at": "5b", "value": 1},
+        {"at": 2.575, "value": 0.6},
+        {"at": "6b", "value": 0.8},
+    ]
+    clips = [{"clip": "c002", "in": 0, "until": "8b", "speed": speed}]
+    assert_builds_the_same_again(folder, {"clips": clips})
+    shown = printed(folder)["clips"][0]["speed"]
+    assert [key["at"] for key in shown] == ["5b", 2.575, "6b"]
+
+
+@pytest.mark.parametrize(("at", "shown"), [("5b", "5b"), (2.575, 2.575)])
+def test_a_sound_beside_a_beat_keeps_its_own_time(at, shown):
+    beats = Beats([round(0.51 * n + 0.013, 3) for n in range(31)], 30, 2)
+    heard = Heard.model_validate({"sound": "click", "at": at}, context=beats)
+    assert heard.model_dump(context=beats)["at"] == shown
+
+
+def test_move_keys_on_one_frame_are_refused(folder):
+    off_frame_beats(folder)
+    zoom = [{"at": "5b", "value": 1}, {"at": 2.575, "value": 1.5}]
+    moves = [{"move": "frame", "settings": {"zoom": zoom}}]
+    clips = [{"clip": "c002", "in": 0, "until": "8b", "moves": moves}]
+    result = pmag("build", json.dumps({"clips": clips}))
+    assert "Shot 1: move 1" in result.stderr
+    assert "at the same time as key 1" in result.stderr
+
+
+def test_a_key_on_the_edge_of_an_inset_that_is_between_frames_builds_again(folder):
+    off_frame_beats(folder)
+    shot = {"clip": "c001", "in": 0, "until": "12b"}
+    box = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
+    insets = [
+        {
+            "clip": "c002",
+            "in": 0,
+            "from": start,
+            "to": end,
+            "box": box,
+            "speed": ramp(start, end),
+        }
+        for start, end in (("1b", "3b"), ("4b", "8b"))
+    ]
+    assert_builds_the_same_again(folder, {"clips": [shot], "insets": insets})
+
+
+def test_build_refuses_two_keys_that_meet_on_the_cut(folder):
+    off_frame_beats(folder)
+    met = [{"at": "4b", "value": 1}, {"at": 2.066667, "value": 0.6}]
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": "4b"},
+            {"clip": "c002", "in": 3, "until": "8b", "speed": met},
+        ]
+    }
+    result = pmag("build", json.dumps(plan))
+    assert result.exit_code == 1, result.stdout
+    assert (
+        "Shot 2: speed key 2 (at 2.06667): at the same time as key 1" in result.stderr
+    )
 
 
 def past_the_edge(warnings):

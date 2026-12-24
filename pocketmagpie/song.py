@@ -141,12 +141,20 @@ class Beats:
         [step] = self.steps_at([time])
         return None if step is None else beat_name(step)
 
+    def exact_name(self, time: float) -> str | None:
+        [step] = self.steps_at([time])
+        if step is None:
+            return None
+        drift = abs(self.time(float(step)) - time)
+        return beat_name(step) if drift <= SAVED_TIME_DRIFT_SECONDS else None
+
 
 def beat_name(step: Fraction) -> str:
     return f"{float(step):g}b"
 
 
 LONGEST_TIME_SECONDS = 86400
+SAVED_TIME_DRIFT_SECONDS = 1e-5
 
 
 def read_length(value: Any, info: ValidationInfo) -> Any:
@@ -179,11 +187,21 @@ def _write_time(value: float, info: SerializationInfo) -> float | str:
     return (info.context and info.context.name(value)) or value
 
 
+def _write_exact_time(value: float, info: SerializationInfo) -> float | str:
+    return (info.context and info.context.exact_name(value)) or value
+
+
 Time = Annotated[
     float,
     Field(ge=0, le=LONGEST_TIME_SECONDS),
     BeforeValidator(_read_time),
     PlainSerializer(_write_time),
+]
+ExactTime = Annotated[
+    float,
+    Field(ge=0, le=LONGEST_TIME_SECONDS),
+    BeforeValidator(_read_time),
+    PlainSerializer(_write_exact_time),
 ]
 
 

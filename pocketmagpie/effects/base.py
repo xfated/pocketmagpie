@@ -36,7 +36,7 @@ from pocketmagpie.keys import (
 from pocketmagpie.pictures import pictures
 from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
-from pocketmagpie.song import Beats, Time
+from pocketmagpie.song import Beats, ExactTime
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 
@@ -102,7 +102,7 @@ def flat_colour(colour: Colour) -> str:
 
 
 class ColourKey(State):
-    at: Time
+    at: ExactTime
     value: Colour
     ease: Ease | Literal["hold"] = "linear"
 
