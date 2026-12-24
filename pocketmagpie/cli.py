@@ -2056,7 +2056,7 @@ def build(
     defaults. A light colour with y 0 glows. It is refused with a blend other than
     normal, or with window and no matte. Its `ground` {x, y, fade} lays the shape on the
     ground from its lowest point in each frame, so a person stands there: x (0.4, -3 to 3)
-    and y (-0.15, -2 to 2, not 0) are where the top of the shape falls, right and down, in
+    and y (-0.15, -2 to 2, at least 0.02 from 0) are where the top of the shape falls, right and down, in
     heights of the shape: a y below 0 falls away from the camera, above 0 towards it.
     fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a
     tenth of it at the feet. It takes the place of the shadow's x and y, and is refused

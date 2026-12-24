@@ -718,10 +718,13 @@ def _room_to_the_frame(
         smear = np.array(smears[frame - on.layer.first])
         centre = np.array([x(frame), y(frame)])
         reach = np.maximum(abs(centre), abs(1 - centre)) * scene.frame
+        reach += shadows.BLUR_REACH_IN_SIGMAS * smear + EVEN_SIZE_LOSES_PIXELS
         if box.rotation:
             reach[:] = math.hypot(*reach)
-        reach += shadows.BLUR_REACH_IN_SIGMAS * smear + EVEN_SIZE_LOSES_PIXELS
-        furthest = np.maximum(furthest, reach * box.largest_scale() / scale(frame))
+        shown = np.array(size)
+        if isinstance(box.scale, list):
+            shown = np.array(box_pixels(on.layer.inset, scene.frame, 1)) * scale(frame)
+        furthest = np.maximum(furthest, reach * size / shown)
     blurred = shadows.BLUR_REACH_IN_SIGMAS * sigma
     across, down = np.maximum(furthest + blurred - np.array(size) / 2, 0)
     return float(across), float(down)

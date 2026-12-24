@@ -107,7 +107,7 @@ class Ground(State):
         ge=-2,
         le=2,
         description="How far down it falls, in heights of the shape: below 0 away from "
-        "the camera, above 0 towards it. Not 0, where the ground would be a line.",
+        "the camera, above 0 towards it. At least 0.02 from 0, where the ground would be a line.",
     )
     fade: Fraction = Field(
         default=0.6, description="The part of the opacity that is gone at the far end."

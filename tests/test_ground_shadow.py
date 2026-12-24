@@ -136,26 +136,38 @@ def test_another_ground_makes_another_shadow(tmp_path):
 
 
 GROWN = [{"at": 0.2, "value": 0.3}, {"at": 0.5, "value": 1.7}, {"at": 0.7, "value": 1}]
+SLIGHTLY_GROWN = [{"at": 0.2, "value": 1}, {"at": 0.7, "value": 1.02}]
+RISEN = [{"at": 0.4, "value": 0.5}, {"at": 0.5, "value": 0}]
 CROSSED = [{"at": 0.2, "value": 0.1}, {"at": 0.4, "value": 0.9}]
 
 
 @pytest.mark.parametrize(
-    ("keyed", "blur", "right"),
+    ("keyed", "blur", "falls"),
     [
-        ({"scale": GROWN}, 0, 3),
-        ({"x": CROSSED, "motion_blur": 1}, 0, 3),
-        ({"y": CROSSED}, 0.1, 1),
-        ({"rotation": 40}, 0, 3),
+        ({"scale": GROWN}, 0, (3, 2)),
+        ({"x": CROSSED, "motion_blur": 1}, 0, (3, 2)),
+        ({"y": CROSSED}, 0.1, (1, 2)),
+        ({"rotation": 40}, 0, (3, 2)),
+        ({"width": 0.0661, "scale": SLIGHTLY_GROWN}, 0, (3, 2)),
+        (
+            {"rotation": 90, "x": 0.5, "y": RISEN, "height": 0.4, "motion_blur": 1},
+            0,
+            (3, -0.3),
+        ),
     ],
-    ids=["scale", "motion blur", "down", "turned"],
+    ids=["scale", "motion blur", "down", "turned", "narrow", "turned and smeared"],
 )
 def test_a_shadow_that_ends_past_the_frame_looks_as_if_it_went_on(
-    folder, monkeypatch, keyed, blur, right
+    folder, monkeypatch, keyed, blur, falls
 ):
-    falls = {"x": right, "y": 2, "fade": 0}
+    right, down = falls
     settings = {
         "box": box(0.35, 0.4, 0.3, 0.3) | keyed,
-        "shadow": {"size": blur, "opacity": 1, "ground": falls},
+        "shadow": {
+            "size": blur,
+            "opacity": 1,
+            "ground": {"x": right, "y": down, "fade": 0},
+        },
     }
     cut = rendered(**settings)
     monkeypatch.setattr(compose, "_room_to_the_frame", lambda *_: (9999, 9999))
