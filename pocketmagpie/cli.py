@@ -2111,12 +2111,12 @@ def build(
     lines, not the box. x and y of its box can be keys, and the box can reach outside
     the frame: the matte stays put on the frame while the box slides under it, so a box
     can slide out while a matte of a line bends its lower edge. It needs `matte`, no
-    keys for scale or rotation (opacity can), no rotation or motion_blur, no `window`,
+    keys for scale or rotation (opacity can), no rotation, motion_blur or soft, no `window`,
     and no matte cut from the inset's own clip.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
-    `moves`. The box can't have keyed x, y or scale, rotation or motion_blur, and must
+    `moves`. The box can't have keyed x, y or scale, rotation, motion_blur or soft, and must
     lie inside the frame.
     An inset's `blend` is how its picture joins what is under it, within its box, matte
     and opacity: normal (the default), add, screen, multiply, overlay, soft-light,
@@ -4226,7 +4226,7 @@ def scene_sharpness_(
         return
     shots = ", ".join(str(number) for number in found.over)
     say(f"Inset {found.inset} ({found.clip}) over shot {shots}: {found.verdict}")
-    say(f"  spread of edges: {found.inset_spread:g}, scene {found.scene_spread:g}")
+    say(f"  spread of edges: inset {found.inset_spread:g}, shot {found.scene_spread:g}")
     say(f"  soft: {found.soft:g}")
 
 

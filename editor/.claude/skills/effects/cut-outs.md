@@ -69,8 +69,8 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   <inset> --json` compares the two as the draft shows them. `too sharp`: put its `soft` on the
   inset's `box`, and look at a still, zoomed in. Water, sky, snow and fog have few crisp edges and
   read softer than they are, so there take half or none. `too soft`: nothing sharpens it, so show
-  it smaller, use another take, or give the shot a little `soft`. Keys of the box's `soft`
-  also pull focus: the person comes out of a blur while the shot under them goes into one.
+  it smaller, use another take, or give the shot a little `soft`. Keys of the box's
+  `soft`, with opposite keys of the shot's `soft`, pull focus from the shot to the person.
 - **Someone who should stand in a scene needs a shadow on its ground.** `"shadow": {"ground": {}}`
   on the inset lays their shape down from their lowest point in each frame, so it walks with
   them. Read the light off the scene first. Sun: the shadow falls the way the other shadows

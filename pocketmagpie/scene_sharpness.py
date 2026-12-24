@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from pocketmagpie import scopes
 from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.edit import inset_numbered
-from pocketmagpie.insets import Inset
+from pocketmagpie.insets import SOFT, Inset
 from pocketmagpie.presets import presets
 from pocketmagpie.render import PlannedSize, reel_frames
 from pocketmagpie.scene_light import moments_over_shots
@@ -20,11 +20,14 @@ from pocketmagpie.state import Folder, State, UserError
 
 # On 11 frames of a real edit, blurred by 0 to 6 pixels and encoded as a draft, two
 # blurs read a picture of leaves half as soft as one of a boat. With three, every
-# sharp frame gave 1.1 to 1.7, and 10 of the 11 with 4 pixels of blur gave 3 to 4.5.
+# steady frame gave 1.1 to 1.9, and 3 to 4.4 with 4 pixels of blur.
 BLURS = 1.0, 2.0, 4.0
-EDGE, LINE = 0.5, 1.2
+EDGE_POWER, LINE_POWER = 0.5, 1.2
+LARGEST_READ_AT_FULL_SIZE = 6
 SPREADS = np.arange(0, 12, 0.05)
 STRONGEST_PERCENT = 5
+STEEPEST_PERCENT = 0.1
+SHARE_OF_THE_STEEPEST = 0.5
 LEAST_SEEN_PIXELS = 1.5
 LEAST_CONTRAST = 8
 LEAST_STEEPNESS = 1e-3
@@ -64,6 +67,11 @@ def scene_sharpness(folder: Folder, number: int) -> SceneSharpness:
             f"Inset {number} shows a flat colour or a painting and not its footage. "
             "Fix: name an inset without fill or paint"
         )
+    if inset.window or inset.matte_over == "frame":
+        raise UserError(
+            f"Inset {number} has window or matte_over frame, where soft is not allowed. "
+            "Fix: give the inset a box of its own"
+        )
     laid, moments = moments_over_shots(folder, cut, number)
     size = scopes.size_of_whole_pictures(folder)
     spreads = [
@@ -90,20 +98,26 @@ def scene_sharpness(folder: Folder, number: int) -> SceneSharpness:
         verdict=verdict,
         inset_spread=round(own / size.height, 5),
         scene_spread=round(scene / size.height, 5),
-        soft=round(missing / size.height, 5) if verdict == "too sharp" else 0,
+        soft=min(SOFT.high, round(missing / size.height, 5))
+        if verdict == "too sharp"
+        else 0,
     )
 
 
 def _drawn(
     folder: Folder, cut: Revision, inset: Inset, frames: list[int], size: PlannedSize
 ) -> list[_Seen]:
-    solid = inset.box.model_copy(update={"soft": 0, "opacity": 1})
+    crisp_box = inset.box.model_copy(update={"soft": 0, "opacity": 1})
     plain = {"flash": None, "shadow": None, "outline": None, "blend": "normal"}
-    laid = inset.model_copy(update={"box": solid, **plain})
+    shown = inset.model_copy(update={"box": crisp_box, **plain})
+    white, black = (shown.model_copy(update={"fill": each}) for each in FILLS)
     fps = presets(folder).formats[size.format].fps
 
-    def seen(*insets: Inset) -> list[Gray]:
-        alone = cut.model_copy(update={"insets": list(insets), "effects": []})
+    def seen(this: Inset) -> list[Gray]:
+        others_in_place = [
+            this if each is inset else _clear(each) for each in cut.insets
+        ]
+        alone = cut.model_copy(update={"insets": others_in_place, "effects": []})
         stills = reel_frames(folder, alone, size.format, frames)
         with ThreadPoolExecutor() as threads:
             pictures = threads.map(
@@ -114,10 +128,13 @@ def _drawn(
                 for each in pictures
             ]
 
-    white, black = (laid.model_copy(update={"fill": each}) for each in FILLS)
-    return list(
-        starmap(_Seen, zip(seen(laid), seen(white), seen(black), seen(), strict=True))
-    )
+    drawn = map(seen, (shown, white, black, _clear(inset)))
+    return list(starmap(_Seen, zip(*drawn, strict=True)))
+
+
+def _clear(inset: Inset) -> Inset:
+    box = inset.box.model_copy(update={"opacity": 0})
+    return inset.model_copy(update={"box": box})
 
 
 def _solid(seen: _Seen) -> Mask:
@@ -146,8 +163,11 @@ def _spread(picture: Gray, where: Mask) -> float | None:
     if not where.any():
         return None
     steepness = [_steepness(picture, blur) for blur in BLURS]
-    strongest = float(np.percentile(steepness[0][where], 100 - STRONGEST_PERCENT))
-    edges = np.asarray(where & (steepness[0] > max(strongest, LEAST_CONTRAST)))
+    strong, steepest = np.percentile(
+        steepness[0][where], (100 - STRONGEST_PERCENT, 100 - STEEPEST_PERCENT)
+    )
+    least = max(float(strong), SHARE_OF_THE_STEEPEST * float(steepest), LEAST_CONTRAST)
+    edges = np.asarray(where & (steepness[0] > least))
     if np.count_nonzero(edges) < FEWEST_EDGE_PIXELS:
         return None
     logs = [np.log(np.maximum(each[edges], LEAST_STEEPNESS)) for each in steepness]
@@ -159,9 +179,18 @@ def _spread(picture: Gray, where: Mask) -> float | None:
         for finer, coarser in pairwise(BLURS)
     )
     power = (lost[0] * first + lost[1] * second) / (first**2 + second**2)
-    power = np.clip(power, EDGE, LINE)
+    power = np.clip(power, EDGE_POWER, LINE_POWER)
     misses = (power * first - lost[0]) ** 2 + (power * second - lost[1]) ** 2
-    return float(SPREADS[np.argmin(misses)])
+    spread = float(SPREADS[np.argmin(misses)])
+    if spread < LARGEST_READ_AT_FULL_SIZE:
+        return spread
+    half = picture.shape[1] // 2, picture.shape[0] // 2
+    smaller = np.asarray(
+        cv2.resize(picture, half, interpolation=cv2.INTER_AREA), np.uint8
+    )
+    there = cv2.resize(where.astype(np.uint8), half, interpolation=cv2.INTER_NEAREST)
+    read_there = _spread(smaller, np.asarray(there > 0))
+    return spread if read_there is None else 2 * read_there
 
 
 def _steepness(picture: Gray, blur: float) -> NDArray[np.float32]:

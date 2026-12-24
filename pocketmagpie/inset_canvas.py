@@ -77,24 +77,25 @@ class Canvas(NamedTuple):
         )
 
     def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
-        placed = self.box.x, self.box.y, self.box.scale, self.box.rotation
-        if (
-            not self.box.soft
-            or self.turns
-            or any(isinstance(each, list) for each in placed)
-        ):
+        if not self.box.soft or self.turns or isinstance(self.box.scale, list):
             return ""
-        left, top, right, bottom = self.box.still_edges()
         wide, high = self.size(picture)
         across, down = (wide - picture[0]) // 2, (high - picture[1]) // 2
-        cut_off = {
-            "left": across * (left <= ROUNDING_NOISE),
-            "right": across * (right >= 1 - ROUNDING_NOISE),
-            "top": down * (top <= ROUNDING_NOISE),
-            "bottom": down * (bottom >= 1 - ROUNDING_NOISE),
-        }
-        sides = ":".join(f"{side}={pixels}" for side, pixels in cut_off.items())
-        return f",fillborders={sides}:mode=smear"
+        frames = range(self.first, self.first + len(self.smear))
+        sides = []
+        for keys, edge, names, pixels in (
+            (self.box.x, self.box.width, ("left", "right"), across),
+            (self.box.y, self.box.height, ("top", "bottom"), down),
+        ):
+            centre = on_frames(keys, self.fps, POSITION)
+            centres = [centre(frame) for frame in frames]
+            half = edge * self.box.scale / 2 + ROUNDING_NOISE
+            cut_off = max(centres) <= half, min(centres) >= 1 - half
+            sides += [
+                f"{name}={pixels * cut}"
+                for name, cut in zip(names, cut_off, strict=True)
+            ]
+        return f",fillborders={':'.join(sides)}:mode=smear"
 
     def _turned(self, shown: range) -> str:
         if not self.turns:

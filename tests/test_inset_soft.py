@@ -14,6 +14,7 @@ FRAME_WIDTH, FRAME_HEIGHT = 180, 320
 MIDDLE_ROW, MIDDLE_FRAME = 160, 12
 BAR = box(0.5, 0.5, 0.5, 0.2)
 SOFT = 0.0125
+SLIDES = [{"at": 0.2, "value": 0.45}, {"at": 0.8, "value": 0.55}]
 SIGMA_PIXELS = SOFT * FRAME_HEIGHT
 
 
@@ -67,8 +68,9 @@ def test_an_inset_comes_into_focus_by_keys(folder):
     [
         (box(0.5, 0.5, 1, 1), np.s_[:, :]),
         (box(0.25, 0.75, 0.5, 0.5), np.s_[-60:, :50]),
+        (box(0.5, 0.5, 1, 0.5) | {"y": SLIDES}, np.s_[150:170, :]),
     ],
-    ids=["whole frame", "lower left"],
+    ids=["whole frame", "lower left", "a band that slides"],
 )
 def test_a_soft_inset_does_not_fade_out_at_the_frame_edge(folder, placed, corner):
     frame = rendered(inset(placed | {"soft": SOFT}))[MIDDLE_FRAME]

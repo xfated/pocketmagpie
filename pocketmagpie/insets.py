@@ -68,8 +68,9 @@ class InsetBox(State):
         default=0,
         exclude_if=lambda soft: soft == 0,
         description="How far out of focus the inset is, its edge and shadow too, as a "
-        "part of the frame's height. pmag scene-light measures what a cut-out needs. "
-        "Not with window or matte_over frame.",
+        "part of the frame's height. pmag scene-sharpness measures what a cut-out needs. "
+        "With keyed scale or a rotation it also fades out at the frame's edge, so make "
+        "the box reach further. Not with window or matte_over frame.",
     )
     rest: Rest | None = Field(
         default=None,

@@ -4,8 +4,9 @@ import shutil
 import cv2
 import numpy as np
 import pytest
-from helpers import fails, ffmpeg, pmag, song_and_lengths
+from helpers import fails, ffmpeg, pmag, save_fake_cutouts, song_and_lengths
 
+from pocketmagpie.cutouts import Of
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.scene_sharpness import _spread
@@ -18,9 +19,10 @@ BLUR = 4
 SOFT = BLUR / HEIGHT
 
 
-def blocks(seed, size=(640, 360)):
+def blocks(seed, size=(640, 360), edge=40):
     high, wide = size
-    levels = np.random.default_rng(seed).integers(20, 235, (high // 40, wide // 40))
+    count = high // edge, wide // edge
+    levels = np.random.default_rng(seed).integers(20, 235, count)
     return cv2.resize(
         levels.astype(np.uint8), (wide, high), interpolation=cv2.INTER_NEAREST
     )
@@ -38,7 +40,19 @@ def twigs():
 def test_the_spread_of_edges_is_the_blur_also_for_thin_lines(draw, blur):
     softened = cv2.GaussianBlur(draw(), (0, 0), blur)
     everywhere = np.ones(softened.shape, bool)
-    assert _spread(softened, everywhere) == pytest.approx(blur, rel=0.25)
+    assert _spread(softened, everywhere) == pytest.approx(blur, rel=0.3)
+
+
+def test_one_sharp_horizon_reads_as_sharp():
+    picture = np.full((640, 360), 60, np.uint8)
+    picture[320:] = 180
+    assert _spread(picture, np.ones(picture.shape, bool)) < 1.5
+
+
+def test_a_very_soft_picture_is_read_at_a_smaller_size():
+    softened = cv2.GaussianBlur(blocks(1, (1920, 1080), 240), (0, 0), 20)
+    found = _spread(softened, np.ones(softened.shape, bool))
+    assert found == pytest.approx(20, rel=0.25)
 
 
 @pytest.fixture(scope="module")
@@ -117,3 +131,35 @@ def test_a_shot_without_edges_is_refused_with_a_fix(folder):
 def test_an_inset_that_shows_no_footage_is_refused(folder):
     lay(OTHER_SHARP, fill="white")
     assert "without fill or paint" in fails("scene-sharpness", 1)
+
+
+@pytest.mark.parametrize(
+    "fixed",
+    [
+        {"window": True},
+        {
+            "matte": {"matte": "shape", "settings": {"shape": "circle"}},
+            "matte_over": "frame",
+        },
+    ],
+    ids=["window", "matte over frame"],
+)
+def test_an_inset_that_cannot_be_soft_is_refused(folder, fixed):
+    lay(OTHER_SHARP, **fixed)
+    assert "soft is not allowed" in fails("scene-sharpness", 1)
+
+
+def test_an_inset_that_lies_over_another_is_measured_with_it_in_place(folder):
+    middle, size = (0.5, 0.5), (640, 360)
+    person = np.zeros(size, bool)
+    person[160:480, 90:270] = True
+    save_fake_cutouts(folder, SHARP, 0, 0.6, Of.things, middle, size, lambda _: person)
+    piece = {"at": middle, "of": "things", "lands": 0.2}
+    cut_out = {"matte": "subject", "settings": {"pieces": [piece]}}
+    lay(SOFTLY_FILMED, matte=cut_out)
+    [held] = pmag("build")["insets"]
+    line = {"matte": "string", "settings": {"over": {"inset": 1}}}
+    whole = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
+    over = {"clip": SHARP, "in": 0, "from": 0.2, "to": 0.8, "matte": line, "box": whole}
+    pmag("build", json.dumps({"insets": [held, over]}))
+    assert pmag("scene-sharpness", 2)["inset"] == 2
