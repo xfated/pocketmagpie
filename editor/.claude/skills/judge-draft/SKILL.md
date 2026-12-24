@@ -22,7 +22,19 @@ With `--changes` or an edit it builds that first (build-edit). When the answer h
 all the others in one call (`pmag draft --json --page 2; pmag draft --json --page 3`), without the
 edit. Each cut-out in `cutouts` was just made and nobody has looked at it: read its sheet and judge
 it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refuses it until then.
-Then read all the sheets in one go.
+Then look at the whole draft, before any sheet of `vet`:
+
+**Someone will pause this video anywhere.** Make stills of all of it, four a second, in one call
+(`pmag frames --draft --start 0 --end 3 --count 12 --json; pmag frames --draft --start 3 --end 6 --count 12
+--json; ...` to the end), and read them together with the two sheets of `review`. For each
+stretch, write down the worst thing a viewer would see, where, and how bad it is, from 0 (nothing
+wrong) to 10 (looks broken). Doubled or see-through objects, hard or floating edges, a body cut off
+flat, stray lines or shapes, flat patches of colour, and blur where the picture should be sharp all
+count, also when you meant them. Then compare the list with the plan: a picture that the plan asks
+for, such as the blur in the middle of a whip, stays. Of the rest, fix everything from 6 up, by making
+it well and not by taking a main move out. Look closer at a 3 to 5, which is often a real fault, and
+fix it or have a reason that a stranger would accept. After a fix, make stills only of the times that changed.
+
 When `vet` has `left` above 0, not every place has a sheet yet: judge what it gave and fix what
 is wrong with `pmag draft --changes`, which puts the other places off. When nothing is left to fix,
 run `pmag vet --json` until `left` is 0.
@@ -69,7 +81,12 @@ run `pmag vet --json` until `left` is 0.
 2. `vet` is what `pmag vet --json` gives, without `sheets`: every place that has no verdict yet, on
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
-   different shapes, each has its own places (`c3@square`). Read the `sheet` of every place. Look for:
+   different shapes, each has its own places (`c3@square`). The stills above
+   already show most places: judge those from them. Read a place's `sheet` when the stills left a
+   doubt, or when it is over too fast for them, as many transitions, landings and masked parts are.
+   Read those sheets in one go, and never look at a place twice in the same draft. Ask the same
+   question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
+   the plan doesn't ask for is `bad`. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
      and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:
