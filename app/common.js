@@ -88,21 +88,15 @@ export async function askAndWait(path, change) {
 
 let folder = "";
 let track = null;
-let placeIsKnown;
-const knownPlace = new Promise((known) => (placeIsKnown = known));
 export const shownFolder = () => folder;
 export const shownTrack = () => track;
 export const showPlace = (path, id) => {
   folder = path;
   track = id;
-  placeIsKnown();
 };
 export const inShownPlace = (change) => ({ folder, track, ...change });
 
-export async function post(path, change) {
-  await knownPlace;
-  return ask(path, inShownPlace(change));
-}
+export const post = (path, change) => ask(path, inShownPlace(change));
 
 export function keepTyping(box, name) {
   const key = () => `${name}:${folder}:${track}`;
