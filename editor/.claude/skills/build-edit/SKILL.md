@@ -74,9 +74,9 @@ The values here are made up. Only the keys are fixed.
 - The `speed` of a shot or an inset can go down to 0.01 on any clip: the pictures that the
   clip lacks are made. A final takes a few seconds for each, and longer from a 4K clip. Keyed
   from 1 to 0.3 and back, it stretches one moment. Glitter on water, and thin things that cross
-  fast, can smear, and a zone, an erased thing or words behind a person can trail: look at
-  stills one frame apart. A shot or an inset played backwards stays at the slowest speed that
-  the clip's own pictures allow.
+  fast, can smear, and a zone, an inset's cut-out, an erased thing or words behind a person
+  can trail: look at stills one frame apart. A shot or an inset played backwards stays at the
+  slowest speed that the clip's own pictures allow.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in

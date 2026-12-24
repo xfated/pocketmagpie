@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 from helpers import disc_clip, pmag, song_and_lengths
+from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
 from pocketmagpie import timing
@@ -166,3 +167,34 @@ def test_a_slow_inset_does_not_stop_where_the_shot_under_it_is_cut(folder):
     scale = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_HEIGHT) / 360
     step = DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale
     moves_evenly(disc_edges(video), step)
+
+
+def test_a_slow_inset_with_a_cut_out_says_that_it_trails(folder):
+    cached_cutout(
+        folder,
+        (0.5, 0.5),
+        np.ones(CUT_OUT_SHAPE, bool),
+        start=0.3,
+        end=0.9,
+        clip="c001",
+    )
+    person = {"at": [0.5, 0.5], "lands": 0}
+    matte = {"matte": "subject", "settings": {"pieces": [person]}}
+    inset = full_frame_inset(speed=0.5, matte=matte, window=True, fill="white")
+    _, warnings = drafted(shot(), insets=[inset])
+    [warning] = [each for each in warnings if each.startswith("Inset 1")]
+    assert warning.endswith("fast, and for its cut-out trailing behind.")
+
+
+def test_stills_and_drafts_make_the_pictures_of_a_slow_inset_once(folder):
+    inset = full_frame_inset(speed=0.5)
+    pmag("build", json.dumps({"clips": [shot()], "insets": [inset]}))
+    cut = load_revision(folder)
+    reel_frames(folder, cut, "reels_vertical", [20])
+    [between] = (folder.state / "cache/between").iterdir()
+    made_at = between.stat().st_mtime_ns
+    reel_frames(folder, cut, "reels_vertical", [3, 7])
+    under = [shot(0.5, grade={"exposure": 0.5}), shot(1, start=0.5)]
+    drafted(*under, insets=[inset])
+    assert [each.name for each in between.parent.iterdir()] == [between.name]
+    assert between.stat().st_mtime_ns == made_at

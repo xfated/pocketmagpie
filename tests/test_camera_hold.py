@@ -138,14 +138,23 @@ def test_the_held_picture_and_how_much_it_is_enlarged_make_another_trace(tmp_pat
     assert len(made) == 4
 
 
-def held_person(folder, **more):  # noqa: F811
-    def middle_of_the_held_picture(frame):
+def held_person(folder, cut=(0, 2), **more):  # noqa: F811
+    def middle_of_the_held_picture(cut_frame):
+        frame = cut_frame + round(cut[0] * 30)
         right, down = -20 * np.sin(frame / 7), 15 * (1 - np.cos(frame / 9))
         rows, columns = np.mgrid[:240, :320]
         return (abs(columns - 160 - right) < 30) & (abs(rows - 120 - down) < 30)
 
     area = middle_of_the_held_picture
-    cached_cutout(folder, (0.5, 0.5), area, end=2, clip="c001", shape=(240, 320))
+    cached_cutout(
+        folder,
+        (0.5, 0.5),
+        area,
+        start=cut[0],
+        end=cut[1],
+        clip="c001",
+        shape=(240, 320),
+    )
     camera = {"hold": 0, "enlarge": 1.2}
     person = {"at": [0.5, 0.5], "lands": 0}
     return {
@@ -195,3 +204,20 @@ def test_the_shadow_of_a_held_person_starts_at_their_feet(folder):  # noqa: F811
         assert middle == pytest.approx(width / 2, abs=width / 40), number
         assert rows.min() == pytest.approx(feet, abs=height / 40), number
         assert rows.max() == pytest.approx(feet + person / 2, abs=height / 30), number
+
+
+@needs_vidstab
+def test_a_cut_out_stays_on_a_held_person_of_a_slow_inset(folder):  # noqa: F811
+    clone = held_person(folder, cut=(1, 2.033333), **{"in": 1}, speed=0.5)
+    shots = [shot(1, start=1), shot(2, start=2)]
+    pmag("build", json.dumps({"clips": shots}))
+    plain = draft_frames()
+    pmag("build", json.dumps({"clips": shots, "insets": [clone]}))
+    painted = draft_frames() - plain > 60
+    height, width = painted.shape[1:]
+    # The matte is cut from the clip's own pictures, so it trails a made one: up to 4 px,
+    # against 13 px when each matte frame got the move of an earlier one.
+    for number in range(1, 59, 3):
+        rows, columns = np.nonzero(painted[number])
+        assert np.median(columns) == pytest.approx(width / 2, abs=4), number
+        assert np.median(rows) == pytest.approx(height / 2, abs=4), number
