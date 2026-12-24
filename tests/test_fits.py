@@ -544,7 +544,7 @@ def test_fits_refuses_a_clip_that_is_not_there(analysed):
 
 
 def test_a_shot_of_a_file_that_is_gone_is_skipped(analysed):
-    shots = analysed.artifacts / "shots.json"
+    shots = analysed.analysis / "shots.json"
     data = json.loads(shots.read_text())
     gone = data["shots"][0]["id"]
     data["shots"][0]["file"] = "gone"
@@ -1051,7 +1051,7 @@ def test_stills_skip_a_left_out_clip_unless_it_is_named(two_clips, monkeypatch):
     monkeypatch.setattr(fits, "stills_of", stills_of_each)
     monkeypatch.setattr(fits, "clip_features", lambda folder, file: None)
     monkeypatch.setattr(fits, "_song", lambda folder, settings: None)
-    Shots(shots=[], lengths={}).save(two_clips.artifacts / "shots.json")
+    Shots(shots=[], lengths={}).save(two_clips.analysis / "shots.json")
     assert pmag("set", "exclude_clips=c002").exit_code == 0
 
     fits.clip_fits(two_clips, None)

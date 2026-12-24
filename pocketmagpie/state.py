@@ -393,7 +393,7 @@ class State(BaseModel):
         """Add this as one line. Nothing is written to a file outside the folder."""
         refuse_links(path)
         refuse_devices(path)
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
         with open(os.open(path, flags, 0o644), "ab") as file:
             facts = os.fstat(file.fileno())

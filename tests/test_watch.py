@@ -117,7 +117,7 @@ def folder(tmp_path, trip):
         )
         for name, clip, a, b in places
     ]
-    Shots(shots=shots, lengths={}).save(folder.artifacts / "shots.json")
+    Shots(shots=shots, lengths={}).save(folder.analysis / "shots.json")
     return folder
 
 
@@ -657,7 +657,7 @@ def test_a_part_with_no_length_is_refused_and_a_photo_is_not_a_clip(folder):
 
 
 def test_there_must_be_shots_to_watch_the_best_ones(folder):
-    Shots(shots=[], lengths={}).save(folder.artifacts / "shots.json")
+    Shots(shots=[], lengths={}).save(folder.analysis / "shots.json")
     with pytest.raises(UserError, match="no shots to watch. Fix: pmag analyse"):
         watch.top_parts(folder, None)
 
@@ -804,7 +804,7 @@ def test_all_watches_every_clip_once_with_the_parts_of_its_shots(folder):
 
 
 def test_a_clip_without_shots_is_watched_whole(folder):
-    (folder.artifacts / "shots.json").unlink()
+    (folder.analysis / "shots.json").unlink()
     found = watch.watch_all(folder, Fake())
     assert [(each.clip, each.start) for each in found.parts] == [
         ("c001", 0),
@@ -869,7 +869,7 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
     folder, monkeypatch
 ):
     pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
-    saved_shots = folder.artifacts / "shots.json"
+    saved_shots = folder.analysis / "shots.json"
     shots = Shots.load(saved_shots)
     shots.shots[1].in_, shots.shots[1].out = 0.6, 1.8
     shots.save(saved_shots)
@@ -898,7 +898,7 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
 
 
 def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
-    (folder.artifacts / "shots.json").unlink()
+    (folder.analysis / "shots.json").unlink()
     pmag("set", "exclude_clips=c002")
     pmag("set-folder", "watch.max_seconds=1")
     monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
@@ -1182,7 +1182,7 @@ def test_a_clip_with_more_than_a_hundred_shots_is_watched_in_merged_parts(
         )
         for number in range(120)
     ]
-    Shots(shots=many, lengths={}).save(folder.artifacts / "shots.json")
+    Shots(shots=many, lengths={}).save(folder.analysis / "shots.json")
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     found = watch.watch_all(folder, Fake())
     assert found.failed == {}
@@ -1523,7 +1523,7 @@ def test_a_clip_watched_whole_before_its_shots_were_found_is_not_watched_again(
     folder, detached
 ):
     pmag("set-folder", "watch.margin=0")
-    shots = folder.artifacts / "shots.json"
+    shots = folder.analysis / "shots.json"
     found = shots.read_bytes()
     shots.unlink()
     watch.watch_all(folder, Fake())

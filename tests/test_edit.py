@@ -74,7 +74,7 @@ def folder(tmp_path):
         window = {"in": 2, "out": 8, "total": quality}
         motion = Scores(**scores, motion=number / 10)
         shots.append(Shot(id=f"{id}1", file=id, scores=motion, **window))
-    Shots(shots=shots, lengths=dict.fromkeys(ids, 10)).save(place / "shots.json")
+    Shots(shots=shots, lengths=dict.fromkeys(ids, 10)).save(folder.analysis / "shots.json")
     bars = [
         Bar(start=2 * n, end=2 * n + 2, energy=0, band="low" if n < 4 else "high")
         for n in range(8)

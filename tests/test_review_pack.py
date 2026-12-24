@@ -1165,7 +1165,7 @@ def test_the_pack_works_without_shots_and_cannot_tell_people(folder, monkeypatch
     pmag(
         "moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x", "Pours."
     )
-    (folder.artifacts / "shots.json").unlink(missing_ok=True)
+    (folder.analysis / "shots.json").unlink(missing_ok=True)
     monkeypatch.setattr(sys, "platform", "darwin")
     (found,) = pmag("review-pack")["cut_short"]
     assert found["people"] is None

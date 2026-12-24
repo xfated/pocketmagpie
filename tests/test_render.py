@@ -933,7 +933,7 @@ def moving_square(tmp_path, monkeypatch):
         for second in range(3)
     ]
     shots = {"shots": [], "lengths": {file.id: 3}, "subjects": {file.id: seconds}}
-    place = folder.artifacts
+    place = folder.analysis
     place.mkdir(parents=True, exist_ok=True)
     (place / "shots.json").write_text(json.dumps(shots))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
