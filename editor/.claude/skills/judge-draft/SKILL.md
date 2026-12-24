@@ -25,14 +25,15 @@ it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refu
 Then look at the whole draft, before any sheet of `vet`:
 
 **Someone will pause this video anywhere.** Make stills of all of it, four a second, in one call
-(`pmag frames --draft --start 0 --end 4.5 --count 18 --json; pmag frames --draft --start 4.5 --end 9 --count 18
+(`pmag frames --draft --start 0 --end 3 --count 12 --json; pmag frames --draft --start 3 --end 6 --count 12
 --json; ...` to the end), and read them together with the two sheets of `review`. For each
 stretch, write down the worst thing a viewer would see, where, and how bad it is, from 0 (nothing
 wrong) to 10 (looks broken). Doubled or see-through objects, hard or floating edges, a body cut off
 flat, stray lines or shapes, flat patches of colour, and blur where the picture should be sharp all
-count, also when you meant them. Fix everything from 6 up, by
-making it well and not by taking a main move out. Look closer at a 3 to 5, and fix it
-or have a reason that a stranger would accept. After a fix, make stills only of the times that changed.
+count, also when you meant them. Then compare the list with the plan: a picture that the plan asks
+for, such as the blur in the middle of a whip, stays. Of the rest, fix everything from 6 up, by making
+it well and not by taking a main move out. Look closer at a 3 to 5, which is often a real fault, and
+fix it or have a reason that a stranger would accept. After a fix, make stills only of the times that changed.
 
 When `vet` has `left` above 0, not every place has a sheet yet: judge what it gave and fix what
 is wrong with `pmag draft --changes`, which puts the other places off. When nothing is left to fix,

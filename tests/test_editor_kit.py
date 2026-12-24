@@ -474,7 +474,7 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
 
 def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():
     judge = kit_text(".claude/skills/judge-draft/SKILL.md")
-    assert "`pmag frames --draft --start 0 --end 4.5 --count 18 --json;" in judge
+    assert "`pmag frames --draft --start 0 --end 3 --count 12 --json;" in judge
     for text in (judge, kit_text(".claude/agents/reviewer.md")):
         assert "from 0 (nothing wrong) to 10 (looks broken)" in text
         assert "worst thing a viewer" in text
