@@ -65,7 +65,12 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "Read",
     }
     assert keys.get("model") == "inherit"
-    guides = {"clip-reader": "study-clips", "planner": "pitch", "builder": "explore"}
+    guides = {
+        "clip-reader": "study-clips",
+        "planner": "pitch",
+        "builder": "explore",
+        "reviewer": "judge-draft",
+    }
     assert agent.stem in (SKILLS / guides[agent.stem] / "SKILL.md").read_text()
 
 

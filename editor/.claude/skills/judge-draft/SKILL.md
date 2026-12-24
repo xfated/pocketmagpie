@@ -155,6 +155,21 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
   shot before or slice across a person. If it does, move the landing or choose another piece.
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
+## A reviewer who didn't make it
+
+You made this draft, so you see what you meant. Before the user gets it, and once your own checks pass,
+start one `reviewer` with the user's own words and the plan's id, plus the track's id when you work with
+`--track`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
+small change the user asked for.
+
+- Look at each fault it reports on the frames. Fix it, or write why it stays.
+- **Repair a main move, never remove it.** Cutting it, shrinking it or putting a plain cut or a stock
+  transition there is no fix. Try another way to make the same move first (effects). When none works,
+  keep the better version and tell the user what is still rough.
+- Leave alone what it says works.
+- After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then
+  show the draft. Two reviews are enough.
+
 ## Then
 
 - Fix what fails, render again and check only what changed.
