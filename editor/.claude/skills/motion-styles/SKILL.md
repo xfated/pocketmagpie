@@ -61,9 +61,9 @@ True in every style:
   small one, such as a nudge or a dot. Quiet and Precise never do: use
   `[0.16, 1, 0.3, 1]` for letters, and `[0.76, 0, 0.16, 1]` for panels.
 - **Fly along a curve.** For a bird, a plane or a sticker that moves through three or more points,
-  give `x` and `y` keys at the same times with `"ease": "smooth"`: it passes every point with no stop
-  and no corner. Three `y` keys, low, high, low, are a throw. A round loop needs 8 points. To come to rest, give the
-  last value twice.
+  give `x` and `y` keys at the same times with `"ease": "smooth"`: it passes every point with no
+  corner, swinging a little wide in a sharp turn. `y` keys of 0.8, 0.3, 0.8 are a throw. A round loop
+  needs 8 points and then the first again.
 - **Leave faster than you came.** `out_time` is about half of `in_time`, with
   `"out_ease": "cubic-in"`.
 - **Overlap.** Start the next letter, line or picture before the last one has stopped: a `gap` of

@@ -1,6 +1,6 @@
 import random
-from itertools import pairwise
 
+import numpy as np
 import pytest
 from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
@@ -274,20 +274,28 @@ def test_smooth_keys_up_and_down_draw_a_throwing_arc():
         assert height(frame) == pytest.approx(thrown, abs=0.002)
 
 
-def test_smooth_keys_have_no_corner_and_never_pass_a_key():
-    points = (0, 0.1), (0.5, 0.2), (0.8, 0.75), (2, 0.8), (2.4, 0.3), (3, 0.3)
-    on = on_frames(smooth_keys(*points), 1000, UNIT)
+def test_smooth_keys_turn_without_a_corner_or_a_stop():
+    times = 0, 1, 1.5, 2.5
+    across = smooth_keys(*zip(times, (0.2, 0.8, 0.8, 0.3), strict=True))
+    down = smooth_keys(*zip(times, (0.2, 0.2, 0.8, 0.7), strict=True))
+    x, y = (on_frames(keys, 1000, UNIT) for keys in (across, down))
 
-    for at, value in points:
-        assert on(round(at * 1000)) == pytest.approx(value)
-    for (start, low), (end, high) in pairwise(points):
-        drawn = [on(n) for n in range(round(start * 1000), round(end * 1000) + 1)]
-        assert min(low, high) - 1e-9 <= min(drawn)
-        assert max(drawn) <= max(low, high) + 1e-9
-        assert drawn in (sorted(drawn), sorted(drawn, reverse=True))
-    for at in (500, 800, 2000, 2400):
-        before, after = on(at) - on(at - 40), on(at + 40) - on(at)
-        assert abs(after - before) < 0.03
+    def step(first, last):
+        return np.array([x(last) - x(first), y(last) - y(first)])
+
+    for key in range(4):
+        at = round(times[key] * 1000)
+        assert (x(at), y(at)) == pytest.approx((across[key].value, down[key].value))
+    for at in (1000, 1500):
+        before, after = step(at - 10, at), step(at, at + 10)
+        assert np.linalg.norm(before) > 0.003
+        assert before == pytest.approx(after, abs=0.0006)
+
+
+def test_a_smooth_curve_that_swings_wide_is_held_inside_the_range():
+    on = on_frames(smooth_keys((0, 0.2), (1, 1), (2, 1), (3, 0)), FPS, UNIT)
+
+    assert max(on(frame) for frame in range(3 * FPS)) == 1
 
 
 def test_smooth_joins_only_the_keys_that_have_it():

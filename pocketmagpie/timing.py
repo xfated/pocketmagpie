@@ -1,7 +1,7 @@
 from itertools import pairwise
 from typing import NamedTuple
 
-from pocketmagpie.keys import Key, value_at, without_smooth
+from pocketmagpie.keys import Key, joined_smoothly, value_at
 from pocketmagpie.state import Seconds
 
 type Speed = float | list[Key]
@@ -75,7 +75,7 @@ def _area(before: Key, after: Key, first: Seconds, last: Seconds) -> float:
 def _footage_from_first_key(keys: list[Key], shot_time: Seconds) -> float:
     if shot_time <= keys[0].at:
         return keys[0].value * (shot_time - keys[0].at)
-    keys = without_smooth(keys)
+    keys = joined_smoothly(keys)
     total = 0.0
     for before, after in pairwise(keys):
         if shot_time <= before.at:
