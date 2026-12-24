@@ -298,6 +298,15 @@ def test_a_smooth_curve_that_swings_wide_is_held_inside_the_range():
     assert max(on(frame) for frame in range(3 * FPS)) == 1
 
 
+def test_a_short_gap_beside_a_long_one_does_not_fling_a_smooth_curve_away():
+    on = on_frames(
+        smooth_keys((0, 0.4), (5, 0.5), (5.05, 0.55), (10, 0.5)), FPS, Keyed(-9, 9)
+    )
+    drawn = [on(frame) for frame in range(10 * FPS)]
+
+    assert min(drawn) > 0.35 and max(drawn) < 0.65
+
+
 def test_smooth_joins_only_the_keys_that_have_it():
     keys = [
         Key(at=0, value=0),

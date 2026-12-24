@@ -315,31 +315,24 @@ def _unpieced_value(ease: Ease, progress: float) -> float:
     return eased_value(ease, progress)
 
 
-def _slopes_of_parabolas_through_neighbours(run: list[Key]) -> list[float]:
-    lengths = [after.at - before.at for before, after in pairwise(run)]
-    straight = [
-        (after.value - before.value) / length
-        for (before, after), length in zip(pairwise(run), lengths, strict=True)
+def _straight_slope(before: Key, after: Key) -> float:
+    return (after.value - before.value) / (after.at - before.at)
+
+
+def _slopes(run: list[Key]) -> list[float]:
+    first, last = _straight_slope(*run[:2]), _straight_slope(*run[-2:])
+    inner = [
+        _straight_slope(before, after)
+        for before, after in zip(run, run[2:], strict=False)
     ]
-    if len(straight) == 1:
-        return straight * 2
-    bends = [
-        (after - before) / (one + other)
-        for (before, after), (one, other) in zip(
-            pairwise(straight), pairwise(lengths), strict=True
-        )
-    ]
-    return [
-        straight[0] - lengths[0] * bends[0],
-        *(straight[n] + lengths[n] * bend for n, bend in enumerate(bends)),
-        straight[-1] + lengths[-1] * bends[-1],
-    ]
+    if not inner:
+        return [first, last]
+    return [2 * first - inner[0], *inner, 2 * last - inner[-1]]
 
 
 def _passed(run: list[Key]) -> Iterator[Key]:
-    slopes = _slopes_of_parabolas_through_neighbours(run)
     for (before, after), (leaving, arriving) in zip(
-        pairwise(run), pairwise(slopes), strict=True
+        pairwise(run), pairwise(_slopes(run)), strict=True
     ):
         length = after.at - before.at
         yield PassedKey(

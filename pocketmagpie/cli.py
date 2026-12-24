@@ -2235,7 +2235,7 @@ KEYED_NOTE = (
     '`{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, '
     "swings back and comes to rest on it. `smooth` on keys in a row makes "
     "one curve that is exact on each key and can swing a little past it: with the same "
-    "times on x and y the thing moves through those points with no corner. "
+    "times on x and y the thing moves through those points with no corner. Not for colours. "
     "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
     "or with `hold` snap on the key's frame."
 )
