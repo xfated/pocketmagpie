@@ -21,7 +21,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.watch import ClipNotes, saved_parts
 
-FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "one_pass"}
+FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "one_pass", "paths"}
 
 
 class Seen(State):

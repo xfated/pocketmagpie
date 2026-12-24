@@ -9,6 +9,7 @@ from pocketmagpie.state import (
     OWNER_ACTORS,
     Brief,
     Folder,
+    Follow,
     Note,
     Notes,
     UserError,
@@ -186,14 +187,14 @@ def _names(people: list[str]) -> list[str]:
     return list(dict.fromkeys(name for name in names if name))
 
 
-def set_brief(folder: Folder, changes: dict[str, str | list[str] | bool]) -> Brief:
+def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brief:
     if not changes:
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
     checked: dict[str, Any] = {}
     for field, value in changes.items():
-        if isinstance(value, bool):
+        if isinstance(value, int | Follow):
             checked[field] = value
         elif isinstance(value, list):
             if len(value) > BRIEF_PEOPLE:
@@ -205,6 +206,9 @@ def set_brief(folder: Folder, changes: dict[str, str | list[str] | bool]) -> Bri
             )
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
-        made = brief(folder).model_copy(update=checked | stamp)
+        saved = brief(folder)
+        if checked.get("reference", saved.reference) != saved.reference:
+            checked.setdefault("follow", None)
+        made = saved.model_copy(update=checked | stamp)
         made.save(folder.own / "brief.json")
     return made

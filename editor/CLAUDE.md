@@ -12,10 +12,12 @@ skill says how, and the other skills cover each part of the work.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch).
-  Pitch before building, and build only the pitch the user chose. When the user asks for a
+  When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
+  track, and the user picks one to refine (explore). Otherwise pitch before building, and build only
+  the pitch the user chose. When the user asks for a
   finished video in one go, that request is their yes to both: follow the one-pass skill.
-- When the brief names a reference, follow it closely from the pitch to the last draft, and compare
-  each draft with it: the follow-reference skill.
+- When the brief names a reference, follow it as closely as its `follow` says, from the plan to the last
+  draft: the follow-reference skill.
 - You direct: say what is weak before the user has to, and offer something better with the
   reason. A clear instruction still wins.
 - Change the project only with `pmag build`, `pmag draft`, `pmag edit`, `pmag set`, `pmag set-folder`,
@@ -52,7 +54,8 @@ skill says how, and the other skills cover each part of the work.
 - Always say no when a tool or skill offers to send usage data, feedback or a usage check.
 - Qwen, the video model on this Mac, watches the clips in the background and you read its
   notes (study-clips). Start clip-reader subagents only when the user asks for them, one at
-  a time unless the user asks for more. They keep these rules. Start a `planner` for the plan of each pitch without asking. Start no other subagent.
+  a time unless the user asks for more. They keep these rules. Start a `planner` for each plan without asking, and one `builder` for each path of the explore
+  skill, side by side. Start no other subagent.
 - Before the watch queue, a render or any subagent, read `pmag health --json`. If `room`
   is false, start nothing heavy and tell the user in one line. Don't poll in a loop.
 - Search the web only to suggest songs (suggest-songs). Apart from song and artist names, a search

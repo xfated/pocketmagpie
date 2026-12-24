@@ -325,6 +325,56 @@ def test_a_render_of_another_track_can_be_cancelled(folder, monkeypatch):
             running.result(0.5)
 
 
+def test_a_draft_waits_for_the_render_of_another_track(folder, monkeypatch):
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    monkeypatch.setattr(machines, "PATIENCE", 0.1)
+    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+    grand = Folder(folder.root, "grand")
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(1))
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        second = pool.submit(render.render, grand, final=False)
+        time.sleep(0.5)
+        assert machines.last_job(render.render_step(grand, final=False)).state == (
+            "queued"
+        )
+        assert first.result(30).files
+        assert second.result(30).files
+
+
+def test_a_draft_that_waits_for_another_track_can_be_cancelled(folder, monkeypatch):
+    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+    grand = Folder(folder.root, "grand")
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        waiting = pool.submit(render.render, grand, final=False)
+        time.sleep(0.5)
+        assert machines.cancel_render(grand.own / "project/stamps")[0]
+        with pytest.raises(machines.UserError, match="was cancelled"):
+            waiting.result(5)
+        assert not first.done()
+        assert cancel().exit_code == 0
+        with pytest.raises(machines.UserError, match="was cancelled"):
+            first.result(5)
+
+
+def test_a_draft_gives_up_when_another_track_renders_too_long(folder, monkeypatch):
+    monkeypatch.setattr(machines, "ANOTHER_TRACK_PATIENCE_SECONDS", 0.2)
+    tracks.new_track(folder.root, "Grand", copy=True, chat_running=False)
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        with pytest.raises(Busy, match="still running"):
+            render.render(Folder(folder.root, "grand"), final=False)
+        assert cancel().exit_code == 0
+        with pytest.raises(machines.UserError, match="was cancelled"):
+            running.result(5)
+
+
 def test_a_refused_retry_leaves_the_running_render_listed_and_cancellable(
     folder, monkeypatch
 ):

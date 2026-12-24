@@ -199,6 +199,28 @@ def test_a_conversation_of_one_track_keeps_it(pmag, old_project, monkeypatch):
     assert pmag("track").exit_code == 0
 
 
+def test_one_command_can_work_on_another_track(pmag, old_project, monkeypatch):
+    as_claude(monkeypatch)
+    made = answered(pmag, "track", "new", "Grand scenic", "--stay")
+    assert made["current"]["id"] == "first"
+    listed = answered(pmag, "track")["tracks"]
+    assert {each["id"]: each["yours"] for each in listed} == {
+        "first": True,
+        "grand-scenic": False,
+    }
+    answered(pmag, "--track", "grand-scenic", "brief", "set", "--mood", "wild")
+    assert "PMAG_TRACK" not in os.environ
+    assert answered(pmag, "brief")["mood"] == "calm"
+    assert answered(pmag, "--track", "grand-scenic", "brief")["mood"] == "wild"
+    assert answered(pmag, "--track=grand-scenic", "brief")["mood"] == "wild"
+    assert "--track names no track" in pmag("--track", "gone", "brief").stderr
+    assert "needs an id" in pmag("--track", "", "brief").stderr
+    assert "pmag draft --help" in pmag("--track", "grand-scenic", "draft", "-x").stderr
+    logged = [a.command for a in activities(old_project)]
+    assert "grand" not in " ".join(logged)
+    assert logged.count("brief --json") == 3
+
+
 def test_videos_are_listed_by_the_track_that_made_them(old_project):
     for name in ("Grand", "Grand scenic"):
         tracks.new_track(old_project.root, name, copy=False, chat_running=False)

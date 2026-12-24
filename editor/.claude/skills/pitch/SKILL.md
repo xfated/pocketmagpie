@@ -5,6 +5,9 @@ description: From free plans to pitches - the video is planned in plain words fi
 
 # Pitching
 
+When the brief's `paths` is 2 or more, use the explore skill: it takes section 1 from here, and shows
+rough drafts instead of pitches. This skill is for one path.
+
 The idea comes first and the tools follow. A plan made from a list of effects only holds what the
 list holds, so the plan is made by someone who hasn't seen it.
 
@@ -18,7 +21,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   out the clips the user unticked (pmag-driver, **Ticks**). When the command says there are too
   many clips, give the planner the names of the best ones.
 - Its message holds the user's own words, word for word, and nothing else but:
-  - the name of the reference, if it is one to follow (brief, section 1);
+  - the name of the reference, if it is one to follow, and how closely (`follow` in the brief);
   - for a further pitch, the sentence each earlier plan is about, and that this one must be a
     different video;
   - when the user asked you to get creative, or the brief's `mood` says so: the
@@ -171,8 +174,8 @@ words on screen, or choose a simpler idea.
 
 ## Rules
 
-- Offer two pitches, or three when the user wants more to choose from. Each has its own plan.
-- Say which one you prefer, and why.
+- Offer one pitch, or two when you are unsure which the user would like. Each has its own plan. Say
+  which one you prefer, and why.
 - Say so when the brief or the footage won't work, such as too few steady shots for a slow
   piece, or too little footage for the length.
 - Say plainly which moves of the

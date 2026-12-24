@@ -7,15 +7,22 @@ The clips, names and numbers are made up.
 **Claude** runs `pmag active` and `pmag status --json`, then follows brief and looks at no
 footage yet.
 
-> Is there a video you'd like this to feel like?
+> Three quick questions before I start:
+>
+> 1. What vibe do you expect? Such as warm and nostalgic, loud and funny, or like a film trailer.
+> 2. How many paths should I explore? I'd suggest 2: you get two different rough drafts, pick one, and
+>    I finish that one. Each takes its own time and tokens.
+> 3. Is there a video you'd like this to feel like? If so, should I take only its feel, its scenes too,
+>    or copy its cuts and transitions exactly?
 
-**User:** That wedding teaser I added, `teaser`. Slow, warm, then it kicks in.
+**User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
+one video.
 
 **Claude** reads it with `pmag reference <name> --json` and looks at its storyboards.
 
 > Your teaser holds shots of about 3 s for the first 12 s, with mixes between them, then
-> cuts on every beat until a dip to black. The colour is warm and soft. I'll follow all
-> of that closely. Anything you want different? And should the peak be the cake, a toast or
+> cuts on every beat until a dip to black. The colour is warm and soft. I'll take
+> that shape and look, with joins of my own. Should the peak be the cake, a toast or
 > the dancing?
 
 **User:** All good, with the cake as the peak. End on Mia laughing. Not its text.
@@ -48,7 +55,7 @@ pmag brief set --occasion "Mia's birthday" --audience "friends and family" \
   --person Mia --person "her parents" --person Jun \
   --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
   --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap" \
-  --reference teaser --from-reference "all of it but its text: shape, pace, warm look"
+  --reference teaser --follow scenes --from-reference "not its text" --paths 1
 pmag set length=45 formats=reels_vertical
 ```
 

@@ -61,6 +61,9 @@ A folder can hold several videos from the same clips, one track each. A track ha
 - With more than one track, start each new request with `pmag track --json`. The request is
   about the track the user is on (`current`) unless they name another. When that track's `yours`
   is false, run `pmag track switch <name>`, after any running work of yours is done.
+- `pmag --track <id> <command>` works on another track in that one command. The `builder` subagents of the explore
+  skill work this way, side by side. Draft renders take turns: a draft waits up to four minutes for the
+  render of another track.
 - Never carry the song, inspiration or brief of one track into another unless asked.
 - Say the track's name when you report.
 - Remove a track only on the user's words. Removing deletes nothing, and `pmag track restore`
@@ -71,12 +74,13 @@ A folder can hold several videos from the same clips, one track each. A track ha
 | Job | Skill |
 | -- | -- |
 | Understand what the user needs | brief |
-| A finished video from one request, without stops | one-pass |
+| A finished video from one request, with one stop at most | one-pass |
 | Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
 | The user says "get creative", or that an idea or draft is too safe | get-creative |
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
-| Ideas for the video | pitch |
+| Several ideas as rough drafts, for the user to pick one (`paths` in the brief) | explore |
+| One idea for the video | pitch |
 | Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
 | Which song would suit the video, or there is no song yet | suggest-songs |
 | Make the chosen idea | build-edit |
@@ -90,7 +94,7 @@ A folder can hold several videos from the same clips, one track each. A track ha
 | How titles, labels, lines and pictures move: one of five styles for the whole video | motion-styles |
 | A tutorial, an app demo or a how-it's-made, or a screen recording | tutorial |
 
-For a new video: brief, study-clips, pitch, build-edit, grade, judge-draft, then fix-comments.
+For a new video: brief, study-clips, explore or pitch (the brief's `paths`), build-edit, grade, judge-draft, then fix-comments.
 
 Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.md` and
 `examples/good-session-fix-comments.md`.

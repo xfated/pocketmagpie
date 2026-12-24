@@ -16,6 +16,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import IO, Annotated, Any, Literal, Protocol, Self, cast
 
@@ -593,6 +594,15 @@ class Moments(State):
     moments: list[Moment] = []
 
 
+class Follow(StrEnum):
+    feel = "feel"
+    scenes = "scenes"
+    exactly = "exactly"
+
+
+MOST_PATHS = 6
+
+
 class Brief(State):
     occasion: str = ""
     audience: str = ""
@@ -605,6 +615,8 @@ class Brief(State):
     avoid: str = ""
     reference: str = ""
     from_reference: str = ""
+    follow: Follow | None = None
+    paths: int = Field(default=0, ge=0, le=MOST_PATHS)
     one_pass: bool = False
     actor: str | None = None
     at: AwareDatetime | None = None
@@ -819,8 +831,8 @@ def _chosen_track(kept: Tracks) -> str:
     if asked := os.environ.get("PMAG_TRACK"):
         if asked not in kept.open_ids():
             raise UserError(
-                "PMAG_TRACK names no track of this folder. Fix: unset it, or bring the "
-                "track back with pmag track restore <id>"
+                "PMAG_TRACK or --track names no track of this folder. Fix: use an id "
+                "from pmag track, or bring the track back with pmag track restore <id>"
             )
         return asked
     if actor() != "claude":
@@ -892,6 +904,7 @@ def locked(
     busy: str = BUSY,
     kind: int = fcntl.LOCK_EX,
     holder: str = "",
+    while_waiting: Callable[[], None] | None = None,
 ) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
@@ -900,7 +913,9 @@ def locked(
     end = time.monotonic() + (PATIENCE if patience is None else patience)
     while not (lock := _flock(path, kind)):
         if time.monotonic() > end:
-            raise Busy((busy == BUSY and _holder_words(path)) or busy)
+            raise Busy((busy == BUSY and holder_words(path)) or busy)
+        if while_waiting:
+            while_waiting()
         time.sleep(0.05)
     try:
         if kind == fcntl.LOCK_EX:
@@ -915,7 +930,9 @@ def locked(
 HOLDER_BYTES = 300
 
 
-def _holder_words(path: Path) -> str:
+def holder_words(path: Path) -> str:
+    if not path.exists():
+        return ""
     with path.open("rb") as file:
         return file.read(HOLDER_BYTES).decode(errors="replace")
 

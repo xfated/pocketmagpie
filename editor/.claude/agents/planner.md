@@ -18,7 +18,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    of every clip. What the video model wrote (`seen`) can be wrong, the pictures are right.
    A clip with `must_use` has to be in the video.
 2. If you got a video to follow, read `pmag reference <name> --json` and its `storyboards`, and
-   follow its pace, structure, look and captions with these clips. "As clean as" or "as good as"
+   follow it as closely as you were told, or as `follow` in the brief says. `feel`: only its mood, light
+   and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
+   the same order too. `exactly`: its cuts, transitions and captions at their times too. "As clean as" or "as good as"
    a video only says how polished yours should be: then don't look at it.
 3. Make the video you would be proud of: something people send to a friend. Look at what is in
    the pictures, their shapes, colours, movement and light, and let that give you the ideas for

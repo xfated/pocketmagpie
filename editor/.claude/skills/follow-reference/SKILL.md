@@ -1,17 +1,26 @@
 ---
 name: follow-reference
-description: Follow the user's inspiration video closely, in its cuts, caption times, words, lettering and look, and compare every draft with it shot by shot. Use whenever the brief names a reference, from the pitch to the last draft.
+description: Follow the user's inspiration video as closely as the brief's `follow` says. Use whenever the brief names a reference, from the pitch to the last draft.
 ---
 
 # Following the reference
 
-The user picked this video because they want theirs to feel like it. Follow it closely unless
-they said otherwise: `from_reference` in the brief says which parts to take and which not. Where
-it is silent, follow. Their own words, the brief and the taste notes win over the reference, and
-the footage is always theirs.
+The brief's `follow` says how closely the user wants to follow this video, for this track:
+
+- `feel`: its mood, light, colours and energy, and how fast it feels. The idea, the scenes, the cuts,
+  the joins, the words and the ending are your own. Read it once, write down what makes that
+  feel, and check each draft only against that. Skip the rest of this skill.
+- `scenes`: the feel, and the same kinds of scenes in the same order, each about as long as
+  there, with the user's nearest shots. The joins, the captions and the exact times are your own.
+  Use **Thread** and **Look and shape** below, and compare only the look and the order of the scenes.
+- `exactly`: all of this skill, the cuts, transitions and captions at their times too.
+
+When it is empty, ask; in one pass, take `exactly`, and say so. `from_reference` says which parts to
+take or leave beside that. The user's own words, the brief and the taste notes win over the
+reference, and the footage is always theirs.
 
 Where this skill and another one disagree on captions, fonts, cuts or pace, this one wins for
-as long as the brief names a reference.
+as long as `follow` is `exactly`.
 
 ## Before you pitch or build
 
