@@ -52,7 +52,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
-from pocketmagpie.cutouts import cutout_inputs, picture_frame
+from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import DIFFERENCE_VERSION
 from pocketmagpie.follow import follow_path
@@ -1287,7 +1287,7 @@ def frame_options(
         file,
         cut,
         fps,
-        partial(_frame_of_still, at, fps),
+        lambda filmed: [filmed.frame_of_still(at, fps)],
         show_mask=show_mask,
     )
     surround = compose.surround_for(crop, planned.mode, cut.settings.framing)
@@ -1369,10 +1369,6 @@ def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
 class Graded(NamedTuple):
     grading: str
     zoned: zones.Zoned | None
-
-
-def _frame_of_still(seen: Seconds, fps: float, filmed: zones.Filmed) -> list[int]:
-    return [min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)]
 
 
 def frames_of_shot(

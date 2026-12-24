@@ -28,7 +28,7 @@ from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, measure_tone
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size, surround_for
-from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
+from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved, rounded
 from pocketmagpie.edit import (
     clip_and_file,
     moves_past_the_picture,
@@ -1685,7 +1685,7 @@ def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:
         found = [end - timing.clip_time(clip.speed, time) for time in reel]
     else:
         found = [start + timing.clip_time(clip.speed, time) for time in reel]
-    return [round(max(0.0, time), 3) for time in found]
+    return [rounded(max(0.0, time)) for time in found]
 
 
 def ungraded_reel(cut: Revision) -> Revision:

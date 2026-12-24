@@ -1359,7 +1359,8 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
     monkeypatch.setattr(sheets, "clip_frame", fake_frame)
     monkeypatch.setattr(sheets, "_cells", fake_cells)
     cut = load_revision(folder)
-    sheets._graded_cells(folder, cut)
+    [planned, *_] = planned_sizes(folder, final=False)
+    sheets._graded_cells(folder, cut, planned)
     columns, cells = laid["columns"], laid["cells"]
     count = len(cut.clips)
     assert columns == min(GRADE_COLUMNS, count)

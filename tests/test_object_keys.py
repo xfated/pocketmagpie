@@ -248,6 +248,15 @@ def test_build_takes_the_keys_of_a_format_with_its_own_frame_rate(folder, fps, s
     pmag("build", json.dumps({"clips": shots, "effects": [followed]}))
 
 
+def test_a_frozen_shot_has_the_keys_of_the_picture_that_its_format_holds(folder):
+    one_format_at(folder, 10)
+    edit(shot(in_=0.52, until=1, freeze=True))
+    keys = keys_of(folder, 1, *EXACT)["formats"]["odd"]
+    held_picture = 17
+    middle = (BOX_LEFT + BOX_STEP * held_picture + BOX_WIDE / 2) / SHAPE[1]
+    assert keys["x"][0]["value"] == pytest.approx(middle, abs=0.002)
+
+
 def test_a_shot_starts_on_the_frame_the_render_starts_it_on(folder):
     one_format_at(folder, 25)
     edit(*two_shots_meeting_at(0.3))

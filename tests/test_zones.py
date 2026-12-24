@@ -34,6 +34,7 @@ from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
+from pocketmagpie.sheets import times_across
 from pocketmagpie.shot_object import Shot, _shown_frame
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
@@ -789,6 +790,11 @@ SHOTS_FOR_A_CUT_OUT = {
 HAS_VIDSTAB = f" {steady.TRANSFORM_FILTER} " in ffmpeg_filters()
 if HAS_VIDSTAB:
     SHOTS_FOR_A_CUT_OUT["steadied"] = {"steady": {"smoothing": 1, "edges": "zoom"}}
+
+
+def test_a_sheet_seeks_a_frozen_shot_where_the_render_does():
+    clip = SimpleNamespace(freeze=True, length=1)
+    assert times_across(clip, 0.066667, 2) == [0.066667, 0.066667]
 
 
 @pytest.mark.parametrize("held_at", [0.52, 1.96])

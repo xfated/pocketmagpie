@@ -427,7 +427,9 @@ class Filmed(NamedTuple):
         from pocketmagpie.assemble import begin
 
         assert self.file.video
-        seek = begin(self.in_, self.file.video)
+        return self.frame_of_still(begin(self.in_, self.file.video), fps)
+
+    def frame_of_still(self, seek: Seconds, fps: float) -> int:
         return min(picture_frame(0, seek, self.rate, fps), self.last_frame)
 
 

@@ -290,28 +290,30 @@ def object_keys(
     shot = find_shot(folder, cut, number)
     refuse_unfollowed(shot, UNFOLLOWED)
     found = presets(folder)
-    default_fps = found.defaults.fps
-    span = _span(shot, from_, to, default_fps)
+    span = _span(shot, from_, to, found.defaults.fps)
     framed = [
         (planned, part_of(cut, shot, planned))
         for planned in planned_sizes(folder, final=True)
     ]
     assert shot.file.clip
     rate = proxy_rate(folder, shot.file.clip)
-    start, end = _clip_range(shot, span, rate, default_fps)
-    saved = saved_cutouts(
-        folder,
-        shot.file.clip,
-        start,
-        end,
-        tracking.target,
-        afterwards="run this again",
-    )
-    cuts = load_saved(saved)
+    cuts = {
+        fps: load_saved(
+            saved_cutouts(
+                folder,
+                shot.file.clip,
+                *_clip_range(shot, span, rate, fps),
+                tracking.target,
+                afterwards="run this again",
+            )
+        )
+        for fps in {found.formats[planned.format].fps for planned, _ in framed}
+    }
+    present = np.concatenate([each.present for each in cuts.values()])
     formats = {
         planned.format: _keys_of_format(
             shot,
-            cuts,
+            cuts[found.formats[planned.format].fps],
             part,
             (planned.width, planned.height),
             surround_for(
@@ -329,7 +331,7 @@ def object_keys(
             "clip": shot.file.clip,
             "from": rounded(span[0]),
             "to": rounded(span[1]),
-            "empty_share": round(1 - float(cuts.present.mean()), 3),
+            "empty_share": round(1 - float(present.mean()), 3),
             "formats": formats,
         }
     )
