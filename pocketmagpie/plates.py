@@ -18,6 +18,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.layers import cached_layer, layer_path
 from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import ready_proxy
+from pocketmagpie.settling import Deep, Gray, Mask, median_of_seen, settle
 from pocketmagpie.state import Seconds, UserError
 from pocketmagpie.tools import run_tool
 from pocketmagpie.zones import Filmed, cut_out_of_shot
@@ -43,15 +44,10 @@ MOST_UNSEEN = 0.02
 SEEK_EARLIER_SECONDS = 1
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
-ROWS_AT_A_TIME = 128
 FILL_RADIUS = 5
 PIXELS = "gbrp16le"
-BRIGHTEST = 65535
 UNLIKE = "the picture is unlike the rest of the shot"
 
-Mask = NDArray[np.bool_]
-Deep = NDArray[np.uint16]
-Gray = NDArray[np.uint8]
 Points = NDArray[np.float32]
 
 
@@ -465,6 +461,8 @@ def _painted(
         ]
     )
     here = box.of(plate)
+    if camera:
+        settle(samples, covered, here, hidden_on(views.still))
     unseen = _put_in_background(here, samples, covered, hidden_on(views.still))
     wanted = in_box(shown)
     unseen &= wanted
@@ -480,7 +478,7 @@ def _put_in_background(
         _light_change(sample, here, hidden | hidden_here)
         for sample, hidden in zip(samples, covered, strict=True)
     ]
-    background, unseen = _median_of_seen(samples, covered, np.stack(lights))
+    background, unseen = median_of_seen(samples, covered, np.stack(lights))
     here[:] = np.where(unseen, here, background)
     return unseen
 
@@ -516,25 +514,6 @@ def _light_change(sample: Deep, still: Deep, hidden: Mask) -> NDArray[np.int32]:
         return np.zeros(3, np.int32)
     change = still[:, *every].astype(np.int32) - sample[:, *every]
     return np.asarray(np.median(change[:, free], axis=1), np.int32)
-
-
-def _median_of_seen(
-    samples: Deep, covered: Mask, lights: NDArray[np.int32]
-) -> tuple[Deep, Mask]:
-    background = np.zeros(samples.shape[1:], np.uint16)
-    times_seen = (~covered).sum(axis=0)
-    for top in range(0, samples.shape[2], ROWS_AT_A_TIME):
-        rows = slice(top, top + ROWS_AT_A_TIME)
-        lit = samples[:, :, rows] + lights[:, :, None, None]
-        lit = np.clip(lit, 0, BRIGHTEST)
-        hidden = np.broadcast_to(covered[:, None, rows], lit.shape)
-        ordered = np.sort(np.where(hidden, BRIGHTEST + 1, lit), axis=0)
-        seen = np.maximum(times_seen[None, None, rows], 1)
-        seen = np.broadcast_to(seen, (1, *ordered.shape[1:]))
-        low = np.take_along_axis(ordered, (seen - 1) // 2, axis=0)[0]
-        high = np.take_along_axis(ordered, seen // 2, axis=0)[0]
-        background[:, rows] = np.minimum((low + high) // 2, BRIGHTEST)
-    return background, times_seen == 0
 
 
 def _refuse_unseen(filmed: Filmed, share: float) -> None:

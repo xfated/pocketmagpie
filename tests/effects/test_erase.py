@@ -11,9 +11,10 @@ from test_steady import needs_vidstab
 from pocketmagpie import plates
 from pocketmagpie.cutouts import Of
 from pocketmagpie.effects import check
-from pocketmagpie.plates import _light_change, _median_of_seen, chroma_step
+from pocketmagpie.plates import _light_change, chroma_step
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
+from pocketmagpie.settling import median_of_seen
 from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.timing import FollowPoint
 from pocketmagpie.tools import run_tool
@@ -289,7 +290,7 @@ def test_light_that_changes_between_frames_is_evened_out():
     covered = np.zeros((3, 128, 128), bool)
     covered[0, :, :64], covered[2, :, 60:] = True, True
     lights = [_light_change(s, background, c) for s, c in zip(samples, covered)]
-    found, unseen = _median_of_seen(samples, covered, np.stack(lights))
+    found, unseen = median_of_seen(samples, covered, np.stack(lights))
     assert (found == background).all()
     assert not unseen.any()
 
