@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 from pocketmagpie.cli import app
 from pocketmagpie.compose import Through, _cut_out_enlarged, _outlined
 from pocketmagpie.insets import Outline
+from pocketmagpie.steady import Held
 from pocketmagpie.tools import run_tool
 
 __all__ = ["folder", "trip"]
@@ -133,14 +134,19 @@ def test_a_thin_part_of_a_cut_out_that_is_not_enlarged_keeps_its_line(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("scale", "cells", "enlarged"),
-    [(1, False, 2), (0.25, False, 0.5), (1, True, 1)],
-    ids=["whole frame", "small box", "cells"],
+    ("scale", "cells", "steady", "enlarged"),
+    [
+        (1, False, None, 2),
+        (0.25, False, None, 0.5),
+        (1, True, None, 1),
+        (0.5, False, Held(hold=1, enlarge=1.5), 1.5),
+    ],
+    ids=["whole frame", "small box", "cells", "held and enlarged"],
 )
-def test_a_cut_out_is_enlarged_by_how_large_it_is_drawn(scale, cells, enlarged):
+def test_a_cut_out_is_enlarged_by_how_large_it_is_drawn(scale, cells, steady, enlarged):
     file = SimpleNamespace(video=SimpleNamespace(width=1080, height=1920))
     matte = SimpleNamespace(matte="subject", cells=cells)
     drawn = round(720 * scale), round(1280 * scale)
     framing = Through((0, 0, 1, 1), drawn, "0:0", False)
-    inset = SimpleNamespace(matte=matte)
+    inset = SimpleNamespace(matte=matte, steady=steady)
     assert _cut_out_enlarged(inset, file, framing) == pytest.approx(enlarged, abs=0.01)

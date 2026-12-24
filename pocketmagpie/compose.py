@@ -48,7 +48,7 @@ from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, frame_at
-from pocketmagpie.steady import Stabilising
+from pocketmagpie.steady import Held, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import CutOutOnFrame, Source
 from pocketmagpie.transitions.base import Window as ReelWindow
@@ -1206,7 +1206,8 @@ def _cut_out_enlarged(inset: Inset, file: File, framing: Through) -> float:
     assert inset.matte and file.video
     if inset.matte.cells or not mattes.cut_from_the_inset(inset.matte.matte):
         return 1
-    return _whole_picture_height(file, framing) / cut_out_size(file.video)[1]
+    held = inset.steady.enlarge if isinstance(inset.steady, Held) else 1
+    return held * _whole_picture_height(file, framing) / cut_out_size(file.video)[1]
 
 
 def _whole_picture_height(file: File, framing: Through) -> float:
