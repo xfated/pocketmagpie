@@ -411,6 +411,12 @@ def on_frame(video, frame):
     wait_for(lambda: time_of(video) == pytest.approx((frame + 0.5) / FPS, abs=1e-3))
 
 
+def wait_for_the_page_to_be_drawn(page):
+    page.evaluate(
+        "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+
+
 def watch(page, address, number=2):
     visit(page, address, "watch")
     draft, _ = videos(page)
@@ -529,6 +535,7 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
         }"""
     )
     draft.scroll_into_view_if_needed()
+    wait_for_the_page_to_be_drawn(page)
     box = draft.bounding_box()
     width = box["height"] * 90 / 160
     assert box["width"] > 1.5 * width

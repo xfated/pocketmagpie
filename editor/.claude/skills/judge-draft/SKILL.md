@@ -9,8 +9,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## The plan first
 
-Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the draft's
-frames: is the move there, does it show what turns into what, and would a stranger get it? A move
+Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the sheets
+below: is the move there, does it show what turns into what, and would a stranger get it? A move
 that is missing or can't be understood comes before everything below. When a check below disagrees
 with the plan, the plan wins, unless the picture is really broken. The user's comments, the brief
 and the taste notes win over the plan: a move they ruled out isn't missing.
@@ -24,16 +24,19 @@ edit. Each cut-out in `cutouts` was just made and nobody has looked at it: read 
 it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refuses it until then.
 Then look at the whole draft, before any sheet of `vet`:
 
-**Someone will pause this video anywhere.** Make stills of all of it, four a second, in one call
-(`pmag frames --draft --start 0 --end 3 --count 12 --json; pmag frames --draft --start 3 --end 6 --count 12
---json; ...` to the end), and read them together with the two sheets of `review`. For each
-stretch, write down the worst thing a viewer would see, where, and how bad it is, from 0 (nothing
-wrong) to 10 (looks broken). Doubled or see-through objects, hard or floating edges, a body cut off
-flat, stray lines or shapes, flat patches of colour, and blur where the picture should be sharp all
-count, also when you meant them. Then compare the list with the plan: a picture that the plan asks
-for, such as the blur in the middle of a whip, stays. Of the rest, fix everything from 6 up, by making
-it well and not by taking a main move out. Look closer at a 3 to 5, which is often a real fault, and
-fix it or have a reason that a stranger would accept. After a fix, make stills only of the times that changed.
+**Someone will pause this video anywhere.** Run `pmag frames --draft --whole --json` and start one
+fresh `viewer` with only the `files` in its prompt: no word about the plan, and don't read those
+stills yourself. A picture on its list that the plan asks for, such as the blur in the middle of a
+whip, stays. Fix every other 6 and up, by making it well and not by taking a main move out. Look
+closer at a 3 to 5, and fix it or have a reason that a stranger would
+accept. To overrule the viewer, look at that place and name what the plan asks for there: "it looks
+fine to me" is no reason. Open stills (`pmag frames --draft --start <s> --end <s> --count <n>`) only
+of the times it names, or where a check below asks for them. The draft is not finished while a 6 or
+more is open, unless three viewers are used up.
+
+After rendering fixes, start a new `viewer` on the new draft, at most three for one video, not counting those
+for the hard moves (build-edit). Tell the user what is still rough after the third. For a small change the user asked for, and the rough drafts of explore, start
+none: look at the changed times yourself.
 
 When `vet` has `left` above 0, not every place has a sheet yet: judge what it gave and fix what
 is wrong with `pmag draft --changes`, which puts the other places off. When nothing is left to fix,
@@ -81,10 +84,11 @@ run `pmag vet --json` until `left` is 0.
 2. `vet` is what `pmag vet --json` gives, without `sheets`: every place that has no verdict yet, on
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
-   different shapes, each has its own places (`c3@square`). The stills above
-   already show most places: judge those from them. Read a place's `sheet` when the stills left a
-   doubt, or when it is over too fast for them, as many transitions, landings and masked parts are.
-   Read those sheets in one go, and never look at a place twice in the same draft. Ask the same
+   different shapes, each has its own places (`c3@square`). Judge places from the viewer's list:
+   one where it names no 6 or more is `good`. It sees
+   only the first format, so read the sheets of places in the others. Read a place's `sheet` when you have a
+   doubt, when it is over too fast for stills, as many transitions, landings and masked parts are,
+   or when there is no viewer. Read those sheets in one go, and never look at a place twice in the same draft. Ask the same
    question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
    the plan doesn't ask for is `bad`. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
@@ -100,7 +104,7 @@ run `pmag vet --json` until `left` is 0.
    - what the recipe in effects says to look for.
 
    Give each place a verdict: `pmag vet <ids> good --seen "<what the frames show>"` (ids with
-   commas between), or `bad`. Say what you saw and not what was meant. A place changes its look
+   commas between), or `bad`. Say what you or the viewer saw and not what was meant. A place changes its look
    with the edit, and then it comes back. Fix a bad one, or do the same job another way, and
    vet it again. The user never sees a draft with a place that is bad or not vetted.
 3. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
@@ -114,8 +118,6 @@ run `pmag vet --json` until `left` is 0.
    (measured on clips) and waits while the model watches clips, so give it a timeout of 10
    minutes. Read `pmag health --json` first and skip this step if `room` is false. Parts of
    an unchanged draft are not watched again. Read the parts in order as one story.
-5. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
-   look, such as a mask over its whole time.
 
 ## Check
 
@@ -129,9 +131,9 @@ run `pmag vet --json` until `left` is 0.
   said and no more often than its `budget`, a heavy transition (zoom, push, tiles) that comes
   back soon is part of a chain or has a reason, every heavy transition has a sound near its cut unless it was
   left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
-  draft's stills.
+  sheets of `review`.
 - Each change in `song_parts` is seen as well as heard: a cut on it, or something in
-  `on_screen`, and on the stills the picture turns there. A shot held through a change on
+  `on_screen`, and on the sheets the picture turns there. A shot held through a change on
   purpose is fine when the pitch says so.
 - The rhythm differs from part to part: compare `shots` for the length of each part,
   `shortest` and `longest`. When they are much the same, recut (craft, "Pacing"), unless the
@@ -177,9 +179,9 @@ run `pmag vet --json` until `left` is 0.
 
 ## A reviewer who didn't make it
 
-You made this draft, so you see what you meant. Before the user gets it, and once your own checks pass,
-start one `reviewer` with the user's own words and the plan's id, plus the workflow's id when you work with
-`--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
+You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
+the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus the
+workflow's id when you work with `--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
 small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.

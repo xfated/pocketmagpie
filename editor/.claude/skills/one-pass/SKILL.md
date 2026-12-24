@@ -43,7 +43,8 @@ do each step; this one says what changes:
 
 ## 3. Build, then improve it in rounds
 
-Build the edit (build-edit), grade it and give it the pitch's look (grade), then render a draft.
+Build the edit (build-edit), grade it and give it the pitch's look (grade), get its hard moves right with
+no draft (build-edit, **After building**), then render a draft.
 Then each round:
 
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
@@ -64,8 +65,8 @@ are settled, as pmag-driver says (**The hidden magpie**), before the final check
 
 Stop when one of these is true:
 
-- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails, each
-  fault of the `reviewer` (judge-draft) is repaired or has its reason,
+- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails, no 6 or more of
+  the last `viewer` is open or three viewers are used up, each fault of the `reviewer` (judge-draft) is repaired or has its reason,
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,

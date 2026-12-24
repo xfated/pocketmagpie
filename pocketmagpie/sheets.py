@@ -107,6 +107,13 @@ GAP_PIXELS = 4
 MAX_STILLS = 48
 GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
+# On a 22 s reel with 10 known faults, a fresh viewer rated 8 as serious from stills
+# this far apart and this large, and 5 from stills 0.25 s apart.
+WHOLE_DRAFT_EVERY_SECONDS = 0.125
+WHOLE_DRAFT_SHORT_SIDE = 240
+WHOLE_DRAFT_STILLS_ON_A_SHEET = 16
+WHOLE_DRAFT_SHEET_PIXELS = 1920
+WHOLE_DRAFT_COLUMNS = 8
 
 Picture = NDArray[np.uint8]
 Crop = tuple[int, int, int, int]
@@ -119,6 +126,7 @@ class FrameSheet(State):
     times: list[float]
     seconds: list[dict[str, float]]
     taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
+    next: str | None = Field(default=None, exclude_if=lambda step: step is None)
 
 
 def _wall_time_where_filmed(file: File) -> str | None:
@@ -388,6 +396,88 @@ def draft_sheet(
     frames, _, _ = _stills("The draft", fps, total, start, end, count)
     file, times = _video_stills(folder, Path(video), size, fps, frames, "draft")
     return FrameSheet(file=file, length=total, times=times, seconds=[])
+
+
+ASK_A_VIEWER = (
+    "Whoever built a move passes its own faults. Before you call it done, start a new "
+    "viewer with only these files, no word about the plan, and fix every 6 and up that "
+    "the plan doesn't ask for."
+)
+EDIT_STILLS_HOLD_THE_RENDER_LOCK = (
+    "pmag frames is drawing stills of the edit. Fix: try again in a moment"
+)
+
+
+def edit_sheet(
+    folder: Folder, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    cut = load_revision(folder)
+    size, fps = _draft_format(folder)
+    total = _reel_length(cut, fps)
+    frames, times, _ = _stills("The edit", fps, total, start, end, count)
+    wanted = [int(frame) for frame in frames]
+    most_columns, box = whole_grid(size.width, size.height)
+    columns = min(most_columns, len(wanted))
+    step = render_step(folder, final=False)
+    with (
+        cancellable(step.stamps),
+        render_lock(folder, step, EDIT_STILLS_HOLD_THE_RENDER_LOCK),
+    ):
+        stills = reel_frames(folder, cut, size.format, wanted)
+        moments = [
+            (stills[frame].video, _moment(stills[frame].frame, fps), f"{time:.2f}s")
+            for frame, time in zip(wanted, times, strict=True)
+        ]
+        picture = _sheet(moments, columns, box, columns * box[0])
+    drawn = short_fingerprint(
+        [(stills[frame].video.name, stills[frame].frame) for frame in wanted]
+    )
+    name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
+    file = write_sheet(folder, name, picture)
+    return FrameSheet(
+        file=file, length=total, times=times, seconds=[], next=ASK_A_VIEWER
+    )
+
+
+class WholeDraft(State):
+    files: list[str]
+    length: Seconds
+    every: Seconds
+    next: str
+
+
+def whole_frames(length: Seconds, fps: float) -> list[int]:
+    end = math.ceil(length * fps - 1e-3)
+    times = np.arange(0, length, WHOLE_DRAFT_EVERY_SECONDS)
+    timed = [math.floor(time * fps + 1e-3) for time in times]
+    return sorted({*(frame for frame in timed if frame < end), end - 1})
+
+
+def whole_grid(width: int, height: int) -> tuple[int, tuple[int, int]]:
+    scale = WHOLE_DRAFT_SHORT_SIDE / min(width, height)
+    box = round(width * scale / 2) * 2, round(height * scale / 2) * 2
+    fitting = WHOLE_DRAFT_SHEET_PIXELS // box[0]
+    return max(1, min(WHOLE_DRAFT_COLUMNS, fitting)), box
+
+
+def whole_draft_sheets(folder: Folder) -> WholeDraft:
+    video, size, fps, length = newest_draft(folder)
+    columns, box = whole_grid(size.width, size.height)
+    files = []
+    for number, frames in enumerate(
+        batched(whole_frames(length, fps), WHOLE_DRAFT_STILLS_ON_A_SHEET), 1
+    ):
+        moments = [
+            (video, _moment(frame, fps), f"{frame / fps:.2f}s") for frame in frames
+        ]
+        picture = _sheet(moments, columns, box, columns * box[0])
+        files.append(write_sheet(folder, f"draft-whole-{number}.jpg", picture))
+    return WholeDraft(
+        files=files,
+        length=length,
+        every=WHOLE_DRAFT_EVERY_SECONDS,
+        next=ASK_A_VIEWER,
+    )
 
 
 def reference_frames(
@@ -1826,7 +1916,10 @@ def _jpg(picture: Picture) -> bytes:
 
 
 def _sheet(
-    moments: list[tuple[Path, float, str]], columns: int, box: tuple[int, int]
+    moments: list[tuple[Path, float, str]],
+    columns: int,
+    box: tuple[int, int],
+    sheet_width: int = SHEET_PIXELS,
 ) -> Picture:
     return _cells(
         [
@@ -1835,6 +1928,7 @@ def _sheet(
         ],
         columns,
         box,
+        sheet_width=sheet_width,
     )
 
 
@@ -1843,12 +1937,13 @@ def _cells(
     columns: int,
     box: tuple[int, int],
     background: int = 0,
+    sheet_width: int = SHEET_PIXELS,
 ) -> Picture:
     width, height = box
-    cell = SHEET_PIXELS // columns
+    cell = sheet_width // columns
     rows = math.ceil(len(cells) / columns)
     tall = rows * (CAPTION_PIXELS + height)
-    sheet = np.full((tall, SHEET_PIXELS, 3), background, np.uint8)
+    sheet = np.full((tall, sheet_width, 3), background, np.uint8)
     for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
         y, x = row * (CAPTION_PIXELS + height), column * cell

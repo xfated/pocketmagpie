@@ -193,12 +193,14 @@ from pocketmagpie.sheets import (
     compare_draft,
     cutout_sheet,
     draft_sheet,
+    edit_sheet,
     frame_sheet,
     moments_to_check,
     places_left,
     reference_frames,
     scene_sheet,
     vet_sheets,
+    whole_draft_sheets,
 )
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
@@ -4814,10 +4816,21 @@ def draft_(
 
 @app.command()
 def frames(
+    context: typer.Context,
     clip: Annotated[
         str | None,
-        typer.Argument(help="Such as c014. Left out with --draft or --reference."),
+        typer.Argument(
+            help="Such as c014. Left out with --edit, --draft or --reference."
+        ),
     ] = None,
+    edit: Annotated[
+        bool,
+        typer.Option(
+            "--edit",
+            help="Draw the current revision as a draft would show it, in seconds of the "
+            "reel. It needs no draft.",
+        ),
+    ] = False,
     draft: Annotated[
         bool,
         typer.Option(
@@ -4839,21 +4852,42 @@ def frames(
     count: Annotated[
         int, typer.Option(min=1, max=MAX_STILLS, help="How many stills.")
     ] = 12,
+    whole: Annotated[
+        bool,
+        typer.Option(
+            "--whole",
+            help="With --draft: all of the draft, eight stills a second, on several pictures.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Make one picture of stills of a clip, the draft or a reference, each with its time.
+    """Make one picture of stills of a clip, the edit, the draft or a reference, each with its time.
 
     For a clip, `taken` is its own date and time where it was filmed, left out when the
-    file doesn't state its local time. With --draft, the stills are of the reel, so that a
-    transition can be checked. With --reference, they show how that video joins two shots.
+    file doesn't state its local time. With --edit, the stills are of the reel, drawn from
+    the current revision with its transitions, insets, effects, text and collages, so that
+    one join can be checked before there is a draft: --start and --end around it. They are
+    as large as those of --whole, in the first format, and the end card isn't among them.
+    With --draft, they are of the newest draft. With --reference, they show how that video
+    joins two shots.
+    With --draft --whole, the stills are 0.125 s apart from 0 to the last frame, on as many
+    pictures as they need, so that a viewer can see all of it. It takes no --start, --end
+    or --count.
     """
     folder = announced_folder()
-    if [clip is not None, draft, reference is not None].count(True) != 1:
-        raise typer.BadParameter("give one of a clip, --draft and --reference")
+    if whole and not draft:
+        raise typer.BadParameter("--whole needs --draft")
+    if [clip is not None, edit, draft, reference is not None].count(True) != 1:
+        raise typer.BadParameter("give one of a clip, --edit, --draft and --reference")
+    if whole:
+        _print_whole_draft(context, folder, as_json)
+        return
     if clip is not None:
         made = frame_sheet(folder, clip, start=start, end=end, count=count)
     elif reference is not None:
         made = reference_frames(folder, reference, start=start, end=end, count=count)
+    elif edit:
+        made = edit_sheet(folder, start=start, end=end, count=count)
     else:
         made = draft_sheet(folder, start=start, end=end, count=count)
     if as_json:
@@ -4863,6 +4897,19 @@ def frames(
     say(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
         say("  ".join(f"{name} {value:g}" for name, value in second.items()))
+
+
+def _print_whole_draft(context: typer.Context, folder: Folder, as_json: bool) -> None:
+    spans = ("start", "end", "count")
+    sources = [context.get_parameter_source(name) for name in spans]
+    if any(source and source.name != "DEFAULT" for source in sources):
+        raise typer.BadParameter("--whole takes no --start, --end or --count")
+    made = whole_draft_sheets(folder)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for file in made.files:
+        say(file)
 
 
 @app.command("sound-timeline")

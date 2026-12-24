@@ -987,7 +987,7 @@ def test_a_stretch_of_a_reference_is_shown_frame_by_frame(folder, reel):
     "asked", [[], ["c001", "--draft"], ["--draft", "--reference", "liked"]]
 )
 def test_frames_shows_one_video_at_a_time(folder, asked):
-    assert "give one of a clip, --draft and --reference" in " ".join(
+    assert "give one of a clip, --edit, --draft and --reference" in " ".join(
         pmag("frames", *asked).output.replace("│", " ").split()
     )
 

@@ -7,7 +7,12 @@ import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import (
+    AbstractContextManager,
+    contextmanager,
+    nullcontext,
+    suppress,
+)
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
@@ -762,6 +767,23 @@ def _segments_of_the_reel(
     reel_plan: _ReelPlan, make: SegmentMaker | None
 ) -> list[Path]:
     segments: list[Path] = []
+    with _naming_every_missing_cut_out() as going_on_past_cut_outs:
+        for number in range(len(reel_plan.shoot.cut.clips)):
+            with going_on_past_cut_outs():
+                segments += [
+                    reel_plan.piece(number, each, make).video
+                    for each in reel_plan.pieces_of_shot(number)
+                ]
+            if number in reel_plan.windows:
+                with going_on_past_cut_outs():
+                    segments.append(reel_plan.window_segment(number, make))
+    return segments
+
+
+@contextmanager
+def _naming_every_missing_cut_out() -> Iterator[
+    Callable[[], AbstractContextManager[None]]
+]:
     not_ready: dict[str, None] = {}
 
     @contextmanager
@@ -771,19 +793,10 @@ def _segments_of_the_reel(
         except CutoutNotReady as error:
             not_ready.update(dict.fromkeys(str(error).splitlines()))
 
-    for number in range(len(reel_plan.shoot.cut.clips)):
-        with going_on_past_cut_outs():
-            segments += [
-                reel_plan.piece(number, each, make).video
-                for each in reel_plan.pieces_of_shot(number)
-            ]
-        if number in reel_plan.windows:
-            with going_on_past_cut_outs():
-                segments.append(reel_plan.window_segment(number, make))
+    yield going_on_past_cut_outs
     if not_ready:
         by_itself = "pmag draft makes the missing cut-outs by itself."
         raise CutoutNotReady("\n".join([*not_ready, by_itself]))
-    return segments
 
 
 class Still(NamedTuple):
@@ -798,17 +811,22 @@ def reel_frames(
     reel_plan = _reel_plan(folder, cut, name, final=False)
     wanted = sorted(set(frames))
     found: dict[int, Still] = {}
-    with _segments_in_parallel(folder) as make:
+    with (
+        _naming_every_missing_cut_out() as going_on_past_cut_outs,
+        _segments_in_parallel(folder) as make,
+    ):
         for number in range(len(cut.clips)):
             for piece in reel_plan.pieces_of_shot(number):
                 span = range(piece.first, piece.first + piece.frames)
                 if here := [frame for frame in wanted if frame in span]:
-                    found |= _stills_of_piece(reel_plan, number, piece, here, make)
+                    with going_on_past_cut_outs():
+                        found |= _stills_of_piece(reel_plan, number, piece, here, make)
             if number in reel_plan.windows:
                 span = reel_plan.window_frames(number)
                 if here := [frame for frame in wanted if frame in span]:
-                    video = reel_plan.window_segment(number, make)
-                    found |= {f: Still(video, f - span.start) for f in here}
+                    with going_on_past_cut_outs():
+                        video = reel_plan.window_segment(number, make)
+                        found |= {f: Still(video, f - span.start) for f in here}
     return found
 
 
