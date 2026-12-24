@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from itertools import pairwise
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
@@ -19,12 +19,14 @@ from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
 
 MOST_AT_ONCE = 6
-POSITION = Keyed(-1, 2)
-SCALE = Keyed(0.01, 4)
+POSITION = Keyed(-2, 3, overshoot=(-1, 2))
+SCALE = Keyed(0.01, 16, overshoot=(0.01, 4))
 OPACITY = Keyed(0, 1)
 ROTATION = Keyed(-720, 720)
 SOFT = Keyed(0, 0.1)
 LONGEST_EDGE = 4
+LARGEST_SCALE_DRAWN = 4
+LARGEST_EDGE_DRAWN_IN_FRAMES = 4
 LEAST_GROUND_DEPTH = 0.02
 
 KeyedNumber = float | list[Key]
@@ -47,7 +49,11 @@ class InsetBox(State):
     )
     width: float = Field(gt=0, le=LONGEST_EDGE, description="Of the frame's width.")
     height: float = Field(gt=0, le=LONGEST_EDGE, description="Of the frame's height.")
-    scale: Annotated[KeyedNumber, SCALE] = Field(default=1, description="Of the box.")
+    scale: Annotated[KeyedNumber, SCALE] = Field(
+        default=1,
+        description="Of the box. Above 4 only with keys, unless width and height times "
+        "the scale are at most 4.",
+    )
     opacity: Annotated[KeyedNumber, OPACITY] = Field(
         default=1, description="0 is clear, 1 is solid."
     )
@@ -80,6 +86,15 @@ class InsetBox(State):
         "typing --inset writes it with its keys, and starts from it when run again.",
     )
 
+    @model_validator(mode="after")
+    def _a_still_box_is_drawn_whole(self) -> "InsetBox":
+        if not isinstance(self.scale, list) and self.enlarged_when_shown() > 1:
+            raise ValueError(
+                f"scale {self.scale:g} needs keys: without them this box goes up to "
+                f"{self.drawn_scale():g}. Fix: use a smaller scale and crop the clip"
+            )
+        return self
+
     def keyed(self) -> dict[str, Any]:
         return {
             name: [key.model_dump() for key in value]
@@ -89,6 +104,13 @@ class InsetBox(State):
 
     def largest_scale(self) -> float:
         return max(timing.values(self.scale))
+
+    def drawn_scale(self) -> float:
+        whole = LARGEST_EDGE_DRAWN_IN_FRAMES / max(self.width, self.height)
+        return min(self.largest_scale(), max(LARGEST_SCALE_DRAWN, whole))
+
+    def enlarged_when_shown(self) -> float:
+        return self.largest_scale() / self.drawn_scale()
 
     def still_edges(self) -> tuple[float, float, float, float]:
         scale = self.largest_scale()
@@ -164,7 +186,8 @@ class Outline(State):
         gt=0,
         le=0.02,
         description="The width of the line, part of the frame's height, at the box's "
-        "largest scale.",
+        "largest scale. A thin line gets thicker where an inset grows past "
+        "scale 4 and past 4 times the frame's width or height.",
     )
     colour: Colour = "white"
     torn: Fraction = Field(

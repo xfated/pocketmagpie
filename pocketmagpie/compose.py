@@ -37,7 +37,7 @@ from pocketmagpie.insets import (
     Inset,
     Outline,
 )
-from pocketmagpie.keys import UNIT, Key, expression, on_frames
+from pocketmagpie.keys import UNIT, Key, expression, on_frames, sendcmd_script
 from pocketmagpie.layers import cached_layer, ground
 from pocketmagpie.layers.noise import noise_table
 from pocketmagpie.mattes.subject import (
@@ -74,7 +74,6 @@ BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
-EVEN_SIZE_LOSES_PIXELS = 2
 PAD_SPARE_PIXELS = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
@@ -590,8 +589,17 @@ def _scaled_edge(base: float, scale: list[Key], fps: float, time: str) -> str:
     return f"max(2,trunc({base}*({expression(scale, fps, SCALE, variable=time)})/2)*2)"
 
 
+def _scaled_edge_on_frame(base: float, scale: float) -> int:
+    return max(2, math.trunc(base * scale / 2) * 2)
+
+
 def _resized(
-    on: Placed, scene: Scene, offset: float, base: tuple[float, float] | None = None
+    on: Placed,
+    scene: Scene,
+    offset: float,
+    name: str,
+    drawn: tuple[int, int],
+    base: tuple[float, float] | None = None,
 ) -> str:
     box = on.layer.inset.box
     if not isinstance(box.scale, list):
@@ -599,7 +607,53 @@ def _resized(
     base = base or box_pixels(on.layer.inset, scene.frame, 1)
     time = f"(t+{offset:.6f})"
     wide, high = (_scaled_edge(edge, box.scale, scene.fps, time) for edge in base)
-    return f",scale=w='{wide}':h='{high}':eval=frame"
+    if box.enlarged_when_shown() <= 1:
+        return f",scale=w='{wide}':h='{high}':eval=frame"
+    frames = range(on.first, _last_frame_made(on, scene) + 1)
+    seen = _seen_around_the_middle(on, scene, base, drawn, frames)
+    cuts = [each.cut for each in seen]
+    target = f"crop@{name}_seen"
+    script = sendcmd_script(
+        range(len(cuts)),
+        scene.fps,
+        target,
+        lambda number: dict(zip(("w", "h"), map(str, cuts[number]), strict=True)),
+    )
+    wide, high = (
+        f"max(2,round({edge}*i{side}/{whole}/2)*2)"
+        for edge, side, whole in zip((wide, high), "wh", drawn, strict=True)
+    )
+    return (
+        f",sendcmd=c='{script}',{target}={cuts[0][0]}:{cuts[0][1]},"
+        f"scale=w='{wide}':h='{high}':eval=frame"
+    )
+
+
+class Seen(NamedTuple):
+    cut: tuple[int, int]
+    shown: tuple[int, int]
+
+
+def _seen_around_the_middle(
+    on: Placed,
+    scene: Scene,
+    base: tuple[float, float],
+    drawn: tuple[int, int],
+    frames: range,
+) -> list[Seen]:
+    scale_on = on_frames(on.layer.inset.box.scale, scene.fps, SCALE)
+    reach_on = _canvas(on, scene).reach
+
+    def seen(frame: int) -> Seen:
+        cut, shown = [], []
+        for edge, whole, reach in zip(base, drawn, reach_on(frame), strict=True):
+            enlarged = _scaled_edge_on_frame(edge, scale_on(frame))
+            kept = min(whole, even_up(2 * reach * whole / enlarged))
+            cut.append(kept)
+            shown.append(max(2, round(enlarged * kept / whole / 2) * 2))
+        return Seen((cut[0], cut[1]), (shown[0], shown[1]))
+
+    return [seen(frame) for frame in frames]
 
 
 def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
@@ -608,30 +662,41 @@ def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
     smear: list[inset_canvas.Deviations] = [(0, 0)] * len(frames)
     if box.motion_blur or box.soft:
         smear = inset_canvas.deviations(box, frames, scene.fps, scene.frame)
-    return inset_canvas.Canvas(box, smear, frames.start, scene.fps)
+    return inset_canvas.Canvas(box, smear, frames.start, scene.fps, scene.frame)
+
+
+# overlay's enable only hides the inset after `to`. Its chain runs on, so its scale filter
+# also gets later frames, which hold the keys' values at `to`.
+def _last_frame_made(on: Placed, scene: Scene) -> int:
+    return frame_at(on.layer.inset.to, scene.fps)
 
 
 def _largest_picture(
     on: Placed,
     scene: Scene,
     base: tuple[float, float],
-    unkeyed: tuple[int, int],
+    drawn: tuple[int, int],
 ) -> tuple[int, int]:
     scale = on.layer.inset.box.scale
     if not isinstance(scale, list):
-        return unkeyed
+        return drawn
     scale_on = on_frames(scale, scene.fps, SCALE)
-    # overlay's enable only hides the inset after `to`. Its chain runs on, so its scale filter
-    # also gets later frames, which hold the keys' values at `to`.
-    through_to = range(on.layer.first, frame_at(on.layer.inset.to, scene.fps) + 1)
+    through_to = range(on.layer.first, _last_frame_made(on, scene) + 1)
+    if on.layer.inset.box.enlarged_when_shown() > 1:
+        seen = _seen_around_the_middle(on, scene, base, drawn, through_to)
+        return max(each.shown[0] for each in seen), max(each.shown[1] for each in seen)
     largest = max(map(scale_on, through_to))
     wide, high = (even_up(edge * largest) for edge in base)
     return wide, high
 
 
+def _drawn_frame_height(inset: Inset, scene: Scene) -> int:
+    return round(scene.frame[1] / inset.box.enlarged_when_shown())
+
+
 def _shadow_cast(inset: Inset, frame_height: int) -> shadows.Cast:
     assert inset.shadow
-    return shadows.cast(inset.shadow, frame_height, inset.box.largest_scale())
+    return shadows.cast(inset.shadow, frame_height, inset.box.drawn_scale())
 
 
 def _shadow_chain(
@@ -681,7 +746,7 @@ def _shadow_chain(
         chain += f",{shadows.faded(share, shadows.canvas(size, shape), label)}"
     chain += f",{shadows.inked(inset.shadow, label)}"
     base = _shadow_base(inset, scene, shape, size)
-    resized = _resized(on, scene, offset, base)
+    resized = _resized(on, scene, offset, label, shadows.canvas(size, shape), base)
     faded = "" if isinstance(opacity, list) else _translucent(on, scene, offset)
     spread = ""
     if canvas.needed:
@@ -712,17 +777,11 @@ def _room_to_the_frame(
     on: Placed, scene: Scene, size: tuple[int, int], sigma: float
 ) -> tuple[float, float]:
     box = on.layer.inset.box
-    x, y = (on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y))
     scale = on_frames(box.scale, scene.fps, SCALE)
-    smears = _canvas(on, scene).smear
+    reach_on = _canvas(on, scene).reach
     furthest = np.zeros(2)
     for frame in range(on.first, on.stop):
-        smear = np.array(smears[frame - on.layer.first])
-        centre = np.array([x(frame), y(frame)])
-        reach = np.maximum(abs(centre), abs(1 - centre)) * scene.frame
-        reach += shadows.BLUR_REACH_IN_SIGMAS * smear + EVEN_SIZE_LOSES_PIXELS
-        if box.rotation:
-            reach[:] = math.hypot(*reach)
+        reach = np.array(reach_on(frame))
         shown = np.array(size)
         if isinstance(box.scale, list):
             shown = np.array(box_pixels(on.layer.inset, scene.frame, 1)) * scale(frame)
@@ -771,8 +830,10 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
 
 # geq keeps the size of the first frame it is given, so keyed opacity goes before a keyed
 # scale.
-def _scaled_and_faded(on: Placed, scene: Scene, offset: float) -> str:
-    resized = _resized(on, scene, offset)
+def _scaled_and_faded(
+    on: Placed, scene: Scene, offset: float, name: str, drawn: tuple[int, int]
+) -> str:
+    resized = _resized(on, scene, offset, name, drawn)
     faded = _translucent(on, scene, offset)
     if isinstance(on.layer.inset.box.opacity, list):
         return faded + resized
@@ -825,7 +886,7 @@ def shot_spans(
 
 
 def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
-    size = box_pixels(inset, frame, inset.box.largest_scale())
+    size = box_pixels(inset, frame, inset.box.drawn_scale())
     # overlay places the box from the same 6-decimal number, so they round alike.
     centre = [
         float(expression(timing.values(edge)[0], 0, POSITION))
@@ -889,7 +950,7 @@ def _cut_to_the_box(on: Placed, scene: Scene, shot_first: int) -> str:
     inset = on.layer.inset
     if inset.matte_over == "box":
         return ""
-    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     pads, starts, padded = [], [], []
     for frame_edge, box_edge, keys in zip(
         scene.frame, size, (inset.box.x, inset.box.y), strict=True
@@ -1053,12 +1114,12 @@ class BoxOnFrame(NamedTuple):
 
 
 def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
-    largest = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    largest = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     shown = list(largest)
     if isinstance(inset.box.scale, list):
         scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
         shown = [
-            max(2, math.trunc(edge * scale / 2) * 2)
+            _scaled_edge_on_frame(edge, scale)
             for edge in box_pixels(inset, scene.frame, 1)
         ]
     left, top = (
@@ -1126,7 +1187,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     pieces = [Piece.model_validate(each) for each in settings["pieces"]]
     cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
     numbers = [cut_out_numbers(on, source, cut) for cut in cuts]
-    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
     held = _picture_in_box(file, framing, scene.frame, size)
 
@@ -1380,7 +1441,8 @@ def _printed(
     if not inset.print:
         return picture
     cache = scene.folder.state / "cache/effects"
-    made = print_filters(inset.print, size, scene.frame[1], scene.fps, cache, label)
+    height = _drawn_frame_height(inset, scene)
+    made = print_filters(inset.print, size, height, scene.fps, cache, label)
     return f"{picture},{made}"
 
 
@@ -1391,7 +1453,7 @@ def _chain(
     inset, file = layer.inset, layer.file
     assert file.video
     frames, skipped = on.stop - on.first, on.first - layer.first
-    size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     crop = inset.crops.get(scene.format)
     framing = _framing(inset, file, scene, crop, size)
     head, inner = prepare(
@@ -1462,7 +1524,7 @@ def _chain(
                 picture,
                 matte,
                 inset.outline,
-                scene.frame[1],
+                _drawn_frame_height(inset, scene),
                 f"inset{number}_edge",
                 cut_to_box,
                 _cut_out_enlarged(inset, file, framing),
@@ -1494,7 +1556,7 @@ def _chain(
     shadow = None
     if inset.shadow:
         shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
-    picture += _scaled_and_faded(on, scene, offset)
+    picture += _scaled_and_faded(on, scene, offset, f"inset{number}", size)
     canvas = _canvas(on, scene)
     if canvas.needed:
         largest = _largest_picture(on, scene, box_pixels(inset, scene.frame, 1), size)
@@ -1549,8 +1611,12 @@ def _canvas_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     return _overlay_at(f"floor({x}-overlay_w/2)", f"floor({y}-overlay_h/2)", shown)
 
 
+def _placed_by_its_middle(on: Placed, scene: Scene) -> bool:
+    return _canvas(on, scene).needed or on.layer.inset.box.enlarged_when_shown() > 1
+
+
 def _inset_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
-    placed_by = _canvas_overlay if _canvas(on, scene).needed else _overlay
+    placed_by = _canvas_overlay if _placed_by_its_middle(on, scene) else _overlay
     return placed_by(on, scene, shot_first)
 
 
@@ -1559,7 +1625,7 @@ def _inset_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
 def _shadow_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     inset = on.layer.inset
     box = inset.box
-    if _canvas(on, scene).needed:
+    if _placed_by_its_middle(on, scene):
         return _canvas_overlay(on, scene, shot_first)
     if isinstance(box.scale, list):
         time = f"(t+{shot_first / scene.fps:.6f})"

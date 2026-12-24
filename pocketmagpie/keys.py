@@ -117,6 +117,12 @@ class Keyed:
     low: float
     high: float
     plain_too: bool = True
+    overshoot: tuple[float, float] | None = None
+
+    def overshoot_limits(self, before: Key, after: Key) -> tuple[float, float]:
+        low, high = self.overshoot or (self.low, self.high)
+        values = before.value, after.value
+        return min(low, *values), max(high, *values)
 
     def __get_pydantic_core_schema__(
         self, source: Any, handler: GetCoreSchemaHandler
@@ -329,7 +335,8 @@ def _segment(
     shaped = eased(after.ease, progress)
     moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{shaped}"
     if _overshoots(after.ease):
-        return f"min({bounds.high:.6f},max({bounds.low:.6f},{moved}))"
+        low, high = bounds.overshoot_limits(before, after)
+        return f"min({high:.6f},max({low:.6f},{moved}))"
     return moved
 
 
@@ -368,7 +375,7 @@ def _value_on_frame(
             continue
         before, after = keys[number - 1], keys[number]
         progress = min(1, max(0, (now - start) / (end - start)))
-        return _move(before, after, progress, bounds.low, bounds.high)
+        return _move(before, after, progress, *bounds.overshoot_limits(before, after))
     return keys[-1].value
 
 
