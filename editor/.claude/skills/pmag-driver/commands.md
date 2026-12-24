@@ -2770,7 +2770,7 @@ Settings that most mattes take, listed for each one only by name:
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "type": "number"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. The same as to: it stands still. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "type": "number"}
 
 ### band

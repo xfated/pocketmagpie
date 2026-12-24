@@ -153,6 +153,8 @@ def _already_stopped(opened: str, start: str, last: float) -> str:
 
 def _opened(on: Window, start: str, spread: float) -> str:
     first, last = on.pace.from_, on.pace.to
+    if first == last:
+        return _not_yet_started("0", start, first)
     whole = on._replace(pace=on.pace._replace(from_=PACE.from_, to=PACE.to))
     start_in_span = start
     if (first, last) != (PACE.from_, PACE.to):
