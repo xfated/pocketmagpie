@@ -168,6 +168,7 @@ def test_the_kit_sends_a_long_edit_in_pieces_and_changes_only_what_differs():
     always_read = kit_text("CLAUDE.md")
     assert "more than 10,000 characters is refused" in always_read
     assert "`pmag build --outline`" in always_read
+    assert 'as in `"value": -0.05`' in always_read
     assert (
         "`pmag build --show " in always_read and "`pmag draft --changes " in always_read
     )

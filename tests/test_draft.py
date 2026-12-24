@@ -69,7 +69,9 @@ def test_a_draft_builds_reviews_and_gives_each_new_cut_out_for_a_look(folder, fi
     assert Path(cutout["sheet"]).exists()
     assert made["review"]["revision"] == "2a"
     assert Path(made["review"]["video"]).exists()
-    assert [each["id"] for each in made["vet"]["places"]]
+    places = made["vet"]["places"]
+    assert places and all(Path(each["sheet"]).exists() for each in places)
+    assert made["vet"].keys() == {"places", "left"}
     assert "nobody has checked" in fails("render", "--draft")
     assert "nobody has checked" in fails("render", "--final")
 

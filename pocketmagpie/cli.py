@@ -2172,7 +2172,7 @@ def build(
             say("\n".join(lines))
         return
     if show is not None:
-        say(_compact(edit_parts.parts(folder, show)))
+        say(json.dumps(edit_parts.parts(folder, show)))
         return
     if not edits:
         # Never cut short: building from half a list would lose shots.
@@ -4711,7 +4711,7 @@ def draft_(
     judge it with pmag check-cutout. Until then pmag render, --final too, refuses it.
     review is the answer of pmag review-pack without the edit (shots, effects, insets,
     mix, sounds, song_start and song_delay), which pmag build prints, and vet is the
-    answer of pmag vet; see the help of build, review-pack and vet for their fields.
+    answer of pmag vet without `sheets`, since each place names its sheet; see the help of build, review-pack and vet for their fields.
 
     checks.vet_seconds counts from the start of this command, so a long render leaves vet less time. When vet.left isn't 0, not every place has a sheet yet.
 

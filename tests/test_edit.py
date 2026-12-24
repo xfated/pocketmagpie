@@ -2064,6 +2064,14 @@ def test_show_gives_the_named_parts_as_build_prints_them(folder, drawn):
     }
 
 
+def test_show_prints_a_space_before_a_minus_sign_so_a_copy_is_not_refused(
+    folder, drawn
+):
+    build_an_edit_with_every_part(folder)
+
+    assert '"sound": -12.0' in pmag("build", "--show", "clips/2").stdout
+
+
 def test_a_plain_edit_has_an_outline_and_empty_parts(folder, drawn):
     vignette = {"effect": "vignette", "from": 0, "to": 1}
     clips = [{"clip": "c001", "in": 1, "until": 2}]

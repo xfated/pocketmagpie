@@ -69,7 +69,7 @@ run `pmag vet --json` until `left` is 0.
 2. `vet` is what `pmag vet --json` gives: every place that has no verdict yet, on
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
-   different shapes, each has its own places (`c3@square`). Read every sheet. Look for:
+   different shapes, each has its own places (`c3@square`). Read the `sheet` of every place. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
      and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:

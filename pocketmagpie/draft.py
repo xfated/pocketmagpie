@@ -56,7 +56,9 @@ class Draft(State):
             "build": facts,
             "cutouts": [each.model_dump(mode="json") for each in self.cutouts],
             "review": self.review.model_dump(mode="json", exclude=EDIT_IN_REVIEW),
-            "vet": self.vet.model_dump(mode="json", exclude_unset=True),
+            "vet": self.vet.model_dump(
+                mode="json", exclude_unset=True, exclude={"sheets"}
+            ),
         }
 
 
