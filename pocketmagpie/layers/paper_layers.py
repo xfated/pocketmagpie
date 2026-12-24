@@ -14,11 +14,12 @@ from pocketmagpie.layers import (
     crumple,
     drawn_once_while_held,
     reached,
+    smooth,
 )
 from pocketmagpie.layers import paper as drawing
 from pocketmagpie.layers.paper import Bgr, Point, Rip, coverage
 
-VERSION = 1
+VERSION = 2
 
 type Shape = Literal["ragged", "star", "circle"]
 type Pile = Literal["over", "behind"]
@@ -30,6 +31,8 @@ POP, POP_FROM, OVERSHOOT = 0.22, 0.5, 1.7
 POP_HOLDS_BACK = 1.5
 EACH_LATER_OVER, EACH_LATER_BEHIND = 0.8, 1.42
 OPENING_POPS_UNTIL, OPENING_FIRST = 0.35, 0.7
+# Ends a held step of the default 10 a second before the opening, so the full sheet is seen.
+FILLED_BY, FILL_TAKES = 0.65, 0.16
 EDGE_DEPTH = 0.012
 EDGE_LONGEST, EDGE_FINEST = 0.047, 0.0012
 RIM_LONGEST, RIM_FINEST = 0.031, 0.004
@@ -52,6 +55,8 @@ class Stack(NamedTuple):
     point: Point
     size: float
     pile: Pile
+    turn: float
+    fills: bool
     crumple: float
     shadow: float
 
@@ -67,14 +72,13 @@ class _Torn(NamedTuple):
     rim_width: np.ndarray | float
 
 
-def _vertices(shape: Shape, seed: int, number: int) -> np.ndarray:
+def _vertices(shape: Shape, seed: int, number: int, turned: float) -> np.ndarray:
     chance = np.random.default_rng([seed % 2**32, number])
     if shape == "circle":
         angles = np.linspace(0, 2 * math.pi, 96, endpoint=False)
         radii = np.ones_like(angles)
     elif shape == "star":
-        turn = math.radians(chance.uniform(-14, 14) - 90)
-        angles = turn + np.arange(10) * math.pi / 5
+        angles = np.arange(10) * math.pi / 5 - math.pi / 2
         radii = np.tile([1.0, 0.48], 5) * (1 + 0.05 * chance.uniform(-1, 1, 10))
     else:
         angles = np.linspace(0, 2 * math.pi, RAGGED_CORNERS, endpoint=False)
@@ -84,7 +88,8 @@ def _vertices(shape: Shape, seed: int, number: int) -> np.ndarray:
     points = np.stack([np.cos(angles), np.sin(angles)], axis=1) * radii[:, None]
     if shape == "ragged":
         points[:, 1] *= 1.12
-    return np.asarray(points, float)
+    cos, sin = math.cos(math.radians(turned)), math.sin(math.radians(turned))
+    return np.asarray(points @ np.array([[cos, sin], [-sin, cos]]), float)
 
 
 def _inscribed(vertices: np.ndarray) -> float:
@@ -98,10 +103,15 @@ def _reach(rip: Rip) -> float:
     return (2 * EDGE_DEPTH * rip.rough + RIM_MOST * rip.rim) * rip.height + 4
 
 
-def _full_opening(stack: Stack, size: tuple[int, int]) -> float:
+def _outline(stack: Stack, number: int) -> np.ndarray:
+    place = len(stack.colours) if number == OPENING else number
+    return _vertices(stack.shape, stack.rip.seed, number, place * stack.turn)
+
+
+def _covering_radius(stack: Stack, size: tuple[int, int], number: int) -> float:
     x, y = stack.point
     farthest = math.hypot(max(x, size[0] - x), max(y, size[1] - y))
-    inscribed = _inscribed(_vertices(stack.shape, stack.rip.seed, OPENING))
+    inscribed = _inscribed(_outline(stack, number))
     return (farthest + _reach(stack.rip)) / inscribed
 
 
@@ -120,21 +130,35 @@ def _popped(share: float) -> float:
     return scale
 
 
+def _sheet_start(stack: Stack, number: int) -> float:
+    count = len(stack.colours)
+    if not stack.fills:
+        return number * SHEETS_START_UNTIL / count
+    last_start = FILLED_BY - FILL_TAKES - POP
+    return number * last_start / max(count - 1, 1)
+
+
+def _radius_at(stack: Stack, size: tuple[int, int], number: int, at: float) -> float:
+    start = _sheet_start(stack, number)
+    settled = _sheet_radius(stack, number)
+    radius = settled * _popped((at - start) / POP)
+    if not stack.fills or number < len(stack.colours) - 1:
+        return radius
+    rest = max(0.0, _covering_radius(stack, size, number) - settled)
+    return radius + rest * float(smooth(start + POP, FILLED_BY, at))
+
+
 def _moment(stack: Stack, size: tuple[int, int], at: float) -> Moment:
     count = len(stack.colours)
     if at >= 1:
         return Moment((0.0,) * count, 0.0, True)
-    radii = tuple(
-        _sheet_radius(stack, number)
-        * _popped((at - number * SHEETS_START_UNTIL / count) / POP)
-        for number in range(count)
-    )
+    radii = tuple(_radius_at(stack, size, number, at) for number in range(count))
     share = (at - SHEETS_START_UNTIL) / (1 - SHEETS_START_UNTIL)
     opening = 0.0
     if share > 0:
         smallest = min(_sheet_radius(stack, number) for number in range(count))
         first = OPENING_FIRST * smallest
-        rest = max(0.0, _full_opening(stack, size) - first)
+        rest = max(0.0, _covering_radius(stack, size, OPENING) - first)
         growing = max(0.0, share - OPENING_POPS_UNTIL) / (1 - OPENING_POPS_UNTIL)
         opening = first * _popped(share / OPENING_POPS_UNTIL) + rest * growing**2
     return Moment(radii, opening, False)
@@ -220,7 +244,7 @@ class _Drawing:
         self, number: int, radius: float, settled: float
     ) -> tuple[Box, _Torn] | None:
         rip = self.stack.rip
-        vertices = _vertices(self.stack.shape, rip.seed, number) * radius + self.point
+        vertices = _outline(self.stack, number) * radius + self.point
         box = self._box(vertices)
         rows, columns = box
         if rows.start == rows.stop or columns.start == columns.stop:

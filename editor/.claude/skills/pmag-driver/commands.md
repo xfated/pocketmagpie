@@ -2634,6 +2634,8 @@ Torn sheets of coloured paper pop up one after another round a point, then an op
 - `y`: {"default": 0.45, "description": "The point they grow round, from the top, part of height.", "maximum": 1, "minimum": 0, "type": "number"}
 - `size`: {"default": 0.36, "description": "How far the first sheet reaches from the point, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
 - `pile`: {"$ref": "#/$defs/Pile", "default": "over", "description": "over: each later sheet is smaller and lies on top. behind: each later sheet is larger and lies under the ones before."}
+- `turn`: {"default": 14, "description": "Degrees each later sheet, and then the opening, is turned from the one before, clockwise.", "maximum": 90, "minimum": -90, "type": "number"}
+- `fills`: {"default": true, "description": "The last sheet grows on after it pops until it covers the whole frame, before the opening. false leaves it at its size.", "type": "boolean"}
 - `crumple`: {"default": 0.7, "description": "How crumpled the sheets are. 0 is smooth.", "maximum": 1, "minimum": 0, "type": "number"}
 - `rough`: {"default": 0.5, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "type": "number"}
 - `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}

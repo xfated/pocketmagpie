@@ -73,6 +73,22 @@ def paper_layers(
             "each later sheet is larger and lies under the ones before."
         ),
     ] = "over",
+    turn: Annotated[
+        float,
+        Field(
+            ge=-90,
+            le=90,
+            description="Degrees each later sheet, and then the opening, is turned "
+            "from the one before, clockwise.",
+        ),
+    ] = 14,
+    fills: Annotated[
+        bool,
+        Field(
+            description="The last sheet grows on after it pops until it covers the "
+            "whole frame, before the opening. false leaves it at its size."
+        ),
+    ] = True,
     crumple: Annotated[
         Fraction, Field(description="How crumpled the sheets are. 0 is smooth.")
     ] = 0.7,
@@ -103,6 +119,8 @@ def paper_layers(
         (x * on.width, y * on.height),
         size,
         pile,
+        turn,
+        fills,
         crumple,
         shadow,
     )
