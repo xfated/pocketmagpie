@@ -29,7 +29,7 @@ from pocketmagpie.places import (
     resolve,
     spot,
 )
-from pocketmagpie.song import KeyTime, Time
+from pocketmagpie.song import ExactTime, Time
 from pocketmagpie.state import State, frame_at
 
 PAINT_PATTERN = "^(none|black|white|#[0-9a-fA-F]{6})$"
@@ -53,7 +53,7 @@ def _has_a_shape(place: str | GivenPlace) -> str | GivenPlace:
 
 
 class ViewKey(State):
-    at: KeyTime
+    at: ExactTime
     show: Shown = Field(min_length=1)
     margin: Margin | None = None
     closest: Closest | None = None

@@ -187,7 +187,7 @@ def _write_time(value: float, info: SerializationInfo) -> float | str:
     return (info.context and info.context.name(value)) or value
 
 
-def _write_key_time(value: float, info: SerializationInfo) -> float | str:
+def _write_exact_time(value: float, info: SerializationInfo) -> float | str:
     return (info.context and info.context.exact_name(value)) or value
 
 
@@ -197,11 +197,11 @@ Time = Annotated[
     BeforeValidator(_read_time),
     PlainSerializer(_write_time),
 ]
-KeyTime = Annotated[
+ExactTime = Annotated[
     float,
     Field(ge=0, le=LONGEST_TIME_SECONDS),
     BeforeValidator(_read_time),
-    PlainSerializer(_write_key_time),
+    PlainSerializer(_write_exact_time),
 ]
 
 

@@ -82,6 +82,7 @@ from pocketmagpie.song import (
     LONGEST_TIME_SECONDS,
     Bar,
     Beats,
+    ExactTime,
     Song,
     Time,
     analyse_song,
@@ -355,7 +356,7 @@ class Laid(State):
 
 
 class Heard(Placed):
-    at: Time
+    at: ExactTime
 
     @classmethod
     def from_placed(cls, use: Placed) -> Self:
