@@ -17,9 +17,11 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
+import numpy as np
 from pydantic import Field, ValidationError
 
 from pocketmagpie import (
+    camera_hold,
     collage,
     colour,
     compose,
@@ -68,6 +70,7 @@ from pocketmagpie.presets import (
     Signoff,
     check_formats,
     decoder,
+    fit,
     h264,
     presets,
     unrendered_parts,
@@ -122,7 +125,7 @@ from pocketmagpie.state import (
     short_fingerprint,
     write_atomically,
 )
-from pocketmagpie.steady import Reading, Stabilising
+from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     ToolError,
@@ -570,6 +573,13 @@ def _stabilising(
     if not final:
         long_edge = min(long_edge, presets(folder).proxy.long_edge)
     search = steady.search_options(long_edge)
+    held = None
+    if isinstance(shown.steady, Held):
+        held = HeldPicture(
+            _start(shown.steady.hold, file, 0, direct),
+            compose.source_size(folder, file, direct),
+            shown.steady.enlarge,
+        )
     trace = steady.trace_path(
         folder.state / "cache",
         file.id if direct else path.name,
@@ -579,8 +589,9 @@ def _stabilising(
         fps,
         search,
         making,
+        held,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search, making)
+    return Stabilising(shown.steady, reading, trace, speed, fps, search, making, held)
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -1382,7 +1393,11 @@ def frames_of_shot(
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
     offset = compose.seek(
-        playback._replace(making_run_up=0), span, fps, footage, stabilising
+        playback._replace(making_run_up=0, between_starts_at=None),
+        span,
+        fps,
+        footage,
+        stabilising,
     )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
     return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
@@ -1993,6 +2008,33 @@ class Shoot:
         )
         return _making(clip, file, self.style.fps)._replace(follow=path)
 
+    def _playback_and_between(
+        self, number: int
+    ) -> tuple[Playback, compose.PicturesBetween | None]:
+        clip, fps = self.cut.clips[number], self.style.fps
+        file, reading = self.files[clip.file], self.readings[number]
+        playback = self._playback(clip, file)
+        if self.final or clip.steady or not playback.making_run_up:
+            return playback, None
+        span = reading.first, reading.frames
+        seek = compose.seek(playback, span, fps, clip.out - clip.in_)
+        fed = compose.Fed(clip.in_, file, seek, clip.speed)
+        (path, start, speed), name = _source_of(self.folder, fed, self.final)
+        run_up = timing.run_up(playback, reading.first)
+        filters = compose.played(playback, span, fps, run_up).removesuffix(",")
+        made = short_fingerprint([name, filters, reading.frames], 24)
+        between = compose.PicturesBetween(
+            self.folder.state / "cache/between" / f"{made}.mkv",
+            path,
+            start,
+            speed,
+            filters,
+            reading.frames,
+        )
+        return playback._replace(
+            making_run_up=0, between_starts_at=reading.first
+        ), between
+
     def _object_matte(
         self,
         clip: Clip,
@@ -2109,7 +2151,7 @@ class Shoot:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
-        playback = self._playback(clip, file)
+        playback, between = self._playback_and_between(number)
         matte_of = partial(
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
@@ -2177,6 +2219,7 @@ class Shoot:
             [compose.fed(each, self.style.fps) for each in over],
             stabilising,
             make,
+            between,
         )
 
     def window(
@@ -2227,9 +2270,11 @@ class Shoot:
             file = self.files[each.file]
             assert file.video
             span = (offset, played if each.reverse else joined.frames)
-            playback = self._playback(each, file)
+            playback, between = self._playback_and_between(number + input_number)
             seek = compose.seek(playback, span, fps, each.out - each.in_, stabilising)
-            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
+            sources.append(
+                compose.Fed(each.in_, file, seek, each.speed, stabilising, between)
+            )
             graded = clip_grading(
                 self.folder,
                 each,
@@ -2349,8 +2394,10 @@ def _segment(
     over: Sequence[compose.Fed] = (),
     stabilising: Stabilising | None = None,
     make: SegmentMaker | None = None,
+    between: compose.PicturesBetween | None = None,
 ) -> Path:
-    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising), *over]
+    shot = compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising, between)
+    fed = [shot, *over]
     timeout = 60 + 60 * (clip.out - clip.in_)
     return _make_fed_segment(folder, fed, options, versions, final, timeout, make)
 
@@ -2361,6 +2408,9 @@ class _Source(NamedTuple):
 
 
 def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
+    if fed.between:
+        start = f"{fed.offset:.6f}"
+        return _Source((fed.between.video, start, 1), [fed.between.video.name, start])
     assert fed.file.video
     direct = reads_original(fed.file, final)
     if direct:
@@ -2411,6 +2461,9 @@ def _make_fed_segment(
     if not _segment_file(folder, made).exists():
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
+        for each in fed:
+            if each.between:
+                _make_pictures_between(folder, each.between)
     return (make or _make_segment)(folder, made, seeking, options, timeout)
 
 
@@ -2460,12 +2513,36 @@ def _make_segment(
     return output
 
 
+def _make_pictures_between(folder: Folder, between: compose.PicturesBetween) -> None:
+    if between.video.exists():
+        return
+    refuse_links(between.video)
+    between.video.parent.mkdir(parents=True, exist_ok=True)
+    make = partial(
+        run_tool,
+        "ffmpeg",
+        output=between.video,
+        folder=folder.state,
+        timeout=60 + 60 * between.frames,
+        while_working=True,
+    )
+    options = [
+        *("-map", "0:V:0", "-an", "-vf", between.filters),
+        *("-c:v", "ffv1", "-g", "1"),
+        *("-frames:v", str(between.frames)),
+    ]
+    _play(folder, make, [(between.source, between.start, between.speed)], options)
+
+
 def _measure(
     folder: Folder, stabilising: Stabilising, source: Path, start: str
 ) -> None:
     if stabilising.trace.exists():
         return
     steady.check_ready()
+    if stabilising.held:
+        _measure_against_held(folder, stabilising, stabilising.held, source, start)
+        return
     with steady.writing(stabilising.trace) as result:
         options = [
             *("-map", "0:V:0", "-an"),
@@ -2485,33 +2562,68 @@ def _measure(
         )
 
 
+def _measure_against_held(
+    folder: Folder,
+    stabilising: Stabilising,
+    held: HeldPicture,
+    source: Path,
+    start: str,
+) -> None:
+    width, height = fit(*held.size, camera_hold.TRACKED_LONG_EDGE)
+
+    def read(*options: str | Path) -> bytes:
+        timeout = stabilising.measuring_timeout
+        raw = run_tool("ffmpeg", *options, timeout=timeout, while_working=True)
+        if not raw:
+            raise ToolError(f"ffmpeg read no picture of {source.name}")
+        return raw
+
+    def pictures(at: str, speed: Speed, timed: str, count: int) -> camera_hold.Gray:
+        filters = f"{timed}scale={width}:{height}:flags=area"
+        options = [
+            *("-map", "0:V:0", "-an", "-vf", filters, "-frames:v", str(count)),
+            *("-pix_fmt", "gray", "-f", "rawvideo"),
+        ]
+        raw = _play(folder, read, [(source, at, speed)], options)
+        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+
+    fps = stabilising.fps
+    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
+    timed = timing.on_reel_frames(stabilising.retime, fps, making=stabilising.making)
+    [still] = pictures(held.start, 1, as_filmed, 1)
+    shown = pictures(start, stabilising.speed, timed, stabilising.reading.frames)
+    moves = camera_hold.moves_from(still, shown)
+    with steady.writing(stabilising.trace) as result:
+        camera_hold.write_moves(result, moves, held.size[0] / width, held.enlarge)
+
+
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
 _MAKING_PICTURES = Lock()
 
 
-def _play(
+def _play[Made](
     folder: Folder,
-    make: Callable[..., object],
+    make: Callable[..., Made],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
-) -> None:
+) -> Made:
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     making = any(timing.MAKING_FILTER in option for option in options)
     with _MAKING_PICTURES if making else nullcontext():
-        _play_or_from_the_start(folder, make, seeking, sources, options)
+        return _play_or_from_the_start(folder, make, seeking, sources, options)
 
 
-def _play_or_from_the_start(
+def _play_or_from_the_start[Made](
     folder: Folder,
-    make: Callable[..., object],
+    make: Callable[..., Made],
     seeking: list[str | Path],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
-) -> None:
+) -> Made:
     try:
-        make(*seeking, *with_long_filters_in_files(folder, options))
+        return make(*seeking, *with_long_filters_in_files(folder, options))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
@@ -2522,7 +2634,7 @@ def _play_or_from_the_start(
             slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         trimmed = [_trimmed(option, slowed) for option in options]
-        make(*playing, *with_long_filters_in_files(folder, trimmed))
+        return make(*playing, *with_long_filters_in_files(folder, trimmed))
 
 
 def _trimmed(option: str, starts: list[float]) -> str:

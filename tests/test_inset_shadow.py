@@ -61,6 +61,13 @@ def test_the_shadow_falls_below_on_both_sides_of_a_cut_and_leaves_the_inset(fold
     assert np.abs(shaded[2] - plain[2]).max() <= 4
 
 
+def test_a_window_cut_out_by_a_matte_casts_a_shadow_too(folder):
+    plain = rendered(matte=ROUND, window=True)
+    shaded = rendered(matte=ROUND, window=True, shadow=SHADOW)
+    below = (214, 90)
+    assert shaded[10][below][0] < plain[10][below][0] - 80
+
+
 def test_the_shadow_moves_scales_and_fades_with_the_inset_past_the_frame(folder):
     keyed = BOX | {
         "x": [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 0.7}],

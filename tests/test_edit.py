@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.edit import Heard, Part, wrong_fields
+from pocketmagpie.edit import Heard, Part, _hold_problem, wrong_fields
 from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
@@ -39,7 +39,7 @@ from pocketmagpie.state import (
     frame_at,
     open_folder,
 )
-from pocketmagpie.steady import Steady
+from pocketmagpie.steady import Held, Steady
 
 BEAT = 0.5
 FADE = {"way": "out", "colour": "black", "ease": "linear", "amount": 1.0}
@@ -1288,6 +1288,33 @@ def test_a_built_steady_is_kept_on_its_shot_only(folder):
     assert second.steady is None
 
 
+def test_a_built_hold_is_kept_and_printed(folder):
+    held = {"hold": 1.5, "enlarge": 1.2}
+    clip = {"clip": "c001", "in": 1, "until": 3, "steady": held}
+    built(folder, {"clips": [clip]})
+    assert now(folder).clips[0].steady == Held(**held)
+    assert printed(folder)["clips"][0]["steady"] == held
+
+
+@pytest.mark.parametrize("inset", [False, True])
+def test_a_hold_past_the_end_of_the_clip_is_refused(folder, inset):
+    held = {"clip": "c001", "in": 1, "steady": {"hold": 500}}
+    plan = {"clips": [{"clip": "c001", "in": 1, "until": 3}]}
+    if inset:
+        box = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
+        plan["insets"] = [held | {"from": 0, "to": 1, "box": box}]
+    else:
+        plan["clips"] = [held | {"until": 3}]
+    refused = CliRunner().invoke(app, ["build", json.dumps(plan)])
+    assert "hold can be at most" in refused.output
+
+
+def test_a_hold_can_be_the_last_picture_of_the_clip_and_no_later():
+    assert _hold_problem(Held(hold=4.9), "c001", end=5, fps=10) is None
+    refused = _hold_problem(Held(hold=4.95), "c001", end=5, fps=10)
+    assert refused == "c001 ends at 5.00 s, so hold can be at most 4.90"
+
+
 def test_a_steady_is_printed_only_on_the_shot_that_has_it(folder):
     built(folder, steady_plan())
     assert printed(folder)["clips"][0]["steady"] == STEADY
@@ -1315,6 +1342,9 @@ def test_a_swap_clears_the_steady_of_a_shot(folder):
         ({"smoothing": 1}, "edges"),
         ({"edges": "zoom"}, "smoothing"),
         ({"smoothing": 1, "edges": "zoom", "strength": 1}, "strength"),
+        ({"hold": -1}, "hold"),
+        ({"hold": 1, "enlarge": 2}, "enlarge"),
+        ({"hold": 1, "edges": "zoom"}, "edges"),
     ],
 )
 def test_build_refuses_a_steady_that_is_out_of_range_unknown_or_incomplete(

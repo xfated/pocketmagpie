@@ -2009,7 +2009,10 @@ def build(
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
     shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is
     {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing
-    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
+    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. Or it is
+    {hold, enlarge} to hold the camera still: every picture is lined up with the one at
+    hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges.
+    Parts of one clip with the same hold show the place in the same spot. It is refused
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
@@ -2049,7 +2052,8 @@ def build(
     is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
-    defaults. It is refused with window or a blend other than normal. `outline` {width,
+    defaults. A light colour with y 0 glows. It is refused with a blend other than
+    normal, or with window and no matte. `outline` {width,
     colour} draws a line along the edge of the inset's matte, over its picture and under
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
