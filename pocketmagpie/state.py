@@ -1386,7 +1386,8 @@ class HighlightsSettings(State):
     most_clips: int = Field(
         default=40,
         ge=1,
-        description="The most clips to plan from at once: each one is a picture to read.",
+        description="The most clips shown at once to plan from: each one is a picture "
+        "to read.",
     )
 
 

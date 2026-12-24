@@ -18,8 +18,9 @@ list holds, so the plan is made by someone who hasn't seen it.
   and changes in seconds of the video.
 - Start one `planner` subagent for each pitch. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
-  out the clips the user unticked (pmag-driver, **Ticks**). When the command says there are too
-  many clips, give the planner the names of the best ones.
+  out the clips the user unticked (pmag-driver, **Ticks**). With many clips it keeps the ticked
+  ones, then those with a saved moment, then the best shots, so save the moments worth planning
+  from before the planner starts.
 - Its message holds the user's own words, word for word, and nothing else but:
   - the name of the reference, if it is one to follow, and how closely (`follow` in the brief);
   - for a further pitch, the sentence each earlier plan is about, and that this one must be a
