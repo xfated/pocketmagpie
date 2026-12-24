@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+__FONTFACES__
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { overflow: hidden; background: transparent; }
+#root { position: relative; overflow: hidden; width: __WIDTH__px; height: __HEIGHT__px; }
+#page { position: absolute; left: 0; top: 0; color: black; transform-origin: 0 0; text-rendering: geometricPrecision; }
+.box { position: absolute; overflow: hidden; }
+.fitted { display: flex; align-items: center; justify-content: center; white-space: nowrap; line-height: 1.1; font-family: heading; }
+.story-title { font-family: heading; line-height: 1.1; overflow-wrap: anywhere; }
+.column { font-family: body; text-align: justify; overflow-wrap: anywhere; }
+.info { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; font-family: heading; }
+.info.alone { justify-content: center; }
+.caption { font-family: body; font-style: italic; white-space: nowrap; }
+.rule { position: absolute; background: black; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="front-page" data-no-timeline data-start="0"
+     data-duration="__DURATION__" data-width="__WIDTH__" data-height="__HEIGHT__"
+     data-fps="__FPS__">
+  <div id="page"></div>
+</div>
+<script id="settings" type="application/json">__SETTINGS__</script>
+<script>
+const S = JSON.parse(document.getElementById("settings").textContent);
+const page = document.getElementById("page");
+page.style.width = S.page[0] + "px";
+page.style.height = S.page[1] + "px";
+page.style.transform = `scale(${S.scale})`;
+
+function add(parent, name, [left, top, width, height], words) {
+  const made = parent.appendChild(document.createElement("div"));
+  made.className = name;
+  Object.assign(made.style, { left: left + "px", top: top + "px", width: width + "px", height: height + "px" });
+  if (words !== undefined) { made.textContent = words; }
+  made.dir = "auto";
+  return made;
+}
+
+function largestThatFits(box, most, fits) {
+  let low = 1, high = most;
+  while (high - low > 0.5) {
+    const middle = (low + high) / 2;
+    box.style.fontSize = middle + "px";
+    if (fits()) { low = middle; } else { high = middle; }
+  }
+  box.style.fontSize = low + "px";
+}
+
+function fittedLine({ box, words, size }) {
+  const made = add(page, "box fitted", box);
+  const span = made.appendChild(document.createElement("span"));
+  span.textContent = words;
+  largestThatFits(made, size, () => span.offsetWidth <= box[2] && span.offsetHeight <= box[3]);
+}
+
+function infoLine({ box, words, size }) {
+  const made = add(page, words.length === 1 ? "box info alone" : "box info", box);
+  const spans = words.map((each) => {
+    const span = made.appendChild(document.createElement("span"));
+    span.textContent = each;
+    return span;
+  });
+  const gaps = size * words.length;
+  largestThatFits(made, size, () => spans.reduce((sum, span) => sum + span.offsetWidth, gaps) <= box[2]);
+}
+
+function storyTitle({ box, words, size }) {
+  const made = add(page, "box story-title", box, words);
+  largestThatFits(made, size, () => made.scrollHeight <= made.clientHeight && made.scrollWidth <= made.clientWidth);
+}
+
+const LONGEST_WHOLE_WORD = 24;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function paragraphsOf(text) {
+  return text.split("\n").map((line) => line.split(/\s+/).filter(Boolean).flatMap((word) => {
+    const letters = Array.from(segmenter.segment(word), (each) => each.segment);
+    const pieces = letters.length > LONGEST_WHOLE_WORD ? letters : [word];
+    return pieces.map((piece, n) => ({ piece, joined: n > 0 }));
+  })).filter((words) => words.length > 0);
+}
+
+const joinedWords = (words) => words.map((word, n) => (n === 0 || word.joined ? "" : " ") + word.piece).join("");
+
+function fill(box, paragraphs, at) {
+  const fits = () => box.scrollHeight <= box.clientHeight;
+  for (;;) {
+    const words = paragraphs[at.paragraph % paragraphs.length];
+    const left = words.slice(at.word);
+    const made = box.appendChild(document.createElement("p"));
+    made.textContent = joinedWords(left);
+    if (fits()) {
+      at.paragraph += 1;
+      at.word = 0;
+      continue;
+    }
+    let low = 0, high = left.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      made.textContent = joinedWords(left.slice(0, middle));
+      if (fits()) { low = middle; } else { high = middle; }
+    }
+    if (low === 0) {
+      made.remove();
+    } else {
+      made.textContent = joinedWords(left.slice(0, low));
+      made.style.textAlignLast = "justify";
+      at.word += low;
+    }
+    return;
+  }
+}
+
+function story({ title, text, segments }) {
+  if (title) { storyTitle(title); }
+  const paragraphs = paragraphsOf(text);
+  const at = { paragraph: 0, word: 0 };
+  for (const [left, top, width, height] of segments) {
+    const lines = Math.floor(height / S.line);
+    if (lines < 1) { continue; }
+    const box = add(page, "box column", [left, top, width, lines * S.line]);
+    box.style.fontSize = S.body_size + "px";
+    box.style.lineHeight = S.line + "px";
+    fill(box, paragraphs, at);
+  }
+}
+
+function draw() {
+  page.replaceChildren();
+  for (const rule of S.rules) { add(page, "rule", rule); }
+  for (const each of S.fitted) { fittedLine(each); }
+  if (S.info.words.length) { infoLine(S.info); }
+  for (const each of S.stories) { story(each); }
+  for (const { box, words, size } of S.captions) {
+    add(page, "box caption", box, words).style.fontSize = size + "px";
+  }
+}
+
+window.addEventListener("hf-seek", draw);
+window.addEventListener("load", draw);
+document.fonts.addEventListener("loadingdone", draw);
+for (const family of ["heading", "body"]) { document.fonts.load(`40px ${family}`); }
+document.fonts.load("italic 40px body");
+draw();
+</script>
+</body>
+</html>
