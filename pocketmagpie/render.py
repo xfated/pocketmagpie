@@ -714,8 +714,8 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         assert file.video
         if makes_pictures(clip, file, style.fps):
             warnings.append(
-                f"Clip {clip.slot} plays slower than its {file.video.fps:.4g} pictures "
-                "per second allow, so pmag makes the pictures in between. Look for "
+                f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
+                f"of {name}, so pmag makes the pictures in between. Look for "
                 "smears where something moves fast"
                 + (", and for its zones trailing behind." if clip.zones else ".")
             )
@@ -854,7 +854,7 @@ def _making(clip: Clip, file: File, fps: float) -> Playback:
     speed_before_in = -timing.clip_time(clip.speed, -1)
     return clip.playback._replace(
         making_run_up=math.ceil(timing.PICTURES_OF_RUN_UP * frames),
-        frames_before_in=int(clip.in_ / speed_before_in * fps),
+        frames_before_in=math.ceil(clip.in_ / speed_before_in * fps),
     )
 
 

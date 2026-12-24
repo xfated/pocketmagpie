@@ -13,7 +13,7 @@ from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
 
 CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
-DISC_EDGE_AT_START = 150 + 70
+FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
 
 
 @pytest.fixture(scope="module")
@@ -68,6 +68,11 @@ def test_a_slow_shot_moves_in_every_frame_and_says_so(folder, start):
     step = DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale
     moves_evenly(edges, step)
     assert "pmag makes the pictures in between" in " ".join(warnings)
+
+
+def test_a_slow_shot_from_inside_the_first_picture_moves_at_once(folder):
+    video, _ = drafted(shot(start=0.02, speed=0.2, crops=FROM_THE_LEFT))
+    assert disc_edges(video)[8] > disc_edges(video)[0]
 
 
 def test_a_slow_shot_does_not_stop_where_a_mix_into_it_ends(folder):

@@ -65,7 +65,7 @@ The values here are made up. Only the keys are fixed.
 - A shot can be `{"moment": "m7"}`: it starts where the moment starts and runs to its end,
   so the action plays out. Give `until` only to end on a beat after the moment ends, or
   when the user asks for a shorter shot. A keyed `speed` needs `until`.
-- A shot's `speed` can go down to 0.01 on any clip: pmag makes the pictures that the clip lacks. A final
+- A shot's `speed` can go down to 0.01 on any clip: the pictures that the clip lacks are made. A final
   takes a few seconds for each, and longer from a 4K clip. Keyed from 1 to 0.3 and back, it stretches one moment.
   Glitter on water, and thin things that cross fast, can smear, and a zone, an erased thing or words
   behind a person can trail: look at stills one frame apart.
