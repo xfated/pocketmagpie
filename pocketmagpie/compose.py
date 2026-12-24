@@ -32,11 +32,12 @@ from pocketmagpie.insets import (
     POSITION,
     ROUNDING_NOISE,
     SCALE,
+    Ground,
     Inset,
     Outline,
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_layer, ground
 from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_numbers,
@@ -108,6 +109,7 @@ class Scene:
     framing: Framing
     over: Sequence[Placed] = ()
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
+    measured: Callable[[Placed], None] | None = None
     inset_layers: Sequence[Layer] = ()
 
 
@@ -636,13 +638,15 @@ def _shadow_chain(
     shot_first: int,
     outline: str,
     size: tuple[int, int],
+    bare: str,
 ) -> str:
     inset = on.layer.inset
     assert inset.shadow
     label = f"shadow{number}"
     shape = _shadow_cast(inset, scene.frame[1])
     still = (
-        not inset.paint
+        not inset.shadow.ground
+        and not inset.paint
         and not _slides_under_its_matte(inset)
         and all(mask.matte == STILL_MATTE for mask in inset.mattes)
     )
@@ -650,7 +654,21 @@ def _shadow_chain(
         outline += ",trim=end_frame=1"
     canvas = _canvas(on, scene)
     loose = isinstance(inset.box.scale, list) or canvas.needed
-    chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
+    if inset.shadow.ground:
+        laid = _laid_on_the_ground(on, scene, inset.shadow.ground, bare, shape, size)
+        shape = shadows.Cast(shape.sigma, 0, 0, laid.margin)
+        timed_alike = f"{FINE_TIME_BASE},setpts=N/({scene.fps}*TB)"
+        chain = shadows.alpha_on_the_ground(
+            f"{outline},{timed_alike}",
+            f"{colour.movie_filter(laid.movie)},{timed_alike}",
+            inset.shadow,
+            shape,
+            size,
+            label,
+            loose,
+        )
+    else:
+        chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
     offset = on.first / scene.fps
@@ -668,6 +686,22 @@ def _shadow_chain(
         spread = canvas.filters(picture, range(on.first, on.stop), f"motion_{label}")
     timed = _on_shot_time(on, scene, shot_first)
     return f"{chain}{resized}{faded}{spread},{timed}[{label}]"
+
+
+def _laid_on_the_ground(
+    on: Placed,
+    scene: Scene,
+    lies: Ground,
+    bare: str,
+    shape: shadows.Cast,
+    size: tuple[int, int],
+) -> ground.Laid:
+    if on.layer.stabilising:
+        assert scene.measured
+        scene.measured(on)
+    cache = scene.folder.state / "cache/effects"
+    frames = on.stop - on.first
+    return ground.layer(bare, lies, shape.sigma, size, frames, scene.fps, cache)
 
 
 def _shadow_base(
@@ -1303,9 +1337,11 @@ def _chain(
     if inset.flash:
         picture = _flashed(picture, on, scene, size, framing, file, number)
     outline = f"[inset{number}_outline]null"
+    bare = ""
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
         cut_to_box = _cut_to_the_box(on, scene, shot_first)
+        bare = matte + cut_to_box
         if _takes_its_edge_colour_from_the_solid(inset):
             tap = f"inset{number}_solid"
             matte += (
@@ -1347,9 +1383,10 @@ def _chain(
         )
     elif inset.shadow:
         outline = f"color=c=white:s={size[0]}x{size[1]}:r={scene.fps},format=gbrp"
+        bare = outline
     shadow = None
     if inset.shadow:
-        shadow = _shadow_chain(on, scene, number, shot_first, outline, size)
+        shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
     picture += _scaled_and_faded(on, scene, offset)
     canvas = _canvas(on, scene)
     if canvas.needed:

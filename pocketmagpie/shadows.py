@@ -44,8 +44,6 @@ def _blurred(size: tuple[int, int], sigma: float) -> str:
     )
 
 
-# A shadow and its inset that are scaled frame by frame round their sizes apart, so the
-# hole is made a pixel smaller and no gap shows between the two.
 def alpha(
     outline: str,
     shadow: Shadow,
@@ -54,17 +52,50 @@ def alpha(
     label: str,
     loose: bool,
 ) -> str:
-    wide, high = canvas(size, shape)
-    margin = shape.margin
-
-    def padded(left: int, top: int) -> str:
-        return f"pad={wide}:{high}:{left}:{top}:black,format=gray"
-
+    right, down = shape.margin + shape.right, shape.margin + shape.down
     return (
         f"{outline},format=gbrp,split[{label}_cast][{label}_under];"
-        f"[{label}_cast]{padded(margin + shape.right, margin + shape.down)}"
-        f"{_blurred((wide, high), shape.sigma)}[{label}_soft];"
-        f"[{label}_under]{padded(margin, margin)},{'erosion,' if loose else ''}negate[{label}_hole];"
+        f"[{label}_cast]{_padded(size, shape, right, down)}"
+        f"{_blurred(canvas(size, shape), shape.sigma)}[{label}_soft];"
+        f"{_beside(f'[{label}_under]null', shadow, shape, size, label, loose)}"
+    )
+
+
+def alpha_on_the_ground(
+    outline: str,
+    laid: str,
+    shadow: Shadow,
+    shape: Cast,
+    size: tuple[int, int],
+    label: str,
+    loose: bool,
+) -> str:
+    wide, high = canvas(size, shape)
+    return (
+        f"{laid},scale={wide}:{high}:flags=bilinear,format=gray[{label}_soft];"
+        f"{_beside(f'{outline},format=gbrp', shadow, shape, size, label, loose)}"
+    )
+
+
+def _padded(size: tuple[int, int], shape: Cast, left: int, top: int) -> str:
+    wide, high = canvas(size, shape)
+    return f"pad={wide}:{high}:{left}:{top}:black,format=gray"
+
+
+# A shadow and its inset that are scaled frame by frame round their sizes apart, so the
+# hole is made a pixel smaller and no gap shows between the two.
+def _beside(
+    under: str,
+    shadow: Shadow,
+    shape: Cast,
+    size: tuple[int, int],
+    label: str,
+    loose: bool,
+) -> str:
+    smaller = "erosion," if loose else ""
+    return (
+        f"{under},{_padded(size, shape, shape.margin, shape.margin)},"
+        f"{smaller}negate[{label}_hole];"
         f"[{label}_soft][{label}_hole]blend=all_mode=multiply,"
         f"lut=c0=val*{shadow.opacity:.6f}"
     )

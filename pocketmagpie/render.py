@@ -1660,8 +1660,15 @@ class Shoot:
             self.cut.settings.framing,
             over,
             self._painted,
+            self._measured,
             self.layers,
         )
+
+    def _measured(self, on: compose.Placed) -> None:
+        fed = compose.fed(on, self.style.fps)
+        if fed.stabilising:
+            path, start, _ = _source_of(self.folder, fed, self.final).played
+            _measure(self.folder, fed.stabilising, path, start)
 
     def _painted(
         self, layer: compose.Layer, filters: str, size: tuple[int, int]

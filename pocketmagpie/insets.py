@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from itertools import pairwise
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
@@ -23,6 +23,7 @@ SCALE = Keyed(0.01, 4)
 OPACITY = Keyed(0, 1)
 ROTATION = Keyed(-720, 720)
 LONGEST_EDGE = 4
+LEAST_GROUND_DEPTH = 0.02
 
 KeyedNumber = float | list[Key]
 
@@ -94,6 +95,34 @@ class Flash(State):
         return max(1, round(self.seconds * fps))
 
 
+class Ground(State):
+    x: float = Field(
+        default=0.4,
+        ge=-3,
+        le=3,
+        description="How far right the top of the shape falls, in heights of the shape.",
+    )
+    y: float = Field(
+        default=-0.15,
+        ge=-2,
+        le=2,
+        description="How far down it falls, in heights of the shape: below 0 away from "
+        "the camera, above 0 towards it. Not 0, where the ground would be a line.",
+    )
+    fade: Fraction = Field(
+        default=0.6, description="The part of the opacity that is gone at the far end."
+    )
+
+    @field_validator("y")
+    @classmethod
+    def _ground_has_depth(cls, y: float) -> float:
+        if abs(y) < LEAST_GROUND_DEPTH:
+            raise ValueError(
+                f"must be {LEAST_GROUND_DEPTH} or more, or -{LEAST_GROUND_DEPTH} or less"
+            )
+        return y
+
+
 class Shadow(State):
     size: float = Field(
         default=0.03, ge=0, le=0.2, description="The blur, part of the frame's height."
@@ -111,6 +140,11 @@ class Shadow(State):
         ge=-0.5,
         le=0.5,
         description="How far down it falls, part of the frame's height.",
+    )
+    ground: Ground | None = Field(
+        default=None,
+        exclude_if=lambda ground: ground is None,
+        description="Lays the shadow on the ground from the lowest point of the shape.",
     )
 
 
