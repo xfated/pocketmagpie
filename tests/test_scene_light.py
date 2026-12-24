@@ -49,7 +49,12 @@ def test_a_match_leaves_saturation_alone():
 @pytest.fixture(scope="module")
 def scenes(shared_template):
     def build(made):
-        for name, level in (("a", 0.6), ("b", 0.25), ("c", 0.85)):
+        for name, level in (
+            ("a", "0.6"),
+            ("b", "0.25"),
+            ("c", "0.85"),
+            ("d", "(0.2+0.15*T)"),
+        ):
             grey = (
                 f"color=c=gray:s=320x180:r=30:d=4,geq=lum='255*{level}*(0.7+0.3*X/W)'"
             )
@@ -149,6 +154,17 @@ def test_a_last_moment_of_a_clip_is_measured_there_and_not_at_its_start():
     clip = SimpleNamespace(in_=3, out=4, speed=1, reverse=True, freeze=False)
     shot = Shot(1, clip, None, video, 0)
     assert 3.9 < shot.shown(0.5 / 30) < 4 - 1 / 30
+
+
+def test_both_pictures_are_measured_at_the_moment_of_the_reel(folder):
+    shots = [
+        {"clip": "c002", "in": 0, "until": 2},
+        {"clip": "c004", "in": 0, "until": 4},
+    ]
+    laid = {"clip": "c004", "in": 3, "from": 2, "to": 2.4, "box": BOX}
+    pmag("build", json.dumps({"clips": shots, "insets": [laid]}))
+    found = pmag("scene-light", 1)
+    assert found["scene"]["light"] < 0.3 < 0.45 < found["filmed"]["light"]
 
 
 def test_every_shot_under_a_long_inset_counts(folder):
