@@ -93,7 +93,16 @@ def stretches_of(made: str, span: range, fps: float, total: int) -> list[Stretch
     ]
 
 
-def _join_by_hand(reel: Reel, place: Place) -> Place | None:
+class JoinByHand(NamedTuple):
+    place: Place
+    made_of: frozenset[tuple[str, int, int]]
+
+
+def _fills_one_shot(reel: Reel, on: range) -> bool:
+    return (on.start, on.stop) in pairwise(reel.borders)
+
+
+def _join_by_hand(reel: Reel, place: Place) -> JoinByHand | None:
     before, after = place.span
     longest = frame_at(LONGEST_MOVE_DRAWN_WHOLE_SECONDS, reel.fps)
     joining = [
@@ -102,6 +111,7 @@ def _join_by_hand(reel: Reel, place: Place) -> Place | None:
         if use.effect not in EFFECTS_THAT_MAKE_NO_JOIN
         and not limits_of(use)
         and 0 < len(on := reel.shown(use.from_, use.to)) <= longest
+        and not _fills_one_shot(reel, on)
         and on.start - 1 <= after <= on.stop + 1
     ]
     if not joining:
@@ -109,7 +119,7 @@ def _join_by_hand(reel: Reel, place: Place) -> Place | None:
     start = min(before, *(on.start for _, on in joining))
     stop = max(after + 1, *(on.stop for _, on in joining))
     names = ", ".join(dict.fromkeys(name for name, _ in joining))
-    return place._replace(
+    joined = place._replace(
         at=start / reel.fps,
         what=f"{place.what} with {names}",
         frames=sorted({start, before, after, stop - 1}),
@@ -117,13 +127,18 @@ def _join_by_hand(reel: Reel, place: Place) -> Place | None:
         off_by=None,
         off_hit=None,
     )
+    made_of = frozenset((name, on.start - after, len(on)) for name, on in joining)
+    return JoinByHand(joined, made_of)
 
 
 def _hard_places(reel: Reel) -> Iterator[Place]:
+    kinds_of_join = set()
     for place in places_in(reel):
         if place.kind == "cut":
-            if joined := _join_by_hand(reel, place):
-                yield joined
+            joined = _join_by_hand(reel, place)
+            if joined and joined.made_of not in kinds_of_join:
+                kinds_of_join.add(joined.made_of)
+                yield joined.place
         elif _is_hard(reel, place):
             yield place
 
@@ -305,8 +320,8 @@ def _show_them_to_a_viewer(unviewed: list[HardMove], drawn: dict[str, str]) -> s
             *sheets,
             (
                 "Fix: start one new viewer with only these files, fix every 6 and up "
-                "that the plan doesn't ask for, then pmag draft --viewed "
-                "'<the viewer's JSON list>'"
+                "that the plan doesn't ask for, draw what you fixed again for another "
+                "new viewer, then pmag draft --viewed '<the last viewer's JSON list>'"
             ),
         ]
     )

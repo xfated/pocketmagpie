@@ -340,13 +340,21 @@ def test_a_cut_with_short_effects_at_it_is_a_hard_move(folder, monkeypatch):
 
 @pytest.mark.parametrize(
     "effect",
-    [blur(0.2, 1.5), blur(1.1, 1.3), white_box(0.8, 0.9)],
-    ids=["long", "away from the cut", "masked"],
+    [blur(0.2, 1.5), blur(1.1, 1.3), blur(0.4, 0.9), white_box(0.8, 0.9)],
+    ids=["long", "away from the cut", "fills one shot", "masked"],
 )
 def test_what_is_no_join_by_hand(folder, monkeypatch, effect):
     joined_by_hand(folder, monkeypatch, effect)
 
     assert [each for each in whats(folder) if each.startswith("cut")] == []
+
+
+def test_the_same_join_by_hand_at_every_cut_is_looked_at_once(folder, monkeypatch):
+    joined_by_hand(folder, monkeypatch, blur(0.3, 0.5), blur(0.8, 1.0))
+    assert whats(folder) == ["cut from shot 1 to shot 2 with blur"]
+
+    joined_by_hand(folder, monkeypatch, blur(0.3, 0.5), blur(0.8, 1.1))
+    assert len(whats(folder)) == 2
 
 
 def test_words_at_a_cut_are_no_join_by_hand(folder, monkeypatch):
