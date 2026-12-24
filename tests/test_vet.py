@@ -546,6 +546,53 @@ def test_later_pages_of_a_draft_draw_no_more_places(folder, monkeypatch):
     assert first["vet"]["left"] == second.left == 1
 
 
+def test_a_place_that_moves_or_gets_another_number_is_not_drawn_again(
+    folder, monkeypatch
+):
+    three_shots(folder, monkeypatch)
+    pmag("vet")
+    drawn = drawn_places(monkeypatch)
+
+    three_shots(folder, monkeypatch, first=0.5)
+    moved = json.loads(CliRunner().invoke(app, ["build"]).stdout)["effects"]
+    add_effects(white_box(0.0, 0.2), *moved)
+    shown = pmag("vet")
+
+    assert drawn == ["e1"]
+    assert {"e1", "e2"} <= {each["id"] for each in shown["places"]}
+
+
+def test_a_draft_after_a_change_leaves_what_the_last_draft_left(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    add_effects(white_box(0.1, 0.3), white_box(0.3, 0.5), white_box(0.6, 1.0))
+    no_time_left(monkeypatch)
+    drawn = drawn_places(monkeypatch)
+    pmag("draft")
+
+    last = [{"set": "effects/3/settings/width", "to": 0.2}]
+    changed_last = pmag("draft", "--changes", json.dumps(last))
+    first = [{"set": "effects/1/settings/width", "to": 0.2}]
+    pmag("build", "--changes", json.dumps(first))
+    changed_first = pmag("draft")
+    assert drawn == ["e1", "e3", "e1"]
+    assert changed_last["vet"]["left"] == changed_first["vet"]["left"] == 1
+
+    pmag("vet")
+    assert drawn == ["e1", "e3", "e1", "e2"]
+
+
+def test_a_draft_without_a_change_draws_what_the_last_draft_left(folder, monkeypatch):
+    two_boxes(folder, monkeypatch)
+    no_time_left(monkeypatch)
+    drawn = drawn_places(monkeypatch)
+
+    pmag("draft")
+    second = pmag("draft")
+
+    assert drawn == ["e1", "e2"]
+    assert second["vet"]["left"] == 0
+
+
 def test_a_render_gets_its_turn_while_vet_is_between_places(folder, monkeypatch):
     two_boxes(folder, monkeypatch)
     pmag("render")

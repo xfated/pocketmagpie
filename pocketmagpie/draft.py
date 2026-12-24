@@ -3,6 +3,8 @@ from collections.abc import Sequence
 from time import monotonic
 from typing import Any
 
+from pydantic import Field
+
 from pocketmagpie import edit
 from pocketmagpie.assemble import assemble_step
 from pocketmagpie.cutouts import IouSpread, Of, Point, Unjudged, made_when_missing
@@ -109,23 +111,27 @@ def _same_build_on_every_page(
 class KeptVet(State):
     revision: str
     vet: dict[str, Any]
+    unpaired: list[str] = Field(default_factory=list)
 
 
 def _same_vet_on_every_page(
     folder: Folder, page: int, reviewed: str, started: float
 ) -> VetSheets:
     path = project_folder(folder) / "draft-vet.json"
+    kept = KeptVet.load(path) if path.exists() else None
     if page > 1:
-        kept = KeptVet.load(path) if path.exists() else None
         if kept and kept.revision == reviewed:
             return VetSheets.model_validate(kept.vet)
         return vet_sheets(folder, show_all=False, draw_pairs=False)
+    leave_for_later = kept.unpaired if kept and kept.revision != reviewed else []
     try:
-        vet = vet_sheets(folder, show_all=False, since=started)
+        vet = vet_sheets(
+            folder, show_all=False, since=started, leave_for_later=leave_for_later
+        )
     except Busy:
         vet = vet_sheets(folder, show_all=False, draw_pairs=False)
     given = vet.model_dump(mode="json", exclude_unset=True)
-    KeptVet(revision=reviewed, vet=given).save(path)
+    KeptVet(revision=reviewed, vet=given, unpaired=vet.unpaired).save(path)
     return vet
 
 

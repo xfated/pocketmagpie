@@ -1,5 +1,5 @@
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
@@ -966,6 +966,7 @@ class VetSheets(State):
     places: list[VetPlace]
     sheets: list[str]
     left: int
+    unpaired: list[str] = Field(default_factory=list, exclude=True)
 
 
 def places_left(left: int) -> str:
@@ -979,6 +980,7 @@ def vet_sheets(
     show_all: bool,
     since: float | None = None,
     draw_pairs: bool = True,
+    leave_for_later: Collection[str] = (),
 ) -> VetSheets:
     seconds = folder_settings(folder).checks.vet_seconds
     deadline = (monotonic() if since is None else since) + seconds
@@ -987,7 +989,12 @@ def vet_sheets(
     every = vetted(folder)
     wanted = [each for each in every if show_all or each.verdict is None]
     sheet_of, shows_nothing = _draw_sheets(
-        folder, cut, drafts, wanted, deadline if draw_pairs else None
+        folder,
+        cut,
+        drafts,
+        wanted,
+        deadline if draw_pairs else None,
+        leave_for_later,
     )
     given = [each for each in wanted if each.place.id in sheet_of]
     several = len({each.place.format for each in every}) > 1
@@ -1014,6 +1021,7 @@ def vet_sheets(
         places=places,
         sheets=list(dict.fromkeys(sheet_of[each.place.id] for each in given)),
         left=len(wanted) - len(given),
+        unpaired=[each.fingerprint for each in wanted if each.place.id not in sheet_of],
     )
 
 
@@ -1023,6 +1031,7 @@ def _draw_sheets(
     drafts: Mapping[str, DraftVideo],
     wanted: list[Vetted],
     deadline: float | None,
+    leave_for_later: Collection[str],
 ) -> tuple[dict[str, str], set[str]]:
     sheet_of: dict[str, str] = {}
     shows_nothing: set[str] = set()
@@ -1036,7 +1045,12 @@ def _draw_sheets(
             path = _still_sheet(folder, draft, group)
             sheet_of |= {each.place.id: path for each in group}
     paired = [each for each in wanted if each.place.removable]
-    undrawn = [each for each in paired if not _drawn_pair_sheet(folder, each)]
+    undrawn = [
+        each
+        for each in paired
+        if each.fingerprint not in leave_for_later
+        and not _drawn_pair_sheet(folder, each)
+    ]
     if undrawn and deadline is not None:
         _draw_pair_sheets(folder, cut, drafts, undrawn, deadline)
     for each in paired:
@@ -1180,9 +1194,9 @@ def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]
 
 
 def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
-    key = short_fingerprint([each.fingerprint, each.place.frames])
+    key = short_fingerprint(each.fingerprint)
     ending = "" if shows else "-nothing"
-    return project_folder(folder) / "sheets" / f"vet-{each.place.id}-{key}{ending}.jpg"
+    return project_folder(folder) / "sheets" / f"vet-pair-{key}{ending}.jpg"
 
 
 def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
@@ -1219,7 +1233,7 @@ def _draw_pair_sheet(
     left, top, right, bottom = parts[0]
     columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))
     cells = []
-    for frame, pair in zip(each.place.frames, pictures, strict=True):
+    for frame, pair in zip(frames, pictures, strict=True):
         for number, (left, top, right, bottom) in enumerate(parts):
             half = "" if len(parts) == 1 else (" top", " bottom")[number]
             panes = [
@@ -1232,7 +1246,7 @@ def _draw_pair_sheet(
                 )
                 for picture in pair
             ]
-            caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
+            caption = f"+{(frame - frames[0]) / fps:.2f}s{half} without | with"
             without_it, with_it = panes
             cells.append((caption, _side_by_side(without_it, with_it, VET_GREY)))
     path = _pair_sheet_path(folder, each, shows=bool(boxes))
