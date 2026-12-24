@@ -171,11 +171,13 @@ def _best_clips(
 
 def _left_out(file: File, known: Known) -> LeftOut:
     assert file.clip
-    seen = known.seen.get(file.clip)
+    said = [known.notes.get(file.id)]
+    said += [moment.what for moment in known.moments.get(file.id, [])]
+    said += [seen.what for seen in known.seen.get(file.clip, [])]
     return LeftOut(
         clip=file.clip,
         must_use=file.id in known.ticked,
-        what=known.notes.get(file.id) or (seen[0].what if seen else None),
+        what=next(filter(None, said), None),
     )
 
 
