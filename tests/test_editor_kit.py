@@ -469,7 +469,7 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
 def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
     assert "When `answered` in `pmag signoff --json` is false, ask once" in driver
-    assert "in one pass never before delivery" in driver
+    assert "In one pass, never ask before delivery" in driver
     assert "Never turn it on without a yes" in driver
     assert "[sign-off.md](sign-off.md)" in driver
     driver = kit_text(".claude/skills/pmag-driver/sign-off.md")

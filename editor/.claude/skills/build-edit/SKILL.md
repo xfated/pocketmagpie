@@ -30,9 +30,10 @@ number of seconds.
 - **Give the exact edit.** `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
   the draft too. `pmag build` alone prints the whole current edit.
 - **A command of more than 10,000 characters is refused.** Send a long edit in pieces:
-  `pmag build` with `clips` (and `song_start`), then with `effects`, then with `insets`, and send
+  `pmag build` with `clips` (with `song_start` and `song_delay`: beats count from them), then with `effects`, then with `insets`, and send
   the last piece with `pmag draft`. A key left out stays as it was. When one list is too long by
-  itself, send its first part, then add the rest with `insert` changes.
+  itself, send its first part, then add the rest with `insert` changes. The first part of `clips` has to
+  end on a shot that cuts.
 - **Change parts of a built edit.** `pmag build --outline` gives one line for each part, with its
   time in the reel and what has keys. Then print only the parts you change and the ones that lie
   across the same time, `pmag build --show clips/8-9,effects/1,mix`, and send all the changes in

@@ -135,9 +135,11 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
   the `pmag` pane beside the chat (or in their own terminal). The engine refuses these
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
-  `pmag reference`.
+  `pmag reference`. You can make a picture from a clip of the open folder yourself:
+  `pmag pictures from-clip` (effects, "Sticker from the footage").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
-  Removing a kept song is the user's to do, with `/songs remove <name>`.
+  Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
+  cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.
 - `pmag sounds get` needs the user's yes (`/approve <id>`).
@@ -148,8 +150,8 @@ describe a song or sound, or use lyrics or hits.
 ## The "made with PocketMagpie" sign-off
 
 An optional short card after the video, off until the user says yes. When `answered` in
-`pmag signoff --json` is false, ask once, near the first finished video, and in one pass never
-before delivery. Never turn it on without a yes.
+`pmag signoff --json` is false, ask once, near the first finished video. In one pass, never
+ask before delivery. Never turn it on without a yes.
 Read [sign-off.md](sign-off.md) before you ask, or when the user brings it up.
 
 ## The hidden magpie

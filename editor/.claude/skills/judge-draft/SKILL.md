@@ -41,7 +41,7 @@ run `pmag vet --json` until `left` is 0.
      effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
-   - not the edit, which `pmag draft` leaves out: `pmag build --outline` gives each part with its
+   - for the edit itself, `pmag build --outline` gives each part with its
      time, and `pmag build --show <parts>` the ones you need (build-edit);
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in

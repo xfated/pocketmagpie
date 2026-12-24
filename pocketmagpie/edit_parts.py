@@ -4,10 +4,13 @@ from typing import Any
 
 from pocketmagpie import edit
 from pocketmagpie.edit import Plan
+from pocketmagpie.edit_changes import EMPTIED_WHEN_REMOVED
 from pocketmagpie.state import Folder, UserError
 
-LISTS = ("clips", "effects", "insets", "collages", "sounds")
-UNSET: dict[str, Any] = {"song_start": 0, "song_delay": 0, "mix": {}}
+LISTS = (
+    "clips",
+    *(name for name, kind in EMPTIED_WHEN_REMOVED.items() if kind is list),
+)
 IN_THE_CLIP_LINE = {"clip", "in", "until", "why", "then"}
 IN_THE_INSET_LINE = {"clip", "in", "from", "to", "box", "out"}
 IN_THE_COLLAGE_LINE = {"from", "to", "cells"}
@@ -16,11 +19,7 @@ IN_THE_SOUND_LINE = {"sound", "at"}
 
 def outline(folder: Folder) -> list[str]:
     given = edit.show(folder, as_seconds=True)
-    lines = [
-        f"{name} {given[name]:g}"
-        for name in ("song_start", "song_delay")
-        if name in given
-    ]
+    lines = [f"{name} {given[name]:g}" for name in ("song_start", "song_delay")]
     began = 0.0
     for number, clip in enumerate(given["clips"], 1):
         lines.append(_clip_line(f"clips/{number}", clip, began))
@@ -55,7 +54,7 @@ def _part(given: dict[str, Any], asked: str) -> dict[str, Any]:
     if name not in LISTS:
         if slash:
             raise UserError(f"{asked}: {name} is one part. Fix: --show {name}")
-        return {name: given.get(name, UNSET[name])}
+        return {name: given.get(name, {})}
     items = given.get(name, [])
     first, last = _range(numbers) if slash else (1, len(items))
     if slash and not 1 <= first <= last <= len(items):
@@ -130,27 +129,25 @@ def _set_fields(part: dict[str, Any], already_said: set[str]) -> list[str]:
 
 
 def _keyed(part: object) -> list[str]:
-    return list(_keyed_paths(part, ()))
+    return list(_timed_paths(part, ()))
 
 
-def _keyed_paths(value: object, path: tuple[str, ...]) -> Iterator[str]:
-    if _is_keys(value):
+def _timed_paths(value: object, path: tuple[str, ...]) -> Iterator[str]:
+    if _is_timed(value):
         yield "/".join(path)
     elif isinstance(value, dict):
         for name, inner in value.items():
-            yield from _keyed_paths(inner, (*path, name))
+            yield from _timed_paths(inner, (*path, name))
     elif isinstance(value, list):
         for number, inner in enumerate(value, 1):
-            yield from _keyed_paths(inner, (*path, str(number)))
+            yield from _timed_paths(inner, (*path, str(number)))
 
 
-def _is_keys(value: object) -> bool:
-    return (
-        isinstance(value, list)
-        and bool(value)
-        and all(
-            isinstance(key, dict) and {"at", "value"} <= key.keys() for key in value
-        )
+def _is_timed(value: object) -> bool:
+    return isinstance(value, list) and any(
+        isinstance(item, dict)
+        and ("lands" in item or isinstance(item.get("at"), int | float | str))
+        for item in value
     )
 
 

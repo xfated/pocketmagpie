@@ -1973,8 +1973,8 @@ def build(
     alone. --outline prints one line for each part, named as --changes names it, with its
     time in reel seconds: the span of a clip, effect, inset or collage, and where a sound
     is placed. Then the fields that the part has set, `then` with the transition where it
-    isn't a cut, and after `keys` the settings that are lists of keys, whose times must
-    move with the part. An effect's line has its words and then only its keyed settings.
+    isn't a cut, and after `keys` the settings with times of their own (keys, and pieces
+    or cells with `lands`), which must move with the part. An effect's line has its words and then only its keyed settings.
     With --json it is {"outline": [lines]}. --show takes parts with commas between, such
     as clips/8-9,effects/1,mix, and a list's name alone means all of it. It prints them
     exactly as the whole edit has them, as one JSON object keyed by path, never cut short.
@@ -2153,7 +2153,7 @@ def build(
     refused with `scale` or for a cell with `until` or `border`.
     """
     edits = edit_ is not None or changes is not None
-    reads = [outline, show is not None].count(True)
+    reads = outline + (show is not None)
     if reads > 1 or (reads and (edits or dry_run)):
         raise UserError(
             "--outline and --show only read the current edit. Fix: give one of them "
