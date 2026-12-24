@@ -24,6 +24,7 @@ PAN_EASE: Ease = "cubic-in-out"
         {"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"},
         {"angle": 180, "ease": "linear"},
         {"angle": 45, "blur": 0},
+        {"angle": 270, "fill": "mirror"},
     ],
     version=3,
     length=0.25,
@@ -47,17 +48,20 @@ def push(
     travel: Annotated[
         Fraction,
         Field(
-            description="With a colour fill: how far each shot moves at the cut, as a "
-            'part of the frame. 1 moves it right out. Not used when fill is "shots".'
+            description="With a colour or mirror fill: how far each shot moves at the "
+            "cut, as a part of the frame. 1 moves it right out, but a blurred mirror "
+            'stops a little before that. Not used when fill is "shots".'
         ),
     ] = 1,
     fill: Annotated[
-        Colour | Literal["shots"],
+        Colour | Literal["shots", "mirror"],
         Field(
             description='What shows where a shot has moved away. "shots": the next '
             "shot follows right behind the shot before, as in a whip pan, and the "
-            "two cross the frame together. A colour: each shot moves alone, with "
-            "the colour behind it."
+            "two cross the frame together, and a strip of the other one stands at "
+            'the edge while the move is slow. "mirror": each shot goes on as its own '
+            "mirror image and the shots change in the fastest frame, so no strip is "
+            "seen. A colour: each shot moves alone, with the colour behind it."
         ),
     ] = "shots",
     ease: Annotated[
@@ -75,6 +79,8 @@ def push(
         across, down = off_the_frame(angle)
         behind = round(on.width * across), round(on.height * down)
         return _panned(on, ease, behind, blur)
+    if fill == "mirror":
+        travel = min(travel, _mirrored_reach(blur))
     across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     reach = (on.width * across * travel, on.height * down * travel)
     leaving = _moving("a", on, ease, reach, blur, fill, arriving=False)
@@ -94,12 +100,29 @@ def _moving(
 ) -> str:
     moved = travelled(ease, "n", on, arriving=arriving)
     sign = -1 if arriving else 1
-    pad = f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={fill.replace('#', '0x')}"
+    surrounded = _surrounded(on, fill)
     crops = [
         _cropped(on, reach, moved, sign, blur * position)
         for position in straight_move_positions(blur)
     ]
-    return smeared(label, crops, prefix=f",{pad}")
+    return smeared(label, crops, prefix=f",{surrounded}")
+
+
+def _mirrored_reach(blur: float) -> float:
+    furthest_copy = 1 + blur * max(straight_move_positions(blur))
+    return 1 / furthest_copy
+
+
+def _surrounded(on: Window, fill: str) -> str:
+    if fill == "mirror":
+        beside = f"left={on.width}:right={on.width}"
+        above = f"top={on.height}:bottom={on.height}"
+        return f"{_padded('black')},fillborders={beside}:{above}:mode=mirror"
+    return _padded(fill.replace("#", "0x"))
+
+
+def _padded(colour: str) -> str:
+    return f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={colour}"
 
 
 def _cropped(

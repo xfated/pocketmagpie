@@ -1,1 +1,2 @@
 **Luma fade**, the bright parts of the shot turn into the next one first and the dark ones last (`first` `dark` turns it around); it works best where one shot has clear lights and darks, such as a sky over land: `{"then": {"transition": "mix", "length": 1.0, "settings": {"first": "light", "soft": 0.3}}}`
+**Look for:** dark flecks that stay in a bright part, such as leaves in a cave mouth or branches against the sky. `ignore_details` (such as 0.08) lets them turn with the light around them, and the large dark shape keeps its edge.

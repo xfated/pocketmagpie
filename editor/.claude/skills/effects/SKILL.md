@@ -165,7 +165,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Film burn**: heat grows in from the edges, hides the cut and dies away over the next shot
 - **Pixel burst into a cut**: the picture breaks into blocks and comes back as the next shot
 - **Rack focus**: one shot goes soft into the cut, the next comes sharp out of it
-- **Luma fade**: the bright parts turn into the next shot first. From a shot with clear light and dark
+- **Luma fade**: the bright parts turn into the next shot first. From a shot with clear light and dark, such as out of a cave or a doorway
 - **Slide over**: the next shot slides over this one, which holds still. Leaves an edge that a line can carry on
 - **Strip widens**: the next shot opens from a thin upright strip. From a door, a gap, a pole or a line
 - **Bar opening**: a thin bar across black opens to the whole frame. For the first shot of a reel or part

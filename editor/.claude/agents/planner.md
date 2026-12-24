@@ -33,7 +33,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    what is in the pictures, their shapes, colours, movement and light, and let that give you the
    ideas, also for how one shot becomes the next. Then make the one they would be proudest to send
    on, even if another is cleverer: what it is about is plain in the first second, and it gives a
-   reason to keep watching until the end.
+   reason to keep watching until the end. The last shot has something to do: it answers the
+   opening, turns it around or returns to it. A nice shot that runs until the song stops is not
+   an ending.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
