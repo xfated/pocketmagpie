@@ -1698,15 +1698,19 @@ Settings of each effect that an edit can use.
 
 A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or `{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, swings back and comes to rest on it. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
+Settings that most effects take, listed for each one only by name:
+
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+
 ### blur
 
 Soften the frame.
 
-- `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "title": "Amount", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Blur only along this line, like motion blur: degrees, clockwise from pointing right. Without it the blur is round.", "title": "Angle"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "type": "number"}
+- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Blur only along this line, like motion blur: degrees, clockwise from pointing right. Without it the blur is round."}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1717,14 +1721,12 @@ Examples:
 
 Give the dark and the bright parts their own colour.
 
-- `shadows`: {"default": "#0b2a3a", "description": "Colour of the dark parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadows", "type": "string"}
-- `highlights`: {"default": "#ffb070", "description": "Colour of the bright parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Highlights", "type": "string"}
-- `strength`: {"default": 0.5, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `balance`: {"default": 0, "description": "Where the two colours cross over: above 0 gives more of the picture to the highlights' colour, below 0 to the shadows'.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Balance", "type": "number"}
-- `way`: {"default": "tint", "description": "tint: a split tone that keeps the shot's colours, brightness and black. replace: a duotone that runs from shadows to highlights.", "enum": ["tint", "replace"], "title": "Way", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `shadows`: {"default": "#0b2a3a", "description": "Colour of the dark parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `highlights`: {"default": "#ffb070", "description": "Colour of the bright parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `strength`: {"default": 0.5, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `balance`: {"default": 0, "description": "Where the two colours cross over: above 0 gives more of the picture to the highlights' colour, below 0 to the shadows'.", "keyed": true, "maximum": 1, "minimum": -1, "type": "number"}
+- `way`: {"default": "tint", "description": "tint: a split tone that keeps the shot's colours, brightness and black. replace: a duotone that runs from shadows to highlights.", "enum": ["tint", "replace"], "type": "string"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1735,14 +1737,12 @@ Examples:
 
 Show fading copies of earlier frames of the shot over it: ghost trails, light trails.
 
-- `count`: {"default": 3, "description": "Older copies shown.", "maximum": 8, "minimum": 1, "title": "Count", "type": "integer"}
-- `gap`: {"default": 0.08, "description": "Seconds from one copy to the next older one. count times gap may be at most 1 second.", "maximum": 0.5, "minimum": 0.02, "title": "Gap", "type": "number"}
-- `decay`: {"default": 0.6, "description": "Each older copy's share of the one before it.", "maximum": 1, "minimum": 0, "title": "Decay", "type": "number"}
-- `strength`: {"default": 1, "description": "0 is the shot, 1 is the full trail.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `join`: {"default": "mix", "description": "How the copies join: mix averages them; lighten lets bright things trail; darken lets dark things trail.", "enum": ["mix", "lighten", "darken"], "title": "Join", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `count`: {"default": 3, "description": "Older copies shown.", "maximum": 8, "minimum": 1, "type": "integer"}
+- `gap`: {"default": 0.08, "description": "Seconds from one copy to the next older one. count times gap may be at most 1 second.", "maximum": 0.5, "minimum": 0.02, "type": "number"}
+- `decay`: {"default": 0.6, "description": "Each older copy's share of the one before it.", "maximum": 1, "minimum": 0, "type": "number"}
+- `strength`: {"default": 1, "description": "0 is the shot, 1 is the full trail.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `join`: {"default": "mix", "description": "How the copies join: mix averages them; lighten lets bright things trail; darken lets dark things trail.", "enum": ["mix", "lighten", "darken"], "type": "string"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1756,9 +1756,8 @@ Take a person or a thing out of the shot: the background behind it, seen in othe
 
 - `object` (required): {"$ref": "#/$defs/ErasedObject", "description": "{at, of, guess, also, without, soft, grow}: what to take out. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. A shadow or a reflection stays unless the cut-out holds it (also)."}
 - `empty`: {"anyOf": [{"$ref": "#/$defs/Stretch"}, {"type": "null"}], "default": null, "description": "[from, to] in seconds of the clip when the place is free, for an object that stays in front of the same place all through the shot."}
-- `amount`: {"default": 1, "description": "1 is gone, 0 is there. Keys fade it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `amount`: {"default": 1, "description": "1 is gone, 0 is there. Keys fade it.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend
 
 Examples:
 
@@ -1769,13 +1768,11 @@ Examples:
 
 Fade in from a colour, or out to it.
 
-- `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
-- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `way` (required): {"description": "In or out.", "enum": ["in", "out"], "type": "string"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+- `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1787,18 +1784,16 @@ Examples:
 
 A lens flare: a light with a line through it, a ring and ghosts, screened over the video.
 
-- `x`: {"default": 0.25, "description": "The light, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.25, "description": "The light, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `size`: {"default": 0.3, "description": "Reach of the light, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.05, "title": "Size", "type": "number"}
-- `colour`: {"default": "#ffd9a0", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `ghosts`: {"default": 4, "description": "Soft discs and rings on the line from the light through the frame's centre.", "maximum": 8, "minimum": 0, "title": "Ghosts", "type": "integer"}
-- `streak`: {"default": 0.4, "description": "A level line of light through the light.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Streak", "type": "number"}
-- `ring`: {"default": 0.3, "description": "A ring of light round the light.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Ring", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same ghosts.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `x`: {"default": 0.25, "description": "The light, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `y`: {"default": 0.25, "description": "The light, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.3, "description": "Reach of the light, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.05, "type": "number"}
+- `colour`: {"default": "#ffd9a0", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `ghosts`: {"default": 4, "description": "Soft discs and rings on the line from the light through the frame's centre.", "maximum": 8, "minimum": 0, "type": "integer"}
+- `streak`: {"default": 0.4, "description": "A level line of light through the light.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `ring`: {"default": 0.3, "description": "A ring of light round the light.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same ghosts.", "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1809,15 +1804,13 @@ Examples:
 
 Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 
-- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1828,13 +1821,11 @@ Examples:
 
 Old-film flicker: the brightness wobbles smoothly, with dust and scratches if asked. Pair it with grain and a black and white tone.
 
-- `strength`: {"default": 0.5, "description": "How far the brightness wobbles up and down, a few times a second. 0 is none. Near 1 it flashes and can be hard on the eyes.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `dust`: {"default": 0, "description": "Dark specks and a few short hairs, a different number on every frame, with now and then a blotch. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Dust", "type": "number"}
-- `scratches`: {"default": 0, "description": "Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Scratches", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same flicker.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `strength`: {"default": 0.5, "description": "How far the brightness wobbles up and down, a few times a second. 0 is none. Near 1 it flashes and can be hard on the eyes.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `dust`: {"default": 0, "description": "Dark specks and a few short hairs, a different number on every frame, with now and then a blotch. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `scratches`: {"default": 0, "description": "Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same flicker.", "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1845,18 +1836,16 @@ Examples:
 
 A border that leaves a window of any ratio open: letterbox bars, a film gate, a small window.
 
-- `ratio`: {"default": 1.85, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale.", "keyed": true, "maximum": 5, "minimum": 0.2, "title": "Ratio", "type": "number"}
-- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "keyed": true, "maximum": 1, "minimum": 0.05, "title": "Scale", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "title": "Round", "type": "number"}
-- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
-- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is no border, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `pair`: {"default": 0, "description": "Above 0 there are two windows side by side, as through binoculars: the part of a window's width that their centres are apart. The open part is both together.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Pair", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `ratio`: {"default": 1.85, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale.", "keyed": true, "maximum": 5, "minimum": 0.2, "type": "number"}
+- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "keyed": true, "maximum": 1, "minimum": 0.05, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "type": "number"}
+- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "type": "number"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is no border, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `pair`: {"default": 0, "description": "Above 0 there are two windows side by side, as through binoculars: the part of a window's width that their centres are apart. The open part is both together.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1869,14 +1858,12 @@ Examples:
 
 Swap strips of the frame and split its colour, on some frames.
 
-- `rate`: {"default": 4, "description": "Glitches per second, on average.", "keyed": true, "maximum": 30, "minimum": 0.1, "title": "Rate", "type": "number"}
-- `strips`: {"default": 4, "description": "Strips swapped in one glitch.", "maximum": 16, "minimum": 1, "title": "Strips", "type": "integer"}
-- `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "title": "Way", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `rate`: {"default": 4, "description": "Glitches per second, on average.", "keyed": true, "maximum": 30, "minimum": 0.1, "type": "number"}
+- `strips`: {"default": 4, "description": "Strips swapped in one glitch.", "maximum": 16, "minimum": 1, "type": "integer"}
+- `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "keyed": true, "maximum": 0.5, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "type": "integer"}
+- `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "type": "string"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1887,17 +1874,15 @@ Examples:
 
 Spread light from the bright parts of the shot over what is round them, as a glow or as streaks.
 
-- `strength`: {"default": 0.5, "description": "How strong the added light is. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `threshold`: {"default": 0.7, "description": "Only parts brighter than this glow, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Threshold", "type": "number"}
-- `size`: {"default": 0.03, "description": "How far the light reaches, as a part of the frame's height. A round glow is usually up to 0.3; streaks can take 1.", "keyed": true, "maximum": 1, "minimum": 0.002, "title": "Size", "type": "number"}
-- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tint", "type": "number"}
-- `streaks`: {"default": 0, "description": "0 is a round glow; 1 a line both ways, 2 a cross, 3 a six-point star.", "maximum": 3, "minimum": 0, "title": "Streaks", "type": "integer"}
-- `angle`: {"default": 0, "description": "Turn of the streaks, degrees clockwise from level.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `outside`: {"default": false, "description": "The light falls only round the bright parts, not on them, so snow, clouds and lamps keep their own colour.", "title": "Outside", "type": "boolean"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `strength`: {"default": 0.5, "description": "How strong the added light is. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `threshold`: {"default": 0.7, "description": "Only parts brighter than this glow, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.03, "description": "How far the light reaches, as a part of the frame's height. A round glow is usually up to 0.3; streaks can take 1.", "keyed": true, "maximum": 1, "minimum": 0.002, "type": "number"}
+- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `streaks`: {"default": 0, "description": "0 is a round glow; 1 a line both ways, 2 a cross, 3 a six-point star.", "maximum": 3, "minimum": 0, "type": "integer"}
+- `angle`: {"default": 0, "description": "Turn of the streaks, degrees clockwise from level.", "maximum": 360, "minimum": -360, "type": "number"}
+- `outside`: {"default": false, "description": "The light falls only round the bright parts, not on them, so snow, clouds and lamps keep their own colour.", "type": "boolean"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1909,13 +1894,11 @@ Examples:
 
 Film grain that changes every frame, the same size in a draft and a final.
 
-- `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `size`: {"default": 0.0014, "description": "One grain, as a part of the frame's shorter side. The default is as fine as scanned film; a larger size looks like a coarse, fast stock.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
-- `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
-- `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.0014, "description": "One grain, as a part of the frame's shorter side. The default is as fine as scanned film; a larger size looks like a coarse, fast stock.", "maximum": 0.01, "minimum": 0.0005, "type": "number"}
+- `colour`: {"default": false, "description": "Coloured grain, not grey.", "type": "boolean"}
+- `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1926,19 +1909,17 @@ Examples:
 
 Thin lines of a grid over the shot, which can draw themselves on.
 
-- `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
-- `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
-- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height; never thinner than one pixel.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Line", "type": "number"}
-- `colour`: {"default": "white", "description": "Line colour: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
-- `outer`: {"default": true, "description": "Draw the outer lines. false keeps only the lines between cells, which end at the grid's edge.", "title": "Outer", "type": "boolean"}
-- `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
-- `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "title": "Draw From", "type": "string"}
-- `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "title": "Draw Order", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "type": "integer"}
+- `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "type": "integer"}
+- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height; never thinner than one pixel.", "keyed": true, "maximum": 0.2, "minimum": 0, "type": "number"}
+- `colour`: {"default": "white", "description": "Line colour: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "type": "number"}
+- `outer`: {"default": true, "description": "Draw the outer lines. false keeps only the lines between cells, which end at the grid's edge.", "type": "boolean"}
+- `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "type": "string"}
+- `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "type": "string"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1950,15 +1931,13 @@ Examples:
 
 Print the shot as dots, like a newspaper or a comic.
 
-- `size`: {"default": 0.015, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "title": "Size", "type": "number"}
-- `angle`: {"default": 45, "description": "Degrees the rows of dots are turned.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
-- `ink`: {"default": "black", "description": "Colour of the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Ink", "type": "string"}
-- `paper`: {"default": "white", "description": "Colour between the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Paper", "type": "string"}
-- `strength`: {"default": 1, "description": "How much of the print covers the shot.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `colour`: {"default": false, "description": "Keep the shot's colours, in dots of three screens on the paper; ink is then not used.", "title": "Colour", "type": "boolean"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `size`: {"default": 0.015, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "type": "number"}
+- `angle`: {"default": 45, "description": "Degrees the rows of dots are turned.", "maximum": 360, "minimum": 0, "type": "number"}
+- `ink`: {"default": "black", "description": "Colour of the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `paper`: {"default": "white", "description": "Colour between the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `strength`: {"default": 1, "description": "How much of the print covers the shot.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `colour`: {"default": false, "description": "Keep the shot's colours, in dots of three screens on the paper; ink is then not used.", "type": "boolean"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1970,13 +1949,11 @@ Examples:
 
 Bend the picture like a lens, and part its colours towards the edges.
 
-- `bulge`: {"default": 0, "description": "Above 0 bulges like a fisheye, below 0 pinches the edges inwards like a pincushion; 0 is flat. The corners are never left empty.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Bulge", "type": "number"}
-- `fringe`: {"default": 0, "description": "Colour fringes: how far red and blue part at the left and right edge, as a part of the frame's width. None at the centre.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Fringe", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `bulge`: {"default": 0, "description": "Above 0 bulges like a fisheye, below 0 pinches the edges inwards like a pincushion; 0 is flat. The corners are never left empty.", "keyed": true, "maximum": 1, "minimum": -1, "type": "number"}
+- `fringe`: {"default": 0, "description": "Colour fringes: how far red and blue part at the left and right edge, as a part of the frame's width. None at the centre.", "keyed": true, "maximum": 0.05, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -1988,14 +1965,12 @@ Examples:
 
 Add a soft glow of colour over the frame.
 
-- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "title": "Size", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2006,22 +1981,20 @@ Examples:
 
 One black magpie flies into a shot from outside the picture, lands on a perch, looks around and, if there is time, flies out. It shows only while `pmag magpie --hide` is on.
 
-- `x`: {"default": 0.5, "description": "The perch, where its feet hold, from the left edge, part of the width, on the picture at the effect's start.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.7, "description": "The perch from the top edge, part of the height. Put it on the top of a rock, post, roof, railing or branch end.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `size`: {"default": 0.06, "description": "The bird from beak to tail tip, part of the height.", "maximum": 0.3, "minimum": 0.015, "title": "Size", "type": "number"}
-- `comes_from`: {"default": "right", "description": "The edge it flies in from.", "enum": ["right", "left"], "title": "Comes From", "type": "string"}
-- `leaves_to`: {"anyOf": [{"enum": ["right", "left"], "type": "string"}, {"type": "null"}], "default": null, "description": "The edge it flies out to. Unset: onward, the way it was facing.", "title": "Leaves To"}
-- `leaves`: {"default": "auto", "description": "auto: it flies out when there is time to land, sit for about 0.7 s and leave the picture before the effect ends, which about 2.1 s always allows, and otherwise stays perched until the end. It touches down within 0.75 s of the start and is gone within 0.6 s of taking off. yes: it must leave. no: it stays.", "enum": ["auto", "yes", "no"], "title": "Leaves", "type": "string"}
-- `sits`: {"default": "looks", "description": "looks: it looks around and flicks its tail. pecks: it pecks at the perch.", "enum": ["looks", "pecks"], "title": "Sits", "type": "string"}
-- `seed`: {"default": 0, "description": "Varies the wing beat, glides, looks, flicks and small differences of path and timing, so that two videos differ. The same settings give the same picture.", "maximum": 4294967295, "minimum": 0, "title": "Seed", "type": "integer"}
-- `follow`: {"default": "here", "description": "here: the perch moves with the picture around it, so the feet stay on it as the camera or a boat moves. scene: it moves with the whole picture. none: it stays on the screen. The bird moves with its perch and keeps its size and angle. With here or scene the effect stays inside one shot.", "enum": ["here", "scene", "none"], "title": "Follow", "type": "string"}
-- `colour`: {"default": "#0b0c0f", "description": "The one colour of the silhouette.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 0.965, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `soft`: {"default": 0.0004, "description": "Blur to match the shot, part of the height.", "maximum": 0.01, "minimum": 0, "title": "Soft", "type": "number"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `x`: {"default": 0.5, "description": "The perch, where its feet hold, from the left edge, part of the width, on the picture at the effect's start.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.7, "description": "The perch from the top edge, part of the height. Put it on the top of a rock, post, roof, railing or branch end.", "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.06, "description": "The bird from beak to tail tip, part of the height.", "maximum": 0.3, "minimum": 0.015, "type": "number"}
+- `comes_from`: {"default": "right", "description": "The edge it flies in from.", "enum": ["right", "left"], "type": "string"}
+- `leaves_to`: {"anyOf": [{"enum": ["right", "left"], "type": "string"}, {"type": "null"}], "default": null, "description": "The edge it flies out to. Unset: onward, the way it was facing."}
+- `leaves`: {"default": "auto", "description": "auto: it flies out when there is time to land, sit for about 0.7 s and leave the picture before the effect ends, which about 2.1 s always allows, and otherwise stays perched until the end. It touches down within 0.75 s of the start and is gone within 0.6 s of taking off. yes: it must leave. no: it stays.", "enum": ["auto", "yes", "no"], "type": "string"}
+- `sits`: {"default": "looks", "description": "looks: it looks around and flicks its tail. pecks: it pecks at the perch.", "enum": ["looks", "pecks"], "type": "string"}
+- `seed`: {"default": 0, "description": "Varies the wing beat, glides, looks, flicks and small differences of path and timing, so that two videos differ. The same settings give the same picture.", "maximum": 4294967295, "minimum": 0, "type": "integer"}
+- `follow`: {"default": "here", "description": "here: the perch moves with the picture around it, so the feet stay on it as the camera or a boat moves. scene: it moves with the whole picture. none: it stays on the screen. The bird moves with its perch and keeps its size and angle. With here or scene the effect stays inside one shot.", "enum": ["here", "scene", "none"], "type": "string"}
+- `colour`: {"default": "#0b0c0f", "description": "The one colour of the silhouette.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 0.965, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "type": "number"}
+- `soft`: {"default": 0.0004, "description": "Blur to match the shot, part of the height.", "maximum": 0.01, "minimum": 0, "type": "number"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2033,33 +2006,31 @@ Examples:
 
 A line through any points over the video, straight, curved, closed or filled, which can draw itself on, carry arrows, dots or bars, be dashed, taper, glow and wobble like a hand-drawn one: arrows, routes, circles round things, underlines, crosses and streaks of flying light.
 
-- `points` (required): {"description": "[x, y] of each point the line goes through, in order, as parts of the frame's width and height. Below 0 or above 1 is off the frame.", "items": {"items": {"maximum": 1.5, "minimum": -0.5, "type": "number"}, "maxItems": 2, "minItems": 2, "type": "array"}, "maxItems": 100, "minItems": 2, "title": "Points", "type": "array"}
-- `form`: {"default": "open", "description": "open; closed, which joins the last point to the first; or filled, closed with the inside painted and no line drawn.", "enum": ["open", "closed", "filled"], "title": "Form", "type": "string"}
-- `smooth`: {"default": false, "description": "A curve through every point, not straight pieces.", "title": "Smooth", "type": "boolean"}
-- `line`: {"default": 0.006, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `draw_from`: {"default": 0, "description": "Where what shows begins, as a part of the length: key it after draw_to to make the line run off.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw From", "type": "number"}
-- `draw_to`: {"default": 1, "description": "Where what shows ends, as a part of the length: key it from 0 to 1 to draw the line on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw To", "type": "number"}
-- `start`: {"default": "none", "description": "What sits on the start of the drawn part of an open path: none, arrow (pointing outwards), dot or bar (across the line).", "enum": ["none", "arrow", "dot", "bar"], "title": "Start", "type": "string"}
-- `end`: {"default": "none", "description": "The same as start, on the end of the drawn part.", "enum": ["none", "arrow", "dot", "bar"], "title": "End", "type": "string"}
-- `head`: {"default": 4, "description": "Size of an arrow, dot or bar, in line widths.", "maximum": 20, "minimum": 1, "title": "Head", "type": "number"}
-- `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "title": "Dash", "type": "number"}
-- `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
-- `taper`: {"default": 0, "description": "How much thinner the line is where the drawn part starts than where it ends, following draw_from and draw_to; 1 comes to a point. Arrows, dots and bars keep their size. Solid open lines only.", "maximum": 1, "minimum": 0, "title": "Taper", "type": "number"}
-- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "title": "Glow", "type": "number"}
-- `x`: {"default": 0, "description": "Shift to the right, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
-- `y`: {"default": 0, "description": "Shift down, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
-- `scale`: {"default": 1, "description": "Size around the middle of the points; 1 is as given. The line keeps its width.", "keyed": true, "maximum": 10, "minimum": 0, "title": "Scale", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the middle of the points.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height. A scale below 1 shrinks it with the path.", "maximum": 0.1, "minimum": 0, "title": "Wobble", "type": "number"}
-- `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "title": "Wobble Length", "type": "number"}
-- `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `points` (required): {"description": "[x, y] of each point the line goes through, in order, as parts of the frame's width and height. Below 0 or above 1 is off the frame.", "items": {"items": {"maximum": 1.5, "minimum": -0.5, "type": "number"}, "maxItems": 2, "minItems": 2, "type": "array"}, "maxItems": 100, "minItems": 2, "type": "array"}
+- `form`: {"default": "open", "description": "open; closed, which joins the last point to the first; or filled, closed with the inside painted and no line drawn.", "enum": ["open", "closed", "filled"], "type": "string"}
+- `smooth`: {"default": false, "description": "A curve through every point, not straight pieces.", "type": "boolean"}
+- `line`: {"default": 0.006, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "type": "number"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `draw_from`: {"default": 0, "description": "Where what shows begins, as a part of the length: key it after draw_to to make the line run off.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `draw_to`: {"default": 1, "description": "Where what shows ends, as a part of the length: key it from 0 to 1 to draw the line on.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `start`: {"default": "none", "description": "What sits on the start of the drawn part of an open path: none, arrow (pointing outwards), dot or bar (across the line).", "enum": ["none", "arrow", "dot", "bar"], "type": "string"}
+- `end`: {"default": "none", "description": "The same as start, on the end of the drawn part.", "enum": ["none", "arrow", "dot", "bar"], "type": "string"}
+- `head`: {"default": 4, "description": "Size of an arrow, dot or bar, in line widths.", "maximum": 20, "minimum": 1, "type": "number"}
+- `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "type": "number"}
+- `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "type": "number"}
+- `taper`: {"default": 0, "description": "How much thinner the line is where the drawn part starts than where it ends, following draw_from and draw_to; 1 comes to a point. Arrows, dots and bars keep their size. Solid open lines only.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "type": "number"}
+- `x`: {"default": 0, "description": "Shift to the right, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "type": "number"}
+- `y`: {"default": 0, "description": "Shift down, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "type": "number"}
+- `scale`: {"default": 1, "description": "Size around the middle of the points; 1 is as given. The line keeps its width.", "keyed": true, "maximum": 10, "minimum": 0, "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the middle of the points.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height. A scale below 1 shrinks it with the path.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "type": "number"}
+- `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2072,23 +2043,21 @@ Examples:
 
 A map drawn over the shot from the names of places the user gave: countries, states, towns and lakes, with no streets. It fits what it is told to show, pans and zooms, highlights regions, and draws routes and pins. Needs `pmag maps fetch` once; labels are text effects placed with `pmag maps positions`.
 
-- `show`: {"default": [], "description": "Places, countries and regions that a still view fits in the frame. Only a place the user typed or confirmed: a full name as `pmag maps find` prints it, or, for one the data lacks, {\"name\": \"Hakone\", \"latitude\": 35.2, \"longitude\": 139.0}. Leave it out with views.", "items": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/GivenPlace"}]}, "maxItems": 50, "title": "Show", "type": "array"}
-- `views`: {"anyOf": [{"items": {"$ref": "#/$defs/ViewKey"}, "maxItems": 50, "type": "array"}, {"type": "null"}], "default": null, "description": "[{at, show, margin, closest, ease}] to pan and zoom from one view to the next: at is in reel seconds or beats, show as above, margin and closest default to the effect's, and ease is as on keys.", "title": "Views"}
-- `margin`: {"default": 0.15, "description": "Room kept clear around what show fits, part of the frame.", "maximum": 0.4, "minimum": 0, "title": "Margin", "type": "number"}
-- `closest`: {"default": 600, "description": "The least height of the view, in kilometres, so that one town doesn't fill the frame.", "maximum": 20000, "minimum": 1, "title": "Closest", "type": "number"}
-- `water`: {"default": "#12171e", "description": "black, white, #rrggbb, or none: clear, the shot shows.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
-- `land`: {"default": "#2b333d", "description": "The same as water, for land.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Land", "type": "string"}
-- `border`: {"default": "#4d5866", "description": "Colour of coasts, lake shores and borders, or none.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "title": "Border", "type": "string"}
-- `border_line`: {"default": 0.001, "description": "Width of the borders, part of the height.", "maximum": 0.02, "minimum": 0, "title": "Border Line", "type": "number"}
-- `region_borders`: {"default": false, "description": "Also the borders of states and provinces, thinner.", "title": "Region Borders", "type": "boolean"}
-- `highlight`: {"default": [], "description": "[{region, colour, opacity}] to fill a country, state or province, named in full; opacity takes keys.", "items": {"$ref": "#/$defs/Highlight"}, "maxItems": 50, "title": "Highlight", "type": "array"}
-- `routes`: {"default": [], "description": "[{through, bend, colour, line, draw_from, draw_to, dash, gap, start, end, head}]: a smooth arc from each place of through to the next, not along roads. bend 0 is straight, up to 1; line is part of the height; the rest is as in the path effect.", "items": {"$ref": "#/$defs/Route"}, "maxItems": 50, "title": "Routes", "type": "array"}
-- `pins`: {"default": [], "description": "[{place, size, colour, shape, from}]: a dot or ring on a place; size is part of the height; from, in reel seconds or beats, is when it pops on.", "items": {"$ref": "#/$defs/Pin"}, "maxItems": 50, "title": "Pins", "type": "array"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `show`: {"default": [], "description": "Places, countries and regions that a still view fits in the frame. Only a place the user typed or confirmed: a full name as `pmag maps find` prints it, or, for one the data lacks, {\"name\": \"Hakone\", \"latitude\": 35.2, \"longitude\": 139.0}. Leave it out with views.", "items": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/GivenPlace"}]}, "maxItems": 50, "type": "array"}
+- `views`: {"anyOf": [{"items": {"$ref": "#/$defs/ViewKey"}, "maxItems": 50, "type": "array"}, {"type": "null"}], "default": null, "description": "[{at, show, margin, closest, ease}] to pan and zoom from one view to the next: at is in reel seconds or beats, show as above, margin and closest default to the effect's, and ease is as on keys."}
+- `margin`: {"default": 0.15, "description": "Room kept clear around what show fits, part of the frame.", "maximum": 0.4, "minimum": 0, "type": "number"}
+- `closest`: {"default": 600, "description": "The least height of the view, in kilometres, so that one town doesn't fill the frame.", "maximum": 20000, "minimum": 1, "type": "number"}
+- `water`: {"default": "#12171e", "description": "black, white, #rrggbb, or none: clear, the shot shows.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `land`: {"default": "#2b333d", "description": "The same as water, for land.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `border`: {"default": "#4d5866", "description": "Colour of coasts, lake shores and borders, or none.", "pattern": "^(none|black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `border_line`: {"default": 0.001, "description": "Width of the borders, part of the height.", "maximum": 0.02, "minimum": 0, "type": "number"}
+- `region_borders`: {"default": false, "description": "Also the borders of states and provinces, thinner.", "type": "boolean"}
+- `highlight`: {"default": [], "description": "[{region, colour, opacity}] to fill a country, state or province, named in full; opacity takes keys.", "items": {"$ref": "#/$defs/Highlight"}, "maxItems": 50, "type": "array"}
+- `routes`: {"default": [], "description": "[{through, bend, colour, line, draw_from, draw_to, dash, gap, start, end, head}]: a smooth arc from each place of through to the next, not along roads. bend 0 is straight, up to 1; line is part of the height; the rest is as in the path effect.", "items": {"$ref": "#/$defs/Route"}, "maxItems": 50, "type": "array"}
+- `pins`: {"default": [], "description": "[{place, size, colour, shape, from}]: a dot or ring on a place; size is part of the height; from, in reel seconds or beats, is when it pops on.", "items": {"$ref": "#/$defs/Pin"}, "maxItems": 50, "type": "array"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2099,11 +2068,9 @@ Examples:
 
 Reflect one part of the picture over the rest.
 
-- `side`: {"default": "left", "description": "The part that is kept and reflected over the rest: left, right, top or bottom of the fold, or corners (the top-left, four ways).", "enum": ["left", "right", "top", "bottom", "corners"], "title": "Side", "type": "string"}
-- `line`: {"default": 0.5, "description": "Where the fold is, from the left or top edge. Where the reflection runs out it is reflected again.", "maximum": 0.9, "minimum": 0.1, "title": "Line", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `side`: {"default": "left", "description": "The part that is kept and reflected over the rest: left, right, top or bottom of the fold, or corners (the top-left, four ways).", "enum": ["left", "right", "top", "bottom", "corners"], "type": "string"}
+- `line`: {"default": 0.5, "description": "Where the fold is, from the left or top edge. Where the reflection runs out it is reflected again.", "maximum": 0.9, "minimum": 0.1, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2115,20 +2082,18 @@ Examples:
 
 Put a picture from `pmag pictures` over the video, in its own shape and colours.
 
-- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
-- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `tilt_x`: {"default": 0, "description": "Degrees the picture, a flat card, turns round the level axis through its middle: positive leans the top away. rotation turns it afterwards.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt X", "type": "number"}
-- `tilt_y`: {"default": 0, "description": "Degrees round the upright axis through its middle: positive brings the left edge nearer. Past 90 it shows mirrored.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt Y", "type": "number"}
-- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "title": "Perspective", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "type": "string"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "type": "number"}
+- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `tilt_x`: {"default": 0, "description": "Degrees the picture, a flat card, turns round the level axis through its middle: positive leans the top away. rotation turns it afterwards.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `tilt_y`: {"default": 0, "description": "Degrees round the upright axis through its middle: positive brings the left edge nearer. Past 90 it shows mirrored.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2141,27 +2106,25 @@ Examples:
 
 A sheet of paper with torn edges over the video: a strip under words, a mount behind a picture, or with a hole a torn frame.
 
-- `colour`: {"default": "#f4efe4", "description": "The face of the paper.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `x`: {"default": 0.5, "description": "Where the sheet's middle is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Where the sheet's middle is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `width`: {"default": 0.4, "description": "Part of the frame's height, as in shape.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Width", "type": "number"}
-- `height`: {"default": 0.3, "description": "Part of the frame's height. A keyed size uncovers more of the same edge; the tear does not stretch.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Height", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the middle.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `torn`: {"default": ["left", "right", "top", "bottom"], "description": "Which sides are torn, out of left, right, top and bottom; the others are cut straight.", "items": {"enum": ["left", "right", "top", "bottom"], "type": "string"}, "title": "Torn", "type": "array"}
-- `rough`: {"default": 0.5, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "title": "Rough", "type": "number"}
-- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `rim`: {"default": 0.008, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "title": "Rim", "type": "number"}
-- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Rim Colour", "type": "string"}
-- `grain`: {"default": 0.4, "description": "Faint fibres in the face of the paper.", "maximum": 1, "minimum": 0, "title": "Grain", "type": "number"}
+- `colour`: {"default": "#f4efe4", "description": "The face of the paper.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `x`: {"default": 0.5, "description": "Where the sheet's middle is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the sheet's middle is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `width`: {"default": 0.4, "description": "Part of the frame's height, as in shape.", "keyed": true, "maximum": 2, "minimum": 0, "type": "number"}
+- `height`: {"default": 0.3, "description": "Part of the frame's height. A keyed size uncovers more of the same edge; the tear does not stretch.", "keyed": true, "maximum": 2, "minimum": 0, "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the middle.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `torn`: {"default": ["left", "right", "top", "bottom"], "description": "Which sides are torn, out of left, right, top and bottom; the others are cut straight.", "items": {"enum": ["left", "right", "top", "bottom"], "type": "string"}, "type": "array"}
+- `rough`: {"default": 0.5, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "type": "number"}
+- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `rim`: {"default": 0.008, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `grain`: {"default": 0.4, "description": "Faint fibres in the face of the paper.", "maximum": 1, "minimum": 0, "type": "number"}
 - `hole`: {"anyOf": [{"$ref": "#/$defs/Hole"}, {"type": "null"}], "default": null, "description": "{width, height} as parts of the sheet: an opening in its middle with torn edges, for the shot or an inset to show through."}
-- `shadow`: {"default": 0.6, "description": "How dark the soft shadow under the sheet is.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
-- `shadow_size`: {"default": 0.02, "description": "How far the shadow spreads, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Shadow Size", "type": "number"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `shadow`: {"default": 0.6, "description": "How dark the soft shadow under the sheet is.", "maximum": 1, "minimum": 0, "type": "number"}
+- `shadow_size`: {"default": 0.02, "description": "How far the shadow spreads, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2173,10 +2136,8 @@ Examples:
 
 Turn the picture into square blocks; with a mask, hide a part of it.
 
-- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.26, "minimum": 0.002, "title": "Size", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.26, "minimum": 0.002, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2187,17 +2148,15 @@ Examples:
 
 Falling rain streaks over the video. Near drops are longer, thicker, faster and brighter; the rain carries on through cuts.
 
-- `density`: {"default": 0.5, "description": "0 is no rain, 1 is a downpour. More only adds drops.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Density", "type": "number"}
-- `opacity`: {"default": 0.6, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `angle`: {"default": 10, "description": "Degrees off vertical: positive leans so that drops fall to the right.", "maximum": 60, "minimum": -60, "title": "Angle", "type": "number"}
-- `speed`: {"default": 2, "description": "Frame heights a middle drop falls in a second. Near drops are faster.", "exclusiveMinimum": 0, "maximum": 10, "title": "Speed", "type": "number"}
-- `length`: {"default": 0.05, "description": "Streak length of a middle drop, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.5, "title": "Length", "type": "number"}
-- `blur`: {"default": 0.0007, "description": "Softness of the streaks, as a part of the frame's height.", "maximum": 0.01, "minimum": 0, "title": "Blur", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same rain.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `density`: {"default": 0.5, "description": "0 is no rain, 1 is a downpour. More only adds drops.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `opacity`: {"default": 0.6, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `angle`: {"default": 10, "description": "Degrees off vertical: positive leans so that drops fall to the right.", "maximum": 60, "minimum": -60, "type": "number"}
+- `speed`: {"default": 2, "description": "Frame heights a middle drop falls in a second. Near drops are faster.", "exclusiveMinimum": 0, "maximum": 10, "type": "number"}
+- `length`: {"default": 0.05, "description": "Streak length of a middle drop, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.5, "type": "number"}
+- `blur`: {"default": 0.0007, "description": "Softness of the streaks, as a part of the frame's height.", "maximum": 0.01, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same rain.", "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2208,16 +2167,14 @@ Examples:
 
 Stream light out from a point, made from the bright parts of the shot: sun rays.
 
-- `strength`: {"default": 0.6, "description": "How strong the rays are. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `threshold`: {"default": 0.6, "description": "Only parts brighter than this send rays, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Threshold", "type": "number"}
-- `x`: {"default": 0.5, "description": "The point the light streams from, from the left edge, part of the width. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point the light streams from, from the top edge, part of the height. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `length`: {"default": 0.5, "description": "How far each bright part smears away from the point, as a part of its distance from it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Length", "type": "number"}
-- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tint", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `strength`: {"default": 0.6, "description": "How strong the rays are. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `threshold`: {"default": 0.6, "description": "Only parts brighter than this send rays, from their luma.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "The point the light streams from, from the left edge, part of the width. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `y`: {"default": 0.5, "description": "The point the light streams from, from the top edge, part of the height. It may be outside the frame.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `length`: {"default": 0.5, "description": "How far each bright part smears away from the point, as a part of its distance from it.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2228,11 +2185,9 @@ Examples:
 
 Move the red and the blue apart.
 
-- `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2244,11 +2199,9 @@ Examples:
 
 What a camera's screen shows over the shot: REC, a running clock, a battery, a focus box, scales and meters.
 
-- `clock`: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "description": "The date and time at the effect's start that {clock:...} runs from, such as 2026-03-14T14:20:00: the clip's own taken, from pmag frames, plus the seconds of the clip at which the effect starts. A fraction of a second is dropped. Never filled in by itself.", "title": "Clock"}
-- `parts` (required): {"description": "What the screen shows, drawn in order. Each part has part, x and y (keyed; the centre, part of the width and of the height; sizes are part of the height), and opacity (keyed), from and to (seconds after the effect starts), blink (seconds on, then as long off; 0 is steady). text: words, anchor (middle, left, right, top, bottom), size, font (of the font set, pmag fonts), colour, shadow, capitals. Marks in words: {timer} (h:mm:ss since the effect started, plus timer_from seconds), {frames} (the frame in the second, two digits), {clock:FORMAT} (strftime, running from clock), {number} (number, keyed, with decimals). Never write a place from GPS data. corners: width, height (keyed), arm, line, colour, round (0 to 1, the share of the arm that curves round the corner; 0 is square). box: width, height, line (keyed; line 0 is filled), corner, colour: equal sides and corner 1 make a dot; copies (1 to 64) draws a row of the same box, each step_x and step_y (parts of the width and of the height) on from the last, and keyed x and y move them together. line: to_x, to_y (keyed), line, colour: from x,y to to_x,to_y. battery: size (its height), level (keyed), colour. scale: length, way (across or down), ticks, major (every nth is long), size (of a long tick), labels (one a long tick, from the left or the top), font, value (keyed, 0 to 1 from the left or the top; left out: no pointer), colour, pointer. meter: width, height, cells, level (keyed; left out: it moves by itself from seed), colour, high, high_from. histogram (one at most): width, height, colour: the brightness of the shot under it, frame by frame, in one place: its x and y take no keys. of_x, of_y, of_width, of_height (the centre and size of a part of the frame, default all of it): measure only that part, such as a picture with black round it.", "items": {"$ref": "#/$defs/AnyPart"}, "maxItems": 40, "minItems": 1, "title": "Parts", "type": "array"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `clock`: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "description": "The date and time at the effect's start that {clock:...} runs from, such as 2026-03-14T14:20:00: the clip's own taken, from pmag frames, plus the seconds of the clip at which the effect starts. A fraction of a second is dropped. Never filled in by itself."}
+- `parts` (required): {"description": "What the screen shows, drawn in order. Each part has part, x and y (keyed; the centre, part of the width and of the height; sizes are part of the height), and opacity (keyed), from and to (seconds after the effect starts), blink (seconds on, then as long off; 0 is steady). text: words, anchor (middle, left, right, top, bottom), size, font (of the font set, pmag fonts), colour, shadow, capitals. Marks in words: {timer} (h:mm:ss since the effect started, plus timer_from seconds), {frames} (the frame in the second, two digits), {clock:FORMAT} (strftime, running from clock), {number} (number, keyed, with decimals). Never write a place from GPS data. corners: width, height (keyed), arm, line, colour, round (0 to 1, the share of the arm that curves round the corner; 0 is square). box: width, height, line (keyed; line 0 is filled), corner, colour: equal sides and corner 1 make a dot; copies (1 to 64) draws a row of the same box, each step_x and step_y (parts of the width and of the height) on from the last, and keyed x and y move them together. line: to_x, to_y (keyed), line, colour: from x,y to to_x,to_y. battery: size (its height), level (keyed), colour. scale: length, way (across or down), ticks, major (every nth is long), size (of a long tick), labels (one a long tick, from the left or the top), font, value (keyed, 0 to 1 from the left or the top; left out: no pointer), colour, pointer. meter: width, height, cells, level (keyed; left out: it moves by itself from seed), colour, high, high_from. histogram (one at most): width, height, colour: the brightness of the shot under it, frame by frame, in one place: its x and y take no keys. of_x, of_y, of_width, of_height (the centre and size of a part of the frame, default all of it): measure only that part, such as a picture with black round it.", "items": {"$ref": "#/$defs/AnyPart"}, "maxItems": 40, "minItems": 1, "type": "array"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2259,27 +2212,25 @@ Examples:
 
 A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
 
-- `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "title": "Shape", "type": "string"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `anchor`: {"default": "middle", "description": "The point of the shape at x and y; it grows away from it.", "enum": ["middle", "left", "right", "top", "bottom"], "title": "Anchor", "type": "string"}
-- `width`: {"default": 0.2, "description": "Part of the frame's height, so a circle stays round in every format.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Width", "type": "number"}
-- `height`: {"default": 0.2, "description": "Part of the frame's height.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Height", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the anchor.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `corner`: {"default": 0, "description": "Corner radius of a box, part of the height.", "maximum": 1, "minimum": 0, "title": "Corner", "type": "number"}
-- `fill`: {"default": true, "description": "Fill the shape, or draw only its line.", "title": "Fill", "type": "boolean"}
-- `line`: {"default": 0.02, "description": "Width of the line inside the edge when fill is false, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
-- `sweep`: {"default": 1, "description": "The part that is drawn, from sweep_from: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
-- `sweep_from`: {"default": 0, "description": "Where the sweep starts, degrees clockwise from the top: 90 is the right.", "maximum": 360, "minimum": -360, "title": "Sweep From", "type": "number"}
-- `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "title": "Clockwise", "type": "boolean"}
-- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `motion_blur`: {"default": 0, "description": "Blurs the shape along its movement: the part of a frame that the shutter is open, 0.5 as on a film camera. Not with motion_fps.", "maximum": 1, "minimum": 0, "title": "Motion Blur", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "type": "string"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `anchor`: {"default": "middle", "description": "The point of the shape at x and y; it grows away from it.", "enum": ["middle", "left", "right", "top", "bottom"], "type": "string"}
+- `width`: {"default": 0.2, "description": "Part of the frame's height, so a circle stays round in every format.", "keyed": true, "maximum": 2, "minimum": 0, "type": "number"}
+- `height`: {"default": 0.2, "description": "Part of the frame's height.", "keyed": true, "maximum": 2, "minimum": 0, "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the anchor.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `corner`: {"default": 0, "description": "Corner radius of a box, part of the height.", "maximum": 1, "minimum": 0, "type": "number"}
+- `fill`: {"default": true, "description": "Fill the shape, or draw only its line.", "type": "boolean"}
+- `line`: {"default": 0.02, "description": "Width of the line inside the edge when fill is false, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "type": "number"}
+- `sweep`: {"default": 1, "description": "The part that is drawn, from sweep_from: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `sweep_from`: {"default": 0, "description": "Where the sweep starts, degrees clockwise from the top: 90 is the right.", "maximum": 360, "minimum": -360, "type": "number"}
+- `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "type": "boolean"}
+- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "type": "number"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- `motion_blur`: {"default": 0, "description": "Blurs the shape along its movement: the part of a frame that the shutter is open, 0.5 as on a film camera. Not with motion_fps.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2292,11 +2243,9 @@ Examples:
 
 Show fewer pictures a second: stop motion and step printing.
 
-- `rate`: {"default": 8, "description": "Pictures a second: each is held until the next step. Steps are counted on the reel's time.", "maximum": 30, "minimum": 1, "title": "Rate", "type": "number"}
-- `smear`: {"default": 0, "description": "0 holds the step's first frame; 1 holds the mean of all the frames of the step, as a slow shutter.", "maximum": 1, "minimum": 0, "title": "Smear", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `rate`: {"default": 8, "description": "Pictures a second: each is held until the next step. Steps are counted on the reel's time.", "maximum": 30, "minimum": 1, "type": "number"}
+- `smear`: {"default": 0, "description": "0 holds the step's first frame; 1 holds the mean of all the frames of the step, as a slow shutter.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2308,15 +2257,13 @@ Examples:
 
 VHS tape and camcorder: smeared colour, wobbling lines, scan lines, noise and a tracking band.
 
-- `bleed`: {"default": 0.5, "description": "Colour smears sideways and lags to the right: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Bleed", "type": "number"}
-- `wobble`: {"default": 0.3, "description": "Lines shift sideways a little: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Wobble", "type": "number"}
-- `lines`: {"default": 0.3, "description": "Darkness of the 240 scan lines: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Lines", "type": "number"}
-- `noise`: {"default": 0.3, "description": "Short sideways streaks of noise: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Noise", "type": "number"}
-- `tracking`: {"default": 0, "description": "A band of torn, noisy lines that drifts up: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Tracking", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed, the same tape.", "minimum": 0, "title": "Seed", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `bleed`: {"default": 0.5, "description": "Colour smears sideways and lags to the right: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `wobble`: {"default": 0.3, "description": "Lines shift sideways a little: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `lines`: {"default": 0.3, "description": "Darkness of the 240 scan lines: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `noise`: {"default": 0.3, "description": "Short sideways streaks of noise: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `tracking`: {"default": 0, "description": "A band of torn, noisy lines that drifts up: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same tape.", "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2328,93 +2275,91 @@ Examples:
 
 Words over the video, whole or as lines, words or letters that arrive and leave one by one.
 
-- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
-- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
-- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
-- `colour` (required): {"description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `colour_to`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A second colour: the fill runs from colour to this one across each piece (across each letter with a curve, and across the whole text with piece all). A keyed colour is the first stop. An outline is drawn over the fill, so it covers the fill's inner half: keep it thin.", "title": "Colour To"}
-- `gradient_angle`: {"default": 180, "description": "CSS degrees of the gradient: 180 runs from colour at the top to colour_to at the bottom, 90 from the left to the right.", "maximum": 360, "minimum": -360, "title": "Gradient Angle", "type": "number"}
-- `fonts`: {"default": [], "description": "Other fonts (pmag fonts): the text swaps through font and then these, one every font_every seconds, from the effect's start.", "items": {"type": "string"}, "maxItems": 12, "title": "Fonts", "type": "array"}
-- `font_every`: {"default": 0.1, "description": "Seconds each font stays, with fonts.", "exclusiveMinimum": 0, "maximum": 10, "title": "Font Every", "type": "number"}
-- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
-- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
-- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise, in the plane of the video. With a tilt it turns the tilted words afterwards.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `tilt_x`: {"default": 0, "description": "Degrees the words turn round the level axis through their middle: positive leans the top away.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt X", "type": "number"}
-- `tilt_y`: {"default": 0, "description": "Degrees the words turn round the upright axis through their middle: positive brings the left edge nearer.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Tilt Y", "type": "number"}
-- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt and depth. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "title": "Perspective", "type": "number"}
-- `depth`: {"default": 0, "description": "Thickness of the letters, part of size. The sides show where the words are tilted, and faintly where they are off the middle of the video: straight on in the middle they are hidden.", "maximum": 1, "minimum": 0, "title": "Depth", "type": "number"}
-- `depth_colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "Of the sides. Left out, a darker shade of colour, or of outline_colour where fill is false, and a lighter one where that is black or nearly.", "title": "Depth Colour"}
-- `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
-- `spacing`: {"default": 0, "description": "Between letters, part of size. While keyed, lines break only at \\n and the text stays centred as it spreads.", "keyed": true, "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
-- `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
-- `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
-- `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
-- `shadow_x`: {"default": 0, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow X", "type": "number"}
-- `shadow_y`: {"default": 0.02, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow Y", "type": "number"}
-- `shadow_blur`: {"default": 0.01, "description": "Of the shadow, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Shadow Blur", "type": "number"}
-- `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
-- `piece`: {"default": "all", "description": "What arrives and leaves as one. A letter is what the browser counts as one character, so an emoji with a skin tone is one letter. Letters of joined scripts such as Arabic are drawn in their separate forms.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
-- `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
-- `times`: {"anyOf": [{"items": {"maximum": 60, "minimum": 0, "type": "number"}, "type": "array"}, {"type": "null"}], "default": null, "description": "Seconds after the effect starts when each piece arrives, in reading order, one time per piece, increasing. Replaces gap and order, and the pieces leave together at the end.", "title": "Times"}
-- `one_at_a_time`: {"default": false, "description": "Each piece shows alone at the text's spot and leaves as the next one arrives. The last stays to the end. Needs a piece other than all, and each step between pieces at least in_time + out_time.", "title": "One At A Time", "type": "boolean"}
-- `order`: {"default": "forward", "description": "Which piece arrives first: forward in reading order, backward from the last, random (see seed), middle from the centre outwards, edges from both ends inwards. They leave in the same order.", "enum": ["forward", "backward", "random", "middle", "edges"], "title": "Order", "type": "string"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
-- `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "title": "Out Time", "type": "number"}
-- `fade`: {"default": true, "description": "Fade while arriving and leaving.", "title": "Fade", "type": "boolean"}
-- `from_x`: {"default": 0, "description": "Arrive from here, part of the width.", "maximum": 2, "minimum": -2, "title": "From X", "type": "number"}
-- `from_y`: {"default": 0, "description": "Arrive from here, part of the height.", "maximum": 2, "minimum": -2, "title": "From Y", "type": "number"}
-- `to_x`: {"default": 0, "description": "Leave to here, part of the width.", "maximum": 2, "minimum": -2, "title": "To X", "type": "number"}
-- `to_y`: {"default": 0, "description": "Leave to here, part of the height.", "maximum": 2, "minimum": -2, "title": "To Y", "type": "number"}
-- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "From Scale", "type": "number"}
-- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "To Scale", "type": "number"}
-- `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "From Turn", "type": "number"}
-- `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "To Turn", "type": "number"}
-- `from_tilt_x`: {"default": 0, "description": "Each piece arrives tipping from here round its own level axis, signs as tilt_x: letters flip in. Not with reveal_in.", "maximum": 360, "minimum": -360, "title": "From Tilt X", "type": "number"}
-- `from_tilt_y`: {"default": 0, "description": "Each piece arrives swinging from here round its own upright axis, signs as tilt_y. Not with reveal_in.", "maximum": 360, "minimum": -360, "title": "From Tilt Y", "type": "number"}
-- `to_tilt_x`: {"default": 0, "description": "Leave tipping to here, as from_tilt_x. Not with reveal_out.", "maximum": 360, "minimum": -360, "title": "To Tilt X", "type": "number"}
-- `to_tilt_y`: {"default": 0, "description": "Leave swinging to here, as from_tilt_y. Not with reveal_out.", "maximum": 360, "minimum": -360, "title": "To Tilt Y", "type": "number"}
-- `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
-- `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"$ref": "#/$defs/Settle"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out, a curve [x1, y1, x2, y2] or {settle: 0.1}, which passes the end by that part of the move, swings back and comes to rest, as on keys. It leaves with the mirror, or as out_ease says. The old none and power1 to power4 still work.", "title": "Ease"}
-- `out_ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"$ref": "#/$defs/Settle"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}, {"type": "null"}], "default": null, "description": "How a piece leaves, as the progress of leaving: cubic-in starts slow and ends fast. Takes what ease takes. Left out, the mirror of ease, and cubic-in after an ease that settles.", "title": "Out Ease"}
-- `trail`: {"default": 0, "description": "Seconds by which a piece's size, turn, tilt and blur start and end after its position as it arrives, so they follow through.", "maximum": 60, "minimum": 0, "title": "Trail", "type": "number"}
-- `reveal_in`: {"default": "none", "description": "The way a piece moves as it comes out from behind the edge of its own box over in_time: up rises from below. fade false gives the clean masked look. Not with from_scale or from_turn.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal In", "type": "string"}
-- `reveal_out`: {"default": "none", "description": "The way a piece moves as it goes behind the edge of its own box over out_time. fade false gives the clean masked look. Not with to_scale or to_turn.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal Out", "type": "string"}
-- `fill`: {"default": true, "description": "false draws only the outline, outline wide in total, and the video shows through the letters.", "title": "Fill", "type": "boolean"}
-- `delay`: {"default": 0, "description": "Seconds after the effect starts before the first piece. With out_time the words are gone this long before the effect ends.", "maximum": 60, "minimum": 0, "title": "Delay", "type": "number"}
-- `plate`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A box of this colour behind the words that fits them. It moves and turns with x, y and angle, not with the pieces.", "title": "Plate"}
-- `plate_for`: {"default": "all", "description": "One plate, or one for each \\n line.", "enum": ["all", "line"], "title": "Plate For", "type": "string"}
-- `plate_opacity`: {"default": 1, "description": "1 is solid.", "maximum": 1, "minimum": 0, "title": "Plate Opacity", "type": "number"}
-- `plate_x`: {"default": 0.4, "description": "Room left and right of the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate X", "type": "number"}
-- `plate_y`: {"default": 0.2, "description": "Room above and below the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Y", "type": "number"}
-- `plate_corner`: {"default": 0, "description": "Radius of the corners, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Corner", "type": "number"}
-- `plate_height`: {"default": 1, "description": "The part of the plate that is drawn, from its bottom: 0.4 is a highlighter, 0.08 an underline.", "maximum": 1, "minimum": 0.01, "title": "Plate Height", "type": "number"}
-- `plate_delay`: {"default": 0, "description": "Seconds after the effect starts before the plate starts to wipe on, so it can come after the words are read.", "maximum": 60, "minimum": 0, "title": "Plate Delay", "type": "number"}
-- `plate_in`: {"default": 0, "description": "Seconds the plate takes to wipe on, with ease.", "maximum": 60, "minimum": 0, "title": "Plate In", "type": "number"}
-- `plate_out`: {"default": 0, "description": "Seconds the plate takes to wipe off at the effect's end.", "maximum": 60, "minimum": 0, "title": "Plate Out", "type": "number"}
-- `plate_from`: {"default": "left", "description": "Where the plate wipes on from: it leaves the same way it came. middle grows to the left and the right.", "enum": ["left", "right", "top", "bottom", "middle"], "title": "Plate From", "type": "string"}
-- `number`: {"default": null, "description": "Written in the place of {number} in the words.", "keyed": true, "maximum": 999999999999, "minimum": -999999999999, "title": "Number", "type": "number"}
-- `decimals`: {"default": 0, "description": "Of the number, rounded half up.", "maximum": 3, "minimum": 0, "title": "Decimals", "type": "integer"}
-- `thousands`: {"default": "", "description": "Between each three digits of the number.", "enum": ["", ",", ".", " "], "title": "Thousands", "type": "string"}
-- `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "title": "Digits", "type": "integer"}
-- `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "title": "Number As", "type": "string"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `motion_blur`: {"default": 0, "description": "Blurs each piece along its own movement: from_x, from_y, to_x, to_y, reveals and keyed x and y. The part of a frame that the shutter is open: 0.5 is as on a film camera. A slanted movement blurs softer, in both of the piece's directions. Not with motion_fps.", "maximum": 1, "minimum": 0, "title": "Motion Blur", "type": "number"}
-- `glass`: {"default": false, "description": "The letters are glass: the shot shows through them, bent at their rounded edges, with light on them. Any shadow falls round them only. Not with plate.", "title": "Glass", "type": "boolean"}
-- `glass_frost`: {"default": 0.004, "description": "How soft the shot looks through the glass, part of size: 0 is sharp, 0.022 is soft.", "maximum": 0.3, "minimum": 0, "title": "Glass Frost", "type": "number"}
-- `glass_bend`: {"default": 0.5, "description": "The largest shift of the shot, part of size, where the glass edge is steepest.", "maximum": 1, "minimum": 0, "title": "Glass Bend", "type": "number"}
-- `glass_fringe`: {"default": 0.09, "description": "Coloured fringe at the edges: how much less red and more blue shift than green, as a share of the bend.", "maximum": 0.3, "minimum": 0, "title": "Glass Fringe", "type": "number"}
-- `glass_edge`: {"default": 0.125, "description": "Width of the rounded edge, part of size.", "maximum": 0.3, "minimum": 0.01, "title": "Glass Edge", "type": "number"}
-- `glass_shine`: {"default": 1, "description": "Strength of the light on the edges, and of the shade between.", "maximum": 1, "minimum": 0, "title": "Glass Shine", "type": "number"}
-- `glass_light`: {"default": -150, "description": "Degrees, clockwise from the right, that the light comes from: -90 is above. The edge facing it and the one opposite catch it. Keys move the shine round the letters.", "keyed": true, "maximum": 720, "minimum": -720, "title": "Glass Light", "type": "number"}
-- `glass_saturation`: {"default": 1.18, "description": "Strength of the colours seen through the glass: 1 leaves them as they are, 0 is grey.", "maximum": 2, "minimum": 0, "title": "Glass Saturation", "type": "number"}
-- `glass_tint`: {"default": 0.05, "description": "How much of the text's own colours (colour, colour_to, outline) lies on the glass.", "maximum": 1, "minimum": 0, "title": "Glass Tint", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "type": "string"}
+- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "type": "string"}
+- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
+- `colour` (required): {"description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `colour_to`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A second colour: the fill runs from colour to this one across each piece (across each letter with a curve, and across the whole text with piece all). A keyed colour is the first stop. An outline is drawn over the fill, so it covers the fill's inner half: keep it thin."}
+- `gradient_angle`: {"default": 180, "description": "CSS degrees of the gradient: 180 runs from colour at the top to colour_to at the bottom, 90 from the left to the right.", "maximum": 360, "minimum": -360, "type": "number"}
+- `fonts`: {"default": [], "description": "Other fonts (pmag fonts): the text swaps through font and then these, one every font_every seconds, from the effect's start.", "items": {"type": "string"}, "maxItems": 12, "type": "array"}
+- `font_every`: {"default": 0.1, "description": "Seconds each font stays, with fonts.", "exclusiveMinimum": 0, "maximum": 10, "type": "number"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "type": "number"}
+- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
+- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "type": "string"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise, in the plane of the video. With a tilt it turns the tilted words afterwards.", "maximum": 360, "minimum": -360, "type": "number"}
+- `tilt_x`: {"default": 0, "description": "Degrees the words turn round the level axis through their middle: positive leans the top away.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `tilt_y`: {"default": 0, "description": "Degrees the words turn round the upright axis through their middle: positive brings the left edge nearer.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
+- `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt and depth. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "type": "number"}
+- `depth`: {"default": 0, "description": "Thickness of the letters, part of size. The sides show where the words are tilted, and faintly where they are off the middle of the video: straight on in the middle they are hidden.", "maximum": 1, "minimum": 0, "type": "number"}
+- `depth_colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "Of the sides. Left out, a darker shade of colour, or of outline_colour where fill is false, and a lighter one where that is black or nearly."}
+- `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size. While keyed, lines break only at \\n and the text stays centred as it spreads.", "keyed": true, "maximum": 2, "minimum": -0.5, "type": "number"}
+- `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "type": "number"}
+- `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "type": "number"}
+- `shadow_x`: {"default": 0, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "type": "number"}
+- `shadow_y`: {"default": 0.02, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "type": "number"}
+- `shadow_blur`: {"default": 0.01, "description": "Of the shadow, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `piece`: {"default": "all", "description": "What arrives and leaves as one. A letter is what the browser counts as one character, so an emoji with a skin tone is one letter. Letters of joined scripts such as Arabic are drawn in their separate forms.", "enum": ["all", "line", "word", "letter"], "type": "string"}
+- `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "type": "number"}
+- `times`: {"anyOf": [{"items": {"maximum": 60, "minimum": 0, "type": "number"}, "type": "array"}, {"type": "null"}], "default": null, "description": "Seconds after the effect starts when each piece arrives, in reading order, one time per piece, increasing. Replaces gap and order, and the pieces leave together at the end."}
+- `one_at_a_time`: {"default": false, "description": "Each piece shows alone at the text's spot and leaves as the next one arrives. The last stays to the end. Needs a piece other than all, and each step between pieces at least in_time + out_time.", "type": "boolean"}
+- `order`: {"default": "forward", "description": "Which piece arrives first: forward in reading order, backward from the last, random (see seed), middle from the centre outwards, edges from both ends inwards. They leave in the same order.", "enum": ["forward", "backward", "random", "middle", "edges"], "type": "string"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "type": "number"}
+- `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "type": "number"}
+- `fade`: {"default": true, "description": "Fade while arriving and leaving.", "type": "boolean"}
+- `from_x`: {"default": 0, "description": "Arrive from here, part of the width.", "maximum": 2, "minimum": -2, "type": "number"}
+- `from_y`: {"default": 0, "description": "Arrive from here, part of the height.", "maximum": 2, "minimum": -2, "type": "number"}
+- `to_x`: {"default": 0, "description": "Leave to here, part of the width.", "maximum": 2, "minimum": -2, "type": "number"}
+- `to_y`: {"default": 0, "description": "Leave to here, part of the height.", "maximum": 2, "minimum": -2, "type": "number"}
+- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own.", "maximum": 10, "minimum": 0, "type": "number"}
+- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "type": "number"}
+- `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "type": "number"}
+- `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "type": "number"}
+- `from_tilt_x`: {"default": 0, "description": "Each piece arrives tipping from here round its own level axis, signs as tilt_x: letters flip in. Not with reveal_in.", "maximum": 360, "minimum": -360, "type": "number"}
+- `from_tilt_y`: {"default": 0, "description": "Each piece arrives swinging from here round its own upright axis, signs as tilt_y. Not with reveal_in.", "maximum": 360, "minimum": -360, "type": "number"}
+- `to_tilt_x`: {"default": 0, "description": "Leave tipping to here, as from_tilt_x. Not with reveal_out.", "maximum": 360, "minimum": -360, "type": "number"}
+- `to_tilt_y`: {"default": 0, "description": "Leave swinging to here, as from_tilt_y. Not with reveal_out.", "maximum": 360, "minimum": -360, "type": "number"}
+- `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"$ref": "#/$defs/Settle"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out, a curve [x1, y1, x2, y2] or {settle: 0.1}, which passes the end by that part of the move, swings back and comes to rest, as on keys. It leaves with the mirror, or as out_ease says. The old none and power1 to power4 still work."}
+- `out_ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"$ref": "#/$defs/Settle"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}, {"type": "null"}], "default": null, "description": "How a piece leaves, as the progress of leaving: cubic-in starts slow and ends fast. Takes what ease takes. Left out, the mirror of ease, and cubic-in after an ease that settles."}
+- `trail`: {"default": 0, "description": "Seconds by which a piece's size, turn, tilt and blur start and end after its position as it arrives, so they follow through.", "maximum": 60, "minimum": 0, "type": "number"}
+- `reveal_in`: {"default": "none", "description": "The way a piece moves as it comes out from behind the edge of its own box over in_time: up rises from below. fade false gives the clean masked look. Not with from_scale or from_turn.", "enum": ["none", "up", "down", "left", "right"], "type": "string"}
+- `reveal_out`: {"default": "none", "description": "The way a piece moves as it goes behind the edge of its own box over out_time. fade false gives the clean masked look. Not with to_scale or to_turn.", "enum": ["none", "up", "down", "left", "right"], "type": "string"}
+- `fill`: {"default": true, "description": "false draws only the outline, outline wide in total, and the video shows through the letters.", "type": "boolean"}
+- `delay`: {"default": 0, "description": "Seconds after the effect starts before the first piece. With out_time the words are gone this long before the effect ends.", "maximum": 60, "minimum": 0, "type": "number"}
+- `plate`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A box of this colour behind the words that fits them. It moves and turns with x, y and angle, not with the pieces."}
+- `plate_for`: {"default": "all", "description": "One plate, or one for each \\n line.", "enum": ["all", "line"], "type": "string"}
+- `plate_opacity`: {"default": 1, "description": "1 is solid.", "maximum": 1, "minimum": 0, "type": "number"}
+- `plate_x`: {"default": 0.4, "description": "Room left and right of the words, part of size.", "maximum": 2, "minimum": 0, "type": "number"}
+- `plate_y`: {"default": 0.2, "description": "Room above and below the words, part of size.", "maximum": 2, "minimum": 0, "type": "number"}
+- `plate_corner`: {"default": 0, "description": "Radius of the corners, part of size.", "maximum": 2, "minimum": 0, "type": "number"}
+- `plate_height`: {"default": 1, "description": "The part of the plate that is drawn, from its bottom: 0.4 is a highlighter, 0.08 an underline.", "maximum": 1, "minimum": 0.01, "type": "number"}
+- `plate_delay`: {"default": 0, "description": "Seconds after the effect starts before the plate starts to wipe on, so it can come after the words are read.", "maximum": 60, "minimum": 0, "type": "number"}
+- `plate_in`: {"default": 0, "description": "Seconds the plate takes to wipe on, with ease.", "maximum": 60, "minimum": 0, "type": "number"}
+- `plate_out`: {"default": 0, "description": "Seconds the plate takes to wipe off at the effect's end.", "maximum": 60, "minimum": 0, "type": "number"}
+- `plate_from`: {"default": "left", "description": "Where the plate wipes on from: it leaves the same way it came. middle grows to the left and the right.", "enum": ["left", "right", "top", "bottom", "middle"], "type": "string"}
+- `number`: {"default": null, "description": "Written in the place of {number} in the words.", "keyed": true, "maximum": 999999999999, "minimum": -999999999999, "type": "number"}
+- `decimals`: {"default": 0, "description": "Of the number, rounded half up.", "maximum": 3, "minimum": 0, "type": "integer"}
+- `thousands`: {"default": "", "description": "Between each three digits of the number.", "enum": ["", ",", ".", " "], "type": "string"}
+- `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "type": "integer"}
+- `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "type": "string"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- `motion_blur`: {"default": 0, "description": "Blurs each piece along its own movement: from_x, from_y, to_x, to_y, reveals and keyed x and y. The part of a frame that the shutter is open: 0.5 is as on a film camera. A slanted movement blurs softer, in both of the piece's directions. Not with motion_fps.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glass`: {"default": false, "description": "The letters are glass: the shot shows through them, bent at their rounded edges, with light on them. Any shadow falls round them only. Not with plate.", "type": "boolean"}
+- `glass_frost`: {"default": 0.004, "description": "How soft the shot looks through the glass, part of size: 0 is sharp, 0.022 is soft.", "maximum": 0.3, "minimum": 0, "type": "number"}
+- `glass_bend`: {"default": 0.5, "description": "The largest shift of the shot, part of size, where the glass edge is steepest.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glass_fringe`: {"default": 0.09, "description": "Coloured fringe at the edges: how much less red and more blue shift than green, as a share of the bend.", "maximum": 0.3, "minimum": 0, "type": "number"}
+- `glass_edge`: {"default": 0.125, "description": "Width of the rounded edge, part of size.", "maximum": 0.3, "minimum": 0.01, "type": "number"}
+- `glass_shine`: {"default": 1, "description": "Strength of the light on the edges, and of the shade between.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glass_light`: {"default": -150, "description": "Degrees, clockwise from the right, that the light comes from: -90 is above. The edge facing it and the one opposite catch it. Keys move the shine round the letters.", "keyed": true, "maximum": 720, "minimum": -720, "type": "number"}
+- `glass_saturation`: {"default": 1.18, "description": "Strength of the colours seen through the glass: 1 leaves them as they are, 0 is grey.", "maximum": 2, "minimum": 0, "type": "number"}
+- `glass_tint`: {"default": 0.05, "description": "How much of the text's own colours (colour, colour_to, outline) lies on the glass.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2429,16 +2374,14 @@ Examples:
 
 Change the colour, brightness and contrast of the frame, or a box of it: black and white, a snap to colour, a bloom to white.
 
-- `saturation`: {"default": 0, "description": "-1 is black and white, 0 as shot, 1 twice as colourful, as in `pmag edit grade`.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Saturation", "type": "number"}
-- `exposure`: {"default": 0, "description": "Stops of light: 1 doubles it, -1 halves it. Unlike `pmag edit grade`, bright parts blow out to white.", "keyed": true, "maximum": 3, "minimum": -3, "title": "Exposure", "type": "number"}
-- `contrast`: {"default": 0, "description": "-1 is flat middle grey, 0 as shot, 1 twice the contrast.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Contrast", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre of the part changed, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre of the part changed, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `saturation`: {"default": 0, "description": "-1 is black and white, 0 as shot, 1 twice as colourful, as in `pmag edit grade`.", "keyed": true, "maximum": 1, "minimum": -1, "type": "number"}
+- `exposure`: {"default": 0, "description": "Stops of light: 1 doubles it, -1 halves it. Unlike `pmag edit grade`, bright parts blow out to white.", "keyed": true, "maximum": 3, "minimum": -3, "type": "number"}
+- `contrast`: {"default": 0, "description": "-1 is flat middle grey, 0 as shot, 1 twice the contrast.", "keyed": true, "maximum": 1, "minimum": -1, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the part changed, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the part changed, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2451,28 +2394,26 @@ Examples:
 
 A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed, glow and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot.
 
-- `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}], "title": "Around"}
-- `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "title": "Offset", "type": "number"}
-- `smooth`: {"default": 0.002, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
-- `holes`: {"default": false, "description": "Also go round the holes in the object.", "title": "Holes", "type": "boolean"}
-- `begin`: {"default": "bottom", "description": "The side the line starts drawing from.", "enum": ["bottom", "top", "left", "right"], "title": "Begin", "type": "string"}
-- `skyline`: {"default": false, "description": "Draw only the outline from the object's left end over its top to its right end, without its bottom edge. It starts on the left, or on the right with begin right.", "title": "Skyline", "type": "boolean"}
-- `line`: {"default": 0.003, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `draw_from`: {"default": 0, "description": "Where what shows begins, as a part of the length: key it after draw_to to make the line run off.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw From", "type": "number"}
-- `draw_to`: {"default": 1, "description": "Where what shows ends, as a part of the length: key it from 0 to 1 to draw the line on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw To", "type": "number"}
-- `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "title": "Dash", "type": "number"}
-- `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
-- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "title": "Glow", "type": "number"}
-- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Wobble", "type": "number"}
-- `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "title": "Wobble Length", "type": "number"}
-- `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}]}
+- `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "type": "number"}
+- `smooth`: {"default": 0.002, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `holes`: {"default": false, "description": "Also go round the holes in the object.", "type": "boolean"}
+- `begin`: {"default": "bottom", "description": "The side the line starts drawing from.", "enum": ["bottom", "top", "left", "right"], "type": "string"}
+- `skyline`: {"default": false, "description": "Draw only the outline from the object's left end over its top to its right end, without its bottom edge. It starts on the left, or on the right with begin right.", "type": "boolean"}
+- `line`: {"default": 0.003, "description": "Width of the line, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "type": "number"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `draw_from`: {"default": 0, "description": "Where what shows begins, as a part of the length: key it after draw_to to make the line run off.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `draw_to`: {"default": 1, "description": "Where what shows ends, as a part of the length: key it from 0 to 1 to draw the line on.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "type": "number"}
+- `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glow`: {"default": 0, "description": "How far a soft light in the line's colour reaches round it, part of the height; 0 is none.", "maximum": 0.2, "minimum": 0, "type": "number"}
+- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "type": "number"}
+- `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2483,15 +2424,13 @@ Examples:
 
 Fade the frame towards its edges, to black or to a colour.
 
-- `amount`: {"default": 0.5, "description": "0 is none, 1 is darkest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `size`: {"default": 0, "description": "Where the darkening starts, as a part of the way from the centre to the farthest corner.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Size", "type": "number"}
-- `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Softness", "type": "number"}
-- `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `amount`: {"default": 0.5, "description": "0 is none, 1 is darkest.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0, "description": "Where the darkening starts, as a part of the way from the centre to the farthest corner.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
+- `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2503,14 +2442,12 @@ Examples:
 
 Punch in and blur outwards from a point, for a few frames on a hit.
 
-- `strength`: {"default": 0.5, "description": "0 is none, 1 is the full punch-in and blur.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `x`: {"default": 0.5, "description": "The point zoomed from, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
-- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
-- `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
+- `strength`: {"default": 0.5, "description": "0 is none, 1 is the full punch-in and blur.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "The point zoomed from, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "type": "number"}
+- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: mask, blend, object
 
 Examples:
 
@@ -2536,10 +2473,10 @@ The shot before fades out to a colour and the next fades in from it, with no ove
 
 `length` left out: 0.4 s.
 
-- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How each fade moves: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `fade_out`: {"default": 1, "description": "The part of the time before the cut that the fade out takes. 0 leaves the shot before untouched, and the colour jumps in at the cut, or where the hold starts.", "maximum": 1, "minimum": 0, "title": "Fade Out", "type": "number"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How each fade moves: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+- `fade_out`: {"default": 1, "description": "The part of the time before the cut that the fade out takes. 0 leaves the shot before untouched, and the colour jumps in at the cut, or where the hold starts.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2554,12 +2491,12 @@ Film burn: heat grows in from the edges as blobs, covers the cut and dies away o
 
 `length` left out: 0.8 s.
 
-- `colour`: {"default": "#ff4a10", "description": "The outer heat; the core goes lighter, then white.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `size`: {"default": 0.35, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.05, "title": "Size", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the side the heat comes from: 0 is the right, 90 the bottom. Left out: from all the edges.", "title": "Angle"}
-- `cover`: {"default": 1, "description": "How much of the frame is white-hot at the cut. 1 hides the cut; lower lets it show through the light.", "maximum": 1, "minimum": 0, "title": "Cover", "type": "number"}
-- `hold`: {"default": 0, "description": "Seconds the heat stays at its height around the cut, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+- `colour`: {"default": "#ff4a10", "description": "The outer heat; the core goes lighter, then white.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `size`: {"default": 0.35, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.05, "type": "number"}
+- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the side the heat comes from: 0 is the right, 90 the bottom. Left out: from all the edges."}
+- `cover`: {"default": 1, "description": "How much of the frame is white-hot at the cut. 1 hides the cut; lower lets it show through the light.", "maximum": 1, "minimum": 0, "type": "number"}
+- `hold`: {"default": 0, "description": "Seconds the heat stays at its height around the cut, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 
 Examples:
 
@@ -2573,9 +2510,9 @@ The reflection in the water of this shot becomes the next shot, upside down, and
 
 `length` left out: 1.6 s.
 
-- `waterline`: {"default": 0.5, "description": "How far down the shot the reflection begins: where the water meets the land.", "maximum": 0.9, "minimum": 0.1, "title": "Waterline", "type": "number"}
-- `shore`: {"default": 1.0, "description": "How far down the shot the water ends, such as at stones or a bank in front. 1 is water to the bottom edge.", "maximum": 1, "minimum": 0, "title": "Shore", "type": "number"}
-- `ripples`: {"default": 0.5, "description": "How much the water moves as the camera goes in. 0 is glass.", "maximum": 1, "minimum": 0, "title": "Ripples", "type": "number"}
+- `waterline`: {"default": 0.5, "description": "How far down the shot the reflection begins: where the water meets the land.", "maximum": 0.9, "minimum": 0.1, "type": "number"}
+- `shore`: {"default": 1.0, "description": "How far down the shot the water ends, such as at stones or a bank in front. 1 is water to the bottom edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ripples`: {"default": 0.5, "description": "How much the water moves as the camera goes in. 0 is glass.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2588,14 +2525,14 @@ Rain lands on the picture as on a glass floor seen from below: a few puddles spr
 
 `length` left out: 1.5 s.
 
-- `x`: {"default": 0.42, "description": "Where the first and largest puddle opens, from the left.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.4, "description": "Where the first puddle opens, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `count`: {"default": 3, "description": "How many puddles open the next shot. They land far apart and soon join. 1 opens a single one.", "maximum": 8, "minimum": 1, "title": "Count", "type": "integer"}
-- `size`: {"default": 0.12, "description": "The radius of the first puddle just after it lands, of the height. The others are smaller.", "maximum": 0.3, "minimum": 0.03, "title": "Size", "type": "number"}
-- `drizzle`: {"default": 18, "description": "How many small drops land too. They only make a clear ripple that fades, and never open the next shot.", "maximum": 100, "minimum": 0, "title": "Drizzle", "type": "integer"}
-- `bend`: {"default": 0.5, "description": "How strongly the rims and ripples bend the picture.", "maximum": 1, "minimum": 0, "title": "Bend", "type": "number"}
-- `shine`: {"default": 0.4, "description": "How bright the light on the rims and ripples is.", "maximum": 1, "minimum": 0, "title": "Shine", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+- `x`: {"default": 0.42, "description": "Where the first and largest puddle opens, from the left.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.4, "description": "Where the first puddle opens, from the top.", "maximum": 1, "minimum": 0, "type": "number"}
+- `count`: {"default": 3, "description": "How many puddles open the next shot. They land far apart and soon join. 1 opens a single one.", "maximum": 8, "minimum": 1, "type": "integer"}
+- `size`: {"default": 0.12, "description": "The radius of the first puddle just after it lands, of the height. The others are smaller.", "maximum": 0.3, "minimum": 0.03, "type": "number"}
+- `drizzle`: {"default": 18, "description": "How many small drops land too. They only make a clear ripple that fades, and never open the next shot.", "maximum": 100, "minimum": 0, "type": "integer"}
+- `bend`: {"default": 0.5, "description": "How strongly the rims and ripples bend the picture.", "maximum": 1, "minimum": 0, "type": "number"}
+- `shine`: {"default": 0.4, "description": "How bright the light on the rims and ripples is.", "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 
 Examples:
 
@@ -2609,9 +2546,9 @@ Blends one shot into the next, over spare footage of both. Place it with align.
 
 `length` left out: 0.5 s.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the blend moves over its length: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `first`: {"default": "all", "description": "Which parts of the shot before turn into the next first. all: the whole picture at once. light: its bright parts, a luma fade. dark: its dark parts.", "enum": ["all", "light", "dark"], "title": "First", "type": "string"}
-- `soft`: {"default": 0.3, "description": "With first light or dark: how gradually each pixel turns. 0 is at once.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the blend moves over its length: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+- `first`: {"default": "all", "description": "Which parts of the shot before turn into the next first. all: the whole picture at once. light: its bright parts, a luma fade. dark: its dark parts.", "enum": ["all", "light", "dark"], "type": "string"}
+- `soft`: {"default": 0.3, "description": "With first light or dark: how gradually each pixel turns. 0 is at once.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2625,11 +2562,11 @@ A wave spreads from a point and turns the shot dark, leaving only its glowing ou
 
 `length` left out: 1.3 s.
 
-- `x`: {"default": 0.5, "description": "Where the change starts, from the left. Best on a subject.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Where the change starts, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `glow`: {"default": 1, "description": "How bright the glowing outlines are.", "maximum": 1, "minimum": 0, "title": "Glow", "type": "number"}
-- `detail`: {"default": 0.5, "description": "How many faint edges light up too: 0 draws only the strongest outlines, 1 also draws fine texture.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
-- `colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "One colour for all the outlines. Left out: the shot's own colours, made stronger.", "title": "Colour"}
+- `x`: {"default": 0.5, "description": "Where the change starts, from the left. Best on a subject.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the change starts, from the top.", "maximum": 1, "minimum": 0, "type": "number"}
+- `glow`: {"default": 1, "description": "How bright the glowing outlines are.", "maximum": 1, "minimum": 0, "type": "number"}
+- `detail`: {"default": 0.5, "description": "How many faint edges light up too: 0 draws only the strongest outlines, 1 also draws fine texture.", "maximum": 1, "minimum": 0, "type": "number"}
+- `colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "One colour for all the outlines. Left out: the shot's own colours, made stronger."}
 
 Examples:
 
@@ -2643,7 +2580,7 @@ The light and colour of the shot slowly turn into those of the next one, height 
 
 `length` left out: 2 s.
 
-- `amount`: {"default": 0.9, "description": "How far the light of the shot moves to that of the next one before they melt together. 0 is a plain melt.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+- `amount`: {"default": 0.9, "description": "How far the light of the shot moves to that of the next one before they melt together. 0 is a plain melt.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2656,10 +2593,10 @@ The shot curls up into a tiny planet, which spins while the next shot comes roun
 
 `length` left out: 1.6 s.
 
-- `horizon`: {"default": 0.5, "description": "The ground line of the shot before, from the top edge. What is below it becomes the planet, what is above it the sky around it.", "maximum": 0.9, "minimum": 0.1, "title": "Horizon", "type": "number"}
-- `next_horizon`: {"default": 0.5, "description": "The ground line of the next shot.", "maximum": 0.9, "minimum": 0.1, "title": "Next Horizon", "type": "number"}
-- `size`: {"default": 0.32, "description": "The planet's radius, of the frame's shorter side.", "maximum": 0.48, "minimum": 0.1, "title": "Size", "type": "number"}
-- `spin`: {"default": 2, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 6, "minimum": -6, "title": "Spin", "type": "integer"}
+- `horizon`: {"default": 0.5, "description": "The ground line of the shot before, from the top edge. What is below it becomes the planet, what is above it the sky around it.", "maximum": 0.9, "minimum": 0.1, "type": "number"}
+- `next_horizon`: {"default": 0.5, "description": "The ground line of the next shot.", "maximum": 0.9, "minimum": 0.1, "type": "number"}
+- `size`: {"default": 0.32, "description": "The planet's radius, of the frame's shorter side.", "maximum": 0.48, "minimum": 0.1, "type": "number"}
+- `spin`: {"default": 2, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 6, "minimum": -6, "type": "integer"}
 
 Examples:
 
@@ -2673,11 +2610,11 @@ A whip: the shot before is pushed out and the next shot is pushed in, with motio
 
 `length` left out: 0.25 s.
 
-- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
-- `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `travel`: {"default": 1, "description": "With a colour fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
-- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"const": "shots", "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A colour: each shot moves alone, with the colour behind it.", "title": "Fill"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "type": "number"}
+- `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "type": "number"}
+- `travel`: {"default": 1, "description": "With a colour fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "type": "number"}
+- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"const": "shots", "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A colour: each shot moves alone, with the colour behind it."}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it."}
 
 Examples:
 
@@ -2693,7 +2630,7 @@ Shows the next shot where a matte is white, over spare footage of both. Place it
 `length` left out: 0.4 s.
 
 - `matte` (required): {"$ref": "#/$defs/MatteUse", "description": "{matte, settings} of a matte from `pmag transitions`."}
-- `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
+- `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "type": "number"}
 - `flash`: {"anyOf": [{"$ref": "#/$defs/Flash"}, {"type": "null"}], "default": null, "description": "{colour, seconds}: where the matte turns white it shows this colour for that long before the next shot, so tiles flash one by one and a wipe has a coloured edge. {} is white for 0.04 s. At least one frame and at most half the window."}
 
 Examples:
@@ -2708,10 +2645,10 @@ One line of the shot is drawn out into long threads that hang and sway like silk
 
 `length` left out: 1.1 s.
 
-- `row`: {"default": 0.5, "description": "The line of the shot before that is drawn out into threads, from the top edge. Pick one with several clear colours along it.", "maximum": 1, "minimum": 0, "title": "Row", "type": "number"}
-- `next_row`: {"default": 0.5, "description": "The line of the next shot that its threads shrink back to.", "maximum": 1, "minimum": 0, "title": "Next Row", "type": "number"}
-- `sway`: {"default": 0.5, "description": "How far the threads sway. 0 keeps them straight.", "maximum": 1, "minimum": 0, "title": "Sway", "type": "number"}
-- `folds`: {"default": 0.5, "description": "How strong the light and shadow of the folds are. 0 is flat.", "maximum": 1, "minimum": 0, "title": "Folds", "type": "number"}
+- `row`: {"default": 0.5, "description": "The line of the shot before that is drawn out into threads, from the top edge. Pick one with several clear colours along it.", "maximum": 1, "minimum": 0, "type": "number"}
+- `next_row`: {"default": 0.5, "description": "The line of the next shot that its threads shrink back to.", "maximum": 1, "minimum": 0, "type": "number"}
+- `sway`: {"default": 0.5, "description": "How far the threads sway. 0 keeps them straight.", "maximum": 1, "minimum": 0, "type": "number"}
+- `folds`: {"default": 0.5, "description": "How strong the light and shadow of the folds are. 0 is flat.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2725,10 +2662,10 @@ One shot slides over the other, which stays still. Place it with align.
 
 `length` left out: 0.35 s.
 
-- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the moving shot goes: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
-- `way`: {"default": "in", "description": "in: the next shot slides in over the shot before, which stays still. out: the shot before slides away and uncovers the next, which stays still.", "enum": ["in", "out"], "title": "Way", "type": "string"}
-- `blur`: {"default": 0, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "cubic-out", "description": "How the move speeds up and slows down: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the moving shot goes: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "type": "number"}
+- `way`: {"default": "in", "description": "in: the next shot slides in over the shot before, which stays still. out: the shot before slides away and uncovers the next, which stays still.", "enum": ["in", "out"], "type": "string"}
+- `blur`: {"default": 0, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "cubic-out", "description": "How the move speeds up and slows down: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
 
 Examples:
 
@@ -2742,18 +2679,18 @@ The shot before is a sheet of paper that tears and leaves, with the next shot un
 
 `length` left out: 0.6 s.
 
-- `pieces`: {"default": 2, "description": "2: a ragged line splits the shot before and the halves part. 1: the whole sheet leaves, its trailing edge torn.", "enum": [1, 2], "title": "Pieces", "type": "integer"}
-- `x`: {"default": 0.5, "description": "With 2 pieces: the tear passes through x, from the left.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "With 2 pieces: the tear passes through y, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `angle`: {"default": 80, "description": "Degrees, clockwise, 0 to the right and 90 down. With 2 pieces the way the tear runs, and the halves part at right angles to it; with 1 the way the sheet leaves.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
-- `rough`: {"default": 0.6, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "title": "Rough", "type": "number"}
-- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `rim`: {"default": 0.009, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "title": "Rim", "type": "number"}
-- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Rim Colour", "type": "string"}
-- `shadow`: {"default": 0.6, "description": "How dark the soft shadow of each piece is.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": [0.4, 0.0, 0.8, 0.6], "description": "How the pieces speed up as they leave: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `turn`: {"default": 5, "description": "Degrees that each piece turns while it leaves. 2 pieces open from one end of the tear.", "maximum": 20, "minimum": 0, "title": "Turn", "type": "number"}
+- `pieces`: {"default": 2, "description": "2: a ragged line splits the shot before and the halves part. 1: the whole sheet leaves, its trailing edge torn.", "enum": [1, 2], "type": "integer"}
+- `x`: {"default": 0.5, "description": "With 2 pieces: the tear passes through x, from the left.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "With 2 pieces: the tear passes through y, from the top.", "maximum": 1, "minimum": 0, "type": "number"}
+- `angle`: {"default": 80, "description": "Degrees, clockwise, 0 to the right and 90 down. With 2 pieces the way the tear runs, and the halves part at right angles to it; with 1 the way the sheet leaves.", "maximum": 360, "minimum": 0, "type": "number"}
+- `rough`: {"default": 0.6, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "type": "number"}
+- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `rim`: {"default": 0.009, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `shadow`: {"default": 0.6, "description": "How dark the soft shadow of each piece is.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": [0.4, 0.0, 0.8, 0.6], "description": "How the pieces speed up as they leave: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+- `turn`: {"default": 5, "description": "Degrees that each piece turns while it leaves. 2 pieces open from one end of the tear.", "maximum": 20, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2767,9 +2704,9 @@ Water rises from the bottom of the frame with the next shot under its surface, r
 
 `length` left out: 1.4 s.
 
-- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it. It only darkens, so a pale colour hardly shows.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
-- `murk`: {"default": 0.25, "description": "How strongly the water colours the shot. 0 is clear.", "maximum": 1, "minimum": 0, "title": "Murk", "type": "number"}
-- `waves`: {"default": 0.5, "description": "How high the waves are and how much the water bends the shot under it. 0 is a flat, still surface.", "maximum": 1, "minimum": 0, "title": "Waves", "type": "number"}
+- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it. It only darkens, so a pale colour hardly shows.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `murk`: {"default": 0.25, "description": "How strongly the water colours the shot. 0 is clear.", "maximum": 1, "minimum": 0, "type": "number"}
+- `waves`: {"default": 0.5, "description": "How high the waves are and how much the water bends the shot under it. 0 is a flat, still surface.", "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:
 
@@ -2783,8 +2720,8 @@ The shot shrinks into its place on a wall of pictures, one from each earlier sho
 
 `length` left out: 2.8 s.
 
-- `across`: {"default": 12, "description": "How many pictures wide and high the wall is. More makes smaller pictures.", "maximum": 20, "minimum": 6, "title": "Across", "type": "integer"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+- `across`: {"default": 12, "description": "How many pictures wide and high the wall is. More makes smaller pictures.", "maximum": 20, "minimum": 6, "type": "integer"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 
 Examples:
 
@@ -2797,13 +2734,13 @@ Zooms into a point with radial blur, and the next shot comes out of the same poi
 
 `length` left out: 0.4 s.
 
-- `x`: {"default": 0.5, "description": "The point zoomed into or away from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point zoomed into or away from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut, or smaller with way out.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
-- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out pulls back from it, and the next shot grows from small to fill the frame.", "enum": ["in", "out"], "title": "Way", "type": "string"}
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the zoom runs over the whole length, into the cut and out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
-- `fill`: {"default": "black", "description": "What shows around a shot smaller than the frame, with way out.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
+- `x`: {"default": 0.5, "description": "The point zoomed into or away from, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed into or away from, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut, or smaller with way out.", "maximum": 8, "minimum": 1.1, "type": "number"}
+- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "type": "number"}
+- `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out pulls back from it, and the next shot grows from small to fill the frame.", "enum": ["in", "out"], "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the zoom runs over the whole length, into the cut and out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it."}
+- `fill`: {"default": "black", "description": "What shows around a shot smaller than the frame, with way out.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
 
 Examples:
 
@@ -2817,17 +2754,21 @@ Settings of each matte that an edit can use.
 
 A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or `{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, swings back and comes to rest on it. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
+Settings that most mattes take, listed for each one only by name:
+
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "type": "number"}
+
 ### band
 
 A band that opens both ways from a line through a point: a bar that grows, a barn door.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
-- `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2839,16 +2780,13 @@ Examples:
 
 White inside the window that the gate effect leaves open, black outside: a box with round corners that holds still. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `ratio`: {"anyOf": [{"maximum": 5, "minimum": 0.2, "type": "number"}, {"type": "null"}], "default": null, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale. null is the shape of the frame, or of the inset's box.", "title": "Ratio"}
-- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "maximum": 1, "minimum": 0.05, "title": "Scale", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "title": "Round", "type": "number"}
-- `pair`: {"default": 0, "description": "Above 0 there are two windows side by side, as through binoculars: the part of a window's width that their centres are apart. The open part is both together.", "maximum": 1, "minimum": 0, "title": "Pair", "type": "number"}
+- `ratio`: {"anyOf": [{"maximum": 5, "minimum": 0.2, "type": "number"}, {"type": "null"}], "default": null, "description": "Width over height of the window. The window is the largest of this ratio that fits the frame, times scale. null is the shape of the frame, or of the inset's box."}
+- `scale`: {"default": 1, "description": "Size of the window, as a part of the largest that fits.", "maximum": 1, "minimum": 0.05, "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the window, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the window, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `round`: {"default": 0, "description": "Corner radius, as a part of half the window's shorter side.", "maximum": 1, "minimum": 0, "type": "number"}
+- `pair`: {"default": 0, "description": "Above 0 there are two windows side by side, as through binoculars: the part of a window's width that their centres are apart. The open part is both together.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2859,18 +2797,15 @@ Examples:
 
 Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `size`: {"default": 0.2, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.01, "title": "Size", "type": "number"}
-- `detail`: {"default": 0.5, "description": "How much finer structure: 0 is smooth blobs, 1 is ragged.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
-- `edge`: {"default": 0.05, "description": "How soft the boundary is, as a part of the opening. 0 is sharp.", "maximum": 0.5, "minimum": 0, "title": "Edge", "type": "number"}
-- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the way the opening also travels: 0 is to the right, 90 is down. Left out: no direction.", "title": "Angle"}
-- `spread`: {"default": 0.3, "description": "With angle or x and y: how ragged the front is. 0 is a straight wipe or a clean circle, 1 has no direction at all.", "maximum": 1, "minimum": 0, "title": "Spread", "type": "number"}
-- `x`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With y: it opens outwards from here, from the left edge.", "title": "X"}
-- `y`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With x: it opens outwards from here, from the top edge.", "title": "Y"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+- `size`: {"default": 0.2, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.01, "type": "number"}
+- `detail`: {"default": 0.5, "description": "How much finer structure: 0 is smooth blobs, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
+- `edge`: {"default": 0.05, "description": "How soft the boundary is, as a part of the opening. 0 is sharp.", "maximum": 0.5, "minimum": 0, "type": "number"}
+- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Degrees, clockwise, of the way the opening also travels: 0 is to the right, 90 is down. Left out: no direction."}
+- `spread`: {"default": 0.3, "description": "With angle or x and y: how ragged the front is. 0 is a straight wipe or a clean circle, 1 has no direction at all.", "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With y: it opens outwards from here, from the left edge."}
+- `y`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With x: it opens outwards from here, from the top edge."}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2882,13 +2817,10 @@ Examples:
 
 A circle or a box that grows from a point.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "title": "Shape", "type": "string"}
-- `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "type": "string"}
+- `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2899,20 +2831,17 @@ Examples:
 
 A dividing line across the inset that a point pulls like a string, such as a walker who drags the edge of a split screen. It runs from both ends of the box to the pulled point, straight or as a soft hump (swell), or lies over the cut-out of another inset (over), and once let go relaxes back to rest. Keys of rest move the whole line, and waves ripple it. White on one side of the line. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `line`: {"default": "upright", "description": "upright: white on the right of the line, pulled by x and held at the height y. level: white below the line, pulled by y and held at x. The mask's invert gives the other side.", "enum": ["upright", "level"], "title": "Line", "type": "string"}
-- `rest`: {"default": 0.5, "description": "Where the line stands: a part of the box's width (upright) or height (level), 0 to 1, or keys in reel time from -0.5 to 1.5, which move the whole line, also out of the box.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Rest", "type": "number"}
-- `x`: {"default": null, "description": "The point that pulls an upright line, across the box from its left, 0 to 1, or keys in reel time, as pmag object-keys gives them. When x or rest has keys, the line stays at rest until the two meet, then follows x up to its last key, where it is let go; with one number for x it is never let go. Left out: 0.5, or with keys of rest nothing pulls. On a level line it is where the line is held, 0.5 if left out.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
-- `y`: {"default": null, "description": "The same point down the box from its top. It pulls a level line as x pulls an upright one, and holds an upright one.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
-- `round`: {"default": 0.01, "description": "How round the corner at the held point is, a part of the box's height. Not with swell.", "maximum": 0.5, "minimum": 0, "title": "Round", "type": "number"}
-- `settle`: {"default": 0.8, "description": "Seconds the line takes to come to rest after it is let go, without swinging past. 0 is at once.", "maximum": 5, "minimum": 0, "title": "Settle", "type": "number"}
-- `slips`: {"anyOf": [{"exclusiveMinimum": 0, "maximum": 1, "type": "number"}, {"type": "null"}], "default": null, "description": "The line slips off the point once it is pulled this far, a part of the box's height, and settles from there, like a plucked string.", "title": "Slips"}
-- `swell`: {"anyOf": [{"maximum": 1, "minimum": 0.02, "type": "number"}, {"type": "null"}], "default": null, "description": "Pull a soft hump instead of a corner: its width to each side of the held point, a part of the line's length. A wide one, over 0.3, moves the ends of the line too.", "title": "Swell"}
+- `line`: {"default": "upright", "description": "upright: white on the right of the line, pulled by x and held at the height y. level: white below the line, pulled by y and held at x. The mask's invert gives the other side.", "enum": ["upright", "level"], "type": "string"}
+- `rest`: {"default": 0.5, "description": "Where the line stands: a part of the box's width (upright) or height (level), 0 to 1, or keys in reel time from -0.5 to 1.5, which move the whole line, also out of the box.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `x`: {"default": null, "description": "The point that pulls an upright line, across the box from its left, 0 to 1, or keys in reel time, as pmag object-keys gives them. When x or rest has keys, the line stays at rest until the two meet, then follows x up to its last key, where it is let go; with one number for x it is never let go. Left out: 0.5, or with keys of rest nothing pulls. On a level line it is where the line is held, 0.5 if left out.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `y`: {"default": null, "description": "The same point down the box from its top. It pulls a level line as x pulls an upright one, and holds an upright one.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "type": "number"}
+- `round`: {"default": 0.01, "description": "How round the corner at the held point is, a part of the box's height. Not with swell.", "maximum": 0.5, "minimum": 0, "type": "number"}
+- `settle`: {"default": 0.8, "description": "Seconds the line takes to come to rest after it is let go, without swinging past. 0 is at once.", "maximum": 5, "minimum": 0, "type": "number"}
+- `slips`: {"anyOf": [{"exclusiveMinimum": 0, "maximum": 1, "type": "number"}, {"type": "null"}], "default": null, "description": "The line slips off the point once it is pulled this far, a part of the box's height, and settles from there, like a plucked string."}
+- `swell`: {"anyOf": [{"maximum": 1, "minimum": 0.02, "type": "number"}, {"type": "null"}], "default": null, "description": "Pull a soft hump instead of a corner: its width to each side of the held point, a part of the line's length. A wide one, over 0.3, moves the ends of the line too."}
 - `waves`: {"anyOf": [{"$ref": "#/$defs/Waves"}, {"type": "null"}], "default": null, "description": "{height, length, seconds}: a slow ripple along the whole line, pulled or not. height: how far to each side, a part of the box's height, up to 0.05 (0.004). length: between crests, a part of the box's height, 0.02 to 1 (0.15). seconds: a crest moves one length in this time, 0.2 to 20 (2). {} takes the values in brackets."}
 - `over`: {"anyOf": [{"$ref": "#/$defs/Over"}, {"type": "null"}], "default": null, "description": "{inset, side, gap, until}: the line lies over the whole outline of the cut-out of another inset, where that inset shows it on each frame, instead of being pulled by a point. It is straight from each end to the cut-out, and straight again once rest has passed it. rest may have keys. Not with the pulled axis (x upright, y level), slips or swell. The line's box must fill the frame, or the inset has \"matte_over\": \"frame\". In a placed technique inset counts the technique's own insets."}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2925,15 +2854,12 @@ Examples:
 
 Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
-- `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
-- `ahead`: {"anyOf": [{"enum": ["left", "right", "up", "down"], "type": "string"}, {"type": "null"}], "default": null, "description": "Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash.", "title": "Ahead"}
-- `smooth`: {"default": 0.2, "description": "Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.", "maximum": 1, "minimum": 0, "title": "Smooth", "type": "number"}
-- `fine`: {"default": true, "description": "The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.", "title": "Fine", "type": "boolean"}
+- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "type": "array"}
+- `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ahead`: {"anyOf": [{"enum": ["left", "right", "up", "down"], "type": "string"}, {"type": "null"}], "default": null, "description": "Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash."}
+- `smooth`: {"default": 0.2, "description": "Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.", "maximum": 1, "minimum": 0, "type": "number"}
+- `fine`: {"default": true, "description": "The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.", "type": "boolean"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2944,21 +2870,18 @@ Examples:
 
 The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
-- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
-- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
-- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
-- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
-- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
-- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
-- `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "title": "Margin", "type": "number"}
-- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "title": "Grow", "type": "boolean"}
+- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "type": "string"}
+- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "type": "string"}
+- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "type": "number"}
+- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
+- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "type": "string"}
+- `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "type": "number"}
+- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "type": "boolean"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -2970,24 +2893,21 @@ Examples:
 
 Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `columns`: {"default": 4, "description": "With layout grid: tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
-- `rows`: {"default": 4, "description": "With layout grid: tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
+- `columns`: {"default": 4, "description": "With layout grid: tiles across.", "maximum": 24, "minimum": 1, "type": "integer"}
+- `rows`: {"default": 4, "description": "With layout grid: tiles down.", "maximum": 24, "minimum": 1, "type": "integer"}
 - `order`: {"$ref": "#/$defs/OrderName", "default": "random", "description": "Which go first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, from the point x, y, or list (sequence first, then the rest in rows)."}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
-- `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn.", "maximum": 1, "minimum": 0, "title": "Stagger", "type": "number"}
-- `x`: {"default": 0.5, "description": "With order from: its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "With order from: its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `reverse`: {"default": false, "description": "Turn the order around: the last tile goes first.", "title": "Reverse", "type": "boolean"}
-- `sequence`: {"default": [], "description": "With order list: the tiles that go first, in turn.", "items": {"description": "[column, row], counted from 1.", "items": {"type": "integer"}, "maxItems": 2, "minItems": 2, "type": "array"}, "title": "Sequence", "type": "array"}
-- `together`: {"default": 1, "description": "How many land at the same time, in order.", "maximum": 576, "minimum": 1, "title": "Together", "type": "integer"}
-- `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre, and order list is grid only.", "enum": ["grid", "scatter"], "title": "Layout", "type": "string"}
-- `count`: {"default": 16, "description": "With layout scatter: how many blocks.", "maximum": 576, "minimum": 2, "title": "Count", "type": "integer"}
-- `strips`: {"default": 1, "description": "Each tile or block opens as this many level strips, each at its own time (see seed) inside the tile's opening. 1 opens it whole.", "maximum": 12, "minimum": 1, "title": "Strips", "type": "integer"}
-- `strip_share`: {"default": 0.3, "description": "With strips: how much of a tile's opening one strip takes to open. 1 opens all the strips together over the whole of it.", "maximum": 1, "minimum": 0.05, "title": "Strip Share", "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn.", "maximum": 1, "minimum": 0, "type": "number"}
+- `x`: {"default": 0.5, "description": "With order from: its point, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "With order from: its point, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
+- `reverse`: {"default": false, "description": "Turn the order around: the last tile goes first.", "type": "boolean"}
+- `sequence`: {"default": [], "description": "With order list: the tiles that go first, in turn.", "items": {"description": "[column, row], counted from 1.", "items": {"type": "integer"}, "maxItems": 2, "minItems": 2, "type": "array"}, "type": "array"}
+- `together`: {"default": 1, "description": "How many land at the same time, in order.", "maximum": 576, "minimum": 1, "type": "integer"}
+- `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre, and order list is grid only.", "enum": ["grid", "scatter"], "type": "string"}
+- `count`: {"default": 16, "description": "With layout scatter: how many blocks.", "maximum": 576, "minimum": 2, "type": "integer"}
+- `strips`: {"default": 1, "description": "Each tile or block opens as this many level strips, each at its own time (see seed) inside the tile's opening. 1 opens it whole.", "maximum": 12, "minimum": 1, "type": "integer"}
+- `strip_share`: {"default": 0.3, "description": "With strips: how much of a tile's opening one strip takes to open. 1 opens all the strips together over the whole of it.", "maximum": 1, "minimum": 0.05, "type": "number"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -3003,11 +2923,8 @@ Examples:
 
 A straight edge at any angle.
 
-- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
-- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "type": "number"}
+- Shared: ease, way, from, to
 
 Examples:
 
@@ -3024,10 +2941,10 @@ A setting marked `keyed` is one number, or a list of keys that move it over time
 
 Zoom, centre and turn of the view: a punch-in, a slow push, a pan or a turn.
 
-- `zoom`: {"default": 1, "description": "How much the view is magnified. 1 is the framed picture.", "keyed": true, "maximum": 8, "minimum": 0.25, "title": "Zoom", "type": "number"}
-- `x`: {"default": 0.5, "description": "The centre of the view, from the left edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The centre of the view, from the top edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `rotation`: {"default": 0, "description": "The turn of the picture in degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `zoom`: {"default": 1, "description": "How much the view is magnified. 1 is the framed picture.", "keyed": true, "maximum": 8, "minimum": 0.25, "type": "number"}
+- `x`: {"default": 0.5, "description": "The centre of the view, from the left edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "The centre of the view, from the top edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `rotation`: {"default": 0, "description": "The turn of the picture in degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
 
 Examples:
 
@@ -3039,10 +2956,10 @@ Examples:
 
 Moves the view along a smooth random path: a hand-held look, a hit, a rumble.
 
-- `amount`: {"default": 0, "description": "The largest move of the view, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Amount", "type": "number"}
-- `speed`: {"default": 6, "description": "How many times a second the view moves.", "maximum": 30, "minimum": 0.1, "title": "Speed", "type": "number"}
-- `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "keyed": true, "maximum": 10, "minimum": 0, "title": "Turn", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed gives the same shake.", "minimum": 0, "title": "Seed", "type": "integer"}
+- `amount`: {"default": 0, "description": "The largest move of the view, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "type": "number"}
+- `speed`: {"default": 6, "description": "How many times a second the view moves.", "maximum": 30, "minimum": 0.1, "type": "number"}
+- `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "keyed": true, "maximum": 10, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed gives the same shake.", "minimum": 0, "type": "integer"}
 
 Examples:
 
