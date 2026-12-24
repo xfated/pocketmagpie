@@ -281,10 +281,25 @@ def packages() -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
-def _uses_installed_fonts(use: effects.Use) -> bool:
-    fonts = (use.settings["font"], *use.settings.get("fonts", ()))
-    may_lack_letters = not use.settings["words"].isascii()
+def _uses_installed_fonts(fonts: Iterable[str], words: Iterable[str]) -> bool:
+    may_lack_letters = not all(each.isascii() for each in words)
     return may_lack_letters or any(font_set.name_in_set(each) is None for each in fonts)
+
+
+def _text_effect_uses_installed_fonts(use: effects.Use) -> bool:
+    fonts = (use.settings["font"], *use.settings.get("fonts", ()))
+    return _uses_installed_fonts(fonts, [use.settings["words"]])
+
+
+def _front_page_uses_installed_fonts(settings: dict[str, Any]) -> bool:
+    words = [
+        settings["name"],
+        *settings["headline"],
+        *settings["line"],
+        *(each[part] for each in settings["stories"] for part in ("title", "text")),
+        *settings["captions"],
+    ]
+    return _uses_installed_fonts((settings["font"], settings["body_font"]), words)
 
 
 def not_exact(cut: Revision, where: Environment) -> list[str]:
@@ -294,8 +309,17 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
             "closely, not the bytes."
         )
-    if making_of.draws_labels(cut) or any(
-        use.effect == "text" and _uses_installed_fonts(use) for use in cut.effects
+    if (
+        making_of.draws_labels(cut)
+        or any(
+            use.effect == "text" and _text_effect_uses_installed_fonts(use)
+            for use in cut.effects
+        )
+        or any(
+            clip.then.transition == "front_page"
+            and _front_page_uses_installed_fonts(clip.then.settings)
+            for clip in cut.clips
+        )
     ):
         found.append(
             "Text outside the font set, or with letters its font lacks, is drawn "

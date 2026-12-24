@@ -7,6 +7,8 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import AfterValidator, BeforeValidator, Field
 
+from pocketmagpie import colour as colours
+from pocketmagpie.effects.base import looped_still
 from pocketmagpie.keys import (
     UNIT,
     Ease,
@@ -86,6 +88,7 @@ def transition[F: Callable[..., str]](
     length: Seconds | None = None,
     shots_needed: int = 1,
     reads_earlier_shots: bool = False,
+    draws_text: bool = False,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         return TRANSITIONS.register(
@@ -95,6 +98,7 @@ def transition[F: Callable[..., str]](
             length=length,
             shots_needed=shots_needed,
             reads_earlier_shots=reads_earlier_shots,
+            draws_text=draws_text,
         )(make)
 
     return add
@@ -113,6 +117,10 @@ def reads_earlier_shots(name: str) -> bool:
     return bool(find(name).extra["reads_earlier_shots"])
 
 
+def draws_text(name: str) -> bool:
+    return bool(find(name).extra["draws_text"])
+
+
 def shots_needed(name: str) -> int:
     return int(find(name).extra["shots_needed"])
 
@@ -125,6 +133,13 @@ def off_the_frame(angle: float) -> tuple[float, float]:
 
 # A curve ends just short of 1, and overlay and crop cut down to whole pixels.
 CURVE_STEPS = 10000
+
+
+def still_input(on: Window, path: Path, pixels: str) -> str:
+    return (
+        f"{colours.movie_filter(path)},format={pixels},{looped_still(on.fps)},"
+        f"trim=end_frame={on.frames}"
+    )
 
 
 def frame_by_time(fps: float) -> str:

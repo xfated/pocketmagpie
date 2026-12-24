@@ -18,7 +18,12 @@ from test_insets import (
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.compose import Through, _cut_out_enlarged, _outlined
+from pocketmagpie.compose import (
+    NoiseStill,
+    Through,
+    _cut_out_enlarged,
+    _outlined,
+)
 from pocketmagpie.insets import Outline
 from pocketmagpie.steady import Held
 from pocketmagpie.tools import run_tool
@@ -104,12 +109,13 @@ def test_an_outline_comes_back_from_what_build_prints(folder):
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
-def grown_by_its_line(tmp_path, cut_out, enlarged):
+def grown_by_its_line(tmp_path, cut_out, enlarged, torn=0):
     small = tmp_path / "cut-out.png"
     cv2.imwrite(str(small), np.uint8(cut_out) * 255)
     matte = "[0:V:0]scale=300:600:flags=bilinear,format=gray"
-    line = Outline(width=0.0025)
-    _, grown = _outlined("null", matte, line, 1280, "edge", "", enlarged)
+    line = Outline(width=0.0025, torn=torn)
+    still = NoiseStill((300, 600), tmp_path, 30)
+    _, grown = _outlined("null", matte, line, 1280, "edge", "", enlarged, still)
     unused = "[edge_core]nullsink"
     raw = run_tool(
         "ffmpeg",
@@ -133,6 +139,13 @@ def test_a_thin_part_of_a_cut_out_that_is_not_enlarged_keeps_its_line(tmp_path):
     assert grown_by_its_line(tmp_path, strip, enlarged=1).sum(axis=1).min() > 4
 
 
+def test_a_torn_line_never_lies_inside_a_small_part_of_the_matte(tmp_path):
+    rows, columns = np.mgrid[:600, :300]
+    specks = (rows % 25 < 3) & (columns % 25 < 3)
+    lit = grown_by_its_line(tmp_path, specks, enlarged=1, torn=1)
+    assert lit[specks[100:500]].min() > 0.99
+
+
 @pytest.mark.parametrize(
     ("scale", "cells", "steady", "enlarged"),
     [
@@ -150,3 +163,35 @@ def test_a_cut_out_is_enlarged_by_how_large_it_is_drawn(scale, cells, steady, en
     framing = Through((0, 0, 1, 1), drawn, "0:0", False)
     inset = SimpleNamespace(matte=matte, steady=steady)
     assert _cut_out_enlarged(inset, file, framing) == pytest.approx(enlarged, abs=0.01)
+
+
+@pytest.mark.parametrize("over", ["box", "frame"])
+def test_a_torn_line_lies_outside_the_matte_and_is_ragged(folder, over):
+    outline = {"width": 0.02, "torn": 0.6}
+    frames = rendered(split_screen(outline=outline, matte_over=over))
+    rows = frames[AT, 80:240]
+    lit = white(rows)
+    assert not lit[:, EDGE_COLUMN + 2 :].any()
+    assert lit[:, EDGE_COLUMN - 1].all()
+    outer = lit.argmax(axis=1)
+    assert np.mean(EDGE_COLUMN - outer) == pytest.approx(0.02 * FRAME_HIGH, abs=2)
+    assert outer.std() > 0.7
+    assert named_colour(rows[80, EDGE_COLUMN + 3]) == "green"
+    assert all(named_colour(row[at - 4]) == "red" for row, at in zip(rows, outer))
+
+
+@pytest.mark.parametrize("edge", [0, 1])
+def test_no_torn_line_is_drawn_along_the_edge_of_the_box(folder, edge):
+    outline = {"width": 0.02, "torn": 1}
+    frames = rendered(split_screen(edge, outline=outline))
+    assert not white(frames[AT]).any()
+
+
+def test_a_torn_line_and_a_print_come_back_from_what_build_prints(folder):
+    plan = split_screen(outline={"torn": 0.5}, print={"grey": 0.2})
+    built = pmag("build", json.dumps(plan))
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    inset = json.loads(printed)["insets"][0]
+    assert inset["outline"] == {"torn": 0.5}
+    assert inset["print"] == {"grey": 0.2}
+    assert pmag("build", printed)["revision"] == built["revision"]

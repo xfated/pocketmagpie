@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
 from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
+from pocketmagpie.effects.halftone import Print
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
@@ -166,6 +167,12 @@ class Outline(State):
         "largest scale.",
     )
     colour: Colour = "white"
+    torn: Fraction = Field(
+        default=0,
+        exclude_if=lambda torn: torn == 0,
+        description="0 is a clean line; above it, the edge of torn paper, and how "
+        "ragged.",
+    )
 
 
 class Paint(State):
@@ -276,6 +283,7 @@ class Inset(State):
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
+    print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
 
     @property
     def mattes(self) -> list[Mask]:

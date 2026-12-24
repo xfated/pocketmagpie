@@ -1,6 +1,9 @@
+from functools import partial
+
 import numpy as np
 import pytest
 from looks import joined, layer_frames
+from looks import shot as whole_shot
 
 from pocketmagpie import transitions
 from pocketmagpie.layers import paper as drawing
@@ -9,14 +12,11 @@ from pocketmagpie.layers import tear as torn
 SIZE = (90, 160)
 FRAMES = 12
 BEFORE, NEXT = "testsrc2=rate=30", "color=c=#204080"
+shot = partial(whole_shot, frames=FRAMES)
 
 
 def torn_frames(cache, before=BEFORE, frame=SIZE, **settings) -> np.ndarray:
     return joined(cache, "tear", before, NEXT, frame=frame, frames=FRAMES, **settings)
-
-
-def shot(cache, source, frame=SIZE) -> np.ndarray:
-    return joined(cache, "cut", source, source, frame=frame, frames=FRAMES)
 
 
 def is_next(cache, frame: np.ndarray) -> np.ndarray:

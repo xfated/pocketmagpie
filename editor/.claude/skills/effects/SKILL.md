@@ -132,8 +132,8 @@ what the idea needs, build it from the parts below and look at it.
 transition or a matte, and `pmag moves <name> --json` those of a move. What `shared_settings`
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
-- **Transitions:** cut, dip, burn, dive, drops, mix, outlines, pass_light, planet, push, reveal (a
-  matte), silk, slide, tear, tide, wall, zoom.
+- **Transitions:** cut, dip, burn, dive, drops, front_page, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
+  matte), silk, slide, strips, tear, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls) and subject (a real object).
@@ -219,6 +219,10 @@ Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the
 - **Water fills the next scene**: a waterfall pours into the lower scene until the frame is under water
 - **Caught on a head**: the next scene comes down like a blind and drapes over someone, who is left standing in it
 - **Flying light**: the subject shrinks to a spark that flies and grows into the next subject. From and into clear outlines
+- **Torn opening**: paper sheets pop up behind a person, and the next shot opens through them. From someone near the camera, into a very different place
+- **Paper stars behind a newsprint cut-out**: the subject freezes as a newspaper picture while torn stars open the next shot. From an animal or a pose, on a strong beat
+- **Torn newspaper strips**: the next shot arrives as torn strips of newsprint, then turns to colour. Into one clear subject
+- **Front page**: the shot becomes a photo in a newspaper, and the view dives into another photo. For news the story has, such as an arrival
 
 ### With a person or thing cut out
 Read `cut-outs.md` first.

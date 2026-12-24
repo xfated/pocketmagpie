@@ -1,6 +1,10 @@
 import numpy as np
 import pytest
-from looks import look_frames, made_filter, through_effect
+from contracts.checks import FPS, rgb_frames
+from looks import TO_RGB, look_frames, made_filter, through_effect
+
+from pocketmagpie import effects
+from pocketmagpie.effects.halftone import Print, print_filters
 
 MID = "#808080"
 
@@ -104,3 +108,82 @@ def test_the_frames_around_the_print_are_the_shot_to_the_level(tmp_path, strengt
     )
     assert (out[:10] == clip[:10]).all() and (out[20:] == clip[20:]).all()
     assert all((out[n] != clip[n]).mean() > 0.05 for n in range(10, 20))
+
+
+def test_grey_keeps_the_smooth_picture_under_the_dots(tmp_path):
+    dots, mixed, smooth = (
+        printed(tmp_path, "#606060", size=0.05, grey=grey) for grey in (0, 0.4, 1)
+    )
+    assert smooth.std() < 1 and smooth.mean() == pytest.approx(96, abs=4)
+    assert np.abs(mixed - (0.6 * dots + 0.4 * smooth)).max() <= 2
+
+
+def test_no_grey_is_not_saved():
+    assert "grey" not in effects.check("halftone", {"grey": 0})
+    assert effects.check("halftone", {"grey": 0.4})["grey"] == 0.4
+
+
+def test_a_print_is_the_effect_as_a_chain_for_any_picture(tmp_path):
+    made = Print(size=0.05)
+    chain = print_filters(made, (96, 64), 64, FPS, tmp_path, "one")
+    look = f"testsrc2=s=96x64:r={FPS}:d=1"
+    arguments = ["-f", "lavfi", "-i", look, "-vf", f"{TO_RGB},{chain}"]
+    [by_print] = rgb_frames(arguments, 96, 64, 1)
+    [by_effect] = look_frames(
+        "halftone",
+        96,
+        frame_height=64,
+        frames=1,
+        source="testsrc2",
+        cache=tmp_path,
+        **made.model_dump(),
+    )
+    assert (by_print == by_effect).all()
+
+
+def test_detail_brings_up_fine_texture_and_leaves_flat_tones(tmp_path):
+    def tones(detail, painted="null"):
+        return look_frames(
+            "halftone",
+            480,
+            "#606060",
+            frames=1,
+            painted=painted,
+            cache=tmp_path,
+            grey=1,
+            detail=detail,
+        )[0]
+
+    faint = "geq=r='96+16*sin(X)':g='96+16*sin(X)':b='96+16*sin(X)'"
+    assert tones(0.7, faint).std() > 1.5 * tones(0, faint).std()
+    assert np.abs(tones(0.7) - tones(0)).max() <= 2
+    assert "detail" not in effects.check("halftone", {"detail": 0})
+
+
+def square(inside: int, outside: int, half: int) -> str:
+    level = f"'if(lt(max(abs(X-W/2),abs(Y-H/2)),{half}),{inside},{outside})'"
+    return f"geq=r={level}:g={level}:b={level}"
+
+
+def smooth_tones(tmp_path, painted: str, contrast: float) -> np.ndarray:
+    return look_frames(
+        "halftone",
+        480,
+        frames=1,
+        painted=painted,
+        cache=tmp_path,
+        grey=1,
+        contrast=contrast,
+    )[0][..., 1].astype(int)
+
+
+def test_contrast_pushes_a_tone_away_from_what_is_round_it(tmp_path):
+    painted = square(128, 96, 8)
+    plain, pushed = (smooth_tones(tmp_path, painted, each) for each in (0, 0.6))
+    assert plain[240, 240] - plain[20, 20] == pytest.approx(32, abs=3)
+    assert pushed[240, 240] - pushed[20, 20] == pytest.approx(61, abs=6)
+    assert "contrast" not in effects.check("halftone", {"contrast": 0})
+
+
+def test_contrast_keeps_a_bright_speck_in_the_dark_white(tmp_path):
+    assert smooth_tones(tmp_path, square(255, 0, 3), 0.1)[240, 240] > 250

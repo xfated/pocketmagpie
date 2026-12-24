@@ -100,7 +100,7 @@ def through_effect(
     return rgb_frames(command, wide, tall, fed=clip.tobytes())
 
 
-def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings):
+def joined(cache, name, before, after, /, *, frame=(90, 160), frames=12, **settings):
     width, height = frame
     on = Window(width, height, FPS, frames, cache)
     graph = transitions.graph(Then(transition=name, settings=settings), on)
@@ -119,3 +119,7 @@ def joined(cache, name, before, after, *, frame=(90, 160), frames=12, **settings
 
 def flat(colour):
     return f"color=c={colour}"
+
+
+def shot(cache, source, frame=(90, 160), *, frames) -> np.ndarray:
+    return joined(cache, "cut", source, source, frame=frame, frames=frames)

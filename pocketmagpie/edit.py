@@ -59,6 +59,7 @@ from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
+from pocketmagpie.effects.halftone import Print
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, check_key_order
 from pocketmagpie.making_of import MakingOf
@@ -341,15 +342,28 @@ class Laid(State):
     )
     outline: insets.Outline | None = Field(
         default=None,
-        description="{width, colour}: a line along the edge of the inset's matte, over "
+        description="{width, colour, torn}: a line along the edge of the inset's matte, over "
         "its picture and under later insets. width is a part of the frame's height at "
         "the box's largest scale (0.0015, at most 0.02), colour white; {} takes both. None where the matte "
-        "meets the edge of the box. Needs a matte without soft.",
+        "meets the edge of the box. torn (0) above 0 makes it the edge of torn paper, the "
+        "higher the more ragged: the whole line then lies outside the matte, as on a "
+        "paper cut-out. A width of 0.008 reads as paper. Needs a matte without soft.",
     )
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
         "after it. An inset does not take the grade or zones of a shot of the same clip.",
+    )
+    print: Print | None = Field(
+        default=None,
+        description="{size, angle, ink, paper, grey, contrast, detail}: the inset's "
+        "picture is printed as dots, like newsprint, after its grade. size is from one "
+        "dot to the next, a part of the frame's height (0.006), angle the turn of the "
+        "rows (45), ink and paper the two colours, grey how much of the smooth picture "
+        "stays under the dots (0.4, so faces keep their shape), contrast how far lights "
+        "and darks are pushed away from the tones round them (0.6), detail how much fine "
+        "detail is brought up (0.4, so fur reads); {} takes the defaults. Not with "
+        "paint or fill.",
     )
     out: float | None = Field(
         default=None,
@@ -646,6 +660,7 @@ def _printed_inset(
         "paint": inset.paint,
         "outline": inset.outline,
         "grade": inset.grade,
+        "print": inset.print,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -1244,7 +1259,7 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
             "paint needs a picture that holds still. "
             'Fix: set "freeze": true to paint the frame at in'
         )
-    for name in ("matte", "fill", "flash", "moves"):
+    for name in ("matte", "fill", "flash", "moves", "print"):
         if getattr(each, name):
             return f"{name} is not allowed with paint. Fix: leave out {name}, or paint"
     if paint.sketch and paint.kind != "oil":
@@ -1311,6 +1326,12 @@ def _outline_problem(each: Laid) -> str | None:
             "outline is not allowed with a soft matte, which has no edge to draw. "
             "Fix: leave out soft, or outline"
         )
+    return None
+
+
+def _print_problem(each: Laid) -> str | None:
+    if each.print and each.fill:
+        return "print is not allowed with fill. Fix: leave out print, or fill"
     return None
 
 
@@ -1424,6 +1445,7 @@ def _inset(
         or _matte_over_problem(each)
         or _shadow_problem(each)
         or _outline_problem(each)
+        or _print_problem(each)
         or _soft_problem(each)
     ):
         return refuse(problem)
@@ -1498,6 +1520,7 @@ def _inset(
             "paint": each.paint,
             "outline": each.outline,
             "grade": each.grade,
+            "print": each.print,
             "crops": each.crops,
         }
     )

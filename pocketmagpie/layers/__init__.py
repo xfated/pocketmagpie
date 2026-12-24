@@ -38,6 +38,31 @@ def cached_layer(
     return output
 
 
+def cached_still(
+    name: str,
+    made_from: object,
+    version: int,
+    draw: Callable[[], np.ndarray],
+    size: tuple[int, int],
+    fps: float,
+    cache: Path,
+    pixels: str,
+) -> Path:
+    return cached_layer(
+        name,
+        [made_from, size, fps, version],
+        (draw().tobytes() for _ in range(1)),
+        size,
+        fps,
+        cache,
+        pixels,
+    )
+
+
+def even_up(length: float) -> int:
+    return 2 * math.ceil(length / 2)
+
+
 HASH_SEEDS = [0x9E3779B97F4A7C15, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9]
 HASH_STEPS = [(30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)]
 

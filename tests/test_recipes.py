@@ -9,7 +9,7 @@ import pytest
 from helpers import CLICKS, cut, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import recipes
+from pocketmagpie import recipes, transitions
 from pocketmagpie.assemble import Edit, Head, load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Collage
@@ -579,6 +579,34 @@ def test_a_video_that_is_not_bit_exact_or_draws_text_says_so(folder):
     assert found[1].startswith("Text outside the font set")
     plain = where.model_copy(update={"encoder": "libx264"})
     assert recipes.not_exact(SimpleNamespace(effects=[], clips=[]), plain) == []
+
+
+@pytest.mark.parametrize(
+    ("changed", "says"),
+    [
+        ({}, False),
+        ({"font": "Helvetica"}, True),
+        ({"body_font": "Helvetica"}, True),
+        ({"captions": ["Caf\u00e9"]}, True),
+        ({"stories": [{"title": "", "text": "Caf\u00e9"}]}, True),
+    ],
+)
+def test_a_front_page_with_other_fonts_or_letters_says_so(changed, says):
+    settings = {
+        "name": "The Magpie Post",
+        "headline": ["Found"],
+        "line": [],
+        "stories": [{"title": "", "text": "Nothing else happened."}],
+        "captions": [],
+        "font": "Playfair Display Black",
+        "body_font": "Playfair Display",
+    }
+    then = transitions.Then(transition="front_page", settings=settings | changed)
+    cut = SimpleNamespace(
+        effects=[], clips=[SimpleNamespace(then=then, making_of=None)]
+    )
+    where = recipes.environment().model_copy(update={"encoder": "libx264"})
+    assert bool(recipes.not_exact(cut, where)) is says
 
 
 def test_a_video_made_again_with_other_bytes_gets_a_new_recipe(folder, video):
