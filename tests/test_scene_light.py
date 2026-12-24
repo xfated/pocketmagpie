@@ -129,6 +129,15 @@ def test_a_dark_scene_gives_its_cast_as_strongly_as_a_bright_one():
     assert found == pytest.approx([0.8, 0.8], abs=0.15)
 
 
+def test_blue_dusk_makes_a_daylight_picture_bluer_not_orange():
+    noise = np.random.default_rng(5).normal(0, 0.05, (3000, 3))
+    half = np.arange(3000)[:, None] % 2
+    day = np.where(half, (0.45, 0.6, 0.85), (0.3, 0.38, 0.2)) + noise
+    dusk = np.array((0.12, 0.15, 0.24)) + noise / 3
+    found = matching_grade([day], [dusk])
+    assert found.exposure < -1 and found.warmth < -0.3
+
+
 def test_a_last_moment_of_a_clip_is_measured_there_and_not_at_its_start():
     video = SimpleNamespace(start=0, duration=4, fps=30)
     clip = SimpleNamespace(in_=3, out=4, speed=1, reverse=True, freeze=False)

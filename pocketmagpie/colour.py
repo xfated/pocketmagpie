@@ -61,7 +61,6 @@ GRADE_LUT_POINTS = 33
 # Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
 # saturation made the colours of the clothes garish, so it stays out.
 TONE_LIMITS = {"exposure": 2.0, "contrast": 1.0}
-CAST_LIMITS = {"warmth": 1.0, "tint": 1.0}
 STRENGTH_PENALTY = 0.001
 MATCHED_PIXELS = 4000
 FINEST_STEP = 1 / 32
@@ -116,9 +115,7 @@ def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
 
 
 def neutralising_balance(grey: NDArray[Any]) -> Balance:
-    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
-    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
-    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
+    warmth, tint = _neutralising(grey)
     return Balance(
         warmth=round(max(-1.0, min(1.0, warmth)), 3),
         tint=round(max(-1.0, min(1.0, tint)), 3),
@@ -126,33 +123,35 @@ def neutralising_balance(grey: NDArray[Any]) -> Balance:
     )
 
 
+def _neutralising(grey: NDArray[Any]) -> tuple[float, float]:
+    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
+    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
+    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
+    return warmth, tint
+
+
 def matching_grade(
     pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
 ) -> Grade:
-    sample, goal = _sample(pictures), _sample(goals)
-    lit = _nearest_grade(sample, goal, Grade(), TONE_LIMITS, _tone)
-    return _nearest_grade(sample, goal, lit, CAST_LIMITS, _cast)
+    mine, goal = _sample(pictures), _sample(goals)
+    cast, wanted_cast = (_neutralising(each.mean(axis=0)) for each in (mine, goal))
+    warmth, tint = np.clip(np.subtract(cast, wanted_cast), -1, 1).round(3).tolist()
+    return _lit_as(goal, mine, Grade(warmth=warmth, tint=tint))
 
 
-def _nearest_grade(
-    sample: NDArray[Any],
-    goal: NDArray[Any],
-    best: Grade,
-    limits: dict[str, float],
-    measure: Callable[[NDArray[Any]], NDArray[Any]],
-) -> Grade:
-    wanted = measure(goal)
+def _lit_as(goal: NDArray[Any], mine: NDArray[Any], best: Grade) -> Grade:
+    wanted = _tone_levels(goal)
 
     def distance(by: Grade) -> float:
-        strength = sum(getattr(by, name) ** 2 for name in limits)
-        off = measure(grade(sample, by)) - wanted
+        off = _tone_levels(grade(mine, by)) - wanted
+        strength = by.exposure**2 + by.contrast**2
         return float((off**2).sum() + STRENGTH_PENALTY * strength)
 
     step = 0.5
     while step >= FINEST_STEP:
         tried = [
             best.model_copy(update={name: max(-most, min(most, value))})
-            for name, most in limits.items()
+            for name, most in TONE_LIMITS.items()
             for value in (getattr(best, name) - step, getattr(best, name) + step)
         ]
         nearest = min([best, *tried], key=distance)
@@ -164,16 +163,12 @@ def _nearest_grade(
 
 def _sample(pictures: Sequence[NDArray[Any]]) -> NDArray[Any]:
     pixels = np.concatenate([picture.reshape(-1, 3) for picture in pictures])
-    return np.asarray(np.random.default_rng(0).choice(pixels, MATCHED_PIXELS))
+    chosen = np.random.default_rng(0).integers(0, len(pixels), MATCHED_PIXELS)
+    return np.asarray(pixels[chosen])
 
 
-def _tone(pixels: NDArray[Any]) -> NDArray[Any]:
+def _tone_levels(pixels: NDArray[Any]) -> NDArray[Any]:
     return np.asarray(np.percentile(pixels @ LUMA, (5, 25, 50, 75, 95)))
-
-
-def _cast(pixels: NDArray[Any]) -> NDArray[Any]:
-    red, green, blue = pixels.mean(axis=0)
-    return np.array([red - green, blue - green]) / max(green, 0.01)
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:
