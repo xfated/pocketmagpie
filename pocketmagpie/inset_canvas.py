@@ -10,6 +10,7 @@ from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
 LEAST_BLURRED_MOVEMENT = 0.5
 LEAST_DEVIATION = 0.1
 SPARE_PIXELS = 1
+EVEN_SIZE_LOSES_PIXELS = 2
 
 Deviations = tuple[float, float]
 
@@ -50,6 +51,7 @@ class Canvas(NamedTuple):
     smear: list[Deviations]
     first: int
     fps: float
+    frame_size: tuple[int, int]
 
     @property
     def turns(self) -> bool:
@@ -59,9 +61,47 @@ class Canvas(NamedTuple):
     def needed(self) -> bool:
         return self.turns or any(map(any, self.smear))
 
+    def reach(self, frame: int) -> tuple[float, float]:
+        across, down = self._reach_unturned(frame)
+        if self.turns:
+            across = down = math.hypot(across, down)
+        return across, down
+
+    def _reach_unturned(self, frame: int) -> tuple[float, float]:
+        smear = self.smear[min(frame - self.first, len(self.smear) - 1)]
+        across, down = (
+            max(abs(centre), abs(1 - centre)) * edge
+            + BLUR_REACH_IN_SIGMAS * spread
+            + EVEN_SIZE_LOSES_PIXELS
+            for centre, edge, spread in zip(
+                self._centre(frame), self.frame_size, smear, strict=True
+            )
+        )
+        return across, down
+
+    def _centre(self, frame: int) -> list[float]:
+        return [
+            on_frames(keys, self.fps, POSITION)(frame)
+            for keys in (self.box.x, self.box.y)
+        ]
+
+    @property
+    def _cut_to_the_frame(self) -> bool:
+        return self.turns and self.box.enlarged_when_shown() > 1
+
+    def _held(self, picture: tuple[int, int]) -> tuple[float, float]:
+        if not self.turns:
+            return picture
+        diagonal = math.hypot(*picture)
+        if not self._cut_to_the_frame:
+            return diagonal, diagonal
+        frames = range(self.first, self.first + len(self.smear))
+        across, down = zip(*map(self._reach_unturned, frames), strict=True)
+        return min(diagonal, 2 * max(across)), min(diagonal, 2 * max(down))
+
     def size(self, picture: tuple[int, int]) -> tuple[int, int]:
         room = [math.ceil(BLUR_REACH_IN_SIGMAS * max(way)) for way in zip(*self.smear)]
-        held = [math.hypot(*picture)] * 2 if self.turns else picture
+        held = self._held(picture)
         wide, high = (
             math.ceil((edge + 2 * (reach + SPARE_PIXELS)) / 2) * 2
             for edge, reach in zip(held, room, strict=True)
@@ -70,10 +110,12 @@ class Canvas(NamedTuple):
 
     def filters(self, picture: tuple[int, int], shown: range, name: str) -> str:
         wide, high = self.size(picture)
+        if self._cut_to_the_frame:
+            wide, high = (edge + 2 * SPARE_PIXELS for edge in picture)
         return (
             f",format=gbrap,pad=w={wide}:h={high}:x='(ow-iw)/2':y='(oh-ih)/2':"
             f"color=black@0:eval=frame{self._carried_on_past_the_frame(picture)},premultiply=inplace=1"
-            f"{self._turned(shown)}{self._blurred(shown, name)},unpremultiply=inplace=1"
+            f"{self._turned(shown, picture)}{self._blurred(shown, name)},unpremultiply=inplace=1"
         )
 
     def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
@@ -97,12 +139,16 @@ class Canvas(NamedTuple):
             ]
         return f",fillborders={':'.join(sides)}:mode=smear"
 
-    def _turned(self, shown: range) -> str:
+    def _turned(self, shown: range, picture: tuple[int, int]) -> str:
         if not self.turns:
             return ""
         time = f"(t+{shown.start / self.fps:.6f})"
         degrees = expression(self.box.rotation, self.fps, ROTATION, variable=time)
-        return f",rotate=a='({degrees})*PI/180':c=black@0"
+        size = ""
+        if self._cut_to_the_frame:
+            wide, high = self.size(picture)
+            size = f":ow={wide}:oh={high}"
+        return f",rotate=a='({degrees})*PI/180'{size}:c=black@0"
 
     def _blurred(self, shown: range, name: str) -> str:
         smear = self.smear[shown.start - self.first : shown.stop - self.first]

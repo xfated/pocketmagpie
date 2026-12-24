@@ -26,7 +26,7 @@ ROTATION = Keyed(-720, 720)
 SOFT = Keyed(0, 0.1)
 LONGEST_EDGE = 4
 LARGEST_SCALE_DRAWN = 4
-MOST_FRAMES_DRAWN = 4
+LARGEST_EDGE_DRAWN_IN_FRAMES = 4
 LEAST_GROUND_DEPTH = 0.02
 
 KeyedNumber = float | list[Key]
@@ -106,7 +106,7 @@ class InsetBox(State):
         return max(timing.values(self.scale))
 
     def drawn_scale(self) -> float:
-        whole = MOST_FRAMES_DRAWN / max(self.width, self.height)
+        whole = LARGEST_EDGE_DRAWN_IN_FRAMES / max(self.width, self.height)
         return min(self.largest_scale(), max(LARGEST_SCALE_DRAWN, whole))
 
     def enlarged_when_shown(self) -> float:
@@ -187,7 +187,7 @@ class Outline(State):
         le=0.02,
         description="The width of the line, part of the frame's height, at the box's "
         "largest scale. A thin line gets thicker where an inset grows past "
-        "scale 4.",
+        "scale 4 and past 4 times the frame's width or height.",
     )
     colour: Colour = "white"
     torn: Fraction = Field(

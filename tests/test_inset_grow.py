@@ -5,7 +5,8 @@ import pytest
 from helpers import fails, pmag
 from test_insets import FPS, GRADIENT, draft_frames, folder, shots, trip
 
-from pocketmagpie.insets import SCALE
+from pocketmagpie.inset_canvas import Canvas
+from pocketmagpie.insets import SCALE, InsetBox
 from pocketmagpie.keys import Key, on_frames
 
 __all__ = ["folder", "trip"]
@@ -37,6 +38,11 @@ MOVED = {
     "y": [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 0.3}],
 }
 TURNED = {"rotation": [{"at": 0.2, "value": 0}, {"at": 0.7, "value": 50}]}
+FROM_THE_CORNER = {
+    "x": [{"at": 0.2, "value": -1}, {"at": 0.7, "value": 0.5}],
+    "y": [{"at": 0.2, "value": -0.8}, {"at": 0.7, "value": 0.5}],
+    "rotation": 20,
+}
 FADED = {"opacity": [{"at": 0.2, "value": 0.2}, {"at": 0.7, "value": 1}]}
 
 
@@ -45,10 +51,11 @@ FADED = {"opacity": [{"at": 0.2, "value": 0.2}, {"at": 0.7, "value": 1}]}
     [
         ({}, {}),
         (MOVED | TURNED, {"matte": CIRCLE}),
+        (FROM_THE_CORNER, {}),
         (MOVED | {"motion_blur": 1, "soft": 0.02}, {"matte": CIRCLE}),
         (MOVED | FADED, {"matte": CIRCLE, "outline": {"width": 0.0125}}),
     ],
-    ids=["plain", "turned", "blurred", "faded and outlined"],
+    ids=["plain", "turned", "from the corner", "blurred", "faded and outlined"],
 )
 def test_an_inset_enlarged_after_it_is_cut_looks_like_one_drawn_whole(
     folder, box, more
@@ -124,3 +131,15 @@ def test_overshoot_stays_in_the_old_range_unless_a_key_is_past_it():
     assert highest(4) == 4
     assert 3 < highest(3) <= 4
     assert highest(8) == 8
+
+
+def test_a_turned_inset_far_outside_is_drawn_only_as_wide_as_the_frame_needs():
+    box = InsetBox(
+        x=-2, y=-2, width=1, height=1, rotation=20, scale=[Key(at=0, value=16)]
+    )
+    canvas = Canvas(box, [(0, 0)], 0, FPS, (1080, 1920))
+
+    wide, high = canvas.size((13000, 13000))
+
+    assert wide < 6.1 * 1080
+    assert high < 6.1 * 1920

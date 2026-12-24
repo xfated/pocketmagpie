@@ -74,7 +74,6 @@ BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
-EVEN_SIZE_LOSES_PIXELS = 2
 PAD_SPARE_PIXELS = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
@@ -590,6 +589,10 @@ def _scaled_edge(base: float, scale: list[Key], fps: float, time: str) -> str:
     return f"max(2,trunc({base}*({expression(scale, fps, SCALE, variable=time)})/2)*2)"
 
 
+def _scaled_edge_on_frame(base: float, scale: float) -> int:
+    return max(2, math.trunc(base * scale / 2) * 2)
+
+
 def _resized(
     on: Placed,
     scene: Scene,
@@ -639,12 +642,12 @@ def _seen_around_the_middle(
     frames: range,
 ) -> list[Seen]:
     scale_on = on_frames(on.layer.inset.box.scale, scene.fps, SCALE)
-    reach_on = _reach_to_the_frame(on, scene)
+    reach_on = _canvas(on, scene).reach
 
     def seen(frame: int) -> Seen:
         cut, shown = [], []
         for edge, whole, reach in zip(base, drawn, reach_on(frame), strict=True):
-            enlarged = max(2, math.trunc(edge * scale_on(frame) / 2) * 2)
+            enlarged = _scaled_edge_on_frame(edge, scale_on(frame))
             kept = min(whole, even_up(2 * reach * whole / enlarged))
             cut.append(kept)
             shown.append(max(2, round(enlarged * kept / whole / 2) * 2))
@@ -659,7 +662,7 @@ def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
     smear: list[inset_canvas.Deviations] = [(0, 0)] * len(frames)
     if box.motion_blur or box.soft:
         smear = inset_canvas.deviations(box, frames, scene.fps, scene.frame)
-    return inset_canvas.Canvas(box, smear, frames.start, scene.fps)
+    return inset_canvas.Canvas(box, smear, frames.start, scene.fps, scene.frame)
 
 
 # overlay's enable only hides the inset after `to`. Its chain runs on, so its scale filter
@@ -770,34 +773,12 @@ def _laid_on_the_ground(
     return ground.layer(bare, lies, shape.sigma, size, room, frames, scene.fps, cache)
 
 
-def _reach_to_the_frame(
-    on: Placed, scene: Scene
-) -> Callable[[int], tuple[float, float]]:
-    box = on.layer.inset.box
-    smears = _canvas(on, scene).smear
-    centres = [on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y)]
-
-    def reach(frame: int) -> tuple[float, float]:
-        smear = smears[min(frame - on.layer.first, len(smears) - 1)]
-        across, down = (
-            max(abs(centre(frame)), abs(1 - centre(frame))) * edge
-            + shadows.BLUR_REACH_IN_SIGMAS * spread
-            + EVEN_SIZE_LOSES_PIXELS
-            for centre, edge, spread in zip(centres, scene.frame, smear, strict=True)
-        )
-        if box.rotation:
-            across = down = math.hypot(across, down)
-        return across, down
-
-    return reach
-
-
 def _room_to_the_frame(
     on: Placed, scene: Scene, size: tuple[int, int], sigma: float
 ) -> tuple[float, float]:
     box = on.layer.inset.box
     scale = on_frames(box.scale, scene.fps, SCALE)
-    reach_on = _reach_to_the_frame(on, scene)
+    reach_on = _canvas(on, scene).reach
     furthest = np.zeros(2)
     for frame in range(on.first, on.stop):
         reach = np.array(reach_on(frame))
@@ -1138,7 +1119,7 @@ def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
     if isinstance(inset.box.scale, list):
         scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
         shown = [
-            max(2, math.trunc(edge * scale / 2) * 2)
+            _scaled_edge_on_frame(edge, scale)
             for edge in box_pixels(inset, scene.frame, 1)
         ]
     left, top = (
