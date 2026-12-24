@@ -2556,6 +2556,35 @@ Examples:
 - `{"x": 0.7, "y": 0.7, "count": 1, "size": 0.2, "drizzle": 0}`
 - `{"count": 6, "drizzle": 60, "bend": 1, "shine": 0, "seed": 4}`
 
+### front_page
+
+The shot becomes a printed photo on the front page of a newspaper, the view pulls back to the whole page and dives into another photo on it, which becomes the next shot. Both shots play on in their photos. Place it with align.
+
+`length` left out: 2.2 s.
+
+- `name`: {"default": "", "description": "The newspaper's name, across the top.", "maxLength": 60, "type": "string"}
+- `headline`: {"default": [], "description": "One or two lines, each as wide as it fits.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxLength": 2, "type": "array"}
+- `stories`: {"default": [], "description": "One to four stories of {title, text}, the first under the headline.", "items": {"$ref": "#/$defs/Story"}, "maxLength": 4, "type": "array"}
+- `line`: {"default": [], "description": "Up to three short texts under the name, such as a place and a date.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxItems": 3, "type": "array"}
+- `captions`: {"default": [], "description": "Under the photo of the shot before and under that of the next shot.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxItems": 2, "type": "array"}
+- `font`: {"default": "Playfair Display Black", "description": "Of the name, headline and titles: pmag fonts.", "type": "string"}
+- `body_font`: {"default": "Playfair Display", "description": "Of the stories and captions: pmag fonts.", "type": "string"}
+- `ink`: {"default": "#221f1c", "description": "Colour of the words and of the dots of the photos.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `paper`: {"default": "#e9e2d2", "description": "Colour of the sheet.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `table`: {"default": "#28282a", "description": "Colour of what the page lies on.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `crumple`: {"default": 0.35, "description": "How crumpled the sheet is; 0 is flat.", "maximum": 1, "minimum": 0, "type": "number"}
+- `turn`: {"default": -3, "description": "Degrees the page is turned when seen whole, clockwise.", "maximum": 15, "minimum": -15, "type": "number"}
+- `hold`: {"default": 0.15, "description": "Part of the window in which the whole page stays.", "maximum": 0.6, "minimum": 0, "type": "number"}
+- `dots`: {"default": 0.006, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "type": "number"}
+- `grey`: {"default": 0.4, "description": "How much of the smooth picture stays under the dots: 0 is dots alone, 0.4 keeps the shape of faces and fur.", "maximum": 1, "minimum": 0, "type": "number"}
+- `contrast`: {"default": 0.25, "description": "How much the lights and darks of the photos are pushed apart and lifted for print; 0 prints the shots as they are.", "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+
+Examples:
+
+- `{"name": "The Daily Sun", "headline": ["Over the hill,", "there was the sea"], "line": ["Australia", "Spring edition", "One sunny day"], "stories": [{"title": "A good day to run", "text": "Spring came to the coast."}, {"title": "Sea found", "text": "It had been there all along."}], "captions": ["Up the hill.", "The far side."]}`
+- `{"name": "The Post", "headline": ["Found"], "stories": [{"text": "Nothing else happened."}], "turn": 0, "crumple": 0, "hold": 0.3}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.

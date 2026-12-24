@@ -19,7 +19,9 @@ def test_a_transition_is_listed_and_described(name):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_the_examples_of_a_transition_are_valid_and_the_same_after_saving(name):
+def test_the_examples_of_a_transition_are_valid_and_the_same_after_saving(
+    name, library
+):
     checks.check_examples_are_valid_and_stable(transitions.TRANSITIONS[name])
 
 

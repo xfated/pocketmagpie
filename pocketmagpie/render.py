@@ -596,7 +596,10 @@ def _stabilising(
 
 def _require_render_tools(cut: Revision) -> None:
     required_tools("ffmpeg", "ffprobe")
-    if making_of.draws_text(cut):
+    joins_draw_text = any(
+        transitions.draws_text(clip.then.transition) for clip in cut.clips
+    )
+    if making_of.draws_text(cut) or joins_draw_text:
         text_engine.tools()
 
 
