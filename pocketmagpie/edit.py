@@ -1874,17 +1874,15 @@ def _moves(
             settings = moves.check(
                 each.move, each.settings, beats=beats, within=(*span, beats.fps)
             )
+            on_frames = moves.shifted(settings, -span[0], beats.fps)
+            moves.find(each.move).settings.model_validate(on_frames)
         except ValidationError as error:
             problems += wrong_fields(error, [place, each.move])
             return None
         except ValueError as error:
             problems.append(f"{place}: {each.move}: {error}")
             return None
-        found.append(
-            moves.Use(
-                move=each.move, settings=moves.shifted(settings, -span[0], beats.fps)
-            )
-        )
+        found.append(moves.Use(move=each.move, settings=on_frames))
     return found
 
 

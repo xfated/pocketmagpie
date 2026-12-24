@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
 
-from pocketmagpie.song import Time
+from pocketmagpie.song import KeyTime
 from pocketmagpie.state import Seconds, State, frame_at
 
 FLOAT_NOISE = 1e-9
@@ -78,7 +78,7 @@ EaseThatStays = Annotated[NamedOrCurve, BeforeValidator(refuse_settle)]
 
 
 class Key(State):
-    at: Time
+    at: KeyTime
     value: float
     ease: Ease | Literal["hold"] = "linear"
 
