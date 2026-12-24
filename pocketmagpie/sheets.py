@@ -413,7 +413,8 @@ def whole_frames(length: Seconds, fps: float) -> list[int]:
 def whole_grid(width: int, height: int) -> tuple[int, tuple[int, int]]:
     scale = WHOLE_DRAFT_SHORT_SIDE / min(width, height)
     box = round(width * scale / 2) * 2, round(height * scale / 2) * 2
-    return min(WHOLE_DRAFT_COLUMNS, WHOLE_DRAFT_SHEET_PIXELS // box[0]), box
+    fitting = WHOLE_DRAFT_SHEET_PIXELS // box[0]
+    return max(1, min(WHOLE_DRAFT_COLUMNS, fitting)), box
 
 
 def whole_draft_sheets(folder: Folder) -> WholeDraft:

@@ -31,10 +31,11 @@ whip, stays. Fix every other 6 and up, by making it well and not by taking a mai
 closer at a 3 to 5, and fix it or have a reason that a stranger would
 accept. To overrule the viewer, look at that place and name what the plan asks for there: "it looks
 fine to me" is no reason. Open stills (`pmag frames --draft --start <s> --end <s> --count <n>`) only
-of the times it names, to see how to fix them. The draft is not finished while a 6 or more is open.
+of the times it names, or where a check below asks for them. The draft is not finished while a 6 or
+more is open, unless three viewers are used up.
 
-After rendering fixes, start a new `viewer` on the new draft, at most three for one video, then say
-what is still rough. For a small change the user asked for, and the rough drafts of explore, start
+After rendering fixes, start a new `viewer` on the new draft, at most three for one video. Tell the user
+what is still rough after the third. For a small change the user asked for, and the rough drafts of explore, start
 none: look at the changed times yourself.
 
 When `vet` has `left` above 0, not every place has a sheet yet: judge what it gave and fix what
@@ -84,7 +85,8 @@ run `pmag vet --json` until `left` is 0.
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
    different shapes, each has its own places (`c3@square`). Judge places from the viewer's list:
-   one where it names no 6 or more is `good`. Read a place's `sheet` when you have a
+   one where it names no 6 or more is `good`. It sees
+   only the first format, so read the sheets of places in the others. Read a place's `sheet` when you have a
    doubt, when it is over too fast for stills, as many transitions, landings and masked parts are,
    or when there is no viewer. Read those sheets in one go, and never look at a place twice in the same draft. Ask the same
    question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
@@ -178,7 +180,7 @@ run `pmag vet --json` until `left` is 0.
 ## A reviewer who didn't make it
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
-the last `viewer` is open, start one `reviewer` with the user's own words and the plan's id, plus the
+the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus the
 track's id when you work with `--track`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
 small change the user asked for.
 

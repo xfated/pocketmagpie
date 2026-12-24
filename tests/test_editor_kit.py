@@ -477,7 +477,10 @@ def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():
     judge = kit_text(".claude/skills/judge-draft/SKILL.md")
     assert "`pmag frames --draft --whole --json`" in judge
     assert "no word about the plan, and don't read those stills yourself" in judge
-    assert "not finished while a 6 or more is open" in judge
+    assert (
+        "not finished while a 6 or more is open, unless three viewers are used up"
+        in judge
+    )
     viewer = kit_text(".claude/agents/viewer.md")
     reviewer = kit_text(".claude/agents/reviewer.md")
     for text in (viewer, reviewer):

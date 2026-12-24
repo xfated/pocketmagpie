@@ -307,6 +307,7 @@ def test_stills_of_the_whole_draft_are_four_a_second_and_end_on_its_last_frame()
         ((180, 320), 8, (240, 426)),
         ((1920, 1080), 4, (426, 240)),
         ((1080, 1080), 8, (240, 240)),
+        ((1920, 200), 1, (2304, 240)),
     ],
 )
 def test_a_still_of_the_whole_draft_is_240_on_its_short_side(draft, columns, still):
