@@ -296,9 +296,9 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
         assert CliRunner().invoke(app, arguments).exit_code != 0
 
 
-def test_stills_of_the_whole_draft_are_four_a_second_and_end_on_its_last_frame():
-    assert whole_frames(1.1, 30) == [0, 7, 15, 22, 30, 32]
-    assert whole_frames(38 / 30, 30) == [0, 7, 15, 22, 30, 37]
+def test_stills_of_the_whole_draft_are_eight_a_second_and_end_on_its_last_frame():
+    assert whole_frames(1.1, 30) == [0, 3, 7, 11, 15, 18, 22, 26, 30, 32]
+    assert whole_frames(38 / 30, 30) == [0, 3, 7, 11, 15, 18, 22, 26, 30, 33, 37]
 
 
 @pytest.mark.parametrize(
@@ -322,9 +322,10 @@ def test_the_whole_draft_comes_on_sheets_of_sixteen_stills(folder, monkeypatch):
     ]
     pmag("build", json.dumps({"clips": plan}))
     answer = pmag("frames", "--draft", "--whole")
-    assert (answer["length"], answer["every"]) == (4.5, 0.25)
+    assert (answer["length"], answer["every"]) == (4.5, 0.125)
     sizes = [cv2.imread(file).shape[:2] for file in answer["files"]]
-    assert sizes == [(2 * (20 + 426), 8 * 240), (20 + 426, 8 * 240)]
+    full, last = (2 * (20 + 426), 8 * 240), (20 + 426, 8 * 240)
+    assert sizes == [full, full, last]
 
 
 @pytest.mark.parametrize(

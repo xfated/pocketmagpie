@@ -450,7 +450,7 @@ Build the edit that is given, if any, then render the draft and give everything 
 
 ### pmag frames
 
-Make one picture of stills of a clip, the draft or a reference, each with its time. For a clip, `taken` is its own date and time where it was filmed, left out when the file doesn't state its local time. With --draft, the stills are of the reel, so that a transition can be checked. With --reference, they show how that video joins two shots. With --draft --whole, the stills are 0.25 s apart from 0 to the last frame, on as many pictures as they need, so that a viewer can see all of it. It takes no --start, --end or --count.
+Make one picture of stills of a clip, the draft or a reference, each with its time. For a clip, `taken` is its own date and time where it was filmed, left out when the file doesn't state its local time. With --draft, the stills are of the reel, so that a transition can be checked. With --reference, they show how that video joins two shots. With --draft --whole, the stills are 0.125 s apart from 0 to the last frame, on as many pictures as they need, so that a viewer can see all of it. It takes no --start, --end or --count.
 
 - `<clip>` (str): Such as c014. Left out with --draft or --reference.
 - `--draft` (bool): Show the newest draft of the current revision, in seconds of the reel.
@@ -458,7 +458,7 @@ Make one picture of stills of a clip, the draft or a reference, each with its ti
 - `--start` (float range): Seconds into the clip, the reel or the reference.
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
-- `--whole` (bool): With --draft: all of the draft, four stills a second, on several pictures.
+- `--whole` (bool): With --draft: all of the draft, eight stills a second, on several pictures.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sound-timeline

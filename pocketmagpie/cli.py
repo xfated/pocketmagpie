@@ -4812,7 +4812,7 @@ def frames(
         bool,
         typer.Option(
             "--whole",
-            help="With --draft: all of the draft, four stills a second, on several pictures.",
+            help="With --draft: all of the draft, eight stills a second, on several pictures.",
         ),
     ] = False,
     as_json: Json = False,
@@ -4822,7 +4822,7 @@ def frames(
     For a clip, `taken` is its own date and time where it was filmed, left out when the
     file doesn't state its local time. With --draft, the stills are of the reel, so that a
     transition can be checked. With --reference, they show how that video joins two shots.
-    With --draft --whole, the stills are 0.25 s apart from 0 to the last frame, on as many
+    With --draft --whole, the stills are 0.125 s apart from 0 to the last frame, on as many
     pictures as they need, so that a viewer can see all of it. It takes no --start, --end
     or --count.
     """

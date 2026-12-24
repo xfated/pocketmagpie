@@ -108,8 +108,9 @@ GAP_PIXELS = 4
 MAX_STILLS = 48
 GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
-# A fresh viewer named 13 of 15 known faults from stills this far apart and this large.
-WHOLE_DRAFT_EVERY_SECONDS = 0.25
+# On a 22 s reel with 10 known faults, a fresh viewer rated 8 as serious from stills
+# this far apart and this large, and 5 from stills 0.25 s apart.
+WHOLE_DRAFT_EVERY_SECONDS = 0.125
 WHOLE_DRAFT_SHORT_SIDE = 240
 WHOLE_DRAFT_STILLS_ON_A_SHEET = 16
 WHOLE_DRAFT_SHEET_PIXELS = 1920
