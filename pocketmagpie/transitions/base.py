@@ -18,6 +18,7 @@ from pocketmagpie.keys import (
     refuse_settle,
 )
 from pocketmagpie.state import Folder, Seconds, State
+from pocketmagpie.timing import Playback
 from pocketmagpie.toolkit import Registry
 
 CUT = "cut"
@@ -45,6 +46,8 @@ class Source(NamedTuple):
     skipped: int
     flash: int | None = None
     cut_outs: Callable[[int], CutOutOnFrame] | None = None
+    playback: Playback = Playback(1)
+    footage: Seconds = 0
 
 
 class Finished(NamedTuple):

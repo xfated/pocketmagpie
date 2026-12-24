@@ -929,6 +929,9 @@ def cached_cutout(
     )
 
 
+STEADY = {"smoothing": 1, "edges": "zoom"}
+
+
 def snapping(*pieces, frozen=True, **more):
     inset = {
         "clip": GREEN,
@@ -1107,8 +1110,8 @@ def test_dilate_grows_every_cut_out_by_a_part_of_the_picture_height(folder):
             "lands at 0.8 s, which is not before the inset's end",
         ),
         (
-            snapping(piece(FIRST_PIECE, 0.3), frozen=False, speed=2),
-            "subject needs an inset with no moves",
+            snapping(piece(FIRST_PIECE, 0.3), frozen=False, steady=STEADY),
+            "but this one has steady",
         ),
         (
             snapping(
@@ -1153,6 +1156,68 @@ def test_a_playing_subject_inset_whose_framing_follows_is_refused_at_render(
     refusal = render_refusal()
     assert "does not move with the follow" in refusal
     assert 'Fix: set "freeze": true' in refusal
+
+
+GRAYS_A_FRAME = 5
+FRAMES_IN_A_FULL_MATTE = 45
+FRAMES_IN_THE_FIRST_MATTE = 5
+FASTER = [{"at": 0.2, "value": 1}, {"at": 0.8, "value": 3}]
+
+
+def add_brightening_clip(folder, rate):
+    look = f"color=s=320x240:r={rate}:d=2,format=gray,geq=lum='min(20+{GRAYS_A_FRAME}*N,250)'"
+    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", folder.root / "g_new.mp4")
+    scan(folder)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(folder)
+    pmag("analyse")
+    return next(each.clip for each in clips(folder) if each.path.endswith("g_new.mp4"))
+
+
+@pytest.mark.parametrize(
+    ("rate", "playing", "cut", "last"),
+    [
+        (30, {"speed": 2}, 0.5, 35),
+        (30, {"speed": 2, "reverse": True}, 0.5, 35),
+        (30, {"speed": FASTER}, 0.5, 35),
+        (24, {"speed": 1.5}, 23 / 30, 22),
+        (24, {"speed": 1.5, "reverse": True}, 7 / 30, 22),
+    ],
+    ids=["fast", "backwards", "speeding up", "film", "film backwards"],
+)
+def test_a_cut_out_stays_on_the_picture_at_any_speed(folder, rate, playing, cut, last):
+    def higher_on_each_frame(number):
+        shown = FRAMES_IN_THE_FIRST_MATTE + number
+        return area_of(0, 0, 1, shown / FRAMES_IN_A_FULL_MATTE)
+
+    clip = add_brightening_clip(folder, rate)
+    cached_cutout(
+        folder,
+        FIRST_PIECE,
+        higher_on_each_frame,
+        clip=clip,
+        end=rounded(last / rate),
+    )
+    pmag("set", "framing.default_mode=fill", "colour_match=0")
+    plan = snapping(piece(FIRST_PIECE, 0.2), frozen=False, **{"clip": clip} | playing)
+    cut_in_the_inset = [{"clip": RED, "in": 0, "until": each} for each in (cut, 1)]
+    pmag("build", json.dumps(plan | {"clips": cut_in_the_inset}))
+    frames = draft_frames()[6:24, :, 90].astype(int)
+    is_cut_out = frames[..., 0] - frames[..., 2] < 60
+    of_the_matte = (
+        is_cut_out.mean(axis=1) * FRAMES_IN_A_FULL_MATTE - FRAMES_IN_THE_FIRST_MATTE
+    )
+    of_the_picture = (frames[:, 6:20].mean(axis=(1, 2)) - 20) / GRAYS_A_FRAME
+    assert of_the_matte.round().tolist() == of_the_picture.round().tolist()
+
+
+def test_a_passer_by_wipe_is_refused_backwards(folder):
+    matte = {"pieces": [piece(FIRST_PIECE, 0.2)], "ahead": "left"}
+    plan = snapping(
+        frozen=False, reverse=True, matte={"matte": "subject", "settings": matte}
+    )
+    assert "leave out reverse" in build_refusal(plan)
 
 
 def test_a_point_on_nothing_is_refused_with_its_piece_number(folder):

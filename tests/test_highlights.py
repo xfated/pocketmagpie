@@ -1,13 +1,13 @@
 # ruff: noqa: F811
 import json
 
-from helpers import fails, pmag
+from helpers import blue_strip_photo, fails, pmag
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
 from pocketmagpie import highlights, watch
 from pocketmagpie.project import change_settings
-from pocketmagpie.proxies import proxy_path
-from pocketmagpie.scan import library
+from pocketmagpie.proxies import make_proxies, proxy_path
+from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
 
@@ -41,6 +41,16 @@ def test_each_clip_comes_with_one_picture_and_all_that_is_known_of_it(
     assert first["seen"] == [
         {"start": 0, "end": 2, "what": "Water moves.", "camera": "static"}
     ]
+
+
+def test_a_photo_is_one_still_with_no_length(folder):
+    blue_strip_photo(folder.root / "z.jpg")
+    scan(folder)
+    make_proxies(folder)
+    photo = next(each.clip for each in library(folder).files if each.kind == "photo")
+    [only] = pmag("highlights", photo)["clips"]
+    assert (only["kind"], only["times"]) == ("photo", [0])
+    assert "seconds" not in only or only["seconds"] is None
 
 
 def test_an_unticked_clip_is_left_out_unless_it_is_named(folder):
@@ -104,7 +114,8 @@ def test_the_brief_is_told_without_what_is_empty(folder):
 
 def test_looking_at_the_highlights_checks_no_moment(folder):
     (folder.state / "looks.json").unlink()
-    pmag("highlights", "c001")
+    pmag("set-folder", "highlights.gap=0.1", "highlights.most_stills=40")
+    pmag("highlights")
     assert "wasn't checked" in fails("pitch", "add", json.dumps(pitch()))
 
 
