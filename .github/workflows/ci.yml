@@ -15,16 +15,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # Longer than time_budget() in tests/conftest.py, plus the setup steps.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Warm up Chrome while the other steps run
-        # On a fresh runner the first start of Chrome often takes 8-17 s, and later ones under 1 s.
-        run: google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null 2>&1 &
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
@@ -46,6 +43,43 @@ jobs:
         working-directory: pocketmagpie/engines/text
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # Longer than time_budget() in tests/conftest.py, plus the setup steps.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Warm up Chrome while the other steps run
+        # On a fresh runner the first start of Chrome often takes 8-17 s, and later ones under 1 s.
+        run: google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null 2>&1 &
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          version: "0.13.13" # DEPENDENCIES.md says how to update it.
+          checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+      - name: Install exactly what uv.lock lists
+        run: uv sync --locked
       - name: Install ffmpeg and exiftool for the media tests
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
       - run: uv run --no-sync pytest -q -n auto --timeout=60 --durations=10
+        env:
+          PMAG_TEST_PART: ${{ matrix.part }}
+
+  # The check that main requires. GitHub counts a skipped required check as passed, so this
+  # job always runs and fails unless every other job succeeded.
+  test:
+    needs: [checks, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$CHECKS $TESTS" = "success success"
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
