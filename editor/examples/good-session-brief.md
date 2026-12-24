@@ -71,7 +71,10 @@ pmag moments add c021 --start 96 --end 104 --tags cake,laughing --people Mia "Mi
 pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun tells a story, the table turns to him"
 ```
 
-> Three ideas, all 45 s, vertical. The brief is at the top of each.
+**Claude** starts a `planner` with the user's own words, then a second one, told what the first plan
+is about. It matches each plan to the tools, and answers:
+
+> Two ideas, both 45 s, vertical. The brief is at the top of each.
 >
 > 1. **Candlelight** (my pick, cinematic). Slow warm details for 12 s, the room filling,
 >    then the cake on the drop, ending on Mia laughing. Follows the teaser's shape.
@@ -86,8 +89,6 @@ pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun te
 >
 > 2. **The table** (creative reel). Starts on the loudest laugh, cuts on every beat between
 >    faces, and slows only for the cake. Uses c021 three times, at different moments.
-> 3. **The night in order** (simple). Arrival to cake, cut on bars. Honest, but the first
->    20 s are mostly talking.
 >
 > Which one, or a mix?
 
@@ -96,10 +97,10 @@ pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun te
 **Claude** saves each idea, such as the first, and reads the sheet of each once:
 
 ```
-pmag pitch add '{"title": "Candlelight", "idea": "...", "storyboard": [...]}' --json
+pmag pitch add '{"title": "Candlelight", "plan": 1, "idea": "...", "storyboard": [...]}' --json
 ```
 
 The sheet shows twelve stills, numbered, each with its clip and time, and each one is what its
-line says. The three are pitches 1, 2 and 3. The user's answer becomes a new pitch, 4, with
+line says. They are pitches 1 and 2. The user's answer becomes a new pitch, 3, with
 `"mixes": [1]` and Jun's story before the cake. Claude says so in one line, runs
-`pmag pitch choose 4`, and follows build-edit, which starts with `pmag pitch show 4 --json`.
+`pmag pitch choose 3`, and follows build-edit, which starts with `pmag pitch show 3 --json`.

@@ -29,18 +29,13 @@ do each step; this one says what changes:
   If its captions are the song's lyrics, following it is the yes to lyrics on screen.
 - A song that isn't there, or footage that can't be read, stops the work: say what you need.
 
-## 2. The pitch, chosen by you
+## 2. The plan, then the pitch
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Write two pitches that really differ, compare each with the brief and every taste note, and
-  choose with `pmag pitch choose <id>`. The other one stays for the user.
-- Choose the thread first (craft), then the links that carry it, and write them as motifs. Joins
-  that do the same plain job get the same transition with the same settings.
-- The vibe sets the pace. A calm vibe holds its shots and a punchy one cuts fast, and both
-  still turn with the song.
-- Settle each run in the chosen pitch's `plain_runs` before you build (pitch).
-- Say in one line which you chose and why, and go on.
+- Have one plan made by the `planner`, match it to the tools and write it as one pitch (pitch,
+  sections 1 to 3). Choose it with `pmag pitch choose <id>`.
+- Say in one line what the video is about, and go on.
 
 ## 3. Build, then improve it in rounds
 
@@ -48,14 +43,14 @@ Build the edit (build-edit), grade it and give it the pitch's look (grade), then
 Then each round:
 
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
+   Repair first what the plan says to protect.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening
    makes someone stay. Rework both even when nothing in them is wrong. Think of the notes a demanding viewer would give, and find the cause
    behind each as fix-comments says.
 3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
-   note. "It is only small" is no reason, and in a creative reel neither is "it's meant to be clean" for
-   shots that only follow each other. Something no edit can change, such as a soft
+   note, or because the plan wants it so. "It is only small" is no reason. Something no edit can change, such as a soft
    clip, is a reason once you have looked for another shot.
 4. Send all the fixes of the round together with `pmag draft --changes` (build-edit), which gives
    the next round's draft and sheets.
@@ -69,12 +64,11 @@ Stop when one of these is true:
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
-  render it if it has no draft, and give any place still bad in `pmag vet` a plain cut or leave
-  that effect out. A fix that you could offer the user is a round you still
+  render it if it has no draft, and give any place still broken in `pmag vet` a simpler build of the
+  same idea. A fix that you could offer the user is a round you still
   owe. When one fix brings back an older failure, look for a third way that settles both, such
   as another start in the clip, a shorter neighbour or another order.
-- **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,
-  and start this part again.
+- **The idea is the problem**, not the edit: go back to section 2, once, for a new plan.
 
 There is no fixed number of rounds here. Between rounds send at most one line.
 

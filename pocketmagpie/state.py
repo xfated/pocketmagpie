@@ -1353,6 +1353,26 @@ class WatchSettings(State):
     )
 
 
+class HighlightsSettings(State):
+    gap: Seconds = Field(
+        default=1.0,
+        gt=0,
+        description="The time between the stills of a clip in pmag highlights, before "
+        "fewest_stills and most_stills.",
+    )
+    fewest_stills: int = Field(
+        default=12, ge=1, le=48, description="At least this many stills of a clip."
+    )
+    most_stills: int = Field(
+        default=24, ge=1, le=48, description="At most this many stills of a clip."
+    )
+    most_clips: int = Field(
+        default=40,
+        ge=1,
+        description="The most clips to plan from at once: each one is a picture to read.",
+    )
+
+
 class CheckSettings(State):
     # Actions in c015 of the first user report lasted 1 to 3 s.
     gap: Seconds = Field(
@@ -1585,6 +1605,7 @@ class FolderSettings(State):
     song_changes: SongChangesSettings = SongChangesSettings()
     watch: WatchSettings = WatchSettings()
     checks: CheckSettings = CheckSettings()
+    highlights: HighlightsSettings = HighlightsSettings()
     health: HealthSettings = HealthSettings()
     reference: ReferenceSettings = ReferenceSettings()
 

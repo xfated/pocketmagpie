@@ -1,13 +1,13 @@
 ---
 name: effects
-description: What each energetic technique is for, what sound sells it, and a recipe that pmag build reads. Use when pitching a lively or creative reel and when building an edit with transitions, flashes, whips, zooms and sound effects.
+description: What each technique is for, what sound sells it, and a recipe that pmag build reads. Use once the plan of the video exists, to find what makes each planned move, and when building the edit.
 ---
 
 # Effects that make a reel lively
 
-You never wait for the user to name a technique. Choose from what the footage and the song
-allow, say in the pitch why, and use a plain one the same way every time it comes back. One
-that carries the thread changes each time (craft). These are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the reel's time. A transition's
+The plan says what happens (pitch). Look here for what can make it: one recipe, a changed one, or
+several together. These are recipes to change, not styles, and a move that none of them has can
+still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from`, `to` and `length` is the reel's time. A transition's
 `length` can be left out, and is then its default, which `pmag transitions` shows.
 
 ## How to choose

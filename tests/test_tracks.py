@@ -127,9 +127,11 @@ def test_tracks_keep_the_video_apart_and_share_the_footage(pmag, old_project):
 
 def test_a_copy_starts_the_same_and_leaves_its_source_as_it_was(pmag, old_project):
     before = files(old_project)
+    answered(pmag, "plan", "save", "The tide")
     answered(pmag, "track", "new", "Couple", "--copy")
     copy = active_folder()
     assert brief(copy).mood == "calm"
+    assert answered(pmag, "plan", "show")["text"] == "The tide"
     assert song_path(copy).read_bytes() == b"song"
     set_brief(copy, {"mood": "wild"})
     cut = load_revision(copy)

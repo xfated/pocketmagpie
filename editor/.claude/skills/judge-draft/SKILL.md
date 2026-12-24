@@ -7,6 +7,14 @@ description: What to check in a draft before the user sees it, and how to check 
 
 Check the draft yourself first. The user's time is the scarcest thing in the project.
 
+## The plan first
+
+Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the draft's
+frames: is the move there, does it show what turns into what, and would a stranger get it? A move
+that is missing or can't be understood comes before everything below. When a check below disagrees
+with the plan, the plan wins, unless the picture is really broken. The user's comments, the brief
+and the taste notes win over the plan: a move they ruled out isn't missing.
+
 ## Look
 
 `pmag draft --json` renders the draft and gives steps 1 and 2 in one answer: `review` and `vet`.
@@ -22,7 +30,7 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a run of shots with nothing
-     that leads from one to the next (`plain_run`: give it a chain, craft), an even pace, a reel
+     that leads from one to the next (`plain_run`: compare it with the plan), an even pace, a reel
      with no look of its own, a draft that its grading made darker (`darker`: lift the reel, or say
      why this video should be dark), actions cut short, a clip that keeps coming back (put another
      clip there; in a loop that the reference has too, only when the user minds repeats),
@@ -30,7 +38,7 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
      `checks.transition_kinds`, one kind used with different lengths or angles, and sound
      effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
-     have a reason for it, such as the pitch's own choice;
+     have a reason for it, such as the plan's own choice;
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in

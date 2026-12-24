@@ -15,6 +15,7 @@ from pocketmagpie.comments import sorted_since
 from pocketmagpie.looks import checked
 from pocketmagpie.moments import Footage, checked_since, footage
 from pocketmagpie.notes import checked_text
+from pocketmagpie.plans import require_plan
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, left_out_problem
@@ -133,6 +134,9 @@ class PitchDraft(State):
     )
     needs: list[Need] = Field([])
     mixes: list[int] = Field([], description="The pitches this one mixes.")
+    plan: int | None = Field(
+        None, description="The plan it carries out, from pmag plan save."
+    )
     storyboard: list[StoryShot] = Field(min_length=1, max_length=MAX_SHOTS)
 
 
@@ -318,6 +322,14 @@ def _mix_problems(draft: PitchDraft, known: set[int]) -> Iterator[str]:
             yield f"there is no pitch {number} to mix. Fix: pmag pitch"
 
 
+def _plan_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
+    if draft.plan is not None:
+        try:
+            require_plan(folder, draft.plan)
+        except UserError as error:
+            yield str(error)
+
+
 def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
     yield from _word_problems(draft)
     yield from _shot_problems(folder, draft)
@@ -326,6 +338,7 @@ def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[st
     yield from _motif_problems(draft)
     yield from _need_problems(draft)
     yield from _mix_problems(draft, known)
+    yield from _plan_problems(folder, draft)
 
 
 def _check(folder: Folder, draft: PitchDraft, known: set[int]) -> None:

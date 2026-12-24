@@ -1,0 +1,217 @@
+from typing import NamedTuple
+
+from pydantic import Field
+
+from pocketmagpie.moments import saved_moments
+from pocketmagpie.notes import brief, clip_file, saved_notes
+from pocketmagpie.picks import pick_rows
+from pocketmagpie.project import project_settings
+from pocketmagpie.proxies import kept_clips, proxy_path
+from pocketmagpie.scan import File
+from pocketmagpie.sheets import frame_sheet, stills_needed
+from pocketmagpie.song import analysis_of_placed_song
+from pocketmagpie.song_changes import reel_changes
+from pocketmagpie.state import (
+    Folder,
+    HighlightsSettings,
+    Seconds,
+    State,
+    UserError,
+    folder_settings,
+)
+from pocketmagpie.watch import ClipNotes, saved_parts
+
+FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "one_pass"}
+
+
+class Seen(State):
+    start: Seconds
+    end: Seconds
+    what: str
+    camera: str
+
+
+class MomentSeen(State):
+    start: Seconds
+    end: Seconds
+    what: str
+
+
+class ClipHighlights(State):
+    clip: str
+    kind: str
+    seconds: Seconds | None
+    file: str
+    times: list[Seconds]
+    must_use: bool = Field(False, description="The owner ticked it.")
+    note: str | None = None
+    moments: list[MomentSeen] = Field([])
+    seen: list[Seen] = Field(
+        [], description="What the small video model wrote. The pictures are right."
+    )
+
+
+class Change(State):
+    at: Seconds
+    louder: float = Field(description="In dB. Below 0 it gets quieter.")
+    low: float
+    high: float
+
+
+class Bar(State):
+    start: Seconds
+    loudness: float = Field(description="1 is the loudest bar of the video.")
+    band: str
+
+
+class SongHighlights(State):
+    ends_at: Seconds
+    beats: list[Seconds]
+    bars: list[Bar]
+    changes: list[Change]
+
+
+class Highlights(State):
+    length: Seconds
+    brief: dict[str, str | list[str]]
+    song: SongHighlights | None
+    clips: list[ClipHighlights]
+    unreadable: list[str] = Field(
+        [], description="Clips left out because they have no small copy yet."
+    )
+
+
+def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
+    if names:
+        return [clip_file(folder, name) for name in dict.fromkeys(names)]
+    rows = pick_rows(folder)
+    return [
+        file
+        for file in kept_clips(folder)
+        if file.video and (rows[file.id].ticked or not rows[file.id].by)
+    ]
+
+
+def _refuse_too_many(files: list[File], most: int) -> None:
+    if len(files) > most:
+        raise UserError(
+            f"{len(files)} clips are too many to plan from at once. Fix: name the "
+            f"best ones, at most {most}, such as pmag highlights c003 c014"
+        )
+
+
+def _still_count(length: Seconds, settings: HighlightsSettings) -> int:
+    wanted = stills_needed(0, length, settings.gap)
+    return min(max(wanted, settings.fewest_stills), settings.most_stills)
+
+
+class Known(NamedTuple):
+    ticked: set[str]
+    notes: dict[str, str]
+    moments: dict[str, list[MomentSeen]]
+    seen: dict[str, list[Seen]]
+
+
+def _known(folder: Folder, files: list[File]) -> Known:
+    moments: dict[str, list[MomentSeen]] = {}
+    for each in saved_moments(folder):
+        found = MomentSeen(start=each.start, end=each.end, what=each.text)
+        moments.setdefault(each.file, []).append(found)
+    seen = {
+        clip: [
+            Seen(
+                start=part.start,
+                end=part.end,
+                what=part.notes.action_arc,
+                camera=part.notes.camera,
+            )
+            for part in parts
+            if isinstance(part.notes, ClipNotes)
+        ]
+        for clip, parts in saved_parts(folder, files).items()
+    }
+    notes = {file: note.text for file, note in saved_notes(folder).items()}
+    ticked = {
+        file
+        for file, row in pick_rows(folder).items()
+        if row.by == "you" and row.ticked
+    }
+    return Known(ticked, notes, moments, seen)
+
+
+def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights:
+    assert file.clip and file.video
+    is_photo = file.kind == "photo"
+    settings = folder_settings(folder).highlights
+    count = 1 if is_photo else _still_count(file.video.duration, settings)
+    sheet = frame_sheet(
+        folder, file.clip, start=0, end=None, count=count, counts_as_checked=False
+    )
+    return ClipHighlights(
+        clip=file.clip,
+        kind=file.kind,
+        seconds=None if is_photo else round(sheet.length, 2),
+        file=sheet.file,
+        times=[round(time, 2) for time in sheet.times],
+        must_use=file.id in known.ticked,
+        note=known.notes.get(file.id),
+        moments=known.moments.get(file.id, []),
+        seen=known.seen.get(file.clip, []),
+    )
+
+
+def _song_highlights(folder: Folder) -> SongHighlights | None:
+    song = analysis_of_placed_song(folder)
+    if song is None:
+        return None
+    project = project_settings(folder)
+    first, zero = project.song.start, project.song.reel_start
+    last = max(first, min(song.duration, zero + project.length))
+
+    def is_heard(time: Seconds) -> bool:
+        return first <= time < last
+
+    def in_the_video(time: Seconds) -> Seconds:
+        return round(time - zero, 2)
+
+    bars = [
+        bar for bar in song.bars if bar.end > first and max(bar.start, first) < last
+    ]
+    loudest = max((bar.energy for bar in bars), default=0) or 1
+    return SongHighlights(
+        ends_at=in_the_video(last),
+        beats=[in_the_video(beat) for beat in song.beats if is_heard(beat)],
+        bars=[
+            Bar(
+                start=in_the_video(max(bar.start, first)),
+                loudness=round(bar.energy / loudest, 2),
+                band=bar.band,
+            )
+            for bar in bars
+        ],
+        changes=[
+            Change(
+                at=in_the_video(each.at),
+                louder=each.level,
+                low=each.low,
+                high=each.high,
+            )
+            for each in reel_changes(folder)
+            if is_heard(each.at)
+        ],
+    )
+
+
+def highlights(folder: Folder, names: list[str]) -> Highlights:
+    files = _chosen_clips(folder, names)
+    readable = [file for file in files if names or proxy_path(folder, file).exists()]
+    _refuse_too_many(readable, folder_settings(folder).highlights.most_clips)
+    wishes = brief(folder).model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
+    known = _known(folder, readable)
+    return Highlights(
+        length=project_settings(folder).length,
+        brief={name: value for name, value in wishes.items() if value},
+        song=_song_highlights(folder),
+        clips=[_clip_highlights(folder, file, known) for file in readable],
+        unreadable=[file.clip for file in files if file.clip and file not in readable],
+    )

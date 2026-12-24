@@ -105,7 +105,7 @@ Otherwise read the video model's text yourself, as in step 2.
    when the user picked a cheaper model.
    Each reader reads the brief with `pmag brief --json` and saves a note and its timed moments
    for every clip (see "What a moment says").
-4. Start no other kind of subagent.
+4. Start no other kind of subagent for this. The `planner` comes after it (pitch).
 5. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
    and run `pmag moments check` on the shortlist yourself.
 
