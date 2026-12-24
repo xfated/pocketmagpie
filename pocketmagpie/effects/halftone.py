@@ -47,6 +47,16 @@ LEAST_GAIN = 3
 PITCH_PIXELS_PER_GAIN = 3
 SPOT_SAMPLES = 512
 SCREEN_VERSION = 1
+# With a detail of 0.7, the fur of a dull kangaroo at 1080x1920 read in dots of 11 pixels.
+DETAIL_BLUR_OF_HEIGHT = 3 / 960
+MOST_DETAIL_GAIN = 3
+FineDetail = Annotated[
+    Fraction,
+    Field(
+        description="How much the picture's fine detail is brought up before it is "
+        "printed, so that fur and faces read in the dots. 0 leaves it.",
+    ),
+]
 
 
 def _spot(across: np.ndarray, down: np.ndarray) -> np.ndarray:
@@ -108,6 +118,18 @@ def _inked(gain: float, ink: list[int], paper: list[int]) -> str:
     )
 
 
+def _detailed(name: str, detail: float, sigma: float, when: str) -> str:
+    enabled = f":{when}" if when else ""
+    gain = f"'clip((val-128)*{detail * MOST_DETAIL_GAIN:.4f}+128,0,255)'"
+    return (
+        f",split=3[{name}_base][{name}_sharp][{name}_soft];"
+        f"[{name}_soft]gblur=sigma={sigma:.4f}{enabled}[{name}_blurred];"
+        f"[{name}_sharp][{name}_blurred]blend=all_mode=grainextract{enabled},"
+        f"lutrgb=r={gain}:g={gain}:b={gain}{enabled}[{name}_fine];"
+        f"[{name}_base][{name}_fine]blend=all_mode=grainmerge{enabled}"
+    )
+
+
 def _screened(
     name: str,
     screen: Path,
@@ -148,6 +170,7 @@ class Print(State):
     ink: Ink = "#1c1a18"
     paper: PaperColour = "#ece6da"
     grey: SmoothShare = 0.4
+    detail: FineDetail = 0.7
 
 
 def print_filters(
@@ -162,7 +185,11 @@ def print_filters(
     gain = _gain(pitch)
     screen = _screen(size, pitch, [made.angle] * 3, 128 / gain, cache)
     dots, paper = colour_channels(made.ink), colour_channels(made.paper)
-    chain = _screened(name, screen, fps, gain, LUMA_AS_GREY, dots, paper, made.grey)
+    tones = LUMA_AS_GREY
+    if made.detail:
+        sigma = DETAIL_BLUR_OF_HEIGHT * frame_height
+        tones += _detailed(name, made.detail, sigma, "")
+    chain = _screened(name, screen, fps, gain, tones, dots, paper, made.grey)
     return f"null[{name}_tone];{chain}"
 
 
@@ -171,7 +198,7 @@ def print_filters(
         {"size": 0.04},
         {"size": 0.03, "colour": True, "strength": 0.8},
         {"ink": "#1a2a6c", "paper": "#f4ecd8", "angle": 15},
-        {"size": 0.006, "grey": 0.4},
+        {"size": 0.006, "grey": 0.4, "detail": 0.7},
     ]
 )
 def halftone(
@@ -191,6 +218,7 @@ def halftone(
         ),
     ] = False,
     grey: Annotated[SmoothShare, Field(exclude_if=lambda grey: grey == 0)] = 0,
+    detail: Annotated[FineDetail, Field(exclude_if=lambda detail: detail == 0)] = 0,
 ) -> str:
     """Print the shot as dots, like a newspaper or a comic."""
     shown = shown_frames(on)
@@ -203,6 +231,9 @@ def halftone(
     angles = [angle + turn if colour else angle for turn in CHANNEL_ANGLES]
     screen = _screen((on.width, on.height), pitch, angles, 128 / gain, on.cache)
     tones = "null" if colour else f"{LUMA_AS_GREY}:{when}"
+    if detail:
+        sigma = DETAIL_BLUR_OF_HEIGHT * on.height
+        tones += _detailed(name, detail, sigma, when)
     dots = [0, 0, 0] if colour else colour_channels(ink)
     sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
     printed = _screened(

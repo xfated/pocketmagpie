@@ -139,3 +139,22 @@ def test_a_print_is_the_effect_as_a_chain_for_any_picture(tmp_path):
         **made.model_dump(),
     )
     assert (by_print == by_effect).all()
+
+
+def test_detail_brings_up_fine_texture_and_leaves_flat_tones(tmp_path):
+    def tones(detail, painted="null"):
+        return look_frames(
+            "halftone",
+            480,
+            "#606060",
+            frames=1,
+            painted=painted,
+            cache=tmp_path,
+            grey=1,
+            detail=detail,
+        )[0]
+
+    faint = "geq=r='96+16*sin(X)':g='96+16*sin(X)':b='96+16*sin(X)'"
+    assert tones(0.7, faint).std() > 1.5 * tones(0, faint).std()
+    assert np.abs(tones(0.7) - tones(0)).max() <= 2
+    assert "detail" not in effects.check("halftone", {"detail": 0})

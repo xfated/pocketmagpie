@@ -355,11 +355,12 @@ class Laid(State):
     )
     print: Print | None = Field(
         default=None,
-        description="{size, angle, ink, paper, grey}: the inset's picture is printed "
+        description="{size, angle, ink, paper, grey, detail}: the inset's picture is printed "
         "as dots, like newsprint, after its grade. size is from one dot to the next, a "
         "part of the frame's height (0.006), angle the turn of the rows (45), ink and "
         "paper the two colours, grey how much of the smooth picture stays under the "
-        "dots (0.4, so faces keep their shape); {} takes the defaults. Not with paint.",
+        "dots (0.4, so faces keep their shape), detail how much fine detail is brought "
+        "up first (0.7, so fur reads); {} takes the defaults. Not with paint.",
     )
     out: float | None = Field(
         default=None,

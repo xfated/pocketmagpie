@@ -10,7 +10,7 @@ from pocketmagpie.cli import app
 
 __all__ = ["folder", "trip"]
 
-PRINT = {"size": 0.04, "ink": "black", "paper": "white", "grey": 0.4}
+PRINT = {"size": 0.04, "ink": "black", "paper": "white", "grey": 0.4, "detail": 0.5}
 
 
 def whole(clip=GRADIENT, **more):
