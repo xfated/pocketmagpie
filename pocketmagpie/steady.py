@@ -12,6 +12,8 @@ from pocketmagpie.state import Seconds, State, UserError, fingerprint, refuse_li
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import ffmpeg_filters
 
+SMOOTHED, HELD = "smoothed", "held"
+
 type Edges = Literal["zoom", "follow", "black"]
 
 DETECT_FILTER = "vidstabdetect"
@@ -61,12 +63,12 @@ class Held(State):
 
 
 def _steady_or_held(value: Any) -> str:
-    named = value if isinstance(value, dict) else getattr(value, "__dict__", {})
-    return "held" if "hold" in named else "smoothed"
+    held = isinstance(value, Held) or (isinstance(value, dict) and "hold" in value)
+    return HELD if held else SMOOTHED
 
 
-type Camera = Annotated[
-    Annotated[Steady, Tag("smoothed")] | Annotated[Held, Tag("held")],
+type Steadying = Annotated[
+    Annotated[Steady, Tag(SMOOTHED)] | Annotated[Held, Tag(HELD)],
     Discriminator(_steady_or_held),
 ]
 
@@ -74,6 +76,7 @@ type Camera = Annotated[
 class HeldPicture(NamedTuple):
     start: str
     size: tuple[int, int]
+    enlarge: float
 
 
 class Reading(NamedTuple):
@@ -87,7 +90,7 @@ class Reading(NamedTuple):
 
 @dataclass(frozen=True)
 class Stabilising:
-    steady: Steady | Held
+    steady: Steadying
     reading: Reading
     trace: Path
     speed: Speed
@@ -141,16 +144,15 @@ def smoothing_frames(smoothing: Seconds, fps: float) -> int:
     return max(1, round(smoothing * fps / 2))
 
 
-def transform_filter(steady: Steady | Held, fps: float, trace: Path) -> str:
+def transform_filter(steady: Steadying, fps: float, trace: Path) -> str:
     if isinstance(steady, Held):
-        return (
-            f"{TRANSFORM_FILTER}=input={colour.quote(trace)}:tripod=1:optzoom=0"
-            f":zoom={100 * (steady.enlarge - 1):g}:crop=black:interpol=bicubic"
-        )
+        how = "tripod=1:optzoom=0"
+    else:
+        smoothing = smoothing_frames(steady.smoothing, fps)
+        how = f"smoothing={smoothing}:optzoom={OPTIMAL_ZOOM[steady.edges]}"
     return (
-        f"{TRANSFORM_FILTER}=input={colour.quote(trace)}"
-        f":smoothing={smoothing_frames(steady.smoothing, fps)}"
-        f":optzoom={OPTIMAL_ZOOM[steady.edges]}:crop=black:interpol=bicubic"
+        f"{TRANSFORM_FILTER}=input={colour.quote(trace)}:{how}"
+        ":crop=black:interpol=bicubic"
     )
 
 

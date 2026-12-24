@@ -902,7 +902,8 @@ def _cut_out_matte(
     assert file.video
     skipped = on.first - on.layer.first
     held = held_cell_frames(mask.cells, scene.fps) if mask.cells else 0
-    lead = min(skipped, held)
+    stabilising = on.layer.stabilising
+    lead = skipped if stabilising else min(skipped, held)
     source = _source(on, scene, skipped - lead, flash)
     drawn = drawn_matte(
         mask,
@@ -913,6 +914,10 @@ def _cut_out_matte(
         source,
     )
     framed = _framed_like_the_picture(file, framing, scene.frame, size)
+    if stabilising:
+        whole = source_size(scene.folder, file, reads_original(file, scene.final))
+        scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
+        framed = stabilised(stabilising, 0, scaled) + framed
     finished = finished_matte(mask, size, scene.fps)
     warmed_up = f",trim=start_frame={lead}" if lead else ""
     return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"

@@ -37,6 +37,7 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
+from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions.base import Source, Window
@@ -79,8 +80,8 @@ def _unsupported(reason: str, freezable: bool) -> str:
         ' or set "freeze": true to hold one frame of the clip' if freezable else ""
     )
     return (
-        "subject needs an inset with no moves and, unless it is frozen, "
-        f"without steady, but this one has {reason}. "
+        "subject needs an inset with no moves, and with no steady unless it holds "
+        f"the camera still and ahead is left out, but this one has {reason}. "
         f"Fix: leave out {reason}{freezing}"
     )
 
@@ -122,7 +123,7 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
         return problem
     if inset.moves:
         return _unsupported("moves", False)
-    if inset.steady is not None and not inset.freeze:
+    if isinstance(inset.steady, Steady) or (inset.steady and settings.get("ahead")):
         return _unsupported("steady", not settings.get("ahead"))
     return None
 

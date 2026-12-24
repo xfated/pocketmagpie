@@ -111,7 +111,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
 )
-from pocketmagpie.steady import Camera
+from pocketmagpie.steady import HELD, SMOOTHED, Held, Steadying
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
@@ -216,7 +216,7 @@ class Part(State):
         description="Fade out of the shot's own sound where it is last heard, in "
         "seconds or beats. Left out: none.",
     )
-    steady: Camera | None = Field(
+    steady: Steadying | None = Field(
         default=None,
         description="Smooths out the shake of a handheld shot. Left out: the shot "
         "is shown as it was filmed. The first render measures the shot once.",
@@ -253,7 +253,7 @@ class Laid(State):
         default=None,
         description="Cut the inset's own sound below this many Hz, for wind and rumble.",
     )
-    steady: Camera | None = Field(
+    steady: Steadying | None = Field(
         default=None,
         description="Smooths out the shake of a handheld inset. Left out: the inset "
         "is shown as it was filmed. The first render measures it once.",
@@ -927,7 +927,9 @@ def wrong_fields(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
         where = ": ".join(
-            str(part) for part in [*place, *each["loc"]] if part not in UNION_TAGS
+            str(part)
+            for part in [*place, *each["loc"]]
+            if part not in UNION_TAGS | {SMOOTHED, HELD}
         )
         found.append(f"{where}: {each['msg'].removeprefix('Value error, ')}")
     return found
@@ -1143,6 +1145,17 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
 
 
 PHOTO_UNSET = ("sound", "clean", "low_cut", "steady", *SOUND_EDGES)
+
+
+def _hold_problem(
+    steadying: Steadying | None, clip: str, end: Seconds, fps: float
+) -> str | None:
+    if not isinstance(steadying, Held) or steadying.hold <= end - 1 / fps + 1e-4:
+        return None
+    return (
+        f"{clip} ends at {end:.2f} s, so hold can be at most "
+        f"{int((end - 1 / fps) * 100) / 100:.2f}"
+    )
 
 
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
@@ -1416,6 +1429,8 @@ def _inset(
         return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
     if each.freeze and start > end - 1 / where.output_fps - 1e-4:
         return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
+    if problem := _hold_problem(each.steady, each.clip, end, where.output_fps):
+        return refuse(problem)
     if out > end + 1e-4:
         room = timing.reel_time(speed, max(0, end - start))
         most = int((start_time + room) * fps) / fps
@@ -1812,6 +1827,8 @@ def _clips(
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {lowest:.3g}"
                 )
+            elif problem := _hold_problem(part.steady, part.clip, end, fps):
+                problems.append(f"{label}: {problem}")
             elif part.freeze and start > end - 1 / fps + 1e-4:
                 problems.append(
                     f"{label}: {part.clip} ends at {end:.2f} s, so a frozen shot's in "

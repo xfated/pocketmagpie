@@ -1,7 +1,10 @@
+import json
+
 import cv2
 import numpy as np
 import pytest
-from helpers import ffmpeg
+from helpers import ffmpeg, pmag
+from test_insets import cached_cutout
 from test_steady import (  # noqa: F401
     build,
     draft_frames,
@@ -47,8 +50,8 @@ def shaking(shared_template, tmp_path_factory):
 
 
 def test_moves_say_how_far_each_picture_is_from_the_held_one():
-    steps = np.stack([seen_with(12, -7, 1.04, 2)] * 3)
-    for right, down, turn, size in camera_hold.moves_from(scene(), steps):
+    pictures = np.stack([seen_with(12, -7, 1.04, 2)] * 3)
+    for right, down, turn, size in camera_hold.moves_from(scene(), pictures):
         assert (right, down) == pytest.approx((12, -7), abs=0.3)
         assert np.degrees(turn) == pytest.approx(-2, abs=0.1)
         assert size == pytest.approx(1.04, abs=0.003)
@@ -61,13 +64,16 @@ def test_a_picture_of_another_place_is_refused_with_a_fix():
 
 
 @needs_vidstab
-def test_vidstab_undoes_a_written_shift_turn_and_size(tmp_path):
+@pytest.mark.parametrize("enlarge", [1, 1.2])
+def test_vidstab_undoes_a_written_shift_turn_and_size(tmp_path, enlarge):
     moved = tmp_path / "moved.png"
-    cv2.imwrite(str(moved), seen_with(24, -15, 1.05, 3))
+    cv2.imwrite(str(moved), seen_with(24, -15, 1.15, 3))
     trace = tmp_path / "held.trf"
-    steps = cv2.cvtColor(cv2.imread(str(moved)), cv2.COLOR_BGR2GRAY)[None]
-    camera_hold.write_moves(trace, camera_hold.moves_from(scene(), steps), 1)
-    undo = transform_filter(Held(hold=0), 30, trace)
+    pictures = cv2.cvtColor(cv2.imread(str(moved)), cv2.COLOR_BGR2GRAY)[None]
+    camera_hold.write_moves(
+        trace, camera_hold.moves_from(scene(), pictures), 1, enlarge
+    )
+    undo = transform_filter(Held(hold=0, enlarge=enlarge), 30, trace)
     raw = run_tool(
         "ffmpeg",
         *("-i", moved, "-vf", f"format=yuv444p,{undo}"),
@@ -76,9 +82,9 @@ def test_vidstab_undoes_a_written_shift_turn_and_size(tmp_path):
     )
     undone = np.frombuffer(raw, np.uint8).reshape(HEIGHT, WIDTH).astype(float)
     inside = np.s_[60:-60, 60:-60]
-    assert np.abs(undone - scene())[inside].mean() < 6
+    assert np.abs(undone - seen_with(size=enlarge))[inside].mean() < 6
     assert (
-        np.abs(seen_with(24, -15, 1.05, 3).astype(float) - scene())[inside].mean() > 30
+        np.abs(seen_with(24, -15, 1.15, 3).astype(float) - scene())[inside].mean() > 30
     )
 
 
@@ -106,8 +112,45 @@ def test_two_parts_held_at_one_moment_show_the_same_place(folder):  # noqa: F811
     )
 
 
-def test_the_held_picture_makes_another_trace_but_its_size_does_not(tmp_path):
+def test_the_held_picture_and_how_much_it_is_enlarged_make_another_trace(tmp_path):
     named = (tmp_path, "f", "0", steady.Reading(0, 30), 1, 30, "", False)
-    one, other = (steady.HeldPicture(at, (320, 240)) for at in ("1", "2"))
-    assert steady.trace_path(*named, one) != steady.trace_path(*named, other)
-    assert steady.trace_path(*named, one) != steady.trace_path(*named)
+    pictures = [
+        steady.HeldPicture(at, (320, 240), enlarge)
+        for at, enlarge in [("1", 1), ("2", 1), ("1", 1.2)]
+    ]
+    made = {steady.trace_path(*named, each) for each in [None, *pictures]}
+    assert len(made) == 4
+
+
+@needs_vidstab
+def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
+    def middle_of_the_held_picture(frame):
+        right, down = -20 * np.sin(frame / 7), 15 * (1 - np.cos(frame / 9))
+        rows, columns = np.mgrid[:240, :320]
+        return (abs(columns - 160 - right) < 30) & (abs(rows - 120 - down) < 30)
+
+    area = middle_of_the_held_picture
+    cached_cutout(folder, (0.5, 0.5), area, end=2, clip="c001", shape=(240, 320))
+    camera = {"hold": 0, "enlarge": 1.2}
+    person = {"at": [0.5, 0.5], "lands": 0}
+    clone = {
+        "clip": "c001",
+        "in": 0,
+        "from": 0,
+        "to": 2,
+        "window": True,
+        "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1},
+        "steady": camera,
+        "fill": "white",
+        "matte": {"matte": "subject", "settings": {"pieces": [person]}},
+    }
+    shots = [shot(1, start=1), shot(2, start=2)]
+    pmag("build", json.dumps({"clips": shots}))
+    plain = draft_frames()
+    pmag("build", json.dumps({"clips": shots, "insets": [clone]}))
+    painted = draft_frames() - plain > 60
+    height, width = painted.shape[1:]
+    for number in range(1, 59, 6):
+        rows, columns = np.nonzero(painted[number])
+        assert np.median(columns) == pytest.approx(width / 2, abs=width / 40), number
+        assert np.median(rows) == pytest.approx(height / 2, abs=height / 40), number

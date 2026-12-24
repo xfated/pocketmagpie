@@ -1296,6 +1296,19 @@ def test_a_built_hold_is_kept_and_printed(folder):
     assert printed(folder)["clips"][0]["steady"] == held
 
 
+@pytest.mark.parametrize("inset", [False, True])
+def test_a_hold_past_the_end_of_the_clip_is_refused(folder, inset):
+    held = {"clip": "c001", "in": 1, "steady": {"hold": 500}}
+    plan = {"clips": [{"clip": "c001", "in": 1, "until": 3}]}
+    if inset:
+        box = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
+        plan["insets"] = [held | {"from": 0, "to": 1, "box": box}]
+    else:
+        plan["clips"] = [held | {"until": 3}]
+    refused = CliRunner().invoke(app, ["build", json.dumps(plan)])
+    assert "hold can be at most" in refused.output
+
+
 def test_a_steady_is_printed_only_on_the_shot_that_has_it(folder):
     built(folder, steady_plan())
     assert printed(folder)["clips"][0]["steady"] == STEADY

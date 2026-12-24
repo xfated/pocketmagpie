@@ -578,6 +578,7 @@ def _stabilising(
         held = HeldPicture(
             _start(shown.steady.hold, file, 0, direct),
             compose.source_size(folder, file, direct),
+            shown.steady.enlarge,
         )
     trace = steady.trace_path(
         folder.state / "cache",
@@ -2507,60 +2508,59 @@ def _measure_against_held(
 ) -> None:
     width, height = fit(*held.size, camera_hold.TRACKED_LONG_EDGE)
 
+    def read(*options: str | Path) -> bytes:
+        timeout = stabilising.measuring_timeout
+        raw = run_tool("ffmpeg", *options, timeout=timeout, while_working=True)
+        if not raw:
+            raise ToolError(f"ffmpeg read no picture of {source.name}")
+        return raw
+
     def pictures(at: str, speed: Speed, timed: str, count: int) -> camera_hold.Gray:
-        read: list[bytes] = []
-
-        def keep(*options: str | Path) -> None:
-            timeout = stabilising.measuring_timeout
-            read.append(
-                run_tool("ffmpeg", *options, timeout=timeout, while_working=True)
-            )
-
-        shown = f"{timed}scale={width}:{height}:flags=area"
+        filters = f"{timed}scale={width}:{height}:flags=area"
         options = [
-            *("-map", "0:V:0", "-an", "-vf", shown, "-frames:v", str(count)),
+            *("-map", "0:V:0", "-an", "-vf", filters, "-frames:v", str(count)),
             *("-pix_fmt", "gray", "-f", "rawvideo"),
         ]
-        _play(folder, keep, [(source, at, speed)], options)
-        return np.frombuffer(read[-1], np.uint8).reshape(-1, height, width)
+        raw = _play(folder, read, [(source, at, speed)], options)
+        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
-    timed = timing.on_reel_frames(
-        stabilising.retime, stabilising.fps, making=stabilising.making
-    )
-    [still] = pictures(held.start, 1, "", 1)
+    fps = stabilising.fps
+    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
+    timed = timing.on_reel_frames(stabilising.retime, fps, making=stabilising.making)
+    [still] = pictures(held.start, 1, as_filmed, 1)
     shown = pictures(start, stabilising.speed, timed, stabilising.reading.frames)
     moves = camera_hold.moves_from(still, shown)
     with steady.writing(stabilising.trace) as result:
-        camera_hold.write_moves(result, moves, held.size[0] / width)
+        camera_hold.write_moves(result, moves, held.size[0] / width, held.enlarge)
 
 
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
 _MAKING_PICTURES = Lock()
 
 
-def _play(
+def _play[Made](
     folder: Folder,
-    make: Callable[..., object],
+    make: Callable[..., Made],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
-) -> None:
+) -> Made:
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     making = any(timing.MAKING_FILTER in option for option in options)
     with _MAKING_PICTURES if making else nullcontext():
-        _play_or_from_the_start(folder, make, seeking, sources, options)
+        return _play_or_from_the_start(folder, make, seeking, sources, options)
 
 
-def _play_or_from_the_start(
+def _play_or_from_the_start[Made](
     folder: Folder,
-    make: Callable[..., object],
+    make: Callable[..., Made],
     seeking: list[str | Path],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
-) -> None:
+) -> Made:
     try:
-        make(*seeking, *with_long_filters_in_files(folder, options))
+        return make(*seeking, *with_long_filters_in_files(folder, options))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
@@ -2571,7 +2571,7 @@ def _play_or_from_the_start(
             slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         trimmed = [_trimmed(option, slowed) for option in options]
-        make(*playing, *with_long_filters_in_files(folder, trimmed))
+        return make(*playing, *with_long_filters_in_files(folder, trimmed))
 
 
 def _trimmed(option: str, starts: list[float]) -> str:

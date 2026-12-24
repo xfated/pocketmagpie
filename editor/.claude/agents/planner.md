@@ -26,8 +26,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    one sentence, the way someone would tell a friend about it afterwards. Look at what is in the
    pictures, their shapes, colours, movement and light, and let that give you the ideas, also for how
    one shot becomes the next. Then make the one people would send on, even if another is cleverer: what
-   it is about shows in the first second, without having to be worked out, and it comes back to
-   surprise again until the end.
+   it is about is plain in the first second, and it keeps bringing new surprises until the end.
 4. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give

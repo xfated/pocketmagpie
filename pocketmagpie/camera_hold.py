@@ -22,15 +22,19 @@ class _Scene:
     def __init__(self, held: Gray) -> None:
         self.finder = cv2.SIFT.create(MOST_POINTS)
         self.matcher = cv2.BFMatcher()
-        self.points, self.marks = self.finder.detectAndCompute(held, None)
+        self.points, self.descriptors = self.finder.detectAndCompute(held, None)
 
     def seen_in(self, picture: Gray) -> Similarity | None:
-        points, marks = self.finder.detectAndCompute(picture, None)
-        if self.marks is None or marks is None or min(len(marks), len(self.marks)) < 2:
+        points, descriptors = self.finder.detectAndCompute(picture, None)
+        if any(
+            each is None or len(each) < 2 for each in (descriptors, self.descriptors)
+        ):
             return None
         clear = [
             best
-            for best, second in self.matcher.knnMatch(marks, self.marks, k=2)
+            for best, second in self.matcher.knnMatch(
+                descriptors, self.descriptors, k=2
+            )
             if best.distance < CLEAR_MATCH * second.distance
         ]
         if len(clear) < FEWEST_POINTS:
@@ -64,13 +68,15 @@ def moves_from(held: Gray, pictures: Gray) -> NDArray[np.float64]:
     return np.array(found)
 
 
-def write_moves(path: Path, moves: NDArray[np.float64], scale: float) -> None:
+def write_moves(
+    path: Path, moves: NDArray[np.float64], scale: float, enlarge: float
+) -> None:
     # vidstabtransform still reads its first file format: frame, shift right and down in
     # pixels, turn, percent of zoom. The newer one drops zoom and parts of a pixel.
     path.write_text(
         "".join(
             f"{number} {-right * scale:.4f} {-down * scale:.4f} {turn:.7f} "
-            f"{100 * (1 - size):.5f} 0\n"
+            f"{100 * (1 - size / enlarge):.5f} 0\n"
             for number, (right, down, turn, size) in enumerate(moves, 1)
         )
     )

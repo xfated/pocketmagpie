@@ -56,7 +56,7 @@ from pocketmagpie.state import (
     folder_settings,
     frame_at,
 )
-from pocketmagpie.steady import Camera
+from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
 from pocketmagpie.zones import Zones
@@ -98,7 +98,7 @@ class Clip(State):
     sound_after: Seconds | None = None
     sound_fade_in: Seconds | None = None
     sound_fade_out: Seconds | None = None
-    steady: Camera | None = None
+    steady: Steadying | None = None
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
 

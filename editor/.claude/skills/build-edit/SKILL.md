@@ -129,8 +129,8 @@ The values here are made up. Only the keys are fixed.
 - `"steady": {"hold": 12.4, "enlarge": 1.05}` holds the camera still instead: every picture is
   lined up with the one at 12.4 s of the clip, as if the phone had stood on a tripod there. Two
   parts of one clip held at the same moment show the place in the same spot, so a person from
-  one can stand in the other (see the effects skill, **Clones**). Pick a moment near the middle of the parts:
-  one that shows too little of the same place is refused. `enlarge`, 1 to 1.5, hides the black edges
+  one can stand in the other (see the effects skill, **Clones**). Pick a moment near the middle of the parts: a
+  part is refused if any of its pictures shows too little of what is seen at that moment. `enlarge`, 1 to 1.5, hides the black edges
   where the camera had moved away: raise it until none is left on the draft, and give all parts
   held together the same. It lines up what is far away. Things close to the camera still shift
   when it was carried along.
