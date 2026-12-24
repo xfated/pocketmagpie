@@ -17,9 +17,11 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
+import numpy as np
 from pydantic import Field, ValidationError
 
 from pocketmagpie import (
+    camera_hold,
     collage,
     colour,
     compose,
@@ -68,6 +70,7 @@ from pocketmagpie.presets import (
     Signoff,
     check_formats,
     decoder,
+    fit,
     h264,
     presets,
     unrendered_parts,
@@ -122,7 +125,7 @@ from pocketmagpie.state import (
     short_fingerprint,
     write_atomically,
 )
-from pocketmagpie.steady import Reading, Stabilising
+from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     ToolError,
@@ -570,6 +573,12 @@ def _stabilising(
     if not final:
         long_edge = min(long_edge, presets(folder).proxy.long_edge)
     search = steady.search_options(long_edge)
+    held = None
+    if isinstance(shown.steady, Held):
+        held = HeldPicture(
+            _start(shown.steady.hold, file, 0, direct),
+            compose.source_size(folder, file, direct),
+        )
     trace = steady.trace_path(
         folder.state / "cache",
         file.id if direct else path.name,
@@ -579,8 +588,9 @@ def _stabilising(
         fps,
         search,
         making,
+        held,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search, making)
+    return Stabilising(shown.steady, reading, trace, speed, fps, search, making, held)
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -2466,6 +2476,9 @@ def _measure(
     if stabilising.trace.exists():
         return
     steady.check_ready()
+    if stabilising.held:
+        _measure_against_held(folder, stabilising, stabilising.held, source, start)
+        return
     with steady.writing(stabilising.trace) as result:
         options = [
             *("-map", "0:V:0", "-an"),
@@ -2483,6 +2496,42 @@ def _measure(
             [(source, start, stabilising.speed)],
             options,
         )
+
+
+def _measure_against_held(
+    folder: Folder,
+    stabilising: Stabilising,
+    held: HeldPicture,
+    source: Path,
+    start: str,
+) -> None:
+    width, height = fit(*held.size, camera_hold.TRACKED_LONG_EDGE)
+
+    def pictures(at: str, speed: Speed, timed: str, count: int) -> camera_hold.Gray:
+        read: list[bytes] = []
+
+        def keep(*options: str | Path) -> None:
+            timeout = stabilising.measuring_timeout
+            read.append(
+                run_tool("ffmpeg", *options, timeout=timeout, while_working=True)
+            )
+
+        shown = f"{timed}scale={width}:{height}:flags=area"
+        options = [
+            *("-map", "0:V:0", "-an", "-vf", shown, "-frames:v", str(count)),
+            *("-pix_fmt", "gray", "-f", "rawvideo"),
+        ]
+        _play(folder, keep, [(source, at, speed)], options)
+        return np.frombuffer(read[-1], np.uint8).reshape(-1, height, width)
+
+    timed = timing.on_reel_frames(
+        stabilising.retime, stabilising.fps, making=stabilising.making
+    )
+    [still] = pictures(held.start, 1, "", 1)
+    shown = pictures(start, stabilising.speed, timed, stabilising.reading.frames)
+    moves = camera_hold.moves_from(still, shown)
+    with steady.writing(stabilising.trace) as result:
+        camera_hold.write_moves(result, moves, held.size[0] / width)
 
 
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.

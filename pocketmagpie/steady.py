@@ -3,9 +3,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import Discriminator, Field, Tag
 
 from pocketmagpie import colour, timing
 from pocketmagpie.state import Seconds, State, UserError, fingerprint, refuse_links
@@ -43,6 +43,39 @@ class Steady(State):
     )
 
 
+class Held(State):
+    hold: Seconds = Field(
+        ge=0,
+        strict=True,
+        description="A moment of the clip, in seconds of the clip. Every picture of the "
+        "shot is lined up with it, as if the camera had stood still there.",
+    )
+    enlarge: float = Field(
+        default=1.0,
+        ge=1,
+        le=1.5,
+        strict=True,
+        description="Enlarges the held picture, 1 to 1.5, to hide the black edges where "
+        "the camera had moved away. Give every part that is held together the same.",
+    )
+
+
+def _steady_or_held(value: Any) -> str:
+    named = value if isinstance(value, dict) else getattr(value, "__dict__", {})
+    return "held" if "hold" in named else "smoothed"
+
+
+type Camera = Annotated[
+    Annotated[Steady, Tag("smoothed")] | Annotated[Held, Tag("held")],
+    Discriminator(_steady_or_held),
+]
+
+
+class HeldPicture(NamedTuple):
+    start: str
+    size: tuple[int, int]
+
+
 class Reading(NamedTuple):
     first: int
     last: int
@@ -54,13 +87,14 @@ class Reading(NamedTuple):
 
 @dataclass(frozen=True)
 class Stabilising:
-    steady: Steady
+    steady: Steady | Held
     reading: Reading
     trace: Path
     speed: Speed
     fps: float
     search: str
     making: bool = False
+    held: HeldPicture | None = None
 
     @property
     def retime(self) -> str:
@@ -107,7 +141,12 @@ def smoothing_frames(smoothing: Seconds, fps: float) -> int:
     return max(1, round(smoothing * fps / 2))
 
 
-def transform_filter(steady: Steady, fps: float, trace: Path) -> str:
+def transform_filter(steady: Steady | Held, fps: float, trace: Path) -> str:
+    if isinstance(steady, Held):
+        return (
+            f"{TRANSFORM_FILTER}=input={colour.quote(trace)}:tripod=1:optzoom=0"
+            f":zoom={100 * (steady.enlarge - 1):g}:crop=black:interpol=bicubic"
+        )
     return (
         f"{TRANSFORM_FILTER}=input={colour.quote(trace)}"
         f":smoothing={smoothing_frames(steady.smoothing, fps)}"
@@ -124,11 +163,13 @@ def trace_path(
     fps: float,
     search: str,
     making: bool = False,
+    held: HeldPicture | None = None,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
     if making:
         retime = timing.on_reel_frames(retime, fps, making=True)
-    made = fingerprint([content, start, reading.frames, retime, fps, search])
+    how = [*held] if held else [search]
+    made = fingerprint([content, start, reading.frames, retime, fps, *how])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 
 

@@ -2009,7 +2009,10 @@ def build(
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
     shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is
     {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing
-    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
+    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. Or it is
+    {hold, enlarge} to hold the camera still: every picture is lined up with the one at
+    hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges.
+    Parts of one clip with the same hold show the place in the same spot. It is refused
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,

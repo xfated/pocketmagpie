@@ -50,19 +50,23 @@ def shaking_clip(path):
     ffmpeg("-f", "lavfi", "-i", source, "-t", 3, "-pix_fmt", "yuv420p", path)
 
 
+def scan_with_proxies(made, home):
+    folder = open_folder(made)
+    scan(folder)
+    FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
+        folder.state / "folder.json"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(home))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(folder)
+
+
 @pytest.fixture(scope="module")
 def shaking(shared_template, tmp_path_factory):
     def build(made):
         shaking_clip(made / "shaking.mp4")
-        folder = open_folder(made)
-        scan(folder)
-        FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
-            folder.state / "folder.json"
-        )
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-            patch.setattr("pocketmagpie.presets.HARDWARE", False)
-            make_proxies(folder)
+        scan_with_proxies(made, tmp_path_factory.mktemp("home"))
 
     return shared_template("steady", build)
 

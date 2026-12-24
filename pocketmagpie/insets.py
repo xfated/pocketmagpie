@@ -14,7 +14,7 @@ from pocketmagpie.moves import Use as Moved
 from pocketmagpie.order import Seed
 from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State, frame_at
-from pocketmagpie.steady import Steady
+from pocketmagpie.steady import Camera
 from pocketmagpie.timing import Playback, Speed
 
 MOST_AT_ONCE = 6
@@ -215,7 +215,7 @@ class Inset(State):
     subject: Subject | None = None
     track: list[TrackPoint] = Field(default_factory=list)
     gamma: Gamma | None = None
-    steady: Steady | None = None
+    steady: Camera | None = None
     matte: Mask | None = None
     within: Mask | None = Field(default=None, exclude_if=lambda within: within is None)
     matte_over: MatteOver = Field(default="box", exclude_if=lambda over: over == "box")

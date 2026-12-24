@@ -111,7 +111,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
 )
-from pocketmagpie.steady import Steady
+from pocketmagpie.steady import Camera
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
@@ -216,7 +216,7 @@ class Part(State):
         description="Fade out of the shot's own sound where it is last heard, in "
         "seconds or beats. Left out: none.",
     )
-    steady: Steady | None = Field(
+    steady: Camera | None = Field(
         default=None,
         description="Smooths out the shake of a handheld shot. Left out: the shot "
         "is shown as it was filmed. The first render measures the shot once.",
@@ -253,7 +253,7 @@ class Laid(State):
         default=None,
         description="Cut the inset's own sound below this many Hz, for wind and rumble.",
     )
-    steady: Steady | None = Field(
+    steady: Camera | None = Field(
         default=None,
         description="Smooths out the shake of a handheld inset. Left out: the inset "
         "is shown as it was filmed. The first render measures it once.",

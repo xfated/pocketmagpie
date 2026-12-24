@@ -1,0 +1,113 @@
+import cv2
+import numpy as np
+import pytest
+from helpers import ffmpeg
+from test_steady import (  # noqa: F401
+    build,
+    draft_frames,
+    folder,
+    needs_vidstab,
+    scan_with_proxies,
+    shaking_of,
+    shot,
+    traces,
+)
+
+from pocketmagpie import camera_hold, steady
+from pocketmagpie.state import UserError
+from pocketmagpie.steady import Held, transform_filter
+from pocketmagpie.tools import run_tool
+
+WIDTH, HEIGHT = 480, 360
+
+
+def scene():
+    speckled = np.random.default_rng(4).integers(0, 255, (90, 120), np.uint8)
+    return cv2.resize(speckled, (WIDTH, HEIGHT), interpolation=cv2.INTER_CUBIC)
+
+
+def seen_with(right=0.0, down=0.0, size=1.0, turn=0.0):
+    move = cv2.getRotationMatrix2D((WIDTH / 2, HEIGHT / 2), turn, size)
+    move[:, 2] += [right, down]
+    return cv2.warpAffine(scene(), move, (WIDTH, HEIGHT), borderMode=cv2.BORDER_REFLECT)
+
+
+@pytest.fixture(scope="module")
+def shaking(shared_template, tmp_path_factory):
+    def build(made):
+        wide = made / "scene.png"
+        cv2.imwrite(str(wide), scene())
+        shake = "crop=320:240:'80+20*sin(n/7)':'60+15*cos(n/9)'"
+        moving = ("-framerate", 30, "-loop", 1, "-i", wide, "-t", 3, "-vf", shake)
+        ffmpeg(*moving, "-pix_fmt", "yuv420p", made / "shaking.mp4")
+        wide.unlink()
+        scan_with_proxies(made, tmp_path_factory.mktemp("home"))
+
+    return shared_template("held", build)
+
+
+def test_moves_say_how_far_each_picture_is_from_the_held_one():
+    steps = np.stack([seen_with(12, -7, 1.04, 2)] * 3)
+    for right, down, turn, size in camera_hold.moves_from(scene(), steps):
+        assert (right, down) == pytest.approx((12, -7), abs=0.3)
+        assert np.degrees(turn) == pytest.approx(-2, abs=0.1)
+        assert size == pytest.approx(1.04, abs=0.003)
+
+
+def test_a_picture_of_another_place_is_refused_with_a_fix():
+    other = np.random.default_rng(9).integers(0, 255, (1, HEIGHT, WIDTH), np.uint8)
+    with pytest.raises(UserError, match="hold a moment closer"):
+        camera_hold.moves_from(scene(), other)
+
+
+@needs_vidstab
+def test_vidstab_undoes_a_written_shift_turn_and_size(tmp_path):
+    moved = tmp_path / "moved.png"
+    cv2.imwrite(str(moved), seen_with(24, -15, 1.05, 3))
+    trace = tmp_path / "held.trf"
+    steps = cv2.cvtColor(cv2.imread(str(moved)), cv2.COLOR_BGR2GRAY)[None]
+    camera_hold.write_moves(trace, camera_hold.moves_from(scene(), steps), 1)
+    undo = transform_filter(Held(hold=0), 30, trace)
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", moved, "-vf", f"format=yuv444p,{undo}"),
+        *("-pix_fmt", "gray", "-f", "rawvideo"),
+        allow_stills=True,
+    )
+    undone = np.frombuffer(raw, np.uint8).reshape(HEIGHT, WIDTH).astype(float)
+    inside = np.s_[60:-60, 60:-60]
+    assert np.abs(undone - scene())[inside].mean() < 6
+    assert (
+        np.abs(seen_with(24, -15, 1.05, 3).astype(float) - scene())[inside].mean() > 30
+    )
+
+
+@needs_vidstab
+def test_a_held_shot_stands_still(folder):  # noqa: F811
+    build([shot(2)])
+    plain = draft_frames()
+    build([shot(2, steady={"hold": 0.5, "enlarge": 1.1})])
+    held = draft_frames()
+    assert len(held) == len(plain) == 60
+    assert shaking_of(held) < 0.3 * shaking_of(plain)
+    assert len(traces(folder)) == 1
+
+
+@needs_vidstab
+def test_two_parts_held_at_one_moment_show_the_same_place(folder):  # noqa: F811
+    camera = {"hold": 1.0, "enlarge": 1.1}
+    build([shot(1, steady=camera), shot(2, start=2, steady=camera)])
+    shown = draft_frames()
+    build([shot(1), shot(2, start=2)])
+    plain = draft_frames()
+    assert (
+        np.abs(shown[10] - shown[40]).mean()
+        < 0.4 * np.abs(plain[10] - plain[40]).mean()
+    )
+
+
+def test_the_held_picture_makes_another_trace_but_its_size_does_not(tmp_path):
+    named = (tmp_path, "f", "0", steady.Reading(0, 30), 1, 30, "", False)
+    one, other = (steady.HeldPicture(at, (320, 240)) for at in ("1", "2"))
+    assert steady.trace_path(*named, one) != steady.trace_path(*named, other)
+    assert steady.trace_path(*named, one) != steady.trace_path(*named)
