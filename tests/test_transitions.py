@@ -318,6 +318,14 @@ def test_stills_of_the_edit_need_no_draft(folder, monkeypatch):
     assert not drafts(folder)
 
 
+def test_stills_to_judge_ask_for_a_viewer_and_others_do_not(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    pmag("render", "--draft")
+    assert "start a new viewer" in pmag("frames", "--edit")["next"]
+    assert "start a new viewer" in pmag("frames", "--draft", "--whole")["next"]
+    assert "next" not in pmag("frames", "--draft")
+
+
 def test_a_still_in_a_mix_is_both_shots_and_is_the_drafts(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
     alone = []

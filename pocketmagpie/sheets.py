@@ -127,6 +127,7 @@ class FrameSheet(State):
     times: list[float]
     seconds: list[dict[str, float]]
     taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
+    next: str | None = Field(default=None, exclude_if=lambda step: step is None)
 
 
 def _wall_time_where_filmed(file: File) -> str | None:
@@ -398,6 +399,11 @@ def draft_sheet(
     return FrameSheet(file=file, length=total, times=times, seconds=[])
 
 
+ASK_A_VIEWER = (
+    "Whoever built a move passes its own faults. Before you call it done, start a new "
+    "viewer with only these files, no word about the plan, and fix every 6 and up that "
+    "the plan doesn't ask for."
+)
 EDIT_STILLS_HOLD_THE_RENDER_LOCK = (
     "pmag frames is drawing stills of the edit. Fix: try again in a moment"
 )
@@ -430,13 +436,16 @@ def edit_sheet(
     )
     name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
     file = write_sheet(folder, name, picture)
-    return FrameSheet(file=file, length=total, times=times, seconds=[])
+    return FrameSheet(
+        file=file, length=total, times=times, seconds=[], next=ASK_A_VIEWER
+    )
 
 
 class WholeDraft(State):
     files: list[str]
     length: Seconds
     every: Seconds
+    next: str
 
 
 def whole_frames(length: Seconds, fps: float) -> list[int]:
@@ -467,7 +476,12 @@ def whole_draft_sheets(folder: Folder) -> WholeDraft:
         picture = _sheet(moments, columns, box, columns * box[0])
         replace_file(path, _jpg(picture))
         files.append(str(share_sheet(folder, path)))
-    return WholeDraft(files=files, length=length, every=WHOLE_DRAFT_EVERY_SECONDS)
+    return WholeDraft(
+        files=files,
+        length=length,
+        every=WHOLE_DRAFT_EVERY_SECONDS,
+        next=ASK_A_VIEWER,
+    )
 
 
 def reference_frames(
