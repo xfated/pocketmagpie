@@ -9,6 +9,7 @@ from pocketmagpie.effects.base import (
     LUMA_AS_GREY,
     Canvas,
     Colour,
+    Fraction,
     KeyedFraction,
     blend_sends_and_filter,
     colour_channels,
@@ -17,9 +18,29 @@ from pocketmagpie.effects.base import (
     rest_of,
     shown_frames,
 )
-from pocketmagpie.state import short_fingerprint, write_atomically
+from pocketmagpie.state import State, short_fingerprint, write_atomically
 
 PitchSize = Annotated[float, Field(ge=0.004, le=0.1)]
+DotPitch = Annotated[
+    PitchSize,
+    Field(description="From one dot to the next, as a part of the frame's height."),
+]
+ScreenAngle = Annotated[
+    float, Field(ge=0, le=360, description="Degrees the rows of dots are turned.")
+]
+Ink = Annotated[
+    Colour, Field(description="Colour of the dots: black, white or #rrggbb.")
+]
+PaperColour = Annotated[
+    Colour, Field(description="Colour between the dots: black, white or #rrggbb.")
+]
+SmoothShare = Annotated[
+    Fraction,
+    Field(
+        description="How much of the smooth picture stays under the dots: 0 is dots "
+        "alone, 0.4 keeps the shape of faces and fur.",
+    ),
+]
 # The press angles of cyan, magenta and yellow, from black's at 45, keep the screens from beating.
 CHANNEL_ANGLES = (-30, 30, -45)
 LEAST_GAIN = 3
@@ -47,23 +68,37 @@ def _evenly_spread_thresholds(
     return screen
 
 
-def _screen(on: Canvas, pitch: float, angles: list[float], margin: float) -> Path:
-    made_from = [SCREEN_VERSION, on.width, on.height, pitch, angles, margin]
-    path = on.cache / f"screen-{short_fingerprint(made_from, 16)}.ppm"
+def _screen(
+    size: tuple[int, int],
+    pitch: float,
+    angles: list[float],
+    margin: float,
+    cache: Path,
+) -> Path:
+    width, height = size
+    made_from = [SCREEN_VERSION, width, height, pitch, angles, margin]
+    path = cache / f"screen-{short_fingerprint(made_from, 16)}.ppm"
     if not path.exists():
         planes = np.dstack(
             [
-                _evenly_spread_thresholds(on.width, on.height, pitch, angle, margin)
+                _evenly_spread_thresholds(width, height, pitch, angle, margin)
                 for angle in angles
             ]
         )
-        header = f"P6\n{on.width} {on.height}\n255\n".encode()
+        header = f"P6\n{width} {height}\n255\n".encode()
         write_atomically(path, lambda file: file.write(header + planes.tobytes()))
     return path
 
 
 def _paper_share(gain: float) -> str:
     return f"clip((val-128)*{gain:.6f}/255+0.5,0,1)"
+
+
+def _flat_inked(ink: list[int], paper: list[int]) -> str:
+    return ":".join(
+        f"{plane}='{low}.5+({high - low})*val/255'"
+        for plane, low, high in zip("rgb", ink, paper, strict=True)
+    )
 
 
 def _inked(gain: float, ink: list[int], paper: list[int]) -> str:
@@ -73,28 +108,78 @@ def _inked(gain: float, ink: list[int], paper: list[int]) -> str:
     )
 
 
+def _screened(
+    name: str,
+    screen: Path,
+    fps: float,
+    gain: float,
+    tones: str,
+    dots: list[int],
+    paper: list[int],
+    grey: float,
+    first_frame: int = 0,
+    when: str = "",
+) -> str:
+    enabled = f":{when}" if when else ""
+    smooth = f",split[{name}_grey][{name}_smooth]" if grey else f"[{name}_grey]"
+    chain = (
+        f"{colours.movie_filter(screen)},format=gbrp,settb=1/{fps}"
+        f",setpts={first_frame}[{name}_screen];"
+        f"[{name}_tone]{tones}{smooth};"
+        f"[{name}_grey][{name}_screen]blend=all_mode=grainextract{enabled},"
+        f"lutrgb={_inked(gain, dots, paper)}{enabled}"
+    )
+    if not grey:
+        return chain
+    return (
+        f"{chain}[{name}_dots];"
+        f"[{name}_smooth]lutrgb={_flat_inked(dots, paper)}{enabled}[{name}_flat];"
+        f"[{name}_flat][{name}_dots]blend=all_mode=normal:all_opacity={grey:.6f}{enabled}"
+    )
+
+
+def _gain(pitch: float) -> float:
+    return max(LEAST_GAIN, pitch / PITCH_PIXELS_PER_GAIN)
+
+
+class Print(State):
+    size: DotPitch = 0.006
+    angle: ScreenAngle = 45
+    ink: Ink = "#1c1a18"
+    paper: PaperColour = "#ece6da"
+    grey: SmoothShare = 0.4
+
+
+def print_filters(
+    made: Print,
+    size: tuple[int, int],
+    frame_height: int,
+    fps: float,
+    cache: Path,
+    name: str,
+) -> str:
+    pitch = made.size * frame_height
+    gain = _gain(pitch)
+    screen = _screen(size, pitch, [made.angle] * 3, 128 / gain, cache)
+    dots, paper = colour_channels(made.ink), colour_channels(made.paper)
+    chain = _screened(name, screen, fps, gain, LUMA_AS_GREY, dots, paper, made.grey)
+    return f"null[{name}_tone];{chain}"
+
+
 @effect(
     examples=[
         {"size": 0.04},
         {"size": 0.03, "colour": True, "strength": 0.8},
         {"ink": "#1a2a6c", "paper": "#f4ecd8", "angle": 15},
+        {"size": 0.006, "grey": 0.4},
     ]
 )
 def halftone(
     on: Canvas,
-    size: Annotated[
-        PitchSize,
-        Field(description="From one dot to the next, as a part of the frame's height."),
-    ] = 0.015,
-    angle: Annotated[
-        float, Field(ge=0, le=360, description="Degrees the rows of dots are turned.")
-    ] = 45,
-    ink: Annotated[
-        Colour, Field(description="Colour of the dots: black, white or #rrggbb.")
-    ] = "black",
-    paper: Annotated[
-        Colour, Field(description="Colour between the dots: black, white or #rrggbb.")
-    ] = "white",
+    size: DotPitch = 0.015,
+    angle: ScreenAngle = 45,
+    ink: Ink = "black",
+    paper: PaperColour = "white",
     strength: Annotated[
         KeyedFraction, Field(description="How much of the print covers the shot.")
     ] = 1,
@@ -105,6 +190,7 @@ def halftone(
             "paper; ink is then not used."
         ),
     ] = False,
+    grey: Annotated[SmoothShare, Field(exclude_if=lambda grey: grey == 0)] = 0,
 ) -> str:
     """Print the shot as dots, like a newspaper or a comic."""
     shown = shown_frames(on)
@@ -113,19 +199,27 @@ def halftone(
     name = on.instance
     when = enabled_on(shown, on.fps)
     pitch = size * on.height
-    gain = max(LEAST_GAIN, pitch / PITCH_PIXELS_PER_GAIN)
+    gain = _gain(pitch)
     angles = [angle + turn if colour else angle for turn in CHANNEL_ANGLES]
-    screen = _screen(on, pitch, angles, 128 / gain)
+    screen = _screen((on.width, on.height), pitch, angles, 128 / gain, on.cache)
     tones = "null" if colour else f"{LUMA_AS_GREY}:{when}"
     dots = [0, 0, 0] if colour else colour_channels(ink)
     sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
+    printed = _screened(
+        name,
+        screen,
+        on.fps,
+        gain,
+        tones,
+        dots,
+        colour_channels(paper),
+        grey,
+        on.shot_first_frame,
+        when,
+    )
     return (
         f"split=2[{name}_shot][{name}_tone];"
-        f"{colours.movie_filter(screen)},format=gbrp,settb=1/{on.fps}"
-        f",setpts={on.shot_first_frame}[{name}_screen];"
-        f"[{name}_tone]{tones}[{name}_grey];"
-        f"[{name}_grey][{name}_screen]blend=all_mode=grainextract:{when},"
-        f"lutrgb={_inked(gain, dots, colour_channels(paper))}:{when},"
+        f"{printed},"
         f"{sent}null[{name}_print];"
         f"[{name}_shot][{name}_print]{mix}"
     )
