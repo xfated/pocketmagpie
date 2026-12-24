@@ -2589,6 +2589,33 @@ Examples:
 - `{"x": 0, "y": 1, "colour": "#40e0ff"}`
 - `{"detail": 1, "glow": 0.5}`
 
+### paper_layers
+
+Torn sheets of coloured paper pop up one after another round a point, then an opening torn in them shows the next shot and grows until it fills the frame. Place it with align.
+
+`length` left out: 1.6 s.
+
+- `colours`: {"default": ["#2a2a2c", "#cb964e", "#e8e0ce"], "description": "One sheet for each colour, in the order in which they pop up.", "items": {"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, "maxItems": 5, "minItems": 1, "type": "array"}
+- `shape`: {"$ref": "#/$defs/Shape", "default": "ragged", "description": "The shape of the sheets and of the opening."}
+- `x`: {"default": 0.5, "description": "The point they grow round, from the left, part of width.", "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.45, "description": "The point they grow round, from the top, part of height.", "maximum": 1, "minimum": 0, "type": "number"}
+- `size`: {"default": 0.36, "description": "How far the first sheet reaches from the point, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
+- `pile`: {"$ref": "#/$defs/Pile", "default": "over", "description": "over: each later sheet is smaller and lies on top. behind: each later sheet is larger and lies under the ones before."}
+- `crumple`: {"default": 0.7, "description": "How crumpled the sheets are. 0 is smooth.", "maximum": 1, "minimum": 0, "type": "number"}
+- `rough`: {"default": 0.5, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "type": "number"}
+- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
+- `rim`: {"default": 0.008, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `shadow`: {"default": 0.6, "description": "How dark the soft shadow of each sheet is.", "maximum": 1, "minimum": 0, "type": "number"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `motion_fps`: {"default": 10, "description": "Pictures a second that the paper moves in, each held until the next: held steps are what makes it look like paper. 0 is smooth.", "maximum": 60, "minimum": 0, "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"shape": "star", "pile": "behind", "size": 0.22, "x": 0.55, "y": 0.5}`
+- `{"colours": ["#c4422e"], "shape": "circle", "x": 0, "y": 0, "crumple": 0, "motion_fps": 0}`
+
 ### pass_light
 
 The light and colour of the shot slowly turn into those of the next one, height by height, then the next shot melts in, its bright parts first.

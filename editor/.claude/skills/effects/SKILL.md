@@ -132,7 +132,7 @@ what the idea needs, build it from the parts below and look at it.
 transition or a matte, and `pmag moves <name> --json` those of a move. What `shared_settings`
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
-- **Transitions:** cut, dip, burn, dive, drops, mix, outlines, pass_light, planet, push, reveal (a
+- **Transitions:** cut, dip, burn, dive, drops, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
   matte), silk, slide, tear, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an

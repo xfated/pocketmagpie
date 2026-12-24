@@ -47,7 +47,7 @@ def _triangles(points: np.ndarray) -> np.ndarray:
         made.insert((x, y))
     corners = [
         [numbers.get((x, y)) for x, y in zip(each[::2], each[1::2], strict=True)]
-        for each in made.getTriangleList().tolist()
+        for each in np.asarray(made.getTriangleList()).tolist()
     ]
     return np.array([each for each in corners if None not in each])
 

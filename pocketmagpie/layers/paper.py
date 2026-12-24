@@ -572,7 +572,7 @@ def layer(
     cache: Path,
     crumple: float = 0,
 ) -> Path:
-    made_from = [rip, look, sorted(torn), hole, poses, size, fps, VERSION]
+    made_from: list[object] = [rip, look, sorted(torn), hole, poses, size, fps, VERSION]
     if crumple:
         made_from.append(["crumple", crumple])
     return cached_layer(
