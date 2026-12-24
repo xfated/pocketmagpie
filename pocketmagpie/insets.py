@@ -22,6 +22,7 @@ POSITION = Keyed(-1, 2)
 SCALE = Keyed(0.01, 4)
 OPACITY = Keyed(0, 1)
 ROTATION = Keyed(-720, 720)
+SOFT = Keyed(0, 0.1)
 LONGEST_EDGE = 4
 LEAST_GROUND_DEPTH = 0.02
 
@@ -63,6 +64,14 @@ class InsetBox(State):
         "0.5 as on a film camera. A slanted movement blurs softer, on both axes. "
         "Not with window.",
     )
+    soft: Annotated[KeyedNumber, SOFT] = Field(
+        default=0,
+        exclude_if=lambda soft: soft == 0,
+        description="How far out of focus the inset is, its edge and shadow too, as a "
+        "part of the frame's height. pmag scene-sharpness measures what a cut-out needs. "
+        "With keyed scale or a rotation it also fades out at the frame's edge, so make "
+        "the box reach further. Not with window or matte_over frame.",
+    )
     rest: Rest | None = Field(
         default=None,
         exclude_if=lambda rest: rest is None,
@@ -73,7 +82,7 @@ class InsetBox(State):
     def keyed(self) -> dict[str, Any]:
         return {
             name: [key.model_dump() for key in value]
-            for name in ("x", "y", "scale", "opacity", "rotation")
+            for name in ("x", "y", "scale", "opacity", "rotation", "soft")
             if isinstance(value := getattr(self, name), list)
         }
 

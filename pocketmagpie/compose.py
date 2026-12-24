@@ -604,7 +604,7 @@ def _canvas(on: Placed, scene: Scene) -> inset_canvas.Canvas:
     box = on.layer.inset.box
     frames = range(on.layer.first, on.layer.stop)
     smear: list[inset_canvas.Deviations] = [(0, 0)] * len(frames)
-    if box.motion_blur:
+    if box.motion_blur or box.soft:
         smear = inset_canvas.deviations(box, frames, scene.fps, scene.frame)
     return inset_canvas.Canvas(box, smear, frames.start, scene.fps)
 

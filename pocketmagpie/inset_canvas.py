@@ -2,7 +2,7 @@ import math
 from typing import NamedTuple
 
 from pocketmagpie.effects.base import LARGEST_SIGMA, shown_at
-from pocketmagpie.insets import POSITION, ROTATION, InsetBox
+from pocketmagpie.insets import POSITION, ROTATION, ROUNDING_NOISE, SOFT, InsetBox
 from pocketmagpie.keys import expression, moved_in_a_frame, on_frames, sendcmd_script
 from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
 
@@ -26,7 +26,10 @@ def deviations(
         )
     )
 
-    def on(number: int) -> Deviations:
+    soft = on_frames(box.soft, fps, SOFT)
+    out_of_focus = [soft(frame) * frame_size[1] for frame in frames]
+
+    def moving(number: int) -> Deviations:
         wide, high = (
             moved_in_a_frame(way, number) * box.motion_blur for way in (across, down)
         )
@@ -34,7 +37,12 @@ def deviations(
             return 0, 0
         return abs(wide) / math.sqrt(12), abs(high) / math.sqrt(12)
 
-    return [on(number) for number in range(len(frames))]
+    return [
+        (math.hypot(wide, spread), math.hypot(high, spread))
+        for (wide, high), spread in zip(
+            map(moving, range(len(frames))), out_of_focus, strict=True
+        )
+    ]
 
 
 class Canvas(NamedTuple):
@@ -64,9 +72,30 @@ class Canvas(NamedTuple):
         wide, high = self.size(picture)
         return (
             f",format=gbrap,pad=w={wide}:h={high}:x='(ow-iw)/2':y='(oh-ih)/2':"
-            "color=black@0:eval=frame,premultiply=inplace=1"
+            f"color=black@0:eval=frame{self._carried_on_past_the_frame(picture)},premultiply=inplace=1"
             f"{self._turned(shown)}{self._blurred(shown, name)},unpremultiply=inplace=1"
         )
+
+    def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
+        if not self.box.soft or self.turns or isinstance(self.box.scale, list):
+            return ""
+        wide, high = self.size(picture)
+        across, down = (wide - picture[0]) // 2, (high - picture[1]) // 2
+        frames = range(self.first, self.first + len(self.smear))
+        sides = []
+        for keys, edge, names, pixels in (
+            (self.box.x, self.box.width, ("left", "right"), across),
+            (self.box.y, self.box.height, ("top", "bottom"), down),
+        ):
+            centre = on_frames(keys, self.fps, POSITION)
+            centres = [centre(frame) for frame in frames]
+            half = edge * self.box.scale / 2 + ROUNDING_NOISE
+            cut_off = max(centres) <= half, min(centres) >= 1 - half
+            sides += [
+                f"{name}={pixels * cut}"
+                for name, cut in zip(names, cut_off, strict=True)
+            ]
+        return f",fillborders={':'.join(sides)}:mode=smear"
 
     def _turned(self, shown: range) -> str:
         if not self.turns:
