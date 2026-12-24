@@ -4,6 +4,7 @@ import re
 import secrets
 import shlex
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
@@ -272,7 +273,7 @@ from pocketmagpie.taste import (
     taste_rows,
     topic_rows,
 )
-from pocketmagpie.toolkit import Registry
+from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import exiting_on_hangup, open_page
 from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
@@ -693,6 +694,9 @@ class Commands(TyperGroup):
         except OSError as error:
             _fail(error, 1)
         if asked_for_help:
+            if help_text := asked_for_help.format_message():
+                say(help_text)
+                raise typer.Exit(2)
             raise asked_for_help
 
 
@@ -703,10 +707,17 @@ class ListByDefault(TyperGroup):
         return super().parse_args(ctx, ["list", *args])
 
 
+AT_A_TERMINAL = sys.stdout.isatty()
+UNWRAPPED_COLUMNS = 100_000
+
 app = typer.Typer(
     cls=Commands,
     invoke_without_command=True,
     add_completion=False,
+    # Rich pads each line to the full width and drops [x, y] as its own markup, and
+    # Click cuts the summaries of commands to fit the width.
+    rich_markup_mode="rich" if AT_A_TERMINAL else None,
+    context_settings={} if AT_A_TERMINAL else {"terminal_width": UNWRAPPED_COLUMNS},
 )
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
@@ -2100,14 +2111,44 @@ KEYED_NOTE = (
 )
 
 
+SHARED_NOTE = "Settings that most {} take, listed for each one only by name:"
+
+
+def _settings_of(found: Tool) -> dict[str, dict[str, Any]]:
+    properties = found.settings.model_json_schema().get("properties", {})
+    return {
+        name: {key: value for key, value in facts.items() if key != "title"}
+        for name, facts in properties.items()
+    }
+
+
+def _shared_settings(registry: Registry) -> dict[str, dict[str, Any]]:
+    every = [_settings_of(found) for found in registry.values()]
+    counts = Counter(
+        (name, json.dumps(facts))
+        for settings in every
+        for name, facts in settings.items()
+    )
+    return {
+        name: json.loads(facts)
+        for (name, facts), count in counts.items()
+        if count > len(every) / 2
+    }
+
+
 def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
     found = registry.find(name)
-    schema = found.settings.model_json_schema()
+    settings = _settings_of(found)
+    shared = _shared_settings(registry)
+    same = [each for each, facts in settings.items() if facts == shared.get(each)]
     facts = {
         registry.kind: name,
         "description": found.description,
-        "settings": schema.get("properties", {}),
-        "required": schema.get("required", []),
+        "settings": {
+            each: facts for each, facts in settings.items() if each not in same
+        },
+        "shared_settings": same,
+        "required": found.settings.model_json_schema().get("required", []),
         "examples": found.examples,
         "version": found.version,
     }
@@ -2139,20 +2180,26 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
         say("\n".join(lines))
 
 
-def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
+def _tool_lines(name: str, shown: dict[str, Any], listed_by: str) -> list[str]:
     lines = [f"{name}: {shown['description']}"]
     if "default_length" in shown:
         lines.append(f"  length left out: {shown['default_length']:g} s")
+    if shown["shared_settings"]:
+        shared = ", ".join(shown["shared_settings"])
+        lines.append(f"  also takes {shared}, explained by {listed_by}")
     if "keyed" in shown:
         lines.append(f"  keyed ({', '.join(shown['keyed'])}): {KEYED_NOTE}")
-    return lines + [
-        f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
-    ]
+    return lines + _setting_lines(shown["settings"])
+
+
+def _setting_lines(settings: dict[str, dict[str, Any]]) -> list[str]:
+    return [f"  {each}: {json.dumps(facts)}" for each, facts in settings.items()]
 
 
 def _list_tools(
     registries: dict[str, Registry], name: str | None, as_json: bool
 ) -> None:
+    command = f"pmag {next(iter(registries))}"
     if name is None:
         shown: dict[str, Any] = {
             key: _descriptions(found) for key, found in registries.items()
@@ -2167,6 +2214,10 @@ def _list_tools(
         ]
         if lengths:
             shown["default_lengths"] = lengths
+        for key, found in registries.items():
+            if shared := _shared_settings(found):
+                shown.setdefault("shared_settings", {})[key] = shared
+                lines += [SHARED_NOTE.format(key), *_setting_lines(shared)]
     else:
         registry = next((r for r in registries.values() if name in r), None)
         if registry is None:
@@ -2174,8 +2225,11 @@ def _list_tools(
             known = ", ".join(each for r in registries.values() for each in r)
             raise UserError(f"There is no {kinds} {name!r}. Choose from: {known}")
         shown = _tool_facts(registry, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+        lines = _tool_lines(name, shown, command)
+    if as_json:
+        _print_every_row(shown)
+    else:
+        say("\n".join(lines))
 
 
 def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
@@ -2327,6 +2381,15 @@ TOOL_SECTIONS = [
 ]
 
 
+def _setting_items(
+    settings: dict[str, dict[str, Any]], required: Sequence[str] = ()
+) -> list[str]:
+    return [
+        f"- `{each}`{' (required)' * (each in required)}: {json.dumps(shown)}"
+        for each, shown in settings.items()
+    ]
+
+
 def _tool_section(title: str, registry: Registry) -> list[str]:
     lines = [
         f"## {title}",
@@ -2337,15 +2400,16 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
     tools = {name: _tool_facts(registry, name) for name in registry}
     if any("keyed" in facts for facts in tools.values()):
         lines += [KEYED_NOTE, ""]
+    if shared := _shared_settings(registry):
+        lines += [SHARED_NOTE.format(title.lower()), ""]
+        lines += [*_setting_items(shared), ""]
     for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
         if "default_length" in facts:
             lines += [f"`length` left out: {facts['default_length']:g} s.", ""]
-        lines += [
-            f"- `{each}`{' (required)' * (each in facts['required'])}: "
-            f"{json.dumps(shown)}"
-            for each, shown in facts["settings"].items()
-        ]
+        lines += _setting_items(facts["settings"], facts["required"])
+        if facts["shared_settings"]:
+            lines.append(f"- Shared: {', '.join(facts['shared_settings'])}")
         lines += ["", "Examples:", ""]
         lines += [f"- `{json.dumps(example)}`" for example in facts["examples"]]
         lines.append("")
