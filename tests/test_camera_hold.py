@@ -138,8 +138,7 @@ def test_the_held_picture_and_how_much_it_is_enlarged_make_another_trace(tmp_pat
     assert len(made) == 4
 
 
-@needs_vidstab
-def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
+def held_person(folder, **more):  # noqa: F811
     def middle_of_the_held_picture(frame):
         right, down = -20 * np.sin(frame / 7), 15 * (1 - np.cos(frame / 9))
         rows, columns = np.mgrid[:240, :320]
@@ -149,7 +148,7 @@ def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
     cached_cutout(folder, (0.5, 0.5), area, end=2, clip="c001", shape=(240, 320))
     camera = {"hold": 0, "enlarge": 1.2}
     person = {"at": [0.5, 0.5], "lands": 0}
-    clone = {
+    return {
         "clip": "c001",
         "in": 0,
         "from": 0,
@@ -159,7 +158,12 @@ def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
         "steady": camera,
         "fill": "white",
         "matte": {"matte": "subject", "settings": {"pieces": [person]}},
-    }
+    } | more
+
+
+@needs_vidstab
+def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
+    clone = held_person(folder)
     shots = [shot(1, start=1), shot(2, start=2)]
     pmag("build", json.dumps({"clips": shots}))
     plain = draft_frames()
@@ -170,3 +174,24 @@ def test_a_cut_out_stays_on_a_held_person_also_over_a_cut(folder):  # noqa: F811
         rows, columns = np.nonzero(painted[number])
         assert np.median(columns) == pytest.approx(width / 2, abs=width / 40), number
         assert np.median(rows) == pytest.approx(height / 2, abs=height / 40), number
+
+
+@needs_vidstab
+def test_the_shadow_of_a_held_person_starts_at_their_feet(folder):  # noqa: F811
+    falls = {"x": 0, "y": 0.5, "fade": 0}
+    white = {"colour": "white", "size": 0, "opacity": 1, "ground": falls}
+    shots = [shot(1, start=1), shot(2, start=2)]
+    pmag("build", json.dumps({"clips": shots, "insets": [held_person(folder)]}))
+    plain = draft_frames()
+    clone = held_person(folder, shadow=white)
+    pmag("build", json.dumps({"clips": shots, "insets": [clone]}))
+    shaded = draft_frames() - plain > 60
+    height, width = shaded.shape[1:]
+    person = 60 * 1.2 * height / 240
+    feet = height / 2 + person / 2
+    for number in range(1, 59, 6):
+        rows, columns = np.nonzero(shaded[number])
+        middle = (columns.min() + columns.max()) / 2
+        assert middle == pytest.approx(width / 2, abs=width / 40), number
+        assert rows.min() == pytest.approx(feet, abs=height / 40), number
+        assert rows.max() == pytest.approx(feet + person / 2, abs=height / 30), number

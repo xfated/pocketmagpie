@@ -325,7 +325,12 @@ class Laid(State):
         "it, its x and y turning too. "
         "size (the blur, 0.03), x (0) and y (0.012) are parts of the frame's height at "
         "scale 1, opacity 0.5, colour black; {} takes the defaults. A light colour with y 0 "
-        "glows. Not with a blend other than normal, or with window and no matte.",
+        "glows. Not with a blend other than normal, or with window and no matte. "
+        "ground: {x, y, fade} lays the shape on the ground from its lowest point in each "
+        "frame, in place of x and y: where its top falls, in heights of the shape, right "
+        "(0.4) and down (-0.15, away from the camera; above 0 towards it), and the part "
+        "of the opacity gone there (0.6). size is then the blur at the far end, a tenth "
+        "of it at the feet. Not with paint.",
     )
     paint: insets.Paint | None = Field(
         default=None,
@@ -1274,6 +1279,22 @@ def _shadow_problem(each: Laid) -> str | None:
         return (
             f"shadow is not allowed with blend {each.blend}. Fix: leave out shadow, "
             "or blend normal"
+        )
+    if each.shadow.ground:
+        return _ground_problem(each, each.shadow)
+    return None
+
+
+def _ground_problem(each: Laid, shadow: insets.Shadow) -> str | None:
+    if each.paint:
+        return (
+            "a shadow on the ground is not allowed with paint, whose shape appears "
+            "stroke by stroke. Fix: leave out ground or paint"
+        )
+    if shadow.model_fields_set & {"x", "y"}:
+        return (
+            "a shadow on the ground starts at the feet, so its own x and y have no "
+            "use. Fix: leave them out, and give ground an x and y"
         )
     return None
 
