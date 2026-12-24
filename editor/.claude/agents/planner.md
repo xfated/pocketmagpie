@@ -25,7 +25,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    from it whatever makes people like it, such as its light, its colours, its pace, how it uses words and how it
    opens, with clips, a story and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
-   `exactly`, keep its story, even where step 4 asks for something else.
+   `exactly`, keep its story, and what it does comes before step 4.
 3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
    video they named. Unless they ask for something else, it is a real trip or day that people want
    to watch twice: the real places, people and moments carry it, and nothing in it needs
@@ -38,12 +38,17 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
-   - **Joins.** A few of them are the moves people remember, each made from something that is
-     really in both pictures and understood at once. The others are plain cuts on a beat,
-     movement into movement. When every join is a trick, none is.
+   - **Joins.** The moves people remember are made from something that is really in both
+     pictures and understood at once. Make one of them the boldest. In 20 seconds, at most three
+     need a cut-out or one picture inside another. Others can be a camera move that goes on across
+     the cut, or a shape or colour in the same place on both sides. Between them, plain cuts on a
+     beat, movement into movement. When every join is a trick, none is, but a row of places with
+     only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
-     before, and the high point comes late. The last picture does something that ends
-     the video, so that it doesn't just stop with the song.
+     before, and the high point comes late. Whoever it is about comes back near the end, faces
+     clear. The last picture is sharp, holds, and does something that ends the video, so that it
+     doesn't just stop with the song.
+   What the user asks for comes before these.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
