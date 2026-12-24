@@ -7160,7 +7160,10 @@ def answer_a_guess(
 def highlights_(
     clips: Annotated[
         list[str] | None,
-        typer.Argument(help="Such as c003 c014. Left out: all but the unticked."),
+        typer.Argument(
+            help="Such as c003 c014. Left out: all but the unticked, the best of them "
+            "when too many."
+        ),
     ] = None,
     page: Page = 1,
     as_json: Json = False,
@@ -7170,14 +7173,17 @@ def highlights_(
     Each clip has one picture of stills (`file`, with their `times`), its note, its
     moments and what the video model saw. The song has its beats, its changes and how
     loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says
-    how many stills and clips. `unreadable` names clips that `pmag proxies` has not read.
+    how many stills and clips. With more clips, `left_out` lists the ones not shown; name
+    them to see them. `unreadable` names clips that `pmag proxies` has not read.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
-        _print_page(found.model_dump(mode="json"), page, "clips")
+        _print_page(found.model_dump(mode="json"), page, "clips", "left_out")
         return
     for each in found.clips:
         say(f"{each.clip}  {each.file}")
+    if found.left_out:
+        say(f"Left out: {', '.join(each.clip for each in found.left_out)}")
     if found.unreadable:
         say(f"No small copy yet: {', '.join(found.unreadable)}. Fix: pmag proxies")
     if found.song:
