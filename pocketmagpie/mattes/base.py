@@ -167,7 +167,7 @@ def made_from_the_picture(name: str) -> bool:
     return bool(find(name).extra.get("made_from_the_picture"))
 
 
-def goes_with_the_picture(name: str) -> bool:
+def made_from_own_clip(name: str) -> bool:
     return cut_from_the_inset(name) or made_from_the_picture(name)
 
 

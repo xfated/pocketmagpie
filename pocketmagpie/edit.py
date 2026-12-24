@@ -1251,7 +1251,7 @@ def _within_problem(each: Laid) -> str | None:
             "within needs a matte, which it limits. "
             "Fix: give it as matte, or leave out within"
         )
-    if mattes.goes_with_the_picture(each.within.matte):
+    if mattes.made_from_own_clip(each.within.matte):
         return (
             f"the {each.within.matte} matte is made from the inset's own clip, so it "
             "can only be matte. Fix: swap matte and within"
@@ -1319,6 +1319,11 @@ def _ground_problem(each: Laid, shadow: insets.Shadow) -> str | None:
             "a shadow on the ground is not allowed with paint, whose shape appears "
             "stroke by stroke. Fix: leave out ground or paint"
         )
+    if each.matte and mattes.made_from_the_picture(each.matte.matte):
+        return (
+            f"a shadow on the ground is not allowed with the {each.matte.matte} matte, "
+            "which has no feet to start at. Fix: leave out ground, or use a subject matte"
+        )
     if shadow.model_fields_set & {"x", "y"}:
         return (
             "a shadow on the ground starts at the feet, so its own x and y have no "
@@ -1363,7 +1368,7 @@ def _matte_over_problem(each: Laid) -> str | None:
             "the frame agree only for a box as large as the frame. "
             "Fix: leave out window"
         )
-    if mattes.goes_with_the_picture(each.matte.matte):
+    if mattes.made_from_own_clip(each.matte.matte):
         return (
             f"the {each.matte.matte} matte is made from the inset's own clip, so it "
             "lies where the picture does. Fix: leave out matte_over"

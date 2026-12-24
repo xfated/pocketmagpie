@@ -94,6 +94,27 @@ def test_the_matte_follows_the_picture_over_a_cut(folder):
     assert grey[first : round(0.8 * FPS)].all()
 
 
+BAR_BOX = {"x": 0.5, "y": 0.05, "width": 1, "height": 0.1}
+
+
+@pytest.mark.parametrize(
+    ("behind", "more"),
+    [
+        ("black", {}),
+        ("black", {"window": True}),
+        ("black", {"window": True, "box": BAR_BOX}),
+        ("#101010", {"window": True, "box": BAR_BOX}),
+        ("blur", {}),
+    ],
+)
+def test_the_bars_around_a_fitted_picture_are_not_part_of_it(folder, behind, more):
+    fitted = {"reels_vertical": {"mode": "fit", "behind": behind}}
+    everything = {"matte": "tones", "settings": {"light": [0, 0.99]}}
+    frames = drawn(**more, crops=fitted, fill="white", matte=everything)
+
+    assert frames[:, 4:12].min(axis=-1).max() < 40
+
+
 @pytest.mark.parametrize(
     ("more", "says"),
     [
@@ -101,6 +122,7 @@ def test_the_matte_follows_the_picture_over_a_cut(folder):
         ({"matte": BRIGHT, "matte_over": "frame"}, "matte_over"),
         ({"matte": {"matte": "wipe"}, "within": BRIGHT}, "swap matte and within"),
         ({"matte": BRIGHT | {"cells": {"columns": 4, "rows": 4}}}, "cells"),
+        ({"matte": BRIGHT, "shadow": {"ground": {}}}, "leave out ground"),
         (
             {
                 "matte": {

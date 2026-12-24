@@ -10,6 +10,7 @@ from pocketmagpie import colour
 from pocketmagpie.colour import GRADE_LUT_POINTS, LUMA
 from pocketmagpie.state import State, short_fingerprint
 
+# Raise ZONES_VERSION with it: grade zones pick with the same maths.
 TONES_VERSION = 1
 HUE_FALLOFF_DEGREES = 180
 GREY_CHROMA = 0.02
@@ -18,23 +19,31 @@ COLOURED_CHROMA = 0.1
 Level = Annotated[float, Field(ge=0, le=1)]
 Degrees = Annotated[float, Field(ge=0, le=360)]
 Values = NDArray[np.float64]
+LightRange = Annotated[
+    tuple[Level, Level] | None,
+    Field(description="[low, high] of the light, 0 black to 1 white."),
+]
+HueRange = Annotated[
+    tuple[Degrees, Degrees] | None,
+    Field(
+        description="[from, to] in degrees: 0 red, 120 green, 240 blue. It may wrap, "
+        "such as [330, 30]."
+    ),
+]
+SaturationRange = Annotated[
+    tuple[Level, Level] | None,
+    Field(description="[low, high], 0 grey to 1 pure colour."),
+]
+Softness = Annotated[
+    float, Field(ge=0.02, le=1, description="How gradual the edges of a range are.")
+]
 
 
 class Tones(State):
-    light: tuple[Level, Level] | None = Field(
-        default=None, description="[low, high] of the light, 0 black to 1 white."
-    )
-    hue: tuple[Degrees, Degrees] | None = Field(
-        default=None,
-        description="[from, to] in degrees: 0 red, 120 green, 240 blue. It may wrap, "
-        "such as [330, 30].",
-    )
-    saturation: tuple[Level, Level] | None = Field(
-        default=None, description="[low, high], 0 grey to 1 pure colour."
-    )
-    soft: float = Field(
-        default=0.1, ge=0.02, le=1, description="How gradual the edges of a range are."
-    )
+    light: LightRange = None
+    hue: HueRange = None
+    saturation: SaturationRange = None
+    soft: Softness = 0.1
 
     @field_validator("light", "saturation")
     @classmethod

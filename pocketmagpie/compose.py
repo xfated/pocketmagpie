@@ -1019,13 +1019,13 @@ def _matte_of_the_picture(
     mask: Mask,
     number: int,
 ) -> str:
-    ungraded = _drawn_in_its_box(
-        on, scene, size, framing, f"inset{number}_tones_", Look(preset=None), "", None
-    )
+    ungraded, inner = _prepared(on, scene, framing, Look(preset=None), "", None)
     cache = scene.folder.state / "cache/effects"
-    frames = on.stop - on.first
-    drawn = drawn_matte(mask, size, scene.fps, frames, cache)
-    return f"[{number}:V:0]{ungraded},{drawn}{finished_matte(mask, size, scene.fps)}"
+    wide, high = inner
+    drawn = drawn_matte(mask, (wide, high), scene.fps, on.stop - on.first, cache)
+    placed = _placed_like_the_picture(framing, scene.frame, size)
+    finished = finished_matte(mask, size, scene.fps)
+    return f"[{number}:V:0]{ungraded}{drawn},{placed}{finished}"
 
 
 def _made_matte(
@@ -1394,11 +1394,20 @@ def _framed_like_the_picture(
 ) -> str:
     left, top, across, down = framing.part
     inner = _picture_size(file, framing)
-    whole = f"{fitted(frame, PLAIN)}," if framing.behind_the_whole_frame else ""
     return (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
         f"scale={inner[0]}:{inner[1]}:flags=bilinear,{READY_TO_PAD},"
-        f"{whole}{framing.cut_filter()}"
+        f"{_placed_like_the_picture(framing, frame, size)}"
+    )
+
+
+def _placed_like_the_picture(
+    framing: Through, frame: tuple[int, int], size: tuple[int, int]
+) -> str:
+    whole = f"{fitted(frame, PLAIN)}," if framing.behind_the_whole_frame else ""
+    blanked = "lutyuv=y=0," if framing.blank else ""
+    return (
+        f"{whole}{framing.cut_filter()}{blanked}"
         f"{fitted(size, PLAIN, framing.at)},format=gray"
     )
 
@@ -1478,44 +1487,30 @@ def _printed(
     return f"{picture},{made}"
 
 
-def _drawn_in_its_box(
+def _prepared(
     on: Placed,
     scene: Scene,
-    size: tuple[int, int],
     framing: Through,
-    label: str,
     look: Look,
     grading: str,
     gamma: colour.Gamma | None,
-) -> str:
+) -> tuple[str, list[int]]:
     layer = on.layer
-    inset, file = layer.inset, layer.file
-    head, inner = prepare(
+    return prepare(
         scene.folder,
-        file,
+        layer.file,
         framing.part,
         framing.surround.room(framing.size),
         scene.fps,
         look,
         scene.final,
-        inset.playback._replace(follow=layer.follow),
+        layer.inset.playback._replace(follow=layer.follow),
         (on.first - layer.first, on.stop - on.first),
         gamma,
-        inset.moves,
+        layer.inset.moves,
         grading=grading,
         stabilising=layer.stabilising,
     )
-    if framing.behind_the_whole_frame:
-        mask = corner_mask(
-            framing.surround, inner, scene.frame[1], scene.fps, scene.folder.state
-        )
-        around = fitted(scene.frame, framing.surround, label=label, mask=mask)
-        head += f"{around},{RGB},"
-        placing = fitted(size, PLAIN, framing.at)
-    else:
-        placing = fitted(size, framing.surround, framing.at, label)
-    blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
-    return f"{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
 
 
 def _chain(
@@ -1533,9 +1528,18 @@ def _chain(
     grading = colour.grade_filter(
         scene.folder.state / "cache/grades", inset.grade, scene.grade
     )
-    drawn = _drawn_in_its_box(
-        on, scene, size, framing, label, scene.look, grading, inset.gamma
-    )
+    head, inner = _prepared(on, scene, framing, scene.look, grading, inset.gamma)
+    if framing.behind_the_whole_frame:
+        mask = corner_mask(
+            framing.surround, inner, scene.frame[1], scene.fps, scene.folder.state
+        )
+        around = fitted(scene.frame, framing.surround, label=label, mask=mask)
+        head += f"{around},{RGB},"
+        placing = fitted(size, PLAIN, framing.at)
+    else:
+        placing = fitted(size, framing.surround, framing.at, label)
+    blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
+    drawn = f"{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.paint:
         assert scene.painted
         made = scene.painted(layer, drawn, size)

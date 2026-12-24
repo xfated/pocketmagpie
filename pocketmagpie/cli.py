@@ -2108,7 +2108,7 @@ def build(
     heights of the shape: a y below 0 falls away from the camera, above 0 towards it.
     fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a
     tenth of it at the feet. It takes the place of the shadow's x and y, and is refused
-    with paint. `outline` {width,
+    with paint or the tones matte. `outline` {width,
     colour, torn} draws a line along the edge of the inset's matte, over its picture and under
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. `torn` (0, at most 1) above 0 makes the line the edge of
