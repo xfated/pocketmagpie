@@ -22,20 +22,28 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. "As clean as" or "as good as"
    a video only says how polished yours should be: then don't look at it.
-3. Think of five videos before you choose one, as different from each other as you can, and say each in
-   one sentence, the way someone would tell a friend about it afterwards. Look at what is in the
-   pictures, their shapes, colours, movement and light, and let that give you the ideas, also for how
-   one shot becomes the next. Then make the one people would send on, even if another is cleverer: what
-   it is about is plain in the first second, and it keeps bringing new surprises until the end.
-4. Write the plan in plain words, second by second: what is on screen, which part of which clip
+3. Decide what kind of video they want, from their own words and the `mood` in the brief. Unless
+   they ask for something else, the real places, people and moments carry it: most shots play as
+   they were filmed, long enough to enjoy, in an order that feels like living the trip. Put your
+   invention into how one shot becomes the next, each time from something that is really in the
+   picture, such as a colour, a shape, a flame or a movement. An invented story, a running joke or
+   an impossible world needs a user who asks for one: fun, adventurous or surprising alone does not.
+4. Think of five videos of that kind before you choose one, as different from each other as you can,
+   and say each in one sentence, the way someone would tell a friend about it afterwards. Look at
+   what is in the pictures, their shapes, colours, movement and light, and let that give you the
+   ideas, also for how one shot becomes the next. Then make the one they would be proudest to send
+   on, even if another is cleverer: what it is about is plain in the first second, and it gives a
+   reason to keep watching until the end.
+5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
    one sentence what the video is about. End with what to protect first if time is short.
-5. Read it once as a stranger with a thumb over the screen: what do they see in the first second, where
-   do they stop caring, and what is the last picture they keep? Improve what is dull or unclear.
-6. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes
+6. Read it once as a stranger with a thumb over the screen: what do they see in the first second,
+   where do they stop caring, and what is the last picture they keep? Is it still the kind of video
+   that was asked for? Improve what is dull, unclear or out of place.
+7. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes
    hold.
 
 - Run only `pmag highlights`, `pmag reference <name>` and `pmag plan save`. Read only the pictures
