@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -17,7 +18,7 @@ from test_insets import (
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.compose import _outlined
+from pocketmagpie.compose import Through, _cut_out_enlarged, _outlined
 from pocketmagpie.insets import Outline
 from pocketmagpie.tools import run_tool
 
@@ -102,13 +103,12 @@ def test_an_outline_comes_back_from_what_build_prints(folder):
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
-def test_the_edge_of_a_line_round_a_cut_out_has_no_steps(tmp_path):
-    rows, columns = np.mgrid[:200, :100]
+def grown_by_its_line(tmp_path, cut_out, enlarged):
     small = tmp_path / "cut-out.png"
-    cv2.imwrite(str(small), np.uint8(columns + 0.3 * rows > 60) * 255)
+    cv2.imwrite(str(small), np.uint8(cut_out) * 255)
     matte = "[0:V:0]scale=300:600:flags=bilinear,format=gray"
     line = Outline(width=0.0025)
-    _, grown = _outlined("null", matte, line, 1280, "edge", "", along_a_cut_out=True)
+    _, grown = _outlined("null", matte, line, 1280, "edge", "", enlarged)
     unused = "[edge_core]nullsink"
     raw = run_tool(
         "ffmpeg",
@@ -116,7 +116,31 @@ def test_the_edge_of_a_line_round_a_cut_out_has_no_steps(tmp_path):
         *("-pix_fmt", "gray", "-f", "rawvideo"),
         allow_stills=True,
     )
-    lit = np.frombuffer(raw, np.uint8).reshape(600, 300)[100:500] / 255
+    return np.frombuffer(raw, np.uint8).reshape(600, 300)[100:500] / 255
+
+
+def test_the_edge_of_a_line_round_an_enlarged_cut_out_has_no_steps(tmp_path):
+    rows, columns = np.mgrid[:200, :100]
+    lit = grown_by_its_line(tmp_path, columns + 0.3 * rows > 60, enlarged=3)
     edge = 300 - lit.sum(axis=1)
     straight = np.polyval(np.polyfit(range(400), edge, 1), range(400))
     assert np.abs(edge - straight).max() < 0.9
+
+
+def test_a_thin_part_of_a_cut_out_that_is_not_enlarged_keeps_its_line(tmp_path):
+    strip = abs(np.mgrid[:600, :300][1] - 150) < 2
+    assert grown_by_its_line(tmp_path, strip, enlarged=1).sum(axis=1).min() > 4
+
+
+@pytest.mark.parametrize(
+    ("scale", "cells", "enlarged"),
+    [(1, False, 2), (0.25, False, 0.5), (1, True, 1)],
+    ids=["whole frame", "small box", "cells"],
+)
+def test_a_cut_out_is_enlarged_by_how_large_it_is_drawn(scale, cells, enlarged):
+    file = SimpleNamespace(video=SimpleNamespace(width=1080, height=1920))
+    matte = SimpleNamespace(matte="subject", cells=cells)
+    drawn = round(720 * scale), round(1280 * scale)
+    framing = Through((0, 0, 1, 1), drawn, "0:0", False)
+    inset = SimpleNamespace(matte=matte)
+    assert _cut_out_enlarged(inset, file, framing) == pytest.approx(enlarged, abs=0.01)

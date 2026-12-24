@@ -1086,17 +1086,14 @@ def _line_pixels(width: float, frame_height: int) -> int:
     return max(1, round((width * frame_height - 1) / 2))
 
 
-# A saved cut-out is smaller than the frame, so its edge has steps, and a line along them
-# looked like a row of dots on a person in a draft 1280 high.
-STEPS_SMOOTHED_OF_HEIGHT = 3 / 1280
-LINE_SMOOTHED_OF_HEIGHT = 1 / 1280
+# On a person cut out 640 high and drawn 1280 high, a line along the enlarged pixels of the
+# cut-out looked like a row of dots, and with this blur it was smooth.
+BLUR_OF_AN_ENLARGED_PIXEL = 1.5
+LINE_BLUR_OF_HEIGHT = 1 / 1280
 
 
-def _smooth_edge(share_of_height: float, frame_height: int, sharper: int) -> str:
-    return (
-        f"gblur=sigma={share_of_height * frame_height:.4f},"
-        f"lut=c0='clip((val-128)*{sharper}+128,0,255)'"
-    )
+def _smooth_edge(sigma: float, sharper: int) -> str:
+    return f"gblur=sigma={sigma:.4f},lut=c0='clip((val-128)*{sharper}+128,0,255)'"
 
 
 def _spread(morphology: str, pixels: int) -> str:
@@ -1114,13 +1111,13 @@ def _outlined(
     frame_height: int,
     label: str,
     cut_to_box: str,
-    along_a_cut_out: bool,
+    enlarged: float,
 ) -> tuple[str, str]:
     pixels = _line_pixels(outline.width, frame_height)
     smoothed = ""
-    if along_a_cut_out:
-        matte += f",{_smooth_edge(STEPS_SMOOTHED_OF_HEIGHT, frame_height, 4)}"
-        smoothed = f",{_smooth_edge(LINE_SMOOTHED_OF_HEIGHT, frame_height, 2)}"
+    if enlarged > 1:
+        matte += f",{_smooth_edge(BLUR_OF_AN_ENLARGED_PIXEL * enlarged, 4)}"
+        smoothed = f",{_smooth_edge(LINE_BLUR_OF_HEIGHT * frame_height, 2)}"
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
         f"[{label}_to_shrink]{_spread('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
@@ -1203,6 +1200,13 @@ def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
         return False
     wide_blend = inset.matte.soft or (inset.within and inset.within.soft)
     return not wide_blend and mattes.edge_is_soft(inset.matte)
+
+
+def _cut_out_enlarged(inset: Inset, file: File, framing: Through) -> float:
+    assert inset.matte and file.video
+    if inset.matte.cells or not mattes.cut_from_the_inset(inset.matte.matte):
+        return 1
+    return _whole_picture_height(file, framing) / cut_out_size(file.video)[1]
 
 
 def _whole_picture_height(file: File, framing: Through) -> float:
@@ -1322,7 +1326,7 @@ def _chain(
                 scene.frame[1],
                 f"inset{number}_edge",
                 cut_to_box,
-                mattes.cut_from_the_inset(inset.matte.matte),
+                _cut_out_enlarged(inset, file, framing),
             )
         else:
             matte += cut_to_box

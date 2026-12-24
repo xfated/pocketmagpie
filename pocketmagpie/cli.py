@@ -2052,7 +2052,8 @@ def build(
     is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
-    defaults. It is refused with window or a blend other than normal. `outline` {width,
+    defaults. A light colour with y 0 glows. It is refused with a blend other than
+    normal, or with window and no matte. `outline` {width,
     colour} draws a line along the edge of the inset's matte, over its picture and under
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
