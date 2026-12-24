@@ -13,7 +13,7 @@ from test_insets import (
     trip,
 )
 
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import add_revision, load_revision
 from pocketmagpie.windows import carrying_shot, shot_frames
 
 __all__ = ["folder", "trip"]
@@ -133,3 +133,24 @@ def test_formats_with_other_frame_rates_give_an_inset_to_the_same_shot(folder):
     }
 
     assert carrying == {1}
+
+
+def test_an_edit_whose_shots_were_picked_anew_can_still_be_changed(folder):
+    pmag("build", edit_text(PUSH, green(0, 1.2, in_shot=True)))
+    cut = load_revision(folder)
+    first, second = cut.clips
+    shorter = first.model_copy(update={"out": first.in_ + 0.7})
+    add_revision(folder, cut, "assemble", [shorter, second])
+
+    pmag("edit", "pin", "1")
+    pmag("build", json.dumps({"sounds": []}))
+
+
+def test_an_edit_with_a_deleted_clip_can_still_be_changed(folder):
+    pmag("build", edit_text(PUSH, green(0, 1.2, in_shot=True)))
+    found = folder.analysis / "shots.json"
+    shots = json.loads(found.read_text())
+    del shots["lengths"][load_revision(folder).clips[1].file]
+    found.write_text(json.dumps(shots))
+
+    pmag("edit", "pin", "1")

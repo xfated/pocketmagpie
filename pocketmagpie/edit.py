@@ -754,7 +754,7 @@ def _checked(
     if not problems:
         problems += oversized_cells(folder, clips, kept, settings)
     warnings: list[str] = []
-    if not problems:
+    if not problems and (plan.clips is not None or laid is not None):
         kept_insets = laid if laid is not None else old.insets if old else []
         problems += _outside_their_shots(folder, settings, clips, kept_insets)
     if not problems:
@@ -1713,6 +1713,9 @@ def _outside_their_shots(
 ) -> list[str]:
     if not any(inset.in_shot for inset in kept_insets):
         return []
+    lengths = load_shots(folder).lengths
+    if any(clip.file not in lengths for clip in clips):
+        return []
     cuts = [starts + clip.length for clip, starts in reel_starts(clips)]
     joins = _joins(folder, settings, clips, cuts)
     return in_shot_problems(kept_insets, clips, joins.counts, joins.windows, joins.fps)
@@ -2105,13 +2108,10 @@ def revise(
         changed = {"clips": [*old.clips], **change(old)}
         fps = presets(folder).defaults.fps
         _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
-        if outside := _outside_their_shots(
-            folder,
-            project_settings(folder),
-            changed["clips"],
-            changed.get("insets", old.insets),
-        ):
-            raise UserError("; ".join(outside))
+        outside = partial(_outside_their_shots, folder, project_settings(folder))
+        problems = outside(changed["clips"], changed.get("insets", old.insets))
+        if problems and not outside(old.clips, old.insets):
+            raise UserError("; ".join(problems))
         return add_revision(folder, old, command, **changed)
 
 
