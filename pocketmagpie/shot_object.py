@@ -20,6 +20,7 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.effects.base import ObjectInShot, Patch, Scenery
 from pocketmagpie.framing import Box, Mode, view
+from pocketmagpie.insets import Inset
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.proxies import clips, proxy_size, ready_proxy
 from pocketmagpie.scan import File, Video, moving_video
@@ -57,6 +58,32 @@ class Shot(NamedTuple):
         if self.clip.reverse:
             played = self.clip.out - self.clip.in_ - played
         return self.first_picture + played
+
+    def shown(self, shot_time: Seconds) -> Seconds:
+        return self.first_picture if self.clip.freeze else self.due(shot_time)
+
+
+def clip_of_inset(inset: Inset) -> Clip:
+    footage = timing.clip_time(inset.speed, inset.to - inset.from_)
+    return Clip.model_validate(
+        {
+            "slot": 0,
+            "shot": inset.shot,
+            "file": inset.file,
+            "in": inset.in_,
+            "out": inset.in_ + footage,
+            "speed": inset.speed,
+            "freeze": inset.freeze,
+            "reverse": inset.reverse,
+            "why": "",
+            "subject": inset.subject,
+            "track": inset.track,
+            "crops": inset.crops,
+            "steady": inset.steady,
+            "moves": inset.moves,
+            "gamma": inset.gamma,
+        }
+    )
 
 
 def shot_numbered(

@@ -2,8 +2,9 @@ import hashlib
 import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from math import log
+from operator import itemgetter
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal
@@ -58,6 +59,12 @@ CONTRAST_PIVOT = 0.45
 # extremes, very saturated colours are up to 36 off, in drafts and finals alike. 65 points
 # halved that but took 3 s on a busy Mac.
 GRADE_LUT_POINTS = 33
+# Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
+# saturation made the colours of the clothes garish, so it stays out.
+MATCHED = {"exposure": 2.0, "contrast": 1.0, "warmth": 1.0, "tint": 1.0}
+PREFER_LESS = 0.005
+MATCHED_PIXELS = 4000
+FINEST_STEP = 1 / 32
 GRADE_MATHS_VERSION = (
     1  # Raise it when grade() changes, so that old .cube files go unused.
 )
@@ -117,6 +124,44 @@ def neutralising_balance(grey: NDArray[Any]) -> Balance:
         tint=round(max(-1.0, min(1.0, tint)), 3),
         reaches=max(abs(warmth), abs(tint)) <= 1,
     )
+
+
+def matching_grade(
+    pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
+) -> Grade:
+    sample = _sample(pictures)
+    wanted = _levels(_sample(goals))
+
+    def distance(by: Grade) -> float:
+        strength: float = sum(getattr(by, name) ** 2 for name in MATCHED)
+        off = _levels(grade(sample, by)) - wanted
+        return float((off**2).sum() + PREFER_LESS * strength)
+
+    best, least = Grade(), distance(Grade())
+    step = 0.5
+    while step >= FINEST_STEP:
+        tried = [
+            best.model_copy(update={name: max(-most, min(most, value))})
+            for name, most in MATCHED.items()
+            for value in (getattr(best, name) - step, getattr(best, name) + step)
+        ]
+        nearest, found = min(
+            ((each, distance(each)) for each in tried), key=itemgetter(1)
+        )
+        if found < least:
+            best, least = nearest, found
+        else:
+            step /= 2
+    return best
+
+
+def _sample(pictures: Sequence[NDArray[Any]]) -> NDArray[Any]:
+    pixels = np.concatenate([picture.reshape(-1, 3) for picture in pictures])
+    return pixels[:: max(1, len(pixels) // MATCHED_PIXELS)]
+
+
+def _levels(pixels: NDArray[Any]) -> NDArray[Any]:
+    return np.asarray(np.percentile(pixels, (5, 25, 50, 75, 95), axis=0))
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:

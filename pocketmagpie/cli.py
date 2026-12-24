@@ -42,6 +42,7 @@ from pocketmagpie import (
     recommend,
     sam,
     samples,
+    scene_light,
     scopes,
     screens,
     standout,
@@ -4112,6 +4113,38 @@ def _say_scopes(answer: dict[str, Any]) -> None:
 
 def _listed(values: dict[str, Any]) -> str:
     return ", ".join(f"{name} {value}" for name, value in values.items())
+
+
+@app.command("scene-light")
+def scene_light_(
+    inset: Annotated[
+        int, typer.Argument(help="The number of the inset, from 1, as in pmag build.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Measure the grade that puts an inset in the light of the shot under it.
+
+    For a person or a thing cut out of one scene and laid over another. It compares
+    the whole picture the inset was filmed in with the whole picture of the shot or
+    shots under it, at 3 moments, and changes nothing. grade is a grade for the inset
+    in pmag build, instead of the one it has: exposure, contrast, warmth and tint that
+    bring the one picture to the other. It is a full match, so scale it down when it
+    goes too far. filmed and scene are the numbers of pmag scopes for the two pictures:
+    filmed before the inset's grade, scene with the shot's own grade and zones, both
+    before the reel's grade and look, which colour the shot and the inset alike. over
+    lists the shots under it. It doesn't see other insets or effects. A subject that
+    fills most of the picture it was filmed in counts as its light, so trust the eye
+    there.
+    """
+    found = scene_light.scene_light(announced_folder(), inset)
+    if as_json:
+        _print_json(found.model_dump())
+        return
+    shots = ", ".join(str(number) for number in found.over)
+    say(f"Inset {found.inset} ({found.clip}) over shot {shots}")
+    say(f"  filmed: {_listed(found.filmed.model_dump())}")
+    say(f"  scene: {_listed(found.scene.model_dump())}")
+    say(f"  grade: {_listed(found.grade.model_dump(exclude_defaults=True))}")
 
 
 @app.command("object-keys")

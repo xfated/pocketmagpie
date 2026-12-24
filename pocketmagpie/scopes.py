@@ -119,9 +119,8 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
         raise UserError("--at is a point in one clip. Fix: add --clip <number>")
     numbers = range(1, len(cut.clips) + 1) if number is None else [number]
     files = {file.id: file for file in clips(folder)}
-    [planned, *_] = planned_sizes(folder, final=False)
-    whole = planned.model_copy(update={"mode": "fit"})
-    bare = _without_framing(cut)
+    whole = size_of_whole_pictures(folder)
+    bare = without_framing(cut)
     return Scopes(
         clips=[
             clip_scopes(folder, bare, whole, files, each, each, spot)
@@ -131,7 +130,12 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     )
 
 
-def _without_framing(cut: Revision) -> Revision:
+def size_of_whole_pictures(folder: Folder) -> PlannedSize:
+    [planned, *_] = planned_sizes(folder, final=False)
+    return planned.model_copy(update={"mode": "fit"})
+
+
+def without_framing(cut: Revision) -> Revision:
     settings = cut.settings.model_copy(update={"framing": Framing()})
     return cut.model_copy(update={"settings": settings})
 
@@ -183,8 +187,8 @@ def clip_scopes(
         clip=label,
         footage=file.clip,
         times=times,
-        shot=_scope(shot),
-        graded=_scope(after.pictures(times))
+        shot=scope(shot),
+        graded=scope(after.pictures(times))
         if measure_graded and not refusals
         else None,
         warning="\n".join(refusals) or None,
@@ -209,7 +213,7 @@ def clip_point(
 def _cameras(
     folder: Folder, cut: Revision, planned: PlannedSize, clip: Clip, file: File
 ) -> tuple[Camera, Camera]:
-    uncropped = clip.model_copy(update={"crops": {}, "subject": None})
+    uncropped = without_crop(clip)
     before = Camera(
         folder=folder,
         cut=sheets.ungraded_reel(cut),
@@ -220,7 +224,11 @@ def _cameras(
     return before, before._replace(cut=cut, clip=uncropped)
 
 
-def _scope(pictures: list[Values]) -> Scope:
+def without_crop(clip: Clip) -> Clip:
+    return clip.model_copy(update={"crops": {}, "subject": None})
+
+
+def scope(pictures: list[Values]) -> Scope:
     tone = middle(_tone(picture) for picture in pictures)
     assert tone
     crushed = [(picture @ LUMA < CRUSHED_LIGHT).mean() for picture in pictures]
