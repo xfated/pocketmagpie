@@ -71,8 +71,8 @@ def middle(mask):
 def drawn_chains(monkeypatch):
     stack, chains = compose.stack, []
 
-    def seen(*args):
-        parts, label = stack(*args)
+    def seen(*args, **named):
+        parts, label = stack(*args, **named)
         chains.extend(parts)
         return parts, label
 

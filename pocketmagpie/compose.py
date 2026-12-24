@@ -1732,7 +1732,12 @@ def layered(
 
 
 def stack(
-    base: str, scene: Scene, first_input: int, shot_first: int, first_number: int = 0
+    base: str,
+    scene: Scene,
+    first_input: int,
+    shot_first: int,
+    first_number: int = 0,
+    under_insets: str = "",
 ) -> tuple[list[str], str]:
     over = scene.over
     parts: list[str] = []
@@ -1745,8 +1750,13 @@ def stack(
         if shadow:
             parts.append(shadow)
             shaded.add(number)
+    in_shots = sum(on.layer.shot is not None for on in over)
+    behind = f"{under_insets}[behind_insets]" if under_insets else ""
     for position, on in enumerate(over):
         number = first_number + position
+        if behind and position == in_shots:
+            parts.append(f"[{label}]{behind}")
+            label = "behind_insets"
         after = f"stacked{number}"
         if number in shaded:
             parts.append(
@@ -1765,6 +1775,9 @@ def stack(
             )
         )
         label = after
+    if behind and in_shots == len(over):
+        parts.append(f"[{label}]{behind}")
+        label = "behind_insets"
     return parts, label
 
 
