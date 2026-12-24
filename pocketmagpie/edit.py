@@ -364,7 +364,7 @@ class Laid(State):
         "stays under the dots (0.4, so faces keep their shape), contrast how far lights "
         "and darks are pushed away from the tones round them (0.6), detail how much fine "
         "detail is brought up (0.4, so fur reads); {} takes the defaults. Not with "
-        "paint.",
+        "paint or fill.",
     )
     out: float | None = Field(
         default=None,
@@ -1330,6 +1330,12 @@ def _outline_problem(each: Laid) -> str | None:
     return None
 
 
+def _print_problem(each: Laid) -> str | None:
+    if each.print and each.fill:
+        return "print is not allowed with fill. Fix: leave out print, or fill"
+    return None
+
+
 def _matte_over_problem(each: Laid) -> str | None:
     if each.matte_over == "box":
         return None
@@ -1430,6 +1436,7 @@ def _inset(
         or _matte_over_problem(each)
         or _shadow_problem(each)
         or _outline_problem(each)
+        or _print_problem(each)
     ):
         return refuse(problem)
     each = _held(each, file)

@@ -1179,18 +1179,17 @@ def _spread(morphology: str, pixels: int) -> str:
 TORN_BEND_OF_HEIGHT = 0.045
 TORN_DETAIL = 0.9
 TORN_BLUR_OF_WIDTH = 0.7
-# Under 128, so the noise makes no speck far from the matte and no hole inside it.
 MOST_TORN_LEVELS = 100
 
 
-class Sheet(NamedTuple):
+class NoiseStill(NamedTuple):
     size: tuple[int, int]
     cache: Path
     fps: float
 
 
 def _torn_edge(
-    matte: str, outline: Outline, frame_height: int, sheet: Sheet, label: str
+    matte: str, outline: Outline, frame_height: int, sheet: NoiseStill, label: str
 ) -> str:
     grown = max(1, round(outline.width * frame_height))
     sigma = TORN_BLUR_OF_WIDTH * grown
@@ -1206,12 +1205,15 @@ def _torn_edge(
     )
     levels = outline.torn * MOST_TORN_LEVELS / 128
     return (
+        f"{matte}split[{label}_to_bend][{label}_whole];"
         f"{colour.movie_filter(noise)},format=gray,scale={width}:{height},"
         f"lut=c0='128+(val-128)*{levels:.4f}',settb=1/{sheet.fps},setpts=0"
         f"[{label}_noise];"
-        f"{matte}{_spread('dilation', grown)},gblur=sigma={sigma:.4f}[{label}_grown];"
+        f"[{label}_to_bend]{_spread('dilation', grown)},"
+        f"gblur=sigma={sigma:.4f}[{label}_grown];"
         f"[{label}_grown][{label}_noise]blend=all_mode=grainmerge,"
-        f"{_hardened(max(2, round(2.5 * sigma)))}"
+        f"{_hardened(max(2, round(2.5 * sigma)))}[{label}_bent];"
+        f"[{label}_bent][{label}_whole]blend=all_mode=lighten"
     )
 
 
@@ -1223,7 +1225,7 @@ def _outlined(
     label: str,
     cut_to_box: str,
     enlarged: float,
-    sheet: Sheet | None = None,
+    sheet: NoiseStill | None = None,
 ) -> tuple[str, str]:
     pixels = 1 if outline.torn else _line_pixels(outline.width, frame_height)
     smoothed = ""
@@ -1461,7 +1463,7 @@ def _chain(
                 f"inset{number}_edge",
                 cut_to_box,
                 _cut_out_enlarged(inset, file, framing),
-                Sheet(
+                NoiseStill(
                     scene.frame if inset.matte_over == "frame" else size,
                     scene.folder.state / "cache/effects",
                     scene.fps,

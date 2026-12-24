@@ -54,3 +54,8 @@ def test_a_print_comes_back_from_what_build_prints(folder):
 def test_a_print_of_paint_is_refused(folder):
     plan = whole(freeze=True, paint={}, print={})
     assert "print is not allowed with paint" in fails("build", json.dumps(plan))
+
+
+def test_a_print_of_a_fill_is_refused(folder):
+    plan = whole(fill="white", print={})
+    assert "print is not allowed with fill. Fix: " in fails("build", json.dumps(plan))
