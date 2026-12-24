@@ -85,7 +85,8 @@ run `pmag vet --json` until `left` is 0.
    already show most places: judge those from them. Read a place's `sheet` when the stills left a
    doubt, or when it is over too fast for them, as many transitions, landings and masked parts are.
    Read those sheets in one go, and never look at a place twice in the same draft. Ask the same
-   question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more is `bad`. Look for:
+   question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
+   the plan doesn't ask for is `bad`. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
      and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:

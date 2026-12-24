@@ -86,7 +86,7 @@ def test_default_timing_leaves_the_progress_expression_as_it_was():
 
 
 def test_a_matte_that_starts_after_it_stops_is_refused():
-    with pytest.raises(ValidationError, match="less than"):
+    with pytest.raises(ValidationError, match="must not be more than.*Fix: swap them"):
         mattes.MATTES["wipe"].settings.model_validate({"from": 0.6, "to": 0.4})
 
 

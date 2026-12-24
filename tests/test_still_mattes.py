@@ -45,6 +45,10 @@ def test_a_matte_with_the_same_from_and_to_stands_still(name, settings, way, tmp
     assert np.abs(still - nearly).mean() <= ROUNDING
 
 
-def test_a_matte_refuses_from_above_to():
-    with pytest.raises(ValueError, match="must not be more than to.*Fix: swap them"):
-        mattes.check("wipe", {"from": 0.5, "to": 0.4})
+@pytest.mark.parametrize(
+    "settings", [{}, {"order": "rows"}, {"strips": 3}, {"layout": "scatter"}]
+)
+def test_tiles_that_stand_at_the_end_are_all_open(settings, tmp_path):
+    assert (
+        matte_frames("tiles", settings | {"from": 1, "to": 1}, tmp_path) == 255
+    ).all()
