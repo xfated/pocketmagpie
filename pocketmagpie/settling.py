@@ -4,6 +4,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie.presets import fit
+
 ROWS_AT_A_TIME = 128
 BRIGHTEST = 65535
 # On a handheld clip of stepping stones, a mossy rock 25 pictures apart was a smear without
@@ -24,25 +26,28 @@ Flow = NDArray[np.float32]
 
 def settle(samples: Deep, covered: Mask, still: Deep, hidden: Mask) -> None:
     small = _flow_size(still)
-    wanted, given = _gray(still, small), [_gray(each, small) for each in samples]
+    still_gray, sample_grays = (
+        _gray(still, small),
+        [_gray(each, small) for each in samples],
+    )
     seen = np.stack([_wholly(~each, small) for each in covered])
     in_still = _wholly(~hidden, small)
     finder = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
 
-    still_everywhere = np.zeros((*wanted.shape, 2), np.float32)
+    no_motion = np.zeros((*still_gray.shape, 2), np.float32)
 
     def flows(target: Gray, known: Iterable[Mask]) -> list[Flow]:
         return [
             _carried_into_the_unknown(
-                finder.calc(target, picture, still_everywhere.copy()), clear
+                finder.calc(target, picture, no_motion.copy()), clear
             )
-            for picture, clear in zip(given, known, strict=True)
+            for picture, clear in zip(sample_grays, known, strict=True)
         ]
 
-    paths = flows(wanted, seen & in_still)
+    paths = flows(still_gray, seen & in_still)
     for _ in range(ROUNDS):
-        background = _background(given, seen, paths, wanted)
-        paths = flows(np.where(in_still, wanted, background), seen)
+        background = _background(sample_grays, seen, paths, still_gray)
+        paths = flows(np.where(in_still, still_gray, background), seen)
     high, wide = still.shape[1:]
     to_full_size = np.array([wide / small[0], high / small[1]], np.float32)
     for sample, behind, path in zip(samples, covered, paths, strict=True):
@@ -54,11 +59,8 @@ def settle(samples: Deep, covered: Mask, still: Deep, hidden: Mask) -> None:
 
 def _flow_size(picture: Deep) -> tuple[int, int]:
     high, wide = picture.shape[1:]
-    scale = min(1, FLOW_LONG_EDGE / max(high, wide))
-    return (
-        max(LEAST_FLOW_EDGE, round(wide * scale)),
-        max(LEAST_FLOW_EDGE, round(high * scale)),
-    )
+    small = fit(wide, high, FLOW_LONG_EDGE)
+    return max(LEAST_FLOW_EDGE, small[0]), max(LEAST_FLOW_EDGE, small[1])
 
 
 def _gray(picture: Deep, size: tuple[int, int]) -> Gray:
@@ -72,11 +74,13 @@ def _wholly(mask: Mask, size: tuple[int, int]) -> Mask:
     return np.asarray(share > WHOLLY)
 
 
-def _background(given: list[Gray], seen: Mask, paths: list[Flow], still: Gray) -> Gray:
+def _background(
+    sample_grays: list[Gray], seen: Mask, paths: list[Flow], still: Gray
+) -> Gray:
     moved = np.stack(
-        [_along(each, path) for each, path in zip(given, paths, strict=True)]
+        [_along(each, path) for each, path in zip(sample_grays, paths, strict=True)]
     )
-    evenly_lit = np.zeros((len(given), 1), np.int32)
+    evenly_lit = np.zeros((len(sample_grays), 1), np.int32)
     usual, unseen = median_of_seen(moved[:, None].astype(np.uint16), ~seen, evenly_lit)
     return np.where(unseen, still, usual[0]).astype(np.uint8)
 

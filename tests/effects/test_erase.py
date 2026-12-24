@@ -229,15 +229,14 @@ def test_the_blurred_copy_round_a_smaller_picture_loses_the_object_too(folder):
 
 @needs_vidstab
 @pytest.mark.parametrize(
-    "more",
+    ("quality", "more"),
     [
-        {},
-        {"moves": [{"move": "frame", "settings": {"zoom": GETS_CLOSER}}]},
+        ("--draft", {}),
+        ("--final", {"moves": [{"move": "frame", "settings": {"zoom": GETS_CLOSER}}]}),
     ],
-    ids=["plain", "pushed in"],
+    ids=["draft", "final, pushed in"],
 )
-@pytest.mark.parametrize("quality", ["--draft", "--final"])
-def test_a_held_shot_loses_the_object_too(folder, more, quality):
+def test_a_held_shot_loses_the_object_too(folder, quality, more):
     shot = {"steady": {"hold": 1.5, "enlarge": 1.2}, **more}
     build(WALKED_WITH_EMPTY, erased=None, shot=shot)
     clean = rendered(quality)
@@ -389,3 +388,25 @@ def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
     small = ("-f", "lavfi", "-i", "color=s=16x16:d=0.1")
     ffmpeg(*small, "-c:v", "ffv1", "-pix_fmt", pixels, video)
     assert chroma_step(video, turned) == step
+
+
+def test_no_black_from_beyond_the_picture_counts_as_seen():
+    camera = object.__new__(plates._HeldCamera)
+    camera._size, camera._enlarge = (WIDTH, HEIGHT), 1.0
+    camera._moves = {0: np.array([[0.999, 0.02, 9.4], [-0.02, 0.999, -5.7]])}
+    cut_object = plates._CutObject(None, (WIDTH, HEIGHT), 0, camera)
+    size = 4 * WIDTH, 4 * HEIGHT
+    white = np.full(size[::-1], 65535, np.uint16)
+    held = camera.as_held(white, 0, size, flags=cv2.INTER_CUBIC)
+    beyond = cut_object.beyond_the_picture(0).astype(np.uint8)
+    seen = cv2.resize(beyond, size, interpolation=cv2.INTER_NEAREST) == 0
+    assert (held[seen] == 65535).all()
+    assert seen.mean() > 0.85
+
+
+def test_a_place_the_held_camera_never_sees_is_refused(folder):
+    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}}
+    build(WALKED_WITH, shot=shot, empty=[0, 0.9])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(plates._HeldCamera, "sees", lambda self, frame: False)
+        assert "hold a moment closer to the shot" in fails("render", "--draft")

@@ -81,7 +81,7 @@ def erase(
         KeyedFraction, Field(description="1 is gone, 0 is there. Keys fade it.")
     ] = 1,
 ) -> str:
-    """Take a person or a thing out of the shot: the background behind it, seen in other frames of the clip, is put in its place. The camera must stand still or be held (steady with hold, for a handheld shot, where near and far things are lined up apart), the background must be free at some time, and one good cut-out must cover the shot. List it before the shot's other effects: it also covers what was drawn there earlier."""
+    """Take a person or a thing out of the shot: the background behind it, seen in other frames of the clip, is put in its place. The camera must stand still, or the shot must have steady with hold, the background must be free at some time, and one good cut-out must cover the shot. List it before the shot's other effects: it also covers what was drawn there earlier."""
     if not shown_frames(on):
         return "null"
     name = on.instance

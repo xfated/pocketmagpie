@@ -42,6 +42,8 @@ MOST_UNSEEN = 0.02
 # In a MOV with open GOPs, a seek to a frame just before a keyframe lands on that keyframe.
 # Starting from a keyframe also finds the frame that a long gap holds on to.
 SEEK_EARLIER_SECONDS = 1
+# The full-size picture is moved with bicubic sampling, which reaches past its edge.
+PIXELS_MIXED_WITH_BLACK = (5, 5)
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 FILL_RADIUS = 5
@@ -100,7 +102,7 @@ class _HeldCamera:
     def sees(self, frame: int) -> bool:
         return self._moves.get(frame) is not None
 
-    def held[Kind: (np.uint8, np.uint16)](
+    def as_held[Kind: (np.uint8, np.uint16)](
         self,
         picture: NDArray[Kind],
         frame: int,
@@ -114,11 +116,13 @@ class _HeldCamera:
         assert moved is not None
         box = box or PixelBox(0, 0, *size)
         moved = np.column_stack([moved[:, :2], moved[:, 2] * size[0] / self._size[0]])
-        found = camera_hold.held_points_in_the_picture(moved, size, self._enlarge)
-        found[:, 2] += found[:, :2] @ (box.left, box.top)
+        held_to_picture = camera_hold.held_points_in_the_picture(
+            moved, size, self._enlarge
+        )
+        held_to_picture[:, 2] += held_to_picture[:, :2] @ (box.left, box.top)
         drawn = cv2.warpAffine(
             picture,
-            found,
+            held_to_picture,
             (box.wide, box.high),
             flags=flags | cv2.WARP_INVERSE_MAP,
             borderValue=(outside,) * 3,
@@ -137,13 +141,14 @@ class _CutObject(NamedTuple):
         grown = np.asarray(grown_matte(matte, self.grow + further) > 0)
         if self.camera is None:
             return grown
-        return self.camera.held(grown.astype(np.uint8), frame, self.size) > 0
+        return self.camera.as_held(grown.astype(np.uint8), frame, self.size) > 0
 
     def beyond_the_picture(self, frame: int) -> Mask:
-        nothing = np.zeros(self.size[::-1], np.uint8)
         if self.camera is None:
-            return nothing > 0
-        return self.camera.held(nothing, frame, self.size, outside=1) > 0
+            return np.zeros(self.size[::-1], bool)
+        picture = np.zeros(self.size[::-1], np.uint8)
+        outside = self.camera.as_held(picture, frame, self.size, outside=1)
+        return cv2.dilate(outside, np.ones(PIXELS_MIXED_WITH_BLACK, np.uint8)) > 0
 
 
 class _Views(NamedTuple):
@@ -304,13 +309,13 @@ def _held_views(
     camera.look_at([*of_shot, *(of_empty or []), *needed])
     shot = [frame for frame in of_shot if camera.sees(frame)]
     background = [frame for frame in of_empty or shot if camera.sees(frame)]
-    for frames, seen, where in (
-        (of_shot, shot, "the shot"),
-        (of_empty or of_shot, background, "empty"),
-    ):
-        if not seen:
-            _refuse_unsteady(filmed, UNLIKE, frames[0], where)
-    still = shot[_usual_light(_grays(filmed, shot))]
+    if not background:
+        raise UserError(
+            f"erase: {filmed.file.clip} never shows enough of what its camera sees at "
+            "steady.hold. Fix: hold a moment closer to the shot, or closer to "
+            "settings.empty if you gave it"
+        )
+    still = shot[_usual_light(_grays(filmed, shot))] if shot else background[0]
     return _Views(still, background, bool(of_empty))
 
 
@@ -391,7 +396,8 @@ def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoRet
     raise UserError(
         f"erase: {what} in {filmed.file.clip} at {frame / filmed.rate:.2f} s, so the "
         "background behind the object may not line up. Fix: hold the camera still with "
-        'steady {"hold": seconds of the clip} on the shot, use a shot from a camera '
+        'steady {"hold": seconds of the clip}, which a frozen or reversed shot '
+        "can't have, use a shot from a camera "
         f"that stands still, or make {where} a shorter stretch where it does"
     )
 
@@ -417,7 +423,7 @@ def _seen_in_rgb(
     for number, frame in enumerate(frames):
         [picture] = _in_rgb(source, rate, [frame], whole)
         for channel, drawn in zip(picture, held[number], strict=True):
-            drawn[:] = camera.held(
+            drawn[:] = camera.as_held(
                 channel, frame, source.size, box, flags=cv2.INTER_CUBIC
             )
     return held
@@ -432,9 +438,8 @@ def _painted(
 ) -> Deep:
     whole = PixelBox(0, 0, *source.size)
     camera = cut_object.camera
-    plate: Deep = _seen_in_rgb(source, filmed.rate, [views.still], whole, camera)[
-        0
-    ].copy()
+    [still] = _seen_in_rgb(source, filmed.rate, [views.still], whole, camera)
+    plate: Deep = still.copy()
     seen = [frame for frame in needed if camera is None or camera.sees(frame)]
     shown = np.logical_or.reduce([cut_object.covers(frame) for frame in seen])
     if not shown.any():
@@ -461,9 +466,10 @@ def _painted(
         ]
     )
     here = box.of(plate)
+    hidden_here = hidden_on(views.still)
     if camera:
-        settle(samples, covered, here, hidden_on(views.still))
-    unseen = _put_in_background(here, samples, covered, hidden_on(views.still))
+        settle(samples, covered, here, hidden_here)
+    unseen = _put_in_background(here, samples, covered, hidden_here)
     wanted = in_box(shown)
     unseen &= wanted
     _refuse_unseen(filmed, float(unseen.sum()) / float(wanted.sum()))
