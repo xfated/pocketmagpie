@@ -1204,6 +1204,11 @@ def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
     return next((path for path in paths if path.exists()), None)
 
 
+def still_picture(still: Still, size: PlannedSize, fps: float) -> Picture:
+    whole = size.width, size.height
+    return first_frame(still.video, _moment(still.frame, fps), [], whole)
+
+
 def _draw_pair_sheet(
     folder: Folder,
     without: Mapping[int, Still],
@@ -1215,7 +1220,7 @@ def _draw_pair_sheet(
     whole = size.width, size.height
 
     def picture(still: Still) -> Picture:
-        return first_frame(still.video, _moment(still.frame, fps), [], whole)
+        return still_picture(still, size, fps)
 
     frames = each.place.frames
     with ThreadPoolExecutor() as threads:

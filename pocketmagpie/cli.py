@@ -44,6 +44,7 @@ from pocketmagpie import (
     sam,
     samples,
     scene_light,
+    scene_sharpness,
     scopes,
     screens,
     standout,
@@ -4200,6 +4201,33 @@ def scene_light_(
     say(f"  filmed: {_listed(found.filmed.model_dump())}")
     say(f"  scene: {_listed(found.scene.model_dump())}")
     say(f"  grade: {_listed(found.grade.model_dump(exclude_defaults=True))}")
+
+
+@app.command("scene-sharpness")
+def scene_sharpness_(
+    inset: Annotated[
+        int, typer.Argument(help="The number of the inset, from 1, as in pmag build.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Measure how soft an inset must be to look as sharp as the shot under it.
+
+    For a cut-out from one scene laid over another. It draws both as the draft shows
+    them, at 3 moments of each shot under the inset, and changes nothing. inset_spread
+    and scene_spread are how far their clearest edges are spread, as parts of the
+    frame's height: the inset without its own soft, and the shot around the place of
+    the inset, without other insets and effects. verdict: too sharp, then soft is what the
+    inset's box needs in pmag build; too soft, which no setting repairs, so show the
+    inset smaller, use another take or soften the shot under it; or alike.
+    """
+    found = scene_sharpness.scene_sharpness(announced_folder(), inset)
+    if as_json:
+        _print_json(found.model_dump())
+        return
+    shots = ", ".join(str(number) for number in found.over)
+    say(f"Inset {found.inset} ({found.clip}) over shot {shots}: {found.verdict}")
+    say(f"  spread of edges: {found.inset_spread:g}, scene {found.scene_spread:g}")
+    say(f"  soft: {found.soft:g}")
 
 
 @app.command("object-keys")
