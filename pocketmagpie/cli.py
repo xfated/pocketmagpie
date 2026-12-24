@@ -6476,7 +6476,7 @@ def set_brief_(
     follow: Annotated[
         Follow | None,
         typer.Option(
-            help="How closely to follow the reference: `feel` for its mood and look, "
+            help="How closely to follow the reference: `feel` for its look, pace and lettering, "
             "`scenes` for the kinds of scenes and their order too, `exactly` for its "
             "cuts, transitions and captions too.",
         ),

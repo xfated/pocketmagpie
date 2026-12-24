@@ -7,9 +7,9 @@ description: Follow the user's inspiration video as closely as the brief's `foll
 
 The brief's `follow` says how closely the user wants to follow this video, for this workflow:
 
-- `feel`: its mood, light, colours and energy, and how fast it feels. The idea, the scenes, the cuts,
-  the joins, the words and the ending are your own. Read it once, write down what makes that
-  feel, and check each draft only against that. Skip the rest of this skill.
+- `feel`: what makes people like it, such as its light, its colours, its pace, how it uses words and how
+  it opens. The idea, the scenes, the joins and the ending are your own. Read it once, write down what
+  makes that feel, and check each draft only against that. Skip the rest of this skill.
 - `scenes`: the feel, and the same kinds of scenes in the same order, each about as long as
   there, with the user's nearest shots. The joins, the captions and the exact times are your own.
   Use **Thread** and **Look and shape** below, and compare only the look and the order of the scenes.

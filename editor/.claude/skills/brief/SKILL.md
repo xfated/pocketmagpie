@@ -35,19 +35,8 @@ If there is, `pmag reference --json` lists the ones the user added. If it isn't 
 the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
 `pmag reference add <file>` in their own terminal): only they can add one.
 
-First decide from the user's words what the video is for:
-
-- **A plan to follow**, as in "like this", "in this style", "the same as this", or a video added
-  with nothing said about it. Go on below.
-- **A standard to reach**, as in "as clean as", "as good as" or "this quality". Look once
-  at the `storyboards` of `pmag reference <name> --json`, and at two or three of its joins with
-  `pmag frames --reference <name> --start <s> --end <s>`. Write in the brief's `--mood` what makes
-  it good (its finish, its light, why its joins look clean) and about how many of its joins and
-  shots do something of their own. That number is part of the standard: "clean" says how well
-  each idea is finished, not that the video has few of them. Save no reference
-  (`--reference "" --from-reference ""`). The opening, the words, the shots, the joins and the ending are then yours to invent: a
-  viewer who knows that video must not recognize its parts in this one. Using its
-  music doesn't make it a plan. Go on with section 3.
+"As clean as" or "as good as" that video still shows their taste: save it with `--follow feel`, and
+don't ask how closely.
 
 Read it once with `pmag reference <name> --json`, every page of it, and look at its
 `storyboards`. It gives the `runs` of shots of one length (start here), the shots with their
@@ -65,7 +54,8 @@ reference again once it is.
 Tell the user in two or three plain lines what you found, its captions included, and ask how
 closely to follow it, unless their words already say so:
 
-- **Its feel** (`feel`): the mood, the light and the energy. The rest is new.
+- **Its feel** (`feel`): what makes them like it, such as its light, its colours, its pace,
+  how it uses words and how it opens. The rest is new.
 - **Its scenes** (`scenes`): the feel, and the same kinds of scenes in the same order, with joins and
   words of your own.
 - **Exactly** (`exactly`): its cuts, transitions and captions too, at the same times.

@@ -21,30 +21,29 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    What the video model wrote (`seen`) can be wrong, the pictures are right.
    A clip with `must_use` has to be in the video.
 2. If you got a video to follow, read `pmag reference <name> --json` and its `storyboards`, and
-   follow it as closely as you were told, or as `follow` in the brief says. `feel`: only its mood, light
-   and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
+   follow it as closely as you were told, or as `follow` in the brief says. `feel`: take
+   from it whatever makes people like it, such as its light, its colours, its pace, how it uses words and how it
+   opens, with clips, a story and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
-   `exactly`, keep its story, even where step 4 asks for something else. "As clean as" or "as good as"
-   a video only says how polished yours should be: then don't look at it.
-3. Decide what kind of video they want, from their own words and the `mood` in the brief. Unless
-   they ask for something else, the real places, people and moments carry it: most shots play as
-   they were filmed, long enough to enjoy, in an order that feels like being there. Put your
-   invention into how one shot becomes the next, each time from something that is really in the
-   picture, such as a colour, a shape, a flame or a movement. An invented story, a running joke or
-   an impossible world needs a user who asks for one: fun, adventurous or surprising alone does not.
-4. Think of five videos of that kind before you choose one, as different from each other as you can,
-   and say each in one sentence, the way someone would tell a friend about it afterwards. Look at
-   what is in the pictures, their shapes, colours, movement and light, and let that give you the
-   ideas, also for how one shot becomes the next. Then make the one they would be proudest to send
-   on, even if another is cleverer, and give it a story:
-   - **Hook.** The first second makes plain what the video is about, and makes people want to see
-     how it ends.
-   - **Build.** Each part follows from the one before for a reason the viewer can feel: something
-     is followed, grows, or changes. Place after place is only a list. The parts lead to one high
-     point, the moment you would keep if you could keep only one: nothing before it outdoes it, it
-     usually comes late, where the song carries it, and it gets time to be felt.
-   - **Ending.** The last shot has something to do: it answers the opening, turns it around or
-     returns to it. A nice shot that runs until the song stops is not an ending.
+   `exactly`, keep its story, even where step 4 asks for something else.
+3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
+   video they named. Unless they ask for something else, it is a real trip or day that people want
+   to watch twice: the real places, people and moments carry it, and nothing in it needs
+   explaining. An invented story, a running joke or an impossible world needs a user who asks for
+   one: fun, adventurous or surprising alone does not.
+4. Find the idea in the pictures: their shapes, colours, movement and light. Say it in one
+   sentence, the way someone would tell a friend about it. Then make it catchy:
+   - **Hook.** The first second already moves, shows who or what it is about, and makes
+     people want the rest.
+   - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
+     opens up or there is something to feel. Leave most shots while people still
+     want more. Shots that all last one bar feel like a slideshow.
+   - **Joins.** A few of them are the moves people remember, each made from something that is
+     really in both pictures and understood at once. The others are plain cuts on a beat,
+     movement into movement. When every join is a trick, none is.
+   - **Build and ending.** It is a story, not a list of places: each part grows out of the one
+     before, and the high point comes late. The last picture does something that ends
+     the video, so that it doesn't just stop with the song.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
