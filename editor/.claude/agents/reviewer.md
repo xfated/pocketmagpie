@@ -11,7 +11,8 @@ ready. Your job is to show that it isn't. The idea is not yours to judge: only h
 You get the user's own words and the id of the plan, and sometimes a track's id: then every command
 starts with `pmag --track <id>`.
 
-1. Run `pmag review-pack --json` and read its two sheets, before the plan. Write down what the
+1. Run `pmag review-pack --json`, and every further `--page` when it has `pages`. Read its two sheets
+   before the plan. Write down what the
    video seems to say, and where you were lost.
 2. Read the plan (`pmag plan show <id> --json`) and the brief (`pmag brief --json`). List the plan's main
    moves: what it says to protect, the opening and the ending.

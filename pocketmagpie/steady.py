@@ -81,11 +81,8 @@ class Stabilising:
         return transform_filter(self.steady, self.fps, self.trace)
 
     def measuring_filters(self, result: Path) -> str:
-        on_reel_frames = timing.on_reel_frames(
-            self.retime, self.fps, making=self.making
-        )
         return (
-            f"{on_reel_frames}"
+            f"{timing.on_reel_frames(self.retime, self.fps, making=self.making)}"
             f"{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
         )
 

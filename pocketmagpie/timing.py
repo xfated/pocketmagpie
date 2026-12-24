@@ -22,13 +22,16 @@ class Playback(NamedTuple):
     freeze: bool = False
     follow: FollowPath = ()
     making_run_up: int = 0
+    frames_before_in: int = 0
 
 
 # On ten real clips with every second picture taken out, this came as close to the missing
 # picture as optical flow from OpenCV did: 24 to 42 dB, against 19 to 35 dB for a mix of
 # the two neighbours. It needs pictures on both sides, so the last one is repeated.
+MAKING_FILTER = "minterpolate"
 MADE_BETWEEN = (
-    "minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
+    MAKING_FILTER
+    + "=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
 )
 HELD_FOR_THE_LAST = "tpad=stop=3:stop_mode=clone"
 PICTURES_OF_RUN_UP = 3
@@ -134,7 +137,7 @@ def seek(
 
 
 def run_up(playback: Playback, first: int) -> int:
-    return max(0, min(first, playback.making_run_up))
+    return max(0, min(first + playback.frames_before_in, playback.making_run_up))
 
 
 def on_reel_frames(retimed: str, fps: float, *, making: bool) -> str:

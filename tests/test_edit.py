@@ -200,7 +200,7 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     assert "no shot 'd1'" in pmag("edit swap", 2, "d1").stderr
 
 
-def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
+def test_a_speed_change_keeps_the_length_and_stays_in_the_clip(folder):
     library = Library.load(folder.state / "library.json")
     for file, fps in zip(library.files, (30, 29.97, 119.9, 24), strict=True):
         file.video.fps = fps
