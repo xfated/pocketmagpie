@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.edit import Heard, Part, wrong_fields
+from pocketmagpie.edit import Heard, Part, _hold_problem, wrong_fields
 from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
@@ -1307,6 +1307,12 @@ def test_a_hold_past_the_end_of_the_clip_is_refused(folder, inset):
         plan["clips"] = [held | {"until": 3}]
     refused = CliRunner().invoke(app, ["build", json.dumps(plan)])
     assert "hold can be at most" in refused.output
+
+
+def test_a_hold_can_be_the_last_picture_of_the_clip_and_no_later():
+    assert _hold_problem(Held(hold=4.9), "c001", end=5, fps=10) is None
+    refused = _hold_problem(Held(hold=4.95), "c001", end=5, fps=10)
+    assert refused == "c001 ends at 5.00 s, so hold can be at most 4.90"
 
 
 def test_a_steady_is_printed_only_on_the_shot_that_has_it(folder):

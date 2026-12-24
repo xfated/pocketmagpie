@@ -63,6 +63,12 @@ def test_a_picture_of_another_place_is_refused_with_a_fix():
         camera_hold.moves_from(scene(), other)
 
 
+def test_a_picture_with_nothing_to_follow_is_refused_with_a_fix():
+    black = np.zeros((1, HEIGHT, WIDTH), np.uint8)
+    with pytest.raises(UserError, match="hold a moment closer"):
+        camera_hold.moves_from(scene(), black)
+
+
 def test_moves_are_written_at_the_size_of_the_picture_drawn_from_one(tmp_path):
     trace = tmp_path / "held.trf"
     moves = np.array([[10, -4, 0.5, 1], [0, 2, 0, 0.6]])
