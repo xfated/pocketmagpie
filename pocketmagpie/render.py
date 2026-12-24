@@ -1577,9 +1577,9 @@ class Drawn(NamedTuple):
 NOTHING_DRAWN = Drawn()
 
 
-def timed(before: int, under: Sequence[str]) -> str:
+def timed(before: int, chains: Sequence[str]) -> str:
     # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
-    return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
+    return f"setpts=PTS+{before},{','.join(chains)},setpts=PTS-STARTPTS"
 
 
 def _picture(
@@ -1665,13 +1665,9 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
-        on_top = any(on.layer.shot is None for on in scene.over)
         behind = timed(before, drawn.under_insets) if drawn.under_insets else ""
-        stages, label = compose.stack(
-            "base", scene, 1, before, under_insets=behind if on_top else ""
-        )
-        last = drawn.over_all if on_top else drawn.every
-        tail = timed(before, last) if last else "null"
+        stages, label = compose.stack("base", scene, 1, before, under_insets=behind)
+        tail = timed(before, drawn.over_all) if drawn.over_all else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
@@ -2486,21 +2482,20 @@ class Shoot:
             len(shots) + insets_before,
             first,
             insets_before,
+            timed(first, drawn.under_insets) if drawn.under_insets else "",
         )
         sources += [compose.fed(each, fps) for each in over]
         inset_chains = stages[: len(on_top)]
         overlays = stages[len(on_top) :]
-        behind = f",{timed(first, drawn.under_insets)}" if drawn.under_insets else ""
         tail = f",{timed(first, drawn.over_all)}" if drawn.over_all else ""
-        if on_top:
+        if on_top or drawn.under_insets:
             last = [
-                f"{graph},fps={fps}:start_time=0{behind}[window]",
+                f"{graph},fps={fps}:start_time=0[window]",
                 *overlays,
                 f"[{label}]null{tail},{OUT}[v]",
             ]
         else:
-            every = f",{timed(first, drawn.every)}" if drawn.every else ""
-            last = [f"{graph},fps={fps}:start_time=0{every},{OUT}[v]"]
+            last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
         whole_graph = ";".join([*chains, *inset_chains, *last])
         options = [
             *("-filter_complex", whole_graph),

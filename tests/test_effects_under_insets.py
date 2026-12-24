@@ -13,8 +13,8 @@ MIDDLE = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
 CORNER = {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
 
 
-def under(effect, **more):
-    return effect | more | {"settings": effect["settings"] | {"under_insets": True}}
+def under(effect):
+    return effect | {"settings": effect["settings"] | {"under_insets": True}}
 
 
 def inset(**more):
@@ -44,14 +44,13 @@ def colour(frame, x, y):
 
 
 @pytest.mark.parametrize("then", [CUT, PUSH], ids=["cut", "push"])
-@pytest.mark.parametrize("second", [0.4, 0.95, 1.1, 1.6])
-def test_an_effect_under_the_insets_hides_the_shot_and_not_the_inset(
-    folder, then, second
-):
-    frame = drawn([under(WHITE)], inset(shadow={}), then=then)[round(second * FPS)]
+def test_an_effect_under_the_insets_hides_the_shot_and_not_the_inset(folder, then):
+    frames = drawn([under(WHITE)], inset(shadow={}), then=then)
 
-    assert colour(frame, 0.5, 0.5) == "green"
-    assert colour(frame, 0.1, 0.9) == "white"
+    for second in (0.4, 0.95, 1.1, 1.6):
+        frame = frames[round(second * FPS)]
+        assert colour(frame, 0.5, 0.5) == "green"
+        assert colour(frame, 0.1, 0.9) == "white"
 
 
 def test_an_effect_lies_over_the_insets_unless_it_is_put_under(folder):

@@ -1751,10 +1751,11 @@ def stack(
             parts.append(shadow)
             shaded.add(number)
     in_shots = sum(on.layer.shot is not None for on in over)
+    behind = f"{under_insets}[behind_insets]" if under_insets else ""
     for position, on in enumerate(over):
         number = first_number + position
-        if under_insets and position == in_shots:
-            parts.append(f"[{label}]{under_insets}[behind_insets]")
+        if behind and position == in_shots:
+            parts.append(f"[{label}]{behind}")
             label = "behind_insets"
         after = f"stacked{number}"
         if number in shaded:
@@ -1774,6 +1775,9 @@ def stack(
             )
         )
         label = after
+    if behind and in_shots == len(over):
+        parts.append(f"[{label}]{behind}")
+        label = "behind_insets"
     return parts, label
 
 
