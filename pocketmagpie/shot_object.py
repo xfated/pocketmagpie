@@ -249,7 +249,7 @@ def object_in_shot(
     surround: Surround,
     fps: float,
 ) -> ObjectInShot:
-    saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed)
+    saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed, fps)
     region = _region(shot, part, frame, surround)
 
     @cache
@@ -291,7 +291,7 @@ def zone_in_shot(
     frames = _filmed_frames(shot, filmed, fps)
     shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
     thing = zone.object and zone.object.model_copy(update={"soft": 0})
-    window = window_of(filmed, shape, thing, frames)
+    window = window_of(filmed, shape, thing, frames, fps)
     region = _region(shot, part, frame, surround)
     loaded = cache(window.load)
 

@@ -15,13 +15,14 @@ from pocketmagpie.cutouts import (
     cut_out_hash,
     cutout_inputs,
     frame_at_or_before,
+    held_picture,
     load_saved,
-    picture_frame,
     proxy_rate,
     resized,
     rounded,
     saved_cutouts,
     smooth_edged,
+    span_of_picture,
     trimmed_and_soft,
 )
 from pocketmagpie.effects.base import Fraction
@@ -169,8 +170,8 @@ def _clip_range(
 ) -> tuple[Seconds, Seconds]:
     seek = _seek(source)
     if source.freeze:
-        first = picture_frame(0, seek, rate, on.fps)
-        return rounded(first / rate), rounded((first + 1) / rate)
+        video = clip_video(source.folder, source.clip)
+        return span_of_picture(held_picture(video, seek, rate, on.fps), rate)
     begins = frame_at(source.starts, on.fps)
     landing = max(frame_at(lands, on.fps), begins)
     if not _plays_as_filmed(source.playback):

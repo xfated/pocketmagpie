@@ -57,7 +57,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
-from pocketmagpie.cutouts import cutout_inputs, picture_frame
+from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import DIFFERENCE_VERSION
 from pocketmagpie.follow import follow_path
@@ -1307,7 +1307,7 @@ def frame_options(
         file,
         cut,
         fps,
-        partial(_frame_of_still, at, fps),
+        lambda filmed: [filmed.frame_of_still(at, fps)],
         show_mask=show_mask,
     )
     surround = compose.surround_for(crop, planned.mode, cut.settings.framing)
@@ -1319,7 +1319,7 @@ def frame_options(
         fps,
         cut.settings.look,
         False,
-        Playback(1),
+        Playback(1, freeze=True),
         (0, 0),
         clip.gamma,
         grading=graded.grading,
@@ -1389,10 +1389,6 @@ def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
 class Graded(NamedTuple):
     grading: str
     zoned: zones.Zoned | None
-
-
-def _frame_of_still(seen: Seconds, fps: float, filmed: zones.Filmed) -> list[int]:
-    return [min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)]
 
 
 def frames_of_shot(
@@ -2140,7 +2136,7 @@ class Shoot:
                     source.path,
                 ),
             )
-        plate = plates.clean_plate(filmed, thing, empty, needed, source, held)
+        plate = plates.clean_plate(filmed, thing, empty, needed, source, fps, held)
         every_pixel_has_its_colour = held and reads_original(file, self.final)
         chroma_step = (
             (1, 1)
@@ -2635,9 +2631,9 @@ def _held_picture(
     folder: Folder, stabilising: Stabilising, held: HeldPicture, source: Path
 ) -> camera_hold.Gray:
     fps = stabilising.fps
-    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
     at_the_moment = source, held.start, 1
-    pictures = _tracked_pictures(folder, stabilising, held, at_the_moment, as_filmed, 1)
+    frozen = compose.frozen(fps)
+    pictures = _tracked_pictures(folder, stabilising, held, at_the_moment, frozen, 1)
     still: camera_hold.Gray = pictures[0]
     return still
 

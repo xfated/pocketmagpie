@@ -34,6 +34,7 @@ from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
+from pocketmagpie.sheets import times_across
 from pocketmagpie.shot_object import Shot, _shown_frame
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
@@ -789,6 +790,47 @@ SHOTS_FOR_A_CUT_OUT = {
 HAS_VIDSTAB = f" {steady.TRANSFORM_FILTER} " in ffmpeg_filters()
 if HAS_VIDSTAB:
     SHOTS_FOR_A_CUT_OUT["steadied"] = {"steady": {"smoothing": 1, "edges": "zoom"}}
+
+
+def test_a_grade_sheet_shows_a_shot_frozen_on_the_last_picture(project, monkeypatch):
+    def sheet_of_shot_frozen_at(seconds):
+        pan_cut(project, monkeypatch, freeze=True, **{"in": seconds})
+        return cv2.imread(pmag("contact-sheet", "--grade")["file"]) * 1.0
+
+    last, same_picture = map(sheet_of_shot_frozen_at, (1.9667, 1.96))
+    assert np.abs(last - same_picture).max() < 3
+
+
+def test_a_sheet_seeks_a_frozen_shot_where_the_render_does():
+    clip = SimpleNamespace(freeze=True, length=1)
+    assert times_across(clip, 0.066667, 2) == [0.066667, 0.066667]
+
+
+@pytest.mark.parametrize("held_at", [0.52, 1.96])
+def test_a_frozen_shot_uses_the_cut_out_of_the_picture_that_it_shows(
+    project, monkeypatch, held_at
+):
+    slow_reel = SMALL | {"formats": {name: {"fps": 10} for name in SMALL["formats"]}}
+    FolderSettings(presets=slow_reel).save(project.state / "folder.json")
+    pan_cut(project, monkeypatch, freeze=True, **{"in": held_at})
+    picture = rendered_frames(project, "landscape_1080")[3]
+    left = np.flatnonzero(red_parts(picture).any(axis=0))[0]
+    shown = (MARKER_CORNER_ON_FIRST_FRAME[0] - left * WIDE / picture.shape[1]) / 2
+    start, end = (round(edge / RATE, 6) for edge in (round(shown), round(shown) + 1))
+    command = f"--start {start:.7g} --end {end:.7g} --of things --at 0.6,0.5"
+
+    zone = {"grade": GREYED, "object": ON_THE_MARKER}
+    pmag("edit", "zones", 1, json.dumps([zone]))
+    assert command in fails("render")
+    assert command in pmag("scopes")["clips"][0]["warning"]
+    assert command in pmag("contact-sheet", "--grade")["warnings"][0]
+    pmag("edit", "zones", 1, "[]")
+    for use in (
+        white_behind_the_marker(),
+        {"effect": "erase", "settings": {"object": ON_THE_MARKER}},
+    ):
+        pmag("build", json.dumps({"effects": [use]}))
+        assert command in fails("render")
 
 
 @pytest.mark.parametrize("name", ["reels_vertical", "landscape_1080"])

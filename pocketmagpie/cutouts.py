@@ -367,6 +367,18 @@ def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
     return frame_shown(seek, seek + due, rate)
 
 
+def last_picture(video: Video, rate: float) -> int:
+    return max(0, first_frame_from(video.duration, rate) - 1)
+
+
+def held_picture(video: Video, seek: Seconds, rate: float, fps: float) -> int:
+    return min(picture_frame(0, seek, rate, fps), last_picture(video, rate))
+
+
+def span_of_picture(number: int, rate: float) -> tuple[Seconds, Seconds]:
+    return rounded(number / rate), rounded((number + 1) / rate)
+
+
 def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:
     return max(first_frame_from(seek, rate), first_frame_from(due, rate) - 1)
 

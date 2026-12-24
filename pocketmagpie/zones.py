@@ -18,11 +18,14 @@ from pocketmagpie.cutouts import (
     first_frame_from,
     frame_shown,
     grown_matte,
+    held_picture,
+    last_picture,
     load_saved,
     picture_frame,
     resized,
     saved_cutouts,
     smooth_edged,
+    span_of_picture,
 )
 from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
@@ -417,11 +420,21 @@ class Filmed(NamedTuple):
     @property
     def last_frame(self) -> int:
         assert self.file.video
-        return max(0, first_frame_from(self.file.video.duration, self.rate) - 1)
+        return last_picture(self.file.video, self.rate)
 
     def frame(self, seconds: Seconds) -> int:
         first = first_frame_from(seconds - MOST_ROUNDED_UP, self.rate)
         return min(max(0, first), self.last_frame)
+
+    def held_frame(self, fps: float) -> int:
+        from pocketmagpie.assemble import begin
+
+        assert self.file.video
+        return self.frame_of_still(begin(self.in_, self.file.video), fps)
+
+    def frame_of_still(self, seek: Seconds, fps: float) -> int:
+        assert self.file.video
+        return held_picture(self.file.video, seek, self.rate, fps)
 
 
 def following(
@@ -450,11 +463,10 @@ def following(
     return shape_follow.follow(filmed.folder.state / "cache/zones", footage, at, inside)
 
 
-def cut_out_of_shot(filmed: Filmed, thing: PointedObject) -> Path:
+def cut_out_of_shot(filmed: Filmed, thing: PointedObject, fps: float) -> Path:
     start, end = filmed.in_, filmed.out
     if filmed.freeze:
-        first = picture_frame(0, start, filmed.rate, filmed.rate)
-        start, end = first / filmed.rate, (first + 1) / filmed.rate
+        start, end = span_of_picture(filmed.held_frame(fps), filmed.rate)
     assert filmed.file.clip
     return saved_cutouts(
         filmed.folder,
@@ -466,12 +478,12 @@ def cut_out_of_shot(filmed: Filmed, thing: PointedObject) -> Path:
     )
 
 
-def missing_cut_outs(filmed: Filmed, zones: Sequence[Zone]) -> list[str]:
+def missing_cut_outs(filmed: Filmed, zones: Sequence[Zone], fps: float) -> list[str]:
     refusals = []
     for zone in zones:
         if zone.object:
             try:
-                cut_out_of_shot(filmed, zone.object)
+                cut_out_of_shot(filmed, zone.object, fps)
             except UserError as refusal:
                 refusals.append(str(refusal))
     return refusals
@@ -484,7 +496,7 @@ def window_video(
     frames: list[int],
     fps: float,
 ) -> Path:
-    window = window_of(filmed, shape, thing, frames)
+    window = window_of(filmed, shape, thing, frames, fps)
     made = short_fingerprint([*window.made_from, frames, fps], 24)
     output = filmed.folder.state / "cache/effects/zones" / f"{made}.mkv"
     if output.exists():
@@ -505,9 +517,10 @@ def window_of(
     shape: Shape | None,
     thing: SoftObject | None,
     frames: list[int],
+    fps: float,
 ) -> Windowing:
     track = following(filmed, shape, frames) if shape else None
-    cut_out = cut_out_of_shot(filmed, thing) if thing else None
+    cut_out = cut_out_of_shot(filmed, thing, fps) if thing else None
     proxy = ready_proxy(filmed.folder, filmed.file)
     made_from: list[object] = [
         ZONES_VERSION,
