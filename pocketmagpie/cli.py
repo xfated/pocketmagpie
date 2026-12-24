@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from typer.core import TyperGroup
 
 from pocketmagpie import (
@@ -2170,8 +2170,13 @@ KEYED_NOTE = (
 SHARED_NOTE = "Settings that most {} take, listed for each one only by name:"
 
 
+@cache
+def _schema_of(settings: type[BaseModel]) -> dict[str, Any]:
+    return settings.model_json_schema()
+
+
 def _settings_of(found: Tool) -> dict[str, dict[str, Any]]:
-    properties = found.settings.model_json_schema().get("properties", {})
+    properties = _schema_of(found.settings).get("properties", {})
     return {
         name: {key: value for key, value in facts.items() if key != "title"}
         for name, facts in properties.items()
@@ -2204,7 +2209,7 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
             each: facts for each, facts in settings.items() if each not in same
         },
         "shared_settings": same,
-        "required": found.settings.model_json_schema().get("required", []),
+        "required": _schema_of(found.settings).get("required", []),
         "examples": found.examples,
         "version": found.version,
     }
