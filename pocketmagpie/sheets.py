@@ -25,7 +25,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, nearest_off
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
-from pocketmagpie.colour import Grade
+from pocketmagpie.colour import Grade, measure_tone
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size, surround_for
 from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
@@ -37,6 +37,7 @@ from pocketmagpie.edit import (
 )
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
+from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.machines import cancellable, vetting
@@ -95,7 +96,7 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 from pocketmagpie.steadying import Matte
-from pocketmagpie.to_fix import ToFix, to_fix
+from pocketmagpie.to_fix import Brightness, ToFix, to_fix
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
@@ -432,6 +433,8 @@ def _video_stills(
     return str(share_sheet(folder, path)), times
 
 
+LIGHT_SAMPLE_PIXELS = 64
+GRADING_EFFECTS = {"tone", "colour_map", "vignette", "glow", "grain"}
 SPOT_PIXELS = 960
 SPOT_RED = (0, 0, 255)
 
@@ -876,6 +879,11 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         *moves_past_the_picture(folder, cut.clips, reel_ends),
     ]
     soft = soft_zooms(folder, cut.clips, cut.insets, cut.collages, cut.settings)
+    light = None
+    try:
+        light = brightness(folder, cut, Path(rendered.files[0]))
+    except (Busy, ShortOfMemory) as error:
+        warnings.append(f"The light of the draft was not measured. {error}")
     return ReviewPack(
         picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
@@ -898,6 +906,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
+            brightness=light,
         ),
         shots_sheet=str(
             contact_sheet(
@@ -1663,6 +1672,62 @@ def ungraded_reel(cut: Revision) -> Revision:
     look = cut.settings.look.model_copy(update={"preset": None})
     settings = cut.settings.model_copy(update={"look": look, "grade": Grade()})
     return cut.model_copy(update={"settings": settings})
+
+
+def _with_neutral_zones(clip: Clip) -> Clip:
+    zones = [zone.model_copy(update={"grade": Grade()}) for zone in clip.zones]
+    return clip.model_copy(update={"grade": Grade(), "zones": zones})
+
+
+def _without_grading(cut: Revision) -> Revision:
+    plain = ungraded_reel(cut)
+    return plain.model_copy(
+        update={
+            "clips": [_with_neutral_zones(clip) for clip in cut.clips],
+            "insets": [
+                inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
+            ],
+            "effects": [
+                use for use in cut.effects if use.effect not in GRADING_EFFECTS
+            ],
+        }
+    )
+
+
+MEASURING_HOLDS_THE_RENDER_LOCK = (
+    "pmag is measuring the light of the draft. Fix: try again in a moment"
+)
+
+
+def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness:
+    size, fps = _draft_format(folder)
+    counts, borders = shot_frames(cut.clips, fps)
+    middles = [
+        first + count // 2 for first, count in zip(borders, counts, strict=False)
+    ]
+    step = render_step(folder, final=False)
+    settings = folder_settings(folder).health
+    with (
+        cancellable(step.stamps),
+        render_lock(step, settings, MEASURING_HOLDS_THE_RENDER_LOCK),
+    ):
+        plain = reel_frames(folder, _without_grading(cut), size.format, middles)
+    return Brightness(
+        ungraded=_average_light([plain[frame] for frame in middles], fps, counts),
+        draft=_average_light([Still(draft, frame) for frame in middles], fps, counts),
+    )
+
+
+def _average_light(stills: list[Still], fps: float, weights: list[int]) -> float:
+    box = LIGHT_SAMPLE_PIXELS, LIGHT_SAMPLE_PIXELS
+    small = ["-vf", f"scale={box[0]}:{box[1]}:flags=area"]
+
+    def light(still: Still) -> float:
+        picture = first_frame(still.video, _moment(still.frame, fps), small, box)
+        return measure_tone(picture[..., ::-1]).light
+
+    with ThreadPoolExecutor() as threads:
+        return float(np.average([*threads.map(light, stills)], weights=weights))
 
 
 class MaskCell(NamedTuple):

@@ -181,7 +181,8 @@ body. Break the group only on purpose, best where the song changes.
 them:
 
 - **Light with a direction.** One part of the picture is lit and the rest falls away from it.
-  Phones lift every shadow, so most clips start out bright and flat.
+  Phones lift every shadow, so most clips start out flat. The lit part stays bright, and a sunny
+  video stays sunny: a filmed look is not a dark one.
 - **Few colours**, the same few in every shot.
 - **Depth and scale.** Something near, something far, a small figure in a large place. Pick the
   moments that have it, and let one of them stay long enough to be looked at.
