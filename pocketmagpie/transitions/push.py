@@ -50,7 +50,7 @@ def push(
         Field(
             description="With a colour or mirror fill: how far each shot moves at the "
             "cut, as a part of the frame. 1 moves it right out, but a blurred mirror "
-            'stops a little before that. Not used when fill is "shots".'
+            'stops up to a third before that. Not used when fill is "shots".'
         ),
     ] = 1,
     fill: Annotated[
@@ -58,10 +58,10 @@ def push(
         Field(
             description='What shows where a shot has moved away. "shots": the next '
             "shot follows right behind the shot before, as in a whip pan, and the "
-            "two cross the frame together, and a strip of the other one stands at "
+            "two cross the frame together. A strip of the other one stands at "
             'the edge while the move is slow. "mirror": each shot goes on as its own '
-            "mirror image and the shots change in the fastest frame, so no strip is "
-            "seen. A colour: each shot moves alone, with the colour behind it."
+            "mirror image and the shots change at once at the cut, so no strip is "
+            "seen. It needs 3 frames or more. A colour: each shot moves alone, with the colour behind it."
         ),
     ] = "shots",
     ease: Annotated[

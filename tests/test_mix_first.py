@@ -79,6 +79,17 @@ def test_a_large_dark_part_keeps_its_edge_when_details_are_ignored(tmp_path):
     assert (row[edge + 3 :] < 60).all()
 
 
+def test_details_are_judged_on_a_small_copy_of_a_large_picture():
+    on = Window(1080, 1920, FPS, FRAMES, None)
+    light = {"first": "light"}
+    plain = transitions.graph(Then(transition="mix", settings=light), on)
+    ignoring = Then(transition="mix", settings={**light, "ignore_details": 0.08})
+    assert "median" not in plain
+    assert "scale=200:356:flags=area,median=radius=16," in transitions.graph(
+        ignoring, on
+    )
+
+
 def test_the_default_keeps_the_filter_and_the_saved_settings():
     on = Window(90, 160, FPS, FRAMES, None)
     assert transitions.graph(Then(transition="mix"), on) == (
