@@ -4,7 +4,6 @@ import tempfile
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from math import log
-from operator import itemgetter
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal
@@ -61,8 +60,10 @@ CONTRAST_PIVOT = 0.45
 GRADE_LUT_POINTS = 33
 # Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
 # saturation made the colours of the clothes garish, so it stays out.
-MATCHED = {"exposure": 2.0, "contrast": 1.0, "warmth": 1.0, "tint": 1.0}
-PREFER_LESS = 0.005
+MATCHED_LIMITS = {"exposure": 2.0, "contrast": 1.0, "warmth": 1.0, "tint": 1.0}
+# Green trees aren't green light: with less, a person over a wooded cliff got all the warmth
+# and green there is.
+STRENGTH_PENALTY = 0.005
 MATCHED_PIXELS = 4000
 FINEST_STEP = 1 / 32
 GRADE_MATHS_VERSION = (
@@ -130,28 +131,24 @@ def matching_grade(
     pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
 ) -> Grade:
     sample = _sample(pictures)
-    wanted = _levels(_sample(goals))
+    wanted = _light_and_cast(_sample(goals))
 
     def distance(by: Grade) -> float:
-        strength: float = sum(getattr(by, name) ** 2 for name in MATCHED)
-        off = _levels(grade(sample, by)) - wanted
-        return float((off**2).sum() + PREFER_LESS * strength)
+        strength = sum(getattr(by, name) ** 2 for name in MATCHED_LIMITS)
+        off = _light_and_cast(grade(sample, by)) - wanted
+        return float((off**2).sum() + STRENGTH_PENALTY * strength)
 
-    best, least = Grade(), distance(Grade())
-    step = 0.5
+    best, step = Grade(), 0.5
     while step >= FINEST_STEP:
         tried = [
             best.model_copy(update={name: max(-most, min(most, value))})
-            for name, most in MATCHED.items()
+            for name, most in MATCHED_LIMITS.items()
             for value in (getattr(best, name) - step, getattr(best, name) + step)
         ]
-        nearest, found = min(
-            ((each, distance(each)) for each in tried), key=itemgetter(1)
-        )
-        if found < least:
-            best, least = nearest, found
-        else:
+        nearest = min([best, *tried], key=distance)
+        if nearest == best:
             step /= 2
+        best = nearest
     return best
 
 
@@ -160,8 +157,10 @@ def _sample(pictures: Sequence[NDArray[Any]]) -> NDArray[Any]:
     return pixels[:: max(1, len(pixels) // MATCHED_PIXELS)]
 
 
-def _levels(pixels: NDArray[Any]) -> NDArray[Any]:
-    return np.asarray(np.percentile(pixels, (5, 25, 50, 75, 95), axis=0))
+def _light_and_cast(pixels: NDArray[Any]) -> NDArray[Any]:
+    light = np.percentile(pixels @ LUMA, (5, 25, 50, 75, 95))
+    red, green, blue = pixels.mean(axis=0)
+    return np.array([*light, red - green, blue - green])
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:

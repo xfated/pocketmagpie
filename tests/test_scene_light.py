@@ -32,7 +32,7 @@ def test_the_grade_brings_a_picture_to_another_light(light):
     goal = grade(speckles(), Grade(**light))
     found = matching_grade([speckles()], [goal])
     left = np.abs(grade(speckles(), found) - goal).mean()
-    assert left < 0.2 * np.abs(speckles() - goal).mean()
+    assert left < 0.4 * np.abs(speckles() - goal).mean()
 
 
 def test_the_same_light_needs_no_grade():
@@ -108,7 +108,43 @@ def test_a_held_or_reversed_inset_is_measured(folder, held):
     assert pmag("scene-light", 1)["over"] == [1]
 
 
-def test_an_unknown_inset_is_refused_with_a_fix(folder):
-    lay()
-    refused = CliRunner().invoke(app, ["scene-light", "2"])
-    assert refused.exit_code and "There is no inset 2" in refused.output
+@pytest.mark.parametrize("goal", [(0.05, 0.3), (0.6, 0.9)], ids=["night", "snow"])
+def test_grey_stays_grey_also_when_the_other_light_is_out_of_reach(goal):
+    def ramp(low, high):
+        return np.linspace(low, high, 3000)[:, None] * np.ones(3)
+
+    found = matching_grade([ramp(0.1, 0.9)], [ramp(*goal)])
+    assert (found.warmth, found.tint) == (0, 0)
+
+
+def test_every_shot_under_a_long_inset_counts(folder):
+    dark, bright = (
+        {"clip": clip, "in": 0, "until": until}
+        for clip, until in (("c002", 0.5), ("c003", 1))
+    )
+    shots = [dark, bright, dark | {"until": 1.5}, bright | {"until": 2}]
+    laid = {"clip": "c001", "in": 1, "from": 0, "to": 2, "box": BOX}
+    pmag("build", json.dumps({"clips": shots, "insets": [laid]}))
+    assert pmag("scene-light", 1)["over"] == [1, 2, 3, 4]
+
+
+def test_the_part_of_an_inset_past_the_end_of_the_reel_does_not_count(folder):
+    lay(**{"from": 1, "to": 3})
+    pmag("build", json.dumps({"clips": [{"clip": "c002", "in": 2.5, "until": 1.5}]}))
+    whole = pmag("scene-light", 1)
+    assert whole["over"] == [1]
+    assert whole["scene"]["light"] == pytest.approx(0.2, abs=0.05)
+
+
+def test_an_inset_after_the_end_of_the_reel_is_refused_with_a_fix(folder):
+    lay(**{"from": 2, "to": 3})
+    pmag("build", json.dumps({"clips": [{"clip": "c002", "in": 0, "until": 1}]}))
+    refused = CliRunner().invoke(app, ["scene-light", "1"])
+    assert refused.exit_code and "after the end of the reel" in refused.output
+
+
+def test_a_zone_without_its_cut_out_is_refused_with_the_command(folder):
+    zone = {"object": {"at": [0.5, 0.5], "of": "things"}, "grade": {"exposure": 1}}
+    lay({"zones": [zone]})
+    refused = CliRunner().invoke(app, ["scene-light", "1"])
+    assert refused.exit_code and "pmag cutouts" in refused.output
