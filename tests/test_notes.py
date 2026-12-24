@@ -264,7 +264,8 @@ def test_the_brief_keeps_how_many_paths_to_explore(folder):
 def test_how_closely_to_follow_belongs_to_one_reference(folder):
     set_brief(folder, {"reference": "reel"})
     assert brief_json("set", "--follow", "scenes")["follow"] == "scenes"
-    set_brief(folder, {"reference": "reel", "mood": "warm"})
+    set_brief(folder, {"reference": "reel"})
+    set_brief(folder, {"mood": "warm"})
     assert brief_json()["follow"] == "scenes"
     set_brief(folder, {"reference": "other"})
     assert brief_json()["follow"] is None

@@ -212,10 +212,13 @@ def test_one_command_can_work_on_another_track(pmag, old_project, monkeypatch):
     assert "PMAG_TRACK" not in os.environ
     assert answered(pmag, "brief")["mood"] == "calm"
     assert answered(pmag, "--track", "grand-scenic", "brief")["mood"] == "wild"
+    assert answered(pmag, "--track=grand-scenic", "brief")["mood"] == "wild"
     assert "--track names no track" in pmag("--track", "gone", "brief").stderr
     assert "needs an id" in pmag("--track", "", "brief").stderr
     assert "pmag draft --help" in pmag("--track", "grand-scenic", "draft", "-x").stderr
-    assert "grand" not in " ".join(a.command for a in activities(old_project))
+    logged = [a.command for a in activities(old_project)]
+    assert "grand" not in " ".join(logged)
+    assert logged.count("brief --json") == 3
 
 
 def test_videos_are_listed_by_the_track_that_made_them(old_project):
