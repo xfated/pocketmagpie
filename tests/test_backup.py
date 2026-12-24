@@ -344,6 +344,22 @@ def test_the_backup_copies_count_towards_the_free_space(tmp_path, monkeypatch):
     assert (home() / "taste.json").read_text() == "mine"
 
 
+def test_an_older_export_without_project_files_is_imported_with_its_project(tmp_path):
+    folder = tmp_path / "Trip"
+    folder.mkdir()
+    open_folder(folder)
+
+    def older(manifest, _members, _write):
+        manifest["format"] = backup.FORMAT_BEFORE_WORKFLOWS
+        manifest["project"] = "trip"
+
+    zip_path = tampered(tmp_path, older)
+    wipe_home()
+    open_folder(folder)
+    run("import", zip_path, "--project")
+    assert (home() / "taste.json").is_file()
+
+
 def test_project_files_of_another_folder_are_refused(tmp_path):
     make_project(tmp_path)
     zip_path = export(tmp_path, "--project")

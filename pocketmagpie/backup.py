@@ -557,7 +557,8 @@ def in_this_layout(
             copy = partial(verified_copy, archive, name, entry)
             write_new(roots[part] / rest, copy)
         try:
-            Folder(roots["project"].parent)
+            if roots["project"].exists():
+                Folder(roots["project"].parent)
         except (UserError, OSError):
             raise refuse_zip("The zip's project can't be read") from None
         sources: dict[str, Source] = {}

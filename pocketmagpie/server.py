@@ -424,7 +424,7 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
         "clips": progress(folder).model_dump(),
-        "ours": bool(_stops_of(folder)),
+        "ours": folder.analysis in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
     }
@@ -629,7 +629,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     return {
         "jobs": [_page_job(job) for job in jobs],
         "clips": progress(folder).model_dump(),
-        "ours": bool(_stops_of(folder)),
+        "ours": folder.analysis in _stops,
         "drafts": _numbered_drafts(folder, drafts),
         "shown": shown and shown.name,
         "newest": newest and newest.name,
@@ -1008,11 +1008,6 @@ def _tell_claude(folder: Folder, id_: int, was_waiting: bool) -> dict[str, str]:
 
 
 _stops: dict[Path, threading.Event] = {}
-
-
-def _stops_of(folder: Folder) -> list[threading.Event]:
-    found = (_stops.get(place) for place in (folder.artifacts, folder.analysis))
-    return [stop for stop in found if stop]
 
 
 def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
