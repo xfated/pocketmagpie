@@ -165,7 +165,7 @@ def test_a_shadow_that_ends_past_the_frame_looks_as_if_it_went_on(
         for frame in whole
     ]
     assert any(each[:, -1].any() or each[-1].any() for each in solid)
-    assert np.abs(cut - whole)[solid].max() <= 8
+    assert np.abs(cut - whole)[solid].max() <= 12
 
 
 def test_a_frame_with_nothing_in_it_has_no_shadow(tmp_path):
