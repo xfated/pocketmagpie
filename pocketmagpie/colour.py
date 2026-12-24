@@ -60,6 +60,8 @@ CONTRAST_PIVOT = 0.45
 GRADE_LUT_POINTS = 33
 # Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
 # saturation made the colours of the clothes garish, so it stays out.
+# In a scene near black, one level of 255 in one channel asked for the strongest colour.
+CAST_FADES_BELOW = 0.04
 TONE_LIMITS = {"exposure": 2.0, "contrast": 1.0}
 STRENGTH_PENALTY = 0.001
 MATCHED_PIXELS = 4000
@@ -134,7 +136,9 @@ def matching_grade(
     pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
 ) -> Grade:
     mine, goal = _sample(pictures), _sample(goals)
-    cast, wanted_cast = (_neutralising(each.mean(axis=0)) for each in (mine, goal))
+    cast, wanted_cast = (
+        _neutralising(each.mean(axis=0) + CAST_FADES_BELOW) for each in (mine, goal)
+    )
     warmth, tint = np.clip(np.subtract(cast, wanted_cast), -1, 1).round(3).tolist()
     return _lit_as(goal, mine, Grade(warmth=warmth, tint=tint))
 

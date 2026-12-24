@@ -120,11 +120,11 @@ def test_grey_stays_grey_also_when_the_other_light_is_out_of_reach(goal, noise):
     assert np.ptp(seen) < 0.15 * seen.mean()
 
 
-def test_a_dark_scene_gives_its_cast_as_strongly_as_a_bright_one():
+def test_a_dim_scene_gives_most_of_its_cast():
     warm = Grade(warmth=0.8)
     found = [
         matching_grade([speckles() * light], [grade(speckles() * light, warm)]).warmth
-        for light in (0.2, 1)
+        for light in (0.4, 1)
     ]
     assert found == pytest.approx([0.8, 0.8], abs=0.15)
 
@@ -136,6 +136,12 @@ def test_blue_dusk_makes_a_daylight_picture_bluer_not_orange():
     dusk = np.array((0.12, 0.15, 0.24)) + noise / 3
     found = matching_grade([day], [dusk])
     assert found.exposure < -1 and found.warmth < -0.3
+
+
+def test_one_level_of_colour_in_a_scene_near_black_gives_no_strong_cast():
+    scene = np.full((3000, 3), (4, 4, 5)) / 255
+    found = matching_grade([np.full((3000, 3), 0.5)], [scene])
+    assert abs(found.warmth) < 0.4 and abs(found.tint) < 0.4
 
 
 def test_a_last_moment_of_a_clip_is_measured_there_and_not_at_its_start():
