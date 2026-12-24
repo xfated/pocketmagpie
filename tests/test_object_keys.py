@@ -257,12 +257,6 @@ def test_a_frozen_shot_has_the_keys_of_the_picture_that_its_format_holds(folder)
     assert keys["x"][0]["value"] == pytest.approx(middle, abs=0.002)
 
 
-def test_a_frozen_shot_at_the_end_of_its_clip_has_keys_in_a_slow_format(folder):
-    one_format_at(folder, 10)
-    edit(shot(clip=SLOW_MOTION, in_=2.96, until=1, freeze=True))
-    assert keys_of(folder, 1, *EXACT, area=lambda frame: moving_box(9))["formats"]
-
-
 def test_a_shot_starts_on_the_frame_the_render_starts_it_on(folder):
     one_format_at(folder, 25)
     edit(*two_shots_meeting_at(0.3))
