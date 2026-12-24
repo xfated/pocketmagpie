@@ -4801,7 +4801,7 @@ def draft_(
     Until the workflow has had a draft that wasn't --rough, it refuses while a hard move
     (a join other than a cut, mix or dip, an inset with a matte or within, or an effect
     limited to an object or mask) hasn't been drawn with pmag frames --edit, and names the
-    commands that draw them. A --page after the first doesn't check. next says what to do
+    commands that draw them. A draft of pmag render or a recipe doesn't count. A --page after the first doesn't check. next says what to do
     with a draft that isn't rough.
 
     build is the revision, warnings, cells and opens of pmag build, null when nothing

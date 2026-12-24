@@ -112,20 +112,22 @@ def test_a_plain_join_is_no_hard_move(folder, monkeypatch, name):
     ],
 )
 def test_a_long_move_is_looked_at_where_it_lands_and_leaves(span, stretches):
-    assert stretches_of(span, 30, 100) == stretches
+    found = stretches_of("", span, 30, 100)
+    assert {each.key: each.around for each in found} == stretches
 
 
 @pytest.mark.parametrize(
     ("frames", "enough"),
     [
-        ([10, 11, 12, 13, 14, 18], True),
-        ([10, 11, 12, 13, 18], False),
-        ([10, 11, 12, 13, 14, 16], False),
+        ([11, 13, 15, 17, 19], True),
+        ([10, 12, 16, 18, 19], False),
+        ([13, 15, 17, 19], False),
+        ([10, 12, 14, 16], False),
         ([0, 1, 2, 3, 4, 5], False),
     ],
 )
 def test_what_counts_as_drawn(frames, enough):
-    assert shows(frames, range(10, 20)) is enough
+    assert shows(frames, range(10, 20), 40) is enough
 
 
 @pytest.mark.parametrize("fps", [8, 23.976, 24, 25, 29.97, 30, 36, 50, 59.94, 60, 120])
@@ -139,9 +141,9 @@ def test_the_commands_draw_every_stretch_they_were_made_for(folder, fps):
             longest = chance.choice([2, int(fps), int(3 * fps)])
             spans.append(range(first, min(first + chance.randint(1, longest), total)))
         stretches = [
-            Stretch(f"{number}{end}", frames)
+            stretch
             for number, span in enumerate(spans)
-            for end, frames in stretches_of(span, fps, total).items()
+            for stretch in stretches_of(str(number), span, fps, total)
         ]
 
         drawn = []
@@ -160,11 +162,11 @@ def test_the_commands_draw_every_stretch_they_were_made_for(folder, fps):
             drawn.append([int(frame) for frame in made.frames])
 
         for stretch in stretches:
-            assert any(shows(frames, stretch.frames) for frames in drawn), stretch
+            assert any(shows(frames, stretch.move, fps) for frames in drawn), stretch
 
 
 def test_stills_of_a_command_are_close_together(folder):
-    [command] = drawing_commands([Stretch("a", range(30, 70))], 60)
+    [command] = drawing_commands([Stretch("a", range(36, 64), range(30, 70))], 60)
 
     assert command == ("pmag frames --edit --start 0.5 --end 1.166 --count 14 --json")
 
@@ -236,6 +238,22 @@ def test_too_few_stills_do_not_count_as_drawn(folder, monkeypatch):
     shots(folder, monkeypatch)
 
     pmag("frames", "--edit", "--count", "12")
+
+    assert "drops of" in refused()
+
+
+def test_a_copied_workflow_keeps_what_was_drawn(folder, monkeypatch):
+    shots(folder, monkeypatch)
+    run_the_printed_commands(refused())
+
+    pmag("workflow", "new", "Two", "--copy")
+
+    assert pmag("draft")["review"]["revision"]
+
+
+def test_a_draft_of_render_is_not_one_that_was_looked_at(folder, monkeypatch):
+    shots(folder, monkeypatch)
+    pmag("render", "--draft")
 
     assert "drops of" in refused()
 

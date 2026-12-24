@@ -48,7 +48,7 @@ from pocketmagpie.edit import (
 )
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
-from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn
+from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn, shown_by
 from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
@@ -465,6 +465,7 @@ def edit_sheet(
     wanted = [int(frame) for frame in frames]
     most_columns, box = whole_grid(size.width, size.height)
     columns = min(most_columns, len(wanted))
+    moves = shown_by(folder, cut, wanted)
     step = render_step(folder, final=False)
     with (
         cancellable(step.stamps),
@@ -482,7 +483,7 @@ def edit_sheet(
     )
     name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
     file = write_sheet(folder, name, picture)
-    note_drawn(folder, cut, wanted)
+    note_drawn(folder, moves)
     return FrameSheet(
         file=file,
         length=total,

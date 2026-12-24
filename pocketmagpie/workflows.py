@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie.assemble import HISTORY, last_revision
+from pocketmagpie.hard_moves import LOOKED_AT_MOVES
 from pocketmagpie.notes import brief, checked_text
 from pocketmagpie.project import slug
 from pocketmagpie.render import rendered
@@ -38,6 +39,7 @@ COPIED_FILES = (
     "waveform.json",
     "captions.json",
     HISTORY,
+    LOOKED_AT_MOVES,
     "stamps/song.json",
     "stamps/assemble.json",
 )
