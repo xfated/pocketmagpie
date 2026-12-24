@@ -55,6 +55,41 @@ def test_the_luma_is_that_of_each_frame_of_a_moving_shot(tmp_path):
     assert blue[5] < 60
 
 
+DARK_SPECKS_ON_WHITE = (
+    "color=c=black,drawbox=w=iw/2:h=ih:color=white:t=fill,"
+    "drawbox=x=20:y=40:w=4:h=30:color=black:t=fill"
+)
+
+
+def test_small_dark_details_turn_with_the_bright_part_around_them(tmp_path):
+    settings = {"first": "light", "soft": 0.05}
+    pixelwise, together = (
+        faded(tmp_path, DARK_SPECKS_ON_WHITE, ignore_details=size, **settings)[6]
+        for size in (0, 0.1)
+    )
+    assert pixelwise[50, 21, 2] < 60
+    assert together[50, 21, 2] > 200
+
+
+def test_a_large_dark_part_keeps_its_edge_when_details_are_ignored(tmp_path):
+    frame = faded(tmp_path, first="light", soft=0.05, ignore_details=0.1)[6]
+    row = frame[80, :, 2]
+    edge = row.shape[0] // 2
+    assert (row[: edge - 3] > 200).all()
+    assert (row[edge + 3 :] < 60).all()
+
+
+def test_details_are_judged_on_a_small_copy_of_a_large_picture():
+    on = Window(1080, 1920, FPS, FRAMES, None)
+    light = {"first": "light"}
+    plain = transitions.graph(Then(transition="mix", settings=light), on)
+    ignoring = Then(transition="mix", settings={**light, "ignore_details": 0.08})
+    assert "median" not in plain
+    assert "scale=200:356:flags=area,median=radius=16," in transitions.graph(
+        ignoring, on
+    )
+
+
 def test_the_default_keeps_the_filter_and_the_saved_settings():
     on = Window(90, 160, FPS, FRAMES, None)
     assert transitions.graph(Then(transition="mix"), on) == (
