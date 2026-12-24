@@ -1403,8 +1403,9 @@ class CheckSettings(State):
         ge=10,
         le=3600,
         description="After this many seconds, pmag vet and pmag draft compare no "
-        "more drawn effects and insets, so that a call ends in time. Calling again "
-        "gets further. pmag draft counts from its own start.",
+        "more drawn effects and insets, so that a call ends in time. pmag vet, or "
+        "pmag draft again without a change, gets further. pmag draft counts from "
+        "its own start.",
     )
     cut_short: Seconds = Field(
         default=0.3,

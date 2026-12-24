@@ -4662,7 +4662,9 @@ def draft_(
     review is the answer of pmag review-pack and vet that of pmag vet; see the help of
     build, review-pack and vet for their fields.
 
-    checks.vet_seconds counts from the start of this command, so a long render leaves vet less time; when vet.left isn't 0, judge the places given, then run pmag vet for the rest.
+    checks.vet_seconds counts from the start of this command, so a long render leaves vet less time. When vet.left isn't 0, not every place has a sheet yet.
+
+    When the edit changed since the last draft, it draws only what changed and leaves what the last draft left. pmag vet, or pmag draft again without a change, draws the rest.
 
     Ask for another page without the edit, so that it isn't built again. Another page draws no more drawn effects and insets.
     """
