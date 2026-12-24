@@ -2,7 +2,7 @@ import hashlib
 import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from math import log
 from pathlib import Path
 from statistics import median
@@ -58,6 +58,14 @@ CONTRAST_PIVOT = 0.45
 # extremes, very saturated colours are up to 36 off, in drafts and finals alike. 65 points
 # halved that but took 3 s on a busy Mac.
 GRADE_LUT_POINTS = 33
+# Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
+# saturation made the colours of the clothes garish, so it stays out.
+# In a scene near black, one level of 255 in one channel asked for the strongest colour.
+CAST_FADES_BELOW = 0.04
+TONE_LIMITS = {"exposure": 2.0, "contrast": 1.0}
+STRENGTH_PENALTY = 0.001
+MATCHED_PIXELS = 4000
+FINEST_STEP = 1 / 32
 GRADE_MATHS_VERSION = (
     1  # Raise it when grade() changes, so that old .cube files go unused.
 )
@@ -109,14 +117,62 @@ def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
 
 
 def neutralising_balance(grey: NDArray[Any]) -> Balance:
-    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
-    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
-    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
+    warmth, tint = _neutralising(grey)
     return Balance(
         warmth=round(max(-1.0, min(1.0, warmth)), 3),
         tint=round(max(-1.0, min(1.0, tint)), 3),
         reaches=max(abs(warmth), abs(tint)) <= 1,
     )
+
+
+def _neutralising(grey: NDArray[Any]) -> tuple[float, float]:
+    red, green, blue = np.maximum(grey, 1e-3) ** DISPLAY_GAMMA
+    warmth = float(np.log2(blue / red)) / (2 * WARMTH_STOPS)
+    tint = -float(np.log2(np.sqrt(red * blue) / green)) / TINT_STOPS
+    return warmth, tint
+
+
+def matching_grade(
+    pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
+) -> Grade:
+    mine, goal = _sample(pictures), _sample(goals)
+    cast, wanted_cast = (
+        _neutralising(each.mean(axis=0) + CAST_FADES_BELOW) for each in (mine, goal)
+    )
+    warmth, tint = np.clip(np.subtract(cast, wanted_cast), -1, 1).round(3).tolist()
+    return _lit_as(goal, mine, Grade(warmth=warmth, tint=tint))
+
+
+def _lit_as(goal: NDArray[Any], mine: NDArray[Any], best: Grade) -> Grade:
+    wanted = _tone_levels(goal)
+
+    def distance(by: Grade) -> float:
+        off = _tone_levels(grade(mine, by)) - wanted
+        strength = by.exposure**2 + by.contrast**2
+        return float((off**2).sum() + STRENGTH_PENALTY * strength)
+
+    step = 0.5
+    while step >= FINEST_STEP:
+        tried = [
+            best.model_copy(update={name: max(-most, min(most, value))})
+            for name, most in TONE_LIMITS.items()
+            for value in (getattr(best, name) - step, getattr(best, name) + step)
+        ]
+        nearest = min([best, *tried], key=distance)
+        if nearest == best:
+            step /= 2
+        best = nearest
+    return best
+
+
+def _sample(pictures: Sequence[NDArray[Any]]) -> NDArray[Any]:
+    pixels = np.concatenate([picture.reshape(-1, 3) for picture in pictures])
+    chosen = np.random.default_rng(0).integers(0, len(pixels), MATCHED_PIXELS)
+    return np.asarray(pixels[chosen])
+
+
+def _tone_levels(pixels: NDArray[Any]) -> NDArray[Any]:
+    return np.asarray(np.percentile(pixels @ LUMA, (5, 25, 50, 75, 95)))
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:

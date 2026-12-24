@@ -815,6 +815,18 @@ def test_a_message_to_claude_is_sent_shown_and_answered(page, address, trip, cla
     assert [call["text"] for call in claude()] == ["hello"]
 
 
+def test_claude_is_offered_once_the_page_knows_its_folder(page, address, trip):
+    folder = Held(page, "**/api/folder", answered=False)
+    folder.holding = True
+    visit(page, address, "scenes")
+    wait_for_in(page, lambda: folder.routes)
+    expect(button(page, "Ask Claude")).to_be_hidden()
+    folder.holding = False
+    while folder.routes:
+        folder.release()
+    expect(button(page, "Ask Claude")).to_be_visible()
+
+
 def test_stop_ends_what_claude_is_doing(page, address, trip, claude):
     visit(page, address, "scenes")
     button(page, "Ask Claude").click()

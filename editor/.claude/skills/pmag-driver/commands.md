@@ -357,6 +357,13 @@ Measure the light and colour of the clips of the reel. It changes nothing. For e
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
+### pmag scene-light
+
+Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade, scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
+
+- `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag object-keys
 
 Give x and y keys that follow an object of a shot, to make a call-out stay on it. Paste them into text, shape, overlay or path (a path with points around 0,0 and these keys as its x and y is a leader line that stays on the object). The keys are in reel seconds and in parts of the frame, with linear ease. They go from -0.5 to 1.5, so that a label leaves the frame with its object: text, shape and path take that, and overlay takes only 0 to 1. There is one list per format of the project, because formats crop differently, but one effects list serves every format: set the project to one format (pmag set formats=...) before you paste its keys and render. It writes nothing into the edit and runs no model: it reads the cut-out that pmag cutouts saved for the part of the clip the span shows, and otherwise prints the command to run. empty_share is the part of the cut-out's frames with no mask (they are filled in a straight line, and the ends hold). outside lists the reel spans where the point, after --offset, is off the frame. A shot with moves, steady or a crop that follows its subject, and a photo, are refused. Transitions and effects that move the whole picture are not followed. With --inset the keys follow an object of a window inset, which is framed as a whole shot is; they are parts of the frame, so for a box over the whole frame they are also parts of its box, as the string matte takes them.
