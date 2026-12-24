@@ -4698,7 +4698,7 @@ def vet_(
 
     A call ends in time: after checks.vet_seconds (a folder setting, 200 s), or when another render takes over, it draws no more drawn effects and insets, and each call gets further. places then holds only those with a sheet and left counts the others: judge what is given, then run pmag vet again for the rest.
 
-    With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes, or a cut moves against the beat. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after reading its sheet, and say what is seen there.
+    With ids, good or bad and --seen it saves the verdict; a place that changed since pmag vet showed it, or was never shown, is refused. A place keeps it wherever it moves in the reel, and loses it when anything that shows there changes, or a cut moves against the beat. The review pack lists places with no verdict (not_vetted) and those judged bad (vetted_bad). Judge a place only after seeing it, on its sheet or on stills of the draft, and say what is seen there.
     """
     folder = announced_folder()
     if ids is not None:
