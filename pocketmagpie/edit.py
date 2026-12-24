@@ -343,10 +343,12 @@ class Laid(State):
     )
     outline: insets.Outline | None = Field(
         default=None,
-        description="{width, colour}: a line along the edge of the inset's matte, over "
+        description="{width, colour, torn}: a line along the edge of the inset's matte, over "
         "its picture and under later insets. width is a part of the frame's height at "
         "the box's largest scale (0.0015, at most 0.02), colour white; {} takes both. None where the matte "
-        "meets the edge of the box. Needs a matte without soft.",
+        "meets the edge of the box. torn (0) above 0 makes it the edge of torn paper, the "
+        "higher the more ragged: the whole line then lies outside the matte, as on a "
+        "paper cut-out, about 0.01 wide. Needs a matte without soft.",
     )
     grade: Grade = Field(
         default_factory=Grade,
@@ -355,11 +357,12 @@ class Laid(State):
     )
     print: Print | None = Field(
         default=None,
-        description="{size, angle, ink, paper, grey}: the inset's picture is printed "
+        description="{size, angle, ink, paper, grey, detail}: the inset's picture is printed "
         "as dots, like newsprint, after its grade. size is from one dot to the next, a "
         "part of the frame's height (0.006), angle the turn of the rows (45), ink and "
         "paper the two colours, grey how much of the smooth picture stays under the "
-        "dots (0.4, so faces keep their shape); {} takes the defaults. Not with paint.",
+        "dots (0.4, so faces keep their shape), detail how much fine detail is brought "
+        "up first (0.7, so fur reads); {} takes the defaults. Not with paint.",
     )
     out: float | None = Field(
         default=None,
