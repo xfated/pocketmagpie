@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from helpers import disc_clip, fails, pmag, song_and_lengths
 
+from pocketmagpie import timing
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
@@ -89,3 +90,12 @@ def test_a_steadied_slow_shot_still_moves_in_every_frame(folder):
 def test_backwards_is_only_as_slow_as_the_clip_allows(folder):
     plan = json.dumps({"clips": [shot(speed=0.5, reverse=True)]})
     assert "slowest speed of c001 is 1" in fails("build", plan)
+
+
+@pytest.mark.parametrize(
+    ("first", "frames"), [(-3, 0), (0, 0), (4, 4), (60, 9)], ids=str
+)
+def test_the_run_up_of_made_pictures_stays_inside_the_shot(first, frames):
+    slow = timing.Playback(0.5, making_run_up=9)
+    assert timing.run_up(slow, first) == frames
+    assert timing.run_up(timing.Playback(0.5), first) == 0

@@ -134,7 +134,7 @@ def seek(
 
 
 def run_up(playback: Playback, first: int) -> int:
-    return min(first, playback.making_run_up)
+    return max(0, min(first, playback.making_run_up))
 
 
 def on_reel_frames(retimed: str, fps: float, *, making: bool) -> str:
