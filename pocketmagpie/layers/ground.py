@@ -9,12 +9,13 @@ from numpy.typing import NDArray
 
 from pocketmagpie.insets import Ground
 from pocketmagpie.layers import cached_layer, layer_path
+from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
 from pocketmagpie.tools import run_tool
 
 VERSION = 1
 TALLEST_DRAWN = 720
 SOLID_ABOVE = 127
-BLUR_REACH_IN_SIGMAS = 3
+HALF_A_PIXEL = 0.5
 BLUR_SHARES = (0.1, 0.4, 0.7, 1.0)
 
 Size = tuple[int, int]
@@ -35,7 +36,7 @@ class Shape(NamedTuple):
 
 class Laid(NamedTuple):
     movie: Path
-    margin: int
+    margins: Size
 
 
 def layer(
@@ -43,6 +44,7 @@ def layer(
     ground: Ground,
     sigma: float,
     size: Size,
+    room: tuple[float, float],
     frames: int,
     fps: float,
     cache: Path,
@@ -50,26 +52,35 @@ def layer(
     reduction = math.ceil(size[1] / TALLEST_DRAWN)
     drawn = max(2, round(size[0] / reduction)), max(2, round(size[1] / reduction))
     settings = ground.model_dump(mode="json")
-    made_from = [chain, settings, sigma, size, frames, fps, VERSION]
-    if not layer_path(cache, "ground", made_from).exists():
+    made_from = [chain, settings, sigma, size, room, frames, fps, VERSION]
+    movie = layer_path(cache, "ground", made_from)
+    if not movie.exists():
         mattes = _read(chain, drawn, frames)
         shapes = [_shape(matte) for matte in mattes]
-        margin = _margin(shapes, ground, sigma / reduction, drawn)
+        needed = _margins(shapes, ground, sigma / reduction, drawn)
+        across, down = (
+            min(margin, math.ceil(past / reduction))
+            for margin, past in zip(needed, room, strict=True)
+        )
         cached_layer(
             "ground",
             made_from,
-            _laid(mattes, shapes, ground, sigma / reduction, margin),
-            (drawn[0] + 2 * margin, drawn[1] + 2 * margin),
+            _shadow_frames(mattes, shapes, ground, sigma / reduction, (across, down)),
+            (drawn[0] + 2 * across, drawn[1] + 2 * down),
             fps,
             cache,
         )
-    movie = layer_path(cache, "ground", made_from)
-    return Laid(movie, (_width(movie) - drawn[0]) // 2 * reduction)
+    across, down = (
+        (edge - inner) // 2 * reduction
+        for edge, inner in zip(_size(movie), drawn, strict=True)
+    )
+    return Laid(movie, (across, down))
 
 
-def _width(movie: Path) -> int:
-    show = ["-select_streams", "v:0", "-show_entries", "stream=width"]
-    return int(run_tool("ffprobe", *show, "-of", "csv=p=0", movie))
+def _size(movie: Path) -> Size:
+    show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
+    width, height = run_tool("ffprobe", *show, "-of", "csv=p=0", movie).split(b",")
+    return int(width), int(height)
 
 
 def _read(chain: str, size: Size, frames: int) -> Matte:
@@ -91,51 +102,56 @@ def _shape(matte: Matte) -> Shape | None:
     return Shape(left, top, left + width, top + height) if width else None
 
 
-def _margin(
+def _margins(
     shapes: list[Shape | None], ground: Ground, sigma: float, size: Size
-) -> int:
-    past = 0.0
+) -> Size:
+    beside = below = 0.0
     for shape in filter(None, shapes):
         across, down = ground.x * shape.height, ground.y * shape.height
-        past = max(
-            past,
-            -(shape.left + min(across, 0)),
-            shape.right + max(across, 0) - size[0],
-            -(shape.feet + min(down, 0)),
-            shape.feet + max(down, 0) - size[1],
-        )
-    return math.ceil(past + sigma * BLUR_REACH_IN_SIGMAS) + 1
+        left, right = shape.left + min(across, 0), shape.right + max(across, 0)
+        top, bottom = shape.feet + min(down, 0), shape.feet + max(down, 0)
+        beside = max(beside, -left, right - size[0])
+        below = max(below, -top, bottom - size[1])
+    blurred = sigma * BLUR_REACH_IN_SIGMAS
+    return math.ceil(beside + blurred) + 1, math.ceil(below + blurred) + 1
 
 
-def _laid(
+def _shadow_frames(
     mattes: Matte,
     shapes: list[Shape | None],
     ground: Ground,
     sigma: float,
-    margin: int,
+    margins: Size,
 ) -> Iterator[bytes]:
     for matte, shape in zip(mattes, shapes, strict=True):
         if shape:
-            yield _lying(matte, shape, ground, sigma, margin).tobytes()
+            yield _lying(matte, shape, ground, sigma, margins).tobytes()
         else:
-            yield bytes(math.prod(edge + 2 * margin for edge in matte.shape))
+            yield bytes(math.prod(_canvas(matte, margins)))
+
+
+def _canvas(matte: Matte, margins: Size) -> Size:
+    height, width = matte.shape
+    return width + 2 * margins[0], height + 2 * margins[1]
 
 
 def _lying(
-    matte: Matte, shape: Shape, ground: Ground, sigma: float, margin: int
+    matte: Matte, shape: Shape, ground: Ground, sigma: float, margins: Size
 ) -> Matte:
-    height, width = (edge + 2 * margin for edge in matte.shape)
+    across, down = margins
+    size = _canvas(matte, margins)
+    feet = shape.feet - HALF_A_PIXEL
     flattened = np.array(
         [
-            [1, -ground.x, margin + ground.x * shape.feet],
-            [0, -ground.y, margin + (1 + ground.y) * shape.feet],
+            [1, -ground.x, across + ground.x * feet],
+            [0, -ground.y, down + (1 + ground.y) * feet],
         ]
     )
     cast = cv2.warpAffine(
-        _without_steps(matte, ground).astype(np.float32), flattened, (width, height)
+        _without_steps(matte, ground).astype(np.float32), flattened, size
     )
     far = np.clip(
-        (np.arange(height) + 0.5 - margin - shape.feet) / (ground.y * shape.height),
+        (np.arange(size[1]) - down - feet) / (ground.y * shape.height),
         0,
         1,
     ).astype(np.float32)[:, None]

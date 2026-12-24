@@ -13,7 +13,7 @@ class Cast(NamedTuple):
     sigma: float
     right: int
     down: int
-    margin: int
+    margins: tuple[int, int]
 
 
 def cast(shadow: Shadow, frame_height: int, largest_scale: float) -> Cast:
@@ -21,11 +21,13 @@ def cast(shadow: Shadow, frame_height: int, largest_scale: float) -> Cast:
     sigma = shadow.size * grown / 2
     right, down = round(shadow.x * grown), round(shadow.y * grown)
     reach = sigma * BLUR_REACH_IN_SIGMAS + max(abs(right), abs(down))
-    return Cast(sigma, right, down, math.ceil(reach / 2 + 1) * 2)
+    margin = math.ceil(reach / 2 + 1) * 2
+    return Cast(sigma, right, down, (margin, margin))
 
 
 def canvas(size: tuple[int, int], shape: Cast) -> tuple[int, int]:
-    return size[0] + 2 * shape.margin, size[1] + 2 * shape.margin
+    across, down = shape.margins
+    return size[0] + 2 * across, size[1] + 2 * down
 
 
 def reduced(size: Sequence[int], sigma: float) -> list[int]:
@@ -52,7 +54,7 @@ def alpha(
     label: str,
     loose: bool,
 ) -> str:
-    right, down = shape.margin + shape.right, shape.margin + shape.down
+    right, down = shape.margins[0] + shape.right, shape.margins[1] + shape.down
     return (
         f"{outline},format=gbrp,split[{label}_cast][{label}_under];"
         f"[{label}_cast]{_padded(size, shape, right, down)}"
@@ -94,7 +96,7 @@ def _beside(
 ) -> str:
     smaller = "erosion," if loose else ""
     return (
-        f"{under},{_padded(size, shape, shape.margin, shape.margin)},"
+        f"{under},{_padded(size, shape, *shape.margins)},"
         f"{smaller}negate[{label}_hole];"
         f"[{label}_soft][{label}_hole]blend=all_mode=multiply,"
         f"lut=c0=val*{shadow.opacity:.6f}"

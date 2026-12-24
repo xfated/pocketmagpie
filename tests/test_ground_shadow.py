@@ -38,7 +38,7 @@ def shaded(frame, bare):
     return (bare - frame).max(axis=2) > 80
 
 
-def laid(boxes, tmp_path, sigma=0.0, **settings):
+def laid(boxes, tmp_path, sigma=0.0, room=(999, 999), **settings):
     height = SIZE[1]
     drawn = "+".join(
         f"between(X,{left},{right - 1})*between(Y,{top},{feet - 1})*eq(N,{n})"
@@ -46,18 +46,22 @@ def laid(boxes, tmp_path, sigma=0.0, **settings):
     )
     chain = f"color=black:s={SIZE[0]}x{height}:r=25,format=gray,geq=lum='255*({drawn})'"
     made = ground.layer(
-        chain, Ground(**settings), sigma, SIZE, len(boxes), 25, tmp_path
+        chain, Ground(**settings), sigma, SIZE, room, len(boxes), 25, tmp_path
     )
     video = cv2.VideoCapture(str(made.movie))
     frames = [video.read()[1][..., 0].astype(int) for _ in boxes]
-    return made.margin, frames
+    return made.margins, frames
 
 
-def edges(frame, margin):
+def edges(frame, margins):
     rows, columns = np.nonzero(frame > 127)
     return [
         int(edge) - margin
-        for edge in (columns.min(), rows.min(), columns.max() + 1, rows.max() + 1)
+        for edge, margin in zip(
+            (columns.min(), rows.min(), columns.max() + 1, rows.max() + 1),
+            margins * 2,
+            strict=True,
+        )
     ]
 
 
@@ -65,13 +69,13 @@ def test_the_shape_lies_from_its_feet_in_every_frame(tmp_path):
     margin, frames = laid(
         [(20, 20, 30, 60), (20, 10, 30, 50)], tmp_path, x=1, y=0.5, fade=0
     )
-    assert edges(frames[0], margin) == pytest.approx([20, 60, 70, 80], abs=2)
-    assert edges(frames[1], margin) == pytest.approx([20, 50, 70, 70], abs=2)
+    assert edges(frames[0], margin) == pytest.approx([20, 60, 70, 80], abs=1)
+    assert edges(frames[1], margin) == pytest.approx([20, 50, 70, 70], abs=1)
 
 
 def test_a_shadow_behind_rises_from_the_feet(tmp_path):
     margin, [frame] = laid([(20, 20, 30, 60)], tmp_path, x=-1, y=-0.25, fade=0)
-    assert edges(frame, margin) == pytest.approx([-20, 50, 30, 60], abs=2)
+    assert edges(frame, margin) == pytest.approx([-18, 50, 28, 60], abs=1)
 
 
 def test_the_canvas_holds_the_whole_blurred_shadow(tmp_path):
@@ -82,7 +86,7 @@ def test_the_canvas_holds_the_whole_blurred_shadow(tmp_path):
 
 
 def test_the_shadow_is_sharp_and_dark_at_the_feet_and_soft_and_pale_far_off(tmp_path):
-    margin, [frame] = laid([(20, 0, 40, 80)], tmp_path, 5.0, x=0, y=1, fade=0.5)
+    (_, margin), [frame] = laid([(20, 0, 40, 80)], tmp_path, 5.0, x=0, y=1, fade=0.5)
     near, far = frame[80 + margin + 10], frame[80 + margin + 65]
 
     def rim(row):
@@ -91,6 +95,24 @@ def test_the_shadow_is_sharp_and_dark_at_the_feet_and_soft_and_pale_far_off(tmp_
     assert rim(near) * 2 < rim(far)
     assert near.max() > far.max() * 1.4
     assert far.max() > 80
+
+
+def test_the_canvas_ends_where_the_frame_does(tmp_path):
+    shape = [(20, 20, 30, 60)]
+    whole, [wide] = laid(shape, tmp_path, x=3, y=1)
+    cut, [narrow] = laid(shape, tmp_path, room=(15, 5), x=3, y=1)
+    assert cut == (15, 5)
+    left, top = whole[0] - 15, whole[1] - 5
+    kept = wide[top : top + narrow.shape[0], left : left + narrow.shape[1]]
+    assert np.abs(kept - narrow).max() <= 1
+
+
+def test_a_long_shadow_of_a_full_frame_needs_no_more_room_than_the_frame(folder):
+    full = box(0.5, 0.5, 1, 1)
+    rendered(box=full, matte=DISC, shadow={"ground": {"x": 3, "y": 1}})
+    movies = list((folder.state / "cache/effects").glob("ground-*.mkv"))
+    assert movies
+    assert {ground._size(movie) for movie in movies} == {(180, 320)}
 
 
 def test_a_frame_with_nothing_in_it_has_no_shadow(tmp_path):

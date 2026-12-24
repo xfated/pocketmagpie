@@ -656,8 +656,8 @@ def _shadow_chain(
     loose = isinstance(inset.box.scale, list) or canvas.needed
     if inset.shadow.ground:
         laid = _laid_on_the_ground(on, scene, inset.shadow.ground, bare, shape, size)
-        shape = shadows.Cast(shape.sigma, 0, 0, laid.margin)
-        timed_alike = f"{FINE_TIME_BASE},setpts=N/({scene.fps}*TB)"
+        shape = shadows.Cast(shape.sigma, 0, 0, laid.margins)
+        timed_alike = _counted_in_fine_time(scene.fps)
         chain = shadows.alpha_on_the_ground(
             f"{outline},{timed_alike}",
             f"{colour.movie_filter(laid.movie)},{timed_alike}",
@@ -701,7 +701,25 @@ def _laid_on_the_ground(
         scene.measured(on)
     cache = scene.folder.state / "cache/effects"
     frames = on.stop - on.first
-    return ground.layer(bare, lies, shape.sigma, size, frames, scene.fps, cache)
+    room = _room_to_the_frame(on, scene, size)
+    return ground.layer(bare, lies, shape.sigma, size, room, frames, scene.fps, cache)
+
+
+def _room_to_the_frame(
+    on: Placed, scene: Scene, size: tuple[int, int]
+) -> tuple[float, float]:
+    box = on.layer.inset.box
+    x, y = (on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y))
+    scale = on_frames(box.scale, scene.fps, SCALE)
+    furthest = np.zeros(2)
+    for frame in range(on.first, on.stop):
+        centre = np.array([x(frame), y(frame)])
+        reach = np.maximum(abs(centre), abs(1 - centre)) * scene.frame
+        if box.rotation:
+            reach[:] = math.hypot(*reach)
+        furthest = np.maximum(furthest, reach * box.largest_scale() / scale(frame))
+    across, down = np.maximum(furthest - np.array(size) / 2, 0)
+    return float(across), float(down)
 
 
 def _shadow_base(
@@ -920,10 +938,14 @@ def _made_matte(
     )
 
 
+def _counted_in_fine_time(fps: float) -> str:
+    return f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+
+
 # `blend` pairs frames by their time, and a matte read from a file keeps the coarse
 # time base of the file, so both are timed again in a fine one.
 def _darker_of(first: str, second: str, fps: float, label: str) -> str:
-    timed = f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+    timed = _counted_in_fine_time(fps)
     return (
         f"{first},{timed}[{label}_own];{second},{timed}[{label}_limit];"
         f"[{label}_own][{label}_limit]blend=all_mode=darken:shortest=1"
