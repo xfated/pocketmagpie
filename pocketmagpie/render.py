@@ -972,7 +972,7 @@ def _with_follow(
 ) -> compose.Layer:
     inset = layer.inset
     width, height = (
-        frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
+        frame if inset.window else box_pixels(inset, frame, inset.box.drawn_scale())
     )
     mode = shot_mode if inset.window else "fill"
     path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
