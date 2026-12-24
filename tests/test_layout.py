@@ -2,11 +2,12 @@ import json
 import os
 import shutil
 import zipfile
-from fcntl import LOCK_SH
+from errno import EROFS
+from fcntl import LOCK_EX, LOCK_SH
 
 import pytest
 
-from pocketmagpie import state
+from pocketmagpie import backup, layout, state
 from pocketmagpie.layout import bring_over, new_name
 from pocketmagpie.pipeline import _cause
 from pocketmagpie.state import (
@@ -117,7 +118,7 @@ def files(root):
     return {
         path.relative_to(place).as_posix()
         for path in place.rglob("*")
-        if path.is_file() and path.suffix != ".lock"
+        if path.is_file() and path.suffix not in (".lock", ".wait")
     }
 
 
@@ -182,16 +183,27 @@ def test_a_file_of_an_older_pmag_never_replaces_a_newer_one(trip):
     put(folder.state / "library.json", "older")
     Folder(trip)
     assert (folder.analysis / "library.json").read_text() == "{}"
-    assert (folder.state / "older-pmag/library.json").read_text() == "older"
-    assert files(trip) == NOW | {"older-pmag/library.json"}
+    put(folder.state / "library.json", "older again")
+    Folder(trip)
+    aside = folder.state / "older-pmag"
+    assert (aside / "library.json").read_text() == "older"
+    assert (aside / "library-2.json").read_text() == "older again"
+    assert files(trip) == NOW | {
+        "older-pmag/library.json",
+        "older-pmag/library-2.json",
+    }
 
 
-@pytest.mark.parametrize("kind", [LOCK_SH, None])
-def test_nothing_moves_while_an_older_pmag_works(trip, kind):
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [("video.lock", LOCK_EX), ("vet.lock", LOCK_SH), ("question-1.wait", LOCK_SH)],
+)
+def test_nothing_moves_while_an_older_pmag_works(trip, name, kind):
+    running = trip / ".pocketmagpie/project/stamps" / name
+    put(running, "")
     before = files(trip)
-    running = trip / ".pocketmagpie/project/stamps/video.lock"
     with (
-        locked(running, **({"kind": kind} if kind else {})),
+        locked(running, kind=kind),
         pytest.raises(Busy, match="older PocketMagpie"),
     ):
         Folder(trip)
@@ -214,12 +226,48 @@ def test_two_commands_that_open_it_at_once_move_it_once(trip, monkeypatch):
     assert files(trip) == NOW
 
 
-def test_a_link_in_the_older_layout_is_refused(trip, tmp_path):
-    shutil.rmtree(trip / ".pocketmagpie/proxies")
+@pytest.mark.parametrize(
+    "link", ["proxies", "analysis/watch", "workflows/grand", "older-pmag"]
+)
+def test_nothing_moves_through_a_link(trip, tmp_path, link):
+    place = trip / ".pocketmagpie" / link
+    shutil.rmtree(place, ignore_errors=True)
+    place.parent.mkdir(exist_ok=True)
     (tmp_path / "Elsewhere").mkdir()
-    (trip / ".pocketmagpie/proxies").symlink_to(tmp_path / "Elsewhere")
-    with pytest.raises(UserError, match="proxies is a link"):
+    place.symlink_to(tmp_path / "Elsewhere")
+    before = files(trip)
+    with pytest.raises(UserError, match=f"{place.name} is a link"):
         Folder(trip)
+    assert files(trip) == before
+    assert not list((tmp_path / "Elsewhere").iterdir())
+
+
+def test_a_list_of_tracks_that_is_broken_is_named_and_loses_no_draft(trip):
+    listed = trip / ".pocketmagpie/tracks.json"
+    good = listed.read_text()
+    listed.write_text("{bad")
+    with pytest.raises(UserError, match="bring the workflows back from a pmag export"):
+        Folder(trip)
+    listed.unlink()
+    Folder(trip)
+    listed.write_text(good)
+    Folder(trip)
+    assert files(trip) == NOW
+
+
+def test_a_folder_that_cant_be_written_to_says_so(trip, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError(EROFS, "Read-only file system")
+
+    monkeypatch.setattr(layout, "locked", refuse)
+    with pytest.raises(UserError, match="must be moved to the new layout"):
+        Folder(trip)
+
+
+def test_a_recipe_that_is_no_file_stops_nothing(trip):
+    os.mkfifo(trip / ".pocketmagpie/recipes/pipe.json")
+    Folder(trip)
+    assert files(trip) == NOW
 
 
 def test_the_log_from_before_the_move_still_says_what_changed(trip):
@@ -251,14 +299,15 @@ def test_an_older_export_is_imported_into_the_new_layout(pmag, trip, tmp_path):
     assert result.exit_code == 0, result.stderr
     assert NOW <= files(root)
     assert saved_workflows(root).open_ids() == ["first", "grand"]
-    assert (Folder(root).state / "folder.json").exists() is False
+    assert not (Folder(root).state / "folder.json").exists()
 
 
 def write_older_zip(path):
-    from pocketmagpie import backup
-
-    sources = {f"project/{name}": text.encode() for name, text in OLD.items()}
-    sources = {name: text for name, text in sources.items() if ".lock" not in name}
+    sources = {
+        f"project/{name}": text.encode()
+        for name, text in OLD.items()
+        if not name.endswith(".lock")
+    }
     backup.write_zip(path, sources, True, "trip")
     with zipfile.ZipFile(path) as made:
         members = {info.filename: made.read(info) for info in made.infolist()}

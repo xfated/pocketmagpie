@@ -671,10 +671,12 @@ def workflows_path(root: Path) -> Path:
 
 def saved_workflows(root: Path) -> Workflows:
     path = workflows_path(root)
-    if not path.exists():
-        return Workflows()
+    return load_workflow_list(Workflows, path) if path.exists() else Workflows()
+
+
+def load_workflow_list[AnyState: State](kind: type[AnyState], path: Path) -> AnyState:
     try:
-        return Workflows.load(path)
+        return kind.load(path)
     except UserError as error:
         said = str(error).partition(" Fix:")[0]
         raise UserError(
@@ -874,8 +876,9 @@ def _chosen_workflow(kept: Workflows) -> str:
     if asked := os.environ.get("PMAG_WORKFLOW"):
         if asked not in kept.open_ids():
             raise UserError(
-                "PMAG_WORKFLOW or --workflow names no workflow of this folder. Fix: use an id "
-                "from pmag workflow, or bring the workflow back with pmag workflow restore <id>"
+                "PMAG_WORKFLOW or --workflow names no workflow of this folder. Fix: "
+                "use an id from pmag workflow, or bring the workflow back with "
+                "pmag workflow restore <id>"
             )
         return asked
     if actor() != "claude":

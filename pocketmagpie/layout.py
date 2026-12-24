@@ -2,7 +2,9 @@ import json
 import os
 from collections.abc import Iterator
 from contextlib import suppress
+from errno import EACCES, EPERM, EROFS
 from fcntl import LOCK_EX
+from itertools import chain, count
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,9 @@ from pocketmagpie.state import (
     WorkflowId,
     Workflows,
     is_locked,
+    load_workflow_list,
     locked,
+    refuse_links,
     workflow_named_in,
     write_atomically,
 )
@@ -29,6 +33,10 @@ SET_ASIDE = "older-pmag"
 STILL_WORKING = (
     "This folder must be moved to the new layout, and an older PocketMagpie is still "
     "working on it. Fix: wait until it is done or close it, then try again"
+)
+CANT_WRITE = (
+    "This folder must be moved to the new layout, and its .pocketmagpie folder can't be "
+    "written to. Fix: open it once on a disk that can be written to"
 )
 
 
@@ -48,9 +56,11 @@ class Tracks(State):
 
 def new_name(name: str, known: set[str]) -> str:
     match name.split("/"):
-        case ["library.json" | "tags.json"] | ["proxies", _, *_]:
-            return f"analysis/{name}"
-        case ["stamps", "scan.json"]:
+        case (
+            ["library.json" | "tags.json"]
+            | ["proxies", _, *_]
+            | ["stamps", "scan.json"]
+        ):
             return f"analysis/{name}"
         case ["project", "shots.json"]:
             return "analysis/shots.json"
@@ -65,48 +75,57 @@ def new_name(name: str, known: set[str]) -> str:
             return f"{FIRST_ARTIFACTS}/{name}"
         case ["project", _, *_]:
             return f"{FIRST_ARTIFACTS}/{name.removeprefix('project/')}"
-        case ["tracks", workflow, "project", _, *_]:
-            rest = name.removeprefix(f"tracks/{workflow}/project/")
-            return f"workflows/{workflow}/artifacts/{rest}"
-        case ["tracks", workflow, _, *_]:
-            rest = name.removeprefix(f"tracks/{workflow}/")
-            return f"workflows/{workflow}/artifacts/{rest}"
+        case ["tracks", workflow, "project", first, *rest] | [
+            "tracks",
+            workflow,
+            first,
+            *rest,
+        ]:
+            return "/".join(["workflows", workflow, "artifacts", first, *rest])
         case ["tracks.json"]:
             return "workflows.json"
     return name
 
 
 def bring_over(state: Path) -> None:
+    try:
+        _bring_over(state)
+    except OSError as error:
+        if error.errno not in (EROFS, EACCES, EPERM):
+            raise
+        raise UserError(CANT_WRITE) from error
+
+
+def _bring_over(state: Path) -> None:
     with locked(state / "stamps/layout.lock"):
         if OLDER_LAYOUT.isdisjoint(os.listdir(state)):
             return
         _refuse_work_in_progress(state)
         known = _known_tracks(state)
+        names = sorted(_old_names(state, known), key=_last_if_it_shows_an_older_layout)
+        for name in names:
+            refuse_links(state / new_name(name, known))
+            refuse_links(state / SET_ASIDE / name)
         _point_recipes_at_new_names(state, known)
-        # The names that show an older layout go last, so a move that was cut off goes on.
-        for name in sorted(_old_names(state, known), key=_shows_an_older_layout):
+        for name in names:
             _move(state, name, known)
         _remove_empty_folders(state)
 
 
-def _shows_an_older_layout(name: str) -> bool:
+def _last_if_it_shows_an_older_layout(name: str) -> bool:
     return name.partition("/")[0] in OLDER_LAYOUT
 
 
 def _refuse_work_in_progress(state: Path) -> None:
-    locks = set(state.rglob("*.lock")) - {state / "stamps/layout.lock"}
+    locks = {*state.rglob("*.lock"), *state.rglob("*.wait")}
+    locks.remove(state / "stamps/layout.lock")
     if any(is_locked(lock, LOCK_EX) for lock in locks):
         raise Busy(STILL_WORKING)
 
 
 def _known_tracks(state: Path) -> set[str]:
-    saved = state / "tracks.json"
-    if saved.exists():
-        return {track.id for track in Tracks.load(saved).tracks}
-    moved = state / "workflows.json"
-    if moved.exists():
-        return {workflow.id for workflow in Workflows.load(moved).workflows}
-    return {FIRST_WORKFLOW}
+    places = (*state.glob("tracks/*"), *state.glob("workflows/*"))
+    return {FIRST_WORKFLOW, *(path.name for path in places)}
 
 
 def _old_names(state: Path, known: set[str]) -> Iterator[str]:
@@ -132,18 +151,23 @@ def _move(state: Path, name: str, known: set[str]) -> None:
         _write(new, content)
         old.unlink()
     elif os.path.lexists(new):
-        aside = state / SET_ASIDE / name
+        aside = _free_name(state / SET_ASIDE / name)
         aside.parent.mkdir(parents=True, exist_ok=True)
-        old.replace(aside)
+        old.rename(aside)
     else:
         new.parent.mkdir(parents=True, exist_ok=True)
         old.rename(new)
 
 
+def _free_name(path: Path) -> Path:
+    numbered = (path.with_stem(f"{path.stem}-{number}") for number in count(2))
+    return next(each for each in chain([path], numbered) if not os.path.lexists(each))
+
+
 def _rewritten(state: Path, name: str, known: set[str]) -> bytes | None:
     old = state / name
     if name == "tracks.json":
-        return Tracks.load(old).as_workflows().file_bytes()
+        return load_workflow_list(Tracks, old).as_workflows().file_bytes()
     if old.parent.name == "stamps" and old.suffix == ".json":
         with suppress(UserError):
             stamp = Stamp.load(old)
@@ -175,6 +199,8 @@ def _point_recipes_at_new_names(state: Path, known: set[str]) -> None:
         return value
 
     for path in (state / "recipes").glob("*.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
         with suppress(ValueError):
             recipe = json.loads(path.read_bytes())
             if (now := renamed(recipe)) != recipe:

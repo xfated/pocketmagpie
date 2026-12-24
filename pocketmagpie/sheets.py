@@ -1118,8 +1118,7 @@ def _draw_pair_sheets(
     deadline: float,
 ) -> None:
     step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
-    in_turn = partial(render_lock, step, settings, VET_HOLDS_THE_RENDER_LOCK)
+    in_turn = partial(render_lock, folder, step, VET_HOLDS_THE_RENDER_LOCK)
     with cancellable(step.stamps), vetting(step.stamps):
         for number, each in enumerate(undrawn):
             if number and monotonic() >= deadline:
@@ -1721,10 +1720,9 @@ def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness:
         first + count // 2 for first, count in zip(borders, counts, strict=False)
     ]
     step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
     with (
         cancellable(step.stamps),
-        render_lock(step, settings, MEASURING_HOLDS_THE_RENDER_LOCK),
+        render_lock(folder, step, MEASURING_HOLDS_THE_RENDER_LOCK),
     ):
         plain = reel_frames(folder, _without_grading(cut), size.format, middles)
     return Brightness(

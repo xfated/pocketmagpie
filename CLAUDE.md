@@ -12,7 +12,7 @@ sections the issue names. To work on an issue, use the `pmag-task` skill.
   names: proxies, caches and drafts inside `.pocketmagpie` (section 1.2).
 - In `.pocketmagpie`, `analysis/` is what is learnt from the clips once, for every workflow.
   `cache/` is shared and only added to: name a file after what it is made from and write it whole
-  or not at all. `workflows/<id>/` belongs to one workflow, and only one process works in it.
+  or not at all. `workflows/<id>/` belongs to one workflow: change files there under its locks.
 - This repo is public. Never commit footage, songs, photos, other people's LUTs, model
   weights, personal paths or secrets. Clips contain GPS data: never print or save a location.
 - Don't hard-code sizes or frame rates. Every new capability gets a command with `--json`,

@@ -1424,7 +1424,7 @@ Show what differs between the recipes of two videos.
 
 ### pmag recipe rebuild
 
-Make the video again from its recipe, into rebuilt in the folder of drafts, and compare.
+Make the video again from its recipe, beside the drafts, and compare.
 
 - `<video>` (str, required): A video's name or path, or a recipe.
 - `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.

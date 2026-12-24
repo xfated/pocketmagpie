@@ -40,6 +40,7 @@ from pocketmagpie.machines import (
     cancellable,
     is_vetting,
     last_job,
+    turn_at_rendering,
 )
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
@@ -538,7 +539,7 @@ def _render_again(
     video = recipe.video
     place = folder.output / "rebuilt"
     step = render_step(folder, final=video.final)
-    with cancellable(step.stamps), locked(step.lock):
+    with cancellable(step.stamps), turn_at_rendering(folder, step):
         empty_folder(folder, place)
         place.mkdir(parents=True, exist_ok=True)
         return render_cut(folder, cut, video.format, final=video.final, into=place)

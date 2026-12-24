@@ -200,9 +200,11 @@ def render_holder(step_name: str) -> str:
 
 @contextmanager
 def turn_at_rendering(
-    folder: Folder, step: Step, while_waiting: Callable[[], None]
+    folder: Folder,
+    step: Step,
+    holder: str = "",
+    while_waiting: Callable[[], None] = lambda: None,
 ) -> Iterator[None]:
-    holder = render_holder(step.name)
     renders_at_once = folder_settings(folder).health.renders_at_once
     turns = [
         folder.state / f"stamps/render-{number + 1}.lock"
@@ -239,7 +241,8 @@ def job(folder: Folder, step: Step) -> Iterator[None]:
 
     save(now)
     try:
-        with turn_at_rendering(folder, step, still_queued), locked(running):
+        turn = turn_at_rendering(folder, step, render_holder(step.name), still_queued)
+        with turn, locked(running):
             now = save(now.move(JOB, "running"))
             yield
         save(now.move(JOB, "done"))

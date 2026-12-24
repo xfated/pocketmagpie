@@ -129,8 +129,8 @@ shared, so nothing is watched or measured twice.
 To make a second video, choose **Make another video** on the page's home, or ask Claude. The name
 beside your trip then shows the open workflow: choose it to switch or to start more. In the `pmag`
 pane beside the chat, `/workflow new "Grand scenic"` makes one (add `--copy` to start from where you
-are), `/workflow` lists them and `/workflow switch <name>` moves between them. If you switch while Claude
-is working, it carries on in the workflow it was in.
+are), `/workflow` lists them and `/workflow switch <name>` moves between them. If you switch while
+Claude is working, it carries on in the workflow it was in.
 
 ## What leaves your Mac
 
@@ -538,7 +538,7 @@ Import only adds. A file that is already there and differs stays as it is, and t
 it. Run again with `--replace` to use the zip's file: the old one is first copied to
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
-The small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip unless you
+The small copies, caches and drafts of a project stay out of the zip unless you
 add `--everything`, which needs `--project`. Models and fonts never go in: `pmag models fetch` and
 `pmag fetch-fonts` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,

@@ -564,9 +564,10 @@ def _usage(group: str) -> str:
         )
     if group == "workflow":
         return (
-            "That isn't `workflow [list]`, `workflow new <name> [--copy]`, `workflow switch "
-            "<name>`, `workflow rename <name> <new name>`, `workflow remove <name>` or "
-            "`workflow restore <name>`. Fix: quote a name of more than one word"
+            "That isn't `workflow [list]`, `workflow new <name> [--copy]`, "
+            "`workflow switch <name>`, `workflow rename <name> <new name>`, "
+            "`workflow remove <name>` or `workflow restore <name>`. Fix: quote a name "
+            "of more than one word"
         )
     if group == "variant":
         return (
@@ -3273,7 +3274,7 @@ def rebuild_video(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Make the video again from its recipe, into rebuilt in the folder of drafts, and compare."""
+    """Make the video again from its recipe, beside the drafts, and compare."""
     result = pipeline.rebuild(announced_folder(), video, fresh)
     if as_json:
         _print_json(result.model_dump(mode="json"))

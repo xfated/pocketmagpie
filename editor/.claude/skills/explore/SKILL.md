@@ -42,9 +42,9 @@ Show all the drafts in one message: the name of each workflow, its idea in a sen
 does best, and what is still rough. Say that they are rough drafts, that the page's workflow menu opens
 each one, and which you would pick and why. Then stop, also in one pass: the pick is theirs.
 
-- They pick one: `pmag workflow switch <id>`, and go on in section 4. When the
-  `note` of the switch says that this conversation stays on its workflow, put `--workflow <id>` in every command
-  from here on.
+- They pick one: `pmag workflow switch <id>`, and go on in section 4. When the `note` of the switch
+  says that this conversation stays on its workflow, put `--workflow <id>` in every command from
+  here on.
 - They like parts of two: a new plan that mixes them, on a new workflow, built the same way. Give the
   planner the sentences of both, and the user's words on what to keep.
 - None of them: ask what was missing, and start again with their answer in the planners' messages.
