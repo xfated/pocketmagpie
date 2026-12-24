@@ -2120,7 +2120,7 @@ class Shoot:
                     source.path,
                 ),
             )
-        plate = plates.clean_plate(filmed, thing, empty, needed, source, held)
+        plate = plates.clean_plate(filmed, thing, empty, needed, source, fps, held)
         every_pixel_has_its_colour = held and reads_original(file, self.final)
         chroma_step = (
             (1, 1)

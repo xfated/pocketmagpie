@@ -160,10 +160,15 @@ def clean_plate(
     empty: tuple[Seconds, Seconds] | None,
     needed: Collection[int],
     source: Source,
+    fps: float,
     held: HeldView | None = None,
 ) -> Path:
-    cut_out = cut_out_of_shot(filmed, thing)
-    of_shot = _spread(_frames_between(filmed, filmed.in_, filmed.out))
+    cut_out = cut_out_of_shot(filmed, thing, fps)
+    of_shot = (
+        [filmed.held_frame(fps)]
+        if filmed.freeze
+        else _spread(_frames_between(filmed, filmed.in_, filmed.out))
+    )
     of_empty = _empty_frames(filmed, empty) if empty else None
     stat = source.path.stat()
     made_from = [
@@ -207,8 +212,6 @@ def chroma_step(video: Path, turned: bool) -> tuple[int, int]:
 
 def _frames_between(filmed: Filmed, start: Seconds, end: Seconds) -> list[int]:
     first = filmed.frame(start)
-    if filmed.freeze:
-        return [first]
     return list(range(first, max(first, filmed.frame(end) - 1) + 1))
 
 
@@ -221,7 +224,7 @@ def _empty_frames(filmed: Filmed, empty: tuple[Seconds, Seconds]) -> list[int]:
             f"erase: empty is {start:g} to {end:g} s, but {filmed.file.clip} is "
             f"{length:.2f} s long. Fix: give [from, to] in seconds of the clip"
         )
-    return _spread(_frames_between(filmed._replace(freeze=False), start, end))
+    return _spread(_frames_between(filmed, start, end))
 
 
 def _spread(frames: list[int]) -> list[int]:

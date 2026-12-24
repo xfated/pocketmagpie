@@ -791,6 +791,33 @@ if HAS_VIDSTAB:
     SHOTS_FOR_A_CUT_OUT["steadied"] = {"steady": {"smoothing": 1, "edges": "zoom"}}
 
 
+@pytest.mark.parametrize("held_at", [0.52, 1.96])
+def test_a_frozen_shot_uses_the_cut_out_of_the_picture_that_it_shows(
+    project, monkeypatch, held_at
+):
+    slow_reel = SMALL | {"formats": {name: {"fps": 10} for name in SMALL["formats"]}}
+    FolderSettings(presets=slow_reel).save(project.state / "folder.json")
+    pan_cut(project, monkeypatch, freeze=True, **{"in": held_at})
+    picture = rendered_frames(project, "landscape_1080")[3]
+    left = np.flatnonzero(red_parts(picture).any(axis=0))[0]
+    shown = (MARKER_CORNER_ON_FIRST_FRAME[0] - left * WIDE / picture.shape[1]) / 2
+    start, end = (round(edge / RATE, 6) for edge in (round(shown), round(shown) + 1))
+    command = f"--start {start:.7g} --end {end:.7g} --of things --at 0.6,0.5"
+
+    zone = {"grade": GREYED, "object": ON_THE_MARKER}
+    pmag("edit", "zones", 1, json.dumps([zone]))
+    assert command in fails("render")
+    assert command in pmag("scopes")["clips"][0]["warning"]
+    assert command in pmag("contact-sheet", "--grade")["warnings"][0]
+    pmag("edit", "zones", 1, "[]")
+    for use in (
+        white_behind_the_marker(),
+        {"effect": "erase", "settings": {"object": ON_THE_MARKER}},
+    ):
+        pmag("build", json.dumps({"effects": [use]}))
+        assert command in fails("render")
+
+
 @pytest.mark.parametrize("name", ["reels_vertical", "landscape_1080"])
 @pytest.mark.parametrize("shot", SHOTS_FOR_A_CUT_OUT.values(), ids=SHOTS_FOR_A_CUT_OUT)
 def test_an_effect_behind_an_object_leaves_just_the_object_showing(

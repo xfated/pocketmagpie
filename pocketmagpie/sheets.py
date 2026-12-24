@@ -1511,9 +1511,10 @@ def grade_sheet(folder: Folder) -> GradeSheet:
     if path.exists() and not any(clip.zones for clip in cut.clips):
         return GradeSheet(file=str(share_sheet(folder, path)), warnings=[])
     names = [f"Clip {number}" for number in range(1, len(cut.clips) + 1)]
-    drawable, warnings = without_missing_cut_outs(folder, cut, names)
+    [planned, *_] = planned_sizes(folder, final=False)
+    drawable, warnings = without_missing_cut_outs(folder, cut, planned, names)
     return GradeSheet(
-        file=write_sheet(folder, name, _graded_cells(folder, drawable)),
+        file=write_sheet(folder, name, _graded_cells(folder, drawable, planned)),
         warnings=warnings,
     )
 
@@ -1525,14 +1526,15 @@ def write_sheet(folder: Folder, name: str, picture: Picture) -> str:
 
 
 def without_missing_cut_outs(
-    folder: Folder, cut: Revision, names: Sequence[str]
+    folder: Folder, cut: Revision, planned: PlannedSize, names: Sequence[str]
 ) -> tuple[Revision, list[str]]:
     files = {file.id: file for file in clips(folder)}
+    fps = presets(folder).formats[planned.format].fps
     drawable, warnings = [], []
     for number, name in enumerate(names, 1):
         clip, file = clip_and_file(cut.clips, files, number)
         filmed = Filmed.of(folder, file, clip)
-        if refusals := missing_cut_outs(filmed, clip.zones):
+        if refusals := missing_cut_outs(filmed, clip.zones, fps):
             warnings += [f"{name}: {refusal}" for refusal in refusals]
             kept = [zone for zone in clip.zones if not zone.object]
             clip = clip.model_copy(update={"zones": kept})
@@ -1540,8 +1542,7 @@ def without_missing_cut_outs(
     return cut.model_copy(update={"clips": drawable}), warnings
 
 
-def _graded_cells(folder: Folder, cut: Revision) -> Picture:
-    [planned, *_] = planned_sizes(folder, final=False)
+def _graded_cells(folder: Folder, cut: Revision, planned: PlannedSize) -> Picture:
     numbers = [str(number) for number in range(1, len(cut.clips) + 1)]
     columns = min(GRADE_COLUMNS, len(cut.clips))
     return graded_cells(folder, cut, planned, numbers, columns)
