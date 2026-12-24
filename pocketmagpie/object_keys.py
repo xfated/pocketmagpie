@@ -4,8 +4,7 @@ from typing import NamedTuple
 import numpy as np
 from pydantic import Field
 
-from pocketmagpie import timing
-from pocketmagpie.assemble import Clip, Revision, load_revision
+from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.compose import Surround, surround_for
 from pocketmagpie.cutouts import (
     Point,
@@ -29,6 +28,7 @@ from pocketmagpie.render import PlannedSize, followed, planned_sizes
 from pocketmagpie.shot_object import (
     Positions,
     Shot,
+    clip_of_inset,
     in_frame,
     refuse_unfollowed,
     shot_numbered,
@@ -268,26 +268,7 @@ def _window_inset(folder: Folder, cut: Revision, number: int) -> Shot:
             'parts of the frame would not fit it. Fix: set "window": true on the '
             "inset (pmag build)"
         )
-    footage = timing.clip_time(inset.speed, inset.to - inset.from_)
-    shown = Clip.model_validate(
-        {
-            "slot": 0,
-            "shot": inset.shot,
-            "file": inset.file,
-            "in": inset.in_,
-            "out": inset.in_ + footage,
-            "speed": inset.speed,
-            "freeze": inset.freeze,
-            "reverse": inset.reverse,
-            "why": "",
-            "subject": inset.subject,
-            "track": inset.track,
-            "crops": inset.crops,
-            "steady": inset.steady,
-            "moves": inset.moves,
-        }
-    )
-    return shot_of(folder, number, shown, inset.from_, "Inset")
+    return shot_of(folder, number, clip_of_inset(inset), inset.from_, "Inset")
 
 
 def _numbered_shot(folder: Folder, cut: Revision, number: int) -> Shot:

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from typer.core import TyperGroup
 
 from pocketmagpie import (
@@ -43,6 +43,7 @@ from pocketmagpie import (
     recommend,
     sam,
     samples,
+    scene_light,
     scopes,
     screens,
     standout,
@@ -2078,7 +2079,13 @@ def build(
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5
     to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the
     defaults. A light colour with y 0 glows. It is refused with a blend other than
-    normal, or with window and no matte. `outline` {width,
+    normal, or with window and no matte. Its `ground` {x, y, fade} lays the shape on the
+    ground from its lowest point in each frame, so a person stands there: x (0.4, -3 to 3)
+    and y (-0.15, -2 to 2, at least 0.02 from 0) are where the top of the shape falls, right and down, in
+    heights of the shape: a y below 0 falls away from the camera, above 0 towards it.
+    fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a
+    tenth of it at the feet. It takes the place of the shadow's x and y, and is refused
+    with paint. `outline` {width,
     colour} draws a line along the edge of the inset's matte, over its picture and under
     later insets: width is a part of the frame's height at the box's largest scale
     (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
@@ -2211,8 +2218,13 @@ KEYED_NOTE = (
 SHARED_NOTE = "Settings that most {} take, listed for each one only by name:"
 
 
+@cache
+def _schema_of(settings: type[BaseModel]) -> dict[str, Any]:
+    return settings.model_json_schema()
+
+
 def _settings_of(found: Tool) -> dict[str, dict[str, Any]]:
-    properties = found.settings.model_json_schema().get("properties", {})
+    properties = _schema_of(found.settings).get("properties", {})
     return {
         name: {key: value for key, value in facts.items() if key != "title"}
         for name, facts in properties.items()
@@ -2245,7 +2257,7 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
             each: facts for each, facts in settings.items() if each not in same
         },
         "shared_settings": same,
-        "required": found.settings.model_json_schema().get("required", []),
+        "required": _schema_of(found.settings).get("required", []),
         "examples": found.examples,
         "version": found.version,
     }
@@ -4158,6 +4170,35 @@ def _say_scopes(answer: dict[str, Any]) -> None:
 
 def _listed(values: dict[str, Any]) -> str:
     return ", ".join(f"{name} {value}" for name, value in values.items())
+
+
+@app.command("scene-light")
+def scene_light_(
+    inset: Annotated[
+        int, typer.Argument(help="The number of the inset, from 1, as in pmag build.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Measure the grade that puts an inset in the light of the shot under it.
+
+    For a cut-out from one scene laid over another. It compares the whole picture the
+    inset was filmed in with the whole picture of every shot under it, at 3 moments of
+    each, and changes nothing. grade replaces the inset's grade in pmag build. It is a
+    full match, so scale it down when it goes too far. filmed and scene are numbers of
+    pmag scopes: filmed without the inset's grade, scene with the grade and zones of the
+    shots, both without the reel's grade and look. over lists those shots. Collages,
+    other insets and effects are not seen. A subject that fills most of its picture
+    counts as its light, so trust the eye there.
+    """
+    found = scene_light.scene_light(announced_folder(), inset)
+    if as_json:
+        _print_json(found.model_dump())
+        return
+    shots = ", ".join(str(number) for number in found.over)
+    say(f"Inset {found.inset} ({found.clip}) over shot {shots}")
+    say(f"  filmed: {_listed(found.filmed.model_dump())}")
+    say(f"  scene: {_listed(found.scene.model_dump())}")
+    say(f"  grade: {_listed(found.grade.model_dump(exclude_defaults=True))}")
 
 
 @app.command("object-keys")

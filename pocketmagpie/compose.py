@@ -32,11 +32,12 @@ from pocketmagpie.insets import (
     POSITION,
     ROUNDING_NOISE,
     SCALE,
+    Ground,
     Inset,
     Outline,
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_layer, ground
 from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_numbers,
@@ -71,6 +72,7 @@ BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
+EVEN_SIZE_LOSES_PIXELS = 2
 PAD_SPARE_PIXELS = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
@@ -108,6 +110,7 @@ class Scene:
     framing: Framing
     over: Sequence[Placed] = ()
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
+    measured: Callable[[Placed], None] | None = None
     inset_layers: Sequence[Layer] = ()
 
 
@@ -636,13 +639,15 @@ def _shadow_chain(
     shot_first: int,
     outline: str,
     size: tuple[int, int],
+    bare: str,
 ) -> str:
     inset = on.layer.inset
     assert inset.shadow
     label = f"shadow{number}"
     shape = _shadow_cast(inset, scene.frame[1])
     still = (
-        not inset.paint
+        not inset.shadow.ground
+        and not inset.paint
         and not _slides_under_its_matte(inset)
         and all(mask.matte == STILL_MATTE for mask in inset.mattes)
     )
@@ -650,7 +655,21 @@ def _shadow_chain(
         outline += ",trim=end_frame=1"
     canvas = _canvas(on, scene)
     loose = isinstance(inset.box.scale, list) or canvas.needed
-    chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
+    if inset.shadow.ground:
+        laid = _laid_on_the_ground(on, scene, inset.shadow.ground, bare, shape, size)
+        shape = shadows.Cast(shape.sigma, 0, 0, laid.margins)
+        timed_alike = _counted_in_fine_time(scene.fps)
+        chain = shadows.alpha_on_the_ground(
+            f"{outline},{timed_alike}",
+            f"{colour.movie_filter(laid.movie)},{timed_alike}",
+            inset.shadow,
+            shape,
+            size,
+            label,
+            loose,
+        )
+    else:
+        chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
     offset = on.first / scene.fps
@@ -668,6 +687,47 @@ def _shadow_chain(
         spread = canvas.filters(picture, range(on.first, on.stop), f"motion_{label}")
     timed = _on_shot_time(on, scene, shot_first)
     return f"{chain}{resized}{faded}{spread},{timed}[{label}]"
+
+
+def _laid_on_the_ground(
+    on: Placed,
+    scene: Scene,
+    lies: Ground,
+    bare: str,
+    shape: shadows.Cast,
+    size: tuple[int, int],
+) -> ground.Laid:
+    if on.layer.stabilising:
+        assert scene.measured
+        scene.measured(on)
+    cache = scene.folder.state / "cache/effects"
+    frames = on.stop - on.first
+    room = _room_to_the_frame(on, scene, size, shape.sigma)
+    return ground.layer(bare, lies, shape.sigma, size, room, frames, scene.fps, cache)
+
+
+def _room_to_the_frame(
+    on: Placed, scene: Scene, size: tuple[int, int], sigma: float
+) -> tuple[float, float]:
+    box = on.layer.inset.box
+    x, y = (on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y))
+    scale = on_frames(box.scale, scene.fps, SCALE)
+    smears = _canvas(on, scene).smear
+    furthest = np.zeros(2)
+    for frame in range(on.first, on.stop):
+        smear = np.array(smears[frame - on.layer.first])
+        centre = np.array([x(frame), y(frame)])
+        reach = np.maximum(abs(centre), abs(1 - centre)) * scene.frame
+        reach += shadows.BLUR_REACH_IN_SIGMAS * smear + EVEN_SIZE_LOSES_PIXELS
+        if box.rotation:
+            reach[:] = math.hypot(*reach)
+        shown = np.array(size)
+        if isinstance(box.scale, list):
+            shown = np.array(box_pixels(on.layer.inset, scene.frame, 1)) * scale(frame)
+        furthest = np.maximum(furthest, reach * size / shown)
+    blurred = shadows.BLUR_REACH_IN_SIGMAS * sigma
+    across, down = np.maximum(furthest + blurred - np.array(size) / 2, 0)
+    return float(across), float(down)
 
 
 def _shadow_base(
@@ -886,10 +946,14 @@ def _made_matte(
     )
 
 
+def _counted_in_fine_time(fps: float) -> str:
+    return f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+
+
 # `blend` pairs frames by their time, and a matte read from a file keeps the coarse
 # time base of the file, so both are timed again in a fine one.
 def _darker_of(first: str, second: str, fps: float, label: str) -> str:
-    timed = f"{FINE_TIME_BASE},setpts=N/({fps}*TB)"
+    timed = _counted_in_fine_time(fps)
     return (
         f"{first},{timed}[{label}_own];{second},{timed}[{label}_limit];"
         f"[{label}_own][{label}_limit]blend=all_mode=darken:shortest=1"
@@ -1303,9 +1367,11 @@ def _chain(
     if inset.flash:
         picture = _flashed(picture, on, scene, size, framing, file, number)
     outline = f"[inset{number}_outline]null"
+    bare = ""
     if inset.matte:
         matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
         cut_to_box = _cut_to_the_box(on, scene, shot_first)
+        bare = matte + cut_to_box
         if _takes_its_edge_colour_from_the_solid(inset):
             tap = f"inset{number}_solid"
             matte += (
@@ -1347,9 +1413,10 @@ def _chain(
         )
     elif inset.shadow:
         outline = f"color=c=white:s={size[0]}x{size[1]}:r={scene.fps},format=gbrp"
+        bare = outline
     shadow = None
     if inset.shadow:
-        shadow = _shadow_chain(on, scene, number, shot_first, outline, size)
+        shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
     picture += _scaled_and_faded(on, scene, offset)
     canvas = _canvas(on, scene)
     if canvas.needed:

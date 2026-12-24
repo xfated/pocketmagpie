@@ -58,6 +58,23 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   on the first frame with a subject (for people too); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
+- **Someone from one scene in another looks pasted on until the light agrees.** Build it, then
+  `pmag scene-light <inset> --json` measures the `grade` that takes the inset from the light it
+  was filmed in to that of the shot under it. Start at about two thirds of each number and look
+  at a still: fog and haze want nearly all of it, and over dark water all of it makes a ghost.
+  It takes the colour of things for the colour of the light: when sky, trees or sea fill the
+  scene, or the picture the inset was filmed in, take less `warmth` and `tint` or none.
+  It can't put a colour from below or behind on them.
+- **Someone who should stand in a scene needs a shadow on its ground.** `"shadow": {"ground": {}}`
+  on the inset lays their shape down from their lowest point in each frame, so it walks with
+  them. Read the light off the scene first. Sun: the shadow falls the way the other shadows
+  there do, `x` right or left, `y` below 0 away from the camera (the sun is in front of them)
+  or above 0 towards it, longer when the sun is low, with a small `size` (0.01 to 0.02). Cloud,
+  fog or shade: only a soft patch at the feet, such as `{"size": 0.03, "opacity": 0.6,
+  "ground": {"x": 0, "y": -0.07}}`. Pick `opacity` from the scene's own shadows. It lies
+  flat, so not where a wall or a step begins behind them, and it needs their feet in the
+  cut-out and on the scene's ground: place the box first. It stays with the feet, so leave it
+  out while they jump or fly. Look at the feet, zoomed in, on a few frames of a step.
 - The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "With a person or thing cut out"), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). No transition reads them by itself; the rising peak, passer-by and flying light recipes do it with insets.
 - An inset with the `subject` matte can have a `speed`, also a changing one, and `reverse`, and
   its cut-out follows. `at` is still a point on the first frame of the clip's range, which
