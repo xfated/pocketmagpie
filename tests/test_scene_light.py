@@ -164,7 +164,8 @@ def test_both_pictures_are_measured_at_the_moment_of_the_reel(folder):
     laid = {"clip": "c004", "in": 3, "from": 2, "to": 2.4, "box": BOX}
     pmag("build", json.dumps({"clips": shots, "insets": [laid]}))
     found = pmag("scene-light", 1)
-    assert found["scene"]["light"] < 0.3 < 0.45 < found["filmed"]["light"]
+    assert found["scene"]["light"] == pytest.approx(0.2, abs=0.05)
+    assert found["filmed"]["light"] == pytest.approx(0.55, abs=0.05)
 
 
 def test_every_shot_under_a_long_inset_counts(folder):
