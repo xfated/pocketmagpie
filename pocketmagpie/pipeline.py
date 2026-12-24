@@ -31,12 +31,9 @@ from pocketmagpie.assemble import (
 from pocketmagpie.layout import name_in_new_layout
 from pocketmagpie.machines import (
     JOB,
-    NOTHING_RENDERS,
     Approval,
-    Cancel,
     Job,
     approvals,
-    cancel_render,
     cancellable,
     is_vetting,
     last_job,
@@ -92,7 +89,6 @@ from pocketmagpie.state import (
     locked,
     refuse_claude,
     replace_file,
-    saved_workflows,
 )
 
 
@@ -473,16 +469,6 @@ def _cause(log: list[Activity], input: str, since: datetime, own: str) -> Cause:
                 found = Cause(
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
-    return found
-
-
-def cancel_renders(folder: Folder) -> Cancel:
-    every = [workflow.id for workflow in saved_workflows(folder.root).workflows]
-    for workflow in dict.fromkeys([folder.workflow, *every]):
-        stamps = replace(folder, workflow=workflow).artifacts / "stamps"
-        found = cancel_render(stamps)
-        if found.words != NOTHING_RENDERS:
-            break
     return found
 
 

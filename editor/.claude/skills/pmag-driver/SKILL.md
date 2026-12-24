@@ -34,8 +34,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 6. When the user says stop, or a newer revision makes a render that you started pointless,
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
-   render of your workflow, also a waiting one, and if there is none, the render of another
-   workflow. Ask first if the user may have started it.
+   render of your workflow, also a waiting one, and none of another workflow. Ask first if
+   the user may have started it.
 
 **From the page**: while this chat is open in a terminal, what the user presses or writes on the
 app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as

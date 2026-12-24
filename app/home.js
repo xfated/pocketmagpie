@@ -75,7 +75,7 @@ function happening(status, pitches, videos) {
       title: "Getting your clips ready",
       text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : null,
-      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop"), "plain"]] : [])] : [],
+      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
   if (talkIsWorking() || status.claude) {

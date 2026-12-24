@@ -503,7 +503,9 @@ def test_the_clips_are_prepared_and_the_preparing_can_be_stopped(
     assert post(address, "prepare", **project)[0] == 400
     assert post(address, "workflows/new", **project, name="Grand")[0] == 200
     assert first()["ours"] is True
-    assert post(address, "stop", **project)[0] == 200
+    assert post(address, "stop", **project)[0] == 400
+    assert first()["clips"] == half
+    assert post(address, "stop", **project, clips=True)[0] == 200
     working.join()
     assert answers == [(400, {"error": "Stopped."})]
     assert first()["clips"] == half | {"working": False}

@@ -62,7 +62,7 @@ from pocketmagpie.comments import (
     remove_comment,
     reopen_comment,
 )
-from pocketmagpie.machines import Approval, Job, answer
+from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
 from pocketmagpie.picks import mark_good, see_changes, tick, undo_changes
 from pocketmagpie.pitches import (
@@ -316,7 +316,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/status", _status),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
-            _post("/api/stop", InFolder, _stop),
+            _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/comment/remove", Removed, _remove_comment),
@@ -1011,8 +1011,8 @@ _stops: dict[Path, threading.Event] = {}
 
 
 def _stops_of(folder: Folder) -> list[threading.Event]:
-    places = (folder.artifacts, folder.analysis)
-    return [_stops[place] for place in places if place in _stops]
+    found = (_stops.get(place) for place in (folder.artifacts, folder.analysis))
+    return [stop for stop in found if stop]
 
 
 def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
@@ -1026,6 +1026,10 @@ def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
         raise UserError("Stopped.") from None
     finally:
         del _stops[place]
+
+
+class Stop(InFolder):
+    clips: bool = False
 
 
 class Render(InFolder):
@@ -1243,14 +1247,14 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
     return {}
 
 
-def _stop(asked: InFolder) -> dict[str, Any]:
+def _stop(asked: Stop) -> dict[str, Any]:
     folder = asked.open()
-    if stops := _stops_of(folder):
-        for stop in stops:
-            stop.set()
+    if stop := _stops.get(folder.analysis if asked.clips else folder.artifacts):
+        stop.set()
+    if stop or asked.clips:
         return {}
     with recorded("render --cancel"):
-        found = pipeline.cancel_renders(folder)
+        found = cancel_render(folder.artifacts / "stamps")
         if not found.cancelled:
             raise UserError(found.words)
     return {}

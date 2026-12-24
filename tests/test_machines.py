@@ -320,15 +320,17 @@ def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypa
     assert jobs(folder) == ["cancelled", "cancelled"]
 
 
-def test_a_render_of_another_workflow_can_be_cancelled(folder, monkeypatch):
+def test_cancelling_leaves_the_render_of_another_workflow_running(folder, monkeypatch):
     started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
     workflows.new_workflow(folder.root, "Grand", copy=False, chat_running=False)
     grand = Folder(folder.root, "grand")
-    assert pipeline.cancel_renders(grand).words == machines.NOTHING_RENDERS
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=True)
         assert started.wait(5)
-        assert pipeline.cancel_renders(grand).cancelled
+        found = machines.cancel_render(grand.artifacts / "stamps")
+        assert found.words == machines.NOTHING_RENDERS
+        assert jobs(folder) == ["running"]
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             running.result(0.5)
 
@@ -396,7 +398,7 @@ def test_a_draft_that_waits_for_another_workflow_can_be_cancelled(folder, monkey
         with pytest.raises(machines.UserError, match="was cancelled"):
             waiting.result(5)
         assert not first.done()
-        assert cancel().exit_code == 0
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             first.result(5)
 
@@ -409,9 +411,9 @@ def test_a_draft_gives_up_when_another_workflow_renders_too_long(folder, monkeyp
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render.render, folder, final=False)
         assert started.wait(5)
-        with pytest.raises(Busy, match="still running"):
+        with pytest.raises(Busy, match="other workflows"):
             render.render(Folder(folder.root, "grand"), final=False)
-        assert cancel().exit_code == 0
+        assert machines.cancel_render(folder.artifacts / "stamps").cancelled
         with pytest.raises(machines.UserError, match="was cancelled"):
             running.result(5)
 

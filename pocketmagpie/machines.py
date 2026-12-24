@@ -189,6 +189,10 @@ def _files(step: Step) -> tuple[Path, Path]:
 
 # Claude's commands stop after 10 minutes, and the render itself needs time too.
 OTHER_WORKFLOWS_PATIENCE_SECONDS = 240.0
+OTHER_WORKFLOWS_RENDER = (
+    "The renders of other workflows are still running. Fix: wait for them, or open "
+    "one of those workflows and stop its render with pmag render --cancel"
+)
 
 
 def render_holder(step_name: str) -> str:
@@ -218,7 +222,10 @@ def turn_at_rendering(
     with (
         locked(step.lock, holder=holder, while_waiting=wait),
         locked_one_of(
-            turns, OTHER_WORKFLOWS_PATIENCE_SECONDS, holder=holder, while_waiting=wait
+            turns,
+            OTHER_WORKFLOWS_PATIENCE_SECONDS,
+            holder=OTHER_WORKFLOWS_RENDER,
+            while_waiting=wait,
         ),
     ):
         yield

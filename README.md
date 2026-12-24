@@ -405,7 +405,7 @@ Every change is a new revision, so you can always go back with `pmag edit undo` 
 `pmag edit restore`.
 
 To stop a render, press **Stop** in the app or run `pmag render --cancel`. It stops the render
-of the open project, wherever it was started, and returns once it has ended. Finished videos
+of the open workflow, wherever it was started, and returns once it has ended. Finished videos
 stay.
 
 **4. Save it.** Press **Save this one** on Watch, or run
