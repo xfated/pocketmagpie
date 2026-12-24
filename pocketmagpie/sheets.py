@@ -483,7 +483,7 @@ def edit_sheet(
     )
     name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
     file = write_sheet(folder, name, picture)
-    note_drawn(folder, moves)
+    note_drawn(folder, moves, file)
     return FrameSheet(
         file=file,
         length=total,

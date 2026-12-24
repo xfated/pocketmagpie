@@ -1,6 +1,7 @@
 import json
 import random
 import shlex
+from pathlib import Path
 
 import pytest
 import test_draft
@@ -69,6 +70,34 @@ def run_the_printed_commands(refusal):
     for command in printed_commands(refusal):
         assert command[0] == "pmag" and command[-1] == "--json"
         pmag(*command[1:-1])
+
+
+FOUND = json.dumps(
+    [{"time": "0.90", "worst": "a flat patch", "where": "middle", "rating": 3}]
+)
+
+
+def draw_and_view():
+    run_the_printed_commands(refused())
+    return pmag("draft", "--viewed", FOUND)
+
+
+def sheets_of(refusal):
+    return [Path(line) for line in refusal.splitlines() if line.endswith(".jpg")]
+
+
+def keys(folder):
+    return {stretch.key for move in moves(folder) for stretch in move.stretches}
+
+
+def blur(start, end, amount=0.02):
+    settings = {"amount": amount}
+    return {"effect": "blur", "from": start, "to": end, "settings": settings}
+
+
+def joined_by_hand(folder, monkeypatch, *effects, first=0.4):
+    cut = {"transition": "cut"}
+    return shots(folder, monkeypatch, first=first, then=cut, effects=effects)
 
 
 def test_the_hard_moves_of_an_edit(folder, monkeypatch):
@@ -186,15 +215,26 @@ def test_running_the_printed_commands_lets_the_first_draft_through(
 
     assert "drops of" in refusal and "effect flat with mask" in refusal
     assert "one new viewer (build-edit)" in refusal
+    assert "not in one line with pmag draft" in refusal
     assert "--rough is only for the rough drafts of explore" in refusal
+    assert "--viewed" not in refusal
     run_the_printed_commands(refusal)
-    assert pmag("draft")["review"]["revision"]
+
+    unseen = refused()
+
+    assert "drops of" in unseen and "effect flat with mask" in unseen
+    assert "start one new viewer with only these files" in unseen
+    assert "pmag draft --viewed '<the last viewer's JSON list>'" in unseen
+    assert "pmag frames" not in unseen
+    sheets = sheets_of(unseen)
+    assert sheets and len(set(sheets)) == len(sheets)
+    assert all(sheet.exists() for sheet in sheets)
+    assert pmag("draft", "--viewed", FOUND)["review"]["revision"]
 
 
 def test_a_changed_move_after_a_draft_is_not_refused(folder, monkeypatch):
     shots(folder, monkeypatch)
-    run_the_printed_commands(refused())
-    pmag("draft")
+    draw_and_view()
 
     shots(folder, monkeypatch, then={"transition": "planet", "length": 0.2})
 
@@ -217,12 +257,142 @@ def test_a_move_that_only_shifts_in_time_stays_drawn(folder, monkeypatch):
 
     placed(0.4)
     run_the_printed_commands(refused())
-    before = {key.key for move in moves(folder) for key in move.stretches}
+    before = keys(folder)
 
     placed(0.7)
 
-    assert {key.key for move in moves(folder) for key in move.stretches} == before
+    assert keys(folder) == before
+    assert "start one new viewer" in refused()
+    assert pmag("draft", "--viewed", "[]")["review"]["revision"]
     assert pmag("draft")["review"]["revision"]
+
+
+def test_a_viewed_move_that_changes_is_drawn_and_viewed_again(folder, monkeypatch):
+    shots(folder, monkeypatch)
+    run_the_printed_commands(refused())
+    changes = json.dumps([{"set": "clips/2/then/transition", "to": "planet"}])
+
+    refusal = refused("--viewed", "[]", "--changes", changes)
+
+    assert "planet of" in refusal and "Nobody has drawn" in refusal
+    run_the_printed_commands(refusal)
+    assert "start one new viewer" in refused()
+
+
+def test_only_the_undrawn_moves_are_told_while_some_are_undrawn(folder, monkeypatch):
+    box = white_box(0.1, 0.3)
+    shots(folder, monkeypatch, effects=[box])
+    drops = printed_commands(refused())[-1]
+    pmag(*drops[1:-1])
+
+    refusal = refused()
+
+    assert "effect flat with mask" in refusal and "drops of" not in refusal
+    assert "--viewed" not in refusal
+
+
+def test_a_move_whose_sheet_is_gone_is_not_drawn(folder, monkeypatch):
+    shots(folder, monkeypatch)
+    run_the_printed_commands(refused())
+    for sheet in sheets_of(refused()):
+        sheet.unlink()
+
+    assert "Nobody has drawn" in refused("--viewed", "[]")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "looks fine",
+        "{}",
+        '[{"time": "0.00"}]',
+        '[{"time": "0", "worst": "x", "where": "y", "rating": 11}]',
+    ],
+)
+def test_viewed_takes_only_the_list_of_a_viewer(folder, monkeypatch, answer):
+    shots(folder, monkeypatch)
+    run_the_printed_commands(refused())
+
+    refusal = fails("draft", "--viewed", answer)
+
+    assert '"rating"' in refusal
+    assert "start one new viewer" in refused()
+
+
+@pytest.mark.parametrize("other", [["--page", "2"], ["--rough"]])
+def test_viewed_goes_with_neither_a_later_page_nor_rough(folder, monkeypatch, other):
+    shots(folder, monkeypatch)
+
+    assert "--viewed" in fails("draft", "--viewed", "[]", *other)
+
+
+def test_a_cut_with_short_effects_at_it_is_a_hard_move(folder, monkeypatch):
+    flat = white_box(0.8, 0.9, mask=None)
+    joined_by_hand(folder, monkeypatch, flat, blur(0.93, 1.1))
+
+    [move] = moves(folder)
+
+    assert move.place.what == "cut from shot 2 to shot 3 with flat, blur"
+    assert move.place.span == range(24, 33)
+    assert "with flat, blur" in refused()
+    draw_and_view()
+
+
+@pytest.mark.parametrize(
+    "effect",
+    [blur(0.2, 1.5), blur(1.1, 1.3), blur(0.4, 0.9), white_box(0.8, 0.9)],
+    ids=["long", "away from the cut", "fills one shot", "masked"],
+)
+def test_what_is_no_join_by_hand(folder, monkeypatch, effect):
+    joined_by_hand(folder, monkeypatch, effect)
+
+    assert [each for each in whats(folder) if each.startswith("cut")] == []
+
+
+def test_the_same_join_by_hand_at_every_cut_is_looked_at_once(folder, monkeypatch):
+    joined_by_hand(folder, monkeypatch, blur(0.3, 0.5), blur(0.8, 1.0))
+    assert whats(folder) == ["cut from shot 1 to shot 2 with blur"]
+
+    joined_by_hand(folder, monkeypatch, blur(0.3, 0.5), blur(0.8, 1.1))
+    assert len(whats(folder)) == 2
+
+
+def test_words_at_a_cut_are_no_join_by_hand(folder, monkeypatch):
+    monkeypatch.setattr(
+        "pocketmagpie.layers.text.installed_font", lambda name: (name, name)
+    )
+    settings = {"words": "Hi", "font": "Helvetica", "size": 0.1, "colour": "white"}
+    words = {"effect": "text", "from": 0.8, "to": 1.0, "settings": settings}
+
+    joined_by_hand(folder, monkeypatch, words)
+
+    assert moves(folder) == []
+
+
+def test_a_join_by_hand_keeps_its_key_only_while_it_looks_the_same(folder, monkeypatch):
+    def key(first=0.4, amount=0.02, then_in=0.5):
+        effect = blur(first + 0.4, first + 0.6, amount)
+        joined_by_hand(folder, monkeypatch, effect, first=first)
+        if then_in != 0.5:
+            changes = [{"set": "clips/3/in", "to": then_in}]
+            pmag("build", "--changes", json.dumps(changes))
+        [found] = keys(folder)
+        return found
+
+    made = key()
+
+    assert key(first=0.7) == made
+    assert key(amount=0.05) != made
+    assert key(then_in=0.6) != made
+
+
+def test_the_cut_of_a_long_join_by_hand_is_drawn_too(folder, monkeypatch):
+    joined_by_hand(folder, monkeypatch, blur(0.2, 0.9), blur(0.9, 1.45))
+
+    [move] = [each for each in moves(folder) if "to shot 3" in each.place.what]
+
+    assert any(26 in each.move and 27 in each.move for each in move.stretches)
+    draw_and_view()
 
 
 def test_a_changed_move_has_to_be_drawn_again(folder, monkeypatch):
@@ -242,13 +412,19 @@ def test_too_few_stills_do_not_count_as_drawn(folder, monkeypatch):
     assert "drops of" in refused()
 
 
-def test_a_copied_workflow_keeps_what_was_drawn(folder, monkeypatch):
+@pytest.mark.parametrize("viewed", [False, True])
+def test_a_copied_workflow_keeps_what_was_drawn_and_viewed(folder, monkeypatch, viewed):
     shots(folder, monkeypatch)
     run_the_printed_commands(refused())
+    if viewed:
+        pmag("draft", "--viewed", "[]")
 
     pmag("workflow", "new", "Two", "--copy")
 
-    assert pmag("draft")["review"]["revision"]
+    if viewed:
+        assert pmag("draft")["review"]["revision"]
+    else:
+        assert "start one new viewer" in refused()
 
 
 def test_a_draft_of_render_is_not_one_that_was_looked_at(folder, monkeypatch):
