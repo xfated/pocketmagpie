@@ -992,6 +992,73 @@ def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
     assert again.exit_code == 0, again.stderr
 
 
+def off_frame_beats(folder):
+    slow_second_file(folder)
+    beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
+    path = folder.state / "project/beats.json"
+    tune = load_song(folder)
+    tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
+
+
+def ramp(first, last, values=(1, 0.6)):
+    return [{"at": at, "value": value} for at, value in zip((first, last), values)]
+
+
+def builds_again(folder, plan):
+    built(folder, plan)
+    shown = printed(folder)
+    again = {name: shown[name] for name in plan}
+    result = pmag("build", json.dumps(again), "--json")
+    assert result.exit_code == 0, result.stderr
+
+
+@pytest.mark.parametrize(("name", "values"), [("speed", (1, 0.6)), ("soft", (0.05, 0))])
+@pytest.mark.parametrize("cut", ["3b", "4b"], ids=["end of a shot", "start of a shot"])
+def test_a_key_on_a_cut_that_is_between_frames_builds_again(folder, name, values, cut):
+    off_frame_beats(folder)
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": cut, name: ramp(0, cut, values)},
+            {"clip": "c002", "in": 3, "until": "8b", name: ramp(cut, "8b", values)},
+        ]
+    }
+    builds_again(folder, plan)
+
+
+def test_a_key_on_the_edge_of_an_inset_that_is_between_frames_builds_again(folder):
+    off_frame_beats(folder)
+    shot = {"clip": "c001", "in": 0, "until": "12b"}
+    box = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
+    insets = [
+        {
+            "clip": "c002",
+            "in": 0,
+            "from": start,
+            "to": end,
+            "box": box,
+            "speed": ramp(start, end),
+        }
+        for start, end in (("1b", "3b"), ("4b", "8b"))
+    ]
+    builds_again(folder, {"clips": [shot], "insets": insets})
+
+
+def test_build_refuses_two_keys_that_meet_on_the_cut(folder):
+    off_frame_beats(folder)
+    met = [{"at": "4b", "value": 1}, {"at": 2.066667, "value": 0.6}]
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": "4b"},
+            {"clip": "c002", "in": 3, "until": "8b", "speed": met},
+        ]
+    }
+    result = pmag("build", json.dumps(plan))
+    assert result.exit_code == 1, result.stdout
+    assert (
+        "Shot 2: speed key 2 (at 2.06667): at the same time as key 1" in result.stderr
+    )
+
+
 def past_the_edge(warnings):
     return [each for each in warnings if "past the edge" in each]
 

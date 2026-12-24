@@ -60,7 +60,7 @@ from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
-from pocketmagpie.keys import Key, Keyed
+from pocketmagpie.keys import Key, Keyed, check_key_order
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.picks import PickGaps, pick_gaps
@@ -1391,13 +1391,12 @@ def _inset(
     if last > frame_at(where.reel_seconds, fps):
         return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
     start_time, end_time = round(first / fps, 6), round(last / fps, 6)
-    if isinstance(each.speed, list):
-        for number, key in enumerate(each.speed, 1):
-            if not start_time - 1e-6 <= key.at <= end_time + 1e-6:
-                return refuse(
-                    f"speed key {number} (at {key.at:g}) is outside the inset, "
-                    f"{start_time:g} to {end_time:g}"
-                )
+    each = _keys_moved_onto_edges(each, ("speed",), start_time, end_time, fps)
+    if problem := (
+        _key_outside("speed", each.speed, "inset", start_time, end_time)
+        or _keys_out_of_order("speed", each.speed)
+    ):
+        return refuse(problem)
     if isinstance(each.in_, str):
         same = [before for before in found if before.shot == each.clip]
         if not same:
@@ -1790,7 +1789,15 @@ def _clips(
         elif refused := making_of.refusal(part, last, length, fps):
             problems.append(f"{label}: making_of: {refused}")
         elif problem := _photo_problem(part, label, file) or _part_problem(
-            (part := _held(part, file)), label, last, cut, before
+            (
+                part := _keys_moved_onto_edges(
+                    _held(part, file), ("speed", "soft"), last, cut, fps
+                )
+            ),
+            label,
+            last,
+            cut,
+            before,
         ):
             problems.append(problem)
         else:
@@ -1888,15 +1895,47 @@ def _needs_sound(given: Part | Laid, label: str) -> str | None:
     return None
 
 
-def _key_outside_the_shot(
-    name: str, amount: float | list[Key], label: str, start: Seconds, end: Seconds
+def _moved_onto_edge(at: Seconds, start: Seconds, end: Seconds, fps: float) -> Seconds:
+    nearest = min(max(at, start), end)
+    return nearest if frame_at(nearest, fps) == frame_at(at, fps) else at
+
+
+def _keys_moved_onto_edges[Given: (Part, Laid)](
+    given: Given,
+    names: tuple[str, ...],
+    start: Seconds,
+    end: Seconds,
+    fps: float,
+) -> Given:
+    moved = {
+        name: [
+            key.model_copy(update={"at": _moved_onto_edge(key.at, start, end, fps)})
+            for key in amount
+        ]
+        for name in names
+        if isinstance(amount := getattr(given, name), list)
+    }
+    return given.model_copy(update=moved)
+
+
+def _key_outside(
+    name: str, amount: float | list[Key], span: str, start: Seconds, end: Seconds
 ) -> str | None:
     for number, key in enumerate(amount if isinstance(amount, list) else [], 1):
         if not start - 1e-6 <= key.at <= end + 1e-6:
             return (
-                f"{label}: {name} key {number} (at {key.at:g}) is outside the shot, "
-                f"{start:g} to {end:g}. Fix: give it a time in the shot"
+                f"{name} key {number} (at {key.at:g}) is outside the {span}, "
+                f"{start:g} to {end:g}"
             )
+    return None
+
+
+def _keys_out_of_order(name: str, amount: float | list[Key]) -> str | None:
+    if isinstance(amount, list):
+        try:
+            check_key_order(amount)
+        except ValueError as error:
+            return f"{name} {error}"
     return None
 
 
@@ -1920,8 +1959,10 @@ def _part_problem(
                 "silent. Fix: leave out sound"
             )
     for name, amount in (("speed", part.speed), ("soft", part.soft)):
-        if problem := _key_outside_the_shot(name, amount, label, start, end):
-            return problem
+        if problem := _key_outside(name, amount, "shot", start, end):
+            return f"{label}: {problem}. Fix: give it a time in the shot"
+        if problem := _keys_out_of_order(name, amount):
+            return f"{label}: {problem}"
     if isinstance(part.speed, list) and part.sound is not None:
         return (
             f"{label}: sound is not allowed with keyed speed, because how it "
