@@ -14,7 +14,8 @@ html, body { overflow: hidden; background: transparent; }
 .column { font-family: body; text-align: justify; overflow-wrap: anywhere; }
 .info { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; font-family: heading; }
 .info.alone { justify-content: center; }
-.caption { font-family: body; font-style: italic; white-space: nowrap; }
+.caption { font-family: body; font-style: italic; white-space: nowrap; overflow: visible; }
+.caption.wrapped { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
 .rule { position: absolute; background: black; }
 </style>
 </head>
@@ -41,8 +42,8 @@ function add(parent, name, [left, top, width, height], words) {
   return made;
 }
 
-function largestThatFits(box, most, fits) {
-  let low = 1, high = most;
+function largestThatFits(box, most, fits, least = 1) {
+  let low = least, high = most;
   while (high - low > 0.5) {
     const middle = (low + high) / 2;
     box.style.fontSize = middle + "px";
@@ -74,6 +75,14 @@ function storyTitle({ box, words, size }) {
   largestThatFits(made, size, () => made.scrollHeight <= made.clientHeight && made.scrollWidth <= made.clientWidth);
 }
 
+function caption({ box, words, size, least }) {
+  const made = add(page, "box caption", box, words);
+  made.style.fontSize = size + "px";
+  if (made.scrollWidth <= made.clientWidth) { return; }
+  made.classList.add("wrapped");
+  largestThatFits(made, size, () => made.scrollHeight <= made.clientHeight, least);
+}
+
 const LONGEST_WHOLE_WORD = 24;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -88,6 +97,7 @@ function paragraphsOf(text) {
 const joinedWords = (words) => words.map((word, n) => (n === 0 || word.joined ? "" : " ") + word.piece).join("");
 
 function fill(box, paragraphs, at) {
+  if (!paragraphs.length) { return; }
   const fits = () => box.scrollHeight <= box.clientHeight;
   for (;;) {
     const words = paragraphs[at.paragraph % paragraphs.length];
@@ -136,9 +146,7 @@ function draw() {
   for (const each of S.fitted) { fittedLine(each); }
   if (S.info.words.length) { infoLine(S.info); }
   for (const each of S.stories) { story(each); }
-  for (const { box, words, size } of S.captions) {
-    add(page, "box caption", box, words).style.fontSize = size + "px";
-  }
+  for (const each of S.captions) { caption(each); }
 }
 
 window.addEventListener("hf-seek", draw);

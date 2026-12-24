@@ -1,9 +1,11 @@
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import PRORES_4444, ffmpeg, page_size_and_frames
+from helpers import stand_in_words
 from looks import joined
+from looks import shot as whole_shot
 
 from pocketmagpie import render, text_engine, transitions
 from pocketmagpie.layers import text
@@ -21,21 +23,20 @@ SETTINGS = {
     "crumple": 0,
     "turn": 0,
 }
+shot = partial(whole_shot, frames=FRAMES)
 
 
 @pytest.fixture(autouse=True)
 def pages(monkeypatch):
-    """A page without words: the engine draws nothing on it."""
     found = []
+    stand_in_words(monkeypatch)
+    draw = text._render
 
-    def draw(work, fps, engine):
-        wide, high, frames = page_size_and_frames(work, fps)
+    def noted(work, fps, engine):
         found.append((work / "index.html").read_text())
-        clear = f"color=c=black@0.0:s={wide}x{high}:r={fps},format=yuva444p"
-        source = ["-f", "lavfi", "-i", clear, "-frames:v", frames]
-        ffmpeg(*source, *PRORES_4444, work / "layer.mov")
+        draw(work, fps, engine)
 
-    monkeypatch.setattr(text, "_render", draw)
+    monkeypatch.setattr(text, "_render", noted)
     monkeypatch.setattr(text.font_set, "file_of", lambda name: None)
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     return found
@@ -51,10 +52,6 @@ def made(cache, before=BEFORE, after=NEXT, frame=SIZE, **settings):
         frames=FRAMES,
         **SETTINGS | settings,
     )
-
-
-def shot(cache, source, frame=SIZE):
-    return joined(cache, "cut", source, source, frame=frame, frames=FRAMES)
 
 
 def near(frame, colour, by=12):
@@ -104,6 +101,17 @@ def test_missing_words_are_refused_with_a_fix(name):
     given = {key: value for key, value in SETTINGS.items() if key != name}
     with pytest.raises(ValueError, match=f"needs {name}. Fix: "):
         transitions.check("front_page", given)
+
+
+def test_a_name_of_only_spaces_is_refused():
+    with pytest.raises(ValueError, match="name"):
+        transitions.check("front_page", SETTINGS | {"name": "  "})
+
+
+def test_the_limits_of_the_lists_are_limits_on_items():
+    fields = transitions.find("front_page").settings.model_json_schema()["properties"]
+    assert fields["headline"]["maxItems"] == 2
+    assert fields["stories"]["maxItems"] == 4
 
 
 def test_a_new_page_is_drawn_only_when_the_words_change(tmp_path, pages):

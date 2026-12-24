@@ -1,6 +1,6 @@
 import math
 from collections.abc import Iterator, Sequence
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from pocketmagpie.effects.base import Colour, blue_green_red
-from pocketmagpie.layers import cached_layer, crumple, smooth, text
+from pocketmagpie.layers import cached_layer, crumple, even_up, smooth, text
 from pocketmagpie.tools import run_tool
 
 VERSION = 1
@@ -23,6 +23,7 @@ HEADLINE_TOP, HEADLINE_LINE, HEADLINE_SIZE = 700, 290, 285
 TITLE_HEIGHT, TITLE_SIZE = 170, 104
 TITLE_COLUMNS = 3
 CAPTION_HEIGHT, CAPTION_SIZE = 80, 40
+SMALLEST_CAPTION_SIZE = 28
 UNDER_HEADLINE = 30
 
 # The text engine drew 3830x6000 pages; nothing larger has been tried.
@@ -82,7 +83,6 @@ class Column(NamedTuple):
 class Layout(NamedTuple):
     width: float
     height: float
-    body_top: float
     photos: tuple[Rect, Rect]
     regions: tuple[list[Column], list[Column]]
     rules: list[Rect]
@@ -120,7 +120,7 @@ def layout(aspect: float, headlines: int) -> Layout:
         lower = [Column(n, top + block + GUTTER, bottom) for n in range(last)]
         rules.append((MARGIN, top + block + GUTTER / 2, _wide(last), 4))
     height = bottom + MARGIN
-    return Layout(width, height, top, (first, second), (upper, lower), rules)
+    return Layout(width, height, (first, second), (upper, lower), rules)
 
 
 def _shared(region: list[Column], stories: int) -> list[list[Column]]:
@@ -186,6 +186,7 @@ def _settings(words: Words, made: Layout, scale: float) -> dict[str, object]:
             "box": (left, top + height + 14, width, CAPTION_HEIGHT - 14),
             "words": caption,
             "size": CAPTION_SIZE,
+            "least": SMALLEST_CAPTION_SIZE,
         }
         for caption, (left, top, width, height) in zip(
             words.captions, made.photos, strict=False
@@ -288,13 +289,9 @@ def scale_of(frame: Frame, made: Layout) -> float:
     return min(photo_fills_the_frame, LONGEST_SIDE / max(made.width, made.height))
 
 
-def _even(length: float) -> int:
-    return 2 * math.ceil(length / 2)
-
-
 def plan(frame: Frame, made: Layout, turn: float, hold: float) -> Plan:
     scale = scale_of(frame, made)
-    size = _even(made.width * scale), _even(made.height * scale)
+    size = even_up(made.width * scale), even_up(made.height * scale)
     margin = round(TABLE_ROUND_THE_PAGE * size[1])
     first, second = (
         (
@@ -362,7 +359,7 @@ def photo_zoom(laid: Plan, view: View) -> float:
 
 def small_print(laid: Plan) -> tuple[int, int]:
     part = min(1.0, 2 * photo_zoom(laid, whole_page(laid)))
-    return _even(laid.frame.width * part), _even(laid.frame.height * part)
+    return even_up(laid.frame.width * part), even_up(laid.frame.height * part)
 
 
 def dots_would_shimmer(laid: Plan, dots: float) -> bool:
@@ -371,7 +368,7 @@ def dots_would_shimmer(laid: Plan, dots: float) -> bool:
 
 
 def margin_round(size: tuple[int, int]) -> int:
-    return _even(PHOTO_EDGE * min(size))
+    return even_up(PHOTO_EDGE * min(size))
 
 
 def uses_small_print(laid: Plan, view: View) -> bool:
@@ -528,7 +525,7 @@ def _moving_page(laid: Plan, look: Sheet, still: Path) -> Iterator[bytes]:
     levels = _Levels(laid, _on_the_table(laid, look, sheet))
     table = (*blue_green_red(look.table), 255)
 
-    @cache
+    @lru_cache(maxsize=1)
     def seen(views: tuple[View, ...]) -> bytes:
         sharp = len(views) == 1
         total = np.zeros((laid.frame.height, laid.frame.width, 4), np.uint16)

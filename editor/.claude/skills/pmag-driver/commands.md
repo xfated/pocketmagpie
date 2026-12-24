@@ -2564,8 +2564,8 @@ The shot becomes a printed photo on the front page of a newspaper, the view pull
 `length` left out: 2.2 s.
 
 - `name`: {"default": "", "description": "The newspaper's name, across the top.", "maxLength": 60, "type": "string"}
-- `headline`: {"default": [], "description": "One or two lines, each as wide as it fits.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxLength": 2, "type": "array"}
-- `stories`: {"default": [], "description": "One to four stories of {title, text}, the first under the headline.", "items": {"$ref": "#/$defs/Story"}, "maxLength": 4, "type": "array"}
+- `headline`: {"default": [], "description": "One or two lines, each as wide as it fits.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxItems": 2, "type": "array"}
+- `stories`: {"default": [], "description": "One to four stories of {title, text}, the first under the headline.", "items": {"$ref": "#/$defs/Story"}, "maxItems": 4, "type": "array"}
 - `line`: {"default": [], "description": "Up to three short texts under the name, such as a place and a date.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxItems": 3, "type": "array"}
 - `captions`: {"default": [], "description": "Under the photo of the shot before and under that of the next shot.", "items": {"maxLength": 80, "pattern": "\\S", "type": "string"}, "maxItems": 2, "type": "array"}
 - `font`: {"default": "Playfair Display Black", "description": "Of the name, headline and titles: pmag fonts.", "type": "string"}
@@ -2578,12 +2578,12 @@ The shot becomes a printed photo on the front page of a newspaper, the view pull
 - `hold`: {"default": 0.15, "description": "Part of the window in which the whole page stays.", "maximum": 0.6, "minimum": 0, "type": "number"}
 - `dots`: {"default": 0.006, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "type": "number"}
 - `grey`: {"default": 0.4, "description": "How much of the smooth picture stays under the dots: 0 is dots alone, 0.4 keeps the shape of faces and fur.", "maximum": 1, "minimum": 0, "type": "number"}
-- `contrast`: {"default": 0.6, "description": "How much the lights and darks of the photos are pushed away from the tones round them for print; 0 prints the shots as they are.", "maximum": 1, "minimum": 0, "type": "number"}
+- `contrast`: {"default": 0.6, "description": "How much each light and dark is pushed away from the tones round it before it is printed, so that a face stands out from what is behind it. 0 leaves it.", "maximum": 1, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 
 Examples:
 
-- `{"name": "The Daily Sun", "headline": ["Over the hill,", "there was the sea"], "line": ["Australia", "Spring edition", "One sunny day"], "stories": [{"title": "A good day to run", "text": "Spring came to the coast."}, {"title": "Sea found", "text": "It had been there all along."}], "captions": ["Up the hill.", "The far side."]}`
+- `{"name": "The Magpie Post", "headline": ["Over the hill,", "there was the sea"], "line": ["Australia", "Spring edition", "One sunny day"], "stories": [{"title": "A good day to run", "text": "Spring came to the coast."}, {"title": "Sea found", "text": "It had been there all along."}], "captions": ["Up the hill.", "The far side."]}`
 - `{"name": "The Post", "headline": ["Found"], "stories": [{"text": "Nothing else happened."}], "turn": 0, "crumple": 0, "hold": 0.3}`
 
 ### mix

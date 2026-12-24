@@ -9,6 +9,7 @@ from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import Colour, Fraction, colour_channels
 from pocketmagpie.effects.halftone import (
     DotPitch,
+    LocalContrast,
     Print,
     SmoothShare,
     print_filters,
@@ -59,7 +60,7 @@ def _needed(name: str, example: str) -> AfterValidator:
 @transition(
     examples=[
         {
-            "name": "The Daily Sun",
+            "name": "The Magpie Post",
             "headline": ["Over the hill,", "there was the sea"],
             "line": ["Australia", "Spring edition", "One sunny day"],
             "stories": [
@@ -84,31 +85,32 @@ def front_page(
     on: Window,
     name: Annotated[
         str,
-        _needed("name", 'the newspaper\'s: "The Daily Sun"'),
+        _needed("name", 'the newspaper\'s: "The Magpie Post"'),
         Field(
             max_length=60,
+            pattern=r"\S",
             validate_default=True,
             description="The newspaper's name, across the top.",
         ),
     ] = "",
     headline: Annotated[
         tuple[OneLine, ...],
-        _needed("headline", 'one or two lines: ["Over the hill"]'),
         Field(
             max_length=2,
             validate_default=True,
             description="One or two lines, each as wide as it fits.",
         ),
+        _needed("headline", 'one or two lines: ["Over the hill"]'),
     ] = (),
     stories: Annotated[
         tuple[Story, ...],
-        _needed("stories", 'one to four: [{"title": "...", "text": "..."}]'),
         Field(
             max_length=4,
             validate_default=True,
             description="One to four stories of {title, text}, the first under the "
             "headline.",
         ),
+        _needed("stories", 'one to four: [{"title": "...", "text": "..."}]'),
     ] = (),
     line: Annotated[
         tuple[OneLine, ...],
@@ -168,13 +170,7 @@ def front_page(
     ] = 0.15,
     dots: DotPitch = 0.006,
     grey: SmoothShare = 0.4,
-    contrast: Annotated[
-        Fraction,
-        Field(
-            description="How much the lights and darks of the photos are pushed "
-            "away from the tones round them for print; 0 prints the shots as they are."
-        ),
-    ] = 0.6,
+    contrast: LocalContrast = 0.6,
     seed: Seed = 0,
 ) -> str:
     """The shot becomes a printed photo on the front page of a newspaper, the view pulls back to the whole page and dives into another photo on it, which becomes the next shot. Both shots play on in their photos. Place it with align."""
@@ -194,9 +190,7 @@ def front_page(
     still = text.drawn_page(html, files, on.fps, 1, pages, "front-page")
     look = drawing.Sheet(ink, paper, table, crumple, seed)
     layer = drawing.moving_page(laid, look, still, pages)
-    printed = Print(
-        size=dots, ink=ink, paper=paper, grey=grey, contrast=contrast, detail=0.4
-    )
+    printed = Print(size=dots, ink=ink, paper=paper, grey=grey, contrast=contrast)
     return _graph(on, laid, printed, layer)
 
 
