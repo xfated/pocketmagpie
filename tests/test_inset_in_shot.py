@@ -13,6 +13,9 @@ from test_insets import (
     trip,
 )
 
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.windows import carrying_shot, shot_frames
+
 __all__ = ["folder", "trip"]
 
 SLIDE = {"transition": "slide", "length": 0.4, "settings": {"way": "out"}}
@@ -25,7 +28,7 @@ def green(start, stop, **more):
     return {"clip": GREEN, "in": 0.5, "from": start, "to": stop, "box": box, **more}
 
 
-def plan(then, *insets):
+def edit_text(then, *insets):
     return json.dumps(
         {
             "clips": [
@@ -38,7 +41,7 @@ def plan(then, *insets):
 
 
 def drawn(then, *insets):
-    pmag("build", plan(then, *insets))
+    pmag("build", edit_text(then, *insets))
     return draft_frames().astype(int)
 
 
@@ -101,15 +104,32 @@ def test_an_inset_in_a_shot_is_drawn_alike_before_the_transition(folder):
 
 
 def test_an_inset_that_outlasts_its_shot_is_refused(folder):
-    refused = fails("build", plan(PUSH, green(0, 1.4, in_shot=True)))
+    refused = fails("build", edit_text(PUSH, green(0, 1.4, in_shot=True)))
 
     assert "Inset 1: in_shot makes it part of shot 1" in refused
     assert "from 0.000 to 1.200 s" in refused
 
 
 def test_kept_insets_are_checked_against_new_cuts(folder):
-    pmag("build", plan(PUSH, green(0, 1.2, in_shot=True)))
-    clips = json.loads(plan(PUSH))["clips"]
+    pmag("build", edit_text(PUSH, green(0, 1.2, in_shot=True)))
+    clips = json.loads(edit_text(PUSH))["clips"]
     clips[0]["until"] = 0.7
 
     assert "in_shot" in fails("build", json.dumps({"clips": clips}))
+
+
+def test_a_trim_that_takes_the_shot_from_under_its_inset_is_refused(folder):
+    pmag("build", edit_text(PUSH, green(0, 1, in_shot=True)))
+
+    assert "in_shot" in fails("edit", "trim", "1", "--out", "-0.6")
+
+
+def test_formats_with_other_frame_rates_give_an_inset_to_the_same_shot(folder):
+    pmag("build", edit_text(PUSH, green(18 / 30, 43 / 30)))
+    cut = load_revision(folder)
+    carrying = {
+        carrying_shot(cut.insets[0], cut.clips, shot_frames(cut.clips, fps)[0], {})[0]
+        for fps in (24, 30, 60)
+    }
+
+    assert carrying == {1}

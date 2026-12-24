@@ -139,6 +139,7 @@ from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
     carrying_shot,
+    in_shot_problems,
     last_shot_problem,
     object_problems,
     plan,
@@ -741,7 +742,15 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    layers = [_carried_by_its_shot(layer, counts, windows) for layer in layers]
+    warnings += [
+        f"{problem}. The rest of it is left out."
+        for problem in in_shot_problems(
+            cut.insets, cut.clips, counts, windows, style.fps
+        )
+    ]
+    layers = [
+        _carried_by_its_shot(layer, cut.clips, counts, windows) for layer in layers
+    ]
     drawn = _drawn_effects(cut, found, style.fps)
     if astray := object_problems(drawn, counts, windows, style.fps):
         raise UserError("; ".join(astray))
@@ -984,12 +993,14 @@ def _with_follow(
 
 
 def _carried_by_its_shot(
-    layer: compose.Layer, counts: list[int], windows: dict[int, Joined]
+    layer: compose.Layer,
+    clips: list[Clip],
+    counts: list[int],
+    windows: dict[int, Joined],
 ) -> compose.Layer:
     if not layer.inset.in_shot:
         return layer
-    covered = range(layer.first, layer.stop)
-    return layer._replace(carried_by=carrying_shot(covered, counts, windows))
+    return layer._replace(carried_by=carrying_shot(layer.inset, clips, counts, windows))
 
 
 def _with_stabilising(
@@ -2315,14 +2326,10 @@ class Shoot:
         ]
         over = compose.placed(self.layers, first, frames)
         carried = [
-            [
-                on
-                for on in over
-                if on.layer.carried_by and on.layer.carried_by.number == each
-            ]
+            [on for on in over if on.layer.shot == each]
             for each in (number, number + 1)
         ]
-        on_top = [on for on in over if not on.layer.carried_by]
+        on_top = [on for on in over if on.layer.shot is None]
         over = [*carried[0], *carried[1], *on_top]
         insets_before = 0
         chains: list[str] = []

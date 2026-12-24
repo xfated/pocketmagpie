@@ -97,6 +97,10 @@ class Layer(NamedTuple):
     number: int = 0
     carried_by: CarryingShot | None = None
 
+    @property
+    def shot(self) -> int | None:
+        return self.carried_by.number if self.carried_by else None
+
 
 class Placed(NamedTuple):
     layer: Layer
@@ -1683,19 +1687,19 @@ def stack(
     parts: list[str] = []
     label = base
     shaded = set()
-    for number, on in enumerate(over, first_number):
-        picture, shadow = _chain(
-            on, scene, first_input + number - first_number, shot_first
-        )
+    for position, on in enumerate(over):
+        number = first_number + position
+        picture, shadow = _chain(on, scene, first_input + position, shot_first)
         parts.append(f"{picture}[inset{number}]")
         if shadow:
             parts.append(shadow)
             shaded.add(number)
-    for number, on in enumerate(over, first_number):
+    for position, on in enumerate(over):
+        number = first_number + position
         after = f"stacked{number}"
         if number in shaded:
             parts.append(
-                f"[{label}][shadow{first_input + number - first_number}]"
+                f"[{label}][shadow{first_input + position}]"
                 f"{_shadow_overlay(on, scene, shot_first)}[shaded{number}]"
             )
             label = f"shaded{number}"

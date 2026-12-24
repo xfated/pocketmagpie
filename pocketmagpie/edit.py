@@ -754,10 +754,9 @@ def _checked(
     if not problems:
         problems += oversized_cells(folder, clips, kept, settings)
     warnings: list[str] = []
-    on_reel = laid if laid is not None else old.insets if old else []
-    if not problems and any(inset.in_shot for inset in on_reel):
-        joins = _joins(folder, settings, clips, cuts)
-        problems += in_shot_problems(on_reel, joins.counts, joins.windows, joins.fps)
+    if not problems:
+        kept_insets = laid if laid is not None else old.insets if old else []
+        problems += _outside_their_shots(folder, settings, clips, kept_insets)
     if not problems:
         astray = _astray(folder, settings, clips, cuts, kept_effects)
         if added is None:
@@ -1706,6 +1705,19 @@ def _joins(
     return Joins(counts, windows, refused, fps)
 
 
+def _outside_their_shots(
+    folder: Folder,
+    settings: ProjectSettings,
+    clips: list[Clip],
+    kept_insets: list[insets.Inset],
+) -> list[str]:
+    if not any(inset.in_shot for inset in kept_insets):
+        return []
+    cuts = [starts + clip.length for clip, starts in reel_starts(clips)]
+    joins = _joins(folder, settings, clips, cuts)
+    return in_shot_problems(kept_insets, clips, joins.counts, joins.windows, joins.fps)
+
+
 def _astray(
     folder: Folder,
     settings: ProjectSettings,
@@ -2093,6 +2105,13 @@ def revise(
         changed = {"clips": [*old.clips], **change(old)}
         fps = presets(folder).defaults.fps
         _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
+        if outside := _outside_their_shots(
+            folder,
+            project_settings(folder),
+            changed["clips"],
+            changed.get("insets", old.insets),
+        ):
+            raise UserError("; ".join(outside))
         return add_revision(folder, old, command, **changed)
 
 
