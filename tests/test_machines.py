@@ -21,7 +21,15 @@ from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record, cancellable
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import Busy, Folder, activities, is_locked, locked, open_folder
+from pocketmagpie.state import (
+    Busy,
+    Folder,
+    FolderSettings,
+    activities,
+    is_locked,
+    locked,
+    open_folder,
+)
 
 NOW = datetime.now().astimezone()
 
@@ -325,6 +333,37 @@ def test_a_render_of_another_workflow_can_be_cancelled(folder, monkeypatch):
             running.result(0.5)
 
 
+@pytest.fixture
+def one_render_at_once(folder):
+    asked = {"health": {"renders_at_once": 1}}
+    FolderSettings.model_validate(asked).save(folder.state / "folder.json")
+
+
+@pytest.mark.parametrize("final", [False, True])
+def test_two_workflows_render_at_once_and_a_third_waits(folder, monkeypatch, final):
+    monkeypatch.setattr(machines, "OTHER_WORKFLOWS_PATIENCE_SECONDS", 0.2)
+    places = [folder]
+    for name in ("Grand", "Quiet"):
+        workflows.new_workflow(folder.root, name, copy=True, chat_running=False)
+        places.append(Folder(folder.root, name.lower()))
+    together = threading.Barrier(3, timeout=10)
+
+    def meet():
+        together.wait()
+        together.wait()
+
+    rendering_with(monkeypatch, meet)
+    with ThreadPoolExecutor() as pool:
+        running = [pool.submit(render.render, each, final=final) for each in places[:2]]
+        together.wait()
+        with pytest.raises(Busy, match="still running"):
+            render.render(places[2], final=False)
+        together.wait()
+        assert all(each.result(30).files for each in running)
+    assert [jobs(each) for each in places] == [["done"], ["done"], ["refused"]]
+
+
+@pytest.mark.usefixtures("one_render_at_once")
 def test_a_draft_waits_for_the_render_of_another_workflow(folder, monkeypatch):
     monkeypatch.setattr(state, "PATIENCE", 0.1)
     monkeypatch.setattr(machines, "PATIENCE", 0.1)
@@ -343,6 +382,7 @@ def test_a_draft_waits_for_the_render_of_another_workflow(folder, monkeypatch):
         assert second.result(30).files
 
 
+@pytest.mark.usefixtures("one_render_at_once")
 def test_a_draft_that_waits_for_another_workflow_can_be_cancelled(folder, monkeypatch):
     workflows.new_workflow(folder.root, "Grand", copy=True, chat_running=False)
     grand = Folder(folder.root, "grand")
@@ -361,8 +401,9 @@ def test_a_draft_that_waits_for_another_workflow_can_be_cancelled(folder, monkey
             first.result(5)
 
 
+@pytest.mark.usefixtures("one_render_at_once")
 def test_a_draft_gives_up_when_another_workflow_renders_too_long(folder, monkeypatch):
-    monkeypatch.setattr(machines, "ANOTHER_WORKFLOW_PATIENCE_SECONDS", 0.2)
+    monkeypatch.setattr(machines, "OTHER_WORKFLOWS_PATIENCE_SECONDS", 0.2)
     workflows.new_workflow(folder.root, "Grand", copy=True, chat_running=False)
     started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
     with ThreadPoolExecutor() as pool:
@@ -605,7 +646,9 @@ def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
         assert second.result(5).cancelled
 
 
-def test_a_refused_render_leaves_the_last_job_as_the_answer(tmp_path, monkeypatch):
+def test_a_refused_render_leaves_the_last_job_as_the_answer(
+    folder, tmp_path, monkeypatch
+):
     monkeypatch.setattr(state, "PATIENCE", 0.1)
     step = state.Step("draft", tmp_path / "stamps", dict)
     step.stamps.mkdir()

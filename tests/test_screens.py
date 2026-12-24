@@ -1,4 +1,6 @@
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from pathlib import Path
 
@@ -180,3 +182,25 @@ def test_a_drawn_screen_is_analysed_when_the_project_was_before(folder):
     assert set(load_shots(folder).lengths) == {
         file.id for file in library(folder).files
     }
+
+
+def test_two_renders_that_draw_the_same_page_at_once_both_get_it(tmp_path, monkeypatch):
+    both_draw = threading.Barrier(2, timeout=10)
+
+    def draw_slowly(work, fps, engine):
+        both_draw.wait()
+        assert (work / "index.html").read_text() == "page"
+        (work / "layer.mov").write_text("drawn")
+        both_draw.wait()
+
+    monkeypatch.setattr(text, "_render", draw_slowly)
+    monkeypatch.setattr(text, "_check", lambda file, n: None)
+    with ThreadPoolExecutor() as pool:
+        made = [
+            pool.submit(text.drawn_page, "page", [], 30, 2, tmp_path / "cache", "text")
+            for _ in range(2)
+        ]
+        first, second = (each.result() for each in made)
+    assert first == second
+    assert first.read_text() == "drawn"
+    assert [path.name for path in (tmp_path / "cache").iterdir()] == [first.name]

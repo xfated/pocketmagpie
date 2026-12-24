@@ -1095,7 +1095,9 @@ def cleaned_folders(folder: Folder, place: str) -> list[Path]:
             made = [folder.analysis / name for name in ANALYSIS_CACHES]
             return [folder.state / "cache", *made]
         case "renders":
-            return sorted((folder.state / "workflows").glob("*/output"))
+            return sorted(
+                {folder.output, *(folder.state / "workflows").glob("*/output")}
+            )
     raise UserError(f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}")
 
 

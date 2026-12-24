@@ -30,6 +30,7 @@ from pocketmagpie.order import (
     ranked_points,
     start_expression,
 )
+from pocketmagpie.state import write_atomically
 from pocketmagpie.transitions.base import Window
 
 PGM_DEEPEST = 65535
@@ -282,6 +283,5 @@ def _table_file(cache: Path, levels: np.ndarray) -> Path:
     made = header + levels.astype(">u2").tobytes()
     path = cache / "mattes" / f"tiles-{hashlib.sha256(made).hexdigest()[:16]}.pgm"
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(made)
+        write_atomically(path, lambda file: file.write(made))
     return path
