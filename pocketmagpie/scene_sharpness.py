@@ -28,6 +28,7 @@ SPREADS = np.arange(0, 12, 0.05)
 STRONGEST_PERCENT = 5
 STEEPEST_PERCENT = 0.1
 SHARE_OF_THE_STEEPEST = 0.5
+LINES_ACROSS = 1.2
 LEAST_SEEN_PIXELS = 1.5
 LEAST_CONTRAST = 8
 LEAST_STEEPNESS = 1e-3
@@ -117,7 +118,9 @@ def _drawn(
         others_in_place = [
             this if each is inset else _clear(each) for each in cut.insets
         ]
-        alone = cut.model_copy(update={"insets": others_in_place, "effects": []})
+        alone = cut.model_copy(
+            update={"insets": others_in_place, "effects": [], "collages": []}
+        )
         stills = reel_frames(folder, alone, size.format, frames)
         with ThreadPoolExecutor() as threads:
             pictures = threads.map(
@@ -163,11 +166,7 @@ def _spread(picture: Gray, where: Mask) -> float | None:
     if not where.any():
         return None
     steepness = [_steepness(picture, blur) for blur in BLURS]
-    strong, steepest = np.percentile(
-        steepness[0][where], (100 - STRONGEST_PERCENT, 100 - STEEPEST_PERCENT)
-    )
-    least = max(float(strong), SHARE_OF_THE_STEEPEST * float(steepest), LEAST_CONTRAST)
-    edges = np.asarray(where & (steepness[0] > least))
+    edges = _clearest_edges(steepness[0], where)
     if np.count_nonzero(edges) < FEWEST_EDGE_PIXELS:
         return None
     logs = [np.log(np.maximum(each[edges], LEAST_STEEPNESS)) for each in steepness]
@@ -191,6 +190,16 @@ def _spread(picture: Gray, where: Mask) -> float | None:
     there = cv2.resize(where.astype(np.uint8), half, interpolation=cv2.INTER_NEAREST)
     read_there = _spread(smaller, np.asarray(there > 0))
     return spread if read_there is None else 2 * read_there
+
+
+def _clearest_edges(steepness: NDArray[np.float32], where: Mask) -> Mask:
+    strong, steepest = np.percentile(
+        steepness[where], (100 - STRONGEST_PERCENT, 100 - STEEPEST_PERCENT)
+    )
+    edges = where & (steepness > max(strong, LEAST_CONTRAST))
+    steep = edges & (steepness > SHARE_OF_THE_STEEPEST * steepest)
+    across_the_place = LINES_ACROSS * math.sqrt(np.count_nonzero(where))
+    return np.asarray(steep if np.count_nonzero(steep) > across_the_place else edges)
 
 
 def _steepness(picture: Gray, blur: float) -> NDArray[np.float32]:

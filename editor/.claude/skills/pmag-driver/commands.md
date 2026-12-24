@@ -368,7 +368,7 @@ Measure the grade that puts an inset in the light of the shot under it. For a cu
 
 ### pmag scene-sharpness
 
-Measure how soft an inset must be to look as sharp as the shot under it. For a cut-out from one scene laid over another. It draws both as the draft shows them, at 3 moments of each shot under the inset, and changes nothing. inset_spread and scene_spread are how far their clearest edges are spread, as parts of the frame's height: the inset without its own soft, and the shot around the place of the inset, without other insets and effects. verdict: too sharp, then soft is what the inset's box needs in pmag build; too soft, which no setting repairs, so show the inset smaller, use another take or soften the shot under it; or alike.
+Measure how soft an inset must be to look as sharp as the shot under it. For a cut-out from one scene laid over another. It draws both as the draft shows them, at 3 moments of each shot under the inset, and changes nothing. inset_spread and scene_spread are how far their clearest edges are spread, as parts of the frame's height: the inset without its own soft, and the shot around the place of the inset, without other insets, collages and effects. verdict: too sharp, then soft is what the inset's box needs in pmag build; too soft, which no setting repairs, so show the inset smaller, use another take or soften the shot under it; or alike.
 
 - `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
 - `--json` (bool): Print a short JSON result.

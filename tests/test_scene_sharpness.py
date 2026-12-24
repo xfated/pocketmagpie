@@ -49,6 +49,17 @@ def test_one_sharp_horizon_reads_as_sharp():
     assert _spread(picture, np.ones(picture.shape, bool)) < 1.5
 
 
+def test_one_small_glint_does_not_hide_the_rest():
+    dull = blocks(1, (400, 200)) // 6 + 60
+    glint = dull.copy()
+    glint[190:202, 90:102] = 255
+    plain, with_glint = (
+        _spread(cv2.GaussianBlur(each, (0, 0), 3), np.ones(each.shape, bool))
+        for each in (dull, glint)
+    )
+    assert with_glint == pytest.approx(plain, abs=0.7)
+
+
 def test_a_very_soft_picture_is_read_at_a_smaller_size():
     softened = cv2.GaussianBlur(blocks(1, (1920, 1080), 240), (0, 0), 20)
     found = _spread(softened, np.ones(softened.shape, bool))
@@ -121,6 +132,15 @@ def test_an_inset_softer_than_its_shot_is_named_and_gets_no_soft(folder):
     lay(OTHER_SHARP, box=BOX | {"width": 4, "height": 4})
     found = measured()
     assert (found["verdict"], found["soft"]) == ("too soft", 0)
+
+
+def test_a_collage_over_the_inset_does_not_count(folder):
+    lay(SOFTLY_FILMED)
+    alone = measured()
+    cell = {"clip": FLAT, "in": 0}
+    collage = {"from": 0, "to": 1, "columns": 1, "rows": 2, "cells": [cell, cell]}
+    pmag("build", json.dumps({"collages": [collage]}))
+    assert measured() == alone
 
 
 def test_a_shot_without_edges_is_refused_with_a_fix(folder):
