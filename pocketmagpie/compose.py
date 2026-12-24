@@ -65,6 +65,8 @@ EVEN_MIDDLE_OVER = "'trunc((W-w)/4)*2':'trunc((H-h)/4)*2'"
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
+# In frames. A jump to the exact time of a frame can start after it.
+BEFORE_THE_FRAME = 0.25
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
@@ -123,6 +125,8 @@ def played(
 ) -> str:
     if playback.freeze:
         return frozen(fps)
+    if playback.made_from is not None:
+        return timing.on_reel_frames("PTS", fps, making=False)
     first, frames = span[0] - run_up, span[1] + run_up
     retime = timing.on_reel_frames(
         timing.retime(playback.speed, first, frames, fps, playback.reverse),
@@ -145,6 +149,8 @@ def seek(
 ) -> Seconds:
     if playback.freeze:
         return 0.0
+    if playback.made_from is not None:
+        return max(0, span[0] - playback.made_from - BEFORE_THE_FRAME) / fps
     if stabilising:
         span = stabilising.span
     first, frames = span
@@ -1462,12 +1468,23 @@ def stack(
     return parts, label
 
 
+class PicturesBetween(NamedTuple):
+    video: Path
+    source: Path
+    start: str
+    speed: Speed
+    filters: str
+    first: int
+    frames: int
+
+
 class Fed(NamedTuple):
     in_: float
     file: File
     offset: float
     speed: Speed
     stabilising: Stabilising | None = None
+    between: PicturesBetween | None = None
 
 
 def fed(on: Placed, fps: float) -> Fed:

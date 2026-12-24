@@ -1393,7 +1393,11 @@ def frames_of_shot(
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
     offset = compose.seek(
-        playback._replace(making_run_up=0), span, fps, footage, stabilising
+        playback._replace(making_run_up=0, made_from=None),
+        span,
+        fps,
+        footage,
+        stabilising,
     )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
     return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
@@ -2004,6 +2008,31 @@ class Shoot:
         )
         return _making(clip, file, self.style.fps)._replace(follow=path)
 
+    def _playback_and_between(
+        self, number: int
+    ) -> tuple[Playback, compose.PicturesBetween | None]:
+        clip, fps = self.cut.clips[number], self.style.fps
+        file, reading = self.files[clip.file], self.readings[number]
+        playback = self._playback(clip, file)
+        if self.final or clip.steady or not playback.making_run_up:
+            return playback, None
+        span = reading.first, reading.frames
+        seek = compose.seek(playback, span, fps, clip.out - clip.in_)
+        fed = compose.Fed(clip.in_, file, seek, clip.speed)
+        (path, start, speed), name = _source_of(self.folder, fed, self.final)
+        run_up = timing.run_up(playback, reading.first)
+        filters = compose.played(playback, span, fps, run_up).removesuffix(",")
+        made = short_fingerprint([name, filters, reading.frames], 24)
+        between = compose.PicturesBetween(
+            self.folder.state / "cache/between" / f"{made}.mp4",
+            path,
+            start,
+            speed,
+            filters,
+            *span,
+        )
+        return playback._replace(making_run_up=0, made_from=reading.first), between
+
     def _object_matte(
         self,
         clip: Clip,
@@ -2120,7 +2149,7 @@ class Shoot:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
-        playback = self._playback(clip, file)
+        playback, between = self._playback_and_between(number)
         matte_of = partial(
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
@@ -2188,6 +2217,7 @@ class Shoot:
             [compose.fed(each, self.style.fps) for each in over],
             stabilising,
             make,
+            between,
         )
 
     def window(
@@ -2238,9 +2268,11 @@ class Shoot:
             file = self.files[each.file]
             assert file.video
             span = (offset, played if each.reverse else joined.frames)
-            playback = self._playback(each, file)
+            playback, between = self._playback_and_between(number + input_number)
             seek = compose.seek(playback, span, fps, each.out - each.in_, stabilising)
-            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
+            sources.append(
+                compose.Fed(each.in_, file, seek, each.speed, stabilising, between)
+            )
             graded = clip_grading(
                 self.folder,
                 each,
@@ -2360,8 +2392,10 @@ def _segment(
     over: Sequence[compose.Fed] = (),
     stabilising: Stabilising | None = None,
     make: SegmentMaker | None = None,
+    between: compose.PicturesBetween | None = None,
 ) -> Path:
-    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising), *over]
+    shot = compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising, between)
+    fed = [shot, *over]
     timeout = 60 + 60 * (clip.out - clip.in_)
     return _make_fed_segment(folder, fed, options, versions, final, timeout, make)
 
@@ -2372,6 +2406,9 @@ class _Source(NamedTuple):
 
 
 def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
+    if fed.between:
+        start = f"{fed.offset:.6f}"
+        return _Source((fed.between.video, start, 1), [fed.between.video.name, start])
     assert fed.file.video
     direct = reads_original(fed.file, final)
     if direct:
@@ -2422,6 +2459,9 @@ def _make_fed_segment(
     if not _segment_file(folder, made).exists():
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
+        for each in fed:
+            if each.between:
+                _make_pictures_between(folder, each.between)
     return (make or _make_segment)(folder, made, seeking, options, timeout)
 
 
@@ -2469,6 +2509,27 @@ def _make_segment(
     )
     _play(folder, make, sources, options)
     return output
+
+
+def _make_pictures_between(folder: Folder, between: compose.PicturesBetween) -> None:
+    if between.video.exists():
+        return
+    refuse_links(between.video)
+    between.video.parent.mkdir(parents=True, exist_ok=True)
+    make = partial(
+        run_tool,
+        "ffmpeg",
+        output=between.video,
+        folder=folder.state,
+        timeout=60 + 60 * between.frames,
+        while_working=True,
+    )
+    options = [
+        *("-map", "0:V:0", "-an", "-vf", between.filters),
+        *("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0"),
+        *("-frames:v", str(between.frames)),
+    ]
+    _play(folder, make, [(between.source, between.start, between.speed)], options)
 
 
 def _measure(

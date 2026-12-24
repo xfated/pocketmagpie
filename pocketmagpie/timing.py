@@ -23,6 +23,7 @@ class Playback(NamedTuple):
     follow: FollowPath = ()
     making_run_up: int = 0
     frames_before_in: int = 0
+    made_from: int | None = None
 
 
 # On ten real clips with every second picture taken out, this came as close to the missing

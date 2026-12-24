@@ -107,3 +107,13 @@ def test_the_run_up_of_made_pictures_stays_inside_the_file(first, frames):
     slow = timing.Playback(0.5, making_run_up=9, frames_before_in=2)
     assert timing.run_up(slow, first) == frames
     assert timing.run_up(timing.Playback(0.5), first) == 0
+
+
+def test_a_draft_makes_the_pictures_of_a_slow_shot_once(folder):
+    drafted(shot(speed=0.5))
+    [between] = (folder.state / "cache/between").iterdir()
+    made_at = between.stat().st_mtime_ns
+    drafted(shot(speed=0.5, grade={"exposure": 0.5}))
+    reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
+    assert [each.name for each in between.parent.iterdir()] == [between.name]
+    assert between.stat().st_mtime_ns == made_at
