@@ -2090,10 +2090,11 @@ def build(
     fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a
     tenth of it at the feet. It takes the place of the shadow's x and y, and is refused
     with paint. `outline` {width,
-    colour} draws a line along the edge of the inset's matte, over its picture and under
+    colour, torn} draws a line along the edge of the inset's matte, over its picture and under
     later insets: width is a part of the frame's height at the box's largest scale
-    (0.0015, at most 0.02), colour white, and {} takes both. No line where the matte meets the edge of the box. It
-    needs a matte, without soft.
+    (0.0015, at most 0.02), colour white, and {} takes both. `torn` (0, at most 1) above 0 makes the line the edge of
+    torn paper, the higher the more ragged, wholly outside the matte. No line where the
+    matte meets the edge of the box. It needs a matte, without soft.
     At most six insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is

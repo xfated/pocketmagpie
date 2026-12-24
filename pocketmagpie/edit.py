@@ -343,10 +343,12 @@ class Laid(State):
     )
     outline: insets.Outline | None = Field(
         default=None,
-        description="{width, colour}: a line along the edge of the inset's matte, over "
+        description="{width, colour, torn}: a line along the edge of the inset's matte, over "
         "its picture and under later insets. width is a part of the frame's height at "
         "the box's largest scale (0.0015, at most 0.02), colour white; {} takes both. None where the matte "
-        "meets the edge of the box. Needs a matte without soft.",
+        "meets the edge of the box. torn (0) above 0 makes it the edge of torn paper, the "
+        "higher the more ragged: the whole line then lies outside the matte, as on a "
+        "paper cut-out, about 0.01 wide. Needs a matte without soft.",
     )
     grade: Grade = Field(
         default_factory=Grade,

@@ -158,6 +158,12 @@ class Outline(State):
         "largest scale.",
     )
     colour: Colour = "white"
+    torn: Fraction = Field(
+        default=0,
+        exclude_if=lambda torn: torn == 0,
+        description="0 is a clean line; above it, the edge of torn paper, and how "
+        "ragged.",
+    )
 
 
 class Paint(State):

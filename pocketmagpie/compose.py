@@ -39,6 +39,7 @@ from pocketmagpie.insets import (
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames
 from pocketmagpie.layers import cached_layer, ground
+from pocketmagpie.layers.noise import noise_table
 from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_numbers,
@@ -1157,8 +1158,12 @@ BLUR_OF_AN_ENLARGED_PIXEL = 1.5
 LINE_BLUR_OF_HEIGHT = 1 / 1280
 
 
+def _hardened(sharper: int) -> str:
+    return f"lut=c0='clip((val-128)*{sharper}+128,0,255)'"
+
+
 def _smooth_edge(sigma: float, sharper: int) -> str:
-    return f"gblur=sigma={sigma:.4f},lut=c0='clip((val-128)*{sharper}+128,0,255)'"
+    return f"gblur=sigma={sigma:.4f},{_hardened(sharper)}"
 
 
 def _spread(morphology: str, pixels: int) -> str:
@@ -1166,6 +1171,47 @@ def _spread(morphology: str, pixels: int) -> str:
     return ",".join(
         f"{morphology}=coordinates={square if step % 2 else cross}"
         for step in range(pixels)
+    )
+
+
+# Picked by eye on a kangaroo and two people in kayaks, cut out at 1080x1920: the edge
+# read as torn paper round fur and fingers.
+TORN_BEND_OF_HEIGHT = 0.045
+TORN_DETAIL = 0.9
+TORN_BLUR_OF_WIDTH = 0.7
+# Under 128, so the noise makes no speck far from the matte and no hole inside it.
+MOST_TORN_LEVELS = 100
+
+
+class Sheet(NamedTuple):
+    size: tuple[int, int]
+    cache: Path
+    fps: float
+
+
+def _torn_edge(
+    matte: str, outline: Outline, frame_height: int, sheet: Sheet, label: str
+) -> str:
+    grown = max(1, round(outline.width * frame_height))
+    sigma = TORN_BLUR_OF_WIDTH * grown
+    width, height = sheet.size
+    noise = noise_table(
+        sheet.cache,
+        width,
+        height,
+        size=TORN_BEND_OF_HEIGHT * frame_height / height,
+        detail=TORN_DETAIL,
+        seed=0,
+        rows=height,
+    )
+    levels = outline.torn * MOST_TORN_LEVELS / 128
+    return (
+        f"{colour.movie_filter(noise)},format=gray,scale={width}:{height},"
+        f"lut=c0='128+(val-128)*{levels:.4f}',settb=1/{sheet.fps},setpts=0"
+        f"[{label}_noise];"
+        f"{matte}{_spread('dilation', grown)},gblur=sigma={sigma:.4f}[{label}_grown];"
+        f"[{label}_grown][{label}_noise]blend=all_mode=grainmerge,"
+        f"{_hardened(max(2, round(2.5 * sigma)))}"
     )
 
 
@@ -1177,16 +1223,22 @@ def _outlined(
     label: str,
     cut_to_box: str,
     enlarged: float,
+    sheet: Sheet | None = None,
 ) -> tuple[str, str]:
-    pixels = _line_pixels(outline.width, frame_height)
+    pixels = 1 if outline.torn else _line_pixels(outline.width, frame_height)
     smoothed = ""
     if enlarged > 1:
         matte += f",{_smooth_edge(BLUR_OF_AN_ENLARGED_PIXEL * enlarged, 4)}"
         smoothed = f",{_smooth_edge(LINE_BLUR_OF_HEIGHT * frame_height, 2)}"
+    if outline.torn:
+        assert sheet
+        outer = _torn_edge(f"[{label}_to_grow]", outline, frame_height, sheet, label)
+    else:
+        outer = f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}"
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
         f"[{label}_to_shrink]{_spread('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
-        f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}{cut_to_box}"
+        f"{outer}{cut_to_box}"
     )
     painted = (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -1409,6 +1461,11 @@ def _chain(
                 f"inset{number}_edge",
                 cut_to_box,
                 _cut_out_enlarged(inset, file, framing),
+                Sheet(
+                    scene.frame if inset.matte_over == "frame" else size,
+                    scene.folder.state / "cache/effects",
+                    scene.fps,
+                ),
             )
         else:
             matte += cut_to_box
