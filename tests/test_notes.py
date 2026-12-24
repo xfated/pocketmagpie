@@ -4,9 +4,9 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.notes import checked_text
+from pocketmagpie.notes import checked_text, set_brief
 from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.state import UserError, activities, open_folder
+from pocketmagpie.state import Follow, UserError, activities, open_folder
 
 
 @pytest.fixture
@@ -173,6 +173,8 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "avoid": "",
         "reference": "",
         "from_reference": "",
+        "follow": None,
+        "paths": 0,
         "one_pass": False,
         "at": None,
     }
@@ -250,6 +252,24 @@ def test_the_permission_for_one_pass_is_kept_until_it_is_taken_back(folder):
     commands = [a.command for a in activities(folder)]
     assert "brief set --one-pass --json" in commands
     assert "brief set --no-one-pass --json" in commands
+
+
+def test_the_brief_keeps_how_many_paths_to_explore(folder):
+    assert brief_json("set", "--paths", "3")["paths"] == 3
+    assert "paths  3" in pmag("brief").stdout
+    assert brief_json("set", "--paths", "0")["paths"] == 0
+    assert pmag("brief", "set", "--paths", "7").exit_code == 1
+
+
+def test_how_closely_to_follow_belongs_to_one_reference(folder):
+    set_brief(folder, {"reference": "reel"})
+    assert brief_json("set", "--follow", "scenes")["follow"] == "scenes"
+    set_brief(folder, {"reference": "reel", "mood": "warm"})
+    assert brief_json()["follow"] == "scenes"
+    set_brief(folder, {"reference": "other"})
+    assert brief_json()["follow"] is None
+    set_brief(folder, {"reference": "reel", "follow": Follow.exactly})
+    assert brief_json()["follow"] == "exactly"
 
 
 def test_pitch_ids_are_logged_and_free_text_is_not(folder):

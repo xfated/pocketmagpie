@@ -6,7 +6,7 @@ import shlex
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict
 from enum import StrEnum
@@ -214,9 +214,11 @@ from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
+    MOST_PATHS,
     Brief,
     Config,
     Folder,
+    Follow,
     HealthSettings,
     Seconds,
     State,
@@ -436,7 +438,14 @@ _KNOWN_IN = {
 _SPAN = re.compile(r"[\d.]+-[\d.]+")
 
 
+def _without_track(args: list[str]) -> list[str]:
+    if args[:1] == ["--track"]:
+        return args[2:]
+    return args[1:] if args and args[0].startswith("--track=") else args
+
+
 def _first_word(args: list[str]) -> str:
+    args = _without_track(args)
     words = args[1:] if args[:1] == ["--"] else args  # As Click reads it.
     return words[0] if words else ""
 
@@ -464,6 +473,7 @@ def _logged_track(args: list[str]) -> str:
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
+    args = _without_track(args)
     if args[:1] == ["track"]:
         return _logged_track(args)
     if not _redacts(args, commands):
@@ -865,6 +875,20 @@ def _open_the_shell(ctx: typer.Context) -> None:
     raise typer.Exit(shell.start_shell(DEFAULT_PORT))
 
 
+@contextmanager
+def _on_this_track_only(track: str) -> Iterator[None]:
+    if not track:
+        raise UserError("--track needs an id. Fix: see pmag track")
+    before = os.environ.get("PMAG_TRACK")
+    os.environ["PMAG_TRACK"] = track
+    try:
+        yield
+    finally:
+        os.environ.pop("PMAG_TRACK", None)
+        if before is not None:
+            os.environ["PMAG_TRACK"] = before
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -877,8 +901,17 @@ def main(
             help="Print the version and exit.",
         ),
     ] = False,
+    track: Annotated[
+        str | None,
+        typer.Option(
+            help="Work on this track in this command only, by its id from pmag track. "
+            "Several tracks can be worked on at the same time this way.",
+        ),
+    ] = None,
 ) -> None:
     """Turn camera footage and a song into finished reels."""
+    if track is not None:
+        ctx.with_resource(_on_this_track_only(track))
     if ctx.invoked_subcommand is None:
         _open_the_shell(ctx)
 
@@ -6137,13 +6170,21 @@ def make_track(
             help="Start with this track's brief, song, settings, pitches and cut.",
         ),
     ] = False,
+    stay: Annotated[
+        bool, typer.Option("--stay", help="Make it without opening it.")
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make a track and open it. Notes, shots and proxies are shared by all."""
     done = tracks.new_track(
-        active_root(), name, copy=copy, chat_running=chat.is_running_in_a_terminal()
+        active_root(),
+        name,
+        copy=copy,
+        chat_running=chat.is_running_in_a_terminal(),
+        stay=stay,
     )
-    _print_track(done, f"Made and opened {done['track']['name']}.", as_json)
+    made = "Made" if stay else "Made and opened"
+    _print_track(done, f"{made} {done['track']['name']}.", as_json)
 
 
 @track_group.command("switch")
@@ -6305,6 +6346,23 @@ def set_brief_(
             "pacing and look, but not its text."
         ),
     ] = None,
+    follow: Annotated[
+        Follow | None,
+        typer.Option(
+            help="How closely to follow the reference: `feel` for its mood and look, "
+            "`scenes` for the kinds of scenes and their order too, `exactly` for its "
+            "cuts, transitions and captions too.",
+        ),
+    ] = None,
+    paths: Annotated[
+        int | None,
+        typer.Option(
+            min=0,
+            max=MOST_PATHS,
+            help="How many different videos the owner wants to see as rough drafts "
+            "before they pick one. 0 means not asked yet.",
+        ),
+    ] = None,
     one_pass: Annotated[
         bool | None,
         typer.Option(
@@ -6331,6 +6389,8 @@ def set_brief_(
         "avoid": avoid,
         "reference": reference,
         "from_reference": from_reference,
+        "follow": follow,
+        "paths": paths,
         "one_pass": one_pass,
     }
     changes = {name: value for name, value in given.items() if value is not None}

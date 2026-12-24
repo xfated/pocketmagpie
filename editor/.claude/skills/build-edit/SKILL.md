@@ -5,8 +5,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 # Building the edit
 
-With a reference in the brief, read follow-reference first: it gives the cuts, the caption times, the
-words, the font and the style to build with.
+With a reference in the brief, read follow-reference first: it says what to take from it. With
+`exactly`, that is the cuts, the caption times, the words, the font and the style.
 
 Read `pmag picks list --json` first, and keep to the user's ticks (pmag-driver, **Ticks**).
 Tick each clip you add, with why, and untick each you take out.

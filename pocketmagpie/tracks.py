@@ -250,7 +250,7 @@ def _make_copy(source: Folder, track_id: str) -> None:
 
 
 def new_track(
-    root: Path, name: str, *, copy: bool, chat_running: bool
+    root: Path, name: str, *, copy: bool, chat_running: bool, stay: bool = False
 ) -> dict[str, Any]:
     folder = Folder(root)
     source = on_track(root) if copy else None
@@ -264,8 +264,9 @@ def new_track(
         if source:
             _make_copy(source, made.id)
         kept.tracks.append(made)
-        _open_track(kept, made.id, chat_running)
-    return _answer(kept, made, _who_stays_behind(kept))
+        if not stay:
+            _open_track(kept, made.id, chat_running)
+    return _answer(kept, made, None if stay else _who_stays_behind(kept))
 
 
 def switch_track(root: Path, asked: str, *, chat_running: bool) -> dict[str, Any]:

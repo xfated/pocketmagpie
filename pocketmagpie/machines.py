@@ -2,7 +2,7 @@ import fcntl
 import secrets
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,6 +21,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     ask_user_to,
+    holder_words,
     is_locked,
     locked,
     one_line,
@@ -185,11 +186,38 @@ def _files(step: Step) -> tuple[Path, Path]:
     return step.stamps.parent / "jobs.jsonl", step.stamps / "render.lock"
 
 
+# Claude's commands stop after 10 minutes, and the render itself needs time too.
+ANOTHER_TRACK_PATIENCE_SECONDS = 240.0
+
+
 def render_holder(step_name: str) -> str:
     return (
         f"The {step_name} render that started at {_now():%H:%M} is still running. "
         "Fix: wait for it, or stop it with pmag render --cancel"
     )
+
+
+@contextmanager
+def turn_at_rendering(
+    step: Step, holder: str, while_waiting: Callable[[], None] | None = None
+) -> Iterator[None]:
+    _, running = _files(step)
+    held_by_another_track = holder_words(step.lock) and not is_locked(running)
+
+    def wait() -> None:
+        stopped = tools.stop.get()
+        if stopped and stopped.is_set():
+            raise KeyboardInterrupt
+        if while_waiting:
+            while_waiting()
+
+    with locked(
+        step.lock,
+        ANOTHER_TRACK_PATIENCE_SECONDS if held_by_another_track else None,
+        holder=holder,
+        while_waiting=wait,
+    ):
+        yield
 
 
 @contextmanager
@@ -200,9 +228,15 @@ def job(step: Step) -> Iterator[None]:
     def save(job: Job) -> Job:
         return job.write(path) if path.parent.exists() else job
 
+    def still_queued() -> None:
+        nonlocal now
+        if (_now() - now.at).total_seconds() >= PATIENCE:
+            now = save(now.model_copy(update={"at": _now()}))
+
     save(now)
     try:
-        with locked(step.lock, holder=render_holder(step.name)), locked(running):
+        turn = turn_at_rendering(step, render_holder(step.name), still_queued)
+        with turn, locked(running):
             now = save(now.move(JOB, "running"))
             yield
         save(now.move(JOB, "done"))

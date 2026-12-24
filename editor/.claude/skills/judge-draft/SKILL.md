@@ -101,8 +101,8 @@ When `vet` has `left` above 0, not every place has a sheet yet: judge what it ga
 
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
   (`pmag taste --json`).
-- It follows the reference, if there is one: every point of follow-reference, "After every
-  render". No cut or caption is off its time without a reason.
+- It follows the reference, if there is one, as closely as the brief's `follow` says. With `exactly`:
+  every point of follow-reference, "After every render", and no cut or caption off its time without a reason.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch

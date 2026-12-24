@@ -8,9 +8,10 @@ from helpers import build_two_shots, fails, pmag
 from test_cutouts import finder_finds
 from typer.testing import CliRunner
 
-from pocketmagpie import cli
+from pocketmagpie import cli, sheets
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
+from pocketmagpie.state import Busy
 
 trip = test_transitions.trip
 folder = test_transitions.folder
@@ -103,6 +104,21 @@ def test_a_draft_that_cannot_be_finished_says_that_its_revision_is_saved(
 
     assert "Revision 4 is saved, but its draft isn't finished: " in refusal
     assert "was judged bad: half of it" in refusal
+
+
+def test_a_draft_is_given_when_another_render_keeps_vet_from_drawing(
+    two_shots, finder, monkeypatch
+):
+    def taken(*_):
+        raise Busy("Another render is running")
+
+    monkeypatch.setattr(sheets, "render_lock", taken)
+
+    drafted = pmag("draft", edit_with_a_new_cut_out())
+
+    assert drafted["build"]["revision"] == 3
+    assert drafted["vet"]["left"] == 1
+    assert drafted["vet"]["places"]
 
 
 def test_the_pages_of_a_draft_are_cut_from_one_answer_without_building_again(

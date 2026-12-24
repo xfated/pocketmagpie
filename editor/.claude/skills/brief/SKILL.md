@@ -6,7 +6,7 @@ description: Ask until the need is clear, from an inspiration video if there is 
 # The brief
 
 When the user asks for a finished video in one go, use the one-pass skill: it says how the brief
-is made without a stop.
+is made with one stop at most.
 
 Look at no footage until the user has confirmed the brief. A wrong brief wastes every sheet
 after it.
@@ -14,9 +14,22 @@ after it.
 Run `pmag brief --json` first. If it has a brief, play it back and ask whether it still
 holds, rather than asking everything again.
 
-## 1. An inspiration video
+## 1. The starter questions
 
-Ask first: "Is there a video you'd like this to feel like?"
+Open every new project with these three, together in one short message, and leave out what the user
+already said:
+
+1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
+   they told you, such as "dreamy and slow", "funny", "big and cinematic", and invite their own words.
+2. **How many paths should I explore?** Each path is a different video, made into a rough
+   draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
+   its own time and tokens.
+3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
+
+Save the vibe with `--mood`, in their words, and the number with `--paths`. Neither has a default: ask
+again for every new project.
+
+## 2. An inspiration video
 
 If there is, `pmag reference --json` lists the ones the user added. If it isn't there, ask
 the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
@@ -34,7 +47,7 @@ First decide from the user's words what the video is for:
   each idea is finished, not that the video has few of them. Save no reference
   (`--reference "" --from-reference ""`). The opening, the words, the shots, the joins and the ending are then yours to invent: a
   viewer who knows that video must not recognize its parts in this one. Using its
-  music doesn't make it a plan. Go on with section 2.
+  music doesn't make it a plan. Go on with section 3.
 
 Read it once with `pmag reference <name> --json`, every page of it, and look at its
 `storyboards`. It gives the `runs` of shots of one length (start here), the shots with their
@@ -49,16 +62,21 @@ A transition with a low `sure` is a guess: check it on the storyboards.
 `song` says whether it has the project's song. If the song isn't in the project yet, read the
 reference again once it is.
 
-Tell the user in two or three plain lines what you found, its captions included. The plan is to
-follow it closely: its pace, structure, look, captions and transitions. So don't ask which
-parts to take. Say that you will follow all of it, and ask what should be different. For
-example: "Your reference cuts on every beat for 10 s, then slows to long shots, with one big
-word of the song at a time. I'll follow all of that. Anything you want
-different?" The follow-reference skill says how, from the pitch to the last draft.
+Tell the user in two or three plain lines what you found, its captions included, and ask how
+closely to follow it, unless their words already say so:
+
+- **Its feel** (`feel`): the mood, the light and the energy. The rest is new.
+- **Its scenes** (`scenes`): the feel, and the same kinds of scenes in the same order, with joins and
+  words of your own.
+- **Exactly** (`exactly`): its cuts, transitions and captions too, at the same times.
+
+Save the answer with `--follow`. When several paths are explored, each can have
+its own answer: offer that. Then ask what should be different. The follow-reference skill says how to
+follow it, from the plan to the last draft.
 
 Without a file, ask the user to describe it instead, or to name the parts they like.
 
-## 2. The questions
+## 3. The other questions
 
 Ask in small groups, in plain words, and skip what the user or the settings already say
 (`pmag set --json`):
@@ -67,7 +85,7 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **People.** Who must be in it, and who must not.
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
-- **Feel.** The mood, and the mode: cinematic, a creative reel, or simple and clean (craft).
+- **Mode.** From the vibe they named: cinematic, a creative reel, or simple and clean (craft).
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver); cut times are always the full song's.
@@ -80,7 +98,7 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 
 Keep asking while an answer would change the pitch. Stop when it wouldn't.
 
-## 3. Play it back
+## 4. Play it back
 
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
@@ -92,7 +110,7 @@ Once the user says yes, save it with one command (add `--no-one-pass` if the sav
 pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
   --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
   --song "song.m4a" --avoid "..." --reference liked_reel \
-  --from-reference "all of it: pace, look and one-word lyric captions; a longer ending"
+  --follow exactly --from-reference "one-word lyric captions; a longer ending" --paths 2
 ```
 
 Set the length and formats in the settings too, with `pmag set`. Change a field later with

@@ -11,21 +11,25 @@ do each step; this one says what changes:
 
 - Where another skill asks the user to choose, choose yourself and say so when you show the
   video. Make no variants.
+- With 2 or more `paths`, the explore skill takes the place of section 2 and of the first draft, and
+  the user picks. Section 3 then refines the pick.
 - Without the video model, study the clips from frames.
 - What only their yes allows stays undone, and goes in the last message if it matters: cutting
   or joining a song, lyrics on screen (unless a reference has them, below), a sound download, clip readers, a final, cleaning.
 
-## 1. The brief, without a stop
+## 1. The brief, with one stop at most
 
+- Ask the starter questions (brief, section 1) that their message doesn't answer, once, together
+  with anything below that you must ask. Someone who asked for one video has answered the second.
 - Write it from their message, their taste notes and the settings, and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
-  their message doesn't support, with `""`.
+  their message doesn't support, with `""` (`--paths 0`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
 - With a reference, first decide whether it is a plan to follow or a standard to reach (brief,
-  section 1). A plan you follow closely (follow-reference), and you save that in `--from-reference`.
+  section 2). A plan you follow as closely as their answer says (`--follow`, follow-reference).
   If its captions are the song's lyrics, following it is the yes to lyrics on screen.
 - A song that isn't there, or footage that can't be read, stops the work: say what you need.
 

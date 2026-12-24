@@ -16,7 +16,7 @@ from pocketmagpie.sheets import (
     review_pack,
     vet_sheets,
 )
-from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.state import Busy, Folder, Seconds, State, UserError, locked
 
 BUILD_FIELDS = {"revision", "warnings", "cells", "opens"}
 
@@ -120,7 +120,10 @@ def _same_vet_on_every_page(
         if kept and kept.revision == reviewed:
             return VetSheets.model_validate(kept.vet)
         return vet_sheets(folder, show_all=False, draw_pairs=False)
-    vet = vet_sheets(folder, show_all=False, since=started)
+    try:
+        vet = vet_sheets(folder, show_all=False, since=started)
+    except Busy:
+        vet = vet_sheets(folder, show_all=False, draw_pairs=False)
     given = vet.model_dump(mode="json", exclude_unset=True)
     KeptVet(revision=reviewed, vet=given).save(path)
     return vet

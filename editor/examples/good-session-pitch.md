@@ -5,6 +5,10 @@ A short session that looks little and decides fast. The clips and numbers are ma
 **User:** Make something from the beach trip, about 30 seconds, for Reels. The song is
 `song.m4a`.
 
+**Claude** asks how it should feel, how many ideas to turn into drafts, and whether a video inspired it.
+
+**User:** Easy and warm. Just one draft, no video.
+
 **Claude** runs `pmag active`, then `pmag status --json`. The folder is open, `next` is
 `pmag song <file>`, and `clips_without_notes` is 4.
 
