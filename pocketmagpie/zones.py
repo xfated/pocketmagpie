@@ -318,7 +318,9 @@ def clip_frames(
         playback.speed, first, max(1, frames), fps, playback.reverse
     )
     return [
-        frame_shown(read_from, read_from + timing.shown_before(start, end, fps), rate)
+        frame_shown(
+            read_from, read_from + timing.last_moment_shown(start, end, fps), rate
+        )
         for start, end in pairwise(ends)
     ]
 

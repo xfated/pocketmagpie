@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import cutout_checks, sam, standout, subjects
+from pocketmagpie import cutout_checks, sam, standout, subjects, timing
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
@@ -363,7 +363,8 @@ def frame_at_or_before(seconds: Seconds, rate: float) -> int:
 # `fps` filter shows in each reel slot the latest frame whose time rounds to that slot or
 # before.
 def picture_frame(slot: int, seek: Seconds, rate: float, fps: float) -> int:
-    return frame_shown(seek, seek + (slot + 0.5) / fps, rate)
+    due = timing.last_moment_shown(slot / fps, (slot + 1) / fps, fps)
+    return frame_shown(seek, seek + due, rate)
 
 
 def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:

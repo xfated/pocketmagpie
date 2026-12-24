@@ -405,6 +405,7 @@ FASTER = [Key(at=0.2, value=1), Key(at=0.8, value=3)]
         (30, 1, Playback(1, reverse=True)),
         (50, 0, Playback(FASTER)),
         (240, 0.371, Playback(2)),
+        (50, 301 / 300, Playback(1, freeze=True)),
         (24, 61 / 60, Playback(1)),
         (24, 11 / 15, Playback(1.5)),
         (24, 61 / 60, Playback(1.5, reverse=True)),
@@ -415,13 +416,9 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
     tmp_path, rate, began, playback, fps
 ):
     numbered = tmp_path / "numbered.mov"
+    pictures = f"color=s=32x32:r={rate}:d=4,format=gray,geq=lum='mod(N,256)'"
     ffmpeg(
-        *(
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=s=32x32:r={rate}:d=4,format=gray,geq=lum='mod(N,256)'",
-        ),
+        *("-f", "lavfi", "-i", pictures),
         *("-c:v", "png", "-pix_fmt", "gray", numbered),
     )
     span, footage = (3, 12), 2.0
@@ -436,6 +433,8 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
     )
     shown = np.frombuffer(raw, np.uint8).reshape(-1, 32, 32)[:, 0, 0]
     wanted = [n % 256 for n in zones.clip_frames(start, playback, span, fps, rate)]
+    if playback.freeze:
+        wanted *= span[1]
     if playback.reverse:
         wanted = wanted[::-1]
     assert np.round(shown).tolist() == pytest.approx(wanted, abs=0)
@@ -445,7 +444,7 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
 def test_an_object_is_measured_on_the_frames_its_mask_is_drawn_for(reverse):
     out = timing.clip_time(FASTER, 38 / 24)
     clip = SimpleNamespace(in_=0, out=out, speed=FASTER, reverse=reverse, freeze=False)
-    shot = Shot(1, clip, None, SimpleNamespace(start=0, duration=9), 0)
+    shot = Shot(1, clip, None, SimpleNamespace(start=0, duration=9, fps=50), 0)
     measured = [_shown_frame(shot, 50, slot, 24) for slot in range(38)]
     drawn = zones.clip_frames(0, Playback(FASTER, reverse), (0, 38), 24, 50)
     assert measured == (drawn[::-1] if reverse else drawn)
