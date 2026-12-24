@@ -51,7 +51,7 @@ def agreement(picture, filled):
         {"window": True},
         {"speed": 2, "reverse": True},
         {"moves": [ZOOM]},
-        {"moves": [{"move": "shake", "settings": {}}]},
+        {"moves": [{"move": "shake", "settings": {"amount": 0.03}}]},
         {"steady": {"smoothing": 0.5, "edges": "zoom"}},
     ],
     ids=["plain", "window", "backwards", "zoom", "shake", "steady"],
@@ -112,7 +112,7 @@ def test_the_bars_around_a_fitted_picture_are_not_part_of_it(folder, behind, mor
     everything = {"matte": "tones", "settings": {"light": [0, 0.99]}}
     frames = drawn(**more, crops=fitted, fill="white", matte=everything)
 
-    assert frames[:, 4:12].min(axis=-1).max() < 40
+    assert frames[:, 4:12].min(axis=-1).max() < 8
 
 
 @pytest.mark.parametrize(

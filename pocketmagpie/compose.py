@@ -1023,9 +1023,11 @@ def _matte_of_the_picture(
     cache = scene.folder.state / "cache/effects"
     wide, high = inner
     drawn = drawn_matte(mask, (wide, high), scene.fps, on.stop - on.first, cache)
+    if framing.blank:
+        drawn += ",lutyuv=y=0"
     placed = _placed_like_the_picture(framing, scene.frame, size)
     finished = finished_matte(mask, size, scene.fps)
-    return f"[{number}:V:0]{ungraded}{drawn},{placed}{finished}"
+    return f"[{number}:V:0]{ungraded}{drawn},{READY_TO_PAD},{placed}{finished}"
 
 
 def _made_matte(
@@ -1405,11 +1407,7 @@ def _placed_like_the_picture(
     framing: Through, frame: tuple[int, int], size: tuple[int, int]
 ) -> str:
     whole = f"{fitted(frame, PLAIN)}," if framing.behind_the_whole_frame else ""
-    blanked = "lutyuv=y=0," if framing.blank else ""
-    return (
-        f"{whole}{framing.cut_filter()}{blanked}"
-        f"{fitted(size, PLAIN, framing.at)},format=gray"
-    )
+    return f"{whole}{framing.cut_filter()}{fitted(size, PLAIN, framing.at)},format=gray"
 
 
 def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
