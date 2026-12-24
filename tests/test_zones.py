@@ -792,6 +792,15 @@ if HAS_VIDSTAB:
     SHOTS_FOR_A_CUT_OUT["steadied"] = {"steady": {"smoothing": 1, "edges": "zoom"}}
 
 
+def test_a_grade_sheet_shows_a_shot_frozen_on_the_last_picture(project, monkeypatch):
+    def sheet_of_shot_frozen_at(seconds):
+        pan_cut(project, monkeypatch, freeze=True, **{"in": seconds})
+        return cv2.imread(pmag("contact-sheet", "--grade")["file"]) * 1.0
+
+    last, same_picture = map(sheet_of_shot_frozen_at, (1.9667, 1.96))
+    assert np.abs(last - same_picture).max() < 3
+
+
 def test_a_sheet_seeks_a_frozen_shot_where_the_render_does():
     clip = SimpleNamespace(freeze=True, length=1)
     assert times_across(clip, 0.066667, 2) == [0.066667, 0.066667]

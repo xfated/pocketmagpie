@@ -1788,7 +1788,8 @@ def clip_frame(
     size: tuple[int, int],
     time: Seconds | None = None,
 ) -> Picture:
-    time = sum(footage_span(clip)) / 2 if time is None else time
+    assert file.video
+    time = begin(sum(footage_span(clip)) / 2, file.video) if time is None else time
     options = frame_options(folder, cut, planned, clip, file, size, time)
     return first_frame(ready_proxy(folder, file), time, options, size)
 

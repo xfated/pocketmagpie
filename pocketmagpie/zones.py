@@ -18,11 +18,14 @@ from pocketmagpie.cutouts import (
     first_frame_from,
     frame_shown,
     grown_matte,
+    held_picture,
+    last_picture,
     load_saved,
     picture_frame,
     resized,
     saved_cutouts,
     smooth_edged,
+    span_of_picture,
 )
 from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
@@ -417,7 +420,7 @@ class Filmed(NamedTuple):
     @property
     def last_frame(self) -> int:
         assert self.file.video
-        return max(0, first_frame_from(self.file.video.duration, self.rate) - 1)
+        return last_picture(self.file.video, self.rate)
 
     def frame(self, seconds: Seconds) -> int:
         first = first_frame_from(seconds - MOST_ROUNDED_UP, self.rate)
@@ -430,7 +433,8 @@ class Filmed(NamedTuple):
         return self.frame_of_still(begin(self.in_, self.file.video), fps)
 
     def frame_of_still(self, seek: Seconds, fps: float) -> int:
-        return min(picture_frame(0, seek, self.rate, fps), self.last_frame)
+        assert self.file.video
+        return held_picture(self.file.video, seek, self.rate, fps)
 
 
 def following(
@@ -462,8 +466,7 @@ def following(
 def cut_out_of_shot(filmed: Filmed, thing: PointedObject, fps: float) -> Path:
     start, end = filmed.in_, filmed.out
     if filmed.freeze:
-        held = filmed.held_frame(fps)
-        start, end = held / filmed.rate, (held + 1) / filmed.rate
+        start, end = span_of_picture(filmed.held_frame(fps), filmed.rate)
     assert filmed.file.clip
     return saved_cutouts(
         filmed.folder,

@@ -13,11 +13,12 @@ from pocketmagpie.cutouts import (
     exact_box,
     first_frame_from,
     frame_at_or_before,
+    held_picture,
     load_saved,
-    picture_frame,
     proxy_rate,
     rounded,
     saved_cutouts,
+    span_of_picture,
 )
 from pocketmagpie.edit import clip_numbered, inset_numbered
 from pocketmagpie.effects.base import POSITION
@@ -124,8 +125,8 @@ def part_of(
 
 def _clip_range(shot: Shot, span: Span, rate: float, fps: float) -> Span:
     if shot.clip.freeze:
-        first = picture_frame(0, shot.first_picture, rate, fps)
-        return rounded(first / rate), rounded((first + 1) / rate)
+        held = held_picture(shot.video, shot.first_picture, rate, fps)
+        return span_of_picture(held, rate)
     low, high = sorted(shot.due(edge - shot.starts) for edge in span)
     first = frame_at_or_before(low, rate)
     stop = max(first_frame_from(high, rate), first + 1)
