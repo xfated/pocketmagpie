@@ -1,6 +1,9 @@
+from functools import partial
+
 import numpy as np
 import pytest
 from looks import joined
+from looks import shot as whole_shot
 
 from pocketmagpie import transitions
 
@@ -10,16 +13,13 @@ BEFORE, NEXT = "color=c=gray", "color=c=#2040c0"
 ARRIVED, PRINTED_UNTIL = 28, 31
 MIDDLES_OF_FOUR_STRIPS = (11, 33, 56, 78)
 BARE = {"print": None, "rim": 0, "shadow": 0}
+shot = partial(whole_shot, frames=FRAMES)
 
 
 def made(cache, before=BEFORE, after=NEXT, frame=SIZE, **settings) -> np.ndarray:
     return joined(
         cache, "strips", before, after, frame=frame, frames=FRAMES, **settings
     )
-
-
-def shot(cache, source, frame=SIZE) -> np.ndarray:
-    return joined(cache, "cut", source, source, frame=frame, frames=FRAMES)
 
 
 def bluish(frames: np.ndarray) -> np.ndarray:

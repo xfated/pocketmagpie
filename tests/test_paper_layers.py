@@ -1,6 +1,9 @@
+from functools import partial
+
 import numpy as np
 import pytest
 from looks import joined
+from looks import shot as whole_shot
 
 from pocketmagpie import transitions
 
@@ -9,6 +12,7 @@ FRAMES = 30
 BEFORE, NEXT = "color=c=gray", "testsrc2=rate=30"
 BEFORE_THE_OPENING = 20
 BARE = {"crumple": 0, "rim": 0, "shadow": 0, "rough": 0, "shape": "circle"}
+shot = partial(whole_shot, frames=FRAMES)
 
 
 def made(cache, frame=SIZE, frames=FRAMES, **settings) -> np.ndarray:
@@ -21,10 +25,6 @@ def made(cache, frame=SIZE, frames=FRAMES, **settings) -> np.ndarray:
         frames=frames,
         **settings,
     )
-
-
-def shot(cache, source, frame=SIZE) -> np.ndarray:
-    return joined(cache, "cut", source, source, frame=frame, frames=FRAMES)
 
 
 @pytest.mark.parametrize(

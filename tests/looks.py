@@ -119,3 +119,7 @@ def joined(cache, name, before, after, /, *, frame=(90, 160), frames=12, **setti
 
 def flat(colour):
     return f"color=c={colour}"
+
+
+def shot(cache, source, frame=(90, 160), *, frames) -> np.ndarray:
+    return joined(cache, "cut", source, source, frame=frame, frames=frames)
