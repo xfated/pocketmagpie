@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
 from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
+from pocketmagpie.effects.halftone import Print
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
@@ -267,6 +268,7 @@ class Inset(State):
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
+    print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
 
     @property
     def mattes(self) -> list[Mask]:
