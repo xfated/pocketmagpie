@@ -161,7 +161,7 @@ Read [magpie.md](magpie.md) when they ask for it, or `hidden_in_videos` in `pmag
 
 ## A tool that doesn't exist
 
-Say so, and suggest it. If the user wants it, run
+Say so, and suggest it. If the user wants it, or the chosen pitch needs it, run
 `pmag request-tool "<what it must do>" --why "<the idea that needs it>"`.
 `pmag tool-requests` lists them, the open ones first. A change to a skill of this kit, such as a lesson
 from the user's comments, is asked for the same way with `--skill <skill>`, only on the
