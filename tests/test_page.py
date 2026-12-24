@@ -1466,7 +1466,7 @@ def test_a_side_request_that_failed_clears_its_message_once_it_works(
 def test_a_failed_request_clears_its_message_when_a_newer_refresh_overtakes_it(
     page, address, trip
 ):
-    broken, held = [True], []
+    broken = [True]
 
     def fail(route):
         if broken:
@@ -1475,16 +1475,15 @@ def test_a_failed_request_clears_its_message_when_a_newer_refresh_overtakes_it(
             route.continue_()
 
     page.route("**/api/talk", fail)
-    page.route(
-        "**/api/status",
-        lambda route: held.append(route) if broken else route.continue_(),
-    )
+    status = Held(page, "**/api/status", answered=False)
+    status.holding = True
     visit(page, address, "scenes")
     expect(page.get_by_text("Talk broke.")).to_be_visible()
+    wait_for_in(page, lambda: status.routes)
     broken.clear()
+    status.holding = False
     page.evaluate("window.dispatchEvent(new Event('pmag:changed'))")
-    for route in held:
-        route.continue_()
+    status.release()
     expect(page.get_by_text("Talk broke.")).to_have_count(0)
 
 
