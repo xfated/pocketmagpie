@@ -196,7 +196,8 @@ def _shown_frame(shot: Shot, rate: float, slot: int, fps: float) -> int:
     seek = shot.first_picture
     if shot.clip.freeze:
         return picture_frame(0, seek, rate, fps)
-    return frame_shown(seek, shot.due((slot + 0.5) / fps), rate)
+    start, end = sorted(shot.due(edge / fps) for edge in (slot, slot + 1))
+    return frame_shown(seek, timing.shown_before(start, end, fps), rate)
 
 
 def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:

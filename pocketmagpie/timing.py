@@ -38,8 +38,8 @@ HELD_FOR_THE_LAST = "tpad=stop=3:stop_mode=clone"
 PICTURES_OF_RUN_UP = 3
 
 # ffmpeg cuts times off to whole ticks, so a picture that falls exactly between two frames
-# can go to either. A little later it always goes to the second, as zones.clip_frames counts.
-# On 2048 made shots at five rates, 229 had a wrong frame without this and 7 with it.
+# can go to either. Played a little later it always goes to the second, and shown_before
+# counts with the same delay.
 PAST_HALFWAY_SECONDS = 0.0001
 
 SIMPSON_INTERVALS = 32
@@ -124,6 +124,10 @@ def played_at_frame_ends(
         return [last - clip_time(speed, (top - n) / fps) for n in range(frames + 1)]
     before = clip_time(speed, first / fps)
     return [clip_time(speed, (first + n) / fps) - before for n in range(frames + 1)]
+
+
+def shown_before(start: Seconds, end: Seconds, fps: float) -> Seconds:
+    return (start + end) / 2 - PAST_HALFWAY_SECONDS * fps * (end - start)
 
 
 def _pieces(

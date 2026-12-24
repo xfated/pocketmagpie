@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -18,7 +19,7 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import colour, render, shape_follow, steady, zones
+from pocketmagpie import colour, render, shape_follow, steady, timing, zones
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import grade
@@ -33,6 +34,7 @@ from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
+from pocketmagpie.shot_object import Shot, _shown_frame
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
@@ -402,6 +404,7 @@ FASTER = [Key(at=0.2, value=1), Key(at=0.8, value=3)]
         (30, 1, Playback(2.5)),
         (30, 1, Playback(1, reverse=True)),
         (50, 0, Playback(FASTER)),
+        (240, 0.371, Playback(2)),
         (24, 61 / 60, Playback(1)),
         (24, 11 / 15, Playback(1.5)),
         (24, 61 / 60, Playback(1.5, reverse=True)),
@@ -413,7 +416,12 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
 ):
     numbered = tmp_path / "numbered.mov"
     ffmpeg(
-        *("-f", "lavfi", "-i", f"color=s=32x32:r={rate}:d=4,format=gray,geq=lum='N'"),
+        *(
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=s=32x32:r={rate}:d=4,format=gray,geq=lum='mod(N,256)'",
+        ),
         *("-c:v", "png", "-pix_fmt", "gray", numbered),
     )
     span, footage = (3, 12), 2.0
@@ -427,10 +435,20 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
         *("-frames:v", str(span[1]), "-pix_fmt", "gray", "-f", "rawvideo"),
     )
     shown = np.frombuffer(raw, np.uint8).reshape(-1, 32, 32)[:, 0, 0]
-    wanted = zones.clip_frames(start, playback, span, fps, rate)
+    wanted = [n % 256 for n in zones.clip_frames(start, playback, span, fps, rate)]
     if playback.reverse:
         wanted = wanted[::-1]
     assert np.round(shown).tolist() == pytest.approx(wanted, abs=0)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_object_is_measured_on_the_frames_its_mask_is_drawn_for(reverse):
+    out = timing.clip_time(FASTER, 38 / 24)
+    clip = SimpleNamespace(in_=0, out=out, speed=FASTER, reverse=reverse, freeze=False)
+    shot = Shot(1, clip, None, SimpleNamespace(start=0, duration=9), 0)
+    measured = [_shown_frame(shot, 50, slot, 24) for slot in range(38)]
+    drawn = zones.clip_frames(0, Playback(FASTER, reverse), (0, 38), 24, 50)
+    assert measured == (drawn[::-1] if reverse else drawn)
 
 
 def rendered_following(folder, zones_of_the_clip):
