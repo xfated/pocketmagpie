@@ -1,10 +1,8 @@
 import math
-from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
     Fraction,
     RimColour,
@@ -12,7 +10,6 @@ from pocketmagpie.effects.base import (
     TornDepth,
     TornDetail,
     blue_green_red,
-    looped_still,
 )
 from pocketmagpie.keys import (
     EASES_THAT_STAY_LISTED,
@@ -28,6 +25,7 @@ from pocketmagpie.transitions.base import (
     eased_to_the_end,
     frame_by_time,
     in_whole_frames,
+    still_input,
     transition,
 )
 
@@ -133,13 +131,6 @@ def _enlarged(size: tuple[int, int]) -> tuple[int, int]:
     return width * torn.SHADOW_SHRINK, height * torn.SHADOW_SHRINK
 
 
-def _still(on: Window, path: Path, pixels: str) -> str:
-    return (
-        f"{colours.movie_filter(path)},format={pixels},{looped_still(on.fps)},"
-        f"trim=end_frame={on.frames}"
-    )
-
-
 def _sheet(
     on: Window, piece: torn.Piece, shot: str, progress: str, number: int
 ) -> list[str]:
@@ -154,12 +145,12 @@ def _sheet(
         )
         picture = f"tear_wide{number}"
     if piece.rim:
-        chains.append(f"{_still(on, piece.rim, 'gbrap')}[tear_rim{number}]")
+        chains.append(f"{still_input(on, piece.rim, 'gbrap')}[tear_rim{number}]")
         chains.append(
             f"[{picture}][tear_rim{number}]overlay=format=gbrp[tear_face{number}]"
         )
         picture = f"tear_face{number}"
-    chains.append(f"{_still(on, piece.alpha, 'gray')}[tear_mask{number}]")
+    chains.append(f"{still_input(on, piece.alpha, 'gray')}[tear_mask{number}]")
     turned = _turned(piece, progress, (piece.width, piece.height))
     chains.append(
         f"[{picture}][tear_mask{number}]alphamerge{turned}[tear_piece{number}]"
@@ -172,7 +163,7 @@ def _shadow(on: Window, piece: torn.Piece, progress: str, number: int) -> str:
     turned = _turned(piece, progress, piece.shadow_pixels)
     width, height = _enlarged(_turned_size(piece, piece.shadow_pixels))
     return (
-        f"{_still(on, piece.shadow, 'gbrap')}{turned},scale={width}:{height}:flags=bilinear,format=gbrap,"
+        f"{still_input(on, piece.shadow, 'gbrap')}{turned},scale={width}:{height}:flags=bilinear,format=gbrap,"
         f"fade=t=in:s=0:n={SHADOW_GROWS_FRAMES}:alpha=1[tear_shade{number}]"
     )
 

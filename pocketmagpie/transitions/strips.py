@@ -1,10 +1,8 @@
 import math
-from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie import colour
 from pocketmagpie.effects.base import (
     Fraction,
     RimColour,
@@ -13,7 +11,6 @@ from pocketmagpie.effects.base import (
     TornDetail,
     blue_green_red,
     enabled_on,
-    looped_still,
 )
 from pocketmagpie.effects.halftone import Print, print_filters
 from pocketmagpie.keys import (
@@ -30,6 +27,7 @@ from pocketmagpie.transitions.base import (
     eased_to_the_end,
     frame_by_time,
     in_whole_frames,
+    still_input,
     transition,
 )
 
@@ -47,13 +45,6 @@ def _frame_at(on: Window, share: float) -> int:
 
 def _between(on: Window, first: float, stop: float) -> str:
     return enabled_on(range(_frame_at(on, first), _frame_at(on, stop)), on.fps)
-
-
-def _still(on: Window, path: Path, pixels: str) -> str:
-    return (
-        f"{colour.movie_filter(path)},format={pixels},{looped_still(on.fps)},"
-        f"trim=end_frame={on.frames}"
-    )
 
 
 def _part(on: Window, start: float, lasting: float) -> str:
@@ -86,13 +77,13 @@ def _piece(on: Window, strip: cutting.Strip, height: int, number: int) -> list[s
     chains = [f"[{name}_face]crop={strip.width}:{height}:{strip.left}:0[{name}_rim0]"]
     since = 0.0
     for stage, (rim, until) in enumerate(zip(strip.rims, RIM_UNTIL, strict=False)):
-        chains.append(f"{_still(on, rim, 'gbrap')}[{name}_core{stage}]")
+        chains.append(f"{still_input(on, rim, 'gbrap')}[{name}_core{stage}]")
         chains.append(
             f"[{name}_rim{stage}][{name}_core{stage}]overlay=format=gbrp:"
             f"{_between(on, since, until)}[{name}_rim{stage + 1}]"
         )
         since = until
-    chains.append(f"{_still(on, strip.alpha, 'gray')}[{name}_mask]")
+    chains.append(f"{still_input(on, strip.alpha, 'gray')}[{name}_mask]")
     chains.append(f"[{name}_rim{len(strip.rims)}][{name}_mask]alphamerge[{name}_piece]")
     return chains
 
@@ -186,7 +177,9 @@ def strips(
         if strip.shadow:
             left = strip.left - cut.margin + cut.fall[0]
             down = cut.fall[1] - cut.margin
-            chains.append(f"{_still(on, strip.shadow, 'gbrap')}[strips_{number}_shade]")
+            chains.append(
+                f"{still_input(on, strip.shadow, 'gbrap')}[strips_{number}_shade]"
+            )
             chains.append(
                 f"[{under}][strips_{number}_shade]overlay=x={left}:y='{y[1:-1]}+({down})'"
                 f":eval=frame:format=gbrp:{_between(on, 0, SHADOW_UNTIL)}"

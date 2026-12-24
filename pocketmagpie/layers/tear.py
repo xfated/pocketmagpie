@@ -7,7 +7,7 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_still, even_up
 from pocketmagpie.layers import paper as drawing
 from pocketmagpie.layers.paper import Edge, Point, Rip, Side
 
@@ -68,10 +68,6 @@ class _Shape(NamedTuple):
     way: Point
     pivot: Point
     turn_sign: int
-
-
-def _even(length: float) -> int:
-    return 2 * math.ceil(length / 2)
 
 
 def _shrunk(width: int, height: int, margin: int) -> tuple[int, int]:
@@ -141,24 +137,6 @@ def black_with(alpha: np.ndarray) -> np.ndarray:
     bgra = np.zeros((*alpha.shape, 4), np.uint8)
     bgra[..., 3] = alpha
     return bgra
-
-
-def _still(
-    screen: Screen,
-    made_from: object,
-    draw: Callable[[], np.ndarray],
-    size: tuple[int, int],
-    pixels: str,
-) -> Path:
-    return cached_layer(
-        "tear",
-        [made_from, size, screen.fps, VERSION],
-        (draw().tobytes() for _ in range(1)),
-        size,
-        screen.fps,
-        screen.cache,
-        pixels,
-    )
 
 
 def _kept_side(
@@ -241,7 +219,7 @@ def _trailing_sides(way: Point) -> list[Side]:
 def _whole(rip: Rip, screen: Screen, angle: float) -> _Shape:
     turn = math.radians(angle)
     way = (math.cos(turn), math.sin(turn))
-    reach = _even(2 * drawing.reach_of_a_tear(rip) + 4)
+    reach = even_up(2 * drawing.reach_of_a_tear(rip) + 4)
     sides = _trailing_sides(way)
     extended = Borders(**dict.fromkeys(sides, reach))
     width, height = screen.width, screen.height
@@ -300,7 +278,7 @@ def _piece(
     degrees: float,
 ) -> Piece:
     size = SHADOW_SIZE * rip.height
-    margin = _even(drawing.shadow_room(size)) if look.shadow else 0
+    margin = even_up(drawing.shadow_room(size)) if look.shadow else 0
     fall_x, fall_y = drawing.shadow_fall(size)
     left, top, width, height = shape.box
     turn = math.radians(degrees) * shape.turn_sign
@@ -313,18 +291,29 @@ def _piece(
         return masks_of(rip, shape.edges, shape.part, shape.box)
 
     made_from = [rip, shape.edges, shape.part, shape.box]
-    alpha = _still(
-        screen,
-        [made_from, "alpha"],
-        lambda: levels_of(masks()[0]),
-        (width, height),
-        "gray",
-    )
+
+    def still(
+        kind: list[object],
+        draw: Callable[[], np.ndarray],
+        size: tuple[int, int],
+        pixels: str,
+    ) -> Path:
+        return cached_still(
+            "tear",
+            [made_from, *kind],
+            VERSION,
+            draw,
+            size,
+            screen.fps,
+            screen.cache,
+            pixels,
+        )
+
+    alpha = still(["alpha"], lambda: levels_of(masks()[0]), (width, height), "gray")
     rim = None
     if rip.rim and shape.part != "over":
-        rim = _still(
-            screen,
-            [made_from, look.rim_colour, "rim"],
+        rim = still(
+            [look.rim_colour, "rim"],
             lambda: coloured(rip, look.rim_colour, masks()[1]),
             (width, height),
             "bgra",
@@ -343,9 +332,7 @@ def _piece(
             soft = drawing.shadow_of(shrunk, look.shadow, size / SHADOW_SHRINK)
             return black_with(soft)
 
-        shadow = _still(
-            screen, [made_from, look.shadow, margin, "shadow"], shaded, small, "bgra"
-        )
+        shadow = still([look.shadow, margin, "shadow"], shaded, small, "bgra")
     return Piece(
         left,
         top,

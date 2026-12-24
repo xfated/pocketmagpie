@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_still, even_up
 from pocketmagpie.layers import paper as drawing
 from pocketmagpie.layers import tear as torn
 from pocketmagpie.layers.paper import Edge, Point, Rip
@@ -91,11 +91,11 @@ def cut_strips(
 ) -> Strips:
     width, height = frame
     size = SHADOW_SIZE * rip.height
-    margin = 2 * math.ceil(drawing.shadow_room(size) / 2) if shadow else 0
+    margin = even_up(drawing.shadow_room(size)) if shadow else 0
     fall_x, fall_y = drawing.shadow_fall(size)
     reach = math.ceil(drawing.reach_of_a_tear(rip))
     out_of_line = offset * rip.height
-    extended = 2 * math.ceil((out_of_line + reach) / 2)
+    extended = even_up(out_of_line + reach)
     tall = height + 2 * (extended + reach)
     borders = _borders(width, count, rip.seed)
     chance = np.random.default_rng([rip.seed % 2**32, count])
@@ -108,14 +108,8 @@ def cut_strips(
         still: tuple[int, int],
         pixels: str,
     ) -> Path:
-        return cached_layer(
-            "strips",
-            [made_from, still, fps, VERSION],
-            (draw().tobytes() for _ in range(1)),
-            still,
-            fps,
-            cache_folder,
-            pixels,
+        return cached_still(
+            "strips", made_from, VERSION, draw, still, fps, cache_folder, pixels
         )
 
     def strip(arrival: int, number: int) -> Strip:
@@ -124,7 +118,7 @@ def cut_strips(
         outer_right = right + _lap(rip) if number < count - 1 else float(width)
         box_left = max(0, math.floor(outer_left) - reach)
         box_right = min(width, math.ceil(outer_right) + reach)
-        box_width = 2 * math.ceil((box_right - box_left) / 2)
+        box_width = even_up(box_right - box_left)
         box_left = min(box_left, width - box_width)
         box = (box_left, -extended - reach, box_width, tall)
         edges = _edges(rip, outer_left, outer_right, extended, frame, number)

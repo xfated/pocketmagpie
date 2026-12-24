@@ -45,6 +45,7 @@ RAGGED_CORNERS = 11
 
 EDGE_SALT, RIM_SALT, GRAIN_SALT = 800, 820, 840
 OPENING = 9
+BLACK = np.zeros(3, np.float32)
 
 
 class Stack(NamedTuple):
@@ -325,7 +326,7 @@ class _Drawing:
             alpha = np.zeros_like(paper)
             alpha[box] = coverage(torn.edge)
             if self.stack.shadow:
-                _lay_black(cover, self._cast(alpha))
+                _lay(cover, BLACK, self._cast(alpha))
             face = self.face(number)[box]
             if self.stack.rip.rim:
                 inner = coverage(torn.edge - torn.rim_width)[..., None]
@@ -350,7 +351,7 @@ class _Drawing:
             paper[box] += ring - hole
             inside = np.zeros_like(paper)
             inside[box] = hole
-            _lay_black(cover, self._cast(paper) * inside)
+            _lay(cover, BLACK, self._cast(paper) * inside)
 
     def cover(self, moment: Moment) -> np.ndarray:
         inner = (
@@ -388,11 +389,6 @@ class _Drawing:
 def _lay(region: np.ndarray, colour: np.ndarray, alpha: np.ndarray) -> None:
     region *= (1 - alpha)[..., None]
     region[..., :3] += colour * alpha[..., None]
-    region[..., 3] += alpha
-
-
-def _lay_black(region: np.ndarray, alpha: np.ndarray) -> None:
-    region *= (1 - alpha)[..., None]
     region[..., 3] += alpha
 
 
