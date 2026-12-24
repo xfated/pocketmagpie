@@ -60,10 +60,9 @@ CONTRAST_PIVOT = 0.45
 GRADE_LUT_POINTS = 33
 # Tried with a hiker cut out and laid over fog, water, a balloon and daylight: a matched
 # saturation made the colours of the clothes garish, so it stays out.
-MATCHED_LIMITS = {"exposure": 2.0, "contrast": 1.0, "warmth": 1.0, "tint": 1.0}
-# Green trees aren't green light: with less, a person over a wooded cliff got all the warmth
-# and green there is.
-STRENGTH_PENALTY = 0.005
+TONE_LIMITS = {"exposure": 2.0, "contrast": 1.0}
+CAST_LIMITS = {"warmth": 1.0, "tint": 1.0}
+STRENGTH_PENALTY = 0.001
 MATCHED_PIXELS = 4000
 FINEST_STEP = 1 / 32
 GRADE_MATHS_VERSION = (
@@ -130,19 +129,30 @@ def neutralising_balance(grey: NDArray[Any]) -> Balance:
 def matching_grade(
     pictures: Sequence[NDArray[Any]], goals: Sequence[NDArray[Any]]
 ) -> Grade:
-    sample = _sample(pictures)
-    wanted = _light_and_cast(_sample(goals))
+    sample, goal = _sample(pictures), _sample(goals)
+    lit = _nearest_grade(sample, goal, Grade(), TONE_LIMITS, _tone)
+    return _nearest_grade(sample, goal, lit, CAST_LIMITS, _cast)
+
+
+def _nearest_grade(
+    sample: NDArray[Any],
+    goal: NDArray[Any],
+    best: Grade,
+    limits: dict[str, float],
+    measure: Callable[[NDArray[Any]], NDArray[Any]],
+) -> Grade:
+    wanted = measure(goal)
 
     def distance(by: Grade) -> float:
-        strength = sum(getattr(by, name) ** 2 for name in MATCHED_LIMITS)
-        off = _light_and_cast(grade(sample, by)) - wanted
+        strength = sum(getattr(by, name) ** 2 for name in limits)
+        off = measure(grade(sample, by)) - wanted
         return float((off**2).sum() + STRENGTH_PENALTY * strength)
 
-    best, step = Grade(), 0.5
+    step = 0.5
     while step >= FINEST_STEP:
         tried = [
             best.model_copy(update={name: max(-most, min(most, value))})
-            for name, most in MATCHED_LIMITS.items()
+            for name, most in limits.items()
             for value in (getattr(best, name) - step, getattr(best, name) + step)
         ]
         nearest = min([best, *tried], key=distance)
@@ -154,13 +164,16 @@ def matching_grade(
 
 def _sample(pictures: Sequence[NDArray[Any]]) -> NDArray[Any]:
     pixels = np.concatenate([picture.reshape(-1, 3) for picture in pictures])
-    return pixels[:: max(1, len(pixels) // MATCHED_PIXELS)]
+    return np.asarray(np.random.default_rng(0).choice(pixels, MATCHED_PIXELS))
 
 
-def _light_and_cast(pixels: NDArray[Any]) -> NDArray[Any]:
-    light = np.percentile(pixels @ LUMA, (5, 25, 50, 75, 95))
+def _tone(pixels: NDArray[Any]) -> NDArray[Any]:
+    return np.asarray(np.percentile(pixels @ LUMA, (5, 25, 50, 75, 95)))
+
+
+def _cast(pixels: NDArray[Any]) -> NDArray[Any]:
     red, green, blue = pixels.mean(axis=0)
-    return np.array([*light, red - green, blue - green])
+    return np.array([red - green, blue - green]) / max(green, 0.01)
 
 
 def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:

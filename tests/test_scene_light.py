@@ -1,5 +1,6 @@
 import json
 import shutil
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -10,6 +11,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, grade, matching_grade
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
+from pocketmagpie.shot_object import Shot
 from pocketmagpie.state import open_folder
 
 BOX = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.4}
@@ -32,7 +34,7 @@ def test_the_grade_brings_a_picture_to_another_light(light):
     goal = grade(speckles(), Grade(**light))
     found = matching_grade([speckles()], [goal])
     left = np.abs(grade(speckles(), found) - goal).mean()
-    assert left < 0.4 * np.abs(speckles() - goal).mean()
+    assert left < 0.2 * np.abs(speckles() - goal).mean()
 
 
 def test_the_same_light_needs_no_grade():
@@ -108,13 +110,30 @@ def test_a_held_or_reversed_inset_is_measured(folder, held):
     assert pmag("scene-light", 1)["over"] == [1]
 
 
-@pytest.mark.parametrize("goal", [(0.05, 0.3), (0.6, 0.9)], ids=["night", "snow"])
-def test_grey_stays_grey_also_when_the_other_light_is_out_of_reach(goal):
-    def ramp(low, high):
-        return np.linspace(low, high, 3000)[:, None] * np.ones(3)
+@pytest.mark.parametrize("goal", [(0.02, 0.2), (0.8, 0.95)], ids=["night", "snow"])
+@pytest.mark.parametrize("noise", [0, 0.2])
+def test_grey_stays_grey_also_when_the_other_light_is_out_of_reach(goal, noise):
+    coloured = np.random.default_rng(1).normal(0, noise, (3000, 3))
+    mine = np.linspace(0.3, 0.9, 3000)[:, None] + coloured
+    found = matching_grade([mine], [np.linspace(*goal, 3000)[:, None] * np.ones(3)])
+    seen = grade(np.full(3, 0.5), found)
+    assert np.ptp(seen) < 0.15 * seen.mean()
 
-    found = matching_grade([ramp(0.1, 0.9)], [ramp(*goal)])
-    assert (found.warmth, found.tint) == (0, 0)
+
+def test_a_dark_scene_gives_its_cast_as_strongly_as_a_bright_one():
+    warm = Grade(warmth=0.8)
+    found = [
+        matching_grade([speckles() * light], [grade(speckles() * light, warm)]).warmth
+        for light in (0.2, 1)
+    ]
+    assert found == pytest.approx([0.8, 0.8], abs=0.15)
+
+
+def test_a_last_moment_of_a_clip_is_measured_there_and_not_at_its_start():
+    video = SimpleNamespace(start=0, duration=4, fps=30)
+    clip = SimpleNamespace(in_=3, out=4, speed=1, reverse=True, freeze=False)
+    shot = Shot(1, clip, None, video, 0)
+    assert 3.9 < shot.shown(0.5 / 30) < 4 - 1 / 30
 
 
 def test_every_shot_under_a_long_inset_counts(folder):

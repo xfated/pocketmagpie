@@ -60,7 +60,8 @@ class Shot(NamedTuple):
         return self.first_picture + played
 
     def shown(self, shot_time: Seconds) -> Seconds:
-        return self.first_picture if self.clip.freeze else self.due(shot_time)
+        due = self.first_picture if self.clip.freeze else self.due(shot_time)
+        return begin(due, self.video)
 
 
 def clip_of_inset(inset: Inset) -> Clip:
