@@ -17,7 +17,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import _dip_out, render_step
 from pocketmagpie.scan import library
-from pocketmagpie.sheets import whole_frames, whole_grid
+from pocketmagpie.sheets import first_frame, whole_frames, whole_grid
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then, Window, graph
@@ -294,6 +294,95 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
     assert Path(sheet["file"]).is_file()
     for arguments in (["frames"], ["frames", "c001", "--draft"]):
         assert CliRunner().invoke(app, arguments).exit_code != 0
+
+
+def drafts(folder):
+    return [path for path in folder.root.rglob("*.mp4") if "-draft-" in path.name]
+
+
+def stills_of_the_edit(*arguments):
+    sheet = pmag("frames", "--edit", *arguments)
+    return sheet["times"], cv2.imread(sheet["file"], cv2.IMREAD_GRAYSCALE)
+
+
+def still_at(at):
+    [time], picture = stills_of_the_edit("--start", at, "--end", at)
+    return time, picture[20:].astype(float)
+
+
+def test_stills_of_the_edit_need_no_draft(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    times, picture = stills_of_the_edit("--start", 0.4, "--end", 0.6, "--count", 6)
+    assert times == [0.4, 0.433, 0.467, 0.5, 0.533, 0.567]
+    assert picture.shape == (20 + 426, 6 * 240)
+    assert not drafts(folder)
+
+
+def test_a_still_in_a_mix_is_both_shots_and_is_the_drafts(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    alone = []
+    for clip in ({"clip": "c001", "in": 1}, {"clip": "c002", "in": 0}):
+        pmag("build", json.dumps({"clips": [clip | {"until": 1.1}]}))
+        alone.append(still_at(0.467)[1])
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    time, mixed = still_at(0.467)
+    before, after = alone
+    apart = after - before
+    share = np.sum((mixed - before) * apart) / np.sum(apart * apart)
+    assert np.abs(apart).mean() > 10
+    assert 0.1 < share < 0.9
+    assert np.abs(mixed - before - share * apart).mean() < 4
+
+    [video] = pmag("render", "--draft")["files"]
+    frame = first_frame(Path(video), (round(time * FPS) - 0.5) / FPS, [], (180, 320))
+    drafted = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (240, 426))
+    assert np.abs(mixed - drafted).mean() < 4
+
+
+def test_stills_of_the_edit_show_a_change_that_no_draft_has(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    pmag("render", "--draft")
+    made = drafts(folder)
+    _, mixed = still_at(0.467)
+    pmag("build", "--changes", '[{"set": "clips/1/then", "to": {"transition": "cut"}}]')
+    _, cut_over = still_at(0.467)
+    assert np.abs(mixed - cut_over).mean() > 4
+    assert drafts(folder) == made
+
+
+@pytest.mark.parametrize(
+    ("arguments", "says"),
+    [
+        (["c001", "--edit"], "give one of"),
+        (["--edit", "--draft"], "give one of"),
+        (["--edit", "--reference", "one"], "give one of"),
+        (["--edit", "--whole"], "--whole needs --draft"),
+    ],
+)
+def test_stills_of_the_edit_are_one_source_of_its_own(folder, arguments, says):
+    result = CliRunner().invoke(app, ["frames", *arguments])
+    assert result.exit_code != 0
+    assert says in result.stderr
+
+
+def test_stills_of_the_edit_without_an_edit_say_how_to_make_one(folder):
+    (folder.state / "project/edits/head.json").unlink()
+    result = CliRunner().invoke(app, ["frames", "--edit"])
+    assert result.exit_code == 1
+    assert "Fix: pmag assemble" in str(result.exception) + result.stderr
+
+
+def test_stills_of_the_edit_name_every_missing_cut_out(folder, monkeypatch):
+    around = {"around": {"at": [0.5, 0.5]}}
+    traces = [
+        {"effect": "trace", "from": start, "to": start + 0.3, "settings": around}
+        for start in (0.1, 0.7)
+    ]
+    build_two_shots(folder, monkeypatch, effects=traces)
+    result = CliRunner().invoke(app, ["frames", "--edit"])
+    assert result.exit_code == 1
+    assert result.stderr.count("has no saved cut-out. Fix:") == 2
+    assert "pmag draft makes the missing cut-outs by itself." in result.stderr
 
 
 def test_stills_of_the_whole_draft_are_eight_a_second_and_end_on_its_last_frame():

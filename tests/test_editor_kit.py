@@ -491,7 +491,15 @@ def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():
     assert front_matter_keys((AGENTS / "viewer.md").read_text())["tools"] == "Read"
     one_pass = kit_text(".claude/skills/one-pass/SKILL.md")
     assert "no 6 or more of the last `viewer` is open" in one_pass
-    assert "a `viewer` for each draft" in kit_text("CLAUDE.md")
+    assert "a `viewer` for the hard moves of the edit" in kit_text("CLAUDE.md")
+
+
+def test_the_hard_moves_are_right_before_the_first_draft():
+    build = kit_text(".claude/skills/build-edit/SKILL.md")
+    before = build.index("Get the hard moves right before the first draft")
+    assert before < build.index("`pmag draft --json`, then judge-draft")
+    assert "`pmag frames --edit --start" in build
+    assert "get its hard moves right" in kit_text(".claude/skills/one-pass/SKILL.md")
 
 
 def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():

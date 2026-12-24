@@ -398,6 +398,41 @@ def draft_sheet(
     return FrameSheet(file=file, length=total, times=times, seconds=[])
 
 
+EDIT_STILLS_HOLD_THE_RENDER_LOCK = (
+    "pmag frames is drawing stills of the edit. Fix: try again in a moment"
+)
+
+
+def edit_sheet(
+    folder: Folder, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    cut = load_revision(folder)
+    size, fps = _draft_format(folder)
+    total = _reel_length(cut, fps)
+    frames, times, _ = _stills("The edit", fps, total, start, end, count)
+    wanted = [int(frame) for frame in frames]
+    most_columns, box = whole_grid(size.width, size.height)
+    columns = min(most_columns, len(wanted))
+    step = render_step(folder, final=False)
+    settings = folder_settings(folder).health
+    with (
+        cancellable(step.stamps),
+        render_lock(step, settings, EDIT_STILLS_HOLD_THE_RENDER_LOCK),
+    ):
+        stills = reel_frames(folder, cut, size.format, wanted)
+        moments = [
+            (stills[frame].video, _moment(stills[frame].frame, fps), f"{time:.2f}s")
+            for frame, time in zip(wanted, times, strict=True)
+        ]
+        picture = _sheet(moments, columns, box, columns * box[0])
+    drawn = short_fingerprint(
+        [(stills[frame].video.name, stills[frame].frame) for frame in wanted]
+    )
+    name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
+    file = write_sheet(folder, name, picture)
+    return FrameSheet(file=file, length=total, times=times, seconds=[])
+
+
 class WholeDraft(State):
     files: list[str]
     length: Seconds

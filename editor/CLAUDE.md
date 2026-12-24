@@ -63,7 +63,7 @@ skill says how, and the other skills cover each part of the work.
 - Qwen, the video model on this Mac, watches the clips in the background and you read its
   notes (study-clips). Start clip-reader subagents only when the user asks for them, one at
   a time unless the user asks for more. They keep these rules. Start a `planner` for each plan without asking, and one `builder` for each path of the explore
-  skill, side by side, a `viewer` for each draft and a `reviewer` before the user gets a finished draft
+  skill, side by side, a `viewer` for the hard moves of the edit (build-edit) and for each draft, and a `reviewer` before the user gets a finished draft
   (judge-draft). Start no other subagent.
 - Before the watch queue, a render or any subagent, read `pmag health --json`. If `room`
   is false, start nothing heavy and tell the user in one line. Don't poll in a loop.

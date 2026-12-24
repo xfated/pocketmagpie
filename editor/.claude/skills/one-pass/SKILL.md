@@ -43,7 +43,8 @@ do each step; this one says what changes:
 
 ## 3. Build, then improve it in rounds
 
-Build the edit (build-edit), grade it and give it the pitch's look (grade), then render a draft.
+Build the edit (build-edit), grade it and give it the pitch's look (grade), get its hard moves right with
+no draft (build-edit, **After building**), then render a draft.
 Then each round:
 
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
