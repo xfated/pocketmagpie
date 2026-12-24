@@ -87,15 +87,25 @@ class CarryingShot(NamedTuple):
     seen: range
 
 
+class PicturesBetween(NamedTuple):
+    video: Path
+    source: Path
+    start: str
+    speed: Speed
+    filters: str
+    frames: int
+
+
 class Layer(NamedTuple):
     inset: Inset
     file: File
     first: int
     stop: int
+    playback: Playback
     stabilising: Stabilising | None = None
-    follow: FollowPath = ()
     number: int = 0
     carried_by: CarryingShot | None = None
+    between: PicturesBetween | None = None
 
     @property
     def shot(self) -> int | None:
@@ -1085,6 +1095,8 @@ def _cut_out_matte(
         whole = source_size(scene.folder, file, reads_original(file, scene.final))
         scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
         framed = stabilised(stabilising, 0, scaled) + framed
+        if run_up := -stabilising.reading.first:
+            framed = f"tpad=start={run_up}:start_mode=clone,{framed}"
     finished = finished_matte(mask, size, scene.fps)
     warmed_up = f",trim=start_frame={lead}" if lead else ""
     return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"
@@ -1502,7 +1514,7 @@ def _prepared(
         scene.fps,
         look,
         scene.final,
-        layer.inset.playback._replace(follow=layer.follow),
+        layer.playback,
         (on.first - layer.first, on.stop - on.first),
         gamma,
         layer.inset.moves,
@@ -1756,15 +1768,6 @@ def stack(
     return parts, label
 
 
-class PicturesBetween(NamedTuple):
-    video: Path
-    source: Path
-    start: str
-    speed: Speed
-    filters: str
-    frames: int
-
-
 class Fed(NamedTuple):
     in_: float
     file: File
@@ -1780,8 +1783,10 @@ def fed(on: Placed, fps: float) -> Fed:
     if inset.freeze:
         return Fed(inset.in_, on.layer.file, 0.0, 1)
     stabilising = on.layer.stabilising
-    offset = seek(inset.playback, span, fps, inset.out - inset.in_, stabilising)
-    return Fed(inset.in_, on.layer.file, offset, inset.speed, stabilising)
+    footage = inset.out - inset.in_
+    offset = seek(on.layer.playback, span, fps, footage, stabilising)
+    between = on.layer.between
+    return Fed(inset.in_, on.layer.file, offset, inset.speed, stabilising, between)
 
 
 def layers_of(
@@ -1809,6 +1814,7 @@ def layers_of(
                 files[inset.file],
                 first,
                 min(stop, total_frames),
+                inset.playback,
                 number=number,
             )
         )

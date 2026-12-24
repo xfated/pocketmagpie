@@ -50,11 +50,12 @@ def agreement(picture, filled):
         {},
         {"window": True},
         {"speed": 2, "reverse": True},
+        {"speed": 0.5},
         {"moves": [ZOOM]},
         {"moves": [{"move": "shake", "settings": {"amount": 0.03}}]},
         {"steady": {"smoothing": 0.5, "edges": "zoom"}},
     ],
-    ids=["plain", "window", "backwards", "zoom", "shake", "steady"],
+    ids=["plain", "window", "backwards", "slow", "zoom", "shake", "steady"],
 )
 def test_the_bright_parts_of_the_picture_show_wherever_it_moves(folder, more):
     picture = drawn(**more)
