@@ -266,9 +266,18 @@ def test_a_shot_frozen_at_the_end_of_a_fast_clip_shows_in_a_slow_format(folder):
     sheet = cv2.imread(pmag("contact-sheet", "--grade")["file"], cv2.IMREAD_GRAYSCALE)
     without_the_labels = sheet[100:2000]
     assert len(raw) == 10 * 180 * LONG_EDGE
-    box_has_left_the_last_picture = 160
-    assert max(raw) < box_has_left_the_last_picture
-    assert without_the_labels.max() < box_has_left_the_last_picture
+    dimmer_than_the_box = 160
+    assert max(raw) < dimmer_than_the_box
+    assert without_the_labels.max() < dimmer_than_the_box
+
+
+def test_a_picture_to_hold_at_the_end_of_a_fast_clip_is_read_in_a_slow_format(folder):
+    one_format_at(folder, 10)
+    hold = {"hold": 2.96, "enlarge": 1.1}
+    edit(shot(clip=SLOW_MOTION, in_=0.5, until=1, steady=hold))
+    said = CliRunner().invoke(app, ["render", "--draft"]).stderr
+    assert "ffmpeg read no picture" not in said
+    assert "shows too little of what the camera sees at `hold`" in said
 
 
 def test_a_shot_starts_on_the_frame_the_render_starts_it_on(folder):

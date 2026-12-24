@@ -2611,9 +2611,9 @@ def _held_picture(
     folder: Folder, stabilising: Stabilising, held: HeldPicture, source: Path
 ) -> camera_hold.Gray:
     fps = stabilising.fps
-    as_filmed = timing.on_reel_frames(timing.retime(1, 0, 1, fps), fps, making=False)
     at_the_moment = source, held.start, 1
-    pictures = _tracked_pictures(folder, stabilising, held, at_the_moment, as_filmed, 1)
+    frozen = compose.frozen(fps)
+    pictures = _tracked_pictures(folder, stabilising, held, at_the_moment, frozen, 1)
     still: camera_hold.Gray = pictures[0]
     return still
 
