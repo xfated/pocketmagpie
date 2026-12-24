@@ -7130,7 +7130,7 @@ def show_a_plan(
     """Show a whole plan."""
     found = load_plan(announced_folder(), id_)
     if as_json:
-        _print_json(found.model_dump())
+        _print_every_row(found.model_dump())
     else:
         say(found.text)
 
