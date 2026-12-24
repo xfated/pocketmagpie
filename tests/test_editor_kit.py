@@ -165,7 +165,12 @@ def test_the_kit_sends_a_long_edit_in_pieces_and_changes_only_what_differs():
     assert "more than 10,000 characters is refused" in build
     assert "`pmag build --outline`" in build and "`pmag build --show " in build
     assert "Never write the whole edit again" in build
-    assert "more than 10,000 characters is refused" in kit_text("CLAUDE.md")
+    always_read = kit_text("CLAUDE.md")
+    assert "more than 10,000 characters is refused" in always_read
+    assert "`pmag build --outline`" in always_read
+    assert (
+        "`pmag build --show " in always_read and "`pmag draft --changes " in always_read
+    )
     assert "pmag build --changes" in kit_text(".claude/skills/fix-comments/SKILL.md")
 
 
