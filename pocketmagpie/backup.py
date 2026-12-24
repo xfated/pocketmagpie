@@ -77,7 +77,7 @@ STATE_FOLDER = ".pocketmagpie"
 WORKFLOWS_NAME = "project/workflows.json"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
 CHUNK_BYTES = 1 << 20
-BEFORE_WORKFLOWS = 1
+FORMAT_BEFORE_WORKFLOWS = 1
 FILE_MODE = 0o644
 
 Source = Path | bytes
@@ -584,7 +584,7 @@ def import_all(
         if with_project:
             refuse_other_project(manifest)
         checked_names(archive, manifest)
-        if with_project and manifest.format == BEFORE_WORKFLOWS:
+        if with_project and manifest.format == FORMAT_BEFORE_WORKFLOWS:
             archive, manifest = stack.enter_context(in_this_layout(archive, manifest))
         with open(os.devnull, "wb") as discard:
             for name, entry in manifest.files.items():

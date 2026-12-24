@@ -292,4 +292,4 @@ def test_clean_takes_the_locks_in_the_order_that_a_final_render_does(
     monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
     monkeypatch.setattr(project, "locked", record)
     project.clean(folder, [], dry_run=False)
-    assert taken == ["edit.lock", "video.lock"]
+    assert taken == ["edit.lock", "video.lock", "video.lock"]

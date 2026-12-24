@@ -31,7 +31,7 @@ from pocketmagpie.state import (
 FIRST_ARTIFACTS = f"workflows/{FIRST_WORKFLOW}/artifacts"
 SET_ASIDE = "older-pmag"
 STILL_WORKING = (
-    "This folder must be moved to the new layout, and an older PocketMagpie is still "
+    "This folder must be moved to the new layout, and PocketMagpie is still "
     "working on it. Fix: wait until it is done or close it, then try again"
 )
 CANT_WRITE = (
@@ -40,7 +40,7 @@ CANT_WRITE = (
 )
 
 
-class Tracks(State):
+class OlderTrackList(State):
     current: WorkflowId = FIRST_WORKFLOW
     claude: WorkflowId | None = None
     tracks: list[Workflow]
@@ -54,7 +54,7 @@ class Tracks(State):
         )
 
 
-def new_name(name: str, known: set[str]) -> str:
+def name_in_new_layout(name: str, known: set[str]) -> str:
     match name.split("/"):
         case (
             ["library.json" | "tags.json"]
@@ -101,10 +101,10 @@ def _bring_over(state: Path) -> None:
         if OLDER_LAYOUT.isdisjoint(os.listdir(state)):
             return
         _refuse_work_in_progress(state)
-        known = _known_tracks(state)
+        known = _known_workflows(state)
         names = sorted(_old_names(state, known), key=_last_if_it_shows_an_older_layout)
         for name in names:
-            refuse_links(state / new_name(name, known))
+            refuse_links(state / name_in_new_layout(name, known))
             refuse_links(state / SET_ASIDE / name)
         _point_recipes_at_new_names(state, known)
         for name in names:
@@ -123,7 +123,7 @@ def _refuse_work_in_progress(state: Path) -> None:
         raise Busy(STILL_WORKING)
 
 
-def _known_tracks(state: Path) -> set[str]:
+def _known_workflows(state: Path) -> set[str]:
     places = (*state.glob("tracks/*"), *state.glob("workflows/*"))
     return {FIRST_WORKFLOW, *(path.name for path in places)}
 
@@ -136,7 +136,7 @@ def _old_names(state: Path, known: set[str]) -> Iterator[str]:
         inside = (path for path in place.rglob("*") if _is_kept(path))
         for path in [place] if place.is_file() else inside:
             name = path.relative_to(state).as_posix()
-            if top in OLDER_LAYOUT or new_name(name, known) != name:
+            if top in OLDER_LAYOUT or name_in_new_layout(name, known) != name:
                 yield name
 
 
@@ -145,13 +145,16 @@ def _is_kept(path: Path) -> bool:
 
 
 def _move(state: Path, name: str, known: set[str]) -> None:
-    old, new = state / name, state / new_name(name, known)
+    old, new = state / name, state / name_in_new_layout(name, known)
+    if not os.path.lexists(old):
+        # On exFAT and network disks macOS keeps a file's attributes in "._name" and moves both at once.
+        return
     content = _rewritten(state, name, known)
     if content is not None and (not new.exists() or new.read_bytes() == content):
         _write(new, content)
         old.unlink()
     elif os.path.lexists(new):
-        aside = _free_name(state / SET_ASIDE / name)
+        aside = _free_path(state / SET_ASIDE / name)
         aside.parent.mkdir(parents=True, exist_ok=True)
         old.rename(aside)
     else:
@@ -159,7 +162,7 @@ def _move(state: Path, name: str, known: set[str]) -> None:
         old.rename(new)
 
 
-def _free_name(path: Path) -> Path:
+def _free_path(path: Path) -> Path:
     numbered = (path.with_stem(f"{path.stem}-{number}") for number in count(2))
     return next(each for each in chain([path], numbered) if not os.path.lexists(each))
 
@@ -167,12 +170,12 @@ def _free_name(path: Path) -> Path:
 def _rewritten(state: Path, name: str, known: set[str]) -> bytes | None:
     old = state / name
     if name == "tracks.json":
-        return load_workflow_list(Tracks, old).as_workflows().file_bytes()
+        return load_workflow_list(OlderTrackList, old).as_workflows().file_bytes()
     if old.parent.name == "stamps" and old.suffix == ".json":
         with suppress(UserError):
             stamp = Stamp.load(old)
             made_in = old.parent.parent
-            made_in_now = (state / new_name(name, known)).parent.parent
+            made_in_now = (state / name_in_new_layout(name, known)).parent.parent
             stamp.outputs = [
                 os.path.relpath(_moved(state, made_in / output, known), made_in_now)
                 for output in stamp.outputs
@@ -183,7 +186,7 @@ def _rewritten(state: Path, name: str, known: set[str]) -> bytes | None:
 
 def _moved(state: Path, path: Path, known: set[str]) -> Path:
     name = os.path.relpath(os.path.normpath(path), state)
-    return Path(os.path.normpath(state / new_name(name, known)))
+    return Path(os.path.normpath(state / name_in_new_layout(name, known)))
 
 
 def _point_recipes_at_new_names(state: Path, known: set[str]) -> None:
@@ -195,7 +198,7 @@ def _point_recipes_at_new_names(state: Path, known: set[str]) -> None:
         if isinstance(value, list):
             return [renamed(each) for each in value]
         if isinstance(value, str) and value.startswith(prefix):
-            return prefix + new_name(value.removeprefix(prefix), known)
+            return prefix + name_in_new_layout(value.removeprefix(prefix), known)
         return value
 
     for path in (state / "recipes").glob("*.json"):

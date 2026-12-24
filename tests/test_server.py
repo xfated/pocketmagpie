@@ -1012,3 +1012,35 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_workflow_names(
     assert server._followed_reference(folder) == "scenic"
     (folder.artifacts / "brief.json").write_text("{")
     assert server._followed_reference(folder) == "scenic"
+
+
+def test_two_workflows_render_from_the_page_at_once(address, trip, monkeypatch):
+    project = {"folder": str(trip.root)}
+    started, go_on = [], threading.Event()
+
+    def make(folder, **_):
+        started.append(folder.workflow)
+        assert go_on.wait(5)
+        raise UserError("Drawn.")
+
+    monkeypatch.setattr(server, "render", make)
+    answers = []
+
+    def draft():
+        answers.append(post(address, "render", **project, confirmed=None)[1]["error"])
+
+    first = threading.Thread(target=draft)
+    first.start()
+    wait_for(lambda: len(started) == 1)
+    assert (
+        "already working"
+        in post(address, "render", **project, confirmed=None)[1]["error"]
+    )
+    assert post(address, "workflows/new", **project, name="Grand")[0] == 200
+    second = threading.Thread(target=draft)
+    second.start()
+    wait_for(lambda: len(started) == 2)
+    go_on.set()
+    first.join()
+    second.join()
+    assert (sorted(started), answers) == (["first", "grand"], ["Drawn."] * 2)

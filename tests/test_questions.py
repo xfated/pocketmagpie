@@ -121,7 +121,7 @@ def test_a_trial_leaves_the_project_as_it_was(folder):
     assert saved(folder) == before
     assert load_revision(folder) == cut
     assert not list((folder.output).glob("*"))
-    assert not list((folder.state / "cache/trials").iterdir())
+    assert not list((folder.state / "cache/trials").glob("*/*"))
 
 
 def test_an_options_edit_is_laid_over_the_shared_one(folder):

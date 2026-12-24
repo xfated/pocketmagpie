@@ -33,7 +33,7 @@ from pocketmagpie.state import (
 
 
 @pytest.fixture
-def old_project(tmp_path, monkeypatch):
+def one_workflow_project(tmp_path, monkeypatch):
     monkeypatch.delenv("PMAG_WORKFLOW", raising=False)
     root = tmp_path / "Trip"
     root.mkdir()
@@ -80,22 +80,24 @@ def chat_is_running(monkeypatch):
     )
 
 
-def test_reading_an_old_project_writes_nothing(pmag, old_project):
-    before = files(old_project)
-    assert pmag("active").stdout.startswith(f"Folder: {old_project.root}\n")
+def test_reading_an_old_project_writes_nothing(pmag, one_workflow_project):
+    before = files(one_workflow_project)
+    assert pmag("active").stdout.startswith(f"Folder: {one_workflow_project.root}\n")
     assert answered(pmag, "status")["workflow"] is None
     assert "workflow" not in answered(pmag, "active")
     [first] = answered(pmag, "workflow")["workflows"]
     assert (first["id"], first["current"], first["revision"]) == ("first", True, 1)
     assert pmag("workflow", "switch", "first").exit_code == 0
-    assert files(old_project) == before
+    assert files(one_workflow_project) == before
     folder = active_folder()
     assert folder.artifacts == folder.state / "workflows/first/artifacts"
     assert video_prefix(folder) == "trip"
     assert not workflows_path(folder.root).exists()
 
 
-def test_workflows_keep_the_video_apart_and_share_the_footage(pmag, old_project):
+def test_workflows_keep_the_video_apart_and_share_the_footage(
+    pmag, one_workflow_project
+):
     first = active_folder()
     assert answered(pmag, "workflow", "new", "Grand scenic")["workflow"] == {
         "id": "grand-scenic",
@@ -124,8 +126,10 @@ def test_workflows_keep_the_video_apart_and_share_the_footage(pmag, old_project)
     assert answered(pmag, "status")["workflow"]["id"] == "grand-scenic"
 
 
-def test_a_copy_starts_the_same_and_leaves_its_source_as_it_was(pmag, old_project):
-    before = files(old_project)
+def test_a_copy_starts_the_same_and_leaves_its_source_as_it_was(
+    pmag, one_workflow_project
+):
+    before = files(one_workflow_project)
     answered(pmag, "plan", "save", "The tide")
     answered(pmag, "workflow", "new", "Couple", "--copy")
     copy = active_folder()
@@ -137,12 +141,12 @@ def test_a_copy_starts_the_same_and_leaves_its_source_as_it_was(pmag, old_projec
     change_settings(copy, {"length": 45})
     add_revision(copy, cut, "set", [])
     assert load_revision(copy).revision == 2
-    after = files(old_project)
+    after = files(one_workflow_project)
     assert {name: after[name] for name in before} == before
 
 
 def test_claude_stays_on_its_workflow_when_the_user_switches(
-    pmag, old_project, monkeypatch
+    pmag, one_workflow_project, monkeypatch
 ):
     pmag("workflow", "new", "Grand")
     pmag("workflow", "switch", "First workflow")
@@ -161,28 +165,36 @@ def test_claude_stays_on_its_workflow_when_the_user_switches(
     assert active_folder().workflow == "grand"
 
 
-def test_a_new_chat_starts_on_the_workflow_of_the_user(pmag, old_project, monkeypatch):
+def test_a_new_chat_starts_on_the_workflow_of_the_user(
+    pmag, one_workflow_project, monkeypatch
+):
     pmag("workflow", "new", "Grand")
     chat_is_running(monkeypatch)
     pmag("workflow", "switch", "first")
-    assert saved_workflows(old_project.root).claude == "grand"
+    assert saved_workflows(one_workflow_project.root).claude == "grand"
     monkeypatch.setattr(chat, "require_claude", lambda: None)
     monkeypatch.setattr(chat, "start_app", lambda *args: None)
     monkeypatch.setattr(chat.tools, "run_attached", lambda *args: 0)
     chat.start(0, None)
-    assert saved_workflows(old_project.root).claude is None
+    assert saved_workflows(one_workflow_project.root).claude is None
 
 
-def test_a_command_stays_on_one_workflow(old_project):
-    workflows.new_workflow(old_project.root, "Grand", copy=False, chat_running=False)
+def test_a_command_stays_on_one_workflow(one_workflow_project):
+    workflows.new_workflow(
+        one_workflow_project.root, "Grand", copy=False, chat_running=False
+    )
     with recorded("render"):
         assert active_folder().workflow == "grand"
-        workflows.switch_workflow(old_project.root, "first", chat_running=False)
+        workflows.switch_workflow(
+            one_workflow_project.root, "first", chat_running=False
+        )
         assert active_folder().workflow == "grand"
     assert active_folder().workflow == "first"
 
 
-def test_a_conversation_of_one_workflow_keeps_it(pmag, old_project, monkeypatch):
+def test_a_conversation_of_one_workflow_keeps_it(
+    pmag, one_workflow_project, monkeypatch
+):
     pmag("workflow", "new", "Grand")
     pmag("workflow", "new", "Couple")
     monkeypatch.setenv("PMAG_WORKFLOW", "grand")
@@ -190,7 +202,7 @@ def test_a_conversation_of_one_workflow_keeps_it(pmag, old_project, monkeypatch)
     assert active_folder().workflow == "grand"
     answer = answered(pmag, "workflow", "switch", "first")
     assert "stays on its workflow" in answer["note"]
-    assert saved_workflows(old_project.root).claude is None
+    assert saved_workflows(one_workflow_project.root).claude is None
     assert active_folder().workflow == "grand"
     monkeypatch.setenv("PMAG_WORKFLOW", "gone")
     with pytest.raises(UserError, match="PMAG_WORKFLOW"):
@@ -198,7 +210,9 @@ def test_a_conversation_of_one_workflow_keeps_it(pmag, old_project, monkeypatch)
     assert pmag("workflow").exit_code == 0
 
 
-def test_one_command_can_work_on_another_workflow(pmag, old_project, monkeypatch):
+def test_one_command_can_work_on_another_workflow(
+    pmag, one_workflow_project, monkeypatch
+):
     as_claude(monkeypatch)
     made = answered(pmag, "workflow", "new", "Grand scenic", "--stay")
     assert made["current"]["id"] == "first"
@@ -217,42 +231,46 @@ def test_one_command_can_work_on_another_workflow(pmag, old_project, monkeypatch
     assert (
         "pmag draft --help" in pmag("--workflow", "grand-scenic", "draft", "-x").stderr
     )
-    logged = [a.command for a in activities(old_project)]
+    logged = [a.command for a in activities(one_workflow_project)]
     assert "grand" not in " ".join(logged)
     assert logged.count("brief --json") == 3
 
 
-def test_videos_are_listed_by_the_workflow_that_made_them(old_project):
+def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
     for name in ("Grand", "Grand scenic"):
-        workflows.new_workflow(old_project.root, name, copy=False, chat_running=False)
+        workflows.new_workflow(
+            one_workflow_project.root, name, copy=False, chat_running=False
+        )
     made = {
         "first": "trip-reel-r1-draft-0123abcd.mp4",
         "grand": "trip--grand-reel-r1-draft-0123abcd.mp4",
         "grand-scenic": "trip--grand-scenic-reel-r2b-draft-0123abcd.mp4",
     }
-    renders = old_project.output
+    renders = one_workflow_project.output
     renders.mkdir()
     (renders / "trip--gone-reel-r1-draft-0123abcd.mp4").write_bytes(b"video")
     for workflow, name in made.items():
-        folder = Folder(old_project.root, workflow)
+        folder = Folder(one_workflow_project.root, workflow)
         folder.output.mkdir(parents=True, exist_ok=True)
         (folder.output / name).write_bytes(b"video")
         assert workflow_of_video(folder, name) == workflow
         assert name in [video.name for video in rendered(folder, None).values()]
     for workflow in ("grand", "grand-scenic"):
-        listed = rendered(Folder(old_project.root, workflow), None)
+        listed = rendered(Folder(one_workflow_project.root, workflow), None)
         assert [path.name for path in listed] == [made[workflow]]
-    workflows.remove_workflow(old_project.root, "Grand", chat_running=False)
-    assert workflow_of_video(old_project, made["grand"]) == "grand"
+    workflows.remove_workflow(one_workflow_project.root, "Grand", chat_running=False)
+    assert workflow_of_video(one_workflow_project, made["grand"]) == "grand"
 
 
-def test_removing_a_workflow_deletes_nothing_and_it_comes_back(pmag, old_project):
+def test_removing_a_workflow_deletes_nothing_and_it_comes_back(
+    pmag, one_workflow_project
+):
     pmag("workflow", "new", "Grand")
     set_brief(active_folder(), {"mood": "big"})
     answer = answered(pmag, "workflow", "remove", "grand")
     assert answer["current"]["id"] == "first"
     assert "last workflow" in pmag("workflow", "remove", "first").stderr
-    assert brief(Folder(old_project.root, "grand")).mood == "big"
+    assert brief(Folder(one_workflow_project.root, "grand")).mood == "big"
     assert answered(pmag, "workflow", "new", "Grand")["workflow"]["id"] == "grand-2"
     pmag("workflow", "rename", "grand-2", "Big two")
     back = answered(pmag, "workflow", "restore", "grand", "--as", "Grander")
@@ -264,12 +282,12 @@ def test_removing_a_workflow_deletes_nothing_and_it_comes_back(pmag, old_project
     ]
 
 
-def test_workflow_names_stay_out_of_the_activity_log(pmag, old_project):
+def test_workflow_names_stay_out_of_the_activity_log(pmag, one_workflow_project):
     pmag("workflow", "new", "Secret wish")
     pmag("workflow", "rename", "Secret wish", "Other secret")
     pmag("workflow", "switch", "Secret nothing")
     pmag("workflow", "Secret")
-    lines = activities(old_project)
+    lines = activities(one_workflow_project)
     assert [line.command for line in lines][:2] == [
         "workflow new <text>",
         "workflow rename <text> <text>",
@@ -278,59 +296,61 @@ def test_workflow_names_stay_out_of_the_activity_log(pmag, old_project):
 
 
 @pytest.mark.parametrize("workflow", ["../x", "a/b", "A", "-a"])
-def test_an_id_that_could_leave_the_folder_is_refused(old_project, workflow):
+def test_an_id_that_could_leave_the_folder_is_refused(one_workflow_project, workflow):
     with pytest.raises(UserError):
-        Folder(old_project.root, workflow)
+        Folder(one_workflow_project.root, workflow)
     listed = [{"id": "first", "name": "First"}, {"id": workflow, "name": "Other"}]
-    workflows_path(old_project.root).write_text(
+    workflows_path(one_workflow_project.root).write_text(
         json.dumps({"current": workflow, "workflows": listed})
     )
     with pytest.raises(UserError, match=r"workflows.json is broken"):
         active_folder()
 
 
-def test_a_workflow_folder_that_is_a_link_is_refused(old_project, tmp_path):
-    workflows.new_workflow(old_project.root, "Grand", copy=False, chat_running=False)
-    os.symlink(tmp_path, old_project.state / "workflows/grand")
+def test_a_workflow_folder_that_is_a_link_is_refused(one_workflow_project, tmp_path):
+    workflows.new_workflow(
+        one_workflow_project.root, "Grand", copy=False, chat_running=False
+    )
+    os.symlink(tmp_path, one_workflow_project.state / "workflows/grand")
     with pytest.raises(UserError, match="is a link"):
         active_folder()
 
 
-def test_export_and_import_keep_the_workflows(pmag, old_project, tmp_path):
+def test_export_and_import_keep_the_workflows(pmag, one_workflow_project, tmp_path):
     pmag("workflow", "new", "Grand", "--copy")
-    before = files(old_project)
+    before = files(one_workflow_project)
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
-    (old_project.state / "workflows/grand/artifacts/brief.json").unlink()
+    workflows_path(one_workflow_project.root).unlink()
+    (one_workflow_project.state / "workflows/grand/artifacts/brief.json").unlink()
     result = pmag("import", zip_path, "--project")
     assert result.exit_code == 0, result.stderr
-    after = files(old_project)
+    after = files(one_workflow_project)
     assert after.pop("workflows.json") and before.pop("workflows.json")
     assert after == before
-    assert saved_workflows(old_project.root).open_ids() == ["first", "grand"]
+    assert saved_workflows(one_workflow_project.root).open_ids() == ["first", "grand"]
 
 
 def test_importing_adds_the_workflows_a_folder_does_not_have(
-    pmag, old_project, tmp_path
+    pmag, one_workflow_project, tmp_path
 ):
     pmag("workflow", "new", "Couple")
     set_brief(active_folder(), {"mood": "close"})
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
-    shutil.rmtree(old_project.state / "workflows/couple")
+    workflows_path(one_workflow_project.root).unlink()
+    shutil.rmtree(one_workflow_project.state / "workflows/couple")
     pmag("workflow", "new", "Other")
     for flags in (["--dry-run"], [], ["--replace"]):
         assert pmag("import", zip_path, "--project", *flags).exit_code == 0
         wanted = ["first", "other"] + ([] if flags == ["--dry-run"] else ["couple"])
-        kept = saved_workflows(old_project.root)
+        kept = saved_workflows(one_workflow_project.root)
         assert (kept.open_ids(), kept.current) == (wanted, "other")
-    assert brief(Folder(old_project.root, "couple")).mood == "close"
+    assert brief(Folder(one_workflow_project.root, "couple")).mood == "close"
 
 
 def test_claude_stops_when_the_user_removes_its_workflow(
-    pmag, old_project, monkeypatch
+    pmag, one_workflow_project, monkeypatch
 ):
     pmag("workflow", "new", "Grand")
     chat_is_running(monkeypatch)
@@ -344,7 +364,7 @@ def test_claude_stops_when_the_user_removes_its_workflow(
     assert active_folder().workflow == "first"
 
 
-def test_an_id_finds_its_workflow_before_a_name_does(pmag, old_project):
+def test_an_id_finds_its_workflow_before_a_name_does(pmag, one_workflow_project):
     for _ in range(2):
         pmag("workflow", "new", "Grand")
         pmag("workflow", "remove", "Grand")
@@ -356,22 +376,24 @@ def test_an_id_finds_its_workflow_before_a_name_does(pmag, old_project):
 
 @pytest.mark.parametrize("empty", [False, True])
 def test_an_imported_list_never_hides_a_project_that_was_there(
-    pmag, old_project, tmp_path, empty
+    pmag, one_workflow_project, tmp_path, empty
 ):
     pmag("workflow", "new", "Couple")
     pmag("workflow", "remove", "first")
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
     if empty:
-        shutil.rmtree(old_project.state)
-    workflows_path(old_project.root).unlink(missing_ok=True)
+        shutil.rmtree(one_workflow_project.state)
+    workflows_path(one_workflow_project.root).unlink(missing_ok=True)
     assert pmag("import", zip_path, "--project").exit_code == 0
-    kept = saved_workflows(old_project.root)
+    kept = saved_workflows(one_workflow_project.root)
     wanted = ("couple", ["couple"]) if empty else ("first", ["first", "couple"])
     assert (kept.current, kept.open_ids()) == wanted
 
 
-def test_a_restored_id_never_equals_the_name_of_another_workflow(pmag, old_project):
+def test_a_restored_id_never_equals_the_name_of_another_workflow(
+    pmag, one_workflow_project
+):
     pmag("workflow", "new", "Grand")
     pmag("workflow", "remove", "grand")
     pmag("workflow", "new", "Grand")
@@ -384,7 +406,7 @@ def test_a_restored_id_never_equals_the_name_of_another_workflow(pmag, old_proje
 
 @pytest.mark.parametrize("names", [["Work trip"], ["Work", "Work"]])
 def test_an_export_holds_a_workflow_whose_name_looks_like_scratch(
-    pmag, old_project, tmp_path, names
+    pmag, one_workflow_project, tmp_path, names
 ):
     for name in names[:-1]:
         pmag("workflow", "new", name)
@@ -393,28 +415,28 @@ def test_an_export_holds_a_workflow_whose_name_looks_like_scratch(
     set_brief(active_folder(), {"mood": "wild"})
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    shutil.rmtree(old_project.state)
+    shutil.rmtree(one_workflow_project.state)
     assert pmag("import", zip_path, "--project").exit_code == 0
     assert brief(active_folder()).mood == "wild"
 
 
 @pytest.mark.parametrize("others", [[], ["Grand"]])
 def test_a_lost_list_gets_the_first_workflows_name_back(
-    pmag, old_project, tmp_path, others
+    pmag, one_workflow_project, tmp_path, others
 ):
     pmag("workflow", "rename", "first", "Couple story")
     for name in others:
         pmag("workflow", "new", name)
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
+    workflows_path(one_workflow_project.root).unlink()
     assert pmag("import", zip_path, "--project").exit_code == 0
-    kept = saved_workflows(old_project.root)
+    kept = saved_workflows(one_workflow_project.root)
     assert [workflow.name for workflow in kept.workflows] == ["Couple story", *others]
 
 
 def test_a_removed_first_workflow_never_takes_the_name_of_an_open_one(
-    pmag, old_project, tmp_path
+    pmag, one_workflow_project, tmp_path
 ):
     pmag("workflow", "rename", "first", "Couple story")
     pmag("workflow", "new", "Grand")
@@ -422,50 +444,60 @@ def test_a_removed_first_workflow_never_takes_the_name_of_an_open_one(
     pmag("workflow", "new", "Couple story")
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
+    workflows_path(one_workflow_project.root).unlink()
     assert pmag("import", zip_path, "--project").exit_code == 0
-    names = [workflow.name for workflow in saved_workflows(old_project.root).workflows]
+    names = [
+        workflow.name
+        for workflow in saved_workflows(one_workflow_project.root).workflows
+    ]
     assert names == ["First workflow", "Grand", "Couple story"]
 
 
 def test_a_zip_with_a_workflow_name_that_could_fool_the_terminal_is_refused(
-    pmag, old_project, tmp_path
+    pmag, one_workflow_project, tmp_path
 ):
     pmag("workflow", "new", "Grand")
-    kept = saved_workflows(old_project.root)
+    kept = saved_workflows(one_workflow_project.root)
     kept.named("grand").name = "Gr\x1b[2Jand"
-    kept.save(workflows_path(old_project.root))
+    kept.save(workflows_path(one_workflow_project.root))
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
+    workflows_path(one_workflow_project.root).unlink()
     result = pmag("import", zip_path, "--project")
     assert "list of workflows is broken" in result.stderr
 
 
-def test_an_imported_workflow_never_shares_a_name(pmag, old_project, tmp_path):
+def test_an_imported_workflow_never_shares_a_name(pmag, one_workflow_project, tmp_path):
     pmag("workflow", "new", "Grand")
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
+    workflows_path(one_workflow_project.root).unlink()
     pmag("workflow", "rename", "first", "Grand")
     assert pmag("import", zip_path, "--project").exit_code == 0
-    names = [workflow.name for workflow in saved_workflows(old_project.root).workflows]
+    names = [
+        workflow.name
+        for workflow in saved_workflows(one_workflow_project.root).workflows
+    ]
     assert names == ["Grand", "Grand (2)"]
     assert "the id of another" in pmag("workflow", "remove", "grand").stderr
     for name, found in [("Grand", "first"), ("Grand (2)", "grand")]:
         assert answered(pmag, "workflow", "switch", name)["current"]["id"] == found
 
 
-def test_an_import_reports_no_list_that_it_did_not_write(pmag, old_project, tmp_path):
+def test_an_import_reports_no_list_that_it_did_not_write(
+    pmag, one_workflow_project, tmp_path
+):
     pmag("workflow", "rename", "first", "Couple")
     pmag("workflow", "rename", "Couple", "First workflow")
     zip_path = tmp_path / "kept.zip"
     assert pmag("export", zip_path, "--project").exit_code == 0
-    workflows_path(old_project.root).unlink()
+    workflows_path(one_workflow_project.root).unlink()
     assert answered(pmag, "import", zip_path, "--project")["added"] == []
 
 
-def test_workflows_with_swapped_names_and_ids_can_still_be_restored(pmag, old_project):
+def test_workflows_with_swapped_names_and_ids_can_still_be_restored(
+    pmag, one_workflow_project
+):
     pmag("workflow", "new", "2024")
     pmag("workflow", "new", "2025")
     pmag("workflow", "remove", "2024")

@@ -242,7 +242,7 @@ def test_files_with_impossible_facts_dont_stop_a_scan(folder, monkeypatch):
 )
 def test_a_damaged_library_is_refused(folder, name, value):
     file = {"id": "f_a", "path": "a.mp4", "copies": [], "kind": "video", name: value}
-    folder.state.mkdir()
+    folder.analysis.mkdir(parents=True)
     (folder.analysis / "library.json").write_text(json.dumps({"files": [file]}))
     with pytest.raises(UserError, match=f"broken at files.0.{name}"):
         scan(folder)

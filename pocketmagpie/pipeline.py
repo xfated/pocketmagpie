@@ -28,7 +28,7 @@ from pocketmagpie.assemble import (
     same_cut,
     uses_left_out,
 )
-from pocketmagpie.layout import new_name
+from pocketmagpie.layout import name_in_new_layout
 from pocketmagpie.machines import (
     JOB,
     NOTHING_RENDERS,
@@ -464,7 +464,9 @@ def _cause(log: list[Activity], input: str, since: datetime, own: str) -> Cause:
     place = "analysis" if logged in shared else own
     found = Cause(input=input)
     for entry in log[::-1]:
-        changed = {new_name(name, set()): at for name, at in entry.changed.items()}
+        changed = {
+            name_in_new_layout(name, set()): at for name, at in entry.changed.items()
+        }
         for name in (logged, f"{place}/{logged}"):
             at = changed.get(name)
             if at and at > (found.at or since):

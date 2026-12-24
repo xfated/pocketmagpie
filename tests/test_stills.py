@@ -250,7 +250,7 @@ def a_clip(**more):
 @pytest.fixture
 def decoding(tmp_path, monkeypatch):
     state = SimpleNamespace(
-        folder=SimpleNamespace(state=tmp_path / "state"),
+        folder=SimpleNamespace(analysis=tmp_path / "analysis"),
         seen=[],
         size=(480, 270),
         root=tmp_path,
@@ -277,7 +277,7 @@ def decoding(tmp_path, monkeypatch):
 
 def test_a_thumbnail_is_taken_from_the_middle_of_the_original_at_480_pixels(decoding):
     path = proxies.thumbnail(decoding.folder, a_clip())
-    assert path == decoding.root / "state/cache/thumbnails/p-abc.jpg"
+    assert path == decoding.root / "analysis/thumbnails/p-abc.jpg"
     [args] = decoding.seen
     assert args == (
         "-ss",
@@ -325,7 +325,7 @@ def test_a_still_is_taken_from_the_proxy_at_a_tenth_of_a_second_inside_the_clip(
     decoding, at, used
 ):
     path = proxies.still(decoding.folder, a_clip(), at)
-    assert path == decoding.root / f"state/cache/thumbnails/p-abc-{used}.jpg"
+    assert path == decoding.root / f"analysis/thumbnails/p-abc-{used}.jpg"
     [args] = decoding.seen
     assert args == (
         "-ss",

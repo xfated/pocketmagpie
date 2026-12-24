@@ -424,7 +424,7 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
         "clips": progress(folder).model_dump(),
-        "ours": folder.root in _stops,
+        "ours": bool(_stops_of(folder)),
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
     }
@@ -629,7 +629,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     return {
         "jobs": [_page_job(job) for job in jobs],
         "clips": progress(folder).model_dump(),
-        "ours": folder.root in _stops,
+        "ours": bool(_stops_of(folder)),
         "drafts": _numbered_drafts(folder, drafts),
         "shown": shown and shown.name,
         "newest": newest and newest.name,
@@ -1010,17 +1010,22 @@ def _tell_claude(folder: Folder, id_: int, was_waiting: bool) -> dict[str, str]:
 _stops: dict[Path, threading.Event] = {}
 
 
-def _stoppable[T](root: Path, work: Callable[[], T]) -> T:
+def _stops_of(folder: Folder) -> list[threading.Event]:
+    places = (folder.artifacts, folder.analysis)
+    return [_stops[place] for place in places if place in _stops]
+
+
+def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
     stop = threading.Event()
-    if _stops.setdefault(root, stop) is not stop:
-        raise Busy("The app is already working on this project.")
+    if _stops.setdefault(place, stop) is not stop:
+        raise Busy("The app is already working on this.")
     tools.stop.set(stop)
     try:
         return work()
     except KeyboardInterrupt:
         raise UserError("Stopped.") from None
     finally:
-        del _stops[root]
+        del _stops[place]
 
 
 class Render(InFolder):
@@ -1037,7 +1042,7 @@ def _render(asked: Render) -> dict[str, Any]:
             made = render(folder, final=final, confirmed=asked.confirmed)
         return made.model_dump()
 
-    return _stoppable(folder.root, work)
+    return _stoppable(folder.artifacts, work)
 
 
 def _made(name: str) -> tuple[Folder, Path]:
@@ -1240,8 +1245,9 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    if stop := _stops.get(folder.root):
-        stop.set()
+    if stops := _stops_of(folder):
+        for stop in stops:
+            stop.set()
         return {}
     with recorded("render --cancel"):
         found = pipeline.cancel_renders(folder)
@@ -1659,7 +1665,7 @@ def _prepare(asked: InFolder) -> dict[str, Any]:
         with recorded("proxies"):
             return make_proxies(folder).model_dump()
 
-    return _stoppable(folder.root, work)
+    return _stoppable(folder.analysis, work)
 
 
 class Removed(InFolder):

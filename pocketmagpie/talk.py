@@ -232,7 +232,7 @@ class Talk:
         self._queue: deque[Queued] = deque()
         self._worker: threading.Thread | None = None
         self._folder: Path | None = None
-        self._own: Path | None = None
+        self._artifacts: Path | None = None
         self._process: tools.Streaming | None = None
         self._stopped = threading.Event()
         self._turn_over = threading.Event()
@@ -250,7 +250,7 @@ class Talk:
                 for each in inbox.unread()
                 if each.is_in(folder)
             ]
-            working = self._worker is not None and self._own == folder.artifacts
+            working = self._worker is not None and self._artifacts == folder.artifacts
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
         return {
@@ -310,7 +310,7 @@ class Talk:
                 raise
 
     def _begin_turn(self, folder: Folder) -> None:
-        self._folder, self._own = folder.root, folder.artifacts
+        self._folder, self._artifacts = folder.root, folder.artifacts
         self._stopped, self._turn_over = threading.Event(), threading.Event()
 
     def _next_or_let_go(self, held: Any) -> Queued | None:
@@ -397,7 +397,7 @@ class Talk:
             ]
             dropped = [each.line.text for each in mine]
             self._queue = deque(each for each in self._queue if each not in mine)
-            if only and self._own != only.artifacts:
+            if only and self._artifacts != only.artifacts:
                 return dropped
             self._stopped.set()
             process = self._process

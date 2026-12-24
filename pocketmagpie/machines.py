@@ -212,9 +212,7 @@ def turn_at_rendering(
     ]
 
     def wait() -> None:
-        stopped = tools.stop.get()
-        if stopped and stopped.is_set():
-            raise KeyboardInterrupt
+        tools.stop_if_asked()
         while_waiting()
 
     with (

@@ -336,7 +336,7 @@ def test_a_final_render_writes_a_recipe_without_proxies_that_a_rebuild_matches(f
     assert recipe.video.final is True
     assert {each.role for each in recipe.inputs} == {"original", "song"}
     assert recipe.steps[-1].command == "pmag render --final"
-    proxy = next(folder.state.glob("proxies/*.mp4"))
+    proxy = next(folder.analysis.glob("proxies/*.mp4"))
     result = pmag("recipe", "rebuild", name, "--fresh")
     assert result["identical"] is True
     assert proxy.exists()
@@ -367,7 +367,7 @@ def test_a_fresh_rebuild_empties_what_a_render_reuses_and_nothing_else(folder, v
         (cache / name).mkdir(parents=True, exist_ok=True)
         (cache / name / "x").write_bytes(b"x")
     (cache / "hashes.json").write_bytes(b"{}")
-    proxy = next(folder.state.glob("proxies/*.mp4"))
+    proxy = next(folder.analysis.glob("proxies/*.mp4"))
     before = proxy.stat().st_mtime_ns
     assert pmag("recipe", "rebuild", video.name, "--fresh")["identical"] is True
     assert proxy.stat().st_mtime_ns != before

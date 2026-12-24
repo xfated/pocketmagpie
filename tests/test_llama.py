@@ -61,7 +61,7 @@ def test_a_mac_names_its_notes_from_the_mlx_model_alone(monkeypatch):
 
 def test_off_a_mac_the_notes_written_on_a_mac_still_count(monkeypatch, tmp_path):
     monkeypatch.setattr(watch, "_with_measured_camera", lambda _, result: result)
-    folder = SimpleNamespace(state=tmp_path)
+    folder = SimpleNamespace(analysis=tmp_path)
     part = watch.Part("k", tmp_path / "clip.mp4", "c001", 0, 1, (64, 96))
     mac = watch._cache_path(folder, part, own_source("darwin", monkeypatch))
     mac.parent.mkdir(parents=True)

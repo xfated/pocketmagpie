@@ -14,7 +14,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event
 from typing import NamedTuple
 
 import numpy as np
@@ -2600,7 +2600,12 @@ def _measure_against_held(
 
 
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
-_MAKING_PICTURES = Lock()
+# So the renders of a folder take turns at it.
+@contextmanager
+def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
+    lock = folder.state / "stamps/making-pictures.lock"
+    with locked(lock, math.inf, while_waiting=tools.stop_if_asked):
+        yield
 
 
 def _play[Made](
@@ -2613,7 +2618,7 @@ def _play[Made](
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     making = any(timing.MAKING_FILTER in option for option in options)
-    with _MAKING_PICTURES if making else nullcontext():
+    with _turn_at_making_pictures(folder) if making else nullcontext():
         return _play_or_from_the_start(folder, make, seeking, sources, options)
 
 

@@ -4,11 +4,12 @@ import shutil
 import zipfile
 from errno import EROFS
 from fcntl import LOCK_EX, LOCK_SH
+from pathlib import Path
 
 import pytest
 
 from pocketmagpie import backup, layout, state
-from pocketmagpie.layout import bring_over, new_name
+from pocketmagpie.layout import bring_over, name_in_new_layout
 from pocketmagpie.pipeline import _cause
 from pocketmagpie.state import (
     Activity,
@@ -204,7 +205,7 @@ def test_nothing_moves_while_an_older_pmag_works(trip, name, kind):
     before = files(trip)
     with (
         locked(running, kind=kind),
-        pytest.raises(Busy, match="older PocketMagpie"),
+        pytest.raises(Busy, match="still working on it"),
     ):
         Folder(trip)
     assert files(trip) == before
@@ -212,7 +213,9 @@ def test_nothing_moves_while_an_older_pmag_works(trip, name, kind):
     assert files(trip) == NOW
 
 
-def test_two_commands_that_open_it_at_once_move_it_once(trip, monkeypatch):
+def test_a_held_layout_lock_stops_a_move_and_a_second_move_changes_nothing(
+    trip, monkeypatch
+):
     monkeypatch.setattr(state, "PATIENCE", 0)
     lock = trip / ".pocketmagpie/stamps/layout.lock"
     descriptor = state._flock(lock)
@@ -286,7 +289,7 @@ def test_the_log_from_before_the_move_still_says_what_changed(trip):
 
 def test_names_of_the_new_layout_stay(trip):
     for name in [*NOW, "folder.json", "references/a.mp4", "project"]:
-        assert new_name(name, {"first", "grand"}) == name
+        assert name_in_new_layout(name, {"first", "grand"}) == name
 
 
 def test_an_older_export_is_imported_into_the_new_layout(pmag, trip, tmp_path):
@@ -316,3 +319,30 @@ def write_older_zip(path):
     with zipfile.ZipFile(path, "w") as older:
         for name, content in members.items():
             older.writestr(name, content)
+
+
+def test_a_companion_file_that_macos_moves_along_does_not_stop_the_move(
+    trip, monkeypatch
+):
+    place = trip / ".pocketmagpie"
+    put(place / "proxies/._f_1-a.mp4", "attributes")
+    put(place / "tracks/grand/._brief.json", "attributes")
+    rename, unlink = Path.rename, Path.unlink
+
+    def companion(path):
+        return path.with_name(f"._{path.name}")
+
+    def rename_both(path, target):
+        if companion(path).exists():
+            rename(companion(path), companion(Path(target)))
+        return rename(path, target)
+
+    def unlink_both(path, missing_ok=False):
+        if not path.name.startswith("._"):
+            unlink(companion(path), missing_ok=True)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "rename", rename_both)
+    monkeypatch.setattr(Path, "unlink", unlink_both)
+    bring_over(place)
+    assert {name for name in files(trip) if "/._" not in name} == NOW

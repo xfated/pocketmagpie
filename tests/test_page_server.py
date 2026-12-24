@@ -528,7 +528,7 @@ def test_the_page_is_told_which_jobs_the_owner_stopped(state, reason, shown, sto
 )
 def test_a_broken_file_does_not_empty_the_scenes(address, folder, name):
     place = folder.artifacts if name == "comments.json" else folder.state
-    place.mkdir(exist_ok=True)
+    place.mkdir(parents=True, exist_ok=True)
     (place / name).write_text("{")
     found = got(address, "/api/scenes")
     assert [each["clip"] for each in found["scenes"]] == ["c001", "c002", "c003"]

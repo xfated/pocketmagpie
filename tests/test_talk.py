@@ -507,7 +507,7 @@ def test_pressing_again_while_claude_is_busy_asks_once_and_wakes_again(
 def test_claude_gets_a_message_that_can_not_be_kept(folder, talking, listener):
     listener()
     talking.send(folder, "More animals")
-    folder.artifacts.mkdir(exist_ok=True)
+    folder.artifacts.mkdir(parents=True, exist_ok=True)
     (folder.artifacts / "talk.json").write_text("broken")
     assert [each.text for each in talk.read_from_page()] == ["More animals"]
 
@@ -551,7 +551,7 @@ def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
     talking.send(folder, "Two")
     terminal.kill()
     until(lambda: not chat.is_running())
-    folder.artifacts.mkdir(exist_ok=True)
+    folder.artifacts.mkdir(parents=True, exist_ok=True)
     (folder.artifacts / "talk.json").write_text("broken")
     with pytest.raises(UserError):
         talking.state(folder)
@@ -566,7 +566,7 @@ def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
 def test_a_move_that_can_not_be_saved_keeps_the_messages(folder, talking, listener):
     listener()
     talking.send(folder, "One")
-    folder.artifacts.mkdir(exist_ok=True)
+    folder.artifacts.mkdir(parents=True, exist_ok=True)
     (folder.artifacts / "talk.json").write_text("broken")
     with pytest.raises(UserError):
         talking.bring_from_terminal(folder)

@@ -32,6 +32,7 @@ from pocketmagpie import (
     pipeline,
     render,
     sheets,
+    timing,
 )
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
@@ -1219,6 +1220,18 @@ def picture_that_stays(made):
     return made
 
 
+def test_only_one_render_of_a_folder_makes_pictures_at_a_time(tmp_path, monkeypatch):
+    folder = open_folder(tmp_path)
+    lock = folder.state / "stamps/making-pictures.lock"
+    seen = []
+    monkeypatch.setattr(
+        render, "_play_or_from_the_start", lambda *_: seen.append(is_locked(lock))
+    )
+    for options in (["-vf", timing.MAKING_FILTER], ["-vf", "negate"]):
+        render._play(folder, run_tool, [], options)
+    assert seen == [True, False]
+
+
 def test_a_long_chain_shows_the_same_last_picture_that_stays_as_a_short_one(tmp_path):
     clip = picture_that_stays(tmp_path / "stays.mp4")
     folder = open_folder(tmp_path)
@@ -1955,7 +1968,7 @@ def test_a_render_waits_for_room_and_stops_when_memory_stays_short(folder, monke
     monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
     with pytest.raises(ShortOfMemory):
         render.render(folder, final=False)
-    assert not list(folder.state.glob("renders/**/*.mp4"))
+    assert not list(folder.output.glob("**/*.mp4"))
 
 
 def test_a_final_render_waits_for_room_before_taking_any_lock(folder, monkeypatch):
