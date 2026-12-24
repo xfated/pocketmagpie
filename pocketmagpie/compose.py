@@ -994,19 +994,38 @@ def _matted(
     size: tuple[int, int],
     framing: Through,
     file: File,
-    label: str,
+    number: int,
 ) -> str:
-    inset = on.layer.inset
+    inset, label = on.layer.inset, f"inset{number}_matte"
     assert inset.matte
     drawn_at = scene.frame if inset.matte_over == "frame" else size
     if mattes.cut_from_the_inset(inset.matte.matte):
         matte = _cut_out_matte(on, scene, size, framing, file, inset.matte)
+    elif mattes.made_from_the_picture(inset.matte.matte):
+        matte = _matte_of_the_picture(on, scene, size, framing, inset.matte, number)
     else:
         matte = _made_matte(on, scene, drawn_at, inset.matte, label)
     if not inset.within:
         return matte
     limit = _made_matte(on, scene, drawn_at, inset.within, f"{label}_within")
     return _darker_of(matte, limit, scene.fps, label)
+
+
+def _matte_of_the_picture(
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    mask: Mask,
+    number: int,
+) -> str:
+    ungraded = _drawn_in_its_box(
+        on, scene, size, framing, f"inset{number}_tones_", Look(preset=None), "", None
+    )
+    cache = scene.folder.state / "cache/effects"
+    frames = on.stop - on.first
+    drawn = drawn_matte(mask, size, scene.fps, frames, cache)
+    return f"[{number}:V:0]{ungraded},{drawn}{finished_matte(mask, size, scene.fps)}"
 
 
 def _made_matte(
@@ -1459,35 +1478,33 @@ def _printed(
     return f"{picture},{made}"
 
 
-def _chain(
-    on: Placed, scene: Scene, number: int, shot_first: int
-) -> tuple[str, str | None]:
+def _drawn_in_its_box(
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    label: str,
+    look: Look,
+    grading: str,
+    gamma: colour.Gamma | None,
+) -> str:
     layer = on.layer
     inset, file = layer.inset, layer.file
-    assert file.video
-    frames, skipped = on.stop - on.first, on.first - layer.first
-    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
-    crop = inset.crops.get(scene.format)
-    framing = _framing(inset, file, scene, crop, size)
     head, inner = prepare(
         scene.folder,
         file,
         framing.part,
         framing.surround.room(framing.size),
         scene.fps,
-        scene.look,
+        look,
         scene.final,
         inset.playback._replace(follow=layer.follow),
-        (skipped, frames),
-        inset.gamma,
+        (on.first - layer.first, on.stop - on.first),
+        gamma,
         inset.moves,
-        grading=colour.grade_filter(
-            scene.folder.state / "cache/grades", inset.grade, scene.grade
-        ),
+        grading=grading,
         stabilising=layer.stabilising,
     )
-    offset = on.first / scene.fps
-    label = "painted_" if inset.paint else f"inset{number}_"
     if framing.behind_the_whole_frame:
         mask = corner_mask(
             framing.surround, inner, scene.frame[1], scene.fps, scene.folder.state
@@ -1498,7 +1515,27 @@ def _chain(
     else:
         placing = fitted(size, framing.surround, framing.at, label)
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
-    drawn = f"{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    return f"{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+
+
+def _chain(
+    on: Placed, scene: Scene, number: int, shot_first: int
+) -> tuple[str, str | None]:
+    layer = on.layer
+    inset, file = layer.inset, layer.file
+    assert file.video
+    frames, skipped = on.stop - on.first, on.first - layer.first
+    offset = on.first / scene.fps
+    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
+    crop = inset.crops.get(scene.format)
+    framing = _framing(inset, file, scene, crop, size)
+    label = "painted_" if inset.paint else f"inset{number}_"
+    grading = colour.grade_filter(
+        scene.folder.state / "cache/grades", inset.grade, scene.grade
+    )
+    drawn = _drawn_in_its_box(
+        on, scene, size, framing, label, scene.look, grading, inset.gamma
+    )
     if inset.paint:
         assert scene.painted
         made = scene.painted(layer, drawn, size)
@@ -1515,7 +1552,7 @@ def _chain(
     outline = f"[inset{number}_outline]null"
     bare = ""
     if inset.matte:
-        matte = _matted(on, scene, size, framing, file, f"inset{number}_matte")
+        matte = _matted(on, scene, size, framing, file, number)
         cut_to_box = _cut_to_the_box(on, scene, shot_first)
         bare = matte + cut_to_box
         if colours_spread:

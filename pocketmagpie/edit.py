@@ -1251,9 +1251,9 @@ def _within_problem(each: Laid) -> str | None:
             "within needs a matte, which it limits. "
             "Fix: give it as matte, or leave out within"
         )
-    if mattes.cut_from_the_inset(each.within.matte):
+    if mattes.goes_with_the_picture(each.within.matte):
         return (
-            f"the {each.within.matte} matte is cut from the inset's own clip, so it "
+            f"the {each.within.matte} matte is made from the inset's own clip, so it "
             "can only be matte. Fix: swap matte and within"
         )
     return None
@@ -1363,9 +1363,9 @@ def _matte_over_problem(each: Laid) -> str | None:
             "the frame agree only for a box as large as the frame. "
             "Fix: leave out window"
         )
-    if mattes.cut_from_the_inset(each.matte.matte):
+    if mattes.goes_with_the_picture(each.matte.matte):
         return (
-            f"the {each.matte.matte} matte is cut from the inset's own clip, so it "
+            f"the {each.matte.matte} matte is made from the inset's own clip, so it "
             "lies where the picture does. Fix: leave out matte_over"
         )
     if isinstance(each.box.scale, list):

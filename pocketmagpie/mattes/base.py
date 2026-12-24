@@ -163,6 +163,14 @@ def cut_from_the_inset(name: str) -> bool:
     return bool(find(name).extra.get("cut_from_the_inset"))
 
 
+def made_from_the_picture(name: str) -> bool:
+    return bool(find(name).extra.get("made_from_the_picture"))
+
+
+def goes_with_the_picture(name: str) -> bool:
+    return cut_from_the_inset(name) or made_from_the_picture(name)
+
+
 def edge_is_soft(mask: Mask) -> bool:
     soft = find(mask.matte).extra.get("edge_is_soft")
     return bool(soft and soft(mask.settings))
