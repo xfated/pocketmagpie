@@ -335,7 +335,7 @@ def test_a_reference_is_added_under_a_free_name_and_shown_as_frames(
 
 
 def test_a_made_video_has_a_poster_frames_and_a_draft_number(address, empty):
-    made = empty.state / "renders/trip-reels_vertical-r1-draft-0123abcd.mp4"
+    made = empty.output / "trip-reels_vertical-r1-draft-0123abcd.mp4"
     made.parent.mkdir(parents=True)
     shutil.copy(SYNTHETIC / "landscape.mp4", made)
     head = Head(alternative="a", revision=1)
@@ -346,8 +346,8 @@ def test_a_made_video_has_a_poster_frames_and_a_draft_number(address, empty):
         command="build",
         settings=ProjectSettings(),
         clips=[clip],
-    ).save(empty.state / "project/edits/a/r0001.json")
-    head.save(empty.state / "project/edits/head.json")
+    ).save(empty.artifacts / "edits/a/r0001.json")
+    head.save(empty.artifacts / "edits/head.json")
     assert ask(address, f"/poster/{made.name}")[0] == 200
     assert ask(address, f"/film/{made.name}/1")[0] == 200
     review = got(address, "/api/review")
@@ -422,10 +422,10 @@ def a_draft(folder, revision, why):
         settings=ProjectSettings(),
         clips=[clip],
     )
-    cut.save(folder.state / f"project/edits/a/r000{revision}.json")
-    head.save(folder.state / "project/edits/head.json")
+    cut.save(folder.artifacts / f"edits/a/r000{revision}.json")
+    head.save(folder.artifacts / "edits/head.json")
     name = f"trip-reels_vertical-r{revision}-draft-0123abc{revision}.mp4"
-    made = folder.state / "renders" / name
+    made = folder.output / name
     made.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(SYNTHETIC / "landscape.mp4", made)
     return name, cut
@@ -495,7 +495,7 @@ def test_the_project_reads_each_reference_once(address, empty, monkeypatch):
 
 
 def test_a_video_of_one_frame_has_a_poster(address, empty):
-    made = empty.state / "renders/trip-reels_vertical-r1-draft-0123abcd.mp4"
+    made = empty.output / "trip-reels_vertical-r1-draft-0123abcd.mp4"
     made.parent.mkdir(parents=True)
     ffmpeg("-f", "lavfi", "-i", "color=red:s=64x36", "-frames:v", "1", made)
     status, headers, body = ask(address, f"/poster/{made.name}")
@@ -527,7 +527,7 @@ def test_the_page_is_told_which_jobs_the_owner_stopped(state, reason, shown, sto
     "name", ["picks.json", "notes.json", "moments.json", "comments.json"]
 )
 def test_a_broken_file_does_not_empty_the_scenes(address, folder, name):
-    place = folder.state / "project" if name == "comments.json" else folder.state
+    place = folder.artifacts if name == "comments.json" else folder.state
     place.mkdir(exist_ok=True)
     (place / name).write_text("{")
     found = got(address, "/api/scenes")

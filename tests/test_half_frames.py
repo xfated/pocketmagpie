@@ -57,7 +57,7 @@ def cut_with_shots_on_half_frames(folder, then, uses, places=THREE_SHOTS):
     for clip in clips[:2]:
         clip.then = then
     head = Head(alternative="a", revision=1)
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     Revision(
         **head.model_dump(),
         parent=None,

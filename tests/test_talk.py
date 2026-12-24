@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pocketmagpie import chat, inbox, shell, talk, tools, tracks
+from pocketmagpie import chat, inbox, shell, talk, tools, workflows
 from pocketmagpie.state import Folder, UserError, active_folder, open_folder
 
 FAKE = f"""#!{sys.executable}
@@ -20,7 +20,7 @@ text = sys.stdin.read()
 args = sys.argv[1:]
 with (here / "calls.jsonl").open("a") as calls:
     facts = dict(args=args, text=text, actor=os.environ["PMAG_ACTOR"], cwd=os.getcwd())
-    facts["track"] = os.environ["PMAG_TRACK"]
+    facts["workflow"] = os.environ["PMAG_WORKFLOW"]
     facts["pid"] = os.getpid()
     if text == "stubborn":
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -162,7 +162,7 @@ def test_a_problem_is_said_in_plain_words(claude, folder, talking, message, prob
 
 
 def test_a_session_that_is_gone_starts_a_new_one_once(claude, folder, talking):
-    talk.Conversation(session="gone").save(folder.state / "talk.json")
+    talk.Conversation(session="gone").save(folder.artifacts / "talk.json")
     talking.send(folder, "hello")
     assert said(talking, folder) == [("you", "hello"), ("claude", "Heard hello")]
     assert ["--resume" in call["args"] for call in claude()] == [True, False]
@@ -232,12 +232,12 @@ def test_a_message_can_hold_a_joined_emoji(claude, folder, talking):
     assert said(talking, folder)[0] == ("you", family)
 
 
-def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
+def test_each_workflow_has_its_own_conversation_and_claude_stays_on_its_workflow(
     claude, folder, talking
 ):
     talking.send(folder, "slow")
     until(claude)
-    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    workflows.new_workflow(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
     assert talking.state(reel) == {
         "lines": [],
@@ -251,15 +251,15 @@ def test_each_track_has_its_own_conversation_and_claude_stays_on_its_track(
     until(lambda: not talking.state(reel)["working"])
     assert said(talking, folder) == [("you", "slow"), ("claude", "Heard slow")]
     assert said(talking, reel) == [("you", "hello"), ("claude", "Heard hello")]
-    assert [call["track"] for call in claude()] == [folder.track, reel.track]
+    assert [call["workflow"] for call in claude()] == [folder.workflow, reel.workflow]
 
 
-def test_stop_and_a_broken_talk_leave_the_messages_of_other_tracks(
+def test_stop_and_a_broken_talk_leave_the_messages_of_other_workflows(
     claude, folder, talking
 ):
     talking.send(folder, "slow")
     until(claude)
-    tracks.new_track(folder.root, "Reel", copy=False, chat_running=False)
+    workflows.new_workflow(folder.root, "Reel", copy=False, chat_running=False)
     reel = active_folder()
     talking.send(folder, "for the first")
     talking.send(reel, "for the reel")
@@ -267,7 +267,7 @@ def test_stop_and_a_broken_talk_leave_the_messages_of_other_tracks(
     assert talking.stop(reel) == ["for the reel", "dropped"]
     assert talking.state(folder)["working"]
     talking.send(reel, "for the reel")
-    (folder.own / "talk.json").write_text("{")
+    (folder.artifacts / "talk.json").write_text("{")
     claude.go()
     until(lambda: len(talking.state(reel)["lines"]) == 2)
     assert said(talking, reel) == [
@@ -349,12 +349,12 @@ def test_a_conversation_cleared_in_the_terminal_is_not_the_one_carried_on(
     assert talk.conversation(folder).session == "after-clear"
 
 
-def test_the_conversation_goes_to_the_track_that_claude_was_on(
+def test_the_conversation_goes_to_the_workflow_that_claude_was_on(
     folder, talking, terminal
 ):
-    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    workflows.new_workflow(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
-    assert reel.track != folder.track
+    assert reel.workflow != folder.workflow
     talking.bring_from_terminal(reel)
     assert talk.conversation(reel).session is None
     assert talk.conversation(folder).session == terminal.session
@@ -415,7 +415,7 @@ def test_a_message_from_the_page_wakes_the_chat_in_the_terminal(
     assert (line["text"], line["waiting"]) == ("More animals", True)
 
     [read] = talk.read_from_page()
-    assert (read.text, read.track) == ("More animals", folder.track)
+    assert (read.text, read.workflow) == ("More animals", folder.workflow)
     assert said(talking, folder) == [("you", "More animals")]
     assert "waiting" not in talking.state(folder)["lines"][0]
     assert talk.read_from_page() == []
@@ -507,8 +507,8 @@ def test_pressing_again_while_claude_is_busy_asks_once_and_wakes_again(
 def test_claude_gets_a_message_that_can_not_be_kept(folder, talking, listener):
     listener()
     talking.send(folder, "More animals")
-    folder.own.mkdir(exist_ok=True)
-    (folder.own / "talk.json").write_text("broken")
+    folder.artifacts.mkdir(exist_ok=True)
+    (folder.artifacts / "talk.json").write_text("broken")
     assert [each.text for each in talk.read_from_page()] == ["More animals"]
 
 
@@ -551,11 +551,11 @@ def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
     talking.send(folder, "Two")
     terminal.kill()
     until(lambda: not chat.is_running())
-    folder.own.mkdir(exist_ok=True)
-    (folder.own / "talk.json").write_text("broken")
+    folder.artifacts.mkdir(exist_ok=True)
+    (folder.artifacts / "talk.json").write_text("broken")
     with pytest.raises(UserError):
         talking.state(folder)
-    (folder.own / "talk.json").unlink()
+    (folder.artifacts / "talk.json").unlink()
     talking.state(folder)
     assert [text for who, text in said(talking, folder) if who == "you"] == [
         "One",
@@ -566,11 +566,11 @@ def test_messages_of_a_closed_chat_stay_until_they_can_be_kept(
 def test_a_move_that_can_not_be_saved_keeps_the_messages(folder, talking, listener):
     listener()
     talking.send(folder, "One")
-    folder.own.mkdir(exist_ok=True)
-    (folder.own / "talk.json").write_text("broken")
+    folder.artifacts.mkdir(exist_ok=True)
+    (folder.artifacts / "talk.json").write_text("broken")
     with pytest.raises(UserError):
         talking.bring_from_terminal(folder)
-    (folder.own / "talk.json").unlink()
+    (folder.artifacts / "talk.json").unlink()
     assert said(talking, folder) == [("you", "One"), ("pmag", talk.CLOSED_IN_TERMINAL)]
 
 
@@ -599,17 +599,17 @@ def test_a_message_sent_again_while_the_move_fails_is_asked_once(
     assert [each.text for each in inbox.unread()] == ["One"]
 
 
-def test_a_message_for_a_track_that_can_not_be_saved_is_kept_by_the_move(
+def test_a_message_for_a_workflow_that_can_not_be_saved_is_kept_by_the_move(
     folder, talking, listener
 ):
-    tracks.new_track(folder.root, "Reel", copy=False, chat_running=True)
+    workflows.new_workflow(folder.root, "Reel", copy=False, chat_running=True)
     reel = active_folder()
-    reel.own.mkdir(parents=True, exist_ok=True)
-    (reel.own / "talk.json").write_text("broken")
+    reel.artifacts.mkdir(parents=True, exist_ok=True)
+    (reel.artifacts / "talk.json").write_text("broken")
     listener()
     talking.send(reel, "One")
     talking.bring_from_terminal(reel)
-    (reel.own / "talk.json").unlink()
+    (reel.artifacts / "talk.json").unlink()
     talking.state(reel)
     assert ("you", "One") in said(talking, reel)
 

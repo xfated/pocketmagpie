@@ -88,7 +88,7 @@ def levels(video: str) -> dict[str, float]:
 
 
 def quiet_song(folder):
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     ffmpeg("-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "3", song)
 
 
@@ -322,9 +322,7 @@ def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
     other = Shot(
         id="x1", file=list(found.lengths)[1], scores=scores, total=1, **{"in": 0}, out=1
     )
-    Shots(shots=[other], lengths=found.lengths).save(
-        folder.state / "project/shots.json"
-    )
+    Shots(shots=[other], lengths=found.lengths).save(folder.analysis / "shots.json")
     swapped = edit.swap(folder, 1, "x1")
     assert swapped.clips[0].shot == "x1"
     assert swapped.clips[0].sound == -9
@@ -350,7 +348,7 @@ def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monke
         *("-c:a", "aac", "-b:a", f"{presets(folder).audio.bitrate_kbps}k"),
         *("-movflags", "+faststart"),
     ]
-    song_hash = file_hash(folder.state / "project/audio/song.flac")
+    song_hash = file_hash(folder.artifacts / "audio/song.flac")
     sources = [song_hash, *(path.name for path in made)]
     old = fingerprint([*sources, *map(str, options), song.start])
     assert drafted.stem.endswith(old.removeprefix("b2:")[:8])
@@ -361,7 +359,7 @@ SONG_HERTZ = 220
 
 
 def sine_song(folder, amplitude=0.5):
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     source = f"sine=f={SONG_HERTZ}:d=3,volume={amplitude}"
     ffmpeg("-y", "-f", "lavfi", "-i", source, "-ac", "2", "-ar", 44100, song)
 
@@ -716,7 +714,7 @@ def test_inset_sound_is_part_of_the_key_that_ducks_the_song(folder, home, monkey
 
 def inset_reel(folder, spans, length):
     files = {file.id: file for file in scanned(folder).files}
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     return mix.Reel(folder, song, files, spans, length, 30)
 
 
@@ -1162,7 +1160,7 @@ def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch)
     beat = 60 / 128
     beats = [index * beat for index in range(6)]
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: (beats, [0]))
-    pmag("song", str(folder.state / "project/audio/song.flac"))
+    pmag("song", str(folder.artifacts / "audio/song.flac"))
     heard = sound_shot(until="3b", sound_before="1 beat", sound_after="1 beat")
     clips = [silent_shot("1b"), heard, silent_shot("4b")]
     built = pmag("build", json.dumps({"clips": clips}))

@@ -102,7 +102,7 @@ def test_a_project_keeps_its_copy_but_loses_the_library_facts(tmp_path):
     songs.take_kept(folder, "tune")
     assert songs.placed(folder) is not None
     remove("tune")
-    assert (folder.state / "project/audio/song.flac").read_bytes() == b"sound of tune"
+    assert (folder.artifacts / "audio/song.flac").read_bytes() == b"sound of tune"
     assert songs.placed(folder) is None
 
 

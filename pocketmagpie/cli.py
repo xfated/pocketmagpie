@@ -50,8 +50,8 @@ from pocketmagpie import (
     subjects,
     techniques,
     text_engine,
-    tracks,
     transitions,
+    workflows,
 )
 from pocketmagpie import captions as speech
 from pocketmagpie import fonts as font_set
@@ -234,7 +234,7 @@ from pocketmagpie.state import (
     folder_settings,
     mark_built,
     merge_settings,
-    on_track,
+    on_workflow,
     open_folder,
     printable,
     recorded,
@@ -368,10 +368,10 @@ _PRIVATE = {
     "comment",
     "comments",
 }
-_PRIVATE |= {"request-tool", "technique", "picks", "track"}
+_PRIVATE |= {"request-tool", "technique", "picks", "workflow"}
 _PRIVATE |= {"ask", "questions"}
-_TRACK_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
-_TRACK_FLAGS = {"--copy", "--as", "--json", "--"}
+_WORKFLOW_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
+_WORKFLOW_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort", "--remove"}
 _NUMBERED |= {"--pick", "--seconds", "--wait"}
@@ -440,14 +440,14 @@ _KNOWN_IN = {
 _SPAN = re.compile(r"[\d.]+-[\d.]+")
 
 
-def _without_track(args: list[str]) -> list[str]:
-    if args[:1] == ["--track"]:
+def _without_workflow(args: list[str]) -> list[str]:
+    if args[:1] == ["--workflow"]:
         return args[2:]
-    return args[1:] if args and args[0].startswith("--track=") else args
+    return args[1:] if args and args[0].startswith("--workflow=") else args
 
 
 def _first_word(args: list[str]) -> str:
-    args = _without_track(args)
+    args = _without_workflow(args)
     words = args[1:] if args[:1] == ["--"] else args  # As Click reads it.
     return words[0] if words else ""
 
@@ -466,18 +466,20 @@ def _variant_word(arg: str, previous: str) -> bool:
     )
 
 
-def _logged_track(args: list[str]) -> str:
+def _logged_workflow(args: list[str]) -> str:
     kept = [
-        arg if arg in _TRACK_FLAGS or (not place and arg in _TRACK_WORDS) else "<text>"
+        arg
+        if arg in _WORKFLOW_FLAGS or (not place and arg in _WORKFLOW_WORDS)
+        else "<text>"
         for place, arg in enumerate(args[1:])
     ]
-    return shlex.join(["track", *kept]).replace("'<text>'", "<text>")
+    return shlex.join(["workflow", *kept]).replace("'<text>'", "<text>")
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
-    args = _without_track(args)
-    if args[:1] == ["track"]:
-        return _logged_track(args)
+    args = _without_workflow(args)
+    if args[:1] == ["workflow"]:
+        return _logged_workflow(args)
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
@@ -560,11 +562,11 @@ def _usage(group: str) -> str:
             "That isn't a picks command. Fix: pmag picks --help, and quote the text "
             "of --why"
         )
-    if group == "track":
+    if group == "workflow":
         return (
-            "That isn't `track [list]`, `track new <name> [--copy]`, `track switch "
-            "<name>`, `track rename <name> <new name>`, `track remove <name>` or "
-            "`track restore <name>`. Fix: quote a name of more than one word"
+            "That isn't `workflow [list]`, `workflow new <name> [--copy]`, `workflow switch "
+            "<name>`, `workflow rename <name> <new name>`, `workflow remove <name>` or "
+            "`workflow restore <name>`. Fix: quote a name of more than one word"
         )
     if group == "variant":
         return (
@@ -654,7 +656,7 @@ def prints_json(args: Iterable[str]) -> bool:
 def announced_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
     if announce and not _announced.get() and not _printing_json.get():
-        say(f"Folder: {tilde(folder.root)}{tracks.folder_line_end(folder)}")
+        say(f"Folder: {tilde(folder.root)}{workflows.folder_line_end(folder)}")
         _announced.set(True)
     return folder
 
@@ -782,12 +784,12 @@ briefs = typer.Typer(
     help="What the owner wants from this folder's video, as they confirmed it.",
 )
 app.add_typer(briefs, name="brief")
-track_group = typer.Typer(
+workflow_group = typer.Typer(
     cls=ListByDefault,
-    help="Separate videos from the same footage: each track has its own brief, song, "
+    help="Separate videos from the same footage: each workflow has its own brief, song, "
     "settings, pitches, cut and drafts.",
 )
-app.add_typer(track_group, name="track")
+app.add_typer(workflow_group, name="workflow")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 moments = typer.Typer(
@@ -878,17 +880,17 @@ def _open_the_shell(ctx: typer.Context) -> None:
 
 
 @contextmanager
-def _on_this_track_only(track: str) -> Iterator[None]:
-    if not track:
-        raise UserError("--track needs an id. Fix: see pmag track")
-    before = os.environ.get("PMAG_TRACK")
-    os.environ["PMAG_TRACK"] = track
+def _on_this_workflow_only(workflow: str) -> Iterator[None]:
+    if not workflow:
+        raise UserError("--workflow needs an id. Fix: see pmag workflow")
+    before = os.environ.get("PMAG_WORKFLOW")
+    os.environ["PMAG_WORKFLOW"] = workflow
     try:
         yield
     finally:
-        os.environ.pop("PMAG_TRACK", None)
+        os.environ.pop("PMAG_WORKFLOW", None)
         if before is not None:
-            os.environ["PMAG_TRACK"] = before
+            os.environ["PMAG_WORKFLOW"] = before
 
 
 @app.callback()
@@ -903,17 +905,17 @@ def main(
             help="Print the version and exit.",
         ),
     ] = False,
-    track: Annotated[
+    workflow: Annotated[
         str | None,
         typer.Option(
-            help="Work on this track in this command only, by its id from pmag track. "
-            "Several tracks can be worked on at the same time this way.",
+            help="Work on this workflow in this command only, by its id from pmag workflow. "
+            "Several workflows can be worked on at the same time this way.",
         ),
     ] = None,
 ) -> None:
     """Turn camera footage and a song into finished reels."""
-    if track is not None:
-        ctx.with_resource(_on_this_track_only(track))
+    if workflow is not None:
+        ctx.with_resource(_on_this_workflow_only(workflow))
     if ctx.invoked_subcommand is None:
         _open_the_shell(ctx)
 
@@ -1139,8 +1141,8 @@ def _setup_line(label: str, value: Any, default: Any = None) -> str:
 def active(as_json: Json = False) -> None:
     """Show the folder you are working on, and the settings in use."""
     folder = announced_folder()
-    shown = tracks.shown_tracks(folder)
-    setup = _setup(folder.root) | (shown if shown["track"] else {})
+    shown = workflows.shown_workflows(folder)
+    setup = _setup(folder.root) | (shown if shown["workflow"] else {})
     if as_json:
         _print_json(setup)
         return
@@ -1165,10 +1167,10 @@ def status(as_json: Json = False) -> None:
     watched = watching.status_line(folder)
     memory = health.now(folder).line
     if as_json:
-        track = tracks.shown_tracks(folder)["track"]
+        workflow = workflows.shown_workflows(folder)["workflow"]
         _print_json(
             result.model_dump(mode="json")
-            | {"watching": watched, "health": memory, "track": track}
+            | {"watching": watched, "health": memory, "workflow": workflow}
         )
         return
     _print_steps(result.steps, "  ")
@@ -3271,7 +3273,7 @@ def rebuild_video(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare."""
+    """Make the video again from its recipe, into rebuilt in the folder of drafts, and compare."""
     result = pipeline.rebuild(announced_folder(), video, fresh)
     if as_json:
         _print_json(result.model_dump(mode="json"))
@@ -6217,10 +6219,10 @@ def _say_how_to_use_picture(what_happened: str, picture: Path) -> None:
     )
 
 
-TrackName = Annotated[str, typer.Argument(help="Its name, or its id.")]
+WorkflowName = Annotated[str, typer.Argument(help="Its name, or its id.")]
 
 
-def _print_track(done: dict[str, Any], words: str, as_json: bool) -> None:
+def _print_workflow(done: dict[str, Any], words: str, as_json: bool) -> None:
     if as_json:
         _print_json(done)
         return
@@ -6229,7 +6231,7 @@ def _print_track(done: dict[str, Any], words: str, as_json: bool) -> None:
         say(done["note"])
 
 
-def _track_line(row: dict[str, Any]) -> str:
+def _workflow_line(row: dict[str, Any]) -> str:
     facts = [
         "no cut" if row["clips"] is None else f"{row['clips']} clips",
         f"{row['drafts'] or 0} drafts",
@@ -6241,27 +6243,27 @@ def _track_line(row: dict[str, Any]) -> str:
     return f"{mark} {row['name']} ({row['id']}): {', '.join(facts)}"
 
 
-@track_group.command("list")
-def list_tracks(as_json: Json = False) -> None:
-    """Show the tracks of the folder, and which one the user is on."""
-    found = tracks.listing(active_root())
+@workflow_group.command("list")
+def list_workflows(as_json: Json = False) -> None:
+    """Show the workflows of the folder, and which one the user is on."""
+    found = workflows.listing(active_root())
     if as_json:
         _print_json(found)
         return
-    for row in found["tracks"]:
-        say(_track_line(row))
+    for row in found["workflows"]:
+        say(_workflow_line(row))
     if found["removed"]:
         say("Removed: " + ", ".join(each["name"] for each in found["removed"]))
 
 
-@track_group.command("new")
-def make_track(
+@workflow_group.command("new")
+def make_workflow(
     name: str,
     copy: Annotated[
         bool,
         typer.Option(
             "--copy",
-            help="Start with this track's brief, song, settings, pitches and cut.",
+            help="Start with this workflow's brief, song, settings, pitches and cut.",
         ),
     ] = False,
     stay: Annotated[
@@ -6269,8 +6271,8 @@ def make_track(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Make a track and open it. Notes, shots and proxies are shared by all."""
-    done = tracks.new_track(
+    """Make a workflow and open it. Notes, shots and proxies are shared by all."""
+    done = workflows.new_workflow(
         active_root(),
         name,
         copy=copy,
@@ -6278,46 +6280,46 @@ def make_track(
         stay=stay,
     )
     made = "Made" if stay else "Made and opened"
-    _print_track(done, f"{made} {done['track']['name']}.", as_json)
+    _print_workflow(done, f"{made} {done['workflow']['name']}.", as_json)
 
 
-@track_group.command("switch")
-def switch_track(name: TrackName, as_json: Json = False) -> None:
-    """Open another track."""
-    done = tracks.switch_track(
+@workflow_group.command("switch")
+def switch_workflow(name: WorkflowName, as_json: Json = False) -> None:
+    """Open another workflow."""
+    done = workflows.switch_workflow(
         active_root(), name, chat_running=chat.is_running_in_a_terminal()
     )
-    _print_track(done, f"Now on {done['current']['name']}.", as_json)
+    _print_workflow(done, f"Now on {done['current']['name']}.", as_json)
 
 
-@track_group.command("rename")
-def rename_track(name: TrackName, new_name: str, as_json: Json = False) -> None:
-    """Give a track another name."""
-    done = tracks.rename_track(active_root(), name, new_name)
-    _print_track(done, f"Renamed to {done['track']['name']}.", as_json)
+@workflow_group.command("rename")
+def rename_workflow(name: WorkflowName, new_name: str, as_json: Json = False) -> None:
+    """Give a workflow another name."""
+    done = workflows.rename_workflow(active_root(), name, new_name)
+    _print_workflow(done, f"Renamed to {done['workflow']['name']}.", as_json)
 
 
-@track_group.command("remove")
-def remove_track(name: TrackName, as_json: Json = False) -> None:
-    """Take a track off the list. Nothing on disk is deleted."""
-    done = tracks.remove_track(
+@workflow_group.command("remove")
+def remove_workflow(name: WorkflowName, as_json: Json = False) -> None:
+    """Take a workflow off the list. Nothing on disk is deleted."""
+    done = workflows.remove_workflow(
         active_root(), name, chat_running=chat.is_running_in_a_terminal()
     )
-    words = f"Removed {done['track']['name']}. Now on {done['current']['name']}."
-    _print_track(done, words, as_json)
+    words = f"Removed {done['workflow']['name']}. Now on {done['current']['name']}."
+    _print_workflow(done, words, as_json)
 
 
-@track_group.command("restore")
-def restore_track(
-    name: TrackName,
+@workflow_group.command("restore")
+def restore_workflow(
+    name: WorkflowName,
     as_name: Annotated[
         str | None, typer.Option("--as", help="Bring it back under this name.")
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Bring a removed track back."""
-    done = tracks.restore_track(active_root(), name, as_name)
-    _print_track(done, f"Brought back {done['track']['name']}.", as_json)
+    """Bring a removed workflow back."""
+    done = workflows.restore_workflow(active_root(), name, as_name)
+    _print_workflow(done, f"Brought back {done['workflow']['name']}.", as_json)
 
 
 @pictures.command("from-clip")
@@ -7602,7 +7604,8 @@ def inbox_(
         return
     found = read_from_page() if actor() == "claude" else inbox.unread()
     rows = [
-        each.model_dump(mode="json", include={"text", "track", "at"}) for each in found
+        each.model_dump(mode="json", include={"text", "workflow", "at"})
+        for each in found
     ]
     if as_json:
         _print_json({"messages": rows})
@@ -8002,7 +8005,7 @@ def _queue_folder(given: Path | None, only_all: bool) -> Folder:
     root = given.expanduser().resolve()
     if root != config().active_folder:
         raise UserError("Only the user chooses the folder. Fix: pmag open <path>")
-    return on_track(root)
+    return on_workflow(root)
 
 
 @app.command("watch")

@@ -19,7 +19,6 @@ from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
 from pocketmagpie.motion import MotionStep
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import (
     clips,
     kept_clips,
@@ -118,7 +117,7 @@ def folder(tmp_path, trip):
         )
         for name, clip, a, b in places
     ]
-    Shots(shots=shots, lengths={}).save(project_folder(folder) / "shots.json")
+    Shots(shots=shots, lengths={}).save(folder.artifacts / "shots.json")
     return folder
 
 
@@ -178,8 +177,8 @@ def test_the_small_copy_has_the_settings_no_sound_and_is_deleted_afterwards(fold
     assert stream["r_frame_rate"] == "4/1"
     assert audio == b""
     assert not job.video.exists()
-    assert list((folder.state / "cache/watch").glob("*.mp4")) == []
-    assert list((folder.state / "cache/watch").glob("work-*")) == []
+    assert list((folder.analysis / "watch").glob("*.mp4")) == []
+    assert list((folder.analysis / "watch").glob("work-*")) == []
 
 
 def test_times_come_back_in_seconds_of_the_clip_and_those_outside_the_part_are_dropped(
@@ -325,7 +324,7 @@ def test_a_reply_that_is_not_valid_is_asked_again_once_and_is_not_saved_as_faile
     assert first.notes is None
     assert second.failed is None
     assert second.notes.camera.startswith("static ")
-    assert len(list((folder.state / "cache/watch").glob("*.json"))) == 1
+    assert len(list((folder.analysis / "watch").glob("*.json"))) == 1
     again = watch_clip(folder, "c001", 0, 2, Fake())
     assert [each.failed for each in again] == [None, None]
     assert [each.watched for each in again] == [True, False]
@@ -353,12 +352,12 @@ def test_the_same_part_twice_is_watched_once_and_each_result_is_kept_by_its_part
     found = watch.watch_parts(folder, [*short, *long, *short], fake)
     assert [each.notes.mood for each in found] == ["1.0 s", "1.5 s", "1.0 s"]
     assert [len(batch) for batch in fake.batches] == [2]
-    for path in (folder.state / "cache/watch").glob("*.json"):
+    for path in (folder.analysis / "watch").glob("*.json"):
         saved = watch.ClipResult.load(path)
         assert saved.notes.mood == (
             "1.0 s" if "-0.000-1.000-" in path.name else "1.5 s"
         )
-    assert len(list((folder.state / "cache/watch").glob("*.json"))) == 2
+    assert len(list((folder.analysis / "watch").glob("*.json"))) == 2
 
 
 def test_windows_that_become_the_same_part_are_watched_once(folder):
@@ -420,13 +419,13 @@ def test_a_part_that_was_watched_is_not_watched_again(folder):
     assert kept.notes == made.notes
     assert (second.batches, second.checked) == ([], 0)
     assert first.checked == 1
-    [name] = [path.name for path in (folder.state / "cache/watch").glob("*.json")]
+    [name] = [path.name for path in (folder.analysis / "watch").glob("*.json")]
     assert name.startswith(f"{library(folder).files[0].id}-0.000-1.000-")
 
 
 def test_a_kept_part_becomes_the_newest_file_of_the_cache(folder):
     watch_clip(folder, "c001", 0, 1, Fake())
-    [path] = (folder.state / "cache/watch").glob("*.json")
+    [path] = (folder.analysis / "watch").glob("*.json")
     os.utime(path, (1, 1))
     watch_clip(folder, "c001", 0, 1, Fake())
     assert path.stat().st_mtime > 1_000_000
@@ -647,7 +646,7 @@ def test_the_cache_name_has_the_part_and_twelve_characters_of_what_it_depends_on
     folder,
 ):
     watch_clip(folder, "c001", 0, 1, Fake())
-    [name] = [path.name for path in (folder.state / "cache/watch").glob("*.json")]
+    [name] = [path.name for path in (folder.analysis / "watch").glob("*.json")]
     assert len(name.rsplit("-", 1)[1].removesuffix(".json")) == 12
     assert "b2:" not in name
 
@@ -658,7 +657,7 @@ def test_a_part_with_no_length_is_refused_and_a_photo_is_not_a_clip(folder):
 
 
 def test_there_must_be_shots_to_watch_the_best_ones(folder):
-    Shots(shots=[], lengths={}).save(project_folder(folder) / "shots.json")
+    Shots(shots=[], lengths={}).save(folder.artifacts / "shots.json")
     with pytest.raises(UserError, match="no shots to watch. Fix: pmag analyse"):
         watch.top_parts(folder, None)
 
@@ -805,7 +804,7 @@ def test_all_watches_every_clip_once_with_the_parts_of_its_shots(folder):
 
 
 def test_a_clip_without_shots_is_watched_whole(folder):
-    (project_folder(folder) / "shots.json").unlink()
+    (folder.artifacts / "shots.json").unlink()
     found = watch.watch_all(folder, Fake())
     assert [(each.clip, each.start) for each in found.parts] == [
         ("c001", 0),
@@ -870,7 +869,7 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
     folder, monkeypatch
 ):
     pmag("set-folder", "watch.margin=0", "watch.max_seconds=1")
-    saved_shots = project_folder(folder) / "shots.json"
+    saved_shots = folder.artifacts / "shots.json"
     shots = Shots.load(saved_shots)
     shots.shots[1].in_, shots.shots[1].out = 0.6, 1.8
     shots.save(saved_shots)
@@ -899,7 +898,7 @@ def test_the_best_part_of_every_clip_is_watched_first_then_the_rest_in_runs(
 
 
 def test_without_shots_the_best_part_is_the_middle_one(folder, monkeypatch):
-    (project_folder(folder) / "shots.json").unlink()
+    (folder.artifacts / "shots.json").unlink()
     pmag("set", "exclude_clips=c002")
     pmag("set-folder", "watch.max_seconds=1")
     monkeypatch.setattr(watch, "WATCH_PARTS_PER_RUN", 1)
@@ -1183,7 +1182,7 @@ def test_a_clip_with_more_than_a_hundred_shots_is_watched_in_merged_parts(
         )
         for number in range(120)
     ]
-    Shots(shots=many, lengths={}).save(project_folder(folder) / "shots.json")
+    Shots(shots=many, lengths={}).save(folder.artifacts / "shots.json")
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     found = watch.watch_all(folder, Fake())
     assert found.failed == {}
@@ -1524,7 +1523,7 @@ def test_a_clip_watched_whole_before_its_shots_were_found_is_not_watched_again(
     folder, detached
 ):
     pmag("set-folder", "watch.margin=0")
-    shots = project_folder(folder) / "shots.json"
+    shots = folder.artifacts / "shots.json"
     found = shots.read_bytes()
     shots.unlink()
     watch.watch_all(folder, Fake())
@@ -1884,7 +1883,7 @@ def test_newer_notes_win_over_older_ones(folder, monkeypatch):
 
 def test_older_notes_that_cannot_be_read_are_watched_again(folder, monkeypatch):
     older_notes(folder, monkeypatch, STILL_GOOD)
-    for path in (folder.state / "cache/watch").glob("*.json"):
+    for path in (folder.analysis / "watch").glob("*.json"):
         path.write_text("broken")
     fake = Fake()
     found = watch.watch_all(folder, fake)

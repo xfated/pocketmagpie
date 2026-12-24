@@ -21,9 +21,10 @@ from pocketmagpie.state import (
     UserError,
     actor,
     ask_user_to,
-    holder_words,
+    folder_settings,
     is_locked,
     locked,
+    locked_one_of,
     one_line,
     refuse_devices,
     replace_file,
@@ -187,7 +188,7 @@ def _files(step: Step) -> tuple[Path, Path]:
 
 
 # Claude's commands stop after 10 minutes, and the render itself needs time too.
-ANOTHER_TRACK_PATIENCE_SECONDS = 240.0
+OTHER_WORKFLOWS_PATIENCE_SECONDS = 240.0
 
 
 def render_holder(step_name: str) -> str:
@@ -199,29 +200,32 @@ def render_holder(step_name: str) -> str:
 
 @contextmanager
 def turn_at_rendering(
-    step: Step, holder: str, while_waiting: Callable[[], None] | None = None
+    folder: Folder, step: Step, while_waiting: Callable[[], None]
 ) -> Iterator[None]:
-    _, running = _files(step)
-    held_by_another_track = holder_words(step.lock) and not is_locked(running)
+    holder = render_holder(step.name)
+    renders_at_once = folder_settings(folder).health.renders_at_once
+    turns = [
+        folder.state / f"stamps/render-{number + 1}.lock"
+        for number in range(renders_at_once)
+    ]
 
     def wait() -> None:
         stopped = tools.stop.get()
         if stopped and stopped.is_set():
             raise KeyboardInterrupt
-        if while_waiting:
-            while_waiting()
+        while_waiting()
 
-    with locked(
-        step.lock,
-        ANOTHER_TRACK_PATIENCE_SECONDS if held_by_another_track else None,
-        holder=holder,
-        while_waiting=wait,
+    with (
+        locked(step.lock, holder=holder, while_waiting=wait),
+        locked_one_of(
+            turns, OTHER_WORKFLOWS_PATIENCE_SECONDS, holder=holder, while_waiting=wait
+        ),
     ):
         yield
 
 
 @contextmanager
-def job(step: Step) -> Iterator[None]:
+def job(folder: Folder, step: Step) -> Iterator[None]:
     path, running = _files(step)
     now = Job(id=secrets.token_hex(3), state="queued", step=step.name)
 
@@ -235,8 +239,7 @@ def job(step: Step) -> Iterator[None]:
 
     save(now)
     try:
-        turn = turn_at_rendering(step, render_holder(step.name), still_queued)
-        with turn, locked(running):
+        with turn_at_rendering(folder, step, still_queued), locked(running):
             now = save(now.move(JOB, "running"))
             yield
         save(now.move(JOB, "done"))

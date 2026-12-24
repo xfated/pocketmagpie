@@ -1,11 +1,11 @@
 ---
 name: explore
-description: Several different videos from the same clips, each planned and built by a fresh subagent on its own track as a rough draft, for the user to pick one. Use whenever the brief's `paths` is 2 or more, and when the user asks for more ideas to look at.
+description: Several different videos from the same clips, each planned and built by a fresh subagent on its own workflow as a rough draft, for the user to pick one. Use whenever the brief's `paths` is 2 or more, and when the user asks for more ideas to look at.
 ---
 
 # Exploring paths
 
-A path is one idea with its rough draft, on a track of its own. The user picks by watching, and
+A path is one idea with its rough draft, on a workflow of its own. The user picks by watching, and
 only the path they pick is refined. Nobody who makes a path sees the work on another one: that
 is what keeps the ideas different.
 
@@ -21,35 +21,35 @@ How many paths there are is the user's choice for each project, and is asked wit
 Send the user the ideas in one message, a name and one sentence each, and go on without
 waiting for an answer.
 
-## 2. A track and a builder for each path
+## 2. A workflow and a builder for each path
 
-- Name the track you are on after the first plan (`pmag track rename`). Make one for each other
-  plan with `pmag track new "<the plan's title>" --copy --stay --json`, before anything is built. Its
-  `track.id` is what goes after `--track`.
-- Where the paths follow the inspiration video differently, save it on each track:
-  `pmag --track <id> brief set --follow <feel, scenes or exactly>`.
+- Name the workflow you are on after the first plan (`pmag workflow rename`). Make one for each other
+  plan with `pmag workflow new "<the plan's title>" --copy --stay --json`, before anything is built. Its
+  `workflow.id` is what goes after `--workflow`.
+- Where the paths follow the inspiration video differently, save it on each workflow:
+  `pmag --workflow <id> brief set --follow <feel, scenes or exactly>`.
 - Start one `builder` for each path, all in one message, so that they work side by side. Each message
-  holds the track's id, the plan's id and the user's own words, and nothing about the other
+  holds the workflow's id, the plan's id and the user's own words, and nothing about the other
   paths. When there is little memory, start them one after the other.
 - Don't render or build yourself while they work.
 
 ## 3. The user picks
 
-First run `pmag --track <id> brief set --paths 1` for each of these tracks, the one you are on too:
+First run `pmag --workflow <id> brief set --paths 1` for each of these workflows, the one you are on too:
 opened later, each is a video of its own to refine, not a project to explore again.
 
-Show all the drafts in one message: the name of each track, its idea in a sentence, what its draft
-does best, and what is still rough. Say that they are rough drafts, that the page's track menu opens
+Show all the drafts in one message: the name of each workflow, its idea in a sentence, what its draft
+does best, and what is still rough. Say that they are rough drafts, that the page's workflow menu opens
 each one, and which you would pick and why. Then stop, also in one pass: the pick is theirs.
 
-- They pick one: `pmag track switch <id>`, and go on in section 4. When the
-  `note` of the switch says that this conversation stays on its track, put `--track <id>` in every command
+- They pick one: `pmag workflow switch <id>`, and go on in section 4. When the
+  `note` of the switch says that this conversation stays on its workflow, put `--workflow <id>` in every command
   from here on.
-- They like parts of two: a new plan that mixes them, on a new track, built the same way. Give the
+- They like parts of two: a new plan that mixes them, on a new workflow, built the same way. Give the
   planner the sentences of both, and the user's words on what to keep.
 - None of them: ask what was missing, and start again with their answer in the planners' messages.
 
-Leave the other tracks as they are. The user can come back to them.
+Leave the other workflows as they are. The user can come back to them.
 
 ## 4. Refine the pick
 

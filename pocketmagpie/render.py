@@ -79,10 +79,8 @@ from pocketmagpie.project import (
     Framing,
     Look,
     ProjectSettings,
-    project_folder,
-    track_of_video,
     video_prefix,
-    video_stamps,
+    workflow_of_video,
 )
 from pocketmagpie.proxies import (
     clips,
@@ -115,7 +113,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     and_joined,
-    empty_place,
+    empty_folder,
     file_hash,
     fingerprint,
     folder_settings,
@@ -238,8 +236,8 @@ def render_step(folder: Folder, *, final: bool) -> Step:
         return render_inputs(folder, load_revision(folder))
 
     name = "final" if final else "draft"
-    stamps = project_folder(folder) / "stamps"
-    return Step(name, stamps, inputs, video_stamps(folder))
+    stamps = folder.artifacts / "stamps"
+    return Step(name, stamps, inputs)
 
 
 class Made(State):
@@ -286,7 +284,7 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
             parts = name.fullmatch(path.name)
             if not parts or path.is_symlink():
                 continue
-            if track_of_video(folder, path.name) != folder.track:
+            if workflow_of_video(folder, path.name) != folder.workflow:
                 continue
             with suppress(FileNotFoundError):  # It was deleted just now.
                 found[path] = Made(
@@ -303,7 +301,7 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
 
 
 def _place(folder: Folder, final: bool) -> Path:
-    return folder.root / "Exports" if final else folder.state / "renders"
+    return folder.root / "Exports" if final else folder.output
 
 
 LONGEST_TRIAL_SECONDS = 15
@@ -344,13 +342,13 @@ def partial_drafts(folder: Folder) -> Iterator[Path]:
     step = render_step(folder, final=False)
     settings = folder_settings(folder).health
     with cancellable(step.stamps), render_lock(step, settings):
-        empty_place(folder, "cache", "trials")
-        cache = folder.state / "cache/trials"
+        cache = folder.state / "cache/trials" / folder.workflow
+        empty_folder(folder, cache)
         cache.mkdir(parents=True, exist_ok=True)
         try:
             yield cache
         finally:
-            empty_place(folder, "cache", "trials")
+            empty_folder(folder, cache)
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
@@ -404,7 +402,7 @@ def _rendered_now(
         )
 
     if not final:
-        with job(step):
+        with job(folder, step):
             return step.run(work)
     holder = render_holder(step.name)
     edit_lock = step.stamps / "edit.lock"
@@ -415,7 +413,7 @@ def _rendered_now(
                 "The cut changed after you saw it, so nothing was rendered. Fix: look "
                 "at it again."
             )
-        with job(step):
+        with job(folder, step):
             return step.run(work)
 
 

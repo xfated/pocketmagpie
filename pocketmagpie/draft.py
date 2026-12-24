@@ -10,7 +10,6 @@ from pocketmagpie.assemble import assemble_step
 from pocketmagpie.cutouts import IouSpread, Of, Point, Unjudged, made_when_missing
 from pocketmagpie.edit_changes import changed
 from pocketmagpie.moments import Action
-from pocketmagpie.project import project_folder
 from pocketmagpie.sheets import (
     ReviewPack,
     VetSheets,
@@ -106,7 +105,7 @@ def make_draft(
 def _same_build_on_every_page(
     folder: Folder, built: edit.Built | None, page: int, reviewed: str
 ) -> edit.Built | None:
-    path = project_folder(folder) / "draft-build.json"
+    path = folder.artifacts / "draft-build.json"
     if page > 1:
         kept = edit.Built.load(path) if path.exists() else None
         return (
@@ -128,7 +127,7 @@ class KeptVet(State):
 def _same_vet_on_every_page(
     folder: Folder, page: int, reviewed: str, started: float
 ) -> VetSheets:
-    path = project_folder(folder) / "draft-vet.json"
+    path = folder.artifacts / "draft-vet.json"
     kept = KeptVet.load(path) if path.exists() else None
     if page > 1:
         if kept and kept.revision == reviewed:

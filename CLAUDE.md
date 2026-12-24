@@ -8,8 +8,11 @@ sections the issue names. To work on an issue, use the `pmag-task` skill.
   open a PR that only changes the spec: edit the Linear page instead. `README.md` is
   for people who use PocketMagpie: setup and how to use it.
 
-- Never move, change or delete originals. Clean up only inside
-  `.pocketmagpie/{proxies,cache,renders}` (section 1.2).
+- Never move, change or delete originals. Clean up only what `cleaned_folders` in `state.py`
+  names: proxies, caches and drafts inside `.pocketmagpie` (section 1.2).
+- In `.pocketmagpie`, `analysis/` is what is learnt from the clips once, for every workflow.
+  `cache/` is shared and only added to: name a file after what it is made from and write it whole
+  or not at all. `workflows/<id>/` belongs to one workflow, and only one process works in it.
 - This repo is public. Never commit footage, songs, photos, other people's LUTs, model
   weights, personal paths or secrets. Clips contain GPS data: never print or save a location.
 - Don't hard-code sizes or frame rates. Every new capability gets a command with `--json`,

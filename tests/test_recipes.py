@@ -40,7 +40,7 @@ def made(shared_template):
             pmag("render")
 
     root = shared_template("recipes", build)
-    [video] = (root / ".pocketmagpie/renders").glob("*.mp4")
+    [video] = (root / ".pocketmagpie/workflows/first/output").glob("*.mp4")
     return root, str(video)
 
 
@@ -51,7 +51,7 @@ def folder(made, tmp_path):
 
 @pytest.fixture
 def video(made, folder):
-    return folder.state / "renders" / made[1].rsplit("/", 1)[1]
+    return folder.output / made[1].rsplit("/", 1)[1]
 
 
 def kept(folder, video):
@@ -133,7 +133,7 @@ def edited(folder, command, **changes):
         cut.clips[int(index)].out = out
     cut.save(revision_path(folder, cut))
     Head(alternative="a", revision=cut.revision).save(
-        folder.state / "project/edits/head.json"
+        folder.artifacts / "edits/head.json"
     )
     return cut
 
@@ -171,7 +171,7 @@ def test_an_edit_step_knows_who_made_the_edit_and_when(folder):
     cut = load_revision(folder)
     at = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
     Edit(alternative="a", revision=1, at=at, actor="user", command="assemble").append(
-        folder.state / "project/history.jsonl"
+        folder.artifacts / "history.jsonl"
     )
     [step] = edit_steps(folder, cut)
     assert step.at == at
@@ -267,17 +267,17 @@ def test_the_steps_say_what_ran_when_and_how(folder, video):
 def test_a_rebuild_matches_the_video_and_touches_nothing_but_the_rebuilt_folder(
     folder, video
 ):
-    stamps = folder.state / "project/stamps"
+    stamps = folder.artifacts / "stamps"
     before = {path.name: path.read_bytes() for path in stamps.glob("*.json")}
-    head = (folder.state / "project/edits/head.json").read_bytes()
-    place = folder.state / "renders/rebuilt"
+    head = (folder.artifacts / "edits/head.json").read_bytes()
+    place = folder.output / "rebuilt"
     place.mkdir()
     (place / video.name).write_bytes(b"stale")
     (place / "other.mp4").write_bytes(b"stale")
     assert pmag("recipe", "rebuild", video.name)["identical"] is True
     assert not (place / "other.mp4").exists()
     assert not (folder.root / "Exports").exists()
-    assert (folder.state / "project/edits/head.json").read_bytes() == head
+    assert (folder.artifacts / "edits/head.json").read_bytes() == head
     assert {path.name: path.read_bytes() for path in stamps.glob("*.json")} == before
 
 
@@ -522,7 +522,7 @@ def test_the_summary_names_the_video_steps_actor_binding_inputs_and_what_is_not_
     assert text[1].startswith("1. scan: pmag scan, ")
     assert "carries over" in text[1]
     assert (
-        f"song: .pocketmagpie/project/audio/song.flac {recipe.inputs[-1].sha256[7:19]}"
+        f"song: .pocketmagpie/workflows/first/artifacts/audio/song.flac {recipe.inputs[-1].sha256[7:19]}"
         in text
     )
     assert not any(line.startswith("Not exact:") for line in text)

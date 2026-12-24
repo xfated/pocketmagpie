@@ -27,7 +27,6 @@ from pocketmagpie.motion import (
     window_edges,
 )
 from pocketmagpie.presets import fit
-from pocketmagpie.project import analysis_folder
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.state import (
@@ -93,7 +92,7 @@ class Shots(State):
 
 
 def _shots_path(folder: Folder) -> Path:
-    return analysis_folder(folder) / "shots.json"
+    return folder.analysis / "shots.json"
 
 
 def analysed(folder: Folder) -> bool:
@@ -127,7 +126,7 @@ def analyse_step(folder: Folder) -> Step:
         motion = folder_settings(folder).motion
         return found | {"motion": motion.model_dump_json()}
 
-    return Step("analyse", analysis_folder(folder) / "stamps", inputs)
+    return Step("analyse", folder.analysis / "stamps", inputs)
 
 
 def analyse(folder: Folder) -> Shots:
@@ -254,7 +253,7 @@ def _average(seconds: list[Scores]) -> Scores:
 
 
 def _features_path(folder: Folder, file: File) -> Path:
-    cache = folder.state / "cache/features"
+    cache = folder.analysis / "features"
     name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}"
     mac_path = cache / f"{name}.json"
     if sys.platform == "darwin" or mac_path.exists():

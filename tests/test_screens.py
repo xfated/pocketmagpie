@@ -56,7 +56,7 @@ def test_a_chat_becomes_a_clip_with_its_typing_times(folder):
     [clip] = library(folder).files
     assert clip.video.duration == pytest.approx(5.5)
     assert clip.video.matrix == "bt709"
-    assert list((folder.state / "proxies").glob("*.mp4"))
+    assert list((folder.analysis / "proxies").glob("*.mp4"))
     [listed] = pmag("screens", "list")["screens"]
     assert (listed["name"], listed["clip"]) == ("ask", "c001")
 
@@ -174,7 +174,7 @@ def test_a_name_that_is_a_path_is_refused(folder):
 
 def test_a_drawn_screen_is_analysed_when_the_project_was_before(folder):
     draw("ask", CHAT)
-    assert not (folder.state / "project/shots.json").exists()
+    assert not (folder.analysis / "shots.json").exists()
     pmag("analyse")
     draw("later", CHAT | {"seconds": 6})
     assert set(load_shots(folder).lengths) == {

@@ -121,16 +121,16 @@ Other things you can ask for:
 
 ## Several videos from the same clips
 
-A track is one direction for your footage, such as a quiet story of two people or a fast, grand
-scenic reel. Each track has its own brief (with the inspiration video it follows), song, settings,
+A workflow is one direction for your footage, such as a quiet story of two people or a fast, grand
+scenic reel. Each workflow has its own brief (with the inspiration video it follows), song, settings,
 pitches, cut and drafts. The reference videos you added, and what was seen in your clips, are
 shared, so nothing is watched or measured twice.
 
 To make a second video, choose **Make another video** on the page's home, or ask Claude. The name
-beside your trip then shows the open track: choose it to switch or to start more. In the `pmag`
-pane beside the chat, `/track new "Grand scenic"` makes one (add `--copy` to start from where you
-are), `/track` lists them and `/track switch <name>` moves between them. If you switch while Claude
-is working, it carries on in the track it was in.
+beside your trip then shows the open workflow: choose it to switch or to start more. In the `pmag`
+pane beside the chat, `/workflow new "Grand scenic"` makes one (add `--copy` to start from where you
+are), `/workflow` lists them and `/workflow switch <name>` moves between them. If you switch while Claude
+is working, it carries on in the workflow it was in.
 
 ## What leaves your Mac
 
@@ -617,7 +617,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | --- | --- |
 | `pmag open <folder>` | Choose the folder to work on |
 | `pmag active` | Show the folder and the settings in use |
-| `pmag track` | List the tracks of the folder. `new <name> [--copy]`, `switch`, `rename`, `remove` (deletes nothing) and `restore` |
+| `pmag workflow` | List the workflows of the folder. `new <name> [--copy]`, `switch`, `rename`, `remove` (deletes nothing) and `restore` |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
@@ -647,7 +647,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag why <step>` | Explain why a step is out of date |
 | `pmag tool-requests` | List the tools that were asked for, and whether each was sent |
 | `pmag send-request <number>` | Preview a tool request, then send it with `--yes` as a public GitHub issue |
-| `pmag clean [proxies] [cache] [renders]` | Free space by emptying those folders in `.pocketmagpie` (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
+| `pmag clean [proxies] [cache] [renders]` | Free space by deleting small copies, caches and drafts (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
 
 Every command has `--help`, and many have `--dry-run` to show what they would do. Add
 `--json` for output a script can read.

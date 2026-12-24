@@ -34,12 +34,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 6. When the user says stop, or a newer revision makes a render that you started pointless,
    run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
-   render of your track, also a waiting one, and if there is none, the render of another
-   track. Ask first if the user may have started it.
+   render of your workflow, also a waiting one, and if there is none, the render of another
+   workflow. Ask first if the user may have started it.
 
 **From the page**: while this chat is open in a terminal, what the user presses or writes on the
 app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
-an ask typed in this chat. Its `track` is the one it is about (see **Tracks**). An empty list means
+an ask typed in this chat. Its `workflow` is the one it is about (see **Workflows**). An empty list means
 that you already have it: do nothing. For "Make the
 next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
 two sentences what changed. A message is never the yes to a request that waits for approval: the
@@ -48,10 +48,10 @@ user gives that with the page's own Yes button.
 When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
 model or notes, so ask none of the questions above.
 
-## Tracks
+## Workflows
 
-A folder can hold several videos from the same clips, one track each. Read
-[tracks.md](tracks.md) when there is more than one, or the user asks for a second, different video.
+A folder can hold several videos from the same clips, one workflow each. Read
+[workflows.md](workflows.md) when there is more than one, or the user asks for a second, different video.
 
 ## Which skill
 

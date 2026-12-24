@@ -19,7 +19,7 @@ from pocketmagpie import (
     server,
     techniques,
     tools,
-    tracks,
+    workflows,
 )
 from pocketmagpie.assemble import (
     Clip,
@@ -36,7 +36,6 @@ from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import (
     ProjectSettings,
     SongSettings,
-    project_folder,
 )
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.reference import references_folder
@@ -137,8 +136,8 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
 
     code, _, body = ask(address, "/api/folder/choose", "POST", **ours)
     recent = [str(chosen), str(folder.root)]
-    track = {"id": "first", "name": "First track", "count": 1}
-    both = {"folder": str(chosen), "track": track, "recent": recent}
+    workflow = {"id": "first", "name": "First workflow", "count": 1}
+    both = {"folder": str(chosen), "workflow": workflow, "recent": recent}
     assert (code, json.loads(body)) == (200, both)
     assert active_folder().root == chosen
     monkeypatch.setattr(server, "choose_folder", lambda: None)
@@ -187,7 +186,7 @@ def test_the_page_is_served_and_cannot_be_framed(address, tmp_path, monkeypatch)
     status, _, body = ask(address, "/")
     assert (status, b"PocketMagpie" in body) == (200, True)
     found = json.loads(ask(address, "/api/folder")[2])
-    assert found == {"folder": None, "track": None, "recent": []}
+    assert found == {"folder": None, "workflow": None, "recent": []}
 
 
 SAFETY_HEADERS = {
@@ -221,7 +220,7 @@ def test_every_answer_carries_the_safety_headers(
 def add_clip(folder, file_id="f_a"):
     facts = {"path": "a.mp4", "copies": [], "kind": "video", "video": VIDEO}
     file = File(id=file_id, **facts)
-    Library(files=[file]).save(folder.state / "library.json")
+    Library(files=[file]).save(folder.analysis / "library.json")
     path = proxy_path(folder, file)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"0123456789")
@@ -278,7 +277,7 @@ def trip(folder):
     files[0].copies = ["copy of a.mp4"]
     files[2].missing = True
     files.append(File(id="f_p", path="photo.jpg", copies=[], kind="photo"))
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     return folder
 
 
@@ -308,7 +307,7 @@ def add_cut(folder, revision):
     clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0.5, "out": 2}, why="")
     clip.speed = 0.5
     head = Head(alternative="a", revision=revision)
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     facts = {"parent": None, "command": "assemble", "clips": [clip]}
     settings = ProjectSettings(vibe="calm", formats=["square"])
     cut = Revision(**head.model_dump(), **facts, settings=settings)
@@ -355,7 +354,7 @@ def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
     draft = "2027-03-04-square-r1-draft-0123abcd.mp4"
     final = "2027-03-04-reels_vertical-r12-0123abcd.mp4"
     old = "renamed-square-r3-0123abcd.mp4"
-    exports, renders = trip.root / "Exports", trip.state / "renders"
+    exports, renders = trip.root / "Exports", trip.output
     for n, path in enumerate(
         [renders / draft, exports / final, exports / old, exports / "my own.mp4"]
     ):
@@ -401,7 +400,7 @@ def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
 
 def test_a_draft_and_a_final_belong_to_the_cut_that_made_them(address, trip):
     add_cut(trip, 1)
-    renders, exports = trip.state / "renders", trip.root / "Exports"
+    renders, exports = trip.output, trip.root / "Exports"
     draft = renders / "trip-square-r1-draft-0123abcd.mp4"
     final = exports / "trip-square-r1-0123abcd.mp4"
     renders.mkdir()
@@ -502,7 +501,7 @@ def test_the_clips_are_prepared_and_the_preparing_can_be_stopped(
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
     assert post(address, "prepare", **project)[0] == 400
-    assert post(address, "tracks/new", **project, name="Grand")[0] == 200
+    assert post(address, "workflows/new", **project, name="Grand")[0] == 200
     assert first()["ours"] is True
     assert post(address, "stop", **project)[0] == 200
     working.join()
@@ -532,7 +531,7 @@ def keep_pitches(folder, *numbers):
         )
         for number in numbers
     ]
-    path = folder.state / "project/pitches/pitches.json"
+    path = folder.artifacts / "pitches/pitches.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     Pitches(pitches=kept).save(path)
 
@@ -541,14 +540,14 @@ def draft_tracks(trip):
     keep_pitches(trip, 1, 2)
     add_cut(trip, 1)
     first = load_revision(trip)
-    edits = trip.state / "project/edits"
+    edits = trip.artifacts / "edits"
     for letter, number, pitch in (
         ("a", 2, 2), ("b", 1, 2), ("a", 3, None), ("a", 4, 2)
     ):  # fmt: skip
         head = Head(alternative=letter, revision=number)
         new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
         new.save(edits / f"{letter}/r{number:04}.json")
-    renders = trip.state / "renders"
+    renders = trip.output
     renders.mkdir()
     for at, name in enumerate(("r1", "r2", "r1b", "r3", "r4", "r1d")):
         path = renders / f"trip-square-{name}-draft-0123abcd.mp4"
@@ -590,7 +589,7 @@ def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
 
 
 def revise_pitch_one(trip):
-    path = trip.state / "project/pitches/pitches.json"
+    path = trip.artifacts / "pitches/pitches.json"
     kept = Pitches.load(path)
     kept.pitches[0].state = "revised"
     kept.pitches[2].revises = 1
@@ -603,12 +602,12 @@ def revised_drafts(trip, pitch_of_each):
     revise_pitch_one(trip)
     add_cut(trip, 1)
     first = load_revision(trip)
-    renders = trip.state / "renders"
+    renders = trip.output
     renders.mkdir()
     for number, pitch in pitch_of_each:
         head = Head(alternative="a", revision=number)
         new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
-        new.save(trip.state / f"project/edits/a/r{number:04}.json")
+        new.save(trip.artifacts / f"edits/a/r{number:04}.json")
         (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
 
 
@@ -677,7 +676,7 @@ def kept(trip):
         events=[Event(start=0.2, end=0.8, what="A wave breaks.", sure=False)],
     )
     result = ClipResult(clip="c001", start=0, end=1, watched=True, notes=seen)
-    result.save(trip.state / "cache/watch/f_1-0.000-1.000-local.json")
+    result.save(trip.analysis / "watch/f_1-0.000-1.000-local.json")
     at = datetime.now().astimezone()
     moment = Moment(
         id="m1",
@@ -690,7 +689,7 @@ def kept(trip):
         at=at,
     )
     Moments(moments=[moment]).save(trip.state / "moments.json")
-    place = trip.state / "project"
+    place = trip.artifacts
     (place / "sheets").mkdir(parents=True)
     (place / "pitches").mkdir()
     for name in SHEETS:
@@ -700,7 +699,7 @@ def kept(trip):
     (place / "audio/song.flac").write_bytes(b"flac")
     (trip.state / "references").mkdir()
     shutil.copy(SYNTHETIC / "landscape.mp4", trip.state / "references/ref.mp4")
-    Brief(mood="calm", at=at, actor="claude").save(trip.state / "brief.json")
+    Brief(mood="calm", at=at, actor="claude").save(trip.artifacts / "brief.json")
     return trip
 
 
@@ -731,7 +730,7 @@ def test_only_the_parts_of_the_newest_fingerprint_are_shown(address, kept):
         watched=True,
         notes=ClipNotes(action_arc="Old", camera="static", mood="old"),
     )
-    place = kept.state / "cache/watch"
+    place = kept.analysis / "watch"
     older.save(place / "f_1-0.000-20.000-previous.json")
     os.utime(place / "f_1-0.000-20.000-previous.json", (1, 1))
     [only] = project(address)["clips"][0]["watched"]
@@ -749,7 +748,7 @@ def test_a_broken_file_hides_only_its_own_part_of_the_project(address, kept):
 def test_a_value_that_cannot_be_worked_out_hides_only_its_own_part(address, kept):
     bar = Bar(start=0, end=2, energy=0, band="low")
     Song(duration=2, beats=[1, 1], downbeats=[1], bars=[bar]).save(
-        kept.state / "project/beats.json"
+        kept.artifacts / "beats.json"
     )
     found = project(address)
     assert "error" in found["song"]
@@ -757,7 +756,7 @@ def test_a_value_that_cannot_be_worked_out_hides_only_its_own_part(address, kept
 
 
 def test_a_link_to_nothing_is_not_a_sheet(address, kept):
-    (kept.state / "project/sheets/gone.jpg").symlink_to(kept.root / "nowhere.jpg")
+    (kept.artifacts / "sheets/gone.jpg").symlink_to(kept.root / "nowhere.jpg")
     assert set(project(address)["sheets"]) == set(SHEETS)
     assert ask(address, "/sheet/top.jpg")[0] == 200
 
@@ -935,13 +934,13 @@ def test_a_clip_says_it_is_left_out_or_why_its_watch_failed(address, kept):
 
 
 def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
-    project_folder(folder).mkdir(parents=True, exist_ok=True)
+    folder.artifacts.mkdir(parents=True, exist_ok=True)
     bar = Bar(start=0, end=16, energy=0.1, band="high")
     Song(duration=16, beats=[2, 2.5, 3], downbeats=[2], bars=[bar]).save(
-        project_folder(folder) / "beats.json"
+        folder.artifacts / "beats.json"
     )
     Waveform(peaks_per_second=2, peaks=[0.1 * n for n in range(32)]).save(
-        project_folder(folder) / "waveform.json"
+        folder.artifacts / "waveform.json"
     )
     heard = server._heard(folder, SongSettings(start=2, delay=1), 2)
     assert heard["peaks"] == pytest.approx([0, 0, 0.4, 0.5])
@@ -955,47 +954,53 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
 
 
-def test_the_page_makes_and_switches_tracks_and_refuses_a_stale_one(address, folder):
+def test_the_page_makes_and_switches_workflows_and_refuses_a_stale_one(address, folder):
     here = str(folder.root)
-    assert status(address)["track"] == {
+    assert status(address)["workflow"] == {
         "id": "first",
-        "name": "First track",
+        "name": "First workflow",
         "count": 1,
     }
-    code, made = post(address, "tracks/new", folder=here, track="first", name="Grand")
+    code, made = post(
+        address, "workflows/new", folder=here, workflow="first", name="Grand"
+    )
     assert (code, made["current"]["id"]) == (200, "grand")
-    assert status(address)["track"] == {"id": "grand", "name": "Grand", "count": 2}
+    assert status(address)["workflow"] == {"id": "grand", "name": "Grand", "count": 2}
     code, answer = post(
-        address, "tracks/switch", folder=here, track="first", name="grand"
+        address, "workflows/switch", folder=here, workflow="first", name="grand"
     )
     assert (code, "reload the page" in answer["error"]) == (400, True)
-    code, _ = post(address, "tracks/switch", folder=here, track="grand", name="first")
+    code, _ = post(
+        address, "workflows/switch", folder=here, workflow="grand", name="first"
+    )
     assert code == 200
-    post(address, "tracks/rename", folder=here, name="grand", to="Big")
-    post(address, "tracks/remove", folder=here, name="Big")
-    post(address, "tracks/restore", folder=here, name="Big", to="Bigger")
-    post(address, "tracks/new", folder=here, name="Copy", copy=True)
-    listed = json.loads(ask(address, "/api/tracks")[2])
-    assert [each["name"] for each in listed["tracks"]] == [
-        "First track",
+    post(address, "workflows/rename", folder=here, name="grand", to="Big")
+    post(address, "workflows/remove", folder=here, name="Big")
+    post(address, "workflows/restore", folder=here, name="Big", to="Bigger")
+    post(address, "workflows/new", folder=here, name="Copy", copy=True)
+    listed = json.loads(ask(address, "/api/workflows")[2])
+    assert [each["name"] for each in listed["workflows"]] == [
+        "First workflow",
         "Bigger",
         "Copy",
     ]
     assert [line.command for line in activities(folder)][:2] == [
-        "track new <text>",
-        "track switch <text>",
+        "workflow new <text>",
+        "workflow switch <text>",
     ]
 
 
 def test_a_long_running_app_follows_every_switch(folder):
     with recorded("app"):
-        server._follow_the_users_track()
-        assert active_folder().track == "first"
-        tracks.new_track(folder.root, "Grand", copy=False, chat_running=False)
-        assert active_folder().track == "grand"
+        server._follow_the_users_workflow()
+        assert active_folder().workflow == "first"
+        workflows.new_workflow(folder.root, "Grand", copy=False, chat_running=False)
+        assert active_folder().workflow == "grand"
 
 
-def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeypatch):
+def test_the_inspo_shown_is_the_one_the_brief_of_the_workflow_names(
+    folder, monkeypatch
+):
     place = references_folder(folder)
     place.mkdir(parents=True, exist_ok=True)
     (place / "couple.mp4").touch()
@@ -1005,5 +1010,5 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_track_names(folder, monkeyp
     assert server._followed_reference(folder) == "couple"
     set_brief(folder, {"reference": "a film I like"})
     assert server._followed_reference(folder) == "scenic"
-    (folder.own / "brief.json").write_text("{")
+    (folder.artifacts / "brief.json").write_text("{")
     assert server._followed_reference(folder) == "scenic"

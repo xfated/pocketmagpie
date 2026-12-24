@@ -585,7 +585,7 @@ def require_claude() -> None:
     refuse_stray_instructions()
 
 
-def _start_on_the_track_the_user_is_on() -> None:
+def _start_on_the_workflow_the_user_is_on() -> None:
     with suppress(UserError, OSError):
         found = config()
         folders = [found.active_folder, *found.recent_folders]
@@ -597,7 +597,7 @@ def start(port: int, wait: str | None) -> int:
     session = str(uuid.uuid4())
     command = [COMMAND[0], "--session-id", session, *COMMAND[1:]]
     with _moving_when_asked() as moved, chat_lock(session=session):
-        _start_on_the_track_the_user_is_on()
+        _start_on_the_workflow_the_user_is_on()
         app = None
         try:
             say(TRUST_NOTE)

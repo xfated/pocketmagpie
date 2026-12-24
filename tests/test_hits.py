@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.project import SongSettings, change_settings, project_folder
+from pocketmagpie.project import SongSettings, change_settings
 from pocketmagpie.song import RATE, Bar, Beats, Song
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, loud_hits, song_hits
@@ -25,7 +25,7 @@ def song_with_beats(folder, first):
     beats = [first + 0.5 * number for number in range(32)]
     bars = [Bar(start=0, end=16, energy=0.1, band="low")]
     Song(duration=16, beats=beats, downbeats=beats[::4], bars=bars).save(
-        project_folder(folder) / "beats.json"
+        folder.artifacts / "beats.json"
     )
 
 
@@ -34,8 +34,8 @@ def folder(tmp_path):
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     FolderSettings(hits=HitsSettings(least_db=8)).save(folder.state / "folder.json")
-    (project_folder(folder) / "audio").mkdir(parents=True)
-    shutil.copy(CLICKS, project_folder(folder) / "audio/song.flac")
+    (folder.artifacts / "audio").mkdir(parents=True)
+    shutil.copy(CLICKS, folder.artifacts / "audio/song.flac")
     song_with_beats(folder, 0)
     return folder
 

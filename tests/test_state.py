@@ -75,7 +75,7 @@ def test_open_says_what_it_did_and_what_to_run_next(pmag, folder):
             File(id="b", path="b.mp4", copies=[], kind="video", missing=True),
             File(id="c", path="c.jpg", copies=[], kind="photo"),
         ]
-    ).save(folder.state / "library.json")
+    ).save(folder.analysis / "library.json")
     again = pmag("open", folder.root).stdout
     assert f"Already working on {folder.root}." in again
     assert "The last scan found 2 video files." in again
@@ -94,7 +94,7 @@ def test_open_json_gives_the_same_facts(pmag, folder):
 
 
 def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
-    stamps = folder.state / "stamps"
+    stamps = folder.analysis / "stamps"
     stamps.mkdir(parents=True)
     (stamps / "scan.json").write_text("{bad")
     result = pmag("open", folder.root)
@@ -152,8 +152,8 @@ def test_a_linked_state_folder_is_refused(folder, tmp_path):
 
 
 def test_nothing_is_saved_through_a_link_in_the_state_folder(folder, tmp_path):
-    folder.state.mkdir()
-    (folder.state / "stamps").symlink_to(tmp_path)
+    folder.analysis.mkdir(parents=True)
+    (folder.analysis / "stamps").symlink_to(tmp_path)
     with pytest.raises(UserError, match="stamps is a link"):
         scan_step(folder).run(lambda: (None, []))
     assert not (tmp_path / "scan.json").exists()
@@ -250,8 +250,8 @@ def test_step_status_follows_inputs_outputs_failures_and_needs(folder):
 
 
 def test_stamp_records_who_ran_the_step(folder, monkeypatch):
-    step = Step("scan", folder.state / "stamps", dict)
-    path = folder.state / "stamps/scan.json"
+    step = Step("scan", folder.analysis / "stamps", dict)
+    path = folder.analysis / "stamps/scan.json"
     monkeypatch.delenv("PMAG_ACTOR", raising=False)
     step.run(lambda: (None, []))
     assert json.loads(path.read_text())["actor"] == "you-terminal"
@@ -308,7 +308,7 @@ def test_every_command_is_logged(pmag, folder, active, monkeypatch):
     assert (opened.actor, opened.command) == ("you-terminal", f"open {folder.root}")
     assert (setting.actor, setting.result) == ("claude", "ok")
     assert setting.command == "set length=20"
-    assert next(iter(setting.changed)) == "project/project.json"
+    assert next(iter(setting.changed)) == "workflows/first/artifacts/project.json"
     assert failed.changed == {}
     assert failed.result.startswith("The setting length is wrong")
 
@@ -325,7 +325,7 @@ def test_the_log_is_never_written_through_a_link(pmag, folder, active, link, tmp
 
 
 def test_why_names_the_command_that_changed_something(pmag, folder, active):
-    place = folder.state / "project"
+    place = folder.analysis
     place.mkdir(parents=True)
     with recorded("too early"):
         (place / "shots.json").write_text("{}")
@@ -363,7 +363,7 @@ def test_why_names_the_command_that_changed_something(pmag, folder, active):
     assert body.count("\n") == 1
     assert "Choose from: scan, proxies" in pmag("why", "sing").stderr
     with recorded("scan"):
-        library = folder.state / "library.json"
+        library = folder.analysis / "library.json"
         scan_step(folder).run(lambda: (note_change(library), []))
     (folder.root / "new.mp4").write_text("")
     assert "doesn't show how" in pmag("why", "scan").stdout
@@ -373,14 +373,15 @@ def test_why_blames_a_command_for_clips_only_if_it_changed_the_library(
     pmag, folder, active
 ):
     since = datetime.now().astimezone()
+    own = "workflows/first/artifacts"
 
     def cause(name):
-        return pipeline._cause(activities(folder), name, since, "project").command
+        return pipeline._cause(activities(folder), name, since, own).command
 
     pmag("set", "length=5")
     assert (cause("c001"), cause("clips")) == (None, None)
     with recorded("scan"):
-        note_change(folder.state / "library.json")
+        note_change(folder.analysis / "library.json")
     assert (cause("c001"), cause("clips")) == ("scan", "scan")
 
 
@@ -388,7 +389,7 @@ def test_only_one_command_at_a_time_changes_something(
     pmag, folder, active, monkeypatch
 ):
     monkeypatch.setattr(state, "PATIENCE", 0)
-    edit = folder.state / "project/stamps/edit.lock"
+    edit = folder.artifacts / "stamps/edit.lock"
     with ThreadPoolExecutor(1) as other:
         holding = locked(edit)
         other.submit(holding.__enter__).result()
@@ -453,8 +454,8 @@ def test_json_is_cut_to_a_short_length(capsys):
 )
 def test_a_dry_run_changes_nothing(pmag, folder, active, command):
     (folder.root / "a.mov").write_bytes(b"not a video")
-    (folder.state / "project").mkdir(parents=True)
-    (folder.state / "project/notes.md").write_text("mine")
+    (folder.artifacts).mkdir(parents=True)
+    (folder.artifacts / "notes.md").write_text("mine")
 
     def saved():
         files = [path for path in folder.root.rglob("*") if path.is_file()]

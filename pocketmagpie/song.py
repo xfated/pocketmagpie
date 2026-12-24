@@ -21,7 +21,7 @@ from pydantic import (
     ValidationInfo,
 )
 
-from pocketmagpie.project import SongSettings, project_folder, project_settings
+from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
@@ -206,11 +206,11 @@ ExactTime = Annotated[
 
 
 def song_path(folder: Folder) -> Path:
-    return project_folder(folder) / "audio/song.flac"
+    return folder.artifacts / "audio/song.flac"
 
 
 def _song_file(folder: Folder, name: str) -> Path:
-    path = project_folder(folder) / name
+    path = folder.artifacts / name
     if not path.exists():
         raise UserError("There is no song. Fix: pmag song <file>")
     return path
@@ -241,7 +241,7 @@ def song_step(folder: Folder) -> Step:
             "song.downbeat_offset": str(offset),
         }
 
-    return Step("song", project_folder(folder) / "stamps", inputs)
+    return Step("song", folder.artifacts / "stamps", inputs)
 
 
 def song_source(folder: Folder, source: Path) -> Path:
@@ -277,7 +277,7 @@ def to_flac(source: Path, output: Path) -> None:
 
 
 def _source_path(folder: Folder) -> Path:
-    return project_folder(folder) / "audio/song.json"
+    return folder.artifacts / "audio/song.json"
 
 
 def place_song(
@@ -335,7 +335,7 @@ def song_facts(samples: Samples) -> SongFacts:
 
 
 def analysis_path(folder: Folder) -> Path:
-    return project_folder(folder) / "beats.json"
+    return folder.artifacts / "beats.json"
 
 
 def _saved_analysis(folder: Folder) -> Song | None:
@@ -385,7 +385,7 @@ def analyse_song(
         song = measure(samples, beats, shift(beats, downbeats, offset))
         song.beats_moved = moved
         song.audio = file_hash(path)
-        made = [analysis_path(folder), project_folder(folder) / "waveform.json"]
+        made = [analysis_path(folder), folder.artifacts / "waveform.json"]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made

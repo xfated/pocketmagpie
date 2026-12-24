@@ -357,7 +357,7 @@ def test_project_files_of_another_folder_are_refused(tmp_path):
 def make_project(tmp_path) -> Path:
     folder = tmp_path / "Trip"
     put(folder / ".pocketmagpie/notes.json", "notes")
-    put(folder / ".pocketmagpie/proxies/c1.mp4", b"small")
+    put(folder / ".pocketmagpie/analysis/proxies/c1.mp4", b"small")
     put(folder / ".pocketmagpie/stamps/a.json", "{}")
     put(folder / ".pocketmagpie/activity.jsonl", "{}\n")
     put(folder / ".pocketmagpie/approvals.jsonl", "{}\n")
@@ -376,7 +376,7 @@ def test_project_round_trip_and_the_small_copies(tmp_path, flags, has_proxies):
     zip_path = export(tmp_path, *flags)
     found = names(zip_path)
     assert {"project/notes.json", "project/stamps/a.json"} <= found
-    assert ("project/proxies/c1.mp4" in found) == has_proxies
+    assert ("project/analysis/proxies/c1.mp4" in found) == has_proxies
     assert "project/activity.jsonl" not in found
     assert "project/approvals.jsonl" not in found
     assert json.loads(zipfile.ZipFile(zip_path).read(MANIFEST))["project"] == "trip"
