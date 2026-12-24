@@ -168,10 +168,9 @@ def trace_path(
     held: HeldPicture | None = None,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    if making:
-        retime = timing.on_reel_frames(retime, fps, making=True)
+    timed = timing.on_reel_frames(retime, fps, making=making)
     how = [*held] if held else [search]
-    made = fingerprint([content, start, reading.frames, retime, fps, *how])
+    made = fingerprint([content, start, reading.frames, timed, fps, *how])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 
 
