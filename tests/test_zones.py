@@ -28,6 +28,7 @@ from pocketmagpie.cutouts import (
     cut_out_size,
 )
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.keys import Key
 from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
@@ -390,19 +391,33 @@ def test_the_frame_a_shape_was_drawn_on_is_the_first_at_or_after_its_time(projec
     assert [filmed.frame(time) for time in as_printed] == [*range(20)]
 
 
+FASTER = [Key(at=0.2, value=1), Key(at=0.8, value=3)]
+
+
 @pytest.mark.parametrize(
-    "playback",
-    [Playback(1), Playback(0.5), Playback(2.5), Playback(1, reverse=True)],
+    ("rate", "began", "playback"),
+    [
+        (30, 1, Playback(1)),
+        (30, 1, Playback(0.5)),
+        (30, 1, Playback(2.5)),
+        (30, 1, Playback(1, reverse=True)),
+        (50, 0, Playback(FASTER)),
+        (24, 61 / 60, Playback(1)),
+        (24, 11 / 15, Playback(1.5)),
+        (24, 61 / 60, Playback(1.5, reverse=True)),
+    ],
 )
 @pytest.mark.parametrize("fps", [30, 24])
-def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(tmp_path, playback, fps):
+def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
+    tmp_path, rate, began, playback, fps
+):
     numbered = tmp_path / "numbered.mov"
     ffmpeg(
-        *("-f", "lavfi", "-i", "color=s=32x32:r=30:d=4,format=gray,geq=lum='N'"),
+        *("-f", "lavfi", "-i", f"color=s=32x32:r={rate}:d=4,format=gray,geq=lum='N'"),
         *("-c:v", "png", "-pix_fmt", "gray", numbered),
     )
     span, footage = (3, 12), 2.0
-    start = 1 + seek(playback, span, fps, footage)
+    start = began + seek(playback, span, fps, footage)
     retimed = played(playback, span, fps) + "format=gray"
     if playback.reverse:
         retimed += f",{BACKWARDS}"
@@ -412,7 +427,7 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(tmp_path, playback, fps
         *("-frames:v", str(span[1]), "-pix_fmt", "gray", "-f", "rawvideo"),
     )
     shown = np.frombuffer(raw, np.uint8).reshape(-1, 32, 32)[:, 0, 0]
-    wanted = zones.clip_frames(start, playback, span, fps, 30)
+    wanted = zones.clip_frames(start, playback, span, fps, rate)
     if playback.reverse:
         wanted = wanted[::-1]
     assert np.round(shown).tolist() == pytest.approx(wanted, abs=0)
@@ -559,7 +574,7 @@ def test_without_zones_the_filters_and_the_fingerprint_are_as_before(
         grading="GRADE,",
     )
     assert filters == (
-        "setpts=PTS/1,fps=30:start_time=0,"
+        "settb=AVTB,setpts=PTS/1+0.0001/TB,fps=30:start_time=0,"
         "crop=iw*1.000000:ih*1.000000:iw*0.000000:ih*0.000000,"
         f"zscale=w=320:h=180:filter=lanczos,{colour.FROM_709},GRADE,"
     )

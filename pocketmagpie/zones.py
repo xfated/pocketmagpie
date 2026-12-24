@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterator, Sequence
+from itertools import pairwise
 from math import ceil
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self
@@ -313,21 +314,12 @@ def clip_frames(
     first, frames = span
     if playback.freeze:
         return [picture_frame(0, read_from, rate, fps)]
-    speed = playback.speed
-
-    def into_clip(slot: int) -> Seconds:
-        if playback.reverse:
-            top = first + frames
-            return timing.clip_time(speed, top / fps) - timing.clip_time(
-                speed, (top - slot - 0.5) / fps
-            )
-        return timing.clip_time(speed, (first + slot + 0.5) / fps) - timing.clip_time(
-            speed, first / fps
-        )
-
+    ends = timing.played_at_frame_ends(
+        playback.speed, first, max(1, frames), fps, playback.reverse
+    )
     return [
-        frame_shown(read_from, read_from + into_clip(slot), rate)
-        for slot in range(max(1, frames))
+        frame_shown(read_from, read_from + (start + end) / 2, rate)
+        for start, end in pairwise(ends)
     ]
 
 
