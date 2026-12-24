@@ -390,10 +390,19 @@ def test_crops_land_on_the_pixels_of_the_shot(tmp_path, pixels, turned, step):
     assert chroma_step(video, turned) == step
 
 
-def test_no_black_from_beyond_the_picture_counts_as_seen():
+@pytest.mark.parametrize(
+    "moved",
+    [
+        [[0.999, 0.02, 9.4], [-0.02, 0.999, -5.7]],
+        [[1, 0, 0.4], [0, 1, 0.4]],
+        [[1, 0, -0.4], [0, 1, -0.4]],
+    ],
+    ids=["turned and shifted", "half a pixel in", "half a pixel out"],
+)
+def test_no_black_from_beyond_the_picture_counts_as_seen(moved):
     camera = object.__new__(plates._HeldCamera)
     camera._size, camera._enlarge = (WIDTH, HEIGHT), 1.0
-    camera._moves = {0: np.array([[0.999, 0.02, 9.4], [-0.02, 0.999, -5.7]])}
+    camera._moves = {0: np.array(moved)}
     cut_object = plates._CutObject(None, (WIDTH, HEIGHT), 0, camera)
     size = 4 * WIDTH, 4 * HEIGHT
     white = np.full(size[::-1], 65535, np.uint16)
@@ -404,9 +413,19 @@ def test_no_black_from_beyond_the_picture_counts_as_seen():
     assert seen.mean() > 0.85
 
 
-def test_a_place_the_held_camera_never_sees_is_refused(folder):
-    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}}
-    build(WALKED_WITH, shot=shot, empty=[0, 0.9])
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(plates._HeldCamera, "sees", lambda self, frame: False)
-        assert "hold a moment closer to the shot" in fails("render", "--draft")
+HELD_LATE = {"steady": {"hold": 1.5, "enlarge": 1.2}}
+
+
+@pytest.mark.parametrize(
+    ("sees_the_shot", "advice"),
+    [(False, "hold a moment closer to it"), (True, "choose another empty")],
+    ids=["the shot", "empty"],
+)
+def test_a_place_the_held_camera_never_sees_is_refused(
+    folder, monkeypatch, sees_the_shot, advice
+):
+    build(WALKED_WITH, shot=HELD_LATE, empty=[0, 0.9])
+    monkeypatch.setattr(
+        plates._HeldCamera, "sees", lambda _, frame: sees_the_shot and frame >= 30
+    )
+    assert advice in fails("render", "--draft")

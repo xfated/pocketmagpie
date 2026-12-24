@@ -42,8 +42,7 @@ MOST_UNSEEN = 0.02
 # In a MOV with open GOPs, a seek to a frame just before a keyframe lands on that keyframe.
 # Starting from a keyframe also finds the frame that a long gap holds on to.
 SEEK_EARLIER_SECONDS = 1
-# The full-size picture is moved with bicubic sampling, which reaches past its edge.
-PIXELS_MIXED_WITH_BLACK = (5, 5)
+MID_GRAY = 1 << 15
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 FILL_RADIUS = 5
@@ -110,7 +109,6 @@ class _HeldCamera:
         box: PixelBox | None = None,
         *,
         flags: int = cv2.INTER_NEAREST,
-        outside: int = 0,
     ) -> NDArray[Kind]:
         moved = self._moves[frame]
         assert moved is not None
@@ -125,7 +123,6 @@ class _HeldCamera:
             held_to_picture,
             (box.wide, box.high),
             flags=flags | cv2.WARP_INVERSE_MAP,
-            borderValue=(outside,) * 3,
         )
         return np.asarray(drawn, picture.dtype)
 
@@ -146,9 +143,9 @@ class _CutObject(NamedTuple):
     def beyond_the_picture(self, frame: int) -> Mask:
         if self.camera is None:
             return np.zeros(self.size[::-1], bool)
-        picture = np.zeros(self.size[::-1], np.uint8)
-        outside = self.camera.as_held(picture, frame, self.size, outside=1)
-        return cv2.dilate(outside, np.ones(PIXELS_MIXED_WITH_BLACK, np.uint8)) > 0
+        gray = np.full(self.size[::-1], MID_GRAY, np.uint16)
+        held = self.camera.as_held(gray, frame, self.size, flags=cv2.INTER_CUBIC)
+        return np.asarray(held != MID_GRAY)
 
 
 class _Views(NamedTuple):
@@ -309,13 +306,12 @@ def _held_views(
     camera.look_at([*of_shot, *(of_empty or []), *needed])
     shot = [frame for frame in of_shot if camera.sees(frame)]
     background = [frame for frame in of_empty or shot if camera.sees(frame)]
+    if not shot:
+        _refuse_unseen_place(filmed, "in the shot", "hold a moment closer to it")
     if not background:
-        raise UserError(
-            f"erase: {filmed.file.clip} never shows enough of what its camera sees at "
-            "steady.hold. Fix: hold a moment closer to the shot, or closer to "
-            "settings.empty if you gave it"
-        )
-    still = shot[_usual_light(_grays(filmed, shot))] if shot else background[0]
+        advice = "hold a moment closer to empty, or choose another empty"
+        _refuse_unseen_place(filmed, "during settings.empty", advice)
+    still = shot[_usual_light(_grays(filmed, shot))]
     return _Views(still, background, bool(of_empty))
 
 
@@ -390,6 +386,13 @@ def _lit_as(still: Gray, picture: Gray, points: Points) -> Gray:
     rows, columns = np.ogrid[: picture.shape[0], : picture.shape[1]]
     lit = picture * (gain + more_across * columns + more_down * rows) + haze
     return np.asarray(lit.clip(0, 255), np.uint8)
+
+
+def _refuse_unseen_place(filmed: Filmed, when: str, advice: str) -> NoReturn:
+    raise UserError(
+        f"erase: {filmed.file.clip} shows too little {when} of what its camera sees at "
+        f"steady.hold. Fix: {advice}"
+    )
 
 
 def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoReturn:
