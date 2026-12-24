@@ -63,6 +63,14 @@ def test_a_picture_of_another_place_is_refused_with_a_fix():
         camera_hold.moves_from(scene(), other)
 
 
+def test_moves_are_written_at_the_size_of_the_picture_drawn_from_one(tmp_path):
+    trace = tmp_path / "held.trf"
+    moves = np.array([[10, -4, 0.5, 1], [0, 2, 0, 0.6]])
+    camera_hold.write_moves(trace, moves, scale=3, enlarge=1.25)
+    rows = [[float(part) for part in row.split()] for row in trace.open()]
+    assert rows == [[1, -30, 12, 0.5, 20, 0], [2, 0, -6, 0, 52, 0]]
+
+
 @needs_vidstab
 @pytest.mark.parametrize("enlarge", [1, 1.2])
 def test_vidstab_undoes_a_written_shift_turn_and_size(tmp_path, enlarge):
