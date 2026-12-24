@@ -1,6 +1,10 @@
 import numpy as np
 import pytest
-from looks import look_frames, made_filter, through_effect
+from contracts.checks import FPS, rgb_frames
+from looks import TO_RGB, look_frames, made_filter, through_effect
+
+from pocketmagpie import effects
+from pocketmagpie.effects.halftone import Print, print_filters
 
 MID = "#808080"
 
@@ -104,3 +108,34 @@ def test_the_frames_around_the_print_are_the_shot_to_the_level(tmp_path, strengt
     )
     assert (out[:10] == clip[:10]).all() and (out[20:] == clip[20:]).all()
     assert all((out[n] != clip[n]).mean() > 0.05 for n in range(10, 20))
+
+
+def test_grey_keeps_the_smooth_picture_under_the_dots(tmp_path):
+    dots, mixed, smooth = (
+        printed(tmp_path, "#606060", size=0.05, grey=grey) for grey in (0, 0.4, 1)
+    )
+    assert smooth.std() < 1 and smooth.mean() == pytest.approx(96, abs=4)
+    assert np.abs(mixed - (0.6 * dots + 0.4 * smooth)).max() <= 2
+
+
+def test_no_grey_is_not_saved():
+    assert "grey" not in effects.check("halftone", {"grey": 0})
+    assert effects.check("halftone", {"grey": 0.4})["grey"] == 0.4
+
+
+def test_a_print_is_the_effect_as_a_chain_for_any_picture(tmp_path):
+    made = Print(size=0.05)
+    chain = print_filters(made, (96, 64), 64, FPS, tmp_path, "one")
+    look = f"testsrc2=s=96x64:r={FPS}:d=1"
+    arguments = ["-f", "lavfi", "-i", look, "-vf", f"{TO_RGB},{chain}"]
+    [by_print] = rgb_frames(arguments, 96, 64, 1)
+    [by_effect] = look_frames(
+        "halftone",
+        96,
+        frame_height=64,
+        frames=1,
+        source="testsrc2",
+        cache=tmp_path,
+        **made.model_dump(),
+    )
+    assert (by_print == by_effect).all()

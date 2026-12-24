@@ -1949,6 +1949,7 @@ Print the shot as dots, like a newspaper or a comic.
 - `paper`: {"default": "white", "description": "Colour between the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
 - `strength`: {"default": 1, "description": "How much of the print covers the shot.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `colour`: {"default": false, "description": "Keep the shot's colours, in dots of three screens on the paper; ink is then not used.", "type": "boolean"}
+- `grey`: {"default": 0, "description": "How much of the smooth picture stays under the dots: 0 is dots alone, 0.4 keeps the shape of faces and fur.", "maximum": 1, "minimum": 0, "type": "number"}
 - Shared: mask, blend, object
 
 Examples:
@@ -1956,6 +1957,7 @@ Examples:
 - `{"size": 0.04}`
 - `{"size": 0.03, "colour": true, "strength": 0.8}`
 - `{"ink": "#1a2a6c", "paper": "#f4ecd8", "angle": 15}`
+- `{"size": 0.006, "grey": 0.4}`
 
 ### lens
 
