@@ -155,6 +155,47 @@ def rows_run_on(shade, next_shot, rows):
     return bool((next_row | bottom_to_top).all())
 
 
+GREY_RAMP = "format=gbrp,geq=r='X*200/W':g='Y*200/H':b='b(X,Y)',"
+
+
+@pytest.mark.parametrize("angle", [0, 90, 135, 180])
+def test_a_mirrored_push_shows_one_shot_at_a_time(angle):
+    picture = pushed_picture(64, 36, 12, GREY_RAMP, angle=angle, blur=0, fill="mirror")
+    is_next = picture[..., 2].reshape(12, -1) > 128
+    here = cut_frame(12)
+    assert not is_next[:here].any()
+    assert is_next[here:].all()
+
+
+def test_a_mirrored_push_goes_on_as_the_mirror_image_of_the_shot():
+    picture = pushed_picture(64, 36, 13, GREY_RAMP, blur=0, fill="mirror")
+    here = cut_frame(13)
+    assert np.abs(picture[here, 4:-4] - picture[-1, 4:-4, ::-1]).max() <= 4
+    for frame in picture[here:]:
+        assert np.abs(np.diff(frame[..., 0].astype(int), axis=1)).max() <= 8
+
+
+def test_a_mirrored_push_brings_the_next_shot_in_along_the_angle():
+    picture = pushed_picture(64, 36, 13, GREY_RAMP, blur=0, fill="mirror")
+    here = cut_frame(13)
+    right_edge_of_the_shot = [
+        int(frame[18, :, 0].argmax()) for frame in picture[here + 1 :]
+    ]
+    assert right_edge_of_the_shot == pytest.approx(
+        [64 - 64 * (1 - n / (12 - here)) ** 2 for n in range(1, 13 - here)], abs=2
+    )
+
+
+STRIPES = "format=gbrp,geq=r='255*mod(floor(X/8),2)':g='255*mod(floor(X/8),2)':b=0,"
+
+
+def test_a_mirrored_push_is_smeared_most_where_the_shots_change():
+    picture = pushed_picture(320, 36, 13, STRIPES, blur=0.6, fill="mirror")
+    here = cut_frame(13)
+    assert sharpness(picture[here]) < sharpness(picture[-1]) * 0.2
+    assert sharpness(picture[here]) <= sharpness(picture[here + 3])
+
+
 @pytest.mark.parametrize("angle", [30, 60, 210])
 def test_a_diagonal_push_keeps_the_next_shot_whole(angle):
     gradient = "format=gbrp,geq=r='X*255/W':g='Y*255/H':b=255,"

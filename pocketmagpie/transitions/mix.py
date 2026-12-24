@@ -9,9 +9,18 @@ from pocketmagpie.transitions.base import Window, eased_weights, transition
 
 First = Literal["all", "light", "dark"]
 SOFT = 0.3
+MEDIAN_RADIUS = 16
 
 
-@transition(examples=[{}, {"ease": "cubic-in-out"}, {"first": "light"}], length=0.5)
+@transition(
+    examples=[
+        {},
+        {"ease": "cubic-in-out"},
+        {"first": "light"},
+        {"first": "light", "ignore_details": 0.05},
+    ],
+    length=0.5,
+)
 def mix(
     on: Window,
     ease: Annotated[
@@ -37,10 +46,22 @@ def mix(
             "0 is at once.",
         ),
     ] = SOFT,
+    ignore_details: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.2,
+            exclude_if=lambda size: size == 0,
+            description="With first light or dark: details narrower than this part of "
+            "the frame's width turn together with what is around them, such as dark "
+            "leaves in a bright opening, which else stay behind as flecks. Large "
+            "shapes keep their edges. 0 lets each pixel turn by its own light.",
+        ),
+    ] = 0,
 ) -> str:
     """Blends one shot into the next, over spare footage of both. Place it with align."""
     if first != "all":
-        return _by_luma(on, ease, first, soft)
+        return _by_luma(on, ease, first, soft, ignore_details)
     if ease != "linear":
         weights = eased_weights(on, ease, 0, on.frames - 1, on.frames)
         return f"{weights}[m];[a][b][m]maskedmerge"
@@ -50,10 +71,25 @@ def mix(
     return f"[a][b]blend=all_expr='A*(1-{progress})+B*{progress}+0.5':shortest=1"
 
 
-def _by_luma(on: Window, ease: Ease, first: First, soft: float) -> str:
+def _without_details(on: Window, size: float) -> str:
+    if size == 0:
+        return ""
+    width = min(on.width, round(MEDIAN_RADIUS / size))
+    height = max(1, round(on.height * width / on.width))
+    radius = max(1, round(size * width))
+    return (
+        f",scale={width}:{height}:flags=area,median=radius={radius},"
+        f"scale={on.width}:{on.height}:flags=bicubic"
+    )
+
+
+def _by_luma(
+    on: Window, ease: Ease, first: First, soft: float, ignore_details: float
+) -> str:
     opened = eased(ease, f"N/{max(on.frames - 1, 1)}")
     turns_at = ",negate" if first == "light" else ""
-    plane = f"[{on.label}_seen]{LUMA_AS_GREY},extractplanes=g{turns_at},format=gray16le"
+    judged = f"extractplanes=g{_without_details(on, ignore_details)}{turns_at}"
+    plane = f"[{on.label}_seen]{LUMA_AS_GREY},{judged},format=gray16le"
     matte = opened_through(
         plane,
         f"clip({opened},0,1)",

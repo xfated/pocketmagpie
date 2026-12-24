@@ -2561,12 +2561,14 @@ Blends one shot into the next, over spare footage of both. Place it with align.
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the blend moves over its length: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
 - `first`: {"default": "all", "description": "Which parts of the shot before turn into the next first. all: the whole picture at once. light: its bright parts, a luma fade. dark: its dark parts.", "enum": ["all", "light", "dark"], "type": "string"}
 - `soft`: {"default": 0.3, "description": "With first light or dark: how gradually each pixel turns. 0 is at once.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ignore_details`: {"default": 0, "description": "With first light or dark: details narrower than this part of the frame's width turn together with what is around them, such as dark leaves in a bright opening, which else stay behind as flecks. Large shapes keep their edges. 0 lets each pixel turn by its own light.", "maximum": 0.2, "minimum": 0, "type": "number"}
 
 Examples:
 
 - `{}`
 - `{"ease": "cubic-in-out"}`
 - `{"first": "light"}`
+- `{"first": "light", "ignore_details": 0.05}`
 
 ### outlines
 
@@ -2624,8 +2626,8 @@ A whip: the shot before is pushed out and the next shot is pushed in, with motio
 
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "type": "number"}
 - `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "type": "number"}
-- `travel`: {"default": 1, "description": "With a colour fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "type": "number"}
-- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"const": "shots", "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A colour: each shot moves alone, with the colour behind it."}
+- `travel`: {"default": 1, "description": "With a colour or mirror fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out, but a blurred mirror stops up to a third before that. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "type": "number"}
+- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"enum": ["shots", "mirror"], "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A strip of the other one stands at the edge while the move is slow. \"mirror\": each shot goes on as its own mirror image and the shots change at once at the cut, so no strip is seen. It needs 3 frames or more. A colour: each shot moves alone, with the colour behind it."}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it."}
 
 Examples:
@@ -2634,6 +2636,7 @@ Examples:
 - `{"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}`
 - `{"angle": 180, "ease": "linear"}`
 - `{"angle": 45, "blur": 0}`
+- `{"angle": 270, "fill": "mirror"}`
 
 ### reveal
 
