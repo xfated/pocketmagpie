@@ -1299,7 +1299,7 @@ def frame_options(
         fps,
         cut.settings.look,
         False,
-        Playback(1),
+        Playback(1, freeze=True),
         (0, 0),
         clip.gamma,
         grading=graded.grading,

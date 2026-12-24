@@ -3,6 +3,7 @@ import re
 import shutil
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from helpers import ffmpeg, pmag, save_fake_cutouts, song_and_lengths
@@ -255,6 +256,19 @@ def test_a_frozen_shot_has_the_keys_of_the_picture_that_its_format_holds(folder)
     held_picture = 17
     middle = (BOX_LEFT + BOX_STEP * held_picture + BOX_WIDE / 2) / SHAPE[1]
     assert keys["x"][0]["value"] == pytest.approx(middle, abs=0.002)
+
+
+def test_a_shot_frozen_at_the_end_of_a_fast_clip_shows_in_a_slow_format(folder):
+    one_format_at(folder, 10)
+    edit(shot(clip=SLOW_MOTION, in_=2.96, until=1, freeze=True))
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    sheet = cv2.imread(pmag("contact-sheet", "--grade")["file"], cv2.IMREAD_GRAYSCALE)
+    without_the_labels = sheet[100:2000]
+    assert len(raw) == 10 * 180 * LONG_EDGE
+    box_has_left_the_last_picture = 160
+    assert max(raw) < box_has_left_the_last_picture
+    assert without_the_labels.max() < box_has_left_the_last_picture
 
 
 def test_a_shot_starts_on_the_frame_the_render_starts_it_on(folder):

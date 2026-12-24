@@ -164,7 +164,7 @@ def seek(
 
 def frozen(fps: float) -> str:
     return (
-        f"{timing.on_reel_frames('PTS', fps, making=False)}trim=end_frame=1,"
+        f"{HOLD_LAST},{timing.on_reel_frames('PTS', fps, making=False)}trim=end_frame=1,"
         f"loop=loop=-1:size=1,setpts=N/({fps}*TB),"
     )
 
