@@ -43,7 +43,7 @@ from pocketmagpie import (
     talk,
     techniques,
     tools,
-    tracks,
+    workflows,
 )
 from pocketmagpie import songs as song_library
 from pocketmagpie.assemble import (
@@ -62,7 +62,7 @@ from pocketmagpie.comments import (
     remove_comment,
     reopen_comment,
 )
-from pocketmagpie.machines import Approval, Job, answer
+from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
 from pocketmagpie.picks import mark_good, see_changes, tick, undo_changes
 from pocketmagpie.pitches import (
@@ -75,7 +75,7 @@ from pocketmagpie.pitches import (
     still_time,
 )
 from pocketmagpie.presets import FORMAT_NAME, presets
-from pocketmagpie.project import SongSettings, clean, project_folder, project_settings
+from pocketmagpie.project import SongSettings, clean, project_settings
 from pocketmagpie.proxies import (
     make_proxies,
     progress,
@@ -217,15 +217,15 @@ class Server(uvicorn.Server):
             yield
 
 
-def _follow_the_users_track() -> None:
-    os.environ.pop("PMAG_TRACK", None)
+def _follow_the_users_workflow() -> None:
+    os.environ.pop("PMAG_WORKFLOW", None)
     follow_every_switch()
 
 
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
     """Only a page that knows the key can change anything."""
     os.environ["PMAG_ACTOR"] = "you-ui"
-    _follow_the_users_track()
+    _follow_the_users_workflow()
     settings = uvicorn.Config(
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
@@ -307,16 +307,16 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/prepare", InFolder, _prepare),
             _post("/api/approve", Answered, _approve),
             _post("/api/clean", InFolder, _clean),
-            Route("/api/tracks", _track_list),
-            _post("/api/tracks/new", NewTrack, _new_track),
-            _post("/api/tracks/switch", OneTrack, _switch_track),
-            _post("/api/tracks/rename", RenamedTrack, _rename_track),
-            _post("/api/tracks/remove", OneTrack, _remove_track),
-            _post("/api/tracks/restore", RestoredTrack, _restore_track),
+            Route("/api/workflows", _workflow_list),
+            _post("/api/workflows/new", NewWorkflow, _new_workflow),
+            _post("/api/workflows/switch", OneWorkflow, _switch_workflow),
+            _post("/api/workflows/rename", RenamedWorkflow, _rename_workflow),
+            _post("/api/workflows/remove", OneWorkflow, _remove_workflow),
+            _post("/api/workflows/restore", RestoredWorkflow, _restore_workflow),
             Route("/api/status", _status),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
-            _post("/api/stop", InFolder, _stop),
+            _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/comment/remove", Removed, _remove_comment),
@@ -378,12 +378,12 @@ def _folder(request: Request) -> Response:
 
 def _folders() -> dict[str, Any]:
     saved = config()
-    track = None
+    workflow = None
     with suppress(UserError, OSError, ValidationError):
-        track = saved.active_folder and tracks.header(active_folder())
+        workflow = saved.active_folder and workflows.header(active_folder())
     return {
         "folder": saved.active_folder and str(saved.active_folder),
-        "track": track,
+        "workflow": workflow,
         "recent": [str(path) for path in saved.recent_folders],
     }
 
@@ -424,7 +424,7 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
         "clips": progress(folder).model_dump(),
-        "ours": folder.root in _stops,
+        "ours": folder.analysis in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
     }
@@ -438,7 +438,7 @@ def _status(request: Request) -> Response:
                 _request(each) for each in found.approvals if each.state == "pending"
             ],
             "low_storage": _low_storage(folder),
-            "track": tracks.header(folder),
+            "workflow": workflows.header(folder),
         }
     )
 
@@ -629,7 +629,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     return {
         "jobs": [_page_job(job) for job in jobs],
         "clips": progress(folder).model_dump(),
-        "ours": folder.root in _stops,
+        "ours": folder.analysis in _stops,
         "drafts": _numbered_drafts(folder, drafts),
         "shown": shown and shown.name,
         "newest": newest and newest.name,
@@ -663,7 +663,7 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     head = Head.model_validate(video.model_dump(include={"alternative", "revision"}))
     cut = load_revision(folder, head)
     length = sum(clip.length for clip in cut.clips)
-    has_song = (project_folder(folder) / "beats.json").exists()
+    has_song = (folder.artifacts / "beats.json").exists()
     found = presets(folder)
     known = found.formats.get(video.format)
     fps = known.fps if known else found.defaults.fps
@@ -714,14 +714,14 @@ def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, A
 
 class InFolder(State):
     folder: Path
-    track: str | None = None
+    workflow: str | None = None
 
     def open(self) -> Folder:
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
-        if self.track is not None and self.track != folder.track:
-            raise UserError("Another track was opened. Fix: reload the page.")
+        if self.workflow is not None and self.workflow != folder.workflow:
+            raise UserError("Another workflow was opened. Fix: reload the page.")
         return folder
 
 
@@ -745,64 +745,64 @@ def _reference_file(folder: Folder, name: str) -> Path:
     return references_folder(folder) / f"{name}.mp4"
 
 
-def _track_list(request: Request) -> Response:
-    return JSONResponse(tracks.listing(active_folder().root))
+def _workflow_list(request: Request) -> Response:
+    return JSONResponse(workflows.listing(active_folder().root))
 
 
-class OneTrack(InFolder):
+class OneWorkflow(InFolder):
     name: str
 
 
-class NewTrack(OneTrack):
+class NewWorkflow(OneWorkflow):
     copied: bool = Field(default=False, alias="copy")
 
 
-class RenamedTrack(OneTrack):
+class RenamedWorkflow(OneWorkflow):
     to: str
 
 
-class RestoredTrack(OneTrack):
+class RestoredWorkflow(OneWorkflow):
     to: str | None = None
 
 
-def _changed_track(
+def _changed_workflow(
     asked: InFolder, words: list[str], change: Callable[[Path], dict[str, Any]]
 ) -> dict[str, Any]:
     root = asked.open().root
-    with recorded(logged(["track", *words])):
+    with recorded(logged(["workflow", *words])):
         return change(root)
 
 
-def _new_track(asked: NewTrack) -> dict[str, Any]:
+def _new_workflow(asked: NewWorkflow) -> dict[str, Any]:
     words = ["new", asked.name, *(["--copy"] if asked.copied else [])]
     running = chat.is_running_in_a_terminal()
     make = partial(
-        tracks.new_track, name=asked.name, copy=asked.copied, chat_running=running
+        workflows.new_workflow, name=asked.name, copy=asked.copied, chat_running=running
     )
-    return _changed_track(asked, words, make)
+    return _changed_workflow(asked, words, make)
 
 
-def _switch_track(asked: OneTrack) -> dict[str, Any]:
+def _switch_workflow(asked: OneWorkflow) -> dict[str, Any]:
     running = chat.is_running_in_a_terminal()
-    switch = partial(tracks.switch_track, asked=asked.name, chat_running=running)
-    return _changed_track(asked, ["switch", asked.name], switch)
+    switch = partial(workflows.switch_workflow, asked=asked.name, chat_running=running)
+    return _changed_workflow(asked, ["switch", asked.name], switch)
 
 
-def _rename_track(asked: RenamedTrack) -> dict[str, Any]:
-    rename = partial(tracks.rename_track, asked=asked.name, name=asked.to)
-    return _changed_track(asked, ["rename", asked.name, asked.to], rename)
+def _rename_workflow(asked: RenamedWorkflow) -> dict[str, Any]:
+    rename = partial(workflows.rename_workflow, asked=asked.name, name=asked.to)
+    return _changed_workflow(asked, ["rename", asked.name, asked.to], rename)
 
 
-def _remove_track(asked: OneTrack) -> dict[str, Any]:
+def _remove_workflow(asked: OneWorkflow) -> dict[str, Any]:
     running = chat.is_running_in_a_terminal()
-    remove = partial(tracks.remove_track, asked=asked.name, chat_running=running)
-    return _changed_track(asked, ["remove", asked.name], remove)
+    remove = partial(workflows.remove_workflow, asked=asked.name, chat_running=running)
+    return _changed_workflow(asked, ["remove", asked.name], remove)
 
 
-def _restore_track(asked: RestoredTrack) -> dict[str, Any]:
+def _restore_workflow(asked: RestoredWorkflow) -> dict[str, Any]:
     words = ["restore", asked.name, *(["--as", asked.to] if asked.to else [])]
-    restore = partial(tracks.restore_track, asked=asked.name, name=asked.to)
-    return _changed_track(asked, words, restore)
+    restore = partial(workflows.restore_workflow, asked=asked.name, name=asked.to)
+    return _changed_workflow(asked, words, restore)
 
 
 class Choose(InFolder):
@@ -1010,17 +1010,21 @@ def _tell_claude(folder: Folder, id_: int, was_waiting: bool) -> dict[str, str]:
 _stops: dict[Path, threading.Event] = {}
 
 
-def _stoppable[T](root: Path, work: Callable[[], T]) -> T:
+def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
     stop = threading.Event()
-    if _stops.setdefault(root, stop) is not stop:
-        raise Busy("The app is already working on this project.")
+    if _stops.setdefault(place, stop) is not stop:
+        raise Busy("The app is already working on this.")
     tools.stop.set(stop)
     try:
         return work()
     except KeyboardInterrupt:
         raise UserError("Stopped.") from None
     finally:
-        del _stops[root]
+        del _stops[place]
+
+
+class Stop(InFolder):
+    clips: bool = False
 
 
 class Render(InFolder):
@@ -1037,7 +1041,7 @@ def _render(asked: Render) -> dict[str, Any]:
             made = render(folder, final=final, confirmed=asked.confirmed)
         return made.model_dump()
 
-    return _stoppable(folder.root, work)
+    return _stoppable(folder.artifacts, work)
 
 
 def _made(name: str) -> tuple[Folder, Path]:
@@ -1238,13 +1242,14 @@ def _remove_technique(asked: RemovedTechnique) -> dict[str, Any]:
     return {}
 
 
-def _stop(asked: InFolder) -> dict[str, Any]:
+def _stop(asked: Stop) -> dict[str, Any]:
     folder = asked.open()
-    if stop := _stops.get(folder.root):
+    if stop := _stops.get(folder.analysis if asked.clips else folder.artifacts):
         stop.set()
+    if stop or asked.clips:
         return {}
     with recorded("render --cancel"):
-        found = pipeline.cancel_renders(folder)
+        found = cancel_render(folder.artifacts / "stamps")
         if not found.cancelled:
             raise UserError(found.words)
     return {}
@@ -1317,7 +1322,7 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
         "length": None,
         "bars": None,
     }
-    if (project_folder(folder) / "beats.json").exists():
+    if (folder.artifacts / "beats.json").exists():
         song = load_song(folder)
         facts |= {
             "tempo": tempo_of(song.beats) if len(song.beats) > 1 else None,
@@ -1345,7 +1350,7 @@ def _oldest_first(paths: Iterable[Path]) -> list[Path]:
 def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
     newest: dict[tuple[str, ...], Path] = {}
     latest: dict[str, str] = {}
-    place = folder.state / "cache/watch"
+    place = folder.analysis / "watch"
     for path in _oldest_first(place.glob("*.json")):
         if found := WATCHED.fullmatch(path.name):
             newest[found.groups()] = path
@@ -1409,7 +1414,7 @@ def _reference_facts(folder: Folder) -> list[dict[str, Any]]:
 
 
 def _sheet_files(folder: Folder) -> dict[str, Path]:
-    place = project_folder(folder)
+    place = folder.artifacts
     found = [*place.glob("pitches/pitch-*.jpg"), *place.glob("sheets/*.jpg")]
     listed: dict[str, Path] = {}
     for path in reversed(_oldest_first(found)):
@@ -1659,7 +1664,7 @@ def _prepare(asked: InFolder) -> dict[str, Any]:
         with recorded("proxies"):
             return make_proxies(folder).model_dump()
 
-    return _stoppable(folder.root, work)
+    return _stoppable(folder.analysis, work)
 
 
 class Removed(InFolder):

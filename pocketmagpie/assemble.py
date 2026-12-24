@@ -33,8 +33,6 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
     ProjectSettings,
-    analysis_folder,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import kept_clips, left_out_files
@@ -238,7 +236,7 @@ def begin(in_: float, video: Video) -> float:
 
 
 def chosen_pitch(folder: Folder) -> int | None:
-    path = project_folder(folder) / "pitches/pitches.json"
+    path = folder.artifacts / "pitches/pitches.json"
     if not path.exists():
         return None
     kept = json.loads(path.read_bytes()).get("pitches", [])
@@ -246,7 +244,7 @@ def chosen_pitch(folder: Folder) -> int | None:
 
 
 def _edits(folder: Folder) -> Path:
-    return project_folder(folder) / "edits"
+    return folder.artifacts / "edits"
 
 
 def revision_path(folder: Folder, head: Head) -> Path:
@@ -303,11 +301,11 @@ def output_fps(folder: Folder, settings: ProjectSettings) -> float:
 
 
 def assemble_step(folder: Folder) -> Step:
-    place = project_folder(folder)
+    place = folder.artifacts
 
     def inputs() -> dict[str, str]:
         paths = {
-            "shots.json": analysis_folder(folder) / "shots.json",
+            "shots.json": folder.analysis / "shots.json",
             "audio/song.flac": song_path(folder),
         }
         found = {
@@ -444,7 +442,7 @@ def note_edit(folder: Folder, new: Revision, command: str) -> None:
     edit = Edit.model_validate(
         {**head, "at": now, "actor": actor(), "command": command}
     )
-    edit.append(project_folder(folder) / HISTORY)
+    edit.append(folder.artifacts / HISTORY)
 
 
 def move_head(folder: Folder, new: Revision) -> None:
@@ -501,7 +499,7 @@ def assemble(
 ) -> Revision:
 
     def work() -> tuple[Revision, list[Path]]:
-        place = project_folder(folder)
+        place = folder.artifacts
         found = load_shots(folder)
         settings = project_settings(folder)
         here = {file.id: file for file in kept_clips(folder) if file.kind == "video"}

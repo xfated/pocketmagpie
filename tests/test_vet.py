@@ -73,7 +73,7 @@ def three_shots(
 def beat_on_every_tenth(folder, monkeypatch):
     tune = load_song(folder)
     tune.beats = [number / 10 for number in range(40)]
-    tune.save(folder.state / "project/beats.json")
+    tune.save(folder.artifacts / "beats.json")
     monkeypatch.setattr(beat_cuts, "hits_in_reel", lambda folder, song: [])
 
 
@@ -161,7 +161,7 @@ def test_vet_crops_to_what_an_effect_changes_and_keeps_that_draft_out_of_sight(
     assert set(shown["places"][1]) >= {"off_by", "off_hit", "sheet"}
     assert len(shown["sheets"]) == 2
     assert load_revision(folder).revision == revision
-    assert len(list((folder.state / "renders").glob("*.mp4"))) == 1
+    assert len(list((folder.output).glob("*.mp4"))) == 1
 
 
 def test_vet_says_when_an_effect_shows_nothing_and_shows_judged_places_only_if_asked(

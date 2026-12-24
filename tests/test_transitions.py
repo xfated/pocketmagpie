@@ -374,7 +374,7 @@ def test_stills_of_the_edit_are_one_source_of_its_own(folder, arguments, says):
 
 
 def test_stills_of_the_edit_without_an_edit_say_how_to_make_one(folder):
-    (folder.state / "project/edits/head.json").unlink()
+    (folder.artifacts / "edits/head.json").unlink()
     result = CliRunner().invoke(app, ["frames", "--edit"])
     assert result.exit_code == 1
     assert "Fix: pmag assemble" in str(result.exception) + result.stderr

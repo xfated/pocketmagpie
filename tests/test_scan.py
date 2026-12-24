@@ -117,7 +117,7 @@ def test_a_photo_saved_without_facts_by_an_older_scan_is_read_again(folder):
     saved = library(folder)
     saved.files[0].video = None
     saved.files[0].clip = None
-    saved.save(folder.state / "library.json")
+    saved.save(folder.analysis / "library.json")
     (folder.root / "new.mp4").write_bytes(b"")
     scan(folder)
     [photo] = [file for file in library(folder).files if file.kind == "photo"]
@@ -242,8 +242,8 @@ def test_files_with_impossible_facts_dont_stop_a_scan(folder, monkeypatch):
 )
 def test_a_damaged_library_is_refused(folder, name, value):
     file = {"id": "f_a", "path": "a.mp4", "copies": [], "kind": "video", name: value}
-    folder.state.mkdir()
-    (folder.state / "library.json").write_text(json.dumps({"files": [file]}))
+    folder.analysis.mkdir(parents=True)
+    (folder.analysis / "library.json").write_text(json.dumps({"files": [file]}))
     with pytest.raises(UserError, match=f"broken at files.0.{name}"):
         scan(folder)
 

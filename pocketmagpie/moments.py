@@ -17,7 +17,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     locked,
-    saved_tracks,
+    saved_workflows,
 )
 
 MOMENT_LENGTH = 500
@@ -63,10 +63,10 @@ def _people(folder: Folder, people: str) -> list[str]:
 
 def _named_in_any_brief(folder: Folder) -> list[str]:
     named = list(brief(folder).people)
-    for track in saved_tracks(folder.root).open():
-        if track.id != folder.track:
+    for workflow in saved_workflows(folder.root).open():
+        if workflow.id != folder.workflow:
             with suppress(UserError, OSError):
-                named += brief(Folder(folder.root, track.id)).people
+                named += brief(Folder(folder.root, workflow.id)).people
     spelled: dict[str, str] = {}
     for name in named:
         spelled.setdefault(name.casefold(), name)

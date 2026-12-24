@@ -44,6 +44,12 @@ HEIF_BRANDS = {b"heic", b"heix", b"mif1"}
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
 
+def stop_if_asked() -> None:
+    asked = stop.get()
+    if asked and asked.is_set():
+        raise KeyboardInterrupt
+
+
 def homebrew_bin(formula: str) -> str:
     mac = sys.platform == "darwin"
     prefix = "/opt/homebrew" if mac else "/home/linuxbrew/.linuxbrew"
@@ -308,11 +314,9 @@ def _failed(name: str, errors: bytes) -> ToolError:
 
 def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
     assert process.stdin
-    stopped = stop.get()
     try:
         for frame in frames:
-            if stopped and stopped.is_set():
-                raise KeyboardInterrupt
+            stop_if_asked()
             process.stdin.write(frame)
         process.stdin.close()
     except BrokenPipeError:

@@ -23,7 +23,7 @@ def make_folder(tmp_path):
         File(id=id, path=f"{id}.mp4", copies=[], kind="video", video=video, clip=clip)
         for id, clip in (("a", "c001"), ("b", "c002"), ("c", "c003"))
     ]
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     return folder
 
 
@@ -120,9 +120,9 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
     assert pmag("moments", "remove", "m3").stdout.splitlines()[-1] == "Removed m3."
     assert add("c001", 1, 2, "again", "Again").stdout.count('"m5"') == 1
 
-    library = Library.load(folder.state / "library.json")
+    library = Library.load(folder.analysis / "library.json")
     library.files[1].id = "b2"
-    library.save(folder.state / "library.json")
+    library.save(folder.analysis / "library.json")
     assert [r["id"] for r in listed()] == ["m5"]
     saved = json.loads((folder.state / "moments.json").read_text())
     assert [m["id"] for m in saved["moments"]] == ["m1", "m5"]

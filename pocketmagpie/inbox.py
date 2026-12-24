@@ -4,7 +4,7 @@ from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import AwareDatetime, Field
+from pydantic import AliasChoices, AwareDatetime, Field
 
 from pocketmagpie import chat
 from pocketmagpie.state import Busy, Folder, State, UserError, locked, replace_file
@@ -20,19 +20,20 @@ WAKE_WORDS = (
 
 class Message(State):
     folder: Path
-    track: str
+    # Messages that waited while pmag was updated call it a track.
+    workflow: str = Field(validation_alias=AliasChoices("workflow", "track"))
     text: str
     at: AwareDatetime
     chat_id: str
     told: bool = False
 
     def is_in(self, folder: Folder) -> bool:
-        return (self.folder, self.track) == (folder.root, folder.track)
+        return (self.folder, self.workflow) == (folder.root, folder.workflow)
 
     def asks_the_same_as(self, other: "Message") -> bool:
-        return (self.folder, self.track, self.text, self.chat_id) == (
+        return (self.folder, self.workflow, self.text, self.chat_id) == (
             other.folder,
-            other.track,
+            other.workflow,
             other.text,
             other.chat_id,
         )
@@ -79,7 +80,7 @@ def add(folder: Folder, text: str, at: datetime) -> None:
     if not running:
         raise UserError("Claude in Terminal just closed. Fix: send it again.")
     new = Message(
-        folder=folder.root, track=folder.track, text=text, at=at, chat_id=running
+        folder=folder.root, workflow=folder.workflow, text=text, at=at, chat_id=running
     )
     with _changed() as kept:
         for each in kept.messages:

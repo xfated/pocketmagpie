@@ -1,4 +1,4 @@
-import { $, ask, folderName, say, showPlace, shownFolder, shownTrack } from "./common.js";
+import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow } from "./common.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
@@ -7,7 +7,7 @@ import * as questions from "./questions.js";
 import * as scenes from "./scenes.js";
 import * as style from "./mystyle.js";
 import * as talk from "./talk.js";
-import { sayTrackNote, showTrack } from "./tracks.js";
+import { sayWorkflowNote, showWorkflow } from "./workflows.js";
 import * as watch from "./watch.js";
 
 const PAGES = { home, scenes, watch, ideas, finished, style, ask: questions };
@@ -43,10 +43,10 @@ function reloadUnlessWaiting() {
 
 async function refreshPage(folders) {
   const path = folders.folder ?? "";
-  const track = folders.track?.id ?? null;
-  if (shownFolder() && (shownFolder() !== path || shownTrack() !== track)) return reloadUnlessWaiting();
-  showPlace(path, track);
-  showTrack(folders.track);
+  const workflow = folders.workflow?.id ?? null;
+  if (shownFolder() && (shownFolder() !== path || shownWorkflow() !== workflow)) return reloadUnlessWaiting();
+  showPlace(path, workflow);
+  showWorkflow(folders.workflow);
   $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
@@ -79,4 +79,4 @@ document.addEventListener("visibilitychange", () => document.hidden || refresh()
 window.addEventListener("pmag:changed", refresh);
 
 open();
-sayTrackNote();
+sayWorkflowNote();

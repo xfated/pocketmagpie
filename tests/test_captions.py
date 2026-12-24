@@ -130,7 +130,7 @@ def test_a_changed_cut_makes_the_captions_stale_but_hears_nothing_new(folder):
     fake = Fake(HEARD)
     run(folder, fake)
     assert captions.stored(folder)
-    path = folder.state / "project/edits/a/r0001.json"
+    path = folder.artifacts / "edits/a/r0001.json"
     revision = json.loads(path.read_text())
     revision["clips"][2]["out"] = 2.8
     path.write_text(json.dumps(revision))
@@ -142,7 +142,7 @@ def test_a_changed_cut_makes_the_captions_stale_but_hears_nothing_new(folder):
 
 def test_transcripts_are_kept_in_the_cache_by_file_model_and_language(folder):
     run(folder, Fake(HEARD), language="en")
-    names = sorted(p.name for p in (folder.state / "cache/captions").iterdir())
+    names = sorted(p.name for p in (folder.analysis / "captions").iterdir())
     assert len(names) == 2
     assert all(n.endswith("-en.json") for n in names)
 
@@ -163,7 +163,7 @@ def test_the_work_folder_is_in_the_cache_and_the_transcriber_is_checked_once(fol
     fake = Fake(HEARD)
     run(folder, fake)
     assert fake.checked == 1
-    assert {s.parent for s in fake.scratches} == {folder.state / "cache/captions"}
+    assert {s.parent for s in fake.scratches} == {folder.analysis / "captions"}
     assert not any(s.exists() for s in fake.scratches)
     run(folder, fake, language="de")
     assert fake.checked == 2
@@ -568,7 +568,7 @@ def add_voice(name, lines=None, seconds=2.0):
 
 
 def place(folder, *uses):
-    path = folder.state / "project/edits/a/r0001.json"
+    path = folder.artifacts / "edits/a/r0001.json"
     revision = load_revision(folder)
     sounds = [Placed(**use) for use in uses]
     revision.model_copy(update={"sounds": sounds}).save(path)

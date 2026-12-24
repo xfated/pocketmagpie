@@ -19,7 +19,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event
 from typing import NamedTuple
 
 import numpy as np
@@ -65,7 +65,7 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.layers import paint
-from pocketmagpie.machines import cancellable, job, render_holder
+from pocketmagpie.machines import cancellable, job, render_holder, turn_at_rendering
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -84,10 +84,8 @@ from pocketmagpie.project import (
     Framing,
     Look,
     ProjectSettings,
-    project_folder,
-    track_of_video,
     video_prefix,
-    video_stamps,
+    workflow_of_video,
 )
 from pocketmagpie.proxies import (
     clips,
@@ -114,13 +112,12 @@ from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     CutoutNotReady,
     Folder,
-    HealthSettings,
     Seconds,
     State,
     Step,
     UserError,
     and_joined,
-    empty_place,
+    empty_folder,
     file_hash,
     fingerprint,
     folder_settings,
@@ -243,8 +240,8 @@ def render_step(folder: Folder, *, final: bool) -> Step:
         return render_inputs(folder, load_revision(folder))
 
     name = "final" if final else "draft"
-    stamps = project_folder(folder) / "stamps"
-    return Step(name, stamps, inputs, video_stamps(folder))
+    stamps = folder.artifacts / "stamps"
+    return Step(name, stamps, inputs)
 
 
 class Made(State):
@@ -291,7 +288,7 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
             parts = name.fullmatch(path.name)
             if not parts or path.is_symlink():
                 continue
-            if track_of_video(folder, path.name) != folder.track:
+            if workflow_of_video(folder, path.name) != folder.workflow:
                 continue
             with suppress(FileNotFoundError):  # It was deleted just now.
                 found[path] = Made(
@@ -308,7 +305,7 @@ def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
 
 
 def _place(folder: Folder, final: bool) -> Path:
-    return folder.root / "Exports" if final else folder.state / "renders"
+    return folder.root / "Exports" if final else folder.output
 
 
 LONGEST_TRIAL_SECONDS = 15
@@ -335,11 +332,10 @@ def _from_the_start(cut: Revision) -> Revision:
 
 
 @contextmanager
-def render_lock(
-    step: Step, settings: HealthSettings, holder: str = ""
-) -> Iterator[None]:
+def render_lock(folder: Folder, step: Step, holder: str = "") -> Iterator[None]:
+    settings = folder_settings(folder).health
     health.wait_for_room("rendering", settings)
-    with locked(step.lock, holder=holder):
+    with turn_at_rendering(folder, step, holder):
         health.require_room(settings)
         yield
 
@@ -347,15 +343,14 @@ def render_lock(
 @contextmanager
 def partial_drafts(folder: Folder) -> Iterator[Path]:
     step = render_step(folder, final=False)
-    settings = folder_settings(folder).health
-    with cancellable(step.stamps), render_lock(step, settings):
-        empty_place(folder, "cache", "trials")
-        cache = folder.state / "cache/trials"
+    with cancellable(step.stamps), render_lock(folder, step):
+        cache = folder.state / "cache/trials" / folder.workflow
+        empty_folder(folder, cache)
         cache.mkdir(parents=True, exist_ok=True)
         try:
             yield cache
         finally:
-            empty_place(folder, "cache", "trials")
+            empty_folder(folder, cache)
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
@@ -409,7 +404,7 @@ def _rendered_now(
         )
 
     if not final:
-        with job(step):
+        with job(folder, step):
             return step.run(work)
     holder = render_holder(step.name)
     edit_lock = step.stamps / "edit.lock"
@@ -420,7 +415,7 @@ def _rendered_now(
                 "The cut changed after you saw it, so nothing was rendered. Fix: look "
                 "at it again."
             )
-        with job(step):
+        with job(folder, step):
             return step.run(work)
 
 
@@ -2673,7 +2668,12 @@ def _tracked_pictures(
 
 
 # Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
-_MAKING_PICTURES = Lock()
+# So the renders of a folder take turns at it.
+@contextmanager
+def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
+    lock = folder.state / "stamps/making-pictures.lock"
+    with locked(lock, math.inf, while_waiting=tools.stop_if_asked):
+        yield
 
 
 def _play[Made](
@@ -2686,7 +2686,7 @@ def _play[Made](
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     making = any(timing.MAKING_FILTER in option for option in options)
-    with _MAKING_PICTURES if making else nullcontext():
+    with _turn_at_making_pictures(folder) if making else nullcontext():
         return _play_or_from_the_start(folder, make, seeking, sources, options)
 
 

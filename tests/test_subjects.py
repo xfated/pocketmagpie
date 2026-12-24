@@ -83,7 +83,7 @@ def test_what_the_finder_saw_is_saved_where_a_mac_does_not_look(tmp_path, monkey
     own = features_name(tmp_path, monkeypatch, "linux")
     assert own == f"clip-{version}-dfine-{subjects.model_list().revision}.json"
     assert features_name(tmp_path, monkeypatch, "darwin") == mac
-    cache = open_folder(tmp_path).state / "cache/features"
+    cache = open_folder(tmp_path).analysis / "features"
     cache.mkdir(parents=True, exist_ok=True)
     (cache / mac).touch()
     assert features_name(tmp_path, monkeypatch, "linux") == mac

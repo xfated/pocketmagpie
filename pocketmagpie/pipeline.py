@@ -28,29 +28,26 @@ from pocketmagpie.assemble import (
     same_cut,
     uses_left_out,
 )
+from pocketmagpie.layout import name_in_new_layout
 from pocketmagpie.machines import (
     JOB,
-    NOTHING_RENDERS,
     Approval,
-    Cancel,
     Job,
     approvals,
-    cancel_render,
     cancellable,
     is_vetting,
     last_job,
+    turn_at_rendering,
 )
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
-    PROJECT,
     ProjectSettings,
     change_settings,
     empty_what_a_render_reuses,
     parse_settings,
-    project_folder,
     project_settings,
-    track_of_video,
+    workflow_of_video,
 )
 from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
 from pocketmagpie.questions import Waiting, questions
@@ -87,12 +84,11 @@ from pocketmagpie.state import (
     UserError,
     activities,
     clip_fix,
-    empty_place,
+    empty_folder,
     fingerprint,
     locked,
     refuse_claude,
     replace_file,
-    saved_tracks,
 )
 
 
@@ -125,7 +121,7 @@ def set_settings(
     save: bool = True,
 ) -> tuple[ProjectSettings, Revision | None]:
     changes = complete(folder, changes)
-    place = project_folder(folder)
+    place = folder.artifacts
     with locked(place / "stamps/edit.lock"):
         old = project_settings(folder)
         cut = last_revision(folder)
@@ -436,7 +432,7 @@ def why(folder: Folder, step: str) -> Why:
     state = (found.steps | found.project)[step]
     stamp = steps[step].stamp()
     log = activities(folder)
-    own = project_folder(folder).relative_to(folder.state).as_posix()
+    own = folder.artifacts.relative_to(folder.state).as_posix()
     return Why(
         **state.model_dump(),
         step=step,
@@ -460,25 +456,19 @@ def _cause(log: list[Activity], input: str, since: datetime, own: str) -> Cause:
         "song.downbeat_offset": "settings.song",
         "clips": "library.json",
     }.get(input, "library.json" if re.fullmatch("c[0-9]+", input) else input)
-    place = PROJECT if logged == "shots.json" else own
+    shared = ("library.json", "shots.json")
+    place = "analysis" if logged in shared else own
     found = Cause(input=input)
     for entry in log[::-1]:
+        changed = {
+            name_in_new_layout(name, set()): at for name, at in entry.changed.items()
+        }
         for name in (logged, f"{place}/{logged}"):
-            at = entry.changed.get(name)
+            at = changed.get(name)
             if at and at > (found.at or since):
                 found = Cause(
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
-    return found
-
-
-def cancel_renders(folder: Folder) -> Cancel:
-    every = [track.id for track in saved_tracks(folder.root).tracks]
-    for track in dict.fromkeys([folder.track, *every]):
-        stamps = project_folder(replace(folder, track=track)) / "stamps"
-        found = cancel_render(stamps)
-        if found.words != NOTHING_RENDERS:
-            break
     return found
 
 
@@ -535,10 +525,10 @@ def _render_again(
     folder: Folder, recipe: Recipe, cut: Revision
 ) -> tuple[Path, list[str]]:
     video = recipe.video
-    place = folder.state / "renders/rebuilt"
+    place = folder.output / "rebuilt"
     step = render_step(folder, final=video.final)
-    with cancellable(step.stamps), locked(step.lock):
-        empty_place(folder, "renders", "rebuilt")
+    with cancellable(step.stamps), turn_at_rendering(folder, step):
+        empty_folder(folder, place)
         place.mkdir(parents=True, exist_ok=True)
         return render_cut(folder, cut, video.format, final=video.final, into=place)
 
@@ -577,7 +567,7 @@ def rebuild(folder: Folder, target: str, fresh: bool) -> Rebuilt:
             "pmag recipe rebuild --fresh in their own terminal."
         )
     recipe = find_recipe(folder, target)
-    folder = replace(folder, track=track_of_video(folder, recipe.video.name))
+    folder = replace(folder, workflow=workflow_of_video(folder, recipe.video.name))
     cut = recipe.cut()
     now = render_inputs(folder, cut)
     _refuse_changed_inputs(folder, recipe, now)

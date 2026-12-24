@@ -18,7 +18,6 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.download import keep_pinned
 from pocketmagpie.library import hash_of
-from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.sound import Placed, Spoken
 from pocketmagpie.sound.library import read_record, read_sound, sounds
@@ -320,7 +319,7 @@ def _cache_path(
     folder: Folder, heard: str, transcriber: Transcriber, language: str
 ) -> Path:
     source = _source(transcriber).removeprefix("b2:")[:12]
-    return folder.state / "cache/captions" / f"{heard}-{source}-{language}.json"
+    return folder.analysis / "captions" / f"{heard}-{source}-{language}.json"
 
 
 class _Voice(NamedTuple):
@@ -363,7 +362,7 @@ def _speed_fingerprint(speed: Speed) -> object:
 
 
 def _captions_path(folder: Folder) -> Path:
-    return project_folder(folder) / "captions.json"
+    return folder.artifacts / "captions.json"
 
 
 def stored(folder: Folder) -> Captions | None:
@@ -536,7 +535,7 @@ def make_captions(
             not_heard = [file.clip or id for id, (file, _) in todo.items()]
             todo = {}
     if todo or unheard:
-        work = folder.state / "cache/captions"
+        work = folder.analysis / "captions"
         work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
 

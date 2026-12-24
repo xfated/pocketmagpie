@@ -338,7 +338,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert pipeline.status(folder).next == "pmag render"
     assert json.loads(pmag("assemble", "--json").stdout) == first
 
-    settings = folder.state / "project/project.json"
+    settings = folder.artifacts / "project.json"
     changes = {"length": 5, "song": {"start": 0.25}, "pacing": {"low": "1 bar"}}
     ProjectSettings.model_validate(changes).save(settings)
     step = pipeline.status(folder).project["assemble"]
@@ -362,7 +362,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert json.loads(pmag("set", "length=6", "--json").stdout)["revision"] == 3
     ProjectSettings.model_validate(changes).save(settings)
     assert "Revision 4: " in pmag("assemble").stdout
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     (edits / "a/r0004.json").rename(edits / "a/r0001 copy.json")
     assert pmag("set", "length=5").exit_code == 0
     assert "Revision 4: " in pmag("assemble").stdout
@@ -397,7 +397,7 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     frames = sum(not line.startswith(b"#") for line in raw.splitlines())
     assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
     assert 3 <= left <= 5
-    music(["low"] * 6).save(folder.state / "project/beats.json")
+    music(["low"] * 6).save(folder.artifacts / "beats.json")
     song.song_step(folder).run(lambda: (None, []))
     cut = assemble(folder)
     assert max(clip.out for clip in cut.clips if clip.file == file.id) <= left

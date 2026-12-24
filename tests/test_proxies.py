@@ -113,7 +113,7 @@ def test_only_new_clips_get_a_proxy(folder):
     assert (result.made, result.ready) == (1, 2)
     proxy_path(folder, clips(folder)[0]).unlink()
     step = pipeline.status(folder).project["proxies"]
-    assert (step.status, step.reason[:16]) == ("stale", "deleted: ../prox")
+    assert (step.status, step.reason[:16]) == ("stale", "deleted: proxies")
 
 
 def test_a_replaced_clip_gets_no_proxy_and_does_not_stop_the_others(folder):

@@ -333,7 +333,7 @@ def _sources(folder: Folder, files: list[File]) -> dict[str, list[Source]]:
 
 
 def _own_tags(folder: Folder) -> OwnTags:
-    path = folder.state / "tags.json"
+    path = folder.analysis / "tags.json"
     return OwnTags.load(path) if path.exists() else OwnTags()
 
 
@@ -454,7 +454,7 @@ def _asked_tags(tags: str) -> list[str]:
 
 
 def _save(folder: Folder, own: OwnTags) -> None:
-    own.save(folder.state / "tags.json")
+    own.save(folder.analysis / "tags.json")
 
 
 def add_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:

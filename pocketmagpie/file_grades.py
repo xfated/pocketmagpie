@@ -21,7 +21,7 @@ from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.machines import cancellable, job
 from pocketmagpie.presets import Presets, decoder, h264, presets
-from pocketmagpie.project import Look, ProjectSettings, project_folder, video_stamps
+from pocketmagpie.project import Look, ProjectSettings
 from pocketmagpie.proxies import BT709_LIMITED, clips, turn_filter
 from pocketmagpie.render import (
     PlannedSize,
@@ -639,8 +639,8 @@ def plan_export(folder: Folder, names: Sequence[str]) -> ExportPlan:
 def export(folder: Folder, names: Sequence[str]) -> Exported:
     required_tools("ffmpeg", "ffprobe", "exiftool")
     _chosen(_files(folder), names)
-    stamps = project_folder(folder) / "stamps"
-    step = Step("grades", stamps, dict, video_stamps(folder))
+    stamps = folder.artifacts / "stamps"
+    step = Step("grades", stamps, dict)
     settings = folder_settings(folder).health
     cancelled = (
         "The export was cancelled, and the copies that are done stay. "
@@ -648,7 +648,7 @@ def export(folder: Folder, names: Sequence[str]) -> Exported:
     )
     with cancellable(step.stamps, cancelled):
         health.wait_for_room("exporting", settings)
-        with job(step):
+        with locked(folder.state / "stamps/grades.lock"), job(folder, step):
             work = _work(folder, names)
             _refuse_full_disk(folder, work)
             made = {}

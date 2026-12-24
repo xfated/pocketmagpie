@@ -65,8 +65,8 @@ def folder(tmp_path):
         )
         for number, id in enumerate(ids, 1)
     ]
-    Library(files=files).save(folder.state / "library.json")
-    place = folder.state / "project"
+    Library(files=files).save(folder.analysis / "library.json")
+    place = folder.artifacts
     shots = []
     for number, id in enumerate(ids):
         quality = 0.9 - number / 10
@@ -74,7 +74,9 @@ def folder(tmp_path):
         window = {"in": 2, "out": 8, "total": quality}
         motion = Scores(**scores, motion=number / 10)
         shots.append(Shot(id=f"{id}1", file=id, scores=motion, **window))
-    Shots(shots=shots, lengths=dict.fromkeys(ids, 10)).save(place / "shots.json")
+    Shots(shots=shots, lengths=dict.fromkeys(ids, 10)).save(
+        folder.analysis / "shots.json"
+    )
     bars = [
         Bar(start=2 * n, end=2 * n + 2, energy=0, band="low" if n < 4 else "high")
         for n in range(8)
@@ -135,7 +137,7 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
     assert look.settings.look.model_dump() == {"preset": "warm_film", "strength": 0.2}
     assert edit(folder, "look", "null").settings.look.strength == 0.2
     assert assemble_step(folder).status(needs={}).status == "ready"
-    history = (folder.state / "project/history.jsonl").read_text().splitlines()
+    history = (folder.artifacts / "history.jsonl").read_text().splitlines()
     commands = [json.loads(line)["command"] for line in history]
     assert commands == [
         "assemble",
@@ -187,7 +189,7 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     pmag("set", "length=16")
     result = pmag("edit trim", 1, "--out", "+0.5")
     assert "longer than the song" in result.stderr
-    shots = folder.state / "project/shots.json"
+    shots = folder.analysis / "shots.json"
     found = Shots.load(shots)
     found.lengths["d"] = 3.5
     found.save(shots)
@@ -195,17 +197,17 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     found.lengths["d"] = 4.5
     found.save(shots)
     assert edit(folder, "swap", 1, "d1").clips[0].out == 4.5
-    library = Library.load(folder.state / "library.json")
+    library = Library.load(folder.analysis / "library.json")
     library.files[3].missing = True
-    library.save(folder.state / "library.json")
+    library.save(folder.analysis / "library.json")
     assert "no shot 'd1'" in pmag("edit swap", 2, "d1").stderr
 
 
 def test_a_speed_change_keeps_the_length_and_stays_in_the_clip(folder):
-    library = Library.load(folder.state / "library.json")
+    library = Library.load(folder.analysis / "library.json")
     for file, fps in zip(library.files, (30, 29.97, 119.9, 24), strict=True):
         file.video.fps = fps
-    library.save(folder.state / "library.json")
+    library.save(folder.analysis / "library.json")
     pmag("set", "slowmo_in=null")
     edit(folder, "swap", 1, "c1")
     edit(folder, "unpin", 1)
@@ -231,16 +233,16 @@ def test_a_speed_change_keeps_the_length_and_stays_in_the_clip(folder):
     edit(folder, "swap", 1, "c1")
     edit(folder, "trim", 1, "--in", "-3")
     edit(folder, "trim", 1, "--out", "-3.833333")
-    shots = Shots.load(folder.state / "project/shots.json")
+    shots = Shots.load(folder.analysis / "shots.json")
     shots.lengths["c"] = 3.166667
-    shots.save(folder.state / "project/shots.json")
+    shots.save(folder.analysis / "shots.json")
     edit(folder, "speed", 1, 0.25)
     whole = edit(folder, "speed", 1, 1).clips[0]
     assert (whole.in_, whole.out) == (0, 3.166667)
 
 
 def test_colours_are_matched_to_the_typical_clip(folder):
-    place = folder.state / "project/shots.json"
+    place = folder.analysis / "shots.json"
     shots = Shots.load(place)
     levels = {"a": [0.3] * 8 + [0.4] * 9, "b": [0.4] * 90, "c": [0.4], "d": [0.46]}
     shots.tones = {
@@ -263,7 +265,7 @@ def test_colours_are_matched_to_the_typical_clip(folder):
 
 
 def test_a_crop_is_yours_or_around_the_subject(folder):
-    place = folder.state / "project/shots.json"
+    place = folder.analysis / "shots.json"
     shots = Shots.load(place)
     people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
     shots.subjects = {"c": [[person] for person in people]}
@@ -408,7 +410,7 @@ def test_a_grade_that_is_wrong_or_missing_is_refused(folder):
 
 
 def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
-    place = folder.state / "project/shots.json"
+    place = folder.analysis / "shots.json"
     shots = Shots.load(place)
     people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
     shots.subjects = {"c": [[person] for person in people]}
@@ -430,10 +432,10 @@ def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
 
 
 def test_slow_motion_files_are_slowed(folder):
-    library = Library.load(folder.state / "library.json")
+    library = Library.load(folder.analysis / "library.json")
     library.files[0].video.fps = 120
     library.files[1].video.fps = 60
-    library.save(folder.state / "library.json")
+    library.save(folder.analysis / "library.json")
     pmag("set", "must_include=a1,b1", "pacing.high=1 bar", "slowmo_in=low,mid,high")
     speeds = {clip.shot: clip.speed for clip in now(folder).clips}
     assert speeds["a1"] == 0.25
@@ -443,7 +445,7 @@ def test_slow_motion_files_are_slowed(folder):
 
 
 def test_a_failed_command_leaves_the_cut_as_it_was(folder):
-    cut, place = now(folder), folder.state / "project"
+    cut, place = now(folder), folder.artifacts
     (place / "history.jsonl").unlink()
     (place / "history.jsonl").mkdir()
     for command in ("edit swap 1 d1", "set length=8"):
@@ -456,10 +458,10 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
     change_settings(folder, {"length": 10})
     assert "Fix: pmag assemble" in pmag("edit pin", 2).stderr
     tune = load_song(folder)
-    (folder.state / "project/audio").mkdir()
+    (folder.artifacts / "audio").mkdir()
     song_path(folder).touch()
     monkeypatch.setattr("pocketmagpie.assemble.song_changes", lambda folder: [])
-    beats = folder.state / "project/beats.json"
+    beats = folder.artifacts / "beats.json"
     song_step(folder).run(lambda: (None, [beats]))
     pmag("assemble")
     moved = edit(folder, "move", 1, "--to", 3)
@@ -480,7 +482,7 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
 
 
 def test_undo_does_not_outlast_a_shorter_song(folder):
-    place = folder.state / "project"
+    place = folder.artifacts
     pmag("set", "length=6")
     tune = load_song(folder)
     tune.model_copy(update={"duration": 9}).save(place / "beats.json")
@@ -583,8 +585,8 @@ def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     assert "pmag edit pick b" in shown
     first = now(folder)
     assert first.alternative == "a"
-    (folder.state / "project/edits/b/r0001.json").unlink()
-    (folder.state / "project/edits/c/r0001.json").unlink()
+    (folder.artifacts / "edits/b/r0001.json").unlink()
+    (folder.artifacts / "edits/c/r0001.json").unlink()
     with monkeypatch.context() as patch:
         later = iter([assembler.fill])
         patch.setattr(assembler, "fill", lambda *args: next(later)(*args))
@@ -622,7 +624,7 @@ def test_hero_shots_are_added_one_by_one(folder):
         assert message in pmag("edit hero", *wrong.split()).stderr
     assert "can't be excluded" in pmag("set", "exclude=b1,c1").stderr
     assert now(folder) == cut
-    place = folder.state / "project/shots.json"
+    place = folder.analysis / "shots.json"
     found = Shots.load(place)
     fewer = [shot for shot in found.shots if shot.id != "c1"]
     found.model_copy(update={"shots": fewer}).save(place)
@@ -635,7 +637,7 @@ def test_hero_shots_are_added_one_by_one(folder):
 
 
 def test_slots_fit_the_clips_that_you_allow(folder):
-    path = folder.state / "project/shots.json"
+    path = folder.analysis / "shots.json"
     shots = Shots.load(path)
     shots.lengths.update(b=3, c=3, d=3.0000006)
     shots.save(path)
@@ -666,7 +668,7 @@ def test_pick_goes_to_the_newest_revision_of_an_alternative(folder):
     cut = now(folder)
     for number in (1, 2):
         new = {"alternative": "b", "revision": number, "command": "assemble"}
-        path = folder.state / f"project/edits/b/r000{number}.json"
+        path = folder.artifacts / f"edits/b/r000{number}.json"
         Revision.model_validate(cut.model_dump(by_alias=True) | new).save(path)
     picked = edit(folder, "pick", "b")
     assert (picked.alternative, picked.revision) == ("b", 2)
@@ -699,7 +701,7 @@ def printed(folder):
 def off_frame_beats(folder):
     slow_second_file(folder)
     beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
-    path = folder.state / "project/beats.json"
+    path = folder.artifacts / "beats.json"
     tune = load_song(folder)
     tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
 
@@ -793,18 +795,18 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     edit(folder, "pick", "b")
     assert built(folder, short, "--dry-run")["alternative"] == "b"
     first = now(folder).clips[0]
-    library = folder.state / "library.json"
+    library = folder.analysis / "library.json"
     footage = Library.load(library)
     Library(files=[f for f in footage.files if f.id != first.file]).save(library)
     assert f"The file of clip {first.slot} is gone" in pmag("build").stderr
     footage.save(library)
     asked = []
     monkeypatch.setattr("pocketmagpie.edit.analyse_song", lambda *a: asked.append(a))
-    (folder.state / "project/audio").mkdir()
+    (folder.artifacts / "audio").mkdir()
     song_path(folder).touch()
     built(folder, short, "--dry-run")
     assert [(a, b.func, b.args) for a, b in asked] == [(folder, known_beats, (folder,))]
-    (folder.state / "project/edits/head.json").unlink()
+    (folder.artifacts / "edits/head.json").unlink()
     assert built(folder, short, "--dry-run")["alternative"] == "a"
 
 
@@ -863,7 +865,7 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
 
 def test_a_delayed_song_counts_beats_from_where_it_is_heard(folder):
     beats = [0.5 * n for n in range(32)]
-    path = folder.state / "project/beats.json"
+    path = folder.artifacts / "beats.json"
     tune = load_song(folder).model_copy(
         update={"beats": beats, "downbeats": beats[::4]}
     )
@@ -890,9 +892,9 @@ def test_a_delayed_song_counts_beats_from_where_it_is_heard(folder):
 
 
 def slow_second_file(folder):
-    footage = Library.load(folder.state / "library.json")
+    footage = Library.load(folder.analysis / "library.json")
     footage.files[1].video.fps = 60
-    footage.save(folder.state / "library.json")
+    footage.save(folder.analysis / "library.json")
 
 
 def test_keyed_speed_keeps_the_cut_and_follow_starts_where_the_shot_before_ended(
@@ -972,9 +974,9 @@ def test_a_plain_speed_above_the_keyed_limit_still_prints_but_a_key_is_bounded()
 
 @pytest.mark.parametrize("last", [0.1013, 0.1371, 0.1555, 0.1777])
 def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
-    footage = Library.load(folder.state / "library.json")
+    footage = Library.load(folder.analysis / "library.json")
     footage.files[1].video.fps = 300
-    footage.save(folder.state / "library.json")
+    footage.save(folder.analysis / "library.json")
     ramp = [
         {"at": 0, "value": 0.1011},
         {"at": 3.3333333, "value": last, "ease": [0.3, 0.1, 0.7, 0.9]},
@@ -1473,7 +1475,7 @@ def test_a_command_that_looks_for_the_folder_twice_names_it_once(folder):
 
 
 def test_a_following_inset_keeps_the_subject_of_each_second_of_its_footage(folder):
-    place = folder.state / "project/shots.json"
+    place = folder.analysis / "shots.json"
     shots = Shots.load(place)
     people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
     shots.subjects = {"c": [[person] for person in people]}
@@ -1618,8 +1620,8 @@ def test_leaving_a_clip_out_removes_its_insets_and_the_collages_with_its_cells(f
 
 
 def test_set_works_before_any_shots_are_found(folder):
-    (folder.state / "project/shots.json").unlink()
-    shutil.rmtree(folder.state / "project/edits")
+    (folder.analysis / "shots.json").unlink()
+    shutil.rmtree(folder.artifacts / "edits")
     assert pmag("set", "exclude_clips=c004").exit_code == 0
     assert project_settings(folder).exclude_clips == ["c004"]
     assert pmag("set", "length=10").exit_code == 0
@@ -1715,7 +1717,7 @@ def test_shots_hides_a_left_out_clip_and_clip_lists_only_its_shots(folder):
 
 
 def choose_pitch_number(folder, number):
-    path = folder.state / "project/pitches/pitches.json"
+    path = folder.artifacts / "pitches/pitches.json"
     path.parent.mkdir(exist_ok=True)
     shot = StoryShot(clip="c001", start=0, end=1, see="Waves", why="Opens")
     chosen = Pitch(
@@ -1743,7 +1745,7 @@ def test_a_revision_records_the_chosen_pitch_and_the_fingerprint_ignores_it(fold
     plain = Revision.model_validate(swapped.model_dump(by_alias=True) | {"pitch": None})
     assert plain.fingerprinted() == swapped.fingerprinted()
     assert "pitch" not in swapped.fingerprinted()
-    saved = json.loads((folder.state / "project/edits/a/r0001.json").read_text())
+    saved = json.loads((folder.artifacts / "edits/a/r0001.json").read_text())
     del saved["pitch"]
     assert Revision.model_validate(saved).pitch is None
     choose_pitch_number(folder, 4)
@@ -1770,7 +1772,7 @@ def test_fork_copies_the_cut_to_another_alternative(folder):
 
 
 def make_draft(folder, name):
-    renders = folder.state / "renders"
+    renders = folder.output
     renders.mkdir(exist_ok=True)
     (renders / f"trip-square-{name}-draft-0123abcd.mp4").touch()
 

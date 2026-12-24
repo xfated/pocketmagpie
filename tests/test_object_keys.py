@@ -475,7 +475,7 @@ def test_a_shot_with_moves_is_refused(folder):
 def test_a_photo_is_refused(folder):
     edit(shot())
     [file] = [each for each in library(folder).files if each.clip == MOVER]
-    path = folder.state / "library.json"
+    path = folder.analysis / "library.json"
     saved = json.loads(path.read_bytes())
     for each in saved["files"]:
         if each["id"] == file.id:

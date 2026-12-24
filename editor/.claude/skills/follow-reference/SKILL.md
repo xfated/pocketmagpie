@@ -5,7 +5,7 @@ description: Follow the user's inspiration video as closely as the brief's `foll
 
 # Following the reference
 
-The brief's `follow` says how closely the user wants to follow this video, for this track:
+The brief's `follow` says how closely the user wants to follow this video, for this workflow:
 
 - `feel`: its mood, light, colours and energy, and how fast it feels. The idea, the scenes, the cuts,
   the joins, the words and the ending are your own. Read it once, write down what makes that

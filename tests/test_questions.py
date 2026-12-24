@@ -11,7 +11,6 @@ from helpers import fails, ffmpeg, make_trip, pmag, prepare_two_shots
 from pocketmagpie import cli, question_media
 from pocketmagpie import questions as asked
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.project import project_folder
 from pocketmagpie.render import partial_drafts
 from pocketmagpie.state import FolderSettings, is_locked, open_folder
 from pocketmagpie.tools import run_tool
@@ -66,7 +65,7 @@ def ask(question, *more):
 def saved(folder):
     return {
         path.relative_to(folder.state): path.read_bytes()
-        for path in project_folder(folder).rglob("*")
+        for path in folder.artifacts.rglob("*")
         if path.is_file()
         and path.name != "questions.json"
         and path.suffix not in (".lock", ".wait")
@@ -121,8 +120,8 @@ def test_a_trial_leaves_the_project_as_it_was(folder):
     ask(LOOKS)
     assert saved(folder) == before
     assert load_revision(folder) == cut
-    assert not list((folder.state / "renders").glob("*"))
-    assert not list((folder.state / "cache/trials").iterdir())
+    assert not list((folder.output).glob("*"))
+    assert not list((folder.state / "cache/trials").glob("*/*"))
 
 
 def test_an_options_edit_is_laid_over_the_shared_one(folder):
@@ -135,8 +134,8 @@ def test_an_options_edit_is_laid_over_the_shared_one(folder):
 
 
 def test_a_trial_needs_no_song_even_with_a_start_in_it(folder):
-    shutil.rmtree(project_folder(folder) / "audio")
-    (project_folder(folder) / "beats.json").unlink()
+    shutil.rmtree(folder.artifacts / "audio")
+    (folder.artifacts / "beats.json").unlink()
     ask({"ask": "This cut?", "show": [{"edit": WHOLE_EDIT | {"song_start": 30}}]})
     [video] = asked.question(folder, 1).media.show
     kinds = {
@@ -153,9 +152,9 @@ def test_a_trial_is_checked_in_the_format_it_is_drawn_in(folder):
     assert "gaps leave no room" in fails("ask", json.dumps(question))
 
 
-def test_the_trial_scratch_is_locked_where_every_track_sees_it(folder):
+def test_the_trial_scratch_is_locked_where_every_workflow_sees_it(folder):
     with partial_drafts(folder):
-        assert is_locked(folder.state / "project/stamps/video.lock")
+        assert is_locked(folder.artifacts / "stamps/video.lock")
 
 
 @pytest.mark.parametrize(
@@ -268,7 +267,7 @@ def test_two_projects_of_a_folder_keep_their_pictures_apart(folder):
     question = {"ask": "This one?", "show": [{"clip": "c001"}]}
     ask(question)
     [first] = asked.questions(folder)
-    (project_folder(folder) / "questions.json").unlink()
+    (folder.artifacts / "questions.json").unlink()
     ask(question)
     [second] = asked.questions(folder)
     assert first.id == second.id

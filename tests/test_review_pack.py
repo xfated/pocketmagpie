@@ -20,7 +20,7 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action, UnusedMoment
 from pocketmagpie.picks import PickGaps
 from pocketmagpie.presets import presets
-from pocketmagpie.project import ProjectSettings, project_folder
+from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference_check import ReferenceCheck, Transitions
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import (
@@ -396,7 +396,7 @@ def test_an_assembled_reel_cuts_on_a_change_and_its_pack_shows_it(folder, monkey
         {"id": f"s-{id}", "file": id, "in": 0, "out": end, "scores": scores, "total": 1}
         for id, end in lengths.items()
     ]
-    path = folder.state / "project/shots.json"
+    path = folder.analysis / "shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": lengths}))
     pmag("set", "song.start=3", "song.delay=0.5", "length=4", "pacing.mid=2 bars")
     pmag("set", "pacing.low=2 bars", "pacing.high=2 bars", "look.preset=null")
@@ -1165,7 +1165,7 @@ def test_the_pack_works_without_shots_and_cannot_tell_people(folder, monkeypatch
     pmag(
         "moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x", "Pours."
     )
-    (project_folder(folder) / "shots.json").unlink(missing_ok=True)
+    (folder.analysis / "shots.json").unlink(missing_ok=True)
     monkeypatch.setattr(sys, "platform", "darwin")
     (found,) = pmag("review-pack")["cut_short"]
     assert found["people"] is None

@@ -14,7 +14,7 @@ skill says how, and the other skills cover each part of the work.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch).
   When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
-  track, and the user picks one to refine (explore). Otherwise pitch before building, and build only
+  workflow, and the user picks one to refine (explore). Otherwise pitch before building, and build only
   the pitch the user chose. When the user asks for a
   finished video in one go, that request is their yes to both: follow the one-pass skill.
 - When the brief names a reference, follow it as closely as its `follow` says, from the plan to the last
@@ -29,8 +29,9 @@ skill says how, and the other skills cover each part of the work.
   `pmag questions answer`, `pmag questions withdraw`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,
   `pmag picks tick`, `pmag picks untick`, `pmag picks good`, `pmag picks not-good`, `pmag picks undo`,
   `pmag notes remove`, `pmag taste about`, `pmag taste unsure add`, `pmag taste unsure remove`,
-  `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`, `pmag track new`,
-  `pmag track switch`, `pmag track rename`, `pmag track remove` and `pmag track restore`.
+  `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`,
+  `pmag workflow new`, `pmag workflow switch`, `pmag workflow rename`, `pmag workflow remove` and
+  `pmag workflow restore`.
   After each change, say in one line what changed. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.

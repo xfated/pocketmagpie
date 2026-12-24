@@ -8,7 +8,7 @@ import numpy as np
 
 from pocketmagpie import colour, health
 from pocketmagpie.presets import Presets, decoder, fit, h264, presets
-from pocketmagpie.project import analysis_folder, project_settings
+from pocketmagpie.project import project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
@@ -100,7 +100,7 @@ def proxy_size(
 def proxy_path(folder: Folder, file: File, setup: ProxySetup | None = None) -> Path:
     options = proxy_options(folder, file, setup)
     settings = fingerprint(options).removeprefix("b2:")[:12]
-    return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
+    return folder.analysis / "proxies" / f"{file.id}-{settings}.mp4"
 
 
 def reads_original(file: File, final: bool) -> bool:
@@ -119,7 +119,7 @@ def proxies_step(folder: Folder) -> Step:
         files = clips(folder)
         return {str(file.clip): proxy_path(folder, file).stem for file in files}
 
-    return Step("proxies", analysis_folder(folder) / "stamps", inputs)
+    return Step("proxies", folder.analysis / "stamps", inputs)
 
 
 class Progress(State):
@@ -170,7 +170,7 @@ def thumbnail(folder: Folder, file: File) -> Path:
     if file.kind == "photo":
         return still(folder, file, 0)
     assert file.video
-    path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
+    path = folder.analysis / "thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
     if path.exists():
         return path
     source = original(folder, file)
@@ -195,7 +195,7 @@ def still(folder: Folder, file: File, at: float) -> Path:
     proxy = ready_proxy(folder, file)
     last = max(0, file.video.duration - 0.2)
     at = 0.0 if file.kind == "photo" else round(min(max(0.0, at), last), 1)
-    path = folder.state / "cache/thumbnails" / f"{proxy.stem}-{at}.jpg"
+    path = folder.analysis / "thumbnails" / f"{proxy.stem}-{at}.jpg"
     if path.exists():
         return path
     refuse_links(path)
