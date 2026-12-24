@@ -50,7 +50,10 @@ def test_the_plain_list_and_tool_say_where_shared_settings_are_explained():
     run = CliRunner()
     assert "\n  blend: {" in run.invoke(app, ["effects"]).stdout
     lens = run.invoke(app, ["effects", "lens"]).stdout
-    assert "also takes mask, blend, object, explained by pmag effects" in lens
+    assert (
+        "also takes mask, blend, under_insets, object, explained by pmag effects"
+        in lens
+    )
 
 
 def test_help_that_is_read_by_a_program_is_whole_and_not_padded():
