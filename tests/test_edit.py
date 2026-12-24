@@ -33,7 +33,6 @@ from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
 from pocketmagpie.state import (
-    FolderSettings,
     State,
     UserError,
     activities,
@@ -214,18 +213,17 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     kept = slow.clips[0]
     assert (kept.in_, kept.out, kept.length) == (4.5, 5.5, 4)
     assert kept.pinned
-    message = "slowest speed is 0.25 in a reel with 30"
-    for value in (0.24, "nan"):
+    for value in (0.009, "nan"):
+        message = "slowest speed of clip 1 is 0.01. Fix: choose 0.01 or more"
         assert message in pmag("edit speed", 1, value).stderr
     shorter = edit(folder, "trim", 1, "--out", "-1").clips[0]
     assert (shorter.in_, shorter.out, shorter.length) == (4.5, 5.25, 3)
     longer = edit(folder, "trim", 1, "--in", "-1").clips[0]
     assert (longer.in_, longer.out, longer.length) == (4.25, 5.25, 4)
     assert edit(folder, "pace", "high", "1 beat").clips[0] == longer
-    for shot, value in (("a1", 0.9), ("b1", 0.98), ("d1", 0.98)):
+    for shot in ("a1", "b1", "d1"):
         clip = edit(folder, "swap", 1, shot).clips[0]
         assert (clip.speed, clip.length) == (1, 4)
-        assert "slowest speed is 1 in" in pmag("edit speed", 1, value).stderr
     fast = edit(folder, "speed", 1, 2.4).clips[0]
     assert (fast.in_, fast.out) == (0.2, 9.8)
     assert "12.00 s of footage" in pmag("edit speed", 1, 3).stderr
@@ -238,13 +236,6 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     edit(folder, "speed", 1, 0.25)
     whole = edit(folder, "speed", 1, 1).clips[0]
     assert (whole.in_, whole.out) == (0, 3.166667)
-    faster = {"formats": {"square": {"fps": 60}}}
-    FolderSettings.model_validate({"presets": faster}).save(
-        folder.state / "folder.json"
-    )
-    edit(folder, "swap", 1, "c1")
-    pmag("set", "formats=square,reels_vertical")
-    assert "is 0.5 in a reel with 60" in pmag("edit speed", 1, 0.25).stderr
 
 
 def test_colours_are_matched_to_the_typical_clip(folder):
@@ -850,7 +841,7 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
         ({"clips": [shot(start=11)]}, "ends at 10.00 s, so until can be at most 0.00"),
         ({"clips": [shot(start=8.5)]}, "ends at 10.00 s, so until can be at most 1.50"),
         ({"clips": [shot(start=8, until=3, speed=2)]}, "can be at most 1.00"),
-        ({"clips": [shot(speed=0.2)]}, "slowest speed of c001 is 1"),
+        ({"clips": [shot(speed=0.2, reverse=True)]}, "slowest speed of c001 is 1"),
         ({"clips": [shot(crops={"round": {}})]}, "no format 'round'"),
         ({"clips": [shot(until="40b")]}, "Shot 1: until: the reel has beats 0b to 31b"),
         ({"clips": [shot(until=0.5)]}, "shorter than a second"),
@@ -948,7 +939,9 @@ def test_build_refuses_what_keyed_speed_and_follow_cannot_do(folder):
     def shot(clip="c002", start=0, until=2, **more):
         return {"clip": clip, "in": start, "until": until, **more}
 
-    assert "slowest speed of c002 is 0.5" in refused(shot(speed=keys(1, 0.4)))
+    assert "slowest speed of c002 is 0.5" in refused(
+        shot(speed=keys(1, 0.4), reverse=True)
+    )
     assert "sound is not allowed with keyed speed" in refused(
         shot(speed=keys(1, 0.6), sound=-6)
     )

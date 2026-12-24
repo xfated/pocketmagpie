@@ -65,6 +65,10 @@ The values here are made up. Only the keys are fixed.
 - A shot can be `{"moment": "m7"}`: it starts where the moment starts and runs to its end,
   so the action plays out. Give `until` only to end on a beat after the moment ends, or
   when the user asks for a shorter shot. A keyed `speed` needs `until`.
+- A shot's `speed` can be as slow as the plan wants, on any clip: where the clip has too few
+  pictures, pmag makes the ones in between, about 1 s of work for each in a final. Keyed from 1 to 0.3 and back, it
+  stretches one moment. Glitter on water, and thin things that cross fast, can smear: look at stills one frame apart.
+  An inset, and a shot played backwards, stay at the slowest speed that the clip's own pictures allow.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
