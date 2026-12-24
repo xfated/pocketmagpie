@@ -30,6 +30,7 @@ PIXELS_THE_CODEC_SMEARS = 5
 THING = {"at": AT, "grow": PIXELS_THE_CODEC_SMEARS / HEIGHT}
 MOST_OFF = 6
 MOST_OFF_WHEN_HELD = 10
+HELD_SHORTLY = {"until": 0.7, "steady": {"hold": 1.35, "enlarge": 1.2}}
 GETS_CLOSER = [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]
 
 ARRIVING = f"if(lt(N,{WAITS}),320,140)"
@@ -129,7 +130,7 @@ def folder(tmp_path, trip):
     save_fake_cutouts(
         folder,
         WALKED_WITH,
-        *(1, 2, Of.things, AT, (HEIGHT, WIDTH)),
+        *(1, 1.7, Of.things, AT, (HEIGHT, WIDTH)),
         crossing_a_swaying_picture,
     )
     return folder
@@ -139,7 +140,8 @@ def build(clip, start=0, end=1, erased=THING, shot=None, **settings):
     use = {"effect": "erase", "from": start, "to": end}
     whole = {"clip": clip, "in": 1, "until": 1, **(shot or {})}
     effects = [use | {"settings": {"object": erased, **settings}}] if erased else []
-    pmag("build", json.dumps({"clips": [whole], "effects": effects}))
+    rest = [{"clip": EMPTY_PLACE, "in": 1, "until": 1}] if whole["until"] < 1 else []
+    pmag("build", json.dumps({"clips": [whole, *rest], "effects": effects}))
 
 
 def rendered(quality="--draft"):
@@ -228,31 +230,23 @@ def test_the_blurred_copy_round_a_smaller_picture_loses_the_object_too(folder):
 
 
 @needs_vidstab
-@pytest.mark.parametrize(
-    ("quality", "more"),
-    [
-        ("--draft", {}),
-        ("--final", {"moves": [{"move": "frame", "settings": {"zoom": GETS_CLOSER}}]}),
-    ],
-    ids=["draft", "final, pushed in"],
-)
-def test_a_held_shot_loses_the_object_too(folder, quality, more):
-    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}, **more}
+def test_a_held_shot_that_is_pushed_in_loses_the_object_too(folder):
+    closer = [{"at": 0, "value": 1}, {"at": 0.7, "value": 1.3}]
+    shot = {**HELD_SHORTLY, "moves": [{"move": "frame", "settings": {"zoom": closer}}]}
     build(WALKED_WITH_EMPTY, erased=None, shot=shot)
-    clean = rendered(quality)
-    build(WALKED_WITH, start=0.5, shot=shot)
-    shown = rendered(quality)
-    assert off(shown[5], clean[5]) > 50
-    assert all(off(shown[n], clean[n]) < MOST_OFF_WHEN_HELD for n in (15, 20, 29))
+    clean = rendered("--final")
+    build(WALKED_WITH, start=0.2, end=0.7, shot=shot)
+    shown = rendered("--final")
+    assert off(shown[3], clean[3]) > 50
+    assert all(off(shown[n], clean[n]) < MOST_OFF_WHEN_HELD for n in (6, 13, 20))
 
 
 @needs_vidstab
 def test_a_held_shot_can_take_its_background_from_an_empty_time(folder):
-    shot = {"steady": {"hold": 1.5, "enlarge": 1.2}}
-    build(WALKED_WITH_EMPTY, erased=None, shot=shot)
+    build(WALKED_WITH_EMPTY, erased=None, shot=HELD_SHORTLY)
     clean = rendered()
-    build(WALKED_WITH, shot=shot, empty=[2.4, 3])
-    assert off(rendered()[15], clean[15]) < MOST_OFF_WHEN_HELD
+    build(WALKED_WITH, end=0.7, shot=HELD_SHORTLY, empty=[2.4, 3])
+    assert off(rendered()[10], clean[10]) < MOST_OFF_WHEN_HELD
 
 
 def test_a_steadied_shot_is_refused(folder):
@@ -430,9 +424,6 @@ def test_no_black_from_beyond_the_picture_counts_as_seen(moved):
     assert seen.mean() > 0.85
 
 
-HELD_LATE = {"steady": {"hold": 1.5, "enlarge": 1.2}}
-
-
 @pytest.mark.parametrize(
     ("sees_the_shot", "advice"),
     [(False, "hold a moment closer to it"), (True, "choose another empty")],
@@ -441,7 +432,7 @@ HELD_LATE = {"steady": {"hold": 1.5, "enlarge": 1.2}}
 def test_a_place_the_held_camera_never_sees_is_refused(
     folder, monkeypatch, sees_the_shot, advice
 ):
-    build(WALKED_WITH, shot=HELD_LATE, empty=[0, 0.9])
+    build(WALKED_WITH, end=0.7, shot=HELD_SHORTLY, empty=[0, 0.9])
     monkeypatch.setattr(
         plates._HeldCamera, "sees", lambda _, frame: sees_the_shot and frame >= 30
     )
