@@ -72,6 +72,7 @@ BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
+EVEN_SIZE_LOSES_PIXELS = 2
 PAD_SPARE_PIXELS = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
@@ -701,24 +702,28 @@ def _laid_on_the_ground(
         scene.measured(on)
     cache = scene.folder.state / "cache/effects"
     frames = on.stop - on.first
-    room = _room_to_the_frame(on, scene, size)
+    room = _room_to_the_frame(on, scene, size, shape.sigma)
     return ground.layer(bare, lies, shape.sigma, size, room, frames, scene.fps, cache)
 
 
 def _room_to_the_frame(
-    on: Placed, scene: Scene, size: tuple[int, int]
+    on: Placed, scene: Scene, size: tuple[int, int], sigma: float
 ) -> tuple[float, float]:
     box = on.layer.inset.box
     x, y = (on_frames(keys, scene.fps, POSITION) for keys in (box.x, box.y))
     scale = on_frames(box.scale, scene.fps, SCALE)
+    smears = _canvas(on, scene).smear
     furthest = np.zeros(2)
     for frame in range(on.first, on.stop):
+        smear = np.array(smears[frame - on.layer.first])
         centre = np.array([x(frame), y(frame)])
         reach = np.maximum(abs(centre), abs(1 - centre)) * scene.frame
         if box.rotation:
             reach[:] = math.hypot(*reach)
+        reach += shadows.BLUR_REACH_IN_SIGMAS * smear + EVEN_SIZE_LOSES_PIXELS
         furthest = np.maximum(furthest, reach * box.largest_scale() / scale(frame))
-    across, down = np.maximum(furthest - np.array(size) / 2, 0)
+    blurred = shadows.BLUR_REACH_IN_SIGMAS * sigma
+    across, down = np.maximum(furthest + blurred - np.array(size) / 2, 0)
     return float(across), float(down)
 
 

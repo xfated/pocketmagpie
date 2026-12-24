@@ -7,6 +7,7 @@ import pytest
 from helpers import fails, pmag
 from test_insets import GREEN, box, draft_frames, shots, trip
 
+from pocketmagpie import compose
 from pocketmagpie.insets import Ground
 from pocketmagpie.layers import ground
 from pocketmagpie.state import open_folder
@@ -38,15 +39,15 @@ def shaded(frame, bare):
     return (bare - frame).max(axis=2) > 80
 
 
-def laid(boxes, tmp_path, sigma=0.0, room=(999, 999), **settings):
-    height = SIZE[1]
+def laid(boxes, tmp_path, sigma=0.0, room=(999, 999), size=SIZE, **settings):
+    width, height = size
     drawn = "+".join(
         f"between(X,{left},{right - 1})*between(Y,{top},{feet - 1})*eq(N,{n})"
         for n, (left, top, right, feet) in enumerate(boxes)
     )
-    chain = f"color=black:s={SIZE[0]}x{height}:r=25,format=gray,geq=lum='255*({drawn})'"
+    chain = f"color=black:s={width}x{height}:r=25,format=gray,geq=lum='255*({drawn})'"
     made = ground.layer(
-        chain, Ground(**settings), sigma, SIZE, room, len(boxes), 25, tmp_path
+        chain, Ground(**settings), sigma, size, room, len(boxes), 25, tmp_path
     )
     video = cv2.VideoCapture(str(made.movie))
     frames = [video.read()[1][..., 0].astype(int) for _ in boxes]
@@ -112,7 +113,59 @@ def test_a_long_shadow_of_a_full_frame_needs_no_more_room_than_the_frame(folder)
     rendered(box=full, matte=DISC, shadow={"ground": {"x": 3, "y": 1}})
     movies = list((folder.state / "cache/effects").glob("ground-*.mkv"))
     assert movies
-    assert {ground._size(movie) for movie in movies} == {(180, 320)}
+    assert all(wide <= 260 and high <= 400 for wide, high in map(ground._size, movies))
+
+
+def test_a_large_shadow_is_drawn_smaller_and_says_its_margins_in_full_size(tmp_path):
+    size = (300, 1440)
+    margins, [frame] = laid(
+        [(100, 600, 140, 1400)], tmp_path, 12.0, size=size, x=0.5, y=0.25, fade=0
+    )
+    drawn_height, drawn_width = frame.shape
+    assert drawn_width * 2 == size[0] + 2 * margins[0]
+    assert drawn_height * 2 == size[1] + 2 * margins[1]
+    halved = [margin / 2 for margin in margins]
+    assert edges(frame, halved) == pytest.approx([50, 700, 268, 800], abs=18)
+    assert margins[0] == pytest.approx(240 + 3 * 12, abs=6)
+
+
+def test_another_ground_makes_another_shadow(tmp_path):
+    for x in (1, 2):
+        laid([(20, 20, 30, 60)], tmp_path, x=x)
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+GROWN = [{"at": 0.2, "value": 0.3}, {"at": 0.5, "value": 1.7}, {"at": 0.7, "value": 1}]
+CROSSED = [{"at": 0.2, "value": 0.1}, {"at": 0.4, "value": 0.9}]
+
+
+@pytest.mark.parametrize(
+    ("keyed", "blur", "right"),
+    [
+        ({"scale": GROWN}, 0, 3),
+        ({"x": CROSSED, "motion_blur": 1}, 0, 3),
+        ({"y": CROSSED}, 0.1, 1),
+        ({"rotation": 40}, 0, 3),
+    ],
+    ids=["scale", "motion blur", "down", "turned"],
+)
+def test_a_shadow_that_ends_past_the_frame_looks_as_if_it_went_on(
+    folder, monkeypatch, keyed, blur, right
+):
+    falls = {"x": right, "y": 2, "fade": 0}
+    settings = {
+        "box": box(0.35, 0.4, 0.3, 0.3) | keyed,
+        "shadow": {"size": blur, "opacity": 1, "ground": falls},
+    }
+    cut = rendered(**settings)
+    monkeypatch.setattr(compose, "_room_to_the_frame", lambda *_: (9999, 9999))
+    whole = rendered(**settings)
+    solid = [
+        cv2.erode(np.uint8(frame.sum(axis=2) < 100), np.ones((5, 5))) > 0
+        for frame in whole
+    ]
+    assert any(each[:, -1].any() or each[-1].any() for each in solid)
+    assert np.abs(cut - whole)[solid].max() <= 8
 
 
 def test_a_frame_with_nothing_in_it_has_no_shadow(tmp_path):
