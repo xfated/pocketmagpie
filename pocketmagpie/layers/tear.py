@@ -85,15 +85,17 @@ def _underlap(rip: Rip) -> float:
     return drawing.FEATHER * rip.height + 2
 
 
-def _masks(rip: Rip, shape: _Shape) -> Masks:
-    left, top = shape.box[:2]
-    u, v = drawing.pixel_grid(*shape.box)
-    under = shape.part == "under"
+def masks_of(
+    rip: Rip, edges: tuple[Edge, ...], part: Part, box: tuple[int, int, int, int]
+) -> Masks:
+    left, top = box[:2]
+    u, v = drawing.pixel_grid(*box)
+    under = part == "under"
     outline = np.full(u.shape, np.inf, np.float32)
     face = np.full(u.shape, np.inf, np.float32)
     fibres = []
     outlines = []
-    for edge in shape.edges:
+    for edge in edges:
         torn = drawing.torn_along(rip, edge, u, v)
         if under:
             torn = torn._replace(inside=_underlap(rip) + torn.rim - torn.inside)
@@ -116,26 +118,26 @@ def _masks(rip: Rip, shape: _Shape) -> Masks:
             if other != number:
                 hairs *= drawing.coverage(beside)
         np.maximum(alpha, hairs, out=alpha)
-    cored = rip.rim > 0 and shape.part != "over"
+    cored = rip.rim > 0 and part != "over"
     return alpha, drawing.rim_over(face, cored)
 
 
-def _bytes(share: np.ndarray) -> np.ndarray:
+def levels_of(share: np.ndarray) -> np.ndarray:
     levels: np.ndarray = np.rint(share * 255).astype(np.uint8)
     return levels
 
 
-def _coloured(rip: Rip, colour: drawing.Bgr, rim: np.ndarray) -> np.ndarray:
+def coloured(rip: Rip, colour: drawing.Bgr, rim: np.ndarray) -> np.ndarray:
     half = rim.shape[1] // 2, rim.shape[0] // 2
     shading = drawing.core_shading(rip, half)
     bgra = np.empty((*rim.shape, 4), np.uint8)
     for channel in range(3):
         bgra[..., channel] = np.clip(colour[channel] + shading, 0, 255)
-    bgra[..., 3] = _bytes(rim)
+    bgra[..., 3] = levels_of(rim)
     return bgra
 
 
-def _black_with(alpha: np.ndarray) -> np.ndarray:
+def black_with(alpha: np.ndarray) -> np.ndarray:
     bgra = np.zeros((*alpha.shape, 4), np.uint8)
     bgra[..., 3] = alpha
     return bgra
@@ -308,13 +310,13 @@ def _piece(
 
     @cache
     def masks() -> Masks:
-        return _masks(rip, shape)
+        return masks_of(rip, shape.edges, shape.part, shape.box)
 
     made_from = [rip, shape.edges, shape.part, shape.box]
     alpha = _still(
         screen,
         [made_from, "alpha"],
-        lambda: _bytes(masks()[0]),
+        lambda: levels_of(masks()[0]),
         (width, height),
         "gray",
     )
@@ -323,7 +325,7 @@ def _piece(
         rim = _still(
             screen,
             [made_from, look.rim_colour, "rim"],
-            lambda: _coloured(rip, look.rim_colour, masks()[1]),
+            lambda: coloured(rip, look.rim_colour, masks()[1]),
             (width, height),
             "bgra",
         )
@@ -339,7 +341,7 @@ def _piece(
             padded = np.pad(masks()[0], ((margin, bottom), (margin, right)))
             shrunk = cv2.resize(padded, small, interpolation=cv2.INTER_AREA)
             soft = drawing.shadow_of(shrunk, look.shadow, size / SHADOW_SHRINK)
-            return _black_with(soft)
+            return black_with(soft)
 
         shadow = _still(
             screen, [made_from, look.shadow, margin, "shadow"], shaded, small, "bgra"

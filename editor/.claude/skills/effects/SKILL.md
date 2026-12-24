@@ -133,7 +133,7 @@ transition or a matte, and `pmag moves <name> --json` those of a move. What `sha
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
 - **Transitions:** cut, dip, burn, dive, drops, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
-  matte), silk, slide, tear, tide, wall, zoom.
+  matte), silk, slide, strips, tear, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls) and subject (a real object).

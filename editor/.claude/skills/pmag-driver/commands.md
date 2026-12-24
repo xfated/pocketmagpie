@@ -2718,6 +2718,28 @@ Examples:
 - `{"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"}`
 - `{"ease": [0.2, 0.9, 0.3, 1]}`
 
+### strips
+
+The next shot comes in as upright strips torn from a sheet, from the bottom and the top in turn, one by one, and they settle into the whole shot. Place it with align.
+
+`length` left out: 1.6 s.
+
+- `count`: {"default": 4, "description": "How many strips the next shot comes in.", "maximum": 6, "minimum": 2, "type": "integer"}
+- `seed`: {"default": 0, "description": "Another number, another order, other widths and tears.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `print`: {"anyOf": [{"$ref": "#/$defs/Print"}, {"type": "null"}], "default": {"size": 0.006, "angle": 45.0, "ink": "#1c1a18", "paper": "#ece6da", "grey": 0.4}, "description": "{size, angle, ink, paper, grey}: the strips arrive printed as newsprint and turn to colour as they settle. null leaves them in colour."}
+- `offset`: {"default": 0.016, "description": "How far the strips stay out of line until they settle, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `rough`: {"default": 0.45, "description": "How deep the tear goes in and out.", "maximum": 1, "minimum": 0, "type": "number"}
+- `detail`: {"default": 0.7, "description": "How much finer structure: 0 is smooth, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
+- `rim`: {"default": 0.007, "description": "The usual width of the paler core that a tear lays bare, part of the height; it varies along the edge. 0 leaves it out.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `rim_colour`: {"default": "white", "description": "The colour of the torn core.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `shadow`: {"default": 0.6, "description": "How dark the soft shadow of each strip is.", "maximum": 1, "minimum": 0, "type": "number"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "cubic-out", "description": "How each strip slows as it arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
+
+Examples:
+
+- `{}`
+- `{"count": 2, "print": null, "offset": 0, "rim": 0, "seed": 4}`
+
 ### tear
 
 The shot before is a sheet of paper that tears and leaves, with the next shot under it. Place it with align.
