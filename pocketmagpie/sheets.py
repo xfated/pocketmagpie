@@ -1194,9 +1194,9 @@ def _pair_pane(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]
 
 
 def _pair_sheet_path(folder: Folder, each: Vetted, *, shows: bool) -> Path:
-    key = short_fingerprint([each.fingerprint, each.place.frames])
+    key = short_fingerprint(each.fingerprint)
     ending = "" if shows else "-nothing"
-    return project_folder(folder) / "sheets" / f"vet-{each.place.id}-{key}{ending}.jpg"
+    return project_folder(folder) / "sheets" / f"vet-pair-{key}{ending}.jpg"
 
 
 def _drawn_pair_sheet(folder: Folder, each: Vetted) -> Path | None:
@@ -1233,7 +1233,7 @@ def _draw_pair_sheet(
     left, top, right, bottom = parts[0]
     columns, pane = _pair_pane(len(pictures) * len(parts), (right - left, bottom - top))
     cells = []
-    for frame, pair in zip(each.place.frames, pictures, strict=True):
+    for frame, pair in zip(frames, pictures, strict=True):
         for number, (left, top, right, bottom) in enumerate(parts):
             half = "" if len(parts) == 1 else (" top", " bottom")[number]
             panes = [
@@ -1246,7 +1246,7 @@ def _draw_pair_sheet(
                 )
                 for picture in pair
             ]
-            caption = f"{each.place.id} {frame / fps:.2f}s{half} without | with"
+            caption = f"+{(frame - frames[0]) / fps:.2f}s{half} without | with"
             without_it, with_it = panes
             cells.append((caption, _side_by_side(without_it, with_it, VET_GREY)))
     path = _pair_sheet_path(folder, each, shows=bool(boxes))

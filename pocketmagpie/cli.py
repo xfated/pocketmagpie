@@ -4603,7 +4603,7 @@ def vet_(
 ) -> None:
     """Show every cut, transition, collage, inset and drawn effect of the draft close up, or judge them.
 
-    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes; what says when it shows nothing. Formats that differ in shape, mode or crops each have their own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
+    Without ids it renders the draft if needed and gives places still to look at, with their sheets. A place has id (c3 the cut after shot 3, t3 the transition there, e2 effect 2 that draws something on the picture, such as words, shapes, a border or a flare, or has a mask or an object, i1 inset 1, g1 collage 1, start, end), kind (cut, transition, drawn, inset, collage, start or end), at (seconds of the reel), shots, what and sheet; a cut also has off_by and off_hit, as in the cuts of pmag review-pack. A cut or a transition shows its stills, and a collage a still at each landing of its cells, at most 12. A drawn effect or an inset shows crops without it beside the same crops with it, around all that it changes, with the seconds since the first of them; what says when it shows nothing. Formats that differ in shape, mode or crops each have their own places: the id ends with @ and the format, such as c3@feed_portrait, the place also has format, and a verdict is for that format only.
 
     A call ends in time: after checks.vet_seconds (a folder setting, 200 s), or when another render takes over, it draws no more drawn effects and insets, and each call gets further. places then holds only those with a sheet and left counts the others: judge what is given, then run pmag vet again for the rest.
 
@@ -4664,7 +4664,7 @@ def draft_(
 
     checks.vet_seconds counts from the start of this command, so a long render leaves vet less time. When vet.left isn't 0, not every place has a sheet yet.
 
-    When the edit changed since the last draft, it draws only what changed and leaves what the last draft left. pmag vet, or pmag draft again without a change, draws the rest.
+    After a change to the edit, pmag draft compares only the drawn effects and insets that changed. Those the last draft had no time for stay in vet.left: pmag vet, or pmag draft again without a change, compares them.
 
     Ask for another page without the edit, so that it isn't built again. Another page draws no more drawn effects and insets.
     """

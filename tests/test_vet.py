@@ -546,6 +546,22 @@ def test_later_pages_of_a_draft_draw_no_more_places(folder, monkeypatch):
     assert first["vet"]["left"] == second.left == 1
 
 
+def test_a_place_that_moves_or_gets_another_number_is_not_drawn_again(
+    folder, monkeypatch
+):
+    three_shots(folder, monkeypatch)
+    pmag("vet")
+    drawn = drawn_places(monkeypatch)
+
+    three_shots(folder, monkeypatch, first=0.5)
+    moved = json.loads(CliRunner().invoke(app, ["build"]).stdout)["effects"]
+    add_effects(white_box(0.0, 0.2), *moved)
+    shown = pmag("vet")
+
+    assert drawn == ["e1"]
+    assert {"e1", "e2"} <= {each["id"] for each in shown["places"]}
+
+
 def test_a_draft_after_a_change_leaves_what_the_last_draft_left(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     add_effects(white_box(0.1, 0.3), white_box(0.3, 0.5), white_box(0.6, 1.0))

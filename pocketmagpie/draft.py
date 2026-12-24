@@ -111,7 +111,7 @@ def _same_build_on_every_page(
 class KeptVet(State):
     revision: str
     vet: dict[str, Any]
-    left: list[str] = Field(default_factory=list)
+    unpaired: list[str] = Field(default_factory=list)
 
 
 def _same_vet_on_every_page(
@@ -123,15 +123,15 @@ def _same_vet_on_every_page(
         if kept and kept.revision == reviewed:
             return VetSheets.model_validate(kept.vet)
         return vet_sheets(folder, show_all=False, draw_pairs=False)
-    left_before = kept.left if kept and kept.revision != reviewed else []
+    leave_for_later = kept.unpaired if kept and kept.revision != reviewed else []
     try:
         vet = vet_sheets(
-            folder, show_all=False, since=started, leave_for_later=left_before
+            folder, show_all=False, since=started, leave_for_later=leave_for_later
         )
     except Busy:
         vet = vet_sheets(folder, show_all=False, draw_pairs=False)
     given = vet.model_dump(mode="json", exclude_unset=True)
-    KeptVet(revision=reviewed, vet=given, left=vet.unpaired).save(path)
+    KeptVet(revision=reviewed, vet=given, unpaired=vet.unpaired).save(path)
     return vet
 
 
