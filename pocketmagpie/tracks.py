@@ -46,7 +46,12 @@ COPIED_FILES = (
         )
     ),
 )
-COPIED_FOLDERS = ("project/audio", "project/pitches", "project/edits")
+COPIED_FOLDERS = (
+    "project/audio",
+    "project/plans",
+    "project/pitches",
+    "project/edits",
+)
 
 
 def _short(track: Track) -> dict[str, str]:

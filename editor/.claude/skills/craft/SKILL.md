@@ -1,12 +1,13 @@
 ---
 name: craft
-description: How a skilled director and editor thinks about story, shots, cutting, pacing, look, text and sound, and the three modes. Use when pitching, building and judging a draft.
+description: How a skilled director and editor thinks about story, shots, cutting, pacing, look, text and sound, and the three modes. Use once the plan of the video exists, when matching it to the tools, building and judging a draft.
 ---
 
 # Craft
 
 These are ways to think, not rules. Every choice comes from the brief, the reference, the
-footage and the user's comments, and the pitch says why.
+footage and the user's comments, and the pitch says why. A plan that does something else on
+purpose is right (pitch).
 
 ## The standard
 
@@ -201,9 +202,8 @@ them:
   stops.
 - A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
   peak so that the peak lands on the cut.
-- Energy comes from contrast: a burst of very short shots, then a hold. For a creative
-  reel, read the `effects` skill and propose its techniques in the pitch yourself, with a
-  sound where one belongs.
+- Energy comes from contrast: a burst of very short shots, then a hold. Look in the
+  `effects` skill for what makes the plan's moves, with a sound where one belongs.
 
 ## The modes
 

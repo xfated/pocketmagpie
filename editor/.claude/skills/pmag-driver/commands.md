@@ -493,6 +493,14 @@ Find kept songs and sounds that match some words, by their tags, role, descripti
 - `--count` (int range, default 10): Most items to show.
 - `--json` (bool): Print a short JSON result.
 
+### pmag highlights
+
+Gather all that a video is planned from: the clips, the song and the brief. Each clip has one picture of stills (`file`, with their `times`), its note, its moments and what the video model saw. The song has its beats, its changes and how loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says how many stills and clips. `unreadable` names clips that `pmag proxies` has not read.
+
+- `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all but the unticked.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag ask
 
 Ask the owner a question in the app, with pictures, and options to pick from. The JSON has ask, detail, show, options, several, edit and format. Each option has label, detail and show. show is a list; each entry has one of edit (as pmag build takes), clip, draft, reference, technique, sample, sound, song or colours, and can have caption, and at (a still) or from and to (a stretch). An option's edit is laid over the question's edit key by key. The page always adds Other, so never list it. Look at the answer's sheet before saying that the question is there. A JSON that starts with `-` goes after `--`.
@@ -1229,7 +1237,7 @@ Show the newest version of every pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.
@@ -1264,6 +1272,30 @@ Mark the pitch as sent back, with the owner's words.
 
 - `<id>` (int, required): The pitch.
 - `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
+### pmag plan
+
+The video in plain words, second by second, before any tool is chosen.
+
+### pmag plan save
+
+Keep a plan of the video in plain words. Earlier plans stay. A pitch names the plan it carries out in its `plan`. A text that starts with `-` goes after `--`.
+
+- `<text>` (str, required): The plan, as Markdown.
+- `--json` (bool): Print a short JSON result.
+
+### pmag plan list
+
+Show the first line of each plan, oldest first.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag plan show
+
+Show a whole plan.
+
+- `<id>` (int): The plan. Left out: the newest.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag variant

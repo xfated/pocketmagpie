@@ -13,7 +13,7 @@ starts, unless they ask again.
 
 ## The usual edit, named first
 
-Before the first pitch, write down in two lines the edit that most editors would make from this
+Before the first plan, write down in two lines the edit that most editors would make from this
 brief, this kind of footage and this song: its opening, its order, its peak, its ending and
 its effects. That edit is the one viewers have already seen many times.
 
@@ -23,6 +23,8 @@ detail, a gesture that comes back, two things that move alike, a sound. Say the 
 move in one sentence with that fact in it. When no such fact turns up, keep the part: a move
 without a reason is as empty as the usual edit, and its plain opposite, such as slow for fast,
 is only the second most usual one.
+
+## In the pitch
 
 The brief, the taste notes and the standard (craft) still win. In each pitch, `idea` says what
 this video has that another one of its kind could not. The further an idea is from the usual,

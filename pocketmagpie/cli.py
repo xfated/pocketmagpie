@@ -77,6 +77,7 @@ from pocketmagpie.describe import Described
 from pocketmagpie.draft import build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
+from pocketmagpie.highlights import highlights as gather_highlights
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
@@ -126,6 +127,7 @@ from pocketmagpie.pitches import (
     show_pitch,
 )
 from pocketmagpie.pitches import pitches as kept_pitches
+from pocketmagpie.plans import load_plan, plan_titles, save_plan
 from pocketmagpie.presets import (
     CardBackground,
     CardLook,
@@ -783,6 +785,11 @@ pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
 app.add_typer(pitches, name="pitch")
+plans = typer.Typer(
+    cls=ListByDefault,
+    help="The video in plain words, second by second, before any tool is chosen.",
+)
+app.add_typer(plans, name="plan")
 variant_group = typer.Typer(
     cls=ListByDefault,
     help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
@@ -6918,6 +6925,79 @@ def answer_a_guess(
         say(f"Kept {note}." if note else f"Dropped {id}.")
 
 
+@app.command("highlights")
+def highlights_(
+    clips: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as c003 c014. Left out: all but the unticked."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Gather all that a video is planned from: the clips, the song and the brief.
+
+    Each clip has one picture of stills (`file`, with their `times`), its note, its
+    moments and what the video model saw. The song has its beats, its changes and how
+    loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says
+    how many stills and clips. `unreadable` names clips that `pmag proxies` has not read.
+    """
+    found = gather_highlights(announced_folder(), clips or [])
+    if as_json:
+        _print_page(found.model_dump(mode="json"), page, "clips")
+        return
+    for each in found.clips:
+        say(f"{each.clip}  {each.file}")
+    if found.unreadable:
+        say(f"No small copy yet: {', '.join(found.unreadable)}. Fix: pmag proxies")
+    if found.song:
+        say(f"Song: until {found.song.ends_at:g} s, {len(found.song.beats)} beats")
+
+
+@plans.command("save")
+def save_a_plan(
+    text: Annotated[str, typer.Argument(help="The plan, as Markdown.")],
+    as_json: Json = False,
+) -> None:
+    """Keep a plan of the video in plain words. Earlier plans stay.
+
+    A pitch names the plan it carries out in its `plan`. A text that starts with `-`
+    goes after `--`.
+    """
+    made = save_plan(announced_folder(), text)
+    if as_json:
+        _print_json({"id": made.id})
+    else:
+        say(f"Saved plan {made.id}.")
+
+
+@plans.command("list")
+def list_plans(as_json: Json = False) -> None:
+    """Show the first line of each plan, oldest first."""
+    found = plan_titles(announced_folder())
+    if as_json:
+        _print_json({"plans": [{"id": id, "title": title} for id, title in found]})
+        return
+    for id, title in found:
+        say(f"{id}  {title}")
+    if not found:
+        say("No plans yet. Fix: pmag plan save <text>")
+
+
+@plans.command("show")
+def show_a_plan(
+    id_: Annotated[
+        int | None, typer.Argument(help="The plan. Left out: the newest.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Show a whole plan."""
+    found = load_plan(announced_folder(), id_)
+    if as_json:
+        _print_json(found.model_dump())
+    else:
+        say(found.text)
+
+
 READ_RESULTS_COMMAND = "pmag watch --results --json"
 
 
@@ -6968,7 +7048,7 @@ def add_a_pitch(
     and still are seconds in the clip, sound is the clip's own sound the shot keeps and
     how it sits with the song, and tools are names from pmag effects and pmag
     transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of
-    the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
+    the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or
     mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
     """
     folder = announced_folder()

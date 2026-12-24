@@ -18,22 +18,23 @@ afternoon, warm and slightly bright on the water. Camera walks forward, fairly s
 moment 1.5-3.5 s, foam reaching the lens. No speech."
 ```
 
-**Claude** runs `pmag effects --json` and `pmag transitions --json`, then answers:
+**Claude** starts a `planner` with the user's own words, then a second one, told what the
+first plan is about. Each looks at `pmag highlights --json` and saves a plan in plain words. Only then
+does Claude read the effects skill, find what makes each planned move, and answer:
 
-> Three ideas, all about 30 s, vertical:
+> Two ideas, both about 30 s, vertical:
 >
 > 1. **Tide** (my pick). Opens on the wave reaching the lens (c007), builds with quicker cuts
 >    on the chorus, ends on the long still shot of the horizon with a dip to white. It uses
 >    the movement in your best clips.
 > 2. **Day in order.** Morning to sunset, cut on bars, mixes between the calm shots. Simple,
 >    but the middle has few strong shots.
-> 3. **Close-ups.** Only the hands, feet and textures, cut on every beat. Needs more close
->    shots than the folder has: only five, so it would repeat.
 >
 > Tide works best with this footage. Which one?
 
 **User:** Tide.
 
-**Claude** has saved the three with `pmag pitch add`, and runs `pmag pitch choose 1`.
+**Claude** has saved both with `pmag pitch add`, and runs `pmag pitch choose 1`.
 
-Claude now follows build-edit. Total looking: one contact sheet and four frame sheets.
+Claude now follows build-edit. Total looking: one contact sheet, four frame sheets and
+the two storyboards. The planners looked at the highlights, outside this chat.

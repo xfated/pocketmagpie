@@ -186,6 +186,7 @@ def frame_sheet(
     start: float,
     end: float | None,
     count: int,
+    counts_as_checked: bool = True,
 ) -> FrameSheet:
     file = _clip_file(folder, clip)
     assert file.video
@@ -205,7 +206,8 @@ def frame_sheet(
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
-    record_looks(folder, [look_at(file.id, times, 1 / fps, reaches_end)])
+    if counts_as_checked:
+        record_looks(folder, [look_at(file.id, times, 1 / fps, reaches_end)])
     seconds = [
         {"second": n}
         | features.seconds[n].model_dump()

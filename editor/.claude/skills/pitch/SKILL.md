@@ -1,55 +1,72 @@
 ---
 name: pitch
-description: Two or three ideas for the video that really differ, honest about the footage and the tools. Use after studying the clips and before building anything.
+description: From free plans to pitches - the video is planned in plain words first, and only then matched to effects and tools. Use after studying the clips and before building anything.
 ---
 
 # Pitching
 
-Plan from `pmag picks list --json`: a storyboard uses the clips the user ticked and none
-that they unticked (pmag-driver, **Ticks**).
+The idea comes first and the tools follow. A plan made from a list of effects only holds what the
+list holds, so the plan is made by someone who hasn't seen it.
 
-## Read first
+## 1. Plan, without the tools
 
-- The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
-- The clip notes (study-clips).
-- What the video model saw: `pmag watch --results --json`, every page, before the first pitch.
-  `watched_unread` in the answers of `pmag pitch` says how many clips are still unread.
-- The song: `pmag song --json` gives its `duration`, `bars`, the `changes` a listener hears, with
-  their reel times, and the loudness `bands` of each bar. Pick the part of the song by its
-  changes.
-- What the tools can do: `pmag effects --json`, `pmag transitions --json`,
-  `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`,
-  `pmag songs --json`.
-- For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver); it also matches song lyrics.
+- Have the brief confirmed, the clips studied and the song in place. Choose the part of the song
+  by its `changes`, and set it with `pmag set song.start=<s> length=<s>`: the planner gets beats
+  and changes in seconds of the video.
+- Start one `planner` subagent for each pitch. It reads `pmag highlights --json`: a picture of
+  each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
+  out the clips the user unticked (pmag-driver, **Ticks**). When the command says there are too
+  many clips, give the planner the names of the best ones.
+- Its message holds the user's own words, word for word, and nothing else but:
+  - the name of the reference, if it is one to follow (brief, section 1);
+  - for a further pitch, the sentence each earlier plan is about, and that this one must be a
+    different video;
+  - when the user asked you to get creative, or the brief's `mood` says so: the
+    section "The usual edit, named first" of the get-creative skill, copied whole.
+- Never name an effect, a transition, a rule of craft or an idea of your own to the planner. Before
+  the plan is saved, don't read the effects skill, `pmag effects`, `pmag transitions` or
+  `pmag fits` either.
 
-When the user asked you to get creative, or the brief's `mood` says "get creative", read the
-get-creative skill before you pitch.
+## 2. Match the plan to the tools
 
-## Each pitch
+Read the plan with `pmag plan show <id> --json`. Then read the craft, taste and effects skills, and
+go through the plan move by move. For each one write down what makes it: an effect, a recipe, or
+several together. Cut-outs, drawn shapes, mattes, split pictures and animated positions combine
+into most of what a plan can ask for.
+
+- **The plan leads.** When nothing gives a move exactly, build the nearest thing that keeps its
+  idea: what turns into what, and what carries the eye. Put what is missing in `needs`, precisely
+  enough to be built. Never swap a planned move for a plain cut or a stock transition because
+  that is easier.
+- Where the craft skill, an effect's advice or a check disagrees with the plan, the plan wins,
+  unless the picture is really broken. The brief, the taste notes and the user's words,
+  their comments too, win over the plan.
+- The plan was made from stills. Check its times on close stills, and move them where the clip
+  says so.
+- `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json` and
+  `pmag songs --json` list what else there is. For a sound or a song that fits a mood, use
+  `pmag recommend` (pmag-driver); it also matches song lyrics.
+- Read what the video model saw, if you haven't: `watched_unread` in the answers of `pmag pitch`
+  says how many clips are still unread (`pmag watch --results --json`).
+
+## 3. Write each pitch
+
+A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 
 - One line: the idea, and its mode (craft).
 - How it opens and how it ends, and which clips carry it.
-- How it follows the reference, if there is one: `from_reference` in the pitch. Every pitch
-  follows it closely (follow-reference), and they differ in story and shots.
-- The thread (craft): what it is, where it returns and how it ends, in `idea` (up to 600
-  characters). When an effect or a transition carries it, make it the first motif too. Let the
-  pitches differ in it. In a creative reel, the `link` (up to 120 characters) of each shot in a
-  chain says what the move before leaves for it.
-- Pacing: for each change of the song in the reel, its time and what the picture does there,
-  and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
+- How it follows the reference, if there is one to follow: `from_reference` (follow-reference).
+- What carries the video from start to end, in `idea` (up to 600 characters). The `link` of each
+  shot (up to 120 characters) says what the move before leaves for it.
+- Pacing: for each change of the song in the reel, its time and what the picture does there
+  (`shape`, up to 600 characters).
 - The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
   lit. Then the transitions and effects, by their names in the tools.
-- How titles, labels and pictures move: one motion style for the whole video, or none, chosen
-  with the motion-styles skill and named in `look` with its reason. Let the pitches differ in
-  it only where their ideas do.
-- Motifs: two to five techniques that come back, each with its sound, if one belongs, and where it returns,
-  and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
-  yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
-  a creative reel and wherever they fit in the others. A reference the user liked feeds
-  them too.
-  Motifs the user liked before (in taste) are the first ones you propose, and so are the
-  techniques they saved (`pmag technique list --json`): a motif that is one names it in
-  `technique`.
+- How titles, labels and pictures move, when the plan leaves that open: one motion style
+  (motion-styles), named in `look`.
+- Motifs, only where the plan brings a technique back: each with its sound, if one belongs, and
+  where it returns, and one accent colour (`motifs` and `accent`). One that is a saved technique
+  (`pmag technique list --json`) names it in `technique`.
 - Natural sound: which shots keep their own sound, in the shot's `sound` (craft). Take it
   from the brief, the notes, the moments tagged `sound` and
   `pmag sound-timeline --all --json`, using only kinds that were seen, or unchecked ones you
@@ -67,6 +84,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```json
 {
   "title": "Candlelight",
+  "plan": 1,
   "idea": "The candles carry it: lit in quiet, blown out by Mia on the drop, and her laugh in the dark after.",
   "shape": "slow build, peak on the cake, calm landing",
   "length": 45,
@@ -96,13 +114,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - `link` says what ties the shot to the one before (craft, "Linking shots"), or why nothing
   ties them, and where the eye goes across the cut. Every shot after the first needs one. If
   you can't name a link, change the order or the shot.
-- `plain_runs` in the answer lists the shots of each run joined only by plain cuts. A viewer sees
-  the picture, not the link you wrote, and a long run looks like a slideshow. In a creative reel,
-  look at the first and last frames of those shots, let something in them make a move into the
-  next one (craft, **Chain the moves**), and revise the pitch. Do it now: once built, a plain
-  middle tends to stay. A run may stay when an inset, a collage or words already carry it across
-  the cuts, in a fast burst on the beat, in a simple or cinematic video, and where a reference you
-  follow cuts that way.
+- `plain_runs` in the answer lists the shots of each run joined only by plain cuts. Compare each
+  run with the plan: a move that got lost on the way goes back in now. A run that the plan wants
+  stays.
   The tool of a join goes in the `tools` of the shot it leads into.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
   it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
@@ -157,12 +171,12 @@ words on screen, or choose a simpler idea.
 
 ## Rules
 
-- The pitches differ in structure, mood or pacing, not only in details.
+- Offer two pitches, or three when the user wants more to choose from. Each has its own plan.
 - Say which one you prefer, and why.
 - Say so when the brief or the footage won't work, such as too few steady shots for a slow
   piece, or too little footage for the length.
-- Offer only what the tools do now: a shot names only tools from `pmag effects` and
-  `pmag transitions`. Put the rest in `needs`, and record it with `pmag request-tool` only
+- Say plainly which moves of the
+  plan no tool gives yet and what you build instead. Record each need with `pmag request-tool`
   once the user picks that pitch.
 - The user can choose one, mix parts of two, or send them back. Build nothing until then.
   In one pass you choose (the one-pass skill). Otherwise, only on the user's words: chose one,
