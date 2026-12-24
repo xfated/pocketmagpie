@@ -39,9 +39,9 @@ def test_every_setting_is_explained_by_its_tool_or_once_by_the_list(
 
 def test_a_setting_that_differs_from_the_shared_one_is_explained_by_its_tool():
     shared = shown("effects")["shared_settings"]["effects"]
-    assert {"mask", "blend", "object"} <= shared.keys()
+    assert {"mask", "blend", "under_insets", "object"} <= shared.keys()
     lens = shown("effects", "lens")
-    assert lens["shared_settings"] == ["mask", "blend", "object"]
+    assert lens["shared_settings"] == ["mask", "blend", "under_insets", "object"]
     assert lens["shared_settings_explained_by"] == "pmag effects --json"
     assert shown("effects", "erase")["settings"]["object"] != shared["object"]
 
