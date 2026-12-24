@@ -115,6 +115,7 @@ from pocketmagpie.steady import HELD, SMOOTHED, Held, Steadying
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
+    in_shot_problems,
     last_shot_problem,
     object_problems,
 )
@@ -364,6 +365,15 @@ class Laid(State):
         "and darks are pushed away from the tones round them (0.6), detail how much fine "
         "detail is brought up (0.4, so fur reads); {} takes the defaults. Not with "
         "paint or fill.",
+    )
+    in_shot: bool = Field(
+        default=False,
+        strict=True,
+        description="true: the inset is part of the picture of the shot that it is over "
+        "for the longest, under the insets that are not, so a transition moves, zooms or "
+        "tears it together with that shot. It must stay inside the time "
+        "that shot is seen, transitions included. Left out: it stays where it is, over "
+        "the transition.",
     )
     out: float | None = Field(
         default=None,
@@ -661,6 +671,7 @@ def _printed_inset(
         "outline": inset.outline,
         "grade": inset.grade,
         "print": inset.print,
+        "in_shot": inset.in_shot,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -743,6 +754,9 @@ def _checked(
     if not problems:
         problems += oversized_cells(folder, clips, kept, settings)
     warnings: list[str] = []
+    if not problems and (plan.clips is not None or laid is not None):
+        kept_insets = laid if laid is not None else old.insets if old else []
+        problems += _outside_their_shots(folder, settings, clips, kept_insets)
     if not problems:
         astray = _astray(folder, settings, clips, cuts, kept_effects)
         if added is None:
@@ -1521,6 +1535,7 @@ def _inset(
             "outline": each.outline,
             "grade": each.grade,
             "print": each.print,
+            "in_shot": each.in_shot,
             "crops": each.crops,
         }
     )
@@ -1688,6 +1703,22 @@ def _joins(
     counts = [b - a for a, b in pairwise(edges)]
     windows, refused = plan_windows(clips, counts, fps, load_shots(folder).lengths)
     return Joins(counts, windows, refused, fps)
+
+
+def _outside_their_shots(
+    folder: Folder,
+    settings: ProjectSettings,
+    clips: list[Clip],
+    kept_insets: list[insets.Inset],
+) -> list[str]:
+    if not any(inset.in_shot for inset in kept_insets):
+        return []
+    lengths = load_shots(folder).lengths
+    if any(clip.file not in lengths for clip in clips):
+        return []
+    cuts = [starts + clip.length for clip, starts in reel_starts(clips)]
+    joins = _joins(folder, settings, clips, cuts)
+    return in_shot_problems(kept_insets, clips, joins.counts, joins.windows, joins.fps)
 
 
 def _astray(
@@ -2077,6 +2108,10 @@ def revise(
         changed = {"clips": [*old.clips], **change(old)}
         fps = presets(folder).defaults.fps
         _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
+        outside = partial(_outside_their_shots, folder, project_settings(folder))
+        problems = outside(changed["clips"], changed.get("insets", old.insets))
+        if len(problems) > len(outside(old.clips, old.insets)):
+            raise UserError("; ".join(problems))
         return add_revision(folder, old, command, **changed)
 
 

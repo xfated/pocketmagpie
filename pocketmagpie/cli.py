@@ -2050,7 +2050,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
-    flash, shadow, paint, outline, blend, grade, print}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, shadow, paint, outline, blend, grade, print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
@@ -2093,6 +2093,10 @@ def build(
     colours, grey how much of the smooth picture stays under the dots (0.4), contrast how
     far lights and darks are pushed away from the tones round them (0.6), detail how much
     fine detail is brought up (0.4), and {} takes the defaults; not with paint or fill.
+    `in_shot` true makes the inset part of the picture of the shot that it is over for the
+    longest, under the insets that are not, so a transition moves, zooms or tears it
+    together with that shot. It must stay inside the time that shot is seen, transitions
+    included. Left out, the inset stays where it is, over the transition.
     `shadow` {size, opacity, colour, x, y}
     is a soft shadow under the inset, in the shape its matte or paint leaves: size, the
     blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5

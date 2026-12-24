@@ -231,6 +231,10 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
 - **Blend:** `blend` on an inset joins its picture with what is under it, by the names of an
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
+- **An inset that moves with its shot:** `"in_shot": true` makes the inset part of the picture of
+  the shot that it is over for the longest, so a slide, push or zoom carries it along as that shot
+  leaves or arrives. It can run past the cut only as long as the transition shows its shot. Without
+  it the inset stays in place while the shots change under it.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build --show insets` prints each inset's `out` in its clip.
 - At most six insets can be on screen at the same time, a clip that is too short is refused

@@ -82,6 +82,11 @@ SOLID_ABOVE = 250
 SPREAD_WEIGHT_GAIN = 32
 
 
+class CarryingShot(NamedTuple):
+    number: int
+    seen: range
+
+
 class Layer(NamedTuple):
     inset: Inset
     file: File
@@ -90,6 +95,11 @@ class Layer(NamedTuple):
     stabilising: Stabilising | None = None
     follow: FollowPath = ()
     number: int = 0
+    carried_by: CarryingShot | None = None
+
+    @property
+    def shot(self) -> int | None:
+        return self.carried_by.number if self.carried_by else None
 
 
 class Placed(NamedTuple):
@@ -119,9 +129,12 @@ def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
     found = []
     for layer in layers:
         low, high = max(layer.first, first), min(layer.stop, first + frames)
+        if layer.carried_by:
+            low = max(low, layer.carried_by.seen.start)
+            high = min(high, layer.carried_by.seen.stop)
         if low < high:
             found.append(Placed(layer, low, high))
-    return found
+    return sorted(found, key=lambda on: on.layer.carried_by is None)
 
 
 def played(
@@ -1668,23 +1681,25 @@ def layered(
 
 
 def stack(
-    base: str, scene: Scene, first_input: int, shot_first: int
+    base: str, scene: Scene, first_input: int, shot_first: int, first_number: int = 0
 ) -> tuple[list[str], str]:
     over = scene.over
     parts: list[str] = []
     label = base
     shaded = set()
-    for number, on in enumerate(over):
-        picture, shadow = _chain(on, scene, first_input + number, shot_first)
+    for position, on in enumerate(over):
+        number = first_number + position
+        picture, shadow = _chain(on, scene, first_input + position, shot_first)
         parts.append(f"{picture}[inset{number}]")
         if shadow:
             parts.append(shadow)
             shaded.add(number)
-    for number, on in enumerate(over):
+    for position, on in enumerate(over):
+        number = first_number + position
         after = f"stacked{number}"
         if number in shaded:
             parts.append(
-                f"[{label}][shadow{first_input + number}]"
+                f"[{label}][shadow{first_input + position}]"
                 f"{_shadow_overlay(on, scene, shot_first)}[shaded{number}]"
             )
             label = f"shaded{number}"

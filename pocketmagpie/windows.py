@@ -4,7 +4,9 @@ from itertools import accumulate, pairwise
 from typing import NamedTuple
 
 from pocketmagpie import effects, mattes, timing, transitions
-from pocketmagpie.assemble import Clip
+from pocketmagpie.assemble import Clip, reel_starts
+from pocketmagpie.compose import CarryingShot
+from pocketmagpie.insets import Inset
 from pocketmagpie.state import Seconds, frame_at
 from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap, shots_needed
 
@@ -48,16 +50,69 @@ def middle_frame(then: Then, border: int, fps: float) -> float:
     return border - joined.before + joined.frames / 2
 
 
+def _shot_ranges(counts: Sequence[int]) -> list[range]:
+    return [range(*edges) for edges in pairwise(accumulate(counts, initial=0))]
+
+
 def spans_without_windows(
     counts: Sequence[int], windows: Mapping[int, Joined]
 ) -> list[range]:
-    edges = accumulate(counts, initial=0)
     spans = []
-    for number, (start, stop) in enumerate(pairwise(edges)):
+    for number, shot in enumerate(_shot_ranges(counts)):
         before, after = windows.get(number - 1), windows.get(number)
-        first = start + (before.after if before else 0)
-        spans.append(range(first, max(first, stop - (after.before if after else 0))))
+        first = shot.start + (before.after if before else 0)
+        spans.append(
+            range(first, max(first, shot.stop - (after.before if after else 0)))
+        )
     return spans
+
+
+def _shot_under(inset: Inset, clips: list[Clip]) -> int:
+    shared = [
+        min(inset.to, starts + clip.length) - max(inset.from_, starts)
+        for clip, starts in reel_starts(clips)
+    ]
+    return shared.index(max(shared))
+
+
+def carrying_shot(
+    inset: Inset,
+    clips: list[Clip],
+    counts: Sequence[int],
+    windows: Mapping[int, Joined],
+) -> CarryingShot:
+    number = _shot_under(inset, clips)
+    shot = _shot_ranges(counts)[number]
+    before, after = windows.get(number - 1), windows.get(number)
+    return CarryingShot(
+        number,
+        range(
+            shot.start - (before.before if before else 0),
+            shot.stop + (after.after if after else 0),
+        ),
+    )
+
+
+def in_shot_problems(
+    insets: Sequence[Inset],
+    clips: list[Clip],
+    counts: Sequence[int],
+    windows: Mapping[int, Joined],
+    fps: float,
+) -> list[str]:
+    problems = []
+    for number, inset in enumerate(insets, 1):
+        if not inset.in_shot:
+            continue
+        covered = range(frame_at(inset.from_, fps), frame_at(inset.to, fps))
+        shot, seen = carrying_shot(inset, clips, counts, windows)
+        if _shared_frames(covered, seen) < len(covered):
+            problems.append(
+                f"Inset {number}: in_shot makes it part of shot {shot + 1}, which is "
+                f"seen from {seen.start / fps:.3f} to {seen.stop / fps:.3f} s with its "
+                "transitions. Fix: keep the inset inside that time, or leave out in_shot"
+            )
+    return problems
 
 
 def _shared_frames(one: range, other: range) -> int:

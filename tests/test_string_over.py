@@ -204,6 +204,7 @@ def line_inset(over, **more):
         ({"inset": 1}, {}, {}, "itself"),
         ({"inset": 2}, {"matte": None}, {}, "no subject matte"),
         ({"inset": 2}, {"from": 0.8, "to": 1}, {}, "never on screen"),
+        ({"inset": 2}, {"in_shot": True}, {}, "in_shot"),
         ({"inset": 2, "until": 0.9}, {}, {}, "until"),
         ({"inset": 2}, {"matte": the_subject(ahead="left")}, {}, "ahead"),
         (
