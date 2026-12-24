@@ -1384,6 +1384,14 @@ class CheckSettings(State):
         "of the song's parts differ by less than this part of the longest average. "
         "The first real run, on one song, felt flat at 0.17 and right at 0.42.",
     )
+    darker: float = Field(
+        default=0.05,
+        ge=0,
+        le=1,
+        description="The draft check names a draft whose average light is lower than "
+        "without its grading by more than this part of it. Of three test reels of one "
+        "sunny trip, blind judges called the one at 0.1 too dark for spring.",
+    )
     transition_kinds: int = Field(
         default=7,
         ge=0,

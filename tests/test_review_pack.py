@@ -38,7 +38,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
 from pocketmagpie.state import CheckSettings, UserError
-from pocketmagpie.to_fix import ToFix, to_fix
+from pocketmagpie.to_fix import Brightness, ToFix, to_fix
 
 FPS = 30
 CHOSEN_LOOK = {"strength": 1}
@@ -975,6 +975,16 @@ def test_many_actions_cut_short_never_hide_what_else_fails():
     kinds = [each.what for each in entries]
     assert "clip_returns" in kinds
     assert kinds[-2:] == ["cut_short", "more"]
+
+
+def test_a_draft_is_named_when_its_grading_darkens_it_by_more_than_the_setting():
+    assert listed(TWO_FILES, brightness=Brightness(0.4, 0.381)) == []
+    [entry] = listed(TWO_FILES, brightness=Brightness(0.4, 0.379))
+    assert (entry.what, entry.at, entry.shots) == ("darker", None, [])
+    assert "0.38 of 1, and without its grading 0.40" in entry.detail
+    assert entry.detail.endswith("meant to be darker.")
+    looser = CheckSettings(darker=0.1)
+    assert listed(TWO_FILES, brightness=Brightness(0.4, 0.379), checks=looser) == []
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():
