@@ -20,8 +20,8 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 2. If you got a video to follow, read `pmag reference <name> --json` and its `storyboards`, and
    follow it as closely as you were told, or as `follow` in the brief says. `feel`: only its mood, light
    and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
-   the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` and
-   `exactly`, that video wins where the steps below want something else. "As clean as" or "as good as"
+   the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
+   `exactly`, its story comes before the one step 4 asks for. "As clean as" or "as good as"
    a video only says how polished yours should be: then don't look at it.
 3. Decide what kind of video they want, from their own words and the `mood` in the brief. Unless
    they ask for something else, the real places, people and moments carry it: most shots play as
