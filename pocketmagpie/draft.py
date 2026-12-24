@@ -21,6 +21,15 @@ from pocketmagpie.sheets import (
 from pocketmagpie.state import Busy, Folder, Seconds, State, UserError, locked
 
 BUILD_FIELDS = {"revision", "warnings", "cells", "opens"}
+EDIT_IN_REVIEW = {
+    "shots",
+    "effects",
+    "insets",
+    "mix",
+    "sounds",
+    "song_start",
+    "song_delay",
+}
 
 
 class UncheckedCutout(State):
@@ -46,7 +55,7 @@ class Draft(State):
         return {
             "build": facts,
             "cutouts": [each.model_dump(mode="json") for each in self.cutouts],
-            "review": self.review.model_dump(mode="json"),
+            "review": self.review.model_dump(mode="json", exclude=EDIT_IN_REVIEW),
             "vet": self.vet.model_dump(mode="json", exclude_unset=True),
         }
 

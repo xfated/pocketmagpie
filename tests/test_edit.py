@@ -1935,3 +1935,153 @@ def test_only_pmag_song_with_a_file_moves_the_beats_of_a_saved_analysis(
     assert warning.startswith("The beats moved by -4")
     assert "build it again" in warning
     assert load_song(folder).beats == pytest.approx(hits, abs=0.01)
+
+
+def mixed_edit(folder):
+    assert pmag("sounds make", "whoosh", "--name", "whoosh").exit_code == 0
+    zoom = [{"at": 2.5, "value": 1}, {"at": 3.5, "value": 1.3}]
+    slide = [{"at": 1.0, "value": 0.2}, {"at": 3.0, "value": 0.8}]
+    quieter = [{"at": 1.0, "value": 0}, {"at": 3.0, "value": -12}]
+    title = {"words": "Spring in", "font": "Helvetica", "size": 0.1, "colour": "white"}
+    plan = {
+        "clips": [
+            {"clip": "c001", "in": 1, "until": 2, "why": "opens on it"},
+            {
+                "clip": "c002",
+                "in": 2,
+                "until": 4,
+                "sound": -12,
+                "moves": [{"move": "frame", "settings": {"zoom": zoom}}],
+                "then": {"transition": "dip", "length": 0.5},
+            },
+            {"clip": "c003", "in": 0, "until": 6},
+        ],
+        "effects": [
+            {"effect": "text", "from": 0.5, "to": 3, "settings": title | {"x": slide}},
+            {"effect": "fade", "from": 0, "to": 1, "settings": {"way": "in"}},
+        ],
+        "insets": [
+            {
+                "clip": "c004",
+                "in": 1,
+                "from": 1,
+                "to": 3,
+                "box": {"x": slide, "y": 0.5, "width": 0.3, "height": 0.3},
+                "matte": {"matte": "shape"},
+            }
+        ],
+        "sounds": [{"sound": "whoosh", "at": 3.2, "volume": -8}],
+        "collages": [
+            {
+                "from": 4,
+                "to": 5,
+                "columns": 2,
+                "rows": 1,
+                "cells": [{"clip": "c001", "in": 0}, {"clip": "c002", "in": 0}],
+            }
+        ],
+        "mix": {"song_volume": quieter},
+    }
+    built(folder, plan)
+
+
+def outline_lines():
+    result = pmag("build", "--outline")
+    assert result.exit_code == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+def shown_parts(parts):
+    result = pmag("build", "--show", parts)
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_the_outline_names_each_part_with_its_time_and_what_has_keys(folder, drawn):
+    mixed_edit(folder)
+
+    assert outline_lines() == [
+        "song_start 0",
+        "song_delay 0",
+        "clips/1 0.00-2.00 c001 in 1.00",
+        "clips/2 2.00-4.00 c002 in 2.00 sound, moves, then dip, keys moves/1/settings/zoom",
+        "clips/3 4.00-6.00 c003 in 0.00",
+        'effects/1 0.50-3.00 text "Spring in" x',
+        "effects/2 0.00-1.00 fade",
+        "insets/1 1.00-3.00 c004 in 1.00 matte, keys box/x",
+        "collages/1 4.00-5.00 2 cells columns",
+        "sounds/1 3.20 whoosh volume",
+        "mix song_volume, keys song_volume",
+    ]
+    as_json = pmag("build", "--outline", "--json")
+    assert json.loads(as_json.stdout) == {"outline": outline_lines()}
+
+
+def test_show_gives_the_named_parts_as_build_prints_them(folder, drawn):
+    mixed_edit(folder)
+    edit = printed(folder)
+
+    assert shown_parts("clips/2-3,effects,mix") == {
+        "clips/2": edit["clips"][1],
+        "clips/3": edit["clips"][2],
+        "effects/1": edit["effects"][0],
+        "effects/2": edit["effects"][1],
+        "mix": edit["mix"],
+    }
+
+
+def test_each_path_of_the_outline_can_be_shown_and_set_back_unchanged(folder, drawn):
+    mixed_edit(folder)
+    before = printed(folder)
+    paths = [line.split()[0] for line in outline_lines()]
+
+    shown = shown_parts(",".join(paths))
+    changes = [{"set": path, "to": part} for path, part in shown.items()]
+    result = pmag("build", "--changes", json.dumps(changes))
+
+    assert result.exit_code == 0, result.stderr
+    assert list(shown) == paths
+    assert printed(folder) == before
+
+
+@pytest.mark.parametrize(
+    ("parts", "message"),
+    [
+        (
+            "clip/1",
+            "no clip. It has clips 3, effects 2, insets 1, collages 1, sounds 1",
+        ),
+        ("clips/4", "has 3 clips, counted from 1"),
+        ("clips/0", "has 3 clips, counted from 1"),
+        ("effects/2-1", "has 2 effects, counted from 1"),
+        ("clips/1/in", "has 3 clips, counted from 1"),
+        ("mix/1", "mix is one part"),
+    ],
+)
+def test_show_refuses_a_part_the_edit_does_not_have(folder, drawn, parts, message):
+    mixed_edit(folder)
+
+    result = pmag("build", "--show", parts)
+
+    assert result.exit_code == 1
+    assert message in result.stderr and "Fix: " in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--outline", "{}"),
+        ("--outline", "--changes", "[]"),
+        ("--outline", "--dry-run"),
+        ("--show", "mix", "{}"),
+        ("--show", "mix", "--changes", "[]"),
+        ("--show", "mix", "--dry-run"),
+        ("--outline", "--show", "mix"),
+    ],
+)
+def test_the_outline_and_show_only_read_the_edit(folder, args):
+    result = pmag("build", *args)
+
+    assert result.exit_code == 1
+    assert "Fix: " in result.stderr
+    assert now(folder).revision == 1

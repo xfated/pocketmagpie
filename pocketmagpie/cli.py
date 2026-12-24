@@ -26,6 +26,7 @@ from pocketmagpie import (
     claude_skill,
     colour,
     edit,
+    edit_parts,
     effects,
     eyes,
     file_grades,
@@ -75,7 +76,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.cutout_checks import check_command, check_of, set_check
 from pocketmagpie.cutouts import Of, Target, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
-from pocketmagpie.draft import build_given, make_draft
+from pocketmagpie.draft import EDIT_IN_REVIEW, build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.highlights import highlights as gather_highlights
@@ -1949,10 +1950,34 @@ def build(
         str | None, typer.Argument(metavar="[JSON]", help="The whole edit.")
     ] = None,
     changes: Changes = None,
+    outline: Annotated[
+        bool,
+        typer.Option(
+            "--outline", help="Print one line for each part of the current edit."
+        ),
+    ] = False,
+    show: Annotated[
+        str | None,
+        typer.Option(
+            metavar="PARTS",
+            help="Print only these parts of the current edit, such as "
+            "clips/8-9,effects,mix.",
+        ),
+    ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
+
+    --outline and --show read a part of the current edit and change nothing, so give them
+    alone. --outline prints one line for each part, named as --changes names it, with its
+    time in reel seconds: the span of a clip, effect, inset or collage, and where a sound
+    is placed. Then the fields that the part has set, `then` with the transition where it
+    isn't a cut, and after `keys` the settings that are lists of keys, whose times must
+    move with the part. An effect's line has its words and then only its keyed settings.
+    With --json it is {"outline": [lines]}. --show takes parts with commas between, such
+    as clips/8-9,effects/1,mix, and a list's name alone means all of it. It prints them
+    exactly as the whole edit has them, as one JSON object keyed by path, never cut short.
 
     With --changes, send only what differs from that printed edit, as a JSON list whose
     changes are made together: {"set": "clips/3/in", "to": 2.1} sets a value, and may
@@ -2127,8 +2152,25 @@ def build(
     `in` and it carries on without a jump. It needs formats that fill the frame, and is
     refused with `scale` or for a cell with `until` or `border`.
     """
-    folder = announced_folder(announce=edit_ is not None or changes is not None)
-    if edit_ is None and changes is None:
+    edits = edit_ is not None or changes is not None
+    reads = [outline, show is not None].count(True)
+    if reads > 1 or (reads and (edits or dry_run)):
+        raise UserError(
+            "--outline and --show only read the current edit. Fix: give one of them "
+            "alone, with no edit, --changes or --dry-run"
+        )
+    folder = announced_folder(announce=edits)
+    if outline:
+        lines = edit_parts.outline(folder)
+        if as_json:
+            say(_compact({"outline": lines}))
+        else:
+            say("\n".join(lines))
+        return
+    if show is not None:
+        say(_compact(edit_parts.parts(folder, show)))
+        return
+    if not edits:
         # Never cut short: building from half a list would lose shots.
         say(json.dumps(edit.show(folder)))
         return
@@ -3582,7 +3624,11 @@ DRAFT_LISTS = (
     "build.cells",
     "review.to_fix",
     "vet.places",
-    *(f"review.{name}" for name in REVIEW_PACK_LISTS if name != "to_fix"),
+    *(
+        f"review.{name}"
+        for name in REVIEW_PACK_LISTS
+        if name != "to_fix" and name not in EDIT_IN_REVIEW
+    ),
 )
 
 
@@ -4659,8 +4705,9 @@ def draft_(
     was built. cutouts lists each cut-out the draft uses that nobody has judged, with
     id, clip, start, end, of, at, sheet, empty_share and jump: look at its sheet, then
     judge it with pmag check-cutout. Until then pmag render, --final too, refuses it.
-    review is the answer of pmag review-pack and vet that of pmag vet; see the help of
-    build, review-pack and vet for their fields.
+    review is the answer of pmag review-pack without the edit (shots, effects, insets,
+    mix, sounds, song_start and song_delay), which pmag build prints, and vet is the
+    answer of pmag vet; see the help of build, review-pack and vet for their fields.
 
     checks.vet_seconds counts from the start of this command, so a long render leaves vet less time. When vet.left isn't 0, not every place has a sheet yet.
 
