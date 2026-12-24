@@ -7,8 +7,9 @@ black?
 
 **Claude** runs `pmag comments --json`. The comments are 1 (at 5.0 s), 2 (at 14.0 s) and 3 (at
 the end). Each `clips` gives the slot and the second of its clip: 1 is slot 2, `c003` at 8.0 s.
-Claude runs `pmag build` to check them against the current edit: the mix is the `then` of
-shot 5, which ends at 14.2 s, and the last shot has `{"transition": "dip", "length": 1.0}`.
+Claude runs `pmag build --outline` to check them against the current edit: shot 5 ends at 14.2 s
+with `then mix`, and the last shot, 8, has `then dip`. `pmag build --show clips/2,clips/5,clips/8`
+prints those three.
 
 **Claude** runs `pmag frames --draft --start 13.5 --end 15 --count 6` and reads the sheet: both
 shots are dark, so any mix there looks grey: a longer or shorter one would too. Shot 2 is a wide
@@ -24,7 +25,7 @@ pmag edit trim 2 --out -2beat --json
 > Shot 2 now ends two beats earlier.
 
 ```
-pmag build '{"clips": [... all shots, shot 5 now with "then": {"transition": "cut"}, and the last one with {"transition": "dip", "length": 1.0, "settings": {"colour": "white"}}]}' --json
+pmag build --changes '[{"set": "clips/5/then", "to": {"transition": "cut"}}, {"set": "clips/8/then", "to": {"transition": "dip", "length": 1.0, "settings": {"colour": "white"}}}]' --json
 ```
 
 > At 0:14 the mix itself was the problem: both shots are dark, so blending them goes grey at any

@@ -179,9 +179,10 @@ ungraded shots makes the odd ones stand out more. Before the first draft:
 3. **Lens and film, only if the look asks for it:** a soft `glow` round bright parts, a
    `vignette`, fine `grain`, each over the whole reel and too faint to be noticed by itself.
 
-Print the edit with `pmag build`, put these effects first in its `effects`, before any text so that
-words stay clean, from 0 to the end of the reel, and send the whole list back: a list without the
-old effects deletes them. When the reel's length changes, change their `to`.
+Add these effects with `pmag build --changes`, each as `{"insert": "effects/1", "to": {...}}`
+(`"effects"` when the edit has none yet), so that they come before any text and words stay clean,
+from 0 to the end of the reel. `pmag build --outline` shows the order. When the reel's length
+changes, change their `to`.
 
 Two examples on ordinary daylight phone clips. Dark and golden: exposure -0.55, contrast 0.35,
 highlights -0.2, and a `colour_map` strength of 0.25 to 0.35. At 0.45 snow and white shirts

@@ -51,7 +51,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
    without them it is the current revision.
 2. `clips` says where it is: the place (`slot`) and `second` of that clip on screen, for the
    revision that was watched. The edit may have changed since, so check it against the
-   current one: `pmag build` prints the edit. The text says what the user wants of the video.
+   current one: `pmag build --outline` names each part with its time, and `pmag build --show <parts>`
+   prints the ones at that place (build-edit). The text says what the user wants of the video.
    A comment with `x` and `y` points at a spot of the picture, as parts of the frame from
    the left and the top. It is about whatever is there: a layer, text, an inset, or else
    the footage. Read the picture at its `still`, which marks the spot, before you change
@@ -84,9 +85,10 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
    - framing: `pmag edit crop <number> --format <format>`;
    - colour: find what makes it, the shot's own grade or zones, the reel's grade, a `colour_map`
      over the reel or its look, and change that one (grade);
-   - transitions, effects and sounds: `pmag build` with the whole `clips`, `effects` or
-     `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
-     one-shot reel.
+   - transitions, effects and sounds: `pmag build --changes` with only what differs, such as
+     `clips/5/then` or `effects/2`, after `pmag build --show` of those parts (build-edit). Never
+     write a whole list again to change parts of it: a list replaces the old one, so a list of
+     one shot makes a one-shot reel.
 6. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`,
    with the `--sort` from step 4 in the same call; with no change to make, sort it alone.
    The note says what changed, never a place or coordinates. Write times like "1.5 s", with

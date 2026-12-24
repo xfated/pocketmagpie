@@ -19,8 +19,8 @@ sounds, and a short example clip the user can watch on the My style page, under 
   its seconds). `?1`, `?2`... are its clips: `holes` says which shots, insets and cells
   showed the same clip, so give those the same clip. Put its `clips` where the shot before
   ends at `--at` and set each shot's `in` (it is 0 in the fragment). Add its `effects`,
-  `insets`, `collages` and `sounds` to yours, and `pmag build` the whole edit. The last
-  shot's `then` leads into the shot after it.
+  `insets`, `collages` and `sounds` to yours with `insert` changes of `pmag build --changes`
+  (build-edit). The last shot's `then` leads into the shot after it.
 - **Rename** with `pmag technique rename <name> <new-name>` and **remove** with
   `pmag technique remove <name>` only when the user asks. A pitch motif that names it keeps
   the old name.

@@ -27,14 +27,19 @@ number of seconds.
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
   `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.
-- **Give the exact edit.** `pmag build` alone prints the current edit. Change it and send it
-  back whole with `pmag build '<json>' --json`, or with `pmag draft '<json>' --json` to see
-  the draft too.
-- **Change parts of a built edit.** Send only what changes, all of it in one list:
-  `pmag draft --changes '[{"set": "clips/3/until", "to": "9b"}, {"remove": "effects/2"},
-  {"insert": "sounds", "to": {"sound": "whoosh", "at": "8b"}}]' --json`. Numbers count from 1 and mean the edit as it was
-  printed, also after a removal in the same list. `pmag build --changes` does the same with
-  no draft.
+- **Give the exact edit.** `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
+  the draft too. `pmag build` alone prints the whole current edit.
+- **A command of more than 10,000 characters is refused.** Send a long edit in pieces:
+  `pmag build` with `clips` (and `song_start`), then with `effects`, then with `insets`, and send
+  the last piece with `pmag draft`. A key left out stays as it was. When one list is too long by
+  itself, send its first part, then add the rest with `insert` changes.
+- **Change parts of a built edit.** `pmag build --outline` gives one line for each part, with its
+  time in the reel and what has keys. Then print only the parts you change and the ones that lie
+  across the same time, `pmag build --show clips/8-9,effects/1,mix`, and send all the changes in
+  one list: `pmag draft --changes '[{"set": "clips/3/until", "to": "9b"}, {"remove": "effects/2"},
+  {"insert": "sounds", "to": {"sound": "whoosh", "at": "8b"}}]' --json`. Numbers count from 1 and
+  mean the edit as it was printed, also after a removal in the same list. `pmag build --changes`
+  does the same with no draft. Never write the whole edit again to change parts of it.
 
 ## The edit
 
@@ -217,7 +222,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
 - **Blend:** `blend` on an inset joins its picture with what is under it, by the names of an
   effect's `blend` (see the effects skill, **Double exposure** and **Your own overlay clip**).
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
-  and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
+  and `"insets": []` to remove them. `pmag build --show insets` prints each inset's `out` in its clip.
 - At most six insets can be on screen at the same time, a clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
