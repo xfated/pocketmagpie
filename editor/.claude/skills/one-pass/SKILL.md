@@ -64,12 +64,13 @@ are settled, as pmag-driver says (**The hidden magpie**), before the final check
 
 Stop when one of these is true:
 
-- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails,
+- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails, each
+  fault of the `reviewer` (judge-draft) is repaired or has its reason,
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
   render it if it has no draft, and give any place still broken in `pmag vet` a simpler build of the
-  same idea. A fix that you could offer the user is a round you still
+  same idea, unless it is a main move (judge-draft). A fix that you could offer the user is a round you still
   owe. When one fix brings back an older failure, look for a third way that settles both, such
   as another start in the clip, a shorter neighbour or another order.
 - **The idea is the problem**, not the edit: go back to section 2, once, for a new plan.

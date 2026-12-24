@@ -14,7 +14,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from typing import NamedTuple
 
 from pydantic import Field, ValidationError
@@ -557,6 +557,11 @@ def _stabilising(
     speed = shown.speed
     direct = reads_original(file, final)
     path = original(folder, file) if direct else ready_proxy(folder, file)
+    making = False
+    if isinstance(shown, Clip) and makes_pictures(shown, file, fps):
+        making = True
+        run_up = timing.run_up(_making(shown, file, fps), reading.first)
+        reading = reading._replace(first=reading.first - run_up)
     start = _start(
         shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
     )
@@ -573,8 +578,9 @@ def _stabilising(
         speed,
         fps,
         search,
+        making,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search)
+    return Stabilising(shown.steady, reading, trace, speed, fps, search, making)
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -706,7 +712,14 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     for clip in cut.clips:
         file = files[clip.file]
         assert file.video
-        if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
+        if makes_pictures(clip, file, style.fps):
+            warnings.append(
+                f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
+                f"of {name}, so pmag makes the pictures in between. Look for "
+                "smears where something moves fast"
+                + (", and for its zones trailing behind." if clip.zones else ".")
+            )
+        elif too_slow(clip, file, style.fps):
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so some are shown twice."
@@ -820,15 +833,38 @@ def _stills_of_piece(
     return found
 
 
+def too_slow(clip: Clip, file: File, fps: float) -> bool:
+    assert file.video
+    return timing.slowest(clip.speed) < slowest(file.video, fps) / TOLERANCE
+
+
+def makes_pictures(clip: Clip, file: File, fps: float) -> bool:
+    return not (clip.freeze or clip.reverse) and too_slow(clip, file, fps)
+
+
+def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float:
+    assert file.video
+    return fps / (file.video.fps * timing.slowest(shown.speed))
+
+
+def _making(clip: Clip, file: File, fps: float) -> Playback:
+    if not makes_pictures(clip, file, fps):
+        return clip.playback
+    frames = _reel_frames_a_picture(clip, file, fps)
+    speed_before_in = -timing.clip_time(clip.speed, -1)
+    return clip.playback._replace(
+        making_run_up=math.ceil(timing.PICTURES_OF_RUN_UP * frames),
+        frames_before_in=math.ceil(clip.in_ / speed_before_in * fps),
+    )
+
+
 def _frames_to_pick_the_same_picture(
     shown: Clip | Inset, file: File, fps: float
 ) -> int:
     # ffmpeg's fps filter gives each frame the source picture nearest in time, which
     # can be up to half a frame early. A jump straight to the frame starts after it,
     # so the render starts one source picture, less that half, before the frame.
-    assert file.video
-    source_picture_frames = fps / (file.video.fps * timing.slowest(shown.speed))
-    return max(1, math.ceil(source_picture_frames - 0.5))
+    return max(1, math.ceil(_reel_frames_a_picture(shown, file, fps) - 0.5))
 
 
 @contextmanager
@@ -1345,7 +1381,9 @@ def frames_of_shot(
     assert file.video
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
-    offset = compose.seek(playback, span, fps, footage, stabilising)
+    offset = compose.seek(
+        playback._replace(making_run_up=0), span, fps, footage, stabilising
+    )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
     return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
 
@@ -1953,7 +1991,7 @@ class Shoot:
         path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
-        return clip.playback._replace(follow=path)
+        return _making(clip, file, self.style.fps)._replace(follow=path)
 
     def _object_matte(
         self,
@@ -2122,7 +2160,7 @@ class Shoot:
             *("-frames:v", str(frames)),
         ]
         later = compose.seek(
-            clip.playback,
+            playback,
             (skip, frames),
             self.style.fps,
             clip.out - clip.in_,
@@ -2189,11 +2227,9 @@ class Shoot:
             file = self.files[each.file]
             assert file.video
             span = (offset, played if each.reverse else joined.frames)
-            seek = compose.seek(
-                each.playback, span, fps, each.out - each.in_, stabilising
-            )
-            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             playback = self._playback(each, file)
+            seek = compose.seek(playback, span, fps, each.out - each.in_, stabilising)
+            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             graded = clip_grading(
                 self.folder,
                 each,
@@ -2342,7 +2378,7 @@ def footage_of(folder: Folder, file: File, final: bool) -> plates.Source:
     return plates.Source(
         path,
         float(start),
-        compose.converted(folder, file, final, None)[1],
+        compose.converted(folder, file, final, in_eight_bits=False)[1],
         compose.source_size(folder, file, reads_original(file, final)),
     )
 
@@ -2449,6 +2485,10 @@ def _measure(
         )
 
 
+# Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
+_MAKING_PICTURES = Lock()
+
+
 def _play(
     folder: Folder,
     make: Callable[..., object],
@@ -2458,6 +2498,18 @@ def _play(
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
+    making = any(timing.MAKING_FILTER in option for option in options)
+    with _MAKING_PICTURES if making else nullcontext():
+        _play_or_from_the_start(folder, make, seeking, sources, options)
+
+
+def _play_or_from_the_start(
+    folder: Folder,
+    make: Callable[..., object],
+    seeking: list[str | Path],
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+) -> None:
     try:
         make(*seeking, *with_long_filters_in_files(folder, options))
     except ToolError:

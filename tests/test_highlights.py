@@ -138,6 +138,12 @@ def test_a_song_that_starts_after_its_end_has_no_beats(folder, monkeypatch):
     assert found == {"ends_at": 0, "beats": [], "bars": [], "changes": []}
 
 
+def test_a_long_plan_is_shown_whole(folder):
+    long = "One shot becomes the next. " * 600
+    pmag("plan", "save", long)
+    assert pmag("plan", "show")["text"] == long.strip()
+
+
 def test_plans_are_kept_and_a_pitch_names_one(folder):
     assert "pmag plan save" in fails("plan", "show")
     assert pmag("plan", "save", "# The tide\n\n0-2 s: it rises.")["id"] == 1

@@ -1,0 +1,109 @@
+import json
+import shutil
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from helpers import disc_clip, pmag, song_and_lengths
+
+from pocketmagpie import timing
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.render import reel_frames
+from pocketmagpie.state import FolderSettings, open_folder
+
+CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
+FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
+
+
+@pytest.fixture(scope="module")
+def template(shared_template):
+    def build(made):
+        FolderSettings(presets={"draft": {"long_edge": 640}}).save(
+            open_folder(made).state / "folder.json"
+        )
+        disc_clip(made)
+        song_and_lengths(open_folder(made))
+        pmag("set", "look.preset=null")
+
+    return shared_template("slow_motion", build)
+
+
+@pytest.fixture
+def folder(tmp_path, template, monkeypatch):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    return open_folder(shutil.copytree(template, tmp_path / "Trip"))
+
+
+def shot(until=1, start=0.3, **more):
+    return {"clip": "c001", "in": start, "until": until, **more}
+
+
+def disc_edges(video):
+    reader, edges = cv2.VideoCapture(str(video)), []
+    while (read := reader.read())[0]:
+        red = read[1][read[1].shape[0] // 2, :, 2].astype(int)
+        edges.append(int(np.flatnonzero(red > 150)[-1]))
+    return np.array(edges)
+
+
+def drafted(*clips):
+    pmag("build", json.dumps({"clips": list(clips)}))
+    made = pmag("render", "--draft")
+    return Path(made["files"][0]), made["warnings"]
+
+
+def moves_evenly(edges, expected_step):
+    steps = np.diff(edges)
+    assert np.abs(steps - expected_step).max() <= 3
+    assert edges[-1] - edges[0] == pytest.approx(expected_step * len(steps), abs=3)
+
+
+@pytest.mark.parametrize("start", [0.3, 0.32], ids=["on a picture", "between two"])
+def test_a_slow_shot_moves_in_every_frame_and_says_so(folder, start):
+    video, warnings = drafted(shot(speed=0.5, start=start))
+    edges = disc_edges(video)
+    assert len(edges) == REEL_FPS
+    scale = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_HEIGHT) / 360
+    step = DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale
+    moves_evenly(edges, step)
+    assert "pmag makes the pictures in between" in " ".join(warnings)
+
+
+def test_a_slow_shot_from_inside_the_first_picture_moves_at_once(folder):
+    video, _ = drafted(shot(start=0.02, speed=0.2, crops=FROM_THE_LEFT))
+    assert disc_edges(video)[8] > disc_edges(video)[0]
+
+
+def test_a_slow_shot_does_not_stop_where_a_mix_into_it_ends(folder):
+    mix = {"transition": "mix", "length": 0.2}
+    video, _ = drafted(shot(0.5, then=mix), shot(1.5, start=0.42, speed=0.3))
+    after_the_mix = disc_edges(video)[19:]
+    over_two_frames = after_the_mix[2:] - after_the_mix[:-2]
+    assert over_two_frames.min() > 0
+
+
+def test_a_still_of_a_slow_shot_shows_what_the_video_shows(folder):
+    video, _ = drafted(shot(speed=0.5))
+    edges = disc_edges(video)
+    cut = load_revision(folder)
+    stills = reel_frames(folder, cut, "reels_vertical", [7, 20])
+    for frame, still in stills.items():
+        assert disc_edges(still.video)[still.frame] == pytest.approx(
+            edges[frame], abs=2
+        )
+
+
+def test_a_steadied_slow_shot_moves_in_most_frames(folder):
+    steady = {"smoothing": 0.1, "edges": "black"}
+    video, _ = drafted(shot(speed=0.5, steady=steady))
+    assert (np.diff(disc_edges(video)) != 0).mean() > 0.8
+
+
+@pytest.mark.parametrize(
+    ("first", "frames"), [(-3, 0), (0, 2), (4, 6), (60, 9)], ids=str
+)
+def test_the_run_up_of_made_pictures_stays_inside_the_file(first, frames):
+    slow = timing.Playback(0.5, making_run_up=9, frames_before_in=2)
+    assert timing.run_up(slow, first) == frames
+    assert timing.run_up(timing.Playback(0.5), first) == 0

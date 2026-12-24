@@ -831,7 +831,8 @@ def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
 
 
 def test_a_second_app_command_while_it_starts_says_it_is_starting(monkeypatch):
-    monkeypatch.setattr(chat, "port_in_use", lambda port: time.sleep(0.5) or False)
+    second_answered = threading.Event()
+    monkeypatch.setattr(chat, "port_in_use", lambda port: not second_answered.wait(10))
     monkeypatch.setattr(tools, "Detached", FakeBackground)
     FakeBackground.started = []
     says = f"The app is starting at http://127.0.0.1:{PORT}."
@@ -839,7 +840,10 @@ def test_a_second_app_command_while_it_starts_says_it_is_starting(monkeypatch):
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
         await submit(pilot, shown, "/app")
-        await until(pilot, lambda: says in output_text(shown))
+        try:
+            await until(pilot, lambda: says in output_text(shown))
+        finally:
+            second_answered.set()
 
     drive(script, PORT)
 

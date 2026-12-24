@@ -118,13 +118,19 @@ def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
     return found
 
 
-def played(playback: Playback, span: tuple[int, int], fps: float) -> str:
+def played(
+    playback: Playback, span: tuple[int, int], fps: float, run_up: int = 0
+) -> str:
     if playback.freeze:
         return frozen(fps)
-    retime = (
-        f"setpts={timing.retime(playback.speed, *span, fps, playback.reverse)},"
-        f"fps={fps}:start_time=0,"
+    first, frames = span[0] - run_up, span[1] + run_up
+    retime = timing.on_reel_frames(
+        timing.retime(playback.speed, first, frames, fps, playback.reverse),
+        fps,
+        making=playback.making_run_up > 0,
     )
+    if run_up:
+        retime += f"trim=start_frame={run_up},setpts=PTS-STARTPTS,"
     if not playback.reverse:
         return retime
     return f"{retime}{HOLD_LAST},trim=end_frame={span[1]},"
@@ -142,6 +148,8 @@ def seek(
     if stabilising:
         span = stabilising.span
     first, frames = span
+    if not stabilising:
+        first -= timing.run_up(playback, first)
     return timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
 
 
@@ -153,12 +161,12 @@ def frozen(fps: float) -> str:
 
 
 def converted(
-    folder: Folder, file: File, final: bool, stabilising: Stabilising | None
+    folder: Folder, file: File, final: bool, *, in_eight_bits: bool
 ) -> tuple[str, str]:
     if not reads_original(file, final):
         # Proxies are in normal colour already.
         return "", colour.FROM_709
-    if stabilising:
+    if in_eight_bits:
         return (
             f"{colour.to_rgb(folder, file)},{steady.EIGHT_BIT_709},",
             colour.FROM_709,
@@ -500,8 +508,16 @@ def prepare(
         timed = plate.played(span[1], fps)
         prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
     else:
-        timed = played(playback, stabilising.span if stabilising else span, fps)
-        prepared, convert = converted(folder, file, final, stabilising)
+        making = playback.making_run_up > 0
+        prepared, convert = converted(
+            folder, file, final, in_eight_bits=making or stabilising is not None
+        )
+        if stabilising:
+            timed = played(playback, stabilising.span, fps)
+        else:
+            timed = played(playback, span, fps, timing.run_up(playback, first))
+        if making:
+            timed, prepared = f"{prepared}{timed}", ""
     if stabilising:
         timed += stabilised(stabilising, first, prepared)
     shown = geometry(
