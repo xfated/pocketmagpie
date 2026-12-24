@@ -2110,7 +2110,7 @@ def revise(
         _refuse_unshowable_making_of(old.clips, changed["clips"], fps)
         outside = partial(_outside_their_shots, folder, project_settings(folder))
         problems = outside(changed["clips"], changed.get("insets", old.insets))
-        if problems and not outside(old.clips, old.insets):
+        if len(problems) > len(outside(old.clips, old.insets)):
             raise UserError("; ".join(problems))
         return add_revision(folder, old, command, **changed)
 
