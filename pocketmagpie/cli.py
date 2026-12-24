@@ -2179,7 +2179,7 @@ def build(
             say("\n".join(lines))
         return
     if show is not None:
-        say(json.dumps(edit_parts.parts(folder, show)))
+        say(json.dumps(edit_parts.parts(folder, show), ensure_ascii=False))
         return
     if not edits:
         # Never cut short: building from half a list would lose shots.

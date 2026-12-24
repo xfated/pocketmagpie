@@ -66,7 +66,7 @@ run `pmag vet --json` until `left` is 0.
      done ones that the user's sort keeps and the liked moments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
-2. `vet` is what `pmag vet --json` gives: every place that has no verdict yet, on
+2. `vet` is what `pmag vet --json` gives, without `sheets`: every place that has no verdict yet, on
    sheets. They show the frames around each cut and through each transition, the cells of a collage as they land, each inset, and
    for a drawn or masked part the same crop without it beside with it. With formats of
    different shapes, each has its own places (`c3@square`). Read the `sheet` of every place. Look for:

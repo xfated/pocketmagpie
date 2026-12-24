@@ -2064,9 +2064,7 @@ def test_show_gives_the_named_parts_as_build_prints_them(folder, drawn):
     }
 
 
-def test_show_prints_a_space_before_a_minus_sign_so_a_copy_is_not_refused(
-    folder, drawn
-):
+def test_show_prints_a_space_between_a_colon_and_a_minus_sign(folder, drawn):
     build_an_edit_with_every_part(folder)
 
     assert '"sound": -12.0' in pmag("build", "--show", "clips/2").stdout
