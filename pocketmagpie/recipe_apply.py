@@ -151,12 +151,15 @@ def _lay_thens(
     kept: dict[int, Then] = {}
     dropped: list[Dropped] = []
     for frame, then in thens.items():
-        if frame in cuts:
-            kept[cuts[frame]] = then
-        else:
-            what = f"{then.transition} transition"
+        if then.settings.get("object"):
+            why = "it used an object of the old clip; add it again with a new object"
+        elif frame not in cuts:
             why = "the new reel has no cut there"
-            dropped.append(_dropped(what, round(frame / fps, 6), None, why))
+        else:
+            kept[cuts[frame]] = then
+            continue
+        what = f"{then.transition} transition"
+        dropped.append(_dropped(what, round(frame / fps, 6), None, why))
     return kept, dropped
 
 

@@ -19,6 +19,7 @@ from pocketmagpie.keys import (
     expression,
     refuse_settle,
 )
+from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import Folder, Seconds, State
 from pocketmagpie.timing import Playback
 from pocketmagpie.toolkit import Registry
@@ -36,6 +37,8 @@ class Pace(NamedTuple):
 
 
 type CutOutOnFrame = Callable[[int], NDArray[np.bool_] | None]
+type Side = Literal["a", "b"]
+type ObjectMatte = Callable[[Side, PointedObject], Path]
 
 
 class Source(NamedTuple):
@@ -67,6 +70,7 @@ class Window(NamedTuple):
     source: Source | None = None
     label: str = "matte"
     shots_up_to_here: tuple[Finished, ...] = ()
+    objects: ObjectMatte | None = None
 
 
 class Then(State):

@@ -2140,10 +2140,16 @@ class Shoot:
         span: tuple[int, int],
         stabilising: Stabilising | None,
         thing: SoftObject,
+        *,
+        of_the_footage_shown: bool = False,
     ) -> str:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
         shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        if of_the_footage_shown and not clip.freeze:
+            filmed = filmed._replace(
+                in_=min(shown) / filmed.rate, out=(max(shown) + 1) / filmed.rate
+            )
         surround = self._surround(clip)
         bars_too = thing.reaches_blurred_bars and surround.behind == "blur"
         placed_as = compose.geometry(
@@ -2258,6 +2264,40 @@ class Shoot:
         )
         around = compose.fitted(size, surround, label=f"{instance}_", mask=corners)
         return f"{chain}{around},{RGB},trim=end_frame={span[1]}"
+
+    def _object_video(
+        self,
+        number: int,
+        shot: WindowShot,
+        frames: int,
+        pointed: PointedObject,
+    ) -> Path:
+        file = self.files[shot.clip.file]
+        playback, _ = self._playback_and_between(number)
+        chain = self._object_matte(
+            shot.clip,
+            file,
+            playback,
+            (shot.offset, frames),
+            shot.stabilising,
+            SoftObject.model_validate({**pointed.model_dump(), "soft": 0}),
+            of_the_footage_shown=True,
+        )
+        made = short_fingerprint([chain, frames], 24)
+        output = self.cache / "mattes" / f"object-{made}.mkv"
+        if output.exists():
+            return output
+        refuse_links(output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        run_tool(
+            "ffmpeg",
+            *("-filter_complex", f"{chain}[matte]", "-map", "[matte]"),
+            *("-c:v", "ffv1", "-frames:v", str(frames)),
+            output=output,
+            folder=output.parent,
+            timeout=60 + 10 * frames,
+        )
+        return output
 
     def shot(
         self,
@@ -2453,8 +2493,19 @@ class Shoot:
                 insets_before += len(on_shot)
             chains.append(f"{picture}[{label}]")
         under, versions = self._under(first, frames)
+
+        def object_video(side: transitions.Side, pointed: PointedObject) -> Path:
+            index = "ab".index(side)
+            return self._object_video(number + index, shots[index], frames, pointed)
+
         on = transitions.Window(
-            width, height, fps, frames, self.cache, shots_up_to_here=shots_up_to_here
+            width,
+            height,
+            fps,
+            frames,
+            self.cache,
+            shots_up_to_here=shots_up_to_here,
+            objects=object_video,
         )
         graph = transitions.graph(clip.then, on)
         versions |= _inset_matte_versions(over)
