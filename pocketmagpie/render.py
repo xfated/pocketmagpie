@@ -138,6 +138,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
+    carrying_shot,
     last_shot_problem,
     object_problems,
     plan,
@@ -740,6 +741,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
+    layers = [_carried_by_its_shot(layer, counts, windows) for layer in layers]
     drawn = _drawn_effects(cut, found, style.fps)
     if astray := object_problems(drawn, counts, windows, style.fps):
         raise UserError("; ".join(astray))
@@ -979,6 +981,15 @@ def _with_follow(
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
+
+
+def _carried_by_its_shot(
+    layer: compose.Layer, counts: list[int], windows: dict[int, Joined]
+) -> compose.Layer:
+    if not layer.inset.in_shot:
+        return layer
+    covered = range(layer.first, layer.stop)
+    return layer._replace(carried_by=carrying_shot(covered, counts, windows))
 
 
 def _with_stabilising(
@@ -2302,6 +2313,18 @@ class Shoot:
                 self._stabilising_of(number + 1),
             ),
         ]
+        over = compose.placed(self.layers, first, frames)
+        carried = [
+            [
+                on
+                for on in over
+                if on.layer.carried_by and on.layer.carried_by.number == each
+            ]
+            for each in (number, number + 1)
+        ]
+        on_top = [on for on in over if not on.layer.carried_by]
+        over = [*carried[0], *carried[1], *on_top]
+        insets_before = 0
         chains: list[str] = []
         sources: list[compose.Fed] = []
         for input_number, (each, offset, played, label, hold, stabilising) in enumerate(
@@ -2351,23 +2374,38 @@ class Shoot:
                     surround, inner, height, fps, self.folder.state
                 ),
             )
-            chains.append(
-                f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
-            )
+            picture = f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}"
+            on_shot = carried[input_number]
+            if on_shot:
+                laid, stacked = compose.stack(
+                    f"{label}_alone",
+                    self._scene(on_shot),
+                    len(shots) + insets_before,
+                    first,
+                    insets_before,
+                )
+                chains += [f"{picture}[{label}_alone]", *laid]
+                picture = f"[{stacked}]fps={fps}:start_time=0"
+                insets_before += len(on_shot)
+            chains.append(f"{picture}[{label}]")
         under, versions = self._under(first, frames)
         on = transitions.Window(
             width, height, fps, frames, self.cache, shots_up_to_here=shots_up_to_here
         )
         graph = transitions.graph(clip.then, on)
-        over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over)
-        scene = self._scene(over)
-        stages, label = compose.stack("window", scene, 2, first)
+        stages, label = compose.stack(
+            "window",
+            self._scene(on_top),
+            len(shots) + insets_before,
+            first,
+            insets_before,
+        )
         sources += [compose.fed(each, fps) for each in over]
-        inset_chains = stages[: len(over)]
-        overlays = stages[len(over) :]
+        inset_chains = stages[: len(on_top)]
+        overlays = stages[len(on_top) :]
         tail = f",{timed(first, under)}" if under else ""
-        if over:
+        if on_top:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",
                 *overlays,

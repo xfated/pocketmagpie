@@ -251,6 +251,11 @@ def _other_inset_problem(
             f"string: inset {other_number} is turned or steadied, so the line can't "
             "tell where its object is. Fix: leave out its rotation and steady"
         )
+    if line.in_shot != other.in_shot:
+        return (
+            f"string: only one of insets {number} and {other_number} has in_shot, so a "
+            "transition would move them apart. Fix: give in_shot to both, or to neither"
+        )
     begins = max(frame_at(line.from_, fps), frame_at(other.from_, fps))
     if begins >= min(frame_at(line.to, fps), frame_at(other.to, fps)):
         return (

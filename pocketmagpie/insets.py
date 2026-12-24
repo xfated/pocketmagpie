@@ -307,6 +307,7 @@ class Inset(State):
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
     print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
+    in_shot: bool = Field(default=False, exclude_if=lambda in_shot: not in_shot)
 
     @property
     def mattes(self) -> list[Mask]:

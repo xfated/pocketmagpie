@@ -115,6 +115,7 @@ from pocketmagpie.steady import HELD, SMOOTHED, Held, Steadying
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
+    in_shot_problems,
     last_shot_problem,
     object_problems,
 )
@@ -364,6 +365,15 @@ class Laid(State):
         "and darks are pushed away from the tones round them (0.6), detail how much fine "
         "detail is brought up (0.4, so fur reads); {} takes the defaults. Not with "
         "paint or fill.",
+    )
+    in_shot: bool = Field(
+        default=False,
+        strict=True,
+        description="true: the inset is part of the picture of the shot that it is over "
+        "for the longest, under the insets that are not, so a transition moves, zooms or "
+        "tears it together with that shot. It must stay inside the time "
+        "that shot is seen, transitions included. Left out: it stays where it is, over "
+        "the transition.",
     )
     out: float | None = Field(
         default=None,
@@ -661,6 +671,7 @@ def _printed_inset(
         "outline": inset.outline,
         "grade": inset.grade,
         "print": inset.print,
+        "in_shot": inset.in_shot,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -743,6 +754,10 @@ def _checked(
     if not problems:
         problems += oversized_cells(folder, clips, kept, settings)
     warnings: list[str] = []
+    on_reel = laid if laid is not None else old.insets if old else []
+    if not problems and any(inset.in_shot for inset in on_reel):
+        joins = _joins(folder, settings, clips, cuts)
+        problems += in_shot_problems(on_reel, joins.counts, joins.windows, joins.fps)
     if not problems:
         astray = _astray(folder, settings, clips, cuts, kept_effects)
         if added is None:
@@ -1521,6 +1536,7 @@ def _inset(
             "outline": each.outline,
             "grade": each.grade,
             "print": each.print,
+            "in_shot": each.in_shot,
             "crops": each.crops,
         }
     )

@@ -5,6 +5,8 @@ from typing import NamedTuple
 
 from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip
+from pocketmagpie.compose import CarryingShot
+from pocketmagpie.insets import Inset
 from pocketmagpie.state import Seconds, frame_at
 from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap, shots_needed
 
@@ -58,6 +60,44 @@ def spans_without_windows(
         first = start + (before.after if before else 0)
         spans.append(range(first, max(first, stop - (after.before if after else 0))))
     return spans
+
+
+def carrying_shot(
+    covered: range, counts: Sequence[int], windows: Mapping[int, Joined]
+) -> CarryingShot:
+    shots = [range(*edges) for edges in pairwise(accumulate(counts, initial=0))]
+    number = max(
+        range(len(shots)), key=lambda each: _shared_frames(covered, shots[each])
+    )
+    before, after = windows.get(number - 1), windows.get(number)
+    return CarryingShot(
+        number,
+        range(
+            shots[number].start - (before.before if before else 0),
+            shots[number].stop + (after.after if after else 0),
+        ),
+    )
+
+
+def in_shot_problems(
+    insets: Sequence[Inset],
+    counts: Sequence[int],
+    windows: Mapping[int, Joined],
+    fps: float,
+) -> list[str]:
+    problems = []
+    for number, inset in enumerate(insets, 1):
+        if not inset.in_shot:
+            continue
+        covered = range(frame_at(inset.from_, fps), frame_at(inset.to, fps))
+        shot, seen = carrying_shot(covered, counts, windows)
+        if _shared_frames(covered, seen) < len(covered):
+            problems.append(
+                f"Inset {number}: in_shot makes it part of shot {shot + 1}, which is "
+                f"seen from {seen.start / fps:.3f} to {seen.stop / fps:.3f} s with its "
+                "transitions. Fix: keep the inset inside that time, or leave out in_shot"
+            )
+    return problems
 
 
 def _shared_frames(one: range, other: range) -> int:
