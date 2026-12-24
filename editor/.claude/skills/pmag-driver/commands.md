@@ -938,50 +938,50 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
 - `--json` (bool): Print a short JSON result.
 
-### pmag track
+### pmag workflow
 
-Separate videos from the same footage: each track has its own brief, song, settings, pitches, cut and drafts.
+Separate videos from the same footage: each workflow has its own brief, song, settings, pitches, cut and drafts.
 
-### pmag track list
+### pmag workflow list
 
-Show the tracks of the folder, and which one the user is on.
+Show the workflows of the folder, and which one the user is on.
 
 - `--json` (bool): Print a short JSON result.
 
-### pmag track new
+### pmag workflow new
 
-Make a track and open it. Notes, shots and proxies are shared by all.
+Make a workflow and open it. Notes, shots and proxies are shared by all.
 
 - `<name>` (str, required)
-- `--copy` (bool): Start with this track's brief, song, settings, pitches and cut.
+- `--copy` (bool): Start with this workflow's brief, song, settings, pitches and cut.
 - `--stay` (bool): Make it without opening it.
 - `--json` (bool): Print a short JSON result.
 
-### pmag track switch
+### pmag workflow switch
 
-Open another track.
+Open another workflow.
 
 - `<name>` (str, required): Its name, or its id.
 - `--json` (bool): Print a short JSON result.
 
-### pmag track rename
+### pmag workflow rename
 
-Give a track another name.
+Give a workflow another name.
 
 - `<name>` (str, required): Its name, or its id.
 - `<new-name>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
-### pmag track remove
+### pmag workflow remove
 
-Take a track off the list. Nothing on disk is deleted.
+Take a workflow off the list. Nothing on disk is deleted.
 
 - `<name>` (str, required): Its name, or its id.
 - `--json` (bool): Print a short JSON result.
 
-### pmag track restore
+### pmag workflow restore
 
-Bring a removed track back.
+Bring a removed workflow back.
 
 - `<name>` (str, required): Its name, or its id.
 - `--as` (str): Bring it back under this name.
@@ -1424,7 +1424,7 @@ Show what differs between the recipes of two videos.
 
 ### pmag recipe rebuild
 
-Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare.
+Make the video again from its recipe, beside the drafts, and compare.
 
 - `<video>` (str, required): A video's name or path, or a recipe.
 - `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.

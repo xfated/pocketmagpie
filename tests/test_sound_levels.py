@@ -116,7 +116,7 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
 
 def noise_song(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     song.unlink()
     ffmpeg("-f", "lavfi", "-i", "anoisesrc=r=48000:a=0.2:d=10:seed=1", song)
     pmag("set", "song.fade_out=0")
@@ -139,7 +139,7 @@ def test_wide_and_panned_sounds_count_with_all_their_power(
     [right] = pmag("sound-levels")["sounds"]
     assert right["louder"] == pytest.approx(middle["louder"], abs=0.3)
 
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     song.unlink()
     opposite = "aevalsrc=0.2*sin(5000*t)|-0.2*sin(5000*t):s=48000:d=10"
     ffmpeg("-f", "lavfi", "-i", opposite, song)

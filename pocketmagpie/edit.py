@@ -70,7 +70,6 @@ from pocketmagpie.project import (
     ProjectSettings,
     SongSettings,
     change_settings,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, left_out_problem
@@ -848,7 +847,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         try:
             new = step.run(work)
         except BaseException:
-            settings.save(project_folder(folder) / "project.json")
+            settings.save(folder.artifacts / "project.json")
             raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)

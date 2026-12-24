@@ -201,7 +201,7 @@ def test_a_removed_tag_stays_away_until_it_is_added_again(folder, watched):
     assert tags_of(folder) == ["car"]
     tags.remove_tags(folder, "car", ["c001"])
     assert tags_of(folder) == []
-    saved = json.loads((folder.state / "tags.json").read_text())
+    saved = json.loads((folder.analysis / "tags.json").read_text())
     assert saved == {"clips": {"a": {"added": [], "removed": ["car"]}}}
 
 
@@ -217,14 +217,14 @@ def test_nothing_is_removed_when_one_clip_lacks_the_tag(folder, watched):
     watched["c001"] = [part("A car.")]
     with pytest.raises(UserError, match="c002 doesn't have all"):
         tags.remove_tags(folder, "car", ["c001", "c002"])
-    assert not (folder.state / "tags.json").exists()
+    assert not (folder.analysis / "tags.json").exists()
 
 
 @pytest.mark.parametrize("given", ["41.40338 2.17403", " , ", "x" * 41])
 def test_a_tag_is_checked_like_a_moment_tag(folder, watched, given):
     with pytest.raises(UserError):
         tags.add_tags(folder, given, ["c001"])
-    assert not (folder.state / "tags.json").exists()
+    assert not (folder.analysis / "tags.json").exists()
 
 
 def test_a_clip_must_match_every_word_by_tag_or_saved_text(folder, watched):
@@ -269,7 +269,7 @@ def test_left_out_and_unknown_clips_are_refused(folder, watched):
 
 
 def test_a_clip_whose_file_is_missing_is_refused(folder, watched):
-    path = folder.state / "library.json"
+    path = folder.analysis / "library.json"
     path.write_text(path.read_text().replace('"missing": false', '"missing": true', 1))
     for change in (tags.add_tags, tags.remove_tags):
         with pytest.raises(UserError, match="The file of c001 is missing"):

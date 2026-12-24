@@ -150,7 +150,7 @@ def cut(folder, settings):
     ]
     clips[1].speed = 0.75
     head = Head(alternative="a", revision=1)
-    edits = folder.state / "project/edits"
+    edits = folder.artifacts / "edits"
     Revision(
         **head.model_dump(),
         parent=None,
@@ -199,14 +199,14 @@ def fails(*args):
 def song_and_lengths(folder):
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
-    path = folder.state / "project/shots.json"
+    path = folder.analysis / "shots.json"
     path.write_text(json.dumps({"shots": [], "lengths": lengths}))
     pmag("set", "look.preset=null")
 
 
 def build_two_shots(folder, monkeypatch, **more):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    if not (folder.state / "project/audio/song.flac").exists():
+    if not (folder.artifacts / "audio/song.flac").exists():
         song_and_lengths(folder)
     plan = [
         {"clip": "c001", "in": 1, "until": 0.5},

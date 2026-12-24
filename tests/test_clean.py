@@ -6,12 +6,11 @@ import time
 import pytest
 
 from pocketmagpie import state
-from pocketmagpie.project import project_folder
 from pocketmagpie.state import (
-    CLEANABLE,
     Busy,
     Folder,
     UserError,
+    empty_folder,
     empty_place,
     locked,
 )
@@ -25,9 +24,16 @@ def trip(pmag, tmp_path):
     return root
 
 
+PLACES = {
+    "proxies": "analysis/proxies",
+    "cache": "cache",
+    "renders": "workflows/first/output",
+}
+
+
 def fill(root, sizes):
     for name, size in sizes.items():
-        place = root / ".pocketmagpie" / name
+        place = root / ".pocketmagpie" / PLACES[name]
         (place / "deep").mkdir(parents=True)
         (place / "a.bin").write_bytes(b"x" * size)
         (place / "deep/b.bin").write_bytes(b"y" * size)
@@ -56,8 +62,8 @@ def test_clean_empties_the_three_places_and_never_touches_originals_or_exports(
         "freed": {"proxies": 200, "cache": 20, "renders": 2},
         "exports": 6,
     }
-    for name in CLEANABLE:
-        assert list((trip / ".pocketmagpie" / name).iterdir()) == []
+    for place in PLACES.values():
+        assert list((trip / ".pocketmagpie" / place).iterdir()) == []
     assert {p: p.stat().st_mtime_ns for p in kept} == snapshot
     assert original.read_bytes() == b"original"
     assert (outside / "keep.txt").read_text() == "keep"
@@ -76,7 +82,7 @@ def test_cleaning_one_place_leaves_the_others(pmag, trip):
     fill(trip, {"proxies": 5, "cache": 5, "renders": 5})
     result = pmag("clean", "cache")
     assert "pmag proxies" not in result.stdout
-    assert (trip / ".pocketmagpie/proxies/a.bin").exists()
+    assert (trip / ".pocketmagpie/analysis/proxies/a.bin").exists()
     assert not (trip / ".pocketmagpie/cache/a.bin").exists()
 
 
@@ -89,7 +95,7 @@ def test_a_dry_run_is_the_storage_summary_and_deletes_nothing(pmag, trip):
         "would_free": {"proxies": 200, "cache": 20, "renders": 2},
         "exports": 6,
     }
-    assert (trip / ".pocketmagpie/proxies/a.bin").exists()
+    assert (trip / ".pocketmagpie/analysis/proxies/a.bin").exists()
     assert "It would free" in pmag("clean", "--dry-run").stdout
 
 
@@ -97,8 +103,8 @@ def test_a_place_that_is_a_link_is_refused(pmag, trip, tmp_path):
     elsewhere = tmp_path / "Elsewhere"
     elsewhere.mkdir()
     (elsewhere / "f.txt").write_text("keep")
-    (trip / ".pocketmagpie").mkdir(exist_ok=True)
-    (trip / ".pocketmagpie/renders").symlink_to(elsewhere)
+    (trip / ".pocketmagpie/workflows/first").mkdir(parents=True)
+    (trip / ".pocketmagpie/workflows/first/output").symlink_to(elsewhere)
     result = pmag("clean", "renders")
     assert result.exit_code == 1
     assert "is a link" in result.stderr
@@ -113,7 +119,7 @@ def test_claude_can_see_the_sizes_but_not_clean(pmag, trip, monkeypatch):
     assert result.exit_code == 1
     assert "Only the user cleans up" in result.stderr
     assert "type /clean in the pmag pane beside the chat" in result.stderr
-    assert (trip / ".pocketmagpie/proxies/a.bin").exists()
+    assert (trip / ".pocketmagpie/analysis/proxies/a.bin").exists()
 
 
 def test_a_clean_waits_for_a_running_step(pmag, trip, monkeypatch):
@@ -122,7 +128,7 @@ def test_a_clean_waits_for_a_running_step(pmag, trip, monkeypatch):
     held, release = threading.Event(), threading.Event()
 
     def hold():
-        with locked(project_folder(Folder(trip)) / "stamps/video.lock"):
+        with locked(Folder(trip).artifacts / "stamps/video.lock"):
             held.set()
             release.wait(5)
 
@@ -135,7 +141,7 @@ def test_a_clean_waits_for_a_running_step(pmag, trip, monkeypatch):
         release.set()
         thread.join()
     assert result.exit_code == Busy.code
-    assert (trip / ".pocketmagpie/proxies/a.bin").exists()
+    assert (trip / ".pocketmagpie/analysis/proxies/a.bin").exists()
 
 
 def test_a_place_outside_the_three_is_refused(tmp_path):
@@ -154,17 +160,17 @@ def test_a_clean_keeps_fresh_scratch_and_removes_old_scratch(pmag, trip):
     fill(trip, {"proxies": 5, "cache": 5, "renders": 5})
     state_folder = trip / ".pocketmagpie"
     fresh = [
-        state_folder / "cache/captions/work-abc",
-        state_folder / "renders/.partial-xyz",
+        state_folder / "analysis/captions/work-abc",
+        state_folder / "workflows/first/output/.partial-xyz",
     ]
     old = [
-        state_folder / "cache/captions/deep/work-def",
-        state_folder / "proxies/.partial-clip",
+        state_folder / "analysis/captions/deep/work-def",
+        state_folder / "analysis/proxies/.partial-clip",
     ]
     for folder in [*fresh, *old]:
         folder.mkdir(parents=True)
         (folder / "half.bin").write_bytes(b"z" * 3)
-    partial_file = state_folder / "cache/captions/.partial-x"
+    partial_file = state_folder / "analysis/captions/.partial-x"
     partial_file.write_bytes(b"half")
     two_days_ago = time.time() - 2 * 24 * 3600
     for folder in old:
@@ -202,7 +208,7 @@ def test_a_folder_inside_a_place_is_emptied_and_the_rest_of_the_place_is_kept(tm
     (cache / "segments/a.bin").write_bytes(b"xx")
     (cache / "features").mkdir()
     (cache / "features/b.bin").write_bytes(b"y")
-    assert empty_place(Folder(tmp_path), "cache", "segments") == 2
+    assert empty_folder(Folder(tmp_path), cache / "segments") == 2
     assert not (cache / "segments/a.bin").exists()
     assert (cache / "features/b.bin").exists()
 
@@ -214,5 +220,5 @@ def test_a_folder_inside_a_place_that_is_a_link_is_refused(tmp_path):
     (tmp_path / "elsewhere/keep.bin").write_bytes(b"x")
     (cache / "segments").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(UserError, match="is a link"):
-        empty_place(Folder(tmp_path), "cache", "segments")
+        empty_folder(Folder(tmp_path), cache / "segments")
     assert (tmp_path / "elsewhere/keep.bin").exists()

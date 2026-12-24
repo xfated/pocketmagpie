@@ -37,15 +37,15 @@ def ticked():
 
 def use_clips(folder, *ids):
     files = {"a.mp4": ids[0], "b.mov": ids[1]}
-    library = json.loads((folder.state / "library.json").read_text())
+    library = json.loads((folder.analysis / "library.json").read_text())
     for file in library["files"]:
         file["path"] = next(
             (path for path, id in files.items() if id == file["id"]), file["path"]
         )
-    (folder.state / "library.json").write_text(json.dumps(library))
+    (folder.analysis / "library.json").write_text(json.dumps(library))
     cut(folder, {})
     head = Head(alternative="a", revision=1)
-    head.save(folder.state / "project/edits/head.json")
+    head.save(folder.artifacts / "edits/head.json")
 
 
 def test_without_a_cut_the_good_clips_are_ticked(folder):
@@ -158,8 +158,8 @@ def build(folder, *files):
         command="build",
         settings=ProjectSettings(),
         clips=clips,
-    ).save(folder.state / "project/edits/a/r0002.json")
-    head.save(folder.state / "project/edits/head.json")
+    ).save(folder.artifacts / "edits/a/r0002.json")
+    head.save(folder.artifacts / "edits/head.json")
 
 
 def test_after_a_build_ticking_again_keeps_claudes_change(folder, claude):
@@ -248,7 +248,7 @@ def test_claude_does_not_move_the_owners_part_unless_asked(folder, claude):
 def test_a_missing_clip_is_not_a_change_to_look_at(folder, claude):
     claude()
     pmag("picks", "tick", "c003")
-    library = json.loads((folder.state / "library.json").read_text())
+    library = json.loads((folder.analysis / "library.json").read_text())
     library["files"][2]["missing"] = True
-    (folder.state / "library.json").write_text(json.dumps(library))
+    (folder.analysis / "library.json").write_text(json.dumps(library))
     assert waiting_changes(folder) == 0

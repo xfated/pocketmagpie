@@ -49,7 +49,7 @@ function progress({ jobs, clips, ours }) {
     : copying
       ? `${JOBS.proxies}: ${clips.ready} of ${clips.total}`
       : "Looking at your clips";
-  const stop = () => post("/api/stop");
+  const stop = () => post("/api/stop", { clips: !job });
   return el(
     "div",
     { className: "work" },

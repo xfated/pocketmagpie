@@ -63,10 +63,10 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; pa
 #brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 22px; text-decoration: none; max-width: 260px; }
 #brand svg { flex: none; width: 32px; height: 31px; }
 #trip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-#track:empty { display: none; }
-#open-tracks { max-width: 240px; padding: 0 12px 0 20px; }
-#open-tracks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#open-tracks .icon { flex: none; width: 18px; height: 18px; }
+#workflow:empty { display: none; }
+#open-workflows { max-width: 240px; padding: 0 12px 0 20px; }
+#open-workflows span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#open-workflows .icon { flex: none; width: 18px; height: 18px; }
 #tabs { display: flex; margin-inline: auto; padding: 4px; background: var(--card); border-radius: 99px; }
 #tabs a { display: grid; place-items: center; min-height: 44px; padding: 0 19px; border-radius: 99px; text-decoration: none; white-space: nowrap; }
 #tabs [aria-current] { background: var(--ink); color: var(--card); }
@@ -105,7 +105,7 @@ details[open] > summary::after { content: "–"; }
 .list > li > button:hover { background: #fff; }
 .list [aria-current] { outline: 4px solid var(--pop); outline-offset: -1px; }
 .list img { flex: none; width: 84px; height: 60px; border-radius: 14px; object-fit: cover; background: var(--line); }
-.list.tracks > li > button { padding-left: 20px; overflow-wrap: anywhere; }
+.list.workflows > li > button { padding-left: 20px; overflow-wrap: anywhere; }
 .list b { display: block; font-weight: 700; }
 .list small { font-size: 15px; color: var(--soft); }
 details .list > li > button { background: var(--bg); }
@@ -133,8 +133,8 @@ progress::-webkit-progress-value { background: var(--pop); }
 @media (max-width: 700px) {
   header { gap: 10px 8px; }
   #brand { font-size: 20px; }
-  #track { order: 2; width: 100%; }
-  #open-tracks { max-width: 100%; }
+  #workflow { order: 2; width: 100%; }
+  #open-workflows { max-width: 100%; }
   #tabs { order: 3; width: 100%; }
   #tabs a { flex: 1; padding: 0; font-size: 15px; }
   #open-talk { margin-left: auto; }

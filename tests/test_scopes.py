@@ -137,7 +137,7 @@ def test_the_project_gives_the_tones_of_every_clip_even_outside_the_reel(project
     picture = "color=c=gray:s=320x180:r=30:d=1"
     ffmpeg("-f", "lavfi", "-i", picture, project.root / "other.mp4")
     scan(project)
-    path = project.state / "project/shots.json"
+    path = project.analysis / "shots.json"
     shots = json.loads(path.read_text())
     dim, bright = ({"light": x, "black": 0.1, "white": 0.9} for x in (0.2, 0.6))
     reel_clip, other = (

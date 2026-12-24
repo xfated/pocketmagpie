@@ -29,7 +29,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.framing import Box, Kind, Subject, can_find_subjects
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
-from pocketmagpie.project import project_folder, project_settings
+from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import File
@@ -845,7 +845,7 @@ def _frame(folder: Folder, file: File, time: Seconds, edge: int) -> Picture:
 
 
 def _song(folder: Folder, settings: FitsSettings) -> SongFacts | None:
-    if not (project_folder(folder) / "beats.json").exists():
+    if not (folder.artifacts / "beats.json").exists():
         return None
     song = project_settings(folder).song
     return song_facts(

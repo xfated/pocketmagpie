@@ -412,7 +412,7 @@ def test_claude_can_not_start_another_session(kit, tmp_path, monkeypatch):
 
 def test_sheets_are_copied_into_the_kit_for_claude_only(tmp_path, monkeypatch):
     root = tmp_path / "Trip Day"
-    sheet = root / ".pocketmagpie/project/sheets/top.jpg"
+    sheet = root / ".pocketmagpie/workflows/first/artifacts/sheets/top.jpg"
     sheet.parent.mkdir(parents=True)
     sheet.write_bytes(b"picture")
     folder = Folder(root)

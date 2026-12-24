@@ -87,19 +87,19 @@ export async function askAndWait(path, change) {
 }
 
 let folder = "";
-let track = null;
+let workflow = null;
 export const shownFolder = () => folder;
-export const shownTrack = () => track;
+export const shownWorkflow = () => workflow;
 export const showPlace = (path, id) => {
   folder = path;
-  track = id;
+  workflow = id;
 };
-export const inShownPlace = (change) => ({ folder, track, ...change });
+export const inShownPlace = (change) => ({ folder, workflow, ...change });
 
 export const post = (path, change) => ask(path, inShownPlace(change));
 
 export function keepTyping(box, name) {
-  const key = () => `${name}:${folder}:${track}`;
+  const key = () => `${name}:${folder}:${workflow}`;
   return {
     save: (...more) =>
       box.value.trim() ? sessionStorage.setItem(key(), JSON.stringify([box.value, ...more])) : sessionStorage.removeItem(key()),

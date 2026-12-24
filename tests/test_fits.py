@@ -31,7 +31,6 @@ from pocketmagpie.fits import (
 )
 from pocketmagpie.framing import Subject
 from pocketmagpie.motion import STEP_SECONDS
-from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import scan
@@ -545,7 +544,7 @@ def test_fits_refuses_a_clip_that_is_not_there(analysed):
 
 
 def test_a_shot_of_a_file_that_is_gone_is_skipped(analysed):
-    shots = project_folder(analysed) / "shots.json"
+    shots = analysed.analysis / "shots.json"
     data = json.loads(shots.read_text())
     gone = data["shots"][0]["id"]
     data["shots"][0]["file"] = "gone"
@@ -567,8 +566,8 @@ def test_the_text_output_names_what_is_missing(analysed, monkeypatch):
 
 def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed, monkeypatch):
     song, wave = made_song([0.5] * 500, beats=[1.0])
-    song.save(project_folder(analysed) / "beats.json")
-    wave.save(project_folder(analysed) / "waveform.json")
+    song.save(analysed.artifacts / "beats.json")
+    wave.save(analysed.artifacts / "waveform.json")
     monkeypatch.setattr(fits, "reel_onsets", lambda folder, start: [])
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
@@ -1052,7 +1051,7 @@ def test_stills_skip_a_left_out_clip_unless_it_is_named(two_clips, monkeypatch):
     monkeypatch.setattr(fits, "stills_of", stills_of_each)
     monkeypatch.setattr(fits, "clip_features", lambda folder, file: None)
     monkeypatch.setattr(fits, "_song", lambda folder, settings: None)
-    Shots(shots=[], lengths={}).save(project_folder(two_clips) / "shots.json")
+    Shots(shots=[], lengths={}).save(two_clips.analysis / "shots.json")
     assert pmag("set", "exclude_clips=c002").exit_code == 0
 
     fits.clip_fits(two_clips, None)

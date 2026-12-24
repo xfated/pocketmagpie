@@ -77,7 +77,7 @@ def folder(tmp_path, monkeypatch, shaking):
     folder = open_folder(shutil.copytree(shaking, tmp_path / "Shaking"))
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
-    (folder.state / "project/shots.json").write_text(
+    (folder.analysis / "shots.json").write_text(
         json.dumps({"shots": [], "lengths": lengths})
     )
     pmag("set", "look.preset=null")

@@ -17,7 +17,6 @@ from pocketmagpie.assemble import Clip, add_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, finish_comment
 from pocketmagpie.pitches import add_pitch, pitches
-from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import Activity, locked, open_folder, recorded
 
@@ -52,7 +51,7 @@ def folder(tmp_path, monkeypatch):
     ]
     for number, file in enumerate(files, 1):
         file.clip = f"c00{number}"
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     look_at_every_clip(folder)
     shot = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=2, why="")
     add_revision(folder, None, "build", [shot])
@@ -212,17 +211,19 @@ def test_pitches_chosen_in_the_app_and_added_by_claude_are_all_kept(folder, addr
 
 
 def saved_files(folder):
-    return {
-        path.name: path.read_bytes() for path in project_folder(folder).glob("*/*.json")
-    }
+    return {path.name: path.read_bytes() for path in folder.artifacts.glob("*/*.json")}
 
 
 BUSY_ROUTES = [
-    ("comment", COMMENT, "project/stamps/comments.lock"),
-    ("reopen", {"id": 1}, "project/stamps/comments.lock"),
-    ("pitch/choose", {"id": 1}, "project/stamps/pitches.lock"),
-    ("pitch/back", {"id": 1, "why": "no"}, "project/stamps/pitches.lock"),
-    ("render", {"confirmed": "x"}, "project/stamps/edit.lock"),
+    ("comment", COMMENT, "workflows/first/artifacts/stamps/comments.lock"),
+    ("reopen", {"id": 1}, "workflows/first/artifacts/stamps/comments.lock"),
+    ("pitch/choose", {"id": 1}, "workflows/first/artifacts/stamps/pitches.lock"),
+    (
+        "pitch/back",
+        {"id": 1, "why": "no"},
+        "workflows/first/artifacts/stamps/pitches.lock",
+    ),
+    ("render", {"confirmed": "x"}, "workflows/first/artifacts/stamps/edit.lock"),
 ]
 
 
@@ -246,7 +247,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 ):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    let_go = hold(project_folder(folder) / "stamps/comments.lock", 5)
+    let_go = hold(folder.artifacts / "stamps/comments.lock", 5)
     result = CliRunner().invoke(app, ["comment", "--at", "0.5", "--", "late"])
     let_go()
     assert (result.exit_code, BUSY in result.stderr) == (3, True)
@@ -258,7 +259,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 
 def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkeypatch):
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    let_go = hold(project_folder(folder) / "stamps/edit.lock", 5)
+    let_go = hold(folder.artifacts / "stamps/edit.lock", 5)
     where = {"folder": str(folder.root), **COMMENT}
     answer = post(address, "comment", **where)
     let_go()
@@ -267,7 +268,7 @@ def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkey
 
 
 def test_a_lock_is_free_after_the_process_holding_it_is_killed(folder):
-    edit = project_folder(folder) / "stamps/edit.lock"
+    edit = folder.artifacts / "stamps/edit.lock"
     hold(edit, 60)
     (process,) = FORK.active_children()
     os.kill(process.pid, signal.SIGKILL)
@@ -291,4 +292,4 @@ def test_clean_takes_the_locks_in_the_order_that_a_final_render_does(
     monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
     monkeypatch.setattr(project, "locked", record)
     project.clean(folder, [], dry_run=False)
-    assert taken == ["edit.lock", "video.lock"]
+    assert taken == ["edit.lock", "video.lock", "video.lock"]

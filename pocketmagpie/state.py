@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -256,8 +256,8 @@ def refuse_devices(path: Path) -> None:
 class _Log:
     root: Path | None
     changed: dict[str, datetime]
-    tracks: dict[Path, str] = field(default_factory=dict)
-    stays_on_one_track: bool = True
+    workflows: dict[Path, str] = field(default_factory=dict)
+    stays_on_one_workflow: bool = True
 
 
 _log: ContextVar[_Log | None] = ContextVar("log", default=None)
@@ -393,7 +393,7 @@ class State(BaseModel):
         """Add this as one line. Nothing is written to a file outside the folder."""
         refuse_links(path)
         refuse_devices(path)
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
         with open(os.open(path, flags, 0o644), "ab") as file:
             facts = os.fstat(file.fileno())
@@ -622,87 +622,125 @@ class Brief(State):
     at: AwareDatetime | None = None
 
 
-FIRST_TRACK = "first"
-FIRST_TRACK_NAME = "First track"
-TRACK_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
-TrackId = Annotated[str, Field(pattern=TRACK_PATTERN, max_length=40)]
+FIRST_WORKFLOW = "first"
+FIRST_WORKFLOW_NAME = "First workflow"
+WORKFLOW_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+WorkflowId = Annotated[str, Field(pattern=WORKFLOW_PATTERN, max_length=40)]
 
 
-class Track(State):
-    id: TrackId
+class Workflow(State):
+    id: WorkflowId
     name: str
     made: AwareDatetime | None = None
     removed: AwareDatetime | None = None
 
 
-class Tracks(State):
-    current: TrackId = FIRST_TRACK
-    claude: TrackId | None = None
-    tracks: list[Track] = [Track(id=FIRST_TRACK, name=FIRST_TRACK_NAME)]
+class Workflows(State):
+    current: WorkflowId = FIRST_WORKFLOW
+    claude: WorkflowId | None = None
+    workflows: list[Workflow] = [Workflow(id=FIRST_WORKFLOW, name=FIRST_WORKFLOW_NAME)]
 
     @model_validator(mode="after")
-    def _refuse_a_list_that_names_no_open_track(self) -> Self:
-        ids = [track.id for track in self.tracks]
-        if len(set(ids)) != len(ids) or FIRST_TRACK not in ids:
-            raise ValueError("each track has its own id, and one is the first")
+    def _refuse_a_list_that_names_no_open_workflow(self) -> Self:
+        ids = [workflow.id for workflow in self.workflows]
+        if len(set(ids)) != len(ids) or FIRST_WORKFLOW not in ids:
+            raise ValueError("each workflow has its own id, and one is the first")
         if self.current not in self.open_ids():
-            raise ValueError("current names no track that is here")
+            raise ValueError("current names no workflow that is here")
         return self
 
-    def open(self) -> list[Track]:
-        return [track for track in self.tracks if not track.removed]
+    def open(self) -> list[Workflow]:
+        return [workflow for workflow in self.workflows if not workflow.removed]
 
     def open_ids(self) -> list[str]:
-        return [track.id for track in self.open()]
+        return [workflow.id for workflow in self.open()]
 
-    def named(self, track_id: str) -> Track:
-        return next(track for track in self.tracks if track.id == track_id)
+    def named(self, workflow_id: str) -> Workflow:
+        return next(
+            workflow for workflow in self.workflows if workflow.id == workflow_id
+        )
 
     def claude_is_on(self) -> str:
-        known = [track.id for track in self.tracks]
+        known = [workflow.id for workflow in self.workflows]
         return self.claude if self.claude in known else self.current
 
 
-def tracks_path(root: Path) -> Path:
-    return root / ".pocketmagpie/tracks.json"
+def workflows_path(root: Path) -> Path:
+    return root / ".pocketmagpie/workflows.json"
 
 
-def saved_tracks(root: Path) -> Tracks:
-    path = tracks_path(root)
-    if not path.exists():
-        return Tracks()
+def saved_workflows(root: Path) -> Workflows:
+    path = workflows_path(root)
+    return load_workflow_list(Workflows, path) if path.exists() else Workflows()
+
+
+def load_workflow_list[AnyState: State](kind: type[AnyState], path: Path) -> AnyState:
     try:
-        return Tracks.load(path)
+        return kind.load(path)
     except UserError as error:
         said = str(error).partition(" Fix:")[0]
         raise UserError(
-            f"{said} Fix: move it away and bring the tracks back from a pmag export "
+            f"{said} Fix: move it away and bring the workflows back from a pmag export "
             "with pmag import <zip> --project"
         ) from None
 
 
+VIDEO_OF_A_WORKFLOW = re.compile(
+    r"--(?P<workflow>[a-z0-9]+(?:-[a-z0-9]+)*)-[a-z0-9_]+-r[0-9]+[a-z]?"
+    r"(?:-draft)?-[0-9a-f]{8}(?:[.]mp4)?$"
+)
+
+
+def workflow_named_in(video: str, known: set[str]) -> str:
+    found = VIDEO_OF_A_WORKFLOW.search(video)
+    return found["workflow"] if found and found["workflow"] in known else FIRST_WORKFLOW
+
+
 @contextmanager
-def changed_tracks(root: Path) -> Iterator[Tracks]:
-    with locked(root / ".pocketmagpie/stamps/tracks.lock"):
-        kept = saved_tracks(root)
+def changed_workflows(root: Path) -> Iterator[Workflows]:
+    with locked(root / ".pocketmagpie/stamps/workflows.lock"):
+        kept = saved_workflows(root)
         before = kept.model_copy(deep=True)
         yield kept
         if kept != before:
-            kept.save(tracks_path(root))
+            kept.save(workflows_path(root))
 
 
 def unpin_claude(roots: Iterable[Path]) -> None:
     for root in roots:
         with suppress(UserError, OSError):
-            if saved_tracks(Folder(root).root).claude:
-                with changed_tracks(root) as kept:
+            if saved_workflows(Folder(root).root).claude:
+                with changed_workflows(root) as kept:
                     kept.claude = None
+
+
+OLDER_LAYOUT = frozenset(
+    (
+        "brief.json",
+        "library.json",
+        "picks.json",
+        "project",
+        "proxies",
+        "renders",
+        "tags.json",
+        "talk.json",
+        "tracks",
+        "tracks.json",
+    )
+)
+
+
+def _bring_an_older_layout_over(state: Path) -> None:
+    if state.is_dir() and not OLDER_LAYOUT.isdisjoint(os.listdir(state)):
+        from pocketmagpie.layout import bring_over
+
+        bring_over(state)
 
 
 @dataclass(frozen=True)
 class Folder:
     root: Path
-    track: str = FIRST_TRACK
+    workflow: str = FIRST_WORKFLOW
 
     def __post_init__(self) -> None:
         if not self.root.is_dir():
@@ -715,13 +753,14 @@ class Folder:
                 f"{self.state} is a link, so originals could be overwritten through "
                 "it. Fix: remove the link."
             )
-        if self.track != FIRST_TRACK:
-            self._refuse_a_track_that_leads_elsewhere()
+        if not re.fullmatch(WORKFLOW_PATTERN, self.workflow):
+            raise UserError("That isn't a workflow. Fix: pmag workflow")
+        self._refuse_links_that_lead_elsewhere()
+        _bring_an_older_layout_over(self.state)
 
-    def _refuse_a_track_that_leads_elsewhere(self) -> None:
-        if not re.fullmatch(TRACK_PATTERN, self.track):
-            raise UserError("That isn't a track. Fix: pmag track")
-        for path in (self.own.parent, self.own):
+    def _refuse_links_that_lead_elsewhere(self) -> None:
+        own = self.artifacts.parent
+        for path in (own.parent, own, self.artifacts, self.output, self.analysis):
             if path.is_symlink():
                 raise UserError(f"{path} is a link. Fix: remove the link.")
 
@@ -730,10 +769,16 @@ class Folder:
         return self.root / ".pocketmagpie"
 
     @property
-    def own(self) -> Path:
-        if self.track == FIRST_TRACK:
-            return self.state
-        return self.state / "tracks" / self.track
+    def analysis(self) -> Path:
+        return self.state / "analysis"
+
+    @property
+    def artifacts(self) -> Path:
+        return self.state / "workflows" / self.workflow / "artifacts"
+
+    @property
+    def output(self) -> Path:
+        return self.state / "workflows" / self.workflow / "output"
 
     def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
@@ -789,7 +834,7 @@ def open_folder(path: Path) -> Folder:
         f"or {ask_user_to('open <path>')}."
     )
     folder = Folder(path.expanduser().resolve())
-    current = saved_tracks(folder.root).current
+    current = saved_workflows(folder.root).current
     with locked(config_lock()):
         new = config()
         new.active_folder = folder.root
@@ -798,7 +843,7 @@ def open_folder(path: Path) -> Folder:
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
-        log.tracks[folder.root] = current
+        log.workflows[folder.root] = current
     return Folder(folder.root, current)
 
 
@@ -810,37 +855,38 @@ def active_root() -> Path:
 
 
 def active_folder() -> Folder:
-    return on_track(active_root())
+    return on_workflow(active_root())
 
 
 def follow_every_switch() -> None:
     if log := _log.get():
-        log.stays_on_one_track = False
+        log.stays_on_one_workflow = False
 
 
-def on_track(root: Path) -> Folder:
+def on_workflow(root: Path) -> Folder:
     first = Folder(root)
     log = _log.get()
-    kept = log.tracks if log and log.stays_on_one_track else {}
+    kept = log.workflows if log and log.stays_on_one_workflow else {}
     if root not in kept:
-        kept[root] = _chosen_track(saved_tracks(first.root))
+        kept[root] = _chosen_workflow(saved_workflows(first.root))
     return Folder(root, kept[root])
 
 
-def _chosen_track(kept: Tracks) -> str:
-    if asked := os.environ.get("PMAG_TRACK"):
+def _chosen_workflow(kept: Workflows) -> str:
+    if asked := os.environ.get("PMAG_WORKFLOW"):
         if asked not in kept.open_ids():
             raise UserError(
-                "PMAG_TRACK or --track names no track of this folder. Fix: use an id "
-                "from pmag track, or bring the track back with pmag track restore <id>"
+                "PMAG_WORKFLOW or --workflow names no workflow of this folder. Fix: "
+                "use an id from pmag workflow, or bring the workflow back with "
+                "pmag workflow restore <id>"
             )
         return asked
     if actor() != "claude":
         return kept.current
     if kept.claude_is_on() not in kept.open_ids():
         raise UserError(
-            "The user removed the track you were on, so nothing was changed. Fix: "
-            "tell them, then run pmag track switch with the track to go on in"
+            "The user removed the workflow you were on, so nothing was changed. Fix: "
+            "tell them, then run pmag workflow switch with the workflow to go on in"
         )
     return kept.claude_is_on()
 
@@ -897,7 +943,6 @@ _held = threading.local()
 BUSY = "Another command is still working on this. Fix: try again when it is done."
 
 
-@contextmanager
 def locked(
     path: Path,
     patience: float | None = None,
@@ -905,18 +950,32 @@ def locked(
     kind: int = fcntl.LOCK_EX,
     holder: str = "",
     while_waiting: Callable[[], None] | None = None,
+) -> AbstractContextManager[None]:
+    return locked_one_of([path], patience, busy, kind, holder, while_waiting)
+
+
+@contextmanager
+def locked_one_of(
+    paths: Sequence[Path],
+    patience: float | None = None,
+    busy: str = BUSY,
+    kind: int = fcntl.LOCK_EX,
+    holder: str = "",
+    while_waiting: Callable[[], None] | None = None,
 ) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
-    if path in held:
+    if not held.isdisjoint(paths):
         yield
         return
     end = time.monotonic() + (PATIENCE if patience is None else patience)
-    while not (lock := _flock(path, kind)):
+    while not (free := _first_free(paths, kind)):
         if time.monotonic() > end:
-            raise Busy((busy == BUSY and holder_words(path)) or busy)
+            said = next(filter(None, map(holder_words, paths)), "")
+            raise Busy((busy == BUSY and said) or busy)
         if while_waiting:
             while_waiting()
         time.sleep(0.05)
+    lock, path = free
     try:
         if kind == fcntl.LOCK_EX:
             _name_holder(lock, path, holder)
@@ -959,6 +1018,13 @@ def _flock(path: Path, kind: int = fcntl.LOCK_EX) -> int | None:
         os.close(lock)
         return None
     return lock
+
+
+def _first_free(paths: Sequence[Path], kind: int) -> tuple[int, Path] | None:
+    for path in paths:
+        if lock := _flock(path, kind):
+            return lock, path
+    return None
 
 
 def is_locked(path: Path, taking: int = fcntl.LOCK_SH) -> bool:
@@ -1021,13 +1087,28 @@ def file_sha256(path: Path) -> str:
 
 
 CLEANABLE = ("proxies", "cache", "renders")
+ANALYSIS_CACHES = ("captions", "features", "thumbnails", "watch")
+
+
+def cleaned_folders(folder: Folder, place: str) -> list[Path]:
+    match place:
+        case "proxies":
+            return [folder.analysis / "proxies"]
+        case "cache":
+            made = [folder.analysis / name for name in ANALYSIS_CACHES]
+            return [folder.state / "cache", *made]
+        case "renders":
+            return sorted(
+                {folder.output, *(folder.state / "workflows").glob("*/output")}
+            )
+    raise UserError(f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}")
 
 
 def storage(folder: Folder) -> dict[str, int]:
-    places = [folder.state / name for name in CLEANABLE]
     return {
-        place.name: _bytes_in(place) for place in [*places, folder.root / "Exports"]
-    }
+        place: sum(map(_bytes_in, cleaned_folders(folder, place)))
+        for place in CLEANABLE
+    } | {"Exports": _bytes_in(folder.root / "Exports")}
 
 
 SCRATCH_PREFIXES = ("work-", ".partial-")
@@ -1048,15 +1129,15 @@ def _bytes_in(path: Path) -> int:
     return sum(map(_file_bytes, path.rglob("*")))
 
 
-def empty_place(folder: Folder, place: str, inside: str = "") -> int:
-    if place not in CLEANABLE:
-        raise UserError(
-            f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}"
-        )
-    path = folder.state / place / inside
-    for linked in (folder.state / place, path):
-        if linked.is_symlink():
-            raise UserError(f"{linked} is a link. Fix: remove the link.")
+def empty_place(folder: Folder, place: str) -> int:
+    return sum(empty_folder(folder, each) for each in cleaned_folders(folder, place))
+
+
+def empty_folder(folder: Folder, path: Path) -> int:
+    cleaned = {each for place in CLEANABLE for each in cleaned_folders(folder, place)}
+    if cleaned.isdisjoint((path, *path.parents)):
+        raise UserError(f"{path} is not cleaned.")
+    refuse_own_link(path)
     if not path.is_dir():
         return 0
     try:
@@ -1504,6 +1585,13 @@ class HealthSettings(State):
         description="How many parts the video model watches at once. More is faster "
         "and needs more memory.",
     )
+    renders_at_once: int = Field(
+        default=2,
+        ge=1,
+        le=8,
+        description="How many workflows of a folder render at the same time. The next "
+        "one waits. Not measured on a Mac yet.",
+    )
     stop_at_critical: bool = Field(
         default=True,
         description="End a local model's run (the video model or the cut-out model) when the Mac reports critical memory "
@@ -1653,7 +1741,6 @@ class Step:
     name: str
     stamps: Path
     inputs: Callable[[], dict[str, str]]
-    video_stamps: Path | None = None
 
     @property
     def _stamp(self) -> Path:
@@ -1662,9 +1749,7 @@ class Step:
     @property
     def lock(self) -> Path:
         long = self.name in ("proxies", "analyse", "draft", "final", "grades")
-        if long:
-            return (self.video_stamps or self.stamps) / "video.lock"
-        return self.stamps / "edit.lock"
+        return self.stamps / ("video.lock" if long else "edit.lock")
 
     def stamp(self) -> Stamp | None:
         return Stamp.load(self._stamp) if self._stamp.exists() else None

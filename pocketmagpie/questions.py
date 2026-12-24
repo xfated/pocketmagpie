@@ -12,7 +12,6 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 
 from pocketmagpie.notes import checked_text
-from pocketmagpie.project import project_folder
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -186,7 +185,7 @@ class Waiting(State):
 
 
 def _path(folder: Folder) -> Path:
-    return project_folder(folder) / "questions.json"
+    return folder.artifacts / "questions.json"
 
 
 def questions(folder: Folder) -> list[Question]:
@@ -196,7 +195,7 @@ def questions(folder: Folder) -> list[Question]:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[list[Question]]:
-    with locked(project_folder(folder) / "stamps/questions.lock"):
+    with locked(folder.artifacts / "stamps/questions.lock"):
         kept = questions(folder)
         yield kept
         Questions(questions=kept).save(_path(folder))
@@ -326,7 +325,7 @@ def waiting(kept: list[Question]) -> Waiting | None:
 
 
 def wait_lock(folder: Folder, id_: int) -> Path:
-    return project_folder(folder) / f"stamps/question-{id_}.wait"
+    return folder.artifacts / f"stamps/question-{id_}.wait"
 
 
 def _telling_that_claude_waits(
