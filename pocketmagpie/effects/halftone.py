@@ -118,22 +118,14 @@ def _paper_share(gain: float) -> str:
     return f"clip((val-128)*{gain:.6f}/255+0.5,0,1)"
 
 
-def _flat_inked(ink: list[int], paper: list[int]) -> str:
+def _inked(share: str, ink: list[int], paper: list[int]) -> str:
     return ":".join(
-        f"{plane}='{low}.5+({high - low})*val/255'"
+        f"{plane}='{low}.5+({high - low})*{share}'"
         for plane, low, high in zip("rgb", ink, paper, strict=True)
     )
 
 
-def _inked(gain: float, ink: list[int], paper: list[int]) -> str:
-    return ":".join(
-        f"{plane}='{low}.5+({high - low})*{_paper_share(gain)}'"
-        for plane, low, high in zip("rgb", ink, paper, strict=True)
-    )
-
-
-def _detailed(name: str, detail: float, sigma: float, when: str) -> str:
-    enabled = f":{when}" if when else ""
+def _detailed(name: str, detail: float, sigma: float, enabled: str) -> str:
     gain = f"'clip((val-128)*{detail * MOST_DETAIL_GAIN:.4f}+128,0,255)'"
     return (
         f",split=3[{name}_base][{name}_sharp][{name}_soft];"
@@ -149,9 +141,8 @@ def _locally_contrasted(
     contrast: float,
     size: tuple[int, int],
     frame_height: int,
-    when: str,
+    enabled: str,
 ) -> str:
-    enabled = f":{when}" if when else ""
     sigma = AROUND_BLUR_OF_HEIGHT * frame_height
     shrink = max(1, round(sigma / BLUR_PIXELS_ON_THE_SHRUNK_COPY))
     width, height = size
@@ -169,6 +160,23 @@ def _locally_contrasted(
     )
 
 
+def _brought_up(
+    name: str,
+    contrast: float,
+    detail: float,
+    size: tuple[int, int],
+    frame_height: int,
+    enabled: str = "",
+) -> str:
+    chain = ""
+    if contrast:
+        chain += _locally_contrasted(name, contrast, size, frame_height, enabled)
+    if detail:
+        sigma = DETAIL_BLUR_OF_HEIGHT * frame_height
+        chain += _detailed(name, detail, sigma, enabled)
+    return chain
+
+
 def _screened(
     name: str,
     screen: Path,
@@ -179,22 +187,21 @@ def _screened(
     paper: list[int],
     grey: float,
     first_frame: int = 0,
-    when: str = "",
+    enabled: str = "",
 ) -> str:
-    enabled = f":{when}" if when else ""
     smooth = f",split[{name}_grey][{name}_smooth]" if grey else f"[{name}_grey]"
     chain = (
         f"{colours.movie_filter(screen)},format=gbrp,settb=1/{fps}"
         f",setpts={first_frame}[{name}_screen];"
         f"[{name}_tone]{tones}{smooth};"
         f"[{name}_grey][{name}_screen]blend=all_mode=grainextract{enabled},"
-        f"lutrgb={_inked(gain, dots, paper)}{enabled}"
+        f"lutrgb={_inked(_paper_share(gain), dots, paper)}{enabled}"
     )
     if not grey:
         return chain
     return (
         f"{chain}[{name}_dots];"
-        f"[{name}_smooth]lutrgb={_flat_inked(dots, paper)}{enabled}[{name}_flat];"
+        f"[{name}_smooth]lutrgb={_inked('val/255', dots, paper)}{enabled}[{name}_flat];"
         f"[{name}_flat][{name}_dots]blend=all_mode=normal:all_opacity={grey:.6f}{enabled}"
     )
 
@@ -225,12 +232,9 @@ def print_filters(
     gain = _gain(pitch)
     screen = _screen(size, pitch, [made.angle] * 3, 128 / gain, cache)
     dots, paper = colour_channels(made.ink), colour_channels(made.paper)
-    tones = LUMA_AS_GREY
-    if made.contrast:
-        tones += _locally_contrasted(name, made.contrast, size, frame_height, "")
-    if made.detail:
-        sigma = DETAIL_BLUR_OF_HEIGHT * frame_height
-        tones += _detailed(name, made.detail, sigma, "")
+    tones = LUMA_AS_GREY + _brought_up(
+        name, made.contrast, made.detail, size, frame_height
+    )
     chain = _screened(name, screen, fps, gain, tones, dots, paper, made.grey)
     return f"null[{name}_tone];{chain}"
 
@@ -275,16 +279,13 @@ def halftone(
     gain = _gain(pitch)
     angles = [angle + turn if colour else angle for turn in CHANNEL_ANGLES]
     screen = _screen((on.width, on.height), pitch, angles, 128 / gain, on.cache)
-    tones = "null" if colour else f"{LUMA_AS_GREY}:{when}"
-    if contrast:
-        tones += _locally_contrasted(
-            name, contrast, (on.width, on.height), on.height, when
-        )
-    if detail:
-        sigma = DETAIL_BLUR_OF_HEIGHT * on.height
-        tones += _detailed(name, detail, sigma, when)
+    enabled = f":{when}"
+    tones = "null" if colour else f"{LUMA_AS_GREY}{enabled}"
+    tones += _brought_up(
+        name, contrast, detail, (on.width, on.height), on.height, enabled
+    )
     dots = [0, 0, 0] if colour else colour_channels(ink)
-    sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), f":{when}")
+    sent, mix = blend_sends_and_filter(on, "normal", rest_of(strength), enabled)
     printed = _screened(
         name,
         screen,
@@ -295,7 +296,7 @@ def halftone(
         colour_channels(paper),
         grey,
         on.shot_first_frame,
-        when,
+        enabled,
     )
     return (
         f"split=2[{name}_shot][{name}_tone];"
