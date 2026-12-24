@@ -10,7 +10,6 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.assemble import Head, Letter, Revision, revision_path
 from pocketmagpie.notes import checked_text
 from pocketmagpie.pitches import LONGEST_TEXT, newest_versions, pitches
-from pocketmagpie.project import project_folder
 from pocketmagpie.render import rendered
 from pocketmagpie.state import Folder, State, UserError, actor, locked
 
@@ -41,7 +40,7 @@ class Variants(State):
 
 
 def _path(folder: Folder) -> Path:
-    return project_folder(folder) / "variants.json"
+    return folder.artifacts / "variants.json"
 
 
 def variants(folder: Folder) -> list[Variant]:
@@ -51,7 +50,7 @@ def variants(folder: Folder) -> list[Variant]:
 
 @contextmanager
 def _changed(folder: Folder) -> Iterator[list[Variant]]:
-    with locked(project_folder(folder) / "stamps/variants.lock"):
+    with locked(folder.artifacts / "stamps/variants.lock"):
         kept = variants(folder)
         yield kept
         Variants(variants=kept).save(_path(folder))

@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -140,18 +141,15 @@ def drawn_page(
     if output.exists():
         return output
     refuse_links(output)
-    work = cache / f"work-{made}"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    try:
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="work-", dir=cache) as made_in:
+        work = Path(made_in)
         (work / "index.html").write_text(html)
         for file in beside_the_page:
             shutil.copyfile(file, work / file.name)
         _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
-    finally:
-        shutil.rmtree(work)
     return output
 
 

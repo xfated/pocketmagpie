@@ -22,7 +22,6 @@ from helpers import (
 from pocketmagpie import file_grades, tools, zones
 from pocketmagpie.machines import cancel_render
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_folder
 from pocketmagpie.scan import scan
 from pocketmagpie.state import UserError, is_locked, open_folder
 from pocketmagpie.tools import run_tool
@@ -351,7 +350,7 @@ def test_a_dry_run_says_what_it_would_make_and_writes_nothing(
 
 
 def test_sheets_and_scopes_need_no_cut_and_leave_one_alone(folder, clip):
-    head = folder.state / "project/edits/head.json"
+    head = folder.artifacts / "edits/head.json"
     head.parent.mkdir(parents=True, exist_ok=True)
     head.write_text("a cut that no command here may read")
     zone = {"name": "left", "grade": GREYED, "key": {"light": [0, 0.9]}}
@@ -605,7 +604,7 @@ def test_a_cancelled_export_says_how_to_go_on(folder, clip, monkeypatch):
     def cancel_and_wait(*args):
         stop = tools.stop.get()
         assert stop
-        stamps = project_folder(folder) / "stamps"
+        stamps = folder.artifacts / "stamps"
         threading.Thread(target=cancel_render, args=[stamps]).start()
         assert stop.wait(10)
         raise KeyboardInterrupt
@@ -620,7 +619,7 @@ def test_the_project_can_be_edited_during_an_export(folder, clip, monkeypatch):
     held = []
 
     def look_at_the_locks(*args):
-        stamps = project_folder(folder) / "stamps"
+        stamps = folder.artifacts / "stamps"
         held.extend(is_locked(stamps / f"{name}.lock") for name in ("edit", "video"))
         raise ValueError("seen enough")
 

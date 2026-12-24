@@ -4,7 +4,8 @@ import json
 from helpers import blue_strip_photo, fails, pmag
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import highlights, watch
+from pocketmagpie import cli, highlights, watch
+from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
@@ -70,10 +71,75 @@ def test_the_stills_follow_the_length_within_the_limits(folder):
     assert len(only["times"]) == 5
 
 
-def test_too_many_clips_are_refused_with_what_to_do(folder):
+def rate(folder, *totals):
+    ids = {file.clip: file.id for file in library(folder).files}
+    scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
+    shots = [
+        Shot(id=clip, file=ids[clip], **{"in": 0}, out=1, scores=scores, total=total)
+        for clip, total in sorted(totals, key=lambda each: -each[1])
+    ]
+    path = folder.state / "project/shots.json"
+    Shots(shots=shots, lengths={}).save(path)
+
+
+def shown(found):
+    return [each["clip"] for each in found["clips"]]
+
+
+def test_too_many_clips_are_cut_to_the_ticked_then_marked_then_best(folder):
+    blue_strip_photo(folder.root / "z.jpg")
+    scan(folder)
+    make_proxies(folder)
+    rate(folder, ("c001", 0.2), ("c002", 0.9), ("c002", 0.1))
+    pmag("set-folder", "highlights.most_clips=2")
+    assert shown(pmag("highlights")) == ["c001", "c002"]
     pmag("set-folder", "highlights.most_clips=1")
-    assert "at most 1" in fails("highlights")
-    assert len(pmag("highlights", "c001")["clips"]) == 1
+    assert shown(pmag("highlights")) == ["c002"]
+    pmag("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
+    assert shown(pmag("highlights")) == ["c001"]
+    pmag("picks", "tick", "c002")
+    assert shown(pmag("highlights")) == ["c002"]
+
+
+def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
+    part = watch.ClipResult(
+        clip="c002", start=0, end=2, watched=False, notes=notes("Water moves.")
+    )
+    monkeypatch.setattr(highlights, "saved_parts", lambda *_: {"c002": [part]})
+    drawn = []
+    draw = highlights.frame_sheet
+    monkeypatch.setattr(
+        highlights,
+        "frame_sheet",
+        lambda of, clip, **how: drawn.append(clip) or draw(of, clip, **how),
+    )
+    pmag("set-folder", "highlights.most_clips=1")
+    pmag("picks", "tick", "c001")
+
+    [left] = pmag("highlights")["left_out"]
+
+    assert left == {"clip": "c002", "must_use": False, "what": "Water moves."}
+    assert drawn == ["c001"]
+    pmag("moments", "add", "c002", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
+    assert pmag("highlights")["left_out"][0]["what"] == "A wave"
+    pmag("notes", "set", "c002", "Waves.")
+    assert pmag("highlights")["left_out"][0]["what"] == "Waves."
+    pmag("picks", "tick", "c002")
+    [left] = pmag("highlights")["left_out"]
+    assert left == {"clip": "c001", "must_use": True, "what": None}
+
+
+def test_left_out_clips_are_paged_with_the_clips(folder, monkeypatch):
+    pmag("set-folder", "highlights.most_clips=1")
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 1)
+    first, second = pmag("highlights"), pmag("highlights", "--page", 2)
+    assert (len(first["clips"]), len(first["left_out"])) == (1, 0)
+    assert (len(second["clips"]), len(second["left_out"])) == (0, 1)
+
+
+def test_too_many_named_clips_are_refused(folder):
+    pmag("set-folder", "highlights.most_clips=1")
+    assert "name at most 1" in fails("highlights", "c001", "c002")
 
 
 def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):

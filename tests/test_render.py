@@ -32,6 +32,7 @@ from pocketmagpie import (
     pipeline,
     render,
     sheets,
+    timing,
 )
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
@@ -124,7 +125,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(
         result = pmag("render", f"--{kind}")
         [path] = result["files"]
         # The final is made from the originals.
-        shutil.rmtree(folder.state / "proxies", ignore_errors=True)
+        shutil.rmtree(folder.analysis / "proxies", ignore_errors=True)
         raw = run_tool("ffmpeg", "-i", Path(path), "-pix_fmt", "gray", "-f", "rawvideo")
         frames = np.frombuffer(raw, np.uint8).reshape(-1, height, width)
         levels = frames[:, height // 4 : -height // 4, width // 12 : -width // 12].mean(
@@ -159,7 +160,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(
     FolderSettings(presets=changed).save(folder.state / "folder.json")
     assert status(final=True).reason == "changed: presets"
     assert later != [path]  # Exports are kept.
-    song = folder.state / "project/audio/song.flac"
+    song = folder.artifacts / "audio/song.flac"
     ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=900:d=4", song)
     assert pmag("render", "--final")["files"] not in ([path], later)
     assert set((folder.state / "cache/segments").iterdir()) == segments
@@ -407,10 +408,10 @@ def test_problems_say_how_to_fix_them(folder):
         return CliRunner().invoke(app, ["render", *args]).stderr
 
     assert "Fix: pmag song <file>" in error()
-    shutil.rmtree(folder.state / "proxies")
+    shutil.rmtree(folder.analysis / "proxies")
     beats = {"duration": 9, "beats": [], "downbeats": []}
     bar = {"start": 0, "end": 9, "energy": 1, "band": "high"}
-    path = folder.state / "project/beats.json"
+    path = folder.artifacts / "beats.json"
     path.write_text(json.dumps({**beats, "bars": [bar]}))
     (path.parent / "audio").mkdir(exist_ok=True)
     (path.parent / "audio/song.flac").touch()
@@ -426,7 +427,7 @@ def test_problems_say_how_to_fix_them(folder):
     assert "The files of s2 are gone" in error()
     gone = CliRunner().invoke(app, ["sizes"])
     assert "The files of s2 are gone" in gone.stderr
-    (folder.state / "project/edits/head.json").unlink()
+    (folder.artifacts / "edits/head.json").unlink()
     assert "Fix: pmag assemble" in error()
 
 
@@ -495,7 +496,7 @@ def test_contact_sheets(folder, monkeypatch):
             ("s3", "a.mp4", 0, 1),
         )
     ]
-    path = folder.state / "project/shots.json"
+    path = folder.analysis / "shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": {}}))
     levels, picture = sheet("--top", "3")
     # There is nothing at 9 s, so the last one shows the start.
@@ -503,7 +504,7 @@ def test_contact_sheets(folder, monkeypatch):
     assert picture[:20, :300].max() > 200  # The number, the shot and its score.
     assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
 
-    path = folder.state / "project/sheets/top.jpg"
+    path = folder.artifacts / "sheets/top.jpg"
     path.unlink()
     path.symlink_to(folder.root / "a.mp4")
     before = (folder.root / "a.mp4").read_bytes()
@@ -515,7 +516,7 @@ def test_contact_sheets(folder, monkeypatch):
     # The middle of each shot of the reel.
     assert sheet("--draft")[0] == pytest.approx([57, 152, 104, 0], abs=3)
     assert not (folder.root / "Exports").exists()
-    shutil.rmtree(folder.state / "proxies")
+    shutil.rmtree(folder.analysis / "proxies")
     assert "Fix: pmag proxies" in CliRunner().invoke(app, ["contact-sheet"]).stderr
 
 
@@ -533,7 +534,7 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert picture.shape == (1448, 1200, 3)  # Stills of 396 by 704, three to a row.
     levels = [picture[y, x].mean() for y, x in [(370, 200), (370, 600), (370, 1000)]]
     levels.append(picture[1100, 200].mean())
-    [proxy] = (folder.state / "proxies").glob(f"{library(folder).files[0].id}-*.mp4")
+    [proxy] = (folder.analysis / "proxies").glob(f"{library(folder).files[0].id}-*.mp4")
     raw = run_tool("ffmpeg", "-i", proxy, "-pix_fmt", "bgr24", "-f", "rawvideo")
     shown = np.frombuffer(raw, np.uint8).reshape(-1, 640 * 360 * 3).mean(axis=1)
     assert levels == pytest.approx(shown[[15, 30, 44, 59]], abs=0.7)
@@ -933,7 +934,7 @@ def moving_square(tmp_path, monkeypatch):
         for second in range(3)
     ]
     shots = {"shots": [], "lengths": {file.id: 3}, "subjects": {file.id: seconds}}
-    place = folder.state / "project"
+    place = folder.analysis
     place.mkdir(parents=True, exist_ok=True)
     (place / "shots.json").write_text(json.dumps(shots))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
@@ -1217,6 +1218,18 @@ def picture_that_stays(made):
     stays = "duration='if(eq(N,29),5/TB,DURATION)'"
     ffmpeg("-f", "lavfi", "-i", levels, "-bf", "0", "-bsf:v", f"setts={stays}", made)
     return made
+
+
+def test_only_one_render_of_a_folder_makes_pictures_at_a_time(tmp_path, monkeypatch):
+    folder = open_folder(tmp_path)
+    lock = folder.state / "stamps/making-pictures.lock"
+    seen = []
+    monkeypatch.setattr(
+        render, "_play_or_from_the_start", lambda *_: seen.append(is_locked(lock))
+    )
+    for options in (["-vf", timing.MAKING_FILTER], ["-vf", "negate"]):
+        render._play(folder, run_tool, [], options)
+    assert seen == [True, False]
 
 
 def test_a_long_chain_shows_the_same_last_picture_that_stays_as_a_short_one(tmp_path):
@@ -1955,7 +1968,7 @@ def test_a_render_waits_for_room_and_stops_when_memory_stays_short(folder, monke
     monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
     with pytest.raises(ShortOfMemory):
         render.render(folder, final=False)
-    assert not list(folder.state.glob("renders/**/*.mp4"))
+    assert not list(folder.output.glob("**/*.mp4"))
 
 
 def test_a_final_render_waits_for_room_before_taking_any_lock(folder, monkeypatch):

@@ -178,8 +178,8 @@ run `pmag vet --json` until `left` is 0.
 ## A reviewer who didn't make it
 
 You made this draft, so you see what you meant. Before the user gets it, and once your own checks pass,
-start one `reviewer` with the user's own words and the plan's id, plus the track's id when you work with
-`--track`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
+start one `reviewer` with the user's own words and the plan's id, plus the workflow's id when you work with
+`--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
 small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.

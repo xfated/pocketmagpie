@@ -2,7 +2,6 @@ import re
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -17,20 +16,22 @@ from pocketmagpie.colour import Grade
 from pocketmagpie.framing import Behind, Mode
 from pocketmagpie.state import (
     CLEANABLE,
-    FIRST_TRACK,
+    FIRST_WORKFLOW,
     NAME_PATTERN,
     Folder,
     Seconds,
     State,
     UserError,
     ask_user_to,
+    empty_folder,
     empty_place,
     locked,
     merge_settings,
     note_change,
     refuse_claude,
-    saved_tracks,
+    saved_workflows,
     storage,
+    workflow_named_in,
 )
 
 
@@ -229,29 +230,15 @@ class ProjectSettings(State):
     colour_match: float = Field(default=0.5, ge=0, le=1)
 
 
-PROJECT = "project"
-
-
-def project_folder(folder: Folder) -> Path:
-    return folder.own / PROJECT
-
-
-def analysis_folder(folder: Folder) -> Path:
-    return folder.state / PROJECT
-
-
-def video_stamps(folder: Folder) -> Path:
-    return analysis_folder(folder) / "stamps"
-
-
 @contextmanager
-def _every_track_held(folder: Folder) -> Iterator[None]:
+def _every_workflow_held(folder: Folder) -> Iterator[None]:
     with ExitStack() as held:
-        for known in saved_tracks(folder.root).tracks:
+        for known in saved_workflows(folder.root).workflows:
             each = Folder(folder.root, known.id)
-            if each.own.is_dir():
-                held.enter_context(locked(project_folder(each) / "stamps/edit.lock"))
-        held.enter_context(locked(video_stamps(folder) / "video.lock"))
+            if each.artifacts.is_dir():
+                held.enter_context(locked(each.artifacts / "stamps/edit.lock"))
+                held.enter_context(locked(each.artifacts / "stamps/video.lock"))
+        held.enter_context(locked(folder.analysis / "stamps/video.lock"))
         yield
 
 
@@ -261,7 +248,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}
     refuse_claude(f"Only the user cleans up. Fix: {ask_user_to('clean')}.")
-    with _every_track_held(folder):
+    with _every_workflow_held(folder):
         return {place: empty_place(folder, place) for place in chosen}
 
 
@@ -277,9 +264,9 @@ RENDER_CACHES = (
 
 
 def empty_what_a_render_reuses(folder: Folder, *, proxies: bool) -> None:
-    with _every_track_held(folder):
+    with _every_workflow_held(folder):
         for inside in RENDER_CACHES:
-            empty_place(folder, "cache", inside)
+            empty_folder(folder, folder.state / "cache" / inside)
         if proxies:
             empty_place(folder, "proxies")
 
@@ -293,28 +280,21 @@ def slug(text: str, limit: int, fallback: str) -> str:
 
 
 def project_name(folder: Folder) -> str:
-    return slug(folder.root.name, 40, PROJECT)
+    return slug(folder.root.name, 40, "project")
 
 
 def video_prefix(folder: Folder) -> str:
     name = project_name(folder)
-    return name if folder.track == FIRST_TRACK else f"{name}--{folder.track}"
+    return name if folder.workflow == FIRST_WORKFLOW else f"{name}--{folder.workflow}"
 
 
-VIDEO_OF_A_TRACK = re.compile(
-    r"--(?P<track>[a-z0-9]+(?:-[a-z0-9]+)*)-[a-z0-9_]+-r[0-9]+[a-z]?"
-    r"(?:-draft)?-[0-9a-f]{8}(?:[.]mp4)?$"
-)
-
-
-def track_of_video(folder: Folder, name: str) -> str:
-    found = VIDEO_OF_A_TRACK.search(name)
-    known = {track.id for track in saved_tracks(folder.root).tracks}
-    return found["track"] if found and found["track"] in known else FIRST_TRACK
+def workflow_of_video(folder: Folder, name: str) -> str:
+    known = {workflow.id for workflow in saved_workflows(folder.root).workflows}
+    return workflow_named_in(name, known)
 
 
 def project_settings(folder: Folder) -> ProjectSettings:
-    path = project_folder(folder) / "project.json"
+    path = folder.artifacts / "project.json"
     return ProjectSettings.load(path) if path.exists() else ProjectSettings()
 
 
@@ -334,7 +314,7 @@ def parse_settings(values: dict[str, Any]) -> ProjectSettings:
 def change_settings(
     folder: Folder, changes: dict[str, Any], save: bool = True
 ) -> ProjectSettings:
-    place = project_folder(folder)
+    place = folder.artifacts
     with locked(place / "stamps/edit.lock"):
         old = project_settings(folder)
         new = parse_settings(merge_settings(old.model_dump(), changes))

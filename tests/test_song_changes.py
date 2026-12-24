@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import song, song_changes, songs
 from pocketmagpie.cli import app
-from pocketmagpie.project import change_settings, project_folder
+from pocketmagpie.project import change_settings
 from pocketmagpie.song import RATE, Song
 from pocketmagpie.song_changes import find_changes
 from pocketmagpie.state import open_folder
@@ -128,7 +128,7 @@ def test_changes_are_kept_until_the_beats_change(folder, monkeypatch):
     monkeypatch.setattr(song_changes, "decode_song", refuse)
     assert song_changes.song_changes(folder) == kept
 
-    path = project_folder(folder) / "beats.json"
+    path = folder.artifacts / "beats.json"
     Song.load(path).model_copy(update={"beats": BEATS[1:]}).save(path)
     with pytest.raises(AssertionError, match="decoded again"):
         song_changes.song_changes(folder)

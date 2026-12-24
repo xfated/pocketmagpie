@@ -18,7 +18,6 @@ from pocketmagpie.comments import (
     sorted_since,
 )
 from pocketmagpie.keys import Key
-from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library
 from pocketmagpie.sheets import comment_view
 from pocketmagpie.state import UserError, activities, open_folder
@@ -49,7 +48,7 @@ def folder(tmp_path):
         File(id="f1", path="a.mp4", copies=[], kind="video", clip="c001"),
         File(id="f2", path="b.mp4", copies=[], kind="video", clip="c002", missing=True),
     ]
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
     two_seconds = clip(1, 0, 2)
     three_seconds_at_half_speed = clip(2, 4, 5.5, 0.5)
     add_revision(folder, None, "build", [two_seconds, three_seconds_at_half_speed])
@@ -80,9 +79,7 @@ def test_a_spot_at_the_very_end_is_on_the_last_frame(folder):
 
 def test_a_comment_without_a_spot_is_saved_and_shown_as_before(folder):
     assert "still" not in comment_view(folder, add_comment(folder, "the sky", 3.0))
-    [saved] = json.loads((project_folder(folder) / "comments.json").read_text())[
-        "comments"
-    ]
+    [saved] = json.loads((folder.artifacts / "comments.json").read_text())["comments"]
     assert not {"x", "y", "format"} & set(saved)
 
 
@@ -115,7 +112,7 @@ def test_the_command_needs_both_halves_of_a_spot(folder):
 
 
 def draft_of_grey(folder, revision=1, then_blue_from=9):
-    place = folder.state / "renders"
+    place = folder.output
     place.mkdir(exist_ok=True)
     video = place / f"trip-reels_vertical-r{revision}-draft-0123abcd.mp4"
     blue = f"drawbox=c=blue:t=fill:enable='gte(t,{then_blue_from})'"
@@ -148,7 +145,7 @@ def test_the_still_is_the_frame_that_the_comment_is_on(folder, at, blue):
 
 
 def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
-    other_revision = folder.state / "renders/trip-reels_vertical-r2-draft-0123abcd.mp4"
+    other_revision = folder.output / "trip-reels_vertical-r2-draft-0123abcd.mp4"
     other_revision.parent.mkdir(exist_ok=True)
     other_revision.touch()
     made = add_comment(folder, "this", 1, spot=(0.5, 0.5, None))
@@ -159,7 +156,7 @@ def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
 def test_a_draft_that_cannot_be_read_leaves_only_that_still_empty(folder, damage):
     draft_of_grey(folder)
     made = add_comment(folder, "this", 4, spot=(0.5, 0.5, None))
-    [video] = (folder.state / "renders").glob("*.mp4")
+    [video] = (folder.output).glob("*.mp4")
     if damage == "not a video":
         video.write_bytes(b"nothing")
     elif damage == "too short":
@@ -282,13 +279,13 @@ def test_a_comment_that_is_not_there_cannot_be_finished(folder):
 
 def test_a_revision_that_cannot_be_read_has_no_clips(folder):
     made = add_comment(folder, "x", 1)
-    (project_folder(folder) / "edits/a/r0001.json").write_text("{")
+    (folder.artifacts / "edits/a/r0001.json").write_text("{")
     assert describe(folder, made)["clips"] == []
 
 
 def test_a_library_that_cannot_be_read_gives_clips_without_ids(folder):
     made = add_comment(folder, "x", 1)
-    (folder.state / "library.json").write_text("{")
+    (folder.analysis / "library.json").write_text("{")
     assert [(c["slot"], c["clip"]) for c in describe(folder, made)["clips"]] == [
         (1, None)
     ]
@@ -349,7 +346,7 @@ def test_done_and_reopen_together_are_refused(folder):
 
 def test_a_comment_without_clips_does_not_name_a_slot(folder):
     add_comment(folder, "x", 1)
-    (project_folder(folder) / "edits/a/r0001.json").write_text("{")
+    (folder.artifacts / "edits/a/r0001.json").write_text("{")
     assert "slot" not in pmag("comments").output
 
 
@@ -445,7 +442,7 @@ def test_claude_cannot_finish_when_no_new_revision_was_made(folder, as_claude, s
 def test_comments_saved_by_an_older_build_still_load_and_can_be_finished(
     folder, as_claude
 ):
-    path = project_folder(folder) / "comments.json"
+    path = folder.artifacts / "comments.json"
     made = "2026-01-01T00:00:00Z"
     path.write_text(
         json.dumps(
@@ -493,7 +490,7 @@ def test_a_person_may_finish_a_comment_without_an_edit(folder, monkeypatch, who)
 
 
 def lose_history(folder, how):
-    history = project_folder(folder) / HISTORY
+    history = folder.artifacts / HISTORY
     if how == "missing":
         history.unlink()
     else:
@@ -656,7 +653,7 @@ def test_a_liked_comment_is_listed_after_the_open_ones_and_is_never_both_done_an
         (3, True),
     ]
     assert "1 (liked)" in pmag("comments").stdout
-    saved = json.loads((project_folder(folder) / "comments.json").read_text())
+    saved = json.loads((folder.artifacts / "comments.json").read_text())
     assert ["liked" in each for each in saved["comments"]] == [True, False, True]
 
     done = pmag("comments", "--done", "1", "--note", "x")

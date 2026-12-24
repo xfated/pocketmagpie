@@ -132,7 +132,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     totals = [shot["total"] for shot in found]
     assert totals[0] > totals[1]
     [long, _] = sorted(
-        (folder.state / "cache/features").iterdir(), key=lambda p: -p.stat().st_size
+        (folder.analysis / "features").iterdir(), key=lambda p: -p.stat().st_size
     )
     assert len(Features.load(long).seconds) == 4
     seen = analyse.load_shots(folder)

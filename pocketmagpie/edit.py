@@ -70,7 +70,6 @@ from pocketmagpie.project import (
     ProjectSettings,
     SongSettings,
     change_settings,
-    project_folder,
     project_settings,
 )
 from pocketmagpie.proxies import clips, left_out_problem
@@ -848,7 +847,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         try:
             new = step.run(work)
         except BaseException:
-            settings.save(project_folder(folder) / "project.json")
+            settings.save(folder.artifacts / "project.json")
             raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)
@@ -1350,6 +1349,16 @@ def _matte_over_problem(each: Laid) -> str | None:
     return None
 
 
+def _soft_problem(each: Laid) -> str | None:
+    fixed = "window" if each.window else "matte_over frame"
+    if each.box.soft and (each.window or each.matte_over == "frame"):
+        return (
+            f"soft in the box is not allowed with {fixed}, whose picture and edge "
+            f"can't blur together. Fix: leave out soft, or {fixed}"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("rotation", "motion_blur"):
@@ -1415,6 +1424,7 @@ def _inset(
         or _matte_over_problem(each)
         or _shadow_problem(each)
         or _outline_problem(each)
+        or _soft_problem(each)
     ):
         return refuse(problem)
     each = _held(each, file)

@@ -156,7 +156,7 @@ def file_of(folder, name):
 
 def pan_cut(folder, monkeypatch, formats=None, **shot):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    if not (folder.state / "project/audio/song.flac").exists():
+    if not (folder.artifacts / "audio/song.flac").exists():
         song_and_lengths(folder)
     if formats:
         pmag("set", f"formats={formats}")
@@ -453,7 +453,7 @@ def test_an_object_is_measured_on_the_frames_its_mask_is_drawn_for(reverse):
 def rendered_following(folder, zones_of_the_clip):
     head = load_revision(folder)
     name = f"{head.alternative}/r{head.revision:04}.json"
-    saved = folder.state / "project/edits" / name
+    saved = folder.artifacts / "edits" / name
     found = json.loads(saved.read_text())
     found["clips"][0]["track"] = [
         TrackPoint(at=n / 10, box=(0.6 - 0.2 * n / 10, 0.3, 0.1, 0.3)).model_dump()

@@ -106,11 +106,11 @@ def test_a_song_from_a_video(folder, monkeypatch, tmp_path):
     assert found["duration"] == pytest.approx(2, abs=0.05)
     assert video.read_bytes() == before
 
-    copy = folder.state / "project/audio/song.flac"
+    copy = folder.artifacts / "audio/song.flac"
     assert b"Home" not in copy.read_bytes()
     raw = run_tool("ffmpeg", "-i", copy, "-ac", "1", "-f", "f32le")
     spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)[:48000]))
-    loudest = Waveform.load(folder.state / "project/waveform.json").peaks[50]
+    loudest = Waveform.load(folder.artifacts / "waveform.json").peaks[50]
     assert loudest == pytest.approx(0.125, abs=0.01)
     assert spectrum.argmax() == pytest.approx(900, abs=1)
 
@@ -126,7 +126,7 @@ def test_the_downbeat_offset_is_kept_for_the_next_song(folder, monkeypatch):
     pmag(CLICKS)
     assert song.load_song(folder).downbeats[:2] == [0, 2]
     settings = ProjectSettings(song=SongSettings(downbeat_offset=2))
-    settings.save(folder.state / "project/project.json")
+    settings.save(folder.artifacts / "project.json")
     step = pipeline.status(folder).project["song"]
     assert (step.status, step.reason) == ("stale", "changed: song.downbeat_offset")
     pmag("--downbeat-offset", "1")
@@ -283,7 +283,7 @@ def test_adding_a_song_keeps_it_without_using_it(folder, counted):
     }
     row = kept_songs()["tune"]
     assert (row["licence"], row["credit"], row["cleared"]) == ("own", "Me", False)
-    assert not (folder.state / "project/audio/song.flac").exists()
+    assert not (folder.artifacts / "audio/song.flac").exists()
 
 
 def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
@@ -296,7 +296,7 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
     found = pmag("--kept", "clicks")
     monkeypatch.delenv("PMAG_ACTOR")
     kept = Path.home() / ".pocketmagpie/songs/clicks.flac"
-    copy = folder.state / "project/audio/song.flac"
+    copy = folder.artifacts / "audio/song.flac"
     assert copy.read_bytes() == kept.read_bytes()
     assert found["kept"] == {
         "name": "clicks",
@@ -510,7 +510,7 @@ def analysed_before_beats_moved(folder, monkeypatch):
     monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
     file = kicks(folder.root / "kicks.wav", hits, 8.5)
     pmag(file)
-    path = folder.state / "project/beats.json"
+    path = folder.artifacts / "beats.json"
     saved = json.loads(path.read_text())
     del saved["audio"]
     path.write_text(json.dumps(saved | {"beats": late, "beats_moved": 0}))

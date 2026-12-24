@@ -37,7 +37,7 @@ def shoot(folder, **hours):
         )
         for number, (name, hour) in enumerate(hours.items(), 1)
     ]
-    Library(files=files).save(folder.state / "library.json")
+    Library(files=files).save(folder.analysis / "library.json")
 
 
 def test_every_file_of_the_folder_is_a_clip_whatever_the_time(folder):
@@ -47,7 +47,7 @@ def test_every_file_of_the_folder_is_a_clip_whatever_the_time(folder):
 
 def test_a_folder_has_no_project_until_something_is_saved(folder):
     assert project_settings(folder) == ProjectSettings()
-    assert not (folder.state / "project").exists()
+    assert not (folder.artifacts).exists()
 
 
 @pytest.mark.parametrize(
