@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
-from itertools import pairwise
+from itertools import groupby, pairwise
 from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import (
@@ -80,7 +80,12 @@ EaseThatStays = Annotated[NamedOrCurve, BeforeValidator(refuse_settle)]
 class Key(State):
     at: ExactTime
     value: float
-    ease: Ease | Literal["hold"] = "linear"
+    ease: Ease | Literal["hold", "smooth"] = "linear"
+
+
+class PassedKey(Key):
+    leaving: float
+    arriving: float
 
 
 class Timed(Protocol):
@@ -310,17 +315,84 @@ def _unpieced_value(ease: Ease, progress: float) -> float:
     return eased_value(ease, progress)
 
 
-def _overshoots(ease: Ease) -> bool:
-    return isinstance(ease, list | Settle)
+def _straight_slope(before: Key, after: Key) -> float:
+    return (after.value - before.value) / (after.at - before.at)
+
+
+def _slopes(run: list[Key]) -> list[float]:
+    first, last = _straight_slope(*run[:2]), _straight_slope(*run[-2:])
+    inner = [
+        _straight_slope(before, after)
+        for before, after in zip(run, run[2:], strict=False)
+    ]
+    if not inner:
+        return [first, last]
+    return [2 * first - inner[0], *inner, 2 * last - inner[-1]]
+
+
+def _passed(run: list[Key]) -> Iterator[Key]:
+    for (before, after), (leaving, arriving) in zip(
+        pairwise(run), pairwise(_slopes(run)), strict=True
+    ):
+        length = after.at - before.at
+        yield PassedKey(
+            **dict(after), leaving=leaving * length, arriving=arriving * length
+        )
+
+
+def joined_smoothly(keys: list[Key]) -> list[Key]:
+    found = keys[:1]
+    for is_smooth, group in groupby(
+        keys[1:],
+        lambda key: key.ease == "smooth" and not isinstance(key, PassedKey),
+    ):
+        run = list(group)
+        found += _passed([found[-1], *run]) if is_smooth else run
+    return found
+
+
+def _through_factors(before: Key, after: PassedKey) -> tuple[float, float, float]:
+    rise = after.value - before.value
+    return (
+        after.leaving,
+        3 * rise - 2 * after.leaving - after.arriving,
+        after.leaving + after.arriving - 2 * rise,
+    )
+
+
+def _overshoots(key: Key) -> bool:
+    return isinstance(key, PassedKey) or isinstance(key.ease, list | Settle)
+
+
+def _moved_value(before: Key, after: Key, progress: float) -> float:
+    if isinstance(after, PassedKey):
+        first, second, third = _through_factors(before, after)
+        return before.value + progress * (
+            first + progress * (second + progress * third)
+        )
+    assert after.ease != "hold" and after.ease != "smooth"
+    return before.value + (after.value - before.value) * eased_value(
+        after.ease, progress
+    )
+
+
+def _moved(before: Key, after: Key, progress: str) -> str:
+    if isinstance(after, PassedKey):
+        first, second, third = _through_factors(before, after)
+        return (
+            f"{before.value:.6f}+(st(0,{progress});"
+            f"ld(0)*({first:.6f}+ld(0)*({second:.6f}+ld(0)*({third:.6f}))))"
+        )
+    assert after.ease != "hold" and after.ease != "smooth"
+    shaped = eased(after.ease, progress)
+    return f"{before.value:.6f}+({after.value - before.value:.6f})*{shaped}"
 
 
 def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:
     if after.ease == "hold":
         return before.value
-    moved = before.value + (after.value - before.value) * eased_value(
-        after.ease, progress
-    )
-    if _overshoots(after.ease):
+    moved = _moved_value(before, after, progress)
+    if _overshoots(after):
         return min(high, max(low, moved))
     return moved
 
@@ -332,9 +404,8 @@ def _segment(
         return f"{before.value:.6f}"
     start, end = times
     progress = f"min(1,max(0,({variable}-{start:.6f})/{end - start:.6f}))"
-    shaped = eased(after.ease, progress)
-    moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{shaped}"
-    if _overshoots(after.ease):
+    moved = _moved(before, after, progress)
+    if _overshoots(after):
         low, high = bounds.overshoot_limits(before, after)
         return f"min({high:.6f},max({low:.6f},{moved}))"
     return moved
@@ -349,6 +420,7 @@ def expression(
 ) -> str:
     if not isinstance(keys, list):
         return f"{keys:.6f}"
+    keys = joined_smoothly(keys)
     times = [key.at if exact else frame_at(key.at, fps) / fps for key in keys]
     half_frame = 0 if exact else 0.5 / fps
     text = f"{keys[-1].value:.6f}"
@@ -384,8 +456,9 @@ def on_frames(
 ) -> Callable[[int], float]:
     if not isinstance(keys, list):
         return lambda _: keys
+    drawn = joined_smoothly(keys)
     times = [frame_at(key.at, fps) / fps for key in keys]
-    return lambda frame: _value_on_frame(keys, times, fps, bounds, frame)
+    return lambda frame: _value_on_frame(drawn, times, fps, bounds, frame)
 
 
 def scaled(amount: float | list[Key], factor: float) -> float | list[Key]:
@@ -399,6 +472,7 @@ def first_value(amount: float | list[Key]) -> float:
 
 
 def value_at(keys: list[Key], at: Seconds) -> float:
+    keys = joined_smoothly(keys)
     if at <= keys[0].at:
         return keys[0].value
     for before, after in pairwise(keys):

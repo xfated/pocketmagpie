@@ -1,5 +1,6 @@
 import random
 
+import numpy as np
 import pytest
 from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
@@ -17,7 +18,7 @@ from pocketmagpie.keys import (
     sendcmd_script,
 )
 from pocketmagpie.song import Beats
-from pocketmagpie.timing import speed_at
+from pocketmagpie.timing import clip_time, speed_at
 
 FPS = 30
 
@@ -261,6 +262,69 @@ def test_a_settling_speed_never_leaves_the_speeds_of_its_keys():
     assert min(found) == 0.1 and max(found) == 2
 
 
+def smooth_keys(*points):
+    return [Key(at=at, value=value, ease="smooth") for at, value in points]
+
+
+def test_smooth_keys_up_and_down_draw_a_throwing_arc():
+    height = on_frames(smooth_keys((0, 0.2), (1, 0.8), (2, 0.2)), FPS, UNIT)
+
+    for frame in range(2 * FPS + 1):
+        thrown = 0.8 - 0.6 * (frame / FPS - 1) ** 2
+        assert height(frame) == pytest.approx(thrown, abs=0.002)
+
+
+def test_smooth_keys_turn_without_a_corner_or_a_stop():
+    times = 0, 1, 1.5, 2.5
+    across = smooth_keys(*zip(times, (0.2, 0.8, 0.8, 0.3), strict=True))
+    down = smooth_keys(*zip(times, (0.2, 0.2, 0.8, 0.7), strict=True))
+    x, y = (on_frames(keys, 1000, UNIT) for keys in (across, down))
+
+    def step(first, last):
+        return np.array([x(last) - x(first), y(last) - y(first)])
+
+    for key in range(4):
+        at = round(times[key] * 1000)
+        assert (x(at), y(at)) == pytest.approx((across[key].value, down[key].value))
+    for at in (1000, 1500):
+        before, after = step(at - 10, at), step(at, at + 10)
+        assert np.linalg.norm(before) > 0.003
+        assert before == pytest.approx(after, abs=0.0006)
+
+
+def test_a_smooth_curve_that_swings_wide_is_held_inside_the_range():
+    on = on_frames(smooth_keys((0, 0.2), (1, 1), (2, 1), (3, 0)), FPS, UNIT)
+
+    assert max(on(frame) for frame in range(3 * FPS)) == 1
+
+
+def test_a_short_gap_beside_a_long_one_does_not_fling_a_smooth_curve_away():
+    on = on_frames(
+        smooth_keys((0, 0.4), (5, 0.5), (5.05, 0.55), (10, 0.5)), FPS, Keyed(-9, 9)
+    )
+    drawn = [on(frame) for frame in range(10 * FPS)]
+
+    assert min(drawn) > 0.35 and max(drawn) < 0.65
+
+
+def test_smooth_joins_only_the_keys_that_have_it():
+    keys = [
+        Key(at=0, value=0),
+        Key(at=1, value=1, ease="hold"),
+        Key(at=2, value=0.5, ease="smooth"),
+    ]
+    on = on_frames(keys, FPS, UNIT)
+
+    assert on(FPS - 1) == 0
+    assert on(round(1.5 * FPS)) == pytest.approx(0.75)
+
+
+def test_smooth_speed_keys_play_the_footage_under_their_curve():
+    speed = smooth_keys((0, 1), (1, 3), (2, 1))
+
+    assert clip_time(speed, 2) == pytest.approx(2 + 2 * 2 * 2 / 3, abs=0.01)
+
+
 def test_the_page_gets_finer_pieces_for_curves_and_settles_only():
     assert len(ease_rises("cubic-in")) == 16
     for ease in [[0.2, 0.9, 0.3, 1], Settle(settle=0.2)]:
@@ -271,13 +335,15 @@ def test_the_page_gets_finer_pieces_for_curves_and_settles_only():
 
 def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
     rng = random.Random(7)
-    eases = ["linear", "cubic-in", "cubic-out", "cubic-in-out", "hold"]
-    for _ in range(30):
+    eases = ["linear", "cubic-in", "cubic-out", "cubic-in-out", "hold", "smooth"]
+    for _ in range(40):
         curve = [rng.random(), rng.uniform(-1, 2), rng.random(), rng.uniform(-1, 2)]
-        ease = rng.choice(eases + [curve, {"settle": rng.uniform(0.01, 0.5)}])
-        keys = [
-            Key(at=5 / FPS, value=rng.random()),
-            Key(at=25 / FPS, value=rng.random(), ease=ease),
+        eases_of_keys = rng.choices(
+            [*eases, curve, {"settle": rng.uniform(0.01, 0.5)}], k=2
+        )
+        keys = [Key(at=5 / FPS, value=rng.random())] + [
+            Key(at=at / FPS, value=rng.random(), ease=ease)
+            for at, ease in zip((12, 25), eases_of_keys, strict=True)
         ]
         sent = sent_for(keys, range(31), "x", ["v"], UNIT)
         sent_values = {}
