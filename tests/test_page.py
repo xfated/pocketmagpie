@@ -1483,7 +1483,8 @@ def test_a_failed_request_clears_its_message_when_a_newer_refresh_overtakes_it(
     broken.clear()
     status.holding = False
     page.evaluate("window.dispatchEvent(new Event('pmag:changed'))")
-    status.release()
+    while status.routes:
+        status.release()
     expect(page.get_by_text("Talk broke.")).to_have_count(0)
 
 
