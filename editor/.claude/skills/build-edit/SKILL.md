@@ -391,16 +391,16 @@ times to fit the reel, or build something else from the same effects.
 2. Grade every shot and give the reel its look (grade), if that isn't done.
 3. **Get the hard moves right before the first draft.** A hard move is any join that isn't a plain cut or
    mix, any cut-out that lands or leaves, the opening and the ending. Make and check their cut-outs
-   first (effects, `cut-outs.md`).
+   first (effects, `cut-outs.md`). Skip this step for the rough drafts of explore.
    - Draw each one from the edit in one call, with no draft:
      `pmag frames --edit --start 4.2 --end 4.9 --count 16 --json; pmag frames --edit --start ...`,
      from just before it to just after, with a still every 0.05 s or closer. Send all the files to one fresh
      `viewer` (judge-draft), with no word about the plan.
    - Hold its list against the plan's words for that move. Fix every 6 and up that the plan doesn't ask
      for, and a move whose picture isn't the one in the plan, with `pmag build --changes`, and draw
-     only those again. Note the revision first: when the new one is worse, go back to it.
-   - A move that still fails after three tries is the wrong way to make it: choose another way to the same
-     idea, not a fourth value.
+     only those again for a new `viewer`. Note the revision first: when the new one is worse, go back to it.
+   - A move that one change of settings doesn't fix is made the wrong way: choose another way to the same
+     idea, not a third value.
 4. `pmag draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.

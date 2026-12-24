@@ -34,8 +34,8 @@ fine to me" is no reason. Open stills (`pmag frames --draft --start <s> --end <s
 of the times it names, or where a check below asks for them. The draft is not finished while a 6 or
 more is open, unless three viewers are used up.
 
-After rendering fixes, start a new `viewer` on the new draft, at most three for one video. Tell the user
-what is still rough after the third. For a small change the user asked for, and the rough drafts of explore, start
+After rendering fixes, start a new `viewer` on the new draft, at most three for one video, not counting those
+for the hard moves (build-edit). Tell the user what is still rough after the third. For a small change the user asked for, and the rough drafts of explore, start
 none: look at the changed times yourself.
 
 When `vet` has `left` above 0, not every place has a sheet yet: judge what it gave and fix what

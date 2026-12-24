@@ -16,7 +16,7 @@ shots and never from the list:
    much spare footage past the cut, and the song needs a phrase that carries it, not a run of
    fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.
    `"align": "before"` ends it on the cut, and `"after"` starts it there.
-5. Look at 8 to 12 frames of it in the draft (`pmag frames --draft`) against **Look for**. If
+5. Look at 8 to 12 frames of it before there is a draft (`pmag frames --edit`) against **Look for**. If
    it fails and one change of settings doesn't fix it, use another recipe, and a cut or a `mix`
    only when that fails too.
 
