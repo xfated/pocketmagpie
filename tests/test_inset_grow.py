@@ -11,7 +11,7 @@ from pocketmagpie.keys import Key, on_frames
 
 __all__ = ["folder", "trip"]
 
-GROWS = [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 8, "ease": "cubic-in"}]
+GROWS = [{"at": 0.2, "value": 0.5}, {"at": 0.4, "value": 8, "ease": "cubic-in"}]
 CIRCLE = {"matte": "shape", "settings": {"shape": "circle", "from": 0.05, "to": 0.06}}
 
 
@@ -21,7 +21,7 @@ def grown(edge, box=None, **more):
         "clip": GRADIENT,
         "in": 0.5,
         "from": 0.2,
-        "to": 0.8,
+        "to": 0.45,
         "box": {"x": 0.5, "y": 0.5, "width": edge, "height": edge, "scale": scale}
         | (box or {}),
         **more,
@@ -34,16 +34,16 @@ def frames_with(inset):
 
 
 MOVED = {
-    "x": [{"at": 0.2, "value": 0.2}, {"at": 0.7, "value": 0.8}],
-    "y": [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 0.3}],
+    "x": [{"at": 0.2, "value": 0.2}, {"at": 0.4, "value": 0.8}],
+    "y": [{"at": 0.2, "value": 0.5}, {"at": 0.4, "value": 0.3}],
 }
-TURNED = {"rotation": [{"at": 0.2, "value": 0}, {"at": 0.7, "value": 50}]}
+TURNED = {"rotation": [{"at": 0.2, "value": 0}, {"at": 0.4, "value": 50}]}
 FROM_THE_CORNER = {
-    "x": [{"at": 0.2, "value": -1}, {"at": 0.7, "value": 0.5}],
-    "y": [{"at": 0.2, "value": -0.8}, {"at": 0.7, "value": 0.5}],
+    "x": [{"at": 0.2, "value": -1}, {"at": 0.4, "value": 0.5}],
+    "y": [{"at": 0.2, "value": -0.8}, {"at": 0.4, "value": 0.5}],
     "rotation": 20,
 }
-FADED = {"opacity": [{"at": 0.2, "value": 0.2}, {"at": 0.7, "value": 1}]}
+FADED = {"opacity": [{"at": 0.2, "value": 0.2}, {"at": 0.4, "value": 1}]}
 
 
 @pytest.mark.parametrize(
@@ -63,7 +63,7 @@ def test_an_inset_enlarged_after_it_is_cut_looks_like_one_drawn_whole(
     cut, whole = (frames_with(grown(edge, box, **more)) for edge in (1, 2))
 
     assert abs(cut - whole).mean(axis=(1, 2, 3)).max() < 3
-    assert abs(whole[int(0.7 * FPS)] - whole[int(0.3 * FPS)]).mean() > 5
+    assert abs(whole[int(0.4 * FPS)] - whole[int(0.25 * FPS)]).mean() > 5
 
 
 def test_the_shadow_of_an_enlarged_inset_stays_with_it(folder):
@@ -88,7 +88,7 @@ def test_the_shadow_of_an_enlarged_inset_stays_with_it(folder):
 
 
 def test_an_inset_can_wait_two_frames_outside_the_picture(folder):
-    away = {"x": [{"at": 0.2, "value": -1.8}, {"at": 0.7, "value": 0.5}]}
+    away = {"x": [{"at": 0.2, "value": -1.8}, {"at": 0.4, "value": 0.5}]}
     without = frames_with(
         {
             **grown(1),
@@ -98,8 +98,8 @@ def test_an_inset_can_wait_two_frames_outside_the_picture(folder):
     )
     frames = frames_with(grown(1, away | {"scale": 1}))
 
-    assert np.array_equal(frames[int(0.3 * FPS)], without[int(0.3 * FPS)])
-    assert not np.array_equal(frames[int(0.75 * FPS)], without[int(0.75 * FPS)])
+    assert np.array_equal(frames[int(0.27 * FPS)], without[int(0.27 * FPS)])
+    assert not np.array_equal(frames[int(0.42 * FPS)], without[int(0.42 * FPS)])
 
 
 def test_a_still_box_too_large_to_draw_is_refused(folder):
@@ -113,9 +113,9 @@ def test_a_still_box_too_large_to_draw_is_refused(folder):
 
 @pytest.mark.parametrize("width", [0.33, 0.62])
 def test_a_box_of_any_width_can_grow_past_the_frame(folder, width):
-    scale = [{"at": 0.2, "value": 0.5}, {"at": 0.7, "value": 16}]
+    scale = [{"at": 0.2, "value": 0.5}, {"at": 0.4, "value": 16}]
     box = {"width": width, "height": width, "scale": scale}
-    grey = frames_with(grown(1, box, shadow={"size": 0.01}))[int(0.75 * FPS)]
+    grey = frames_with(grown(1, box, shadow={"size": 0.01}))[int(0.42 * FPS)]
 
     assert np.ptp(grey, axis=2).max() < 5
 
