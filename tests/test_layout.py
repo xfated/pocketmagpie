@@ -30,6 +30,7 @@ STAMP = {
 DRAFT = "trip-reel-r1-draft-0123abcd.mp4"
 GRAND_DRAFT = "trip--grand-reel-r1-draft-0123abcd.mp4"
 SONG = {"role": "song", "path": ".pocketmagpie/tracks/grand/project/audio/song.flac"}
+SHOWN = {"role": "draft", "path": f".pocketmagpie/renders/{GRAND_DRAFT}", "shots": 3}
 OLD = {
     "library.json": "{}",
     "tags.json": "tags",
@@ -57,7 +58,9 @@ OLD = {
     "cache/segments/s.mp4": "drawn",
     f"renders/{DRAFT}": "draft",
     f"renders/{GRAND_DRAFT}": "grand draft",
-    "recipes/grand.json": json.dumps({"inputs": [SONG]}),
+    "recipes/grand.json": json.dumps({"inputs": [SONG, SHOWN], "about": "Zoë"}),
+    "recipes/broken.json": "{",
+    "project/stamps/broken.json": "{",
     "project/shots.json": "shots",
     "project/stamps/analyse.json": json.dumps(
         STAMP | {"step": "analyse", "outputs": ["shots.json"]}
@@ -68,6 +71,9 @@ OLD = {
     "project/edits/head.json": "head",
     "tracks/grand/brief.json": "grand brief",
     "tracks/grand/project/audio/song.flac": "grand song",
+    "tracks/grand/project/stamps/draft.json": json.dumps(
+        STAMP | {"step": "draft", "outputs": [f"../../../renders/{GRAND_DRAFT}"]}
+    ),
     "tracks/grand/project/stamps/final.json": json.dumps(
         STAMP | {"step": "final", "outputs": ["../../../../Exports/x.mp4"]}
     ),
@@ -85,15 +91,18 @@ NOW = {
     "cache/segments/s.mp4",
     "notes.json",
     "recipes/grand.json",
+    "recipes/broken.json",
     "workflows.json",
     f"{FIRST}/artifacts/brief.json",
     f"{FIRST}/artifacts/picks.json",
     f"{FIRST}/artifacts/talk.json",
     f"{FIRST}/artifacts/edits/head.json",
+    f"{FIRST}/artifacts/stamps/broken.json",
     f"{FIRST}/artifacts/stamps/draft.json",
     f"{FIRST}/output/{DRAFT}",
     f"{GRAND}/artifacts/brief.json",
     f"{GRAND}/artifacts/audio/song.flac",
+    f"{GRAND}/artifacts/stamps/draft.json",
     f"{GRAND}/artifacts/stamps/final.json",
     f"{GRAND}/output/{GRAND_DRAFT}",
 }
@@ -151,8 +160,14 @@ def test_what_steps_made_is_still_found_after_the_move(trip):
     ]
     assert made_by(folder.artifacts / "stamps/draft.json") == [folder.output / DRAFT]
     assert made_by(grand.artifacts / "stamps/final.json") == [trip / "Exports/x.mp4"]
+    assert made_by(grand.artifacts / "stamps/draft.json") == [
+        grand.output / GRAND_DRAFT
+    ]
     recipe = json.loads((folder.state / "recipes/grand.json").read_text())
-    assert (trip / recipe["inputs"][0]["path"]).read_text() == "grand song"
+    song, shown = recipe["inputs"]
+    assert (trip / song["path"]).read_text() == "grand song"
+    assert (trip / shown["path"]).read_text() == "grand draft"
+    assert (recipe["about"], shown["shots"]) == ("Zoë", 3)
 
 
 def test_the_tracks_become_workflows_and_keep_their_names(trip):
@@ -161,11 +176,12 @@ def test_the_tracks_become_workflows_and_keep_their_names(trip):
     assert [each.name for each in kept.open()] == ["First workflow", "Grand"]
 
 
-def test_a_move_that_was_cut_off_goes_on(trip, monkeypatch):
+@pytest.mark.parametrize("moves", [1, 4, 7, 10, 13])
+def test_a_move_that_was_cut_off_goes_on(trip, monkeypatch, moves):
     rename, moved = os.rename, []
 
     def stop_after_a_few(old, new, **places):
-        if len(moved) == 7:
+        if len(moved) == moves:
             raise KeyboardInterrupt
         moved.append(new)
         return rename(old, new, **places)
@@ -179,10 +195,31 @@ def test_a_move_that_was_cut_off_goes_on(trip, monkeypatch):
     assert files(trip) == NOW
 
 
+def test_a_cut_off_move_of_a_project_with_only_its_clips_goes_on(tmp_path, monkeypatch):
+    state = tmp_path / ".pocketmagpie"
+    for name in ["library.json", "stamps/scan.json"]:
+        put(state / name, OLD[name])
+
+    def stop(path, content):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(layout, "_write", stop)
+    with pytest.raises(KeyboardInterrupt):
+        Folder(tmp_path)
+    monkeypatch.undo()
+    folder = Folder(tmp_path)
+    assert made_by(folder.analysis / "stamps/scan.json") == [
+        folder.analysis / "library.json"
+    ]
+
+
 def test_a_file_of_an_older_pmag_never_replaces_a_newer_one(trip):
     folder = Folder(trip)
     put(folder.state / "library.json", "older")
+    stamp = json.dumps(STAMP | {"step": "older", "outputs": []})
+    put(folder.state / "project/stamps/draft.json", stamp)
     Folder(trip)
+    assert Stamp.load(folder.artifacts / "stamps/draft.json").step == "draft"
     assert (folder.analysis / "library.json").read_text() == "{}"
     put(folder.state / "library.json", "older again")
     Folder(trip)
@@ -192,6 +229,7 @@ def test_a_file_of_an_older_pmag_never_replaces_a_newer_one(trip):
     assert files(trip) == NOW | {
         "older-pmag/library.json",
         "older-pmag/library-2.json",
+        "older-pmag/project/stamps/draft.json",
     }
 
 
