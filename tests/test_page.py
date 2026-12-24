@@ -1463,6 +1463,31 @@ def test_a_side_request_that_failed_clears_its_message_once_it_works(
     expect(page.get_by_text("Talk broke.")).to_have_count(0)
 
 
+def test_a_failed_request_clears_its_message_when_a_newer_refresh_overtakes_it(
+    page, address, trip
+):
+    broken, held = [True], []
+
+    def fail(route):
+        if broken:
+            route.fulfill(status=500, json={"error": "Talk broke."})
+        else:
+            route.continue_()
+
+    page.route("**/api/talk", fail)
+    page.route(
+        "**/api/status",
+        lambda route: held.append(route) if broken else route.continue_(),
+    )
+    visit(page, address, "scenes")
+    expect(page.get_by_text("Talk broke.")).to_be_visible()
+    broken.clear()
+    page.evaluate("window.dispatchEvent(new Event('pmag:changed'))")
+    for route in held:
+        route.continue_()
+    expect(page.get_by_text("Talk broke.")).to_have_count(0)
+
+
 def test_a_stopped_app_is_said_once(page, address, trip):
     visit(page, address, "scenes")
     expect(checkbox(page, WAVES)).to_be_visible()

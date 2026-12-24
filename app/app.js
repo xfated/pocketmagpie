@@ -24,8 +24,10 @@ async function refresh() {
   const mine = ++turn;
   while (mine === turn) {
     const folders = await ask("/api/folder");
+    lost ||= !folders;
     if (mine !== turn) return;
     const found = folders && (await refreshPage(folders));
+    lost ||= !found;
     if (mine !== turn) return;
     if (found && lost && $("message").classList.contains("failed")) say("");
     lost = !found;
