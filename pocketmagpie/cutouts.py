@@ -140,16 +140,32 @@ def _under(candidates: Sequence[Matte], at: Point | None) -> Matte | None:
     return next((each for each in candidates if each[row, column]), None)
 
 
+def _deepest_inside(matte: Matte) -> Point:
+    height, width = matte.shape
+    framed = np.pad(matte.astype(np.uint8), 1)
+    depth = cv2.distanceTransform(framed, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    row, column = divmod(int(depth.argmax()), width)
+    return round((column + 0.5) / width, 3), round((row + 0.5) / height, 3)
+
+
+def _box_and_a_point_on(matte: Matte) -> str:
+    x, y = _deepest_inside(matte)
+    return f"{box_of(matte)} at {x:g},{y:g}"
+
+
 def pick(candidates: Sequence[Matte], at: Point | None) -> Matte:
     found = _under(candidates, at)
     if found is not None:
         return found
     assert at
-    boxes = "; ".join(f"{n}: {box_of(each)}" for n, each in enumerate(candidates, 1))
+    boxes = "; ".join(
+        f"{n}: {_box_and_a_point_on(each)}" for n, each in enumerate(candidates, 1)
+    )
     raise UserError(
         f"Nothing is at {at[0]:g},{at[1]:g} on the first frame with a subject. "
         f"Found (left, top, width, height as parts of the frame) {boxes}. "
-        "Fix: put --at inside one of them, or leave it out."
+        "A box can hold gaps, such as between two people. Fix: give the point named "
+        "after a box, or leave --at out."
     )
 
 

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 
 import cv2
@@ -99,6 +100,19 @@ def test_the_subject_is_the_one_at_the_point_else_the_largest_and_background_is_
         UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.054, 0.174, 0.324"
     ):
         pick([wide, narrow], (0.5, 0.1))
+
+
+def test_a_point_between_two_joined_people_is_refused_with_one_on_them():
+    joined = np.zeros((90, 160), bool)
+    joined[20:80, 40:70] = joined[20:80, 90:110] = True
+    joined[50:53, 70:90] = True
+
+    with pytest.raises(UserError) as refused:
+        pick([joined], (0.5, 0.4))
+
+    named = re.search(r"\) at ([0-9.]+),([0-9.]+[0-9])", str(refused.value))
+    assert named
+    assert pick([joined], (float(named[1]), float(named[2]))) is joined
 
 
 @pytest.mark.parametrize(
