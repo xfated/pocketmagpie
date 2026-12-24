@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from pathlib import Path
 from time import monotonic
 from typing import Any
 
@@ -7,17 +8,19 @@ from pydantic import Field
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import assemble_step
-from pocketmagpie.cutouts import IouSpread, Of, Point, Unjudged, made_when_missing
+from pocketmagpie.cutouts import made_when_missing
 from pocketmagpie.edit_changes import changed
+from pocketmagpie.hard_moves import what_is_left_to_draw
 from pocketmagpie.moments import Action
 from pocketmagpie.sheets import (
     ReviewPack,
+    UncheckedCutout,
     VetSheets,
-    cutout_sheet,
     review_pack,
+    unchecked_cutouts,
     vet_sheets,
 )
-from pocketmagpie.state import Busy, Folder, Seconds, State, UserError, locked
+from pocketmagpie.state import Busy, Folder, State, UserError, locked
 
 BUILD_FIELDS = {"revision", "warnings", "cells", "opens"}
 EDIT_IN_REVIEW = {
@@ -29,18 +32,11 @@ EDIT_IN_REVIEW = {
     "song_start",
     "song_delay",
 }
-
-
-class UncheckedCutout(State):
-    id: str
-    clip: str
-    start: Seconds
-    end: Seconds
-    of: Of
-    at: Point | None
-    sheet: str
-    empty_share: float
-    jump: IouSpread | None
+SEND_THE_WHOLE_DRAFT_TO_A_VIEWER = (
+    "Now run pmag frames --draft --whole --json and start one new viewer with only its "
+    "files, before you change anything. Not after a small change that the user asked "
+    "for, nor when three viewers were used up."
+)
 
 
 class Draft(State):
@@ -48,6 +44,7 @@ class Draft(State):
     cutouts: list[UncheckedCutout]
     review: ReviewPack
     vet: VetSheets
+    next: str | None = None
 
     def answer(self) -> dict[str, Any]:
         facts = self.build and self.build.model_dump(mode="json", include=BUILD_FIELDS)
@@ -58,7 +55,7 @@ class Draft(State):
             "vet": self.vet.model_dump(
                 mode="json", exclude_unset=True, exclude={"sheets"}
             ),
-        }
+        } | ({"next": self.next} if self.next else {})
 
 
 def build_given(
@@ -82,16 +79,19 @@ def make_draft(
     events: Sequence[Action],
     *,
     page: int = 1,
+    rough: bool = False,
 ) -> Draft:
     started = monotonic()
     built = None
     if whole is not None or changes is not None:
         built = build_given(folder, whole, changes, dry_run=False)
     try:
+        if page == 1 and not rough:
+            _require_hard_moves_drawn_before_a_first_draft(folder)
         with made_when_missing() as unjudged:
             review = review_pack(folder, events)
-            vet = _same_vet_on_every_page(folder, page, review.revision, started)
-        cutouts = [_unchecked(folder, id, each) for id, each in unjudged.items()]
+            vet = _same_vet_on_every_page(folder, page, review.revision, started, rough)
+        cutouts = unchecked_cutouts(folder, unjudged)
     except UserError as error:
         if built is None:
             raise
@@ -99,7 +99,18 @@ def make_draft(
             f"Revision {built.revision} is saved, but its draft isn't finished: {error}"
         ) from error
     built = _same_build_on_every_page(folder, built, page, review.revision)
-    return Draft(build=built, cutouts=cutouts, review=review, vet=vet)
+    next_step = SEND_THE_WHOLE_DRAFT_TO_A_VIEWER if page == 1 and not rough else None
+    return Draft(build=built, cutouts=cutouts, review=review, vet=vet, next=next_step)
+
+
+def _require_hard_moves_drawn_before_a_first_draft(folder: Folder) -> None:
+    if not _had_a_draft_to_judge(folder) and (left := what_is_left_to_draw(folder)):
+        raise UserError(left)
+
+
+def _had_a_draft_to_judge(folder: Folder) -> bool:
+    kept = _kept_vet(folder)
+    return kept is not None and not kept.rough
 
 
 def _same_build_on_every_page(
@@ -122,13 +133,22 @@ class KeptVet(State):
     revision: str
     vet: dict[str, Any]
     unpaired: list[str] = Field(default_factory=list)
+    rough: bool = False
+
+
+def _kept_vet_path(folder: Folder) -> Path:
+    return folder.artifacts / "draft-vet.json"
+
+
+def _kept_vet(folder: Folder) -> KeptVet | None:
+    path = _kept_vet_path(folder)
+    return KeptVet.load(path) if path.exists() else None
 
 
 def _same_vet_on_every_page(
-    folder: Folder, page: int, reviewed: str, started: float
+    folder: Folder, page: int, reviewed: str, started: float, rough: bool
 ) -> VetSheets:
-    path = folder.artifacts / "draft-vet.json"
-    kept = KeptVet.load(path) if path.exists() else None
+    kept = _kept_vet(folder)
     if page > 1:
         if kept and kept.revision == reviewed:
             return VetSheets.model_validate(kept.vet)
@@ -141,20 +161,10 @@ def _same_vet_on_every_page(
     except Busy:
         vet = vet_sheets(folder, show_all=False, draw_pairs=False)
     given = vet.model_dump(mode="json", exclude_unset=True)
-    KeptVet(revision=reviewed, vet=given, unpaired=vet.unpaired).save(path)
+    KeptVet(
+        revision=reviewed,
+        vet=given,
+        unpaired=vet.unpaired,
+        rough=rough and not _had_a_draft_to_judge(folder),
+    ).save(_kept_vet_path(folder))
     return vet
-
-
-def _unchecked(folder: Folder, id: str, cutout: Unjudged) -> UncheckedCutout:
-    report = cutout.report
-    return UncheckedCutout(
-        id=id,
-        clip=report.clip,
-        start=report.start,
-        end=report.end,
-        of=report.of,
-        at=cutout.at,
-        sheet=str(cutout_sheet(folder, report)),
-        empty_share=report.empty_share,
-        jump=report.jump,
-    )

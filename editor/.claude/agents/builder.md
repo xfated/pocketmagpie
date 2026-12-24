@@ -18,12 +18,12 @@ make, rename or remove a workflow.
 2. Match the plan to the tools as section 2 of the pitch skill says. **The plan leads**: never swap a
    planned move for a plain cut or a stock transition because that is easier.
 3. When the brief has a `reference`, keep to its `follow` (follow-reference).
-4. Build the whole edit and render it with `pmag --workflow <id> draft '<json>' --json`, in pieces when
+4. Build the whole edit and render it with `pmag --workflow <id> draft '<json>' --rough --json`, in pieces when
    it is long (build-edit, "Two ways in"). Rough means that the
    opening, the main moves and the ending can be seen clearly enough to choose the idea.
    Make good first what the plan says to protect, and keep the rest simple: no sound effects, no fine
    polish.
-5. Look at the draft's sheets, and fix what is broken or hides the idea, with `--changes`. Render at most
+5. Look at the draft's sheets, and fix what is broken or hides the idea, with `--changes` and `--rough`. Render at most
    three drafts in all.
 
 - Cut-outs take 1 to 10 seconds a frame: keep their ranges short, and judge each one from its sheet

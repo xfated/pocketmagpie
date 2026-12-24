@@ -9,6 +9,7 @@ import pytest
 from contracts.checks import rgb_frames
 from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
+from test_cutouts import finder_finds
 from typer.testing import CliRunner
 
 from pocketmagpie import render, transitions
@@ -380,17 +381,16 @@ def test_stills_of_the_edit_without_an_edit_say_how_to_make_one(folder):
     assert "Fix: pmag assemble" in str(result.exception) + result.stderr
 
 
-def test_stills_of_the_edit_name_every_missing_cut_out(folder, monkeypatch):
-    around = {"around": {"at": [0.5, 0.5]}}
+def test_stills_of_the_edit_make_every_missing_cut_out(folder, monkeypatch):
+    finder_finds(monkeypatch, lambda picture: [(np.packbits(~picture), True)])
+    around = {"around": {"at": [0.5, 0.5], "of": "people"}}
     traces = [
         {"effect": "trace", "from": start, "to": start + 0.3, "settings": around}
         for start in (0.1, 0.7)
     ]
     build_two_shots(folder, monkeypatch, effects=traces)
-    result = CliRunner().invoke(app, ["frames", "--edit"])
-    assert result.exit_code == 1
-    assert result.stderr.count("has no saved cut-out. Fix:") == 2
-    assert "pmag draft makes the missing cut-outs by itself." in result.stderr
+
+    assert len(pmag("frames", "--edit")["cutouts"]) == 2
 
 
 def test_stills_of_the_whole_draft_are_eight_a_second_and_end_on_its_last_frame():

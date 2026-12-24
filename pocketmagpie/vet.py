@@ -81,7 +81,7 @@ class Vetted(NamedTuple):
     verdict: Verdict | None
 
 
-class _Reel(NamedTuple):
+class Reel(NamedTuple):
     folder: Folder
     cut: Revision
     format: str
@@ -134,14 +134,14 @@ def _formats_that_look_different(folder: Folder, cut: Revision) -> list[str]:
     return list(by_picture.values())
 
 
-def _reel(folder: Folder, cut: Revision, name: str) -> _Reel:
+def read_reel(folder: Folder, cut: Revision, name: str) -> Reel:
     fps = presets(folder).formats[name].fps
     files = {file.id: file for file in clips(folder)}
     counts, borders = shot_frames(cut.clips, fps)
     lengths = {id: file.video.duration for id, file in files.items() if file.video}
     windows, _ = plan(cut.clips, counts, fps, lengths)
     cuts = cuts_of(folder, cut, fps)
-    return _Reel(folder, cut, name, fps, files, borders, windows, cuts)
+    return Reel(folder, cut, name, fps, files, borders, windows, cuts)
 
 
 def _overlap(one: range, other: range) -> bool:
@@ -152,7 +152,7 @@ def _spread(first: int, last: int, count: int) -> list[int]:
     return sorted({int(frame) for frame in np.linspace(first, last, count).round()})
 
 
-def _borders(reel: _Reel) -> list[Place]:
+def _borders(reel: Reel) -> list[Place]:
     found = []
     for border, clip in enumerate(reel.cut.clips[:-1]):
         number, frame = border + 1, reel.borders[border + 1]
@@ -175,7 +175,8 @@ def _borders(reel: _Reel) -> list[Place]:
             )
             continue
         window = reel.window_range(border)
-        inside = _spread(window.start, window.stop - 1, SPREAD_FRAMES + 2)[1:-1]
+        along = _spread(0, len(window) - 1, SPREAD_FRAMES + 2)[1:-1]
+        inside = [window.start + step for step in along]
         frames = [max(window.start - 1, 0), *inside, min(window.stop, reel.total - 1)]
         what = f"{clip.then.transition} of {len(window)} frames"
         found.append(
@@ -192,16 +193,16 @@ def _borders(reel: _Reel) -> list[Place]:
     return found
 
 
-def _limits(use: Use) -> list[str]:
+def limits_of(use: Use) -> list[str]:
     return [name for name in ("object", "mask") if use.settings.get(name)]
 
 
 def _over_the_whole_picture(use: Use) -> bool:
-    return not _limits(use) and not effects.find(use.effect).extra.get("draws")
+    return not limits_of(use) and not effects.find(use.effect).extra.get("draws")
 
 
 def _place_over(
-    reel: _Reel,
+    reel: Reel,
     id: str,
     kind: Kind,
     on: tuple[Seconds, Seconds],
@@ -216,13 +217,13 @@ def _place_over(
     return [Place(id, kind, at, shots, what, frames, span, removable)]
 
 
-def _drawn(reel: _Reel) -> Iterator[Place]:
+def _drawn(reel: Reel) -> Iterator[Place]:
     found = presets(reel.folder)
     for number, use in enumerate(reel.cut.effects):
         if magpie.left_out(use, found):
             continue
         if not _over_the_whole_picture(use):
-            limits = _limits(use)
+            limits = limits_of(use)
             limited = f" with {' and '.join(limits)}" if limits else ""
             what = f"effect {use.effect}{limited}"
             yield from _place_over(
@@ -235,7 +236,7 @@ def _drawn(reel: _Reel) -> Iterator[Place]:
             )
 
 
-def _insets(reel: _Reel) -> Iterator[Place]:
+def _insets(reel: Reel) -> Iterator[Place]:
     for number, inset in enumerate(reel.cut.insets):
         matte = f" with a {inset.matte.matte} matte" if inset.matte else ""
         if inset.within:
@@ -250,7 +251,7 @@ def _insets(reel: _Reel) -> Iterator[Place]:
         )
 
 
-def _landings(reel: _Reel, shown: Collage, span: range) -> list[int]:
+def _landings(reel: Reel, shown: Collage, span: range) -> list[int]:
     landed = sorted(
         {
             frame
@@ -263,7 +264,7 @@ def _landings(reel: _Reel, shown: Collage, span: range) -> list[int]:
     return [landed[n] for n in _spread(0, len(landed) - 1, MOST_LANDINGS)]
 
 
-def _collages(reel: _Reel) -> Iterator[Place]:
+def _collages(reel: Reel) -> Iterator[Place]:
     for number, shown in enumerate(reel.cut.collages, 1):
         if span := reel.shown(shown.from_, shown.to):
             yield Place(
@@ -277,7 +278,7 @@ def _collages(reel: _Reel) -> Iterator[Place]:
             )
 
 
-def _ends(reel: _Reel) -> tuple[Place, Place]:
+def _ends(reel: Reel) -> tuple[Place, Place]:
     last = reel.total - 1
     dip = reel.dip_out_frames
     frames = _spread(max(last - dip, 0), last, SPREAD_FRAMES + 2) if dip else [last]
@@ -294,7 +295,7 @@ def _ends(reel: _Reel) -> tuple[Place, Place]:
     return start, end
 
 
-def _places(reel: _Reel) -> list[Place]:
+def places_in(reel: Reel) -> list[Place]:
     start, end = _ends(reel)
     between = [*_borders(reel), *_drawn(reel), *_insets(reel), *_collages(reel)]
     return sorted([start, *between, end], key=lambda place: place.at)
@@ -328,7 +329,7 @@ def _runs_past_the_stills(on: range, place: Place) -> bool:
     return (on.start < first or on.start == 0) and on.stop > last
 
 
-def _fingerprint(reel: _Reel, place: Place) -> str:
+def fingerprint_of(reel: Reel, place: Place) -> str:
     folder, cut, fps = reel.folder, reel.cut, reel.fps
     anchor, span = place.span.start, place.span
     found = presets(folder)
@@ -450,9 +451,9 @@ def vetted(folder: Folder) -> list[Vetted]:
     saved = _saved(folder).verdicts
     found = []
     for name in formats:
-        reel = _reel(folder, cut, name)
-        for place in _places(reel):
-            made = _fingerprint(reel, place)
+        reel = read_reel(folder, cut, name)
+        for place in places_in(reel):
+            made = fingerprint_of(reel, place)
             id = f"{place.id}@{name}" if len(formats) > 1 else place.id
             named = place._replace(id=id, format=name)
             found.append(Vetted(named, made, saved.get(made)))

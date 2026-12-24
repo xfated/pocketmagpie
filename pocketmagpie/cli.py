@@ -81,6 +81,7 @@ from pocketmagpie.describe import Described
 from pocketmagpie.draft import EDIT_IN_REVIEW, build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
+from pocketmagpie.hard_moves import MAX_STILLS
 from pocketmagpie.highlights import highlights as gather_highlights
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
@@ -184,8 +185,8 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.send_request import saved_message, send_request, whereabouts
 from pocketmagpie.sheets import (
-    MAX_STILLS,
     ReviewPack,
+    UncheckedCutout,
     VetSheets,
     check_sheet,
     clip_grade_sheet,
@@ -4781,6 +4782,14 @@ def draft_(
     ] = None,
     changes: Changes = None,
     page: Page = 1,
+    rough: Annotated[
+        bool,
+        typer.Option(
+            "--rough",
+            help="A rough draft to choose an idea by, as explore makes: hard moves "
+            "don't have to be drawn first.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Build the edit that is given, if any, then render the draft and give everything to judge it by.
@@ -4788,6 +4797,12 @@ def draft_(
     It is pmag build, pmag review-pack and pmag vet in one call, and it makes the
     cut-outs the draft needs and doesn't have yet. Without an edit or --changes it
     builds nothing.
+
+    Until the workflow has had a draft that wasn't --rough, it refuses while a hard move
+    (a join other than a cut, mix or dip, an inset with a matte or within, or an effect
+    limited to an object or mask) hasn't been drawn with pmag frames --edit, and names the
+    commands that draw them. A --page after the first doesn't check. next says what to do
+    with a draft that isn't rough.
 
     build is the revision, warnings, cells and opens of pmag build, null when nothing
     was built. cutouts lists each cut-out the draft uses that nobody has judged, with
@@ -4809,17 +4824,24 @@ def draft_(
             "without the edit and without --changes"
         )
     folder = announced_folder()
-    made = make_draft(folder, edit_, changes, watching.event_actions(folder), page=page)
+    events = watching.event_actions(folder)
+    made = make_draft(folder, edit_, changes, events, page=page, rough=rough)
     if as_json:
         _print_page(made.answer(), page, *DRAFT_LISTS)
         return
     if made.build:
         _say_built(made.build, dry_run=False)
-    for each in made.cutouts:
-        say(f"Cut-out of {each.clip}  {each.start:g}-{each.end:g} s: {each.sheet}")
-        say(f"  Not checked yet: {check_command(each.id)}")
+    _say_unchecked_cutouts(made.cutouts)
     _say_review_pack(made.review)
     _say_vet_sheets(made.vet)
+    if made.next:
+        say(made.next)
+
+
+def _say_unchecked_cutouts(cutouts: list[UncheckedCutout]) -> None:
+    for each in cutouts:
+        say(f"Cut-out of {each.clip}  {each.start:g}-{each.end:g} s: {each.sheet}")
+        say(f"  Not checked yet: {check_command(each.id)}")
 
 
 @app.command()
@@ -4876,6 +4898,8 @@ def frames(
     the current revision with its transitions, insets, effects, text and collages, so that
     one join can be checked before there is a draft: --start and --end around it. They are
     as large as those of --whole, in the first format, and the end card isn't among them.
+    It makes the cut-outs the edit needs and doesn't have yet, and cutouts lists those
+    that nobody has judged, as in the answer of pmag draft.
     With --draft, they are of the newest draft. With --reference, they show how that video
     joins two shots.
     With --draft --whole, the stills are 0.125 s apart from 0 to the last frame, on as many
@@ -4905,6 +4929,7 @@ def frames(
     say(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
         say("  ".join(f"{name} {value:g}" for name, value in second.items()))
+    _say_unchecked_cutouts(made.cutouts)
 
 
 def _print_whole_draft(context: typer.Context, folder: Folder, as_json: bool) -> None:
