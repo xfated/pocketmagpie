@@ -2233,7 +2233,9 @@ KEYED_NOTE = (
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
     "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, a curve `[x1, y1, x2, y2]`, or "
     '`{"settle": 0.1}` (0.01 to 0.5), which passes the key by that part of the move, '
-    "swings back and comes to rest on it. "
+    "swings back and comes to rest on it. `smooth` on keys in a row lets the move flow "
+    "through them with no stop and no corner, exact on each key: with the same times on "
+    "x and y the thing moves along a curve through those points. "
     "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
     "or with `hold` snap on the key's frame."
 )
