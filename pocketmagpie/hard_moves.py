@@ -52,10 +52,10 @@ class SavedMoves(State):
 
 
 class Finding(State):
-    time: str
+    time: str | float
     worst: str
     where: str
-    rating: int = Field(ge=0, le=10)
+    rating: float = Field(ge=0, le=10)
 
 
 VIEWER_ANSWER = TypeAdapter(list[Finding])
