@@ -563,7 +563,7 @@ def _stabilising(
     direct = reads_original(file, final)
     path = original(folder, file) if direct else ready_proxy(folder, file)
     making = False
-    if isinstance(shown, Clip) and makes_pictures(shown, file, fps):
+    if makes_pictures(shown, file, fps):
         making = True
         run_up = timing.run_up(_making(shown, file, fps), reading.first)
         reading = reading._replace(first=reading.first - run_up)
@@ -717,13 +717,22 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         _with_stabilising(
             folder,
             final,
-            _with_follow(layer, cut, (width, height), name, mode),
+            _with_playback(layer, cut, (width, height), name, mode, style.fps),
             style.fps,
         )
         for layer in compose.layers_of(
             cut.insets, files, style.fps, total_frames, warnings
         )
     ]
+    warnings += [
+        f"Inset {layer.number} is too slow for the {style.fps:g} pictures per second "
+        f"of {name}, so pmag makes the pictures in between. Look for "
+        "smears where something moves fast" + _trailing_cut_out(layer.inset)
+        for layer in layers
+        if layer.playback.making_run_up
+    ]
+    if not final:
+        layers = [_with_pictures_between(folder, each, style.fps) for each in layers]
     for clip in cut.clips:
         file = files[clip.file]
         assert file.video
@@ -870,13 +879,13 @@ def _stills_of_piece(
     return found
 
 
-def too_slow(clip: Clip, file: File, fps: float) -> bool:
+def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
     assert file.video
-    return timing.slowest(clip.speed) < slowest(file.video, fps) / TOLERANCE
+    return timing.slowest(shown.speed) < slowest(file.video, fps) / TOLERANCE
 
 
-def makes_pictures(clip: Clip, file: File, fps: float) -> bool:
-    return not (clip.freeze or clip.reverse) and too_slow(clip, file, fps)
+def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
+    return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
 def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float:
@@ -884,14 +893,14 @@ def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float
     return fps / (file.video.fps * timing.slowest(shown.speed))
 
 
-def _making(clip: Clip, file: File, fps: float) -> Playback:
-    if not makes_pictures(clip, file, fps):
-        return clip.playback
-    frames = _reel_frames_a_picture(clip, file, fps)
-    speed_before_in = -timing.clip_time(clip.speed, -1)
-    return clip.playback._replace(
+def _making(shown: Clip | Inset, file: File, fps: float) -> Playback:
+    if not makes_pictures(shown, file, fps):
+        return shown.playback
+    frames = _reel_frames_a_picture(shown, file, fps)
+    speed_before_in = -timing.clip_time(shown.speed, -1)
+    return shown.playback._replace(
         making_run_up=math.ceil(timing.PICTURES_OF_RUN_UP * frames),
-        frames_before_in=math.ceil(clip.in_ / speed_before_in * fps),
+        frames_before_in=math.ceil(shown.in_ / speed_before_in * fps),
     )
 
 
@@ -974,12 +983,13 @@ def followed(
     )
 
 
-def _with_follow(
+def _with_playback(
     layer: compose.Layer,
     cut: Revision,
     frame: tuple[int, int],
     name: str,
     shot_mode: Mode,
+    fps: float,
 ) -> compose.Layer:
     inset = layer.inset
     width, height = (
@@ -989,7 +999,62 @@ def _with_follow(
     path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
-    return layer._replace(follow=path)
+    playback = _making(inset, layer.file, fps)._replace(follow=path)
+    return layer._replace(playback=playback)
+
+
+def _trailing_cut_out(inset: Inset) -> str:
+    if inset.matte and mattes.cut_from_the_inset(inset.matte.matte):
+        return ", and for its cut-out trailing behind."
+    return "."
+
+
+def _pictures_made_once(
+    folder: Folder,
+    file: File,
+    in_: float,
+    speed: Speed,
+    playback: Playback,
+    reading: Reading,
+    footage: float,
+    fps: float,
+) -> tuple[Playback, compose.PicturesBetween]:
+    span = reading.first, reading.frames
+    seek = compose.seek(playback, span, fps, footage)
+    fed = compose.Fed(in_, file, seek, speed)
+    (path, start, speed), name = _source_of(folder, fed, final=False)
+    run_up = timing.run_up(playback, reading.first)
+    filters = compose.played(playback, span, fps, run_up).removesuffix(",")
+    made = short_fingerprint([name, filters, reading.frames], 24)
+    between = compose.PicturesBetween(
+        folder.state / "cache/between" / f"{made}.mkv",
+        path,
+        start,
+        speed,
+        filters,
+        reading.frames,
+    )
+    playback = playback._replace(making_run_up=0, between_starts_at=reading.first)
+    return playback, between
+
+
+def _with_pictures_between(
+    folder: Folder, layer: compose.Layer, fps: float
+) -> compose.Layer:
+    inset = layer.inset
+    if inset.steady or inset.paint or not layer.playback.making_run_up:
+        return layer
+    playback, between = _pictures_made_once(
+        folder,
+        layer.file,
+        inset.in_,
+        inset.speed,
+        layer.playback,
+        Reading(0, layer.stop - layer.first),
+        inset.out - inset.in_,
+        fps,
+    )
+    return layer._replace(playback=playback, between=between)
 
 
 def _carried_by_its_shot(
@@ -2056,24 +2121,16 @@ class Shoot:
         playback = self._playback(clip, file)
         if self.final or clip.steady or not playback.making_run_up:
             return playback, None
-        span = reading.first, reading.frames
-        seek = compose.seek(playback, span, fps, clip.out - clip.in_)
-        fed = compose.Fed(clip.in_, file, seek, clip.speed)
-        (path, start, speed), name = _source_of(self.folder, fed, self.final)
-        run_up = timing.run_up(playback, reading.first)
-        filters = compose.played(playback, span, fps, run_up).removesuffix(",")
-        made = short_fingerprint([name, filters, reading.frames], 24)
-        between = compose.PicturesBetween(
-            self.folder.state / "cache/between" / f"{made}.mkv",
-            path,
-            start,
-            speed,
-            filters,
-            reading.frames,
+        return _pictures_made_once(
+            self.folder,
+            file,
+            clip.in_,
+            clip.speed,
+            playback,
+            reading,
+            clip.out - clip.in_,
+            fps,
         )
-        return playback._replace(
-            making_run_up=0, between_starts_at=reading.first
-        ), between
 
     def _object_matte(
         self,

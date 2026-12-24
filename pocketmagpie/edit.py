@@ -1493,8 +1493,9 @@ def _inset(
     out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
     end = footage_length(where.lengths, file)
     limit = slowest(file.video, where.output_fps)
-    if timing.slowest(speed) < limit / TOLERANCE:
-        return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
+    lowest = _lowest_speed(limit, backwards=each.reverse)
+    if timing.slowest(speed) < lowest / TOLERANCE:
+        return refuse(f"the slowest speed of {each.clip} is {lowest:.3g}")
     if each.freeze and start > end - 1 / where.output_fps - 1e-4:
         return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
     if problem := _hold_problem(each.steady, each.clip, end, where.output_fps):
