@@ -390,10 +390,11 @@ times to fit the reel, or build something else from the same effects.
    edge (see the effects skill, **Rounded frame**).
 2. Grade every shot and give the reel its look (grade), if that isn't done.
 3. **Get the hard moves right before the first draft.** A hard move is any join that isn't a plain cut, mix or
-   dip, any cut-out that lands or leaves, the opening and the ending. Make and check their cut-outs
-   first (effects, `cut-outs.md`). Skip this step for the rough drafts of explore: render those
+   dip (a cut with short effects at it isn't plain), any cut-out that lands or leaves, the opening
+   and the ending. Make and check their cut-outs first (effects, `cut-outs.md`). Skip this step for the rough drafts of explore: render those
    with `pmag draft --rough`.
-   - `pmag draft` refuses a first draft until each such join and cut-out was drawn, and names the commands.
+   - `pmag draft` refuses a first draft until each such join and cut-out was drawn and a viewer saw it.
+     Give the viewer's list with `pmag draft --viewed`; don't write one yourself.
      It doesn't check the opening and the ending, so draw them too.
      `pmag frames --edit` also makes missing cut-outs and lists them: judge each with `pmag check-cutout`.
    - Draw each one from the edit in one call, with no draft:

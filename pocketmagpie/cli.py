@@ -81,7 +81,7 @@ from pocketmagpie.describe import Described
 from pocketmagpie.draft import EDIT_IN_REVIEW, build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
-from pocketmagpie.hard_moves import MAX_STILLS
+from pocketmagpie.hard_moves import MAX_STILLS, viewer_answer
 from pocketmagpie.highlights import highlights as gather_highlights
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
@@ -4790,6 +4790,15 @@ def draft_(
             "don't have to be drawn first.",
         ),
     ] = False,
+    viewed: Annotated[
+        str | None,
+        typer.Option(
+            metavar="JSON",
+            help="The list a new viewer answered with after it read the sheets of the "
+            "hard moves: time, worst, where and rating of each, or []. It marks the "
+            "drawn hard moves as seen.",
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Build the edit that is given, if any, then render the draft and give everything to judge it by.
@@ -4799,9 +4808,10 @@ def draft_(
     builds nothing.
 
     Until the workflow has had a draft that wasn't --rough, it refuses while a hard move
-    (a join other than a cut, mix or dip, an inset with a matte or within, or an effect
-    limited to an object or mask) hasn't been drawn with pmag frames --edit, and names the
-    commands that draw them. A draft of pmag render or a recipe doesn't count. A --page after the first doesn't check. next says what to do
+    (a join other than a cut, mix or dip, a cut with effects of up to 1.2 s at it, an
+    inset with a matte or within, or an effect limited to an object or mask) hasn't been
+    drawn with pmag frames --edit and then given to a viewer (--viewed), and says what to
+    do. A draft of pmag render or a recipe doesn't count. A --page after the first doesn't check. next says what to do
     with a draft that isn't rough.
 
     build is the revision, warnings, cells and opens of pmag build, null when nothing
@@ -4823,9 +4833,17 @@ def draft_(
             f"--page {page} would build the edit again. Fix: give --page {page} "
             "without the edit and without --changes"
         )
+    if viewed is not None and (page > 1 or rough):
+        raise UserError(
+            "--viewed is for the first page of a draft that isn't rough. Fix: leave "
+            "out --viewed, or --page and --rough"
+        )
+    seen = None if viewed is None else viewer_answer(viewed)
     folder = announced_folder()
     events = watching.event_actions(folder)
-    made = make_draft(folder, edit_, changes, events, page=page, rough=rough)
+    made = make_draft(
+        folder, edit_, changes, events, page=page, rough=rough, viewed=seen
+    )
     if as_json:
         _print_page(made.answer(), page, *DRAFT_LISTS)
         return

@@ -10,7 +10,7 @@ from pocketmagpie import edit
 from pocketmagpie.assemble import assemble_step
 from pocketmagpie.cutouts import made_when_missing
 from pocketmagpie.edit_changes import changed
-from pocketmagpie.hard_moves import what_is_left_to_draw
+from pocketmagpie.hard_moves import Finding, note_viewed, what_is_left_to_look_at
 from pocketmagpie.moments import Action
 from pocketmagpie.sheets import (
     ReviewPack,
@@ -80,14 +80,17 @@ def make_draft(
     *,
     page: int = 1,
     rough: bool = False,
+    viewed: list[Finding] | None = None,
 ) -> Draft:
     started = monotonic()
     built = None
     if whole is not None or changes is not None:
         built = build_given(folder, whole, changes, dry_run=False)
     try:
+        if viewed is not None:
+            note_viewed(folder)
         if page == 1 and not rough:
-            _require_hard_moves_drawn_before_a_first_draft(folder)
+            _require_hard_moves_viewed_before_a_first_draft(folder)
         with made_when_missing() as unjudged:
             review = review_pack(folder, events)
             vet = _same_vet_on_every_page(folder, page, review.revision, started, rough)
@@ -103,8 +106,8 @@ def make_draft(
     return Draft(build=built, cutouts=cutouts, review=review, vet=vet, next=next_step)
 
 
-def _require_hard_moves_drawn_before_a_first_draft(folder: Folder) -> None:
-    if not _had_a_draft_to_judge(folder) and (left := what_is_left_to_draw(folder)):
+def _require_hard_moves_viewed_before_a_first_draft(folder: Folder) -> None:
+    if not _had_a_draft_to_judge(folder) and (left := what_is_left_to_look_at(folder)):
         raise UserError(left)
 
 
