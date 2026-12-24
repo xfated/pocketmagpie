@@ -22,16 +22,20 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    and energy, with a story, scenes and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. "As clean as" or "as good as"
    a video only says how polished yours should be: then don't look at it.
-3. Make the video you would be proud of: something people send to a friend. Look at what is in
-   the pictures, their shapes, colours, movement and light, and let that give you the ideas for
-   how one shot becomes the next.
+3. Think of five videos before you choose one, as different from each other as you can, and say each in
+   one sentence, the way someone would tell a friend about it afterwards. Look at what is in the
+   pictures, their shapes, colours, movement and light, and let that give you the ideas, also for how
+   one shot becomes the next. Then make the one people would send on, even if another is cleverer: what
+   it is about shows in the first second, without having to be worked out, and it comes back to
+   surprise again until the end.
 4. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
    one sentence what the video is about. End with what to protect first if time is short.
-5. Read it once as a stranger with a thumb over the screen, and improve what is dull or unclear.
+5. Read it once as a stranger with a thumb over the screen: what do they see in the first second, where
+   do they stop caring, and what is the last picture they keep? Improve what is dull or unclear.
 6. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes
    hold.
 
