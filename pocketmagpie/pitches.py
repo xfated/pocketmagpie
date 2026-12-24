@@ -12,13 +12,14 @@ from pydantic import AwareDatetime, Field, ValidationError
 from pocketmagpie import effects, mattes, taste, techniques, transitions
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.comments import sorted_since
+from pocketmagpie.hard_moves import MAX_STILLS
 from pocketmagpie.looks import checked
 from pocketmagpie.moments import Footage, checked_since, footage
 from pocketmagpie.notes import checked_text
 from pocketmagpie.plans import require_plan
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips, left_out_problem
-from pocketmagpie.sheets import MAX_STILLS, check_command, storyboard_sheet
+from pocketmagpie.sheets import check_command, storyboard_sheet
 from pocketmagpie.state import (
     Folder,
     Seconds,

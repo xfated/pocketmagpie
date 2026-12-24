@@ -55,7 +55,7 @@ def edit_with_a_new_cut_out():
 
 
 def test_a_draft_builds_reviews_and_gives_each_new_cut_out_for_a_look(folder, finder):
-    made = pmag("draft", edit_with_a_new_cut_out())
+    made = pmag("draft", edit_with_a_new_cut_out(), "--rough")
 
     assert made["build"]["revision"] == 2
     assert set(made["build"]) == {"revision", "warnings", "cells", "opens"}
@@ -76,7 +76,7 @@ def test_a_draft_builds_reviews_and_gives_each_new_cut_out_for_a_look(folder, fi
     assert "nobody has checked" in fails("render", "--final")
 
     set_check(folder, cutout["id"], True, "the box", "all of it")
-    again = pmag("draft")
+    again = pmag("draft", "--rough")
 
     assert again["build"] is None and again["cutouts"] == []
     assert again["review"]["revision"] == "2a"
@@ -92,6 +92,7 @@ def test_a_draft_takes_changes_and_prints_what_its_parts_print(two_shots, finder
     assert "Revision 3a, 1.20 s" in result.stdout
     assert "c1 0.50 s" in result.stdout
     result = CliRunner().invoke(app, ["draft", edit_with_a_new_cut_out()])
+    assert result.exit_code == 0, result.stderr
     assert "pmag check-cutout " in result.stdout
     assert "Cut-out of c002" in result.stdout
 
@@ -99,10 +100,11 @@ def test_a_draft_takes_changes_and_prints_what_its_parts_print(two_shots, finder
 def test_a_draft_that_cannot_be_finished_says_that_its_revision_is_saved(
     two_shots, finder
 ):
-    [cutout] = pmag("draft", edit_with_a_new_cut_out())["cutouts"]
+    [cutout] = pmag("draft", edit_with_a_new_cut_out(), "--rough")["cutouts"]
     set_check(two_shots, cutout["id"], False, "the box", "half of it")
 
-    refusal = fails("draft", "--changes", '[{"set": "clips/2/until", "to": 1.2}]')
+    changes = '[{"set": "clips/2/until", "to": 1.2}]'
+    refusal = fails("draft", "--rough", "--changes", changes)
 
     assert "Revision 4 is saved, but its draft isn't finished: " in refusal
     assert "was judged bad: half of it" in refusal
@@ -116,7 +118,7 @@ def test_a_draft_is_given_when_another_render_keeps_vet_from_drawing(
 
     monkeypatch.setattr(sheets, "render_lock", taken)
 
-    drafted = pmag("draft", edit_with_a_new_cut_out())
+    drafted = pmag("draft", edit_with_a_new_cut_out(), "--rough")
 
     assert drafted["build"]["revision"] == 3
     assert drafted["vet"]["left"] == 1
