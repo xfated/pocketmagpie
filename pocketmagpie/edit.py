@@ -273,8 +273,8 @@ class Laid(State):
         description="{matte, settings, invert, soft, cells}: a second matte that also "
         "limits the inset, so it shows only where both mattes are white, as for a cell "
         "of a grid whose lines bend: a string upright as matte and a string level as "
-        "within. Needs matte. A matte that is cut from the inset's own clip, such as "
-        "subject, can only be matte.",
+        "within. Needs matte. A matte that is made from the inset's own clip, "
+        "subject or tones, can only be matte.",
     )
     matte_over: insets.MatteOver = Field(
         default="box",
@@ -286,7 +286,7 @@ class Laid(State):
         "box can be keys, and the box can reach outside the frame: the matte stays "
         "put on the frame while the box slides under it. The box can't have keyed "
         "scale or rotation, a rotation or motion_blur. Not with window, or a matte "
-        "cut from the inset's own clip.",
+        "made from the inset's own clip.",
     )
     window: bool = Field(
         default=False,

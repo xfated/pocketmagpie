@@ -2124,7 +2124,7 @@ def build(
     whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold`
     seconds after it was last covered (0 to 2, default 0.3). `within` is a second matte,
     with the same settings: the inset shows only where both are white. It needs `matte`,
-    and a matte cut from the inset's own clip, such as subject, can only be `matte`.
+    and a matte made from the inset's own clip, subject or tones, can only be `matte`.
     `matte_over` is box (default) or frame. frame draws `matte` and `within` at the
     frame's size, their places and sizes (also `soft`, `cells` and a box's height in a
     matte's settings) as parts of the frame, and the inset shows the part under its
@@ -2134,7 +2134,7 @@ def build(
     the frame: the matte stays put on the frame while the box slides under it, so a box
     can slide out while a matte of a line bends its lower edge. It needs `matte`, no
     keys for scale or rotation (opacity can), no rotation, motion_blur or soft, no `window`,
-    and no matte cut from the inset's own clip.
+    and no matte made from the inset's own clip.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
