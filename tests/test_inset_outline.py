@@ -114,8 +114,8 @@ def grown_by_its_line(tmp_path, cut_out, enlarged, torn=0):
     cv2.imwrite(str(small), np.uint8(cut_out) * 255)
     matte = "[0:V:0]scale=300:600:flags=bilinear,format=gray"
     line = Outline(width=0.0025, torn=torn)
-    sheet = NoiseStill((300, 600), tmp_path, 30)
-    _, grown = _outlined("null", matte, line, 1280, "edge", "", enlarged, sheet)
+    still = NoiseStill((300, 600), tmp_path, 30)
+    _, grown = _outlined("null", matte, line, 1280, "edge", "", enlarged, still)
     unused = "[edge_core]nullsink"
     raw = run_tool(
         "ffmpeg",

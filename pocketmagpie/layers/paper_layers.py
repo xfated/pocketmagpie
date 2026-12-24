@@ -1,6 +1,6 @@
 import math
 from collections.abc import Iterator
-from functools import cache, cached_property, lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -197,7 +197,6 @@ class _Drawing:
         self.edge_noise = _fractal(
             stack.rip, self.canvas, EDGE_LONGEST, EDGE_FINEST, EDGE_SALT
         )
-        self.face = cache(self._painted_face)
 
     @property
     def half(self) -> tuple[int, int]:
@@ -284,6 +283,10 @@ class _Drawing:
         core: np.ndarray = np.clip(colour + shading[..., None], 0, 255)
         return core.astype(np.float32)
 
+    @cached_property
+    def faces(self) -> list[np.ndarray]:
+        return [self._painted_face(number) for number in range(len(self.stack.colours))]
+
     def _painted_face(self, number: int) -> np.ndarray:
         rip = self.stack.rip
         texture = GRAIN_LEVELS * self._on_canvas(
@@ -322,7 +325,7 @@ class _Drawing:
             alpha[box] = coverage(torn.edge)
             if self.stack.shadow:
                 _lay(cover, BLACK, self._cast(alpha))
-            face = self.face(number)[box]
+            face = self.faces[number][box]
             if self.stack.rip.rim:
                 inner = coverage(torn.edge - torn.rim_width)[..., None]
                 core = self.core[box]

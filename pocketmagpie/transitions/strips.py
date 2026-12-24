@@ -52,24 +52,23 @@ def _part(on: Window, start: float, lasting: float) -> str:
     return f"min(1,max(0,({share}-{start:.6f})/{lasting:.6f}))"
 
 
-def _position(
+def _top(
     on: Window,
     strip: cutting.Strip,
     strips: cutting.Strips,
     start: float,
     ease: Ease,
-) -> tuple[str, str]:
+) -> str:
     travel = strips.travel if strip.from_below else -strips.travel
     arrived = eased_to_the_end(ease, _part(on, start, ARRIVING_TAKES))
     closed = eased_to_the_end(
         "cubic-in-out", _part(on, SETTLES_FROM, CLOSED_BY - SETTLES_FROM)
     )
-    y = (
+    return (
         f"st({ARRIVED},{arrived});st({CLOSED},{closed});"
         f"{-strips.extended}+({travel:.6f})*(1-ld({ARRIVED}))"
         f"+({strip.rest:.6f})*(1-ld({CLOSED}))"
     )
-    return str(strip.left), f"'{y}'"
 
 
 def _piece(on: Window, strip: cutting.Strip, height: int, number: int) -> list[str]:
@@ -161,18 +160,17 @@ def strips(
         chains = ["[b]split[strips_last][strips_next]", *_printed(on, print)]
     else:
         chains = ["[b]split[strips_last][strips_shown]"]
-    mirrored = (cut.height - on.height) // 2
     faces = "".join(f"[strips_{number}_face]" for number in range(count))
     chains.append(
-        f"[strips_shown]pad=w={on.width}:h={cut.height}:x=0:y={mirrored},"
-        f"fillborders=top={mirrored}:bottom={mirrored}:mode=mirror,"
+        f"[strips_shown]pad=w={on.width}:h={cut.height}:x=0:y={cut.extended},"
+        f"fillborders=top={cut.extended}:bottom={cut.extended}:mode=mirror,"
         f"split={count}{faces}"
     )
     under = "a"
     for number, strip in enumerate(cut.lowest_first):
         chains += _piece(on, strip, cut.height, number)
         start = number * (ARRIVED_BY - ARRIVING_TAKES) / (count - 1)
-        x, y = _position(on, strip, cut, start, ease)
+        y = _top(on, strip, cut, start, ease)
         if strip.shadow:
             left = strip.left - cut.margin + cut.fall[0]
             down = cut.fall[1] - cut.margin
@@ -180,13 +178,13 @@ def strips(
                 f"{still_input(on, strip.shadow, 'gbrap')}[strips_{number}_shade]"
             )
             chains.append(
-                f"[{under}][strips_{number}_shade]overlay=x={left}:y='{y[1:-1]}+({down})'"
+                f"[{under}][strips_{number}_shade]overlay=x={left}:y='{y}+({down})'"
                 f":eval=frame:format=gbrp:{_between(on, 0, SHADOW_UNTIL)}"
                 f"[strips_{number}_shaded]"
             )
             under = f"strips_{number}_shaded"
         chains.append(
-            f"[{under}][strips_{number}_piece]overlay=x={x}:y={y}"
+            f"[{under}][strips_{number}_piece]overlay=x={strip.left}:y='{y}'"
             f":eval=frame:format=gbrp[strips_{number}_over]"
         )
         under = f"strips_{number}_over"
