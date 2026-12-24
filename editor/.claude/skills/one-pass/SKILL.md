@@ -28,8 +28,7 @@ do each step; this one says what changes:
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
-- With a reference, first decide whether it is a plan to follow or a standard to reach (brief,
-  section 2). A plan you follow as closely as their answer says (`--follow`, follow-reference).
+- Follow a reference as closely as their words say (brief, section 2; `--follow`, follow-reference).
   If its captions are the song's lyrics, following it is the yes to lyrics on screen.
 - A song that isn't there, or footage that can't be read, stops the work: say what you need.
 

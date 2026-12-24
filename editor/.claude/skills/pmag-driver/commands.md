@@ -942,7 +942,7 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--avoid` (str): People, moments or effects to leave out.
 - `--reference` (str): The name of the reference video, from pmag reference.
 - `--from-reference` (str): What to take from the reference and what to change, such as its pacing and look, but not its text.
-- `--follow` (feel|scenes|exactly): How closely to follow the reference: `feel` for its mood and look, `scenes` for the kinds of scenes and their order too, `exactly` for its cuts, transitions and captions too.
+- `--follow` (feel|scenes|exactly): How closely to follow the reference: `feel` for its look, pace and lettering, `scenes` for the kinds of scenes and their order too, `exactly` for its cuts, transitions and captions too.
 - `--paths` (int range): How many different videos the owner wants to see as rough drafts before they pick one. 0 means not asked yet.
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
 - `--json` (bool): Print a short JSON result.

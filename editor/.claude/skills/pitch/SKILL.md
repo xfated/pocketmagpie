@@ -22,7 +22,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   ones, then those with a saved moment, then the best shots (after `pmag analyse`), so save the
   moments worth planning from before the planner starts.
 - Its message holds the user's own words, word for word, and nothing else but:
-  - the name of the reference, if it is one to follow, and how closely (`follow` in the brief);
+  - the name of the reference, if the brief has one, and how closely (`follow` in the brief);
   - for a further pitch, the sentence each earlier plan is about, and that this one must be a
     different video;
   - when the user asked you to get creative, or the brief's `mood` says so: the
@@ -59,7 +59,7 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 
 - One line: the idea, and its mode (craft).
 - How it opens and how it ends, and which clips carry it.
-- How it follows the reference, if there is one to follow: `from_reference` (follow-reference).
+- How it follows the reference, if there is one: `from_reference` (follow-reference).
 - What carries the video from start to end, in `idea` (up to 600 characters). The `link` of each
   shot (up to 120 characters) says what the move before leaves for it.
 - Pacing: for each change of the song in the reel, its time and what the picture does there
