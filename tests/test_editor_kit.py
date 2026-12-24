@@ -70,6 +70,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "planner": "pitch",
         "builder": "explore",
         "reviewer": "judge-draft",
+        "viewer": "judge-draft",
     }
     assert agent.stem in (SKILLS / guides[agent.stem] / "SKILL.md").read_text()
 
@@ -474,10 +475,20 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
 
 def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():
     judge = kit_text(".claude/skills/judge-draft/SKILL.md")
-    assert "`pmag frames --draft --start 0 --end 3 --count 12 --json;" in judge
-    for text in (judge, kit_text(".claude/agents/reviewer.md")):
+    assert "`pmag frames --draft --whole --json`" in judge
+    assert "no word about the plan, and don't read those stills yourself" in judge
+    assert "not finished while a 6 or more is open" in judge
+    viewer = kit_text(".claude/agents/viewer.md")
+    reviewer = kit_text(".claude/agents/reviewer.md")
+    for text in (viewer, reviewer):
         assert "from 0 (nothing wrong) to 10 (looks broken)" in text
-        assert "worst thing a viewer" in text
+        assert "a viewer" in text
+    assert "Someone will pause this video anywhere." in viewer
+    assert "worst thing a viewer" in reviewer
+    assert front_matter_keys((AGENTS / "viewer.md").read_text())["tools"] == "Read"
+    one_pass = kit_text(".claude/skills/one-pass/SKILL.md")
+    assert "no 6 or more of the last `viewer` is open" in one_pass
+    assert "a `viewer` for each draft" in kit_text("CLAUDE.md")
 
 
 def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():

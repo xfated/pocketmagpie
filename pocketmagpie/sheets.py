@@ -108,6 +108,12 @@ GAP_PIXELS = 4
 MAX_STILLS = 48
 GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
+# A fresh viewer named 13 of 15 known faults from stills this far apart and this large.
+WHOLE_DRAFT_EVERY_SECONDS = 0.25
+WHOLE_DRAFT_SHORT_SIDE = 240
+WHOLE_DRAFT_STILLS_ON_A_SHEET = 16
+WHOLE_DRAFT_SHEET_PIXELS = 1920
+WHOLE_DRAFT_COLUMNS = 8
 
 Picture = NDArray[np.uint8]
 Crop = tuple[int, int, int, int]
@@ -389,6 +395,42 @@ def draft_sheet(
     frames, _, _ = _stills("The draft", fps, total, start, end, count)
     file, times = _video_stills(folder, Path(video), size, fps, frames, "draft")
     return FrameSheet(file=file, length=total, times=times, seconds=[])
+
+
+class WholeDraft(State):
+    files: list[str]
+    length: Seconds
+    every: Seconds
+
+
+def whole_frames(length: Seconds, fps: float) -> list[int]:
+    end = math.ceil(length * fps - 1e-3)
+    times = np.arange(0, length, WHOLE_DRAFT_EVERY_SECONDS)
+    timed = [math.floor(time * fps + 1e-3) for time in times]
+    return sorted({*(frame for frame in timed if frame < end), end - 1})
+
+
+def whole_grid(width: int, height: int) -> tuple[int, tuple[int, int]]:
+    scale = WHOLE_DRAFT_SHORT_SIDE / min(width, height)
+    box = round(width * scale / 2) * 2, round(height * scale / 2) * 2
+    return min(WHOLE_DRAFT_COLUMNS, WHOLE_DRAFT_SHEET_PIXELS // box[0]), box
+
+
+def whole_draft_sheets(folder: Folder) -> WholeDraft:
+    video, size, fps, length = newest_draft(folder)
+    columns, box = whole_grid(size.width, size.height)
+    files = []
+    for number, frames in enumerate(
+        batched(whole_frames(length, fps), WHOLE_DRAFT_STILLS_ON_A_SHEET), 1
+    ):
+        moments = [
+            (video, _moment(frame, fps), f"{frame / fps:.2f}s") for frame in frames
+        ]
+        path = project_folder(folder) / "sheets" / f"draft-whole-{number}.jpg"
+        picture = _sheet(moments, columns, box, columns * box[0])
+        replace_file(path, _jpg(picture))
+        files.append(str(share_sheet(folder, path)))
+    return WholeDraft(files=files, length=length, every=WHOLE_DRAFT_EVERY_SECONDS)
 
 
 def reference_frames(
@@ -1824,7 +1866,10 @@ def _jpg(picture: Picture) -> bytes:
 
 
 def _sheet(
-    moments: list[tuple[Path, float, str]], columns: int, box: tuple[int, int]
+    moments: list[tuple[Path, float, str]],
+    columns: int,
+    box: tuple[int, int],
+    sheet_width: int = SHEET_PIXELS,
 ) -> Picture:
     return _cells(
         [
@@ -1833,6 +1878,7 @@ def _sheet(
         ],
         columns,
         box,
+        sheet_width=sheet_width,
     )
 
 
@@ -1841,12 +1887,13 @@ def _cells(
     columns: int,
     box: tuple[int, int],
     background: int = 0,
+    sheet_width: int = SHEET_PIXELS,
 ) -> Picture:
     width, height = box
-    cell = SHEET_PIXELS // columns
+    cell = sheet_width // columns
     rows = math.ceil(len(cells) / columns)
     tall = rows * (CAPTION_PIXELS + height)
-    sheet = np.full((tall, SHEET_PIXELS, 3), background, np.uint8)
+    sheet = np.full((tall, sheet_width, 3), background, np.uint8)
     for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
         y, x = row * (CAPTION_PIXELS + height), column * cell

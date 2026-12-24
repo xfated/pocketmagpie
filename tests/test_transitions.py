@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 from contracts.checks import rgb_frames
@@ -16,6 +17,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import _dip_out, render_step
 from pocketmagpie.scan import library
+from pocketmagpie.sheets import whole_frames, whole_grid
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then, Window, graph
@@ -292,6 +294,52 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
     assert Path(sheet["file"]).is_file()
     for arguments in (["frames"], ["frames", "c001", "--draft"]):
         assert CliRunner().invoke(app, arguments).exit_code != 0
+
+
+def test_stills_of_the_whole_draft_are_four_a_second_and_end_on_its_last_frame():
+    assert whole_frames(1.1, 30) == [0, 7, 15, 22, 30, 32]
+    assert whole_frames(38 / 30, 30) == [0, 7, 15, 22, 30, 37]
+
+
+@pytest.mark.parametrize(
+    ("draft", "columns", "still"),
+    [
+        ((180, 320), 8, (240, 426)),
+        ((1920, 1080), 4, (426, 240)),
+        ((1080, 1080), 8, (240, 240)),
+    ],
+)
+def test_a_still_of_the_whole_draft_is_240_on_its_short_side(draft, columns, still):
+    assert whole_grid(*draft) == (columns, still)
+
+
+def test_the_whole_draft_comes_on_sheets_of_sixteen_stills(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    plan = [
+        {"clip": "c001", "in": 0, "until": 3},
+        {"clip": "c002", "in": 0.2, "until": 4.5},
+    ]
+    pmag("build", json.dumps({"clips": plan}))
+    answer = pmag("frames", "--draft", "--whole")
+    assert (answer["length"], answer["every"]) == (4.5, 0.25)
+    sizes = [cv2.imread(file).shape[:2] for file in answer["files"]]
+    assert sizes == [(2 * (20 + 426), 8 * 240), (20 + 426, 8 * 240)]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--whole"],
+        ["c001", "--whole"],
+        ["--draft", "--whole", "--start", "0"],
+        ["--draft", "--whole", "--end", "1"],
+        ["--draft", "--whole", "--count", "12"],
+    ],
+)
+def test_the_whole_draft_takes_no_span_and_no_count(folder, arguments):
+    result = CliRunner().invoke(app, ["frames", *arguments])
+    assert result.exit_code == 1
+    assert "--whole" in result.stderr
 
 
 def test_a_start_goes_to_the_source_it_belongs_to():

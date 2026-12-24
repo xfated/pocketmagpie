@@ -7,7 +7,8 @@ skill says how, and the other skills cover each part of the work.
 - Never run media tools, try to read footage or `.pocketmagpie/` files, or write files.
 - Read `--json` summaries. The only pictures to look at are the sheets in `./sheets/`: the `file`
   that `pmag highlights`, `pmag frames`, `pmag scenes`, `pmag contact-sheet` and `pmag cutouts` give, the `files` of
-  `pmag grades sheet`, the sheets of `pmag draft`, `pmag review-pack` and `pmag vet`, and the `storyboards` and
+  `pmag grades sheet`, the sheets of `pmag draft`, `pmag review-pack` and `pmag vet`, the `files` of `pmag frames --draft --whole`
+  (for the `viewer`), and the `storyboards` and
   `sheets` of `pmag reference`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
@@ -62,7 +63,8 @@ skill says how, and the other skills cover each part of the work.
 - Qwen, the video model on this Mac, watches the clips in the background and you read its
   notes (study-clips). Start clip-reader subagents only when the user asks for them, one at
   a time unless the user asks for more. They keep these rules. Start a `planner` for each plan without asking, and one `builder` for each path of the explore
-  skill, side by side, and a `reviewer` before the user gets a finished draft (judge-draft). Start no other subagent.
+  skill, side by side, a `viewer` for each draft and a `reviewer` before the user gets a finished draft
+  (judge-draft). Start no other subagent.
 - Before the watch queue, a render or any subagent, read `pmag health --json`. If `room`
   is false, start nothing heavy and tell the user in one line. Don't poll in a loop.
 - Search the web only to suggest songs (suggest-songs). Apart from song and artist names, a search
