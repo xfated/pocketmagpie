@@ -726,7 +726,7 @@ app = typer.Typer(
     invoke_without_command=True,
     add_completion=False,
     # Rich pads each line to the full width and drops [x, y] as its own markup, and
-    # Click cuts the summaries of commands to fit the width.
+    # Click wraps help to fit the width.
     rich_markup_mode="rich" if AT_A_TERMINAL else None,
     context_settings={} if AT_A_TERMINAL else {"terminal_width": UNWRAPPED_COLUMNS},
 )
