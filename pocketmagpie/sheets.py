@@ -28,7 +28,18 @@ from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, measure_tone
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size, surround_for
-from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved, rounded
+from pocketmagpie.cutouts import (
+    HALF,
+    CutoutsReport,
+    IouSpread,
+    Of,
+    Point,
+    Unjudged,
+    exact_box,
+    load_saved,
+    made_when_missing,
+    rounded,
+)
 from pocketmagpie.edit import (
     clip_and_file,
     moves_past_the_picture,
@@ -37,6 +48,7 @@ from pocketmagpie.edit import (
 )
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
+from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn, shown_by
 from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
@@ -104,7 +116,6 @@ from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
 GAP_PIXELS = 4
-MAX_STILLS = 48
 GRADE_COLUMNS = 6
 STILL_COUNT_ROUNDING = 1e-6
 # On a 22 s reel with 10 known faults, a fresh viewer rated 8 as serious from stills
@@ -120,6 +131,18 @@ Crop = tuple[int, int, int, int]
 SavedSubjects = Mapping[str, Sequence[Sequence[Subject]]]
 
 
+class UncheckedCutout(State):
+    id: str
+    clip: str
+    start: Seconds
+    end: Seconds
+    of: Of
+    at: Point | None
+    sheet: str
+    empty_share: float
+    jump: IouSpread | None
+
+
 class FrameSheet(State):
     file: str
     length: float
@@ -127,6 +150,30 @@ class FrameSheet(State):
     seconds: list[dict[str, float]]
     taken: str | None = Field(default=None, exclude_if=lambda taken: taken is None)
     next: str | None = Field(default=None, exclude_if=lambda step: step is None)
+    cutouts: list[UncheckedCutout] = Field(
+        default_factory=list, exclude_if=lambda cutouts: not cutouts
+    )
+
+
+def unchecked_cutouts(
+    folder: Folder, unjudged: Mapping[str, Unjudged]
+) -> list[UncheckedCutout]:
+    return [_unchecked(folder, id, each) for id, each in unjudged.items()]
+
+
+def _unchecked(folder: Folder, id: str, cutout: Unjudged) -> UncheckedCutout:
+    report = cutout.report
+    return UncheckedCutout(
+        id=id,
+        clip=report.clip,
+        start=report.start,
+        end=report.end,
+        of=report.of,
+        at=cutout.at,
+        sheet=str(cutout_sheet(folder, report)),
+        empty_share=report.empty_share,
+        jump=report.jump,
+    )
 
 
 def _wall_time_where_filmed(file: File) -> str | None:
@@ -178,10 +225,10 @@ def _stills(
             "long. Fix: change --start or --end."
         )
     last = max(first, math.ceil(end * fps - 1e-3) - 1)
-    frames = np.linspace(first, last, min(count, last - first + 1)).round()
+    frames = evenly_drawn(first, last, count)
     return Stills(
         [float(frame) for frame in frames],
-        [round(float(frame) / fps, 3) for frame in frames],
+        [round(frame / fps, 3) for frame in frames],
         frames[-1] == frame_count - 1,
     )
 
@@ -401,7 +448,7 @@ def draft_sheet(
 ASK_A_VIEWER = (
     "Whoever built a move passes its own faults. Before you call it done, start a new "
     "viewer with only these files, no word about the plan, and fix every 6 and up that "
-    "the plan doesn't ask for."
+    "the plan doesn't ask for. Then draw what you fixed again, for another new viewer."
 )
 EDIT_STILLS_HOLD_THE_RENDER_LOCK = (
     "pmag frames is drawing stills of the edit. Fix: try again in a moment"
@@ -418,10 +465,12 @@ def edit_sheet(
     wanted = [int(frame) for frame in frames]
     most_columns, box = whole_grid(size.width, size.height)
     columns = min(most_columns, len(wanted))
+    moves = shown_by(folder, cut, wanted)
     step = render_step(folder, final=False)
     with (
         cancellable(step.stamps),
         render_lock(folder, step, EDIT_STILLS_HOLD_THE_RENDER_LOCK),
+        made_when_missing() as unjudged,
     ):
         stills = reel_frames(folder, cut, size.format, wanted)
         moments = [
@@ -434,8 +483,14 @@ def edit_sheet(
     )
     name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
     file = write_sheet(folder, name, picture)
+    note_drawn(folder, moves)
     return FrameSheet(
-        file=file, length=total, times=times, seconds=[], next=ASK_A_VIEWER
+        file=file,
+        length=total,
+        times=times,
+        seconds=[],
+        next=ASK_A_VIEWER,
+        cutouts=unchecked_cutouts(folder, unjudged),
     )
 
 
@@ -476,7 +531,7 @@ def whole_draft_sheets(folder: Folder) -> WholeDraft:
         files=files,
         length=length,
         every=WHOLE_DRAFT_EVERY_SECONDS,
-        next=ASK_A_VIEWER,
+        next=f"{ASK_A_VIEWER} A whole draft gets at most three viewers.",
     )
 
 
