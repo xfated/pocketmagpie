@@ -1350,6 +1350,16 @@ def _matte_over_problem(each: Laid) -> str | None:
     return None
 
 
+def _soft_problem(each: Laid) -> str | None:
+    fixed = "window" if each.window else "matte_over frame"
+    if each.box.soft and (each.window or each.matte_over == "frame"):
+        return (
+            f"soft in the box is not allowed with {fixed}, whose picture and edge "
+            f"can't blur together. Fix: leave out soft, or {fixed}"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("rotation", "motion_blur"):
@@ -1415,6 +1425,7 @@ def _inset(
         or _matte_over_problem(each)
         or _shadow_problem(each)
         or _outline_problem(each)
+        or _soft_problem(each)
     ):
         return refuse(problem)
     each = _held(each, file)

@@ -2,7 +2,7 @@ import math
 from typing import NamedTuple
 
 from pocketmagpie.effects.base import LARGEST_SIGMA, shown_at
-from pocketmagpie.insets import POSITION, ROTATION, InsetBox
+from pocketmagpie.insets import POSITION, ROTATION, ROUNDING_NOISE, SOFT, InsetBox
 from pocketmagpie.keys import expression, moved_in_a_frame, on_frames, sendcmd_script
 from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
 
@@ -26,7 +26,10 @@ def deviations(
         )
     )
 
-    def on(number: int) -> Deviations:
+    soft = on_frames(box.soft, fps, SOFT)
+    out_of_focus = [soft(frame) * frame_size[1] for frame in frames]
+
+    def moving(number: int) -> Deviations:
         wide, high = (
             moved_in_a_frame(way, number) * box.motion_blur for way in (across, down)
         )
@@ -34,7 +37,12 @@ def deviations(
             return 0, 0
         return abs(wide) / math.sqrt(12), abs(high) / math.sqrt(12)
 
-    return [on(number) for number in range(len(frames))]
+    return [
+        (math.hypot(wide, spread), math.hypot(high, spread))
+        for (wide, high), spread in zip(
+            map(moving, range(len(frames))), out_of_focus, strict=True
+        )
+    ]
 
 
 class Canvas(NamedTuple):
@@ -64,9 +72,29 @@ class Canvas(NamedTuple):
         wide, high = self.size(picture)
         return (
             f",format=gbrap,pad=w={wide}:h={high}:x='(ow-iw)/2':y='(oh-ih)/2':"
-            "color=black@0:eval=frame,premultiply=inplace=1"
+            f"color=black@0:eval=frame{self._carried_on_past_the_frame(picture)},premultiply=inplace=1"
             f"{self._turned(shown)}{self._blurred(shown, name)},unpremultiply=inplace=1"
         )
+
+    def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
+        placed = self.box.x, self.box.y, self.box.scale, self.box.rotation
+        if (
+            not self.box.soft
+            or self.turns
+            or any(isinstance(each, list) for each in placed)
+        ):
+            return ""
+        left, top, right, bottom = self.box.still_edges()
+        wide, high = self.size(picture)
+        across, down = (wide - picture[0]) // 2, (high - picture[1]) // 2
+        cut_off = {
+            "left": across * (left <= ROUNDING_NOISE),
+            "right": across * (right >= 1 - ROUNDING_NOISE),
+            "top": down * (top <= ROUNDING_NOISE),
+            "bottom": down * (bottom >= 1 - ROUNDING_NOISE),
+        }
+        sides = ":".join(f"{side}={pixels}" for side, pixels in cut_off.items())
+        return f",fillborders={sides}:mode=smear"
 
     def _turned(self, shown: range) -> str:
         if not self.turns:

@@ -2044,14 +2044,15 @@ def build(
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
     flash, shadow, paint, outline, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
-    {x, y, width, height, scale, opacity, rotation, motion_blur}: x and y are the centre
+    {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
     side. x, y, scale, opacity and rotation can be keys in reel times. `rotation` is
     degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y
     turn with the box. `motion_blur` blurs the box along the movement of its keyed x and
     y (scale and rotation do not smear): the part of a frame that the shutter is open, 0
     (default) to 1, 0.5 as on a film camera; a slanted movement blurs softer, on both
-    axes. The box's `rest` {x, y, scale} is written by
+    axes. `soft` puts the inset out of focus with its edge and shadow, as a part of the
+    frame's height (0 to 0.1, or keys in reel times). The box's `rest` {x, y, scale} is written by
     pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
