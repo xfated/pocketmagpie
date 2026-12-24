@@ -55,7 +55,7 @@ class Pacing(State):
         Fraction,
         Field(
             alias="from",
-            description="How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.",
+            description="How far open the matte is when the window starts, 0 to 1. The same as to: it stands still. Tiles: the share of tiles already open.",
         ),
     ] = PACE.from_
     to: Annotated[
@@ -67,10 +67,10 @@ class Pacing(State):
 
     @model_validator(mode="after")
     def _starts_before_it_stops(self) -> Self:
-        if self.from_ >= self.to:
+        if self.from_ > self.to:
             raise ValueError(
-                f"from {self.from_:g} must be less than to {self.to:g}. "
-                "Fix: set from below to, and use way close to run backwards"
+                f"from {self.from_:g} must not be more than to {self.to:g}. "
+                "Fix: swap them, and use way close to run backwards"
             )
         return self
 

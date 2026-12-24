@@ -529,7 +529,7 @@ def prepare(
             timed = played(playback, span, fps, timing.run_up(playback, first))
         if making:
             timed, prepared = f"{prepared}{timed}", ""
-    if stabilising:
+    if stabilising and not plate:
         timed += stabilised(stabilising, first, prepared)
     shown = geometry(
         folder,

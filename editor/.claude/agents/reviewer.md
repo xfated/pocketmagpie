@@ -19,9 +19,12 @@ starts with `pmag --track <id>`.
 3. Look closely at every join and every main move with `pmag frames --draft --start <s> --end <s>
    --count <n> --json`. For anything that moves, ask for as many stills as there are frames in that time (at
    most 48), because a jerk hides between stills that are far apart.
-4. Look for faults of four kinds:
+4. For each stretch, name the worst thing a viewer who pauses there would see, from 0 (nothing wrong) to 10
+   (looks broken), also when it may be meant. Report what is 6 or more, and a lower one that hurts a main
+   move. Look for faults of four kinds:
    - **Clean**: rough or flickering edges, holes and leftovers in a cut-out, something pasted on that
-     doesn't share the light or sharpness of its scene, words that can't be read, bars, stretched
+     doesn't share the light or sharpness of its scene, a doubled or see-through object, a body cut off
+     flat, stray lines or flat patches of colour, words that can't be read, bars, stretched
      edges, a face or subject cut off.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).

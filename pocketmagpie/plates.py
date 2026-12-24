@@ -1,4 +1,5 @@
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
+from itertools import batched
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
@@ -6,7 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie import shape_follow
+from pocketmagpie import camera_hold, shape_follow
 from pocketmagpie.cutouts import (
     SavedCutouts,
     cut_out_hash,
@@ -17,6 +18,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.layers import cached_layer, layer_path
 from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import ready_proxy
+from pocketmagpie.settling import Deep, Gray, Mask, median_of_seen, settle
 from pocketmagpie.state import Seconds, UserError
 from pocketmagpie.tools import run_tool
 from pocketmagpie.zones import Filmed, cut_out_of_shot
@@ -40,17 +42,13 @@ MOST_UNSEEN = 0.02
 # In a MOV with open GOPs, a seek to a frame just before a keyframe lands on that keyframe.
 # Starting from a keyframe also finds the frame that a long gap holds on to.
 SEEK_EARLIER_SECONDS = 1
+MID_GRAY = 1 << 15
 LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
-ROWS_AT_A_TIME = 128
 FILL_RADIUS = 5
 PIXELS = "gbrp16le"
-BRIGHTEST = 65535
 UNLIKE = "the picture is unlike the rest of the shot"
 
-Mask = NDArray[np.bool_]
-Deep = NDArray[np.uint16]
-Gray = NDArray[np.uint8]
 Points = NDArray[np.float32]
 
 
@@ -78,14 +76,76 @@ class PixelBox(NamedTuple):
         return picture[..., rows, self.left : self.left + self.wide]
 
 
+class HeldView(NamedTuple):
+    moment: str
+    enlarge: float
+    picture: Callable[[], Gray]
+
+
+class _HeldCamera:
+    def __init__(self, filmed: Filmed, view: HeldView) -> None:
+        self._filmed = filmed
+        self._enlarge = view.enlarge
+        held = view.picture()
+        self._size = held.shape[1], held.shape[0]
+        self._scene = camera_hold.Scene(held)
+        self._moves: dict[int, camera_hold.Similarity | None] = {}
+
+    def look_at(self, frames: Iterable[int]) -> None:
+        new = sorted(set(frames) - self._moves.keys())
+        for some in batched(new, MOST_SAMPLES):
+            pictures = _proxy_grays(self._filmed, some, self._size)
+            for frame, picture in zip(some, pictures, strict=False):
+                self._moves[frame] = self._scene.seen_in(picture)
+
+    def sees(self, frame: int) -> bool:
+        return self._moves.get(frame) is not None
+
+    def as_held[Kind: (np.uint8, np.uint16)](
+        self,
+        picture: NDArray[Kind],
+        frame: int,
+        size: tuple[int, int],
+        box: PixelBox | None = None,
+        *,
+        flags: int = cv2.INTER_NEAREST,
+    ) -> NDArray[Kind]:
+        moved = self._moves[frame]
+        assert moved is not None
+        box = box or PixelBox(0, 0, *size)
+        moved = np.column_stack([moved[:, :2], moved[:, 2] * size[0] / self._size[0]])
+        held_to_picture = camera_hold.held_points_in_the_picture(
+            moved, size, self._enlarge
+        )
+        held_to_picture[:, 2] += held_to_picture[:, :2] @ (box.left, box.top)
+        drawn = cv2.warpAffine(
+            picture,
+            held_to_picture,
+            (box.wide, box.high),
+            flags=flags | cv2.WARP_INVERSE_MAP,
+        )
+        return np.asarray(drawn, picture.dtype)
+
+
 class _CutObject(NamedTuple):
     cut_out: SavedCutouts
     size: tuple[int, int]
     grow: float
+    camera: _HeldCamera | None = None
 
     def covers(self, frame: int, further: float = 0) -> Mask:
         matte = resized(self.cut_out.matte(self.cut_out.number_of(frame)), self.size)
-        return np.asarray(grown_matte(matte, self.grow + further) > 0)
+        grown = np.asarray(grown_matte(matte, self.grow + further) > 0)
+        if self.camera is None:
+            return grown
+        return self.camera.as_held(grown.astype(np.uint8), frame, self.size) > 0
+
+    def beyond_the_picture(self, frame: int) -> Mask:
+        if self.camera is None:
+            return np.zeros(self.size[::-1], bool)
+        gray = np.full(self.size[::-1], MID_GRAY, np.uint16)
+        held = self.camera.as_held(gray, frame, self.size, flags=cv2.INTER_CUBIC)
+        return np.asarray(held != MID_GRAY)
 
 
 class _Views(NamedTuple):
@@ -100,6 +160,7 @@ def clean_plate(
     empty: tuple[Seconds, Seconds] | None,
     needed: Collection[int],
     source: Source,
+    held: HeldView | None = None,
 ) -> Path:
     cut_out = cut_out_of_shot(filmed, thing)
     of_shot = _spread(_frames_between(filmed, filmed.in_, filmed.out))
@@ -112,13 +173,20 @@ def clean_plate(
         [filmed.file.id, stat.st_size, source.clip_starts_at, source.to_rgb],
         source.size,
         [of_shot, of_empty, sorted(needed)],
+        *([[held.moment, held.enlarge]] if held else []),
     ]
     cache = filmed.folder.state / "cache/effects/plates"
     path = layer_path(cache, "plate", made_from)
     if path.exists():
         return path
-    cut_object = _CutObject(load_saved(cut_out), filmed.size, thing.grow + thing.soft)
-    views = _lined_up(filmed, cut_object, of_shot, of_empty)
+    camera = _HeldCamera(filmed, held) if held else None
+    cut_object = _CutObject(
+        load_saved(cut_out), filmed.size, thing.grow + thing.soft, camera
+    )
+    if camera:
+        views = _held_views(filmed, camera, of_shot, of_empty, needed)
+    else:
+        views = _lined_up(filmed, cut_object, of_shot, of_empty)
     plate = _painted(filmed, cut_object, views, needed, source)
     return cached_layer(
         "plate", made_from, [plate.tobytes()], source.size, filmed.rate, cache, PIXELS
@@ -193,12 +261,16 @@ def picture_at(source: Source, rate: float, frame: int) -> NDArray[np.uint8]:
 
 
 def _grays(filmed: Filmed, frames: Sequence[int]) -> Gray:
-    width, height = filmed.size
+    pictures = _proxy_grays(filmed, frames, filmed.size)
+    return np.stack([_without_grain(picture) for picture in pictures])
+
+
+def _proxy_grays(filmed: Filmed, frames: Sequence[int], size: tuple[int, int]) -> Gray:
+    width, height = size
     proxy = ready_proxy(filmed.folder, filmed.file)
     scaled = f"scale={width}:{height}:flags=area"
     raw = _decoded(proxy, 0, filmed.rate, frames, scaled, "gray")
-    pictures = np.frombuffer(raw, np.uint8).reshape(-1, height, width)
-    return np.stack([_without_grain(picture) for picture in pictures])
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
 
 def _without_grain(picture: Gray) -> Gray:
@@ -222,6 +294,25 @@ def _clear_corners(picture: Gray, covered: Mask) -> Points:
 def _pixels(points: Points) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
     across, down = points.reshape(-1, 2).astype(np.intp).T
     return down, across
+
+
+def _held_views(
+    filmed: Filmed,
+    camera: _HeldCamera,
+    of_shot: list[int],
+    of_empty: list[int] | None,
+    needed: Collection[int],
+) -> _Views:
+    camera.look_at([*of_shot, *(of_empty or []), *needed])
+    shot = [frame for frame in of_shot if camera.sees(frame)]
+    background = [frame for frame in of_empty or shot if camera.sees(frame)]
+    if not shot:
+        _refuse_unseen_place(filmed, "in the shot", "hold a moment closer to it")
+    if not background:
+        advice = "hold a moment closer to empty, or choose another empty"
+        _refuse_unseen_place(filmed, "during settings.empty", advice)
+    still = shot[_usual_light(_grays(filmed, shot))]
+    return _Views(still, background, bool(of_empty))
 
 
 def _lined_up(
@@ -297,10 +388,19 @@ def _lit_as(still: Gray, picture: Gray, points: Points) -> Gray:
     return np.asarray(lit.clip(0, 255), np.uint8)
 
 
+def _refuse_unseen_place(filmed: Filmed, when: str, advice: str) -> NoReturn:
+    raise UserError(
+        f"erase: {filmed.file.clip} shows too little {when} of what its camera sees at "
+        f"steady.hold. Fix: {advice}"
+    )
+
+
 def _refuse_unsteady(filmed: Filmed, what: str, frame: int, where: str) -> NoReturn:
     raise UserError(
         f"erase: {what} in {filmed.file.clip} at {frame / filmed.rate:.2f} s, so the "
-        "background behind the object may not line up. Fix: use a shot from a camera "
+        "background behind the object may not line up. Fix: hold the camera still with "
+        'steady {"hold": seconds of the clip}, which a frozen or reversed shot '
+        "can't have, use a shot from a camera "
         f"that stands still, or make {where} a shorter stretch where it does"
     )
 
@@ -312,6 +412,26 @@ def _in_rgb(source: Source, rate: float, frames: Sequence[int], box: PixelBox) -
     return np.frombuffer(raw, "<u2").reshape(-1, 3, box.high, box.wide)
 
 
+def _seen_in_rgb(
+    source: Source,
+    rate: float,
+    frames: Sequence[int],
+    box: PixelBox,
+    camera: _HeldCamera | None,
+) -> Deep:
+    if camera is None:
+        return _in_rgb(source, rate, frames, box)
+    whole = PixelBox(0, 0, *source.size)
+    held = np.empty((len(frames), 3, box.high, box.wide), np.uint16)
+    for number, frame in enumerate(frames):
+        [picture] = _in_rgb(source, rate, [frame], whole)
+        for channel, drawn in zip(picture, held[number], strict=True):
+            drawn[:] = camera.as_held(
+                channel, frame, source.size, box, flags=cv2.INTER_CUBIC
+            )
+    return held
+
+
 def _painted(
     filmed: Filmed,
     cut_object: _CutObject,
@@ -320,8 +440,11 @@ def _painted(
     source: Source,
 ) -> Deep:
     whole = PixelBox(0, 0, *source.size)
-    plate: Deep = _in_rgb(source, filmed.rate, [views.still], whole)[0].copy()
-    shown = np.logical_or.reduce([cut_object.covers(frame) for frame in needed])
+    camera = cut_object.camera
+    [still] = _seen_in_rgb(source, filmed.rate, [views.still], whole, camera)
+    plate: Deep = still.copy()
+    seen = [frame for frame in needed if camera is None or camera.sees(frame)]
+    shown = np.logical_or.reduce([cut_object.covers(frame) for frame in seen])
     if not shown.any():
         return plate
     box = _box_around(shown, source.size)
@@ -333,18 +456,23 @@ def _painted(
         return box.of(full) > 0
 
     def hidden_on(frame: int) -> Mask:
-        return in_box(cut_object.covers(frame, CLEAR_OF_THE_OBJECT))
+        covered = cut_object.covers(frame, CLEAR_OF_THE_OBJECT)
+        return in_box(covered | cut_object.beyond_the_picture(frame))
 
-    samples = _in_rgb(source, filmed.rate, views.background, box)
-    nothing = np.zeros((box.high, box.wide), bool)
+    samples = _seen_in_rgb(source, filmed.rate, views.background, box, camera)
     covered = np.stack(
         [
-            nothing if views.empty else hidden_on(frame)
+            in_box(cut_object.beyond_the_picture(frame))
+            if views.empty
+            else hidden_on(frame)
             for frame in views.background[: len(samples)]
         ]
     )
     here = box.of(plate)
-    unseen = _put_in_background(here, samples, covered, hidden_on(views.still))
+    hidden_here = hidden_on(views.still)
+    if camera:
+        settle(samples, covered, here, hidden_here)
+    unseen = _put_in_background(here, samples, covered, hidden_here)
     wanted = in_box(shown)
     unseen &= wanted
     _refuse_unseen(filmed, float(unseen.sum()) / float(wanted.sum()))
@@ -359,7 +487,7 @@ def _put_in_background(
         _light_change(sample, here, hidden | hidden_here)
         for sample, hidden in zip(samples, covered, strict=True)
     ]
-    background, unseen = _median_of_seen(samples, covered, np.stack(lights))
+    background, unseen = median_of_seen(samples, covered, np.stack(lights))
     here[:] = np.where(unseen, here, background)
     return unseen
 
@@ -395,25 +523,6 @@ def _light_change(sample: Deep, still: Deep, hidden: Mask) -> NDArray[np.int32]:
         return np.zeros(3, np.int32)
     change = still[:, *every].astype(np.int32) - sample[:, *every]
     return np.asarray(np.median(change[:, free], axis=1), np.int32)
-
-
-def _median_of_seen(
-    samples: Deep, covered: Mask, lights: NDArray[np.int32]
-) -> tuple[Deep, Mask]:
-    background = np.zeros(samples.shape[1:], np.uint16)
-    times_seen = (~covered).sum(axis=0)
-    for top in range(0, samples.shape[2], ROWS_AT_A_TIME):
-        rows = slice(top, top + ROWS_AT_A_TIME)
-        lit = samples[:, :, rows] + lights[:, :, None, None]
-        lit = np.clip(lit, 0, BRIGHTEST)
-        hidden = np.broadcast_to(covered[:, None, rows], lit.shape)
-        ordered = np.sort(np.where(hidden, BRIGHTEST + 1, lit), axis=0)
-        seen = np.maximum(times_seen[None, None, rows], 1)
-        seen = np.broadcast_to(seen, (1, *ordered.shape[1:]))
-        low = np.take_along_axis(ordered, (seen - 1) // 2, axis=0)[0]
-        high = np.take_along_axis(ordered, seen // 2, axis=0)[0]
-        background[:, rows] = np.minimum((low + high) // 2, BRIGHTEST)
-    return background, times_seen == 0
 
 
 def _refuse_unseen(filmed: Filmed, share: float) -> None:
