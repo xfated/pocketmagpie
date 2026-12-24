@@ -92,8 +92,8 @@ class Layer(NamedTuple):
     file: File
     first: int
     stop: int
+    playback: Playback
     stabilising: Stabilising | None = None
-    follow: FollowPath = ()
     number: int = 0
     carried_by: CarryingShot | None = None
 
@@ -1477,7 +1477,7 @@ def _chain(
         scene.fps,
         scene.look,
         scene.final,
-        inset.playback._replace(follow=layer.follow),
+        layer.playback,
         (skipped, frames),
         inset.gamma,
         inset.moves,
@@ -1741,7 +1741,8 @@ def fed(on: Placed, fps: float) -> Fed:
     if inset.freeze:
         return Fed(inset.in_, on.layer.file, 0.0, 1)
     stabilising = on.layer.stabilising
-    offset = seek(inset.playback, span, fps, inset.out - inset.in_, stabilising)
+    footage = inset.out - inset.in_
+    offset = seek(on.layer.playback, span, fps, footage, stabilising)
     return Fed(inset.in_, on.layer.file, offset, inset.speed, stabilising)
 
 
@@ -1770,6 +1771,7 @@ def layers_of(
                 files[inset.file],
                 first,
                 min(stop, total_frames),
+                inset.playback,
                 number=number,
             )
         )

@@ -6,9 +6,11 @@ import cv2
 import numpy as np
 import pytest
 from helpers import disc_clip, pmag, song_and_lengths
+from typer.testing import CliRunner
 
 from pocketmagpie import timing
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
 
@@ -47,8 +49,13 @@ def disc_edges(video):
     return np.array(edges)
 
 
-def drafted(*clips):
-    pmag("build", json.dumps({"clips": list(clips)}))
+def full_frame_inset(**more):
+    box = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
+    return {"clip": "c001", "in": 0.3, "from": 0, "to": 1, "box": box, **more}
+
+
+def drafted(*clips, insets=()):
+    pmag("build", json.dumps({"clips": list(clips), "insets": list(insets)}))
     made = pmag("render", "--draft")
     return Path(made["files"][0]), made["warnings"]
 
@@ -117,3 +124,45 @@ def test_a_draft_makes_the_pictures_of_a_slow_shot_once(folder):
     reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
+
+
+def test_a_slow_inset_moves_in_every_frame_and_says_so(folder):
+    video, warnings = drafted(shot(), insets=[full_frame_inset(speed=0.5)])
+    edges = disc_edges(video)
+    scale = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_HEIGHT) / 360
+    moves_evenly(edges, DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale)
+    assert "Inset 1 is too slow" in " ".join(warnings)
+
+
+def test_a_still_of_a_slow_inset_shows_what_the_video_shows(folder):
+    video, _ = drafted(shot(), insets=[full_frame_inset(speed=0.5)])
+    edges = disc_edges(video)
+    cut = load_revision(folder)
+    stills = reel_frames(folder, cut, "reels_vertical", [7, 20])
+    for frame, still in stills.items():
+        assert disc_edges(still.video)[still.frame] == pytest.approx(
+            edges[frame], abs=2
+        )
+
+
+def test_a_steadied_slow_inset_moves_in_most_frames(folder):
+    steady = {"smoothing": 0.1, "edges": "black"}
+    inset = full_frame_inset(speed=0.5, steady=steady)
+    video, _ = drafted(shot(), insets=[inset])
+    assert (np.diff(disc_edges(video)) != 0).mean() > 0.8
+
+
+def test_a_slow_reversed_inset_is_refused(folder):
+    inset = full_frame_inset(speed=0.5, reverse=True)
+    edit = json.dumps({"clips": [shot()], "insets": [inset]})
+    result = CliRunner().invoke(app, ["build", edit])
+    assert result.exit_code != 0
+    assert "the slowest speed of c001 is 1" in result.output + result.stderr
+
+
+def test_a_slow_inset_does_not_stop_where_the_shot_under_it_is_cut(folder):
+    under = [shot(0.5), shot(1, start=0.5)]
+    video, _ = drafted(*under, insets=[full_frame_inset(speed=0.5)])
+    scale = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_HEIGHT) / 360
+    step = DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale
+    moves_evenly(disc_edges(video), step)

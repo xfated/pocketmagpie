@@ -563,7 +563,7 @@ def _stabilising(
     direct = reads_original(file, final)
     path = original(folder, file) if direct else ready_proxy(folder, file)
     making = False
-    if isinstance(shown, Clip) and makes_pictures(shown, file, fps):
+    if makes_pictures(shown, file, fps):
         making = True
         run_up = timing.run_up(_making(shown, file, fps), reading.first)
         reading = reading._replace(first=reading.first - run_up)
@@ -717,12 +717,19 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         _with_stabilising(
             folder,
             final,
-            _with_follow(layer, cut, (width, height), name, mode),
+            _with_playback(layer, cut, (width, height), name, mode, style.fps),
             style.fps,
         )
         for layer in compose.layers_of(
             cut.insets, files, style.fps, total_frames, warnings
         )
+    ]
+    warnings += [
+        f"Inset {layer.number} is too slow for the {style.fps:g} pictures per second "
+        f"of {name}, so pmag makes the pictures in between. Look for "
+        "smears where something moves fast."
+        for layer in layers
+        if layer.playback.making_run_up
     ]
     for clip in cut.clips:
         file = files[clip.file]
@@ -870,13 +877,13 @@ def _stills_of_piece(
     return found
 
 
-def too_slow(clip: Clip, file: File, fps: float) -> bool:
+def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
     assert file.video
-    return timing.slowest(clip.speed) < slowest(file.video, fps) / TOLERANCE
+    return timing.slowest(shown.speed) < slowest(file.video, fps) / TOLERANCE
 
 
-def makes_pictures(clip: Clip, file: File, fps: float) -> bool:
-    return not (clip.freeze or clip.reverse) and too_slow(clip, file, fps)
+def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
+    return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
 def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float:
@@ -884,14 +891,14 @@ def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float
     return fps / (file.video.fps * timing.slowest(shown.speed))
 
 
-def _making(clip: Clip, file: File, fps: float) -> Playback:
-    if not makes_pictures(clip, file, fps):
-        return clip.playback
-    frames = _reel_frames_a_picture(clip, file, fps)
-    speed_before_in = -timing.clip_time(clip.speed, -1)
-    return clip.playback._replace(
+def _making(shown: Clip | Inset, file: File, fps: float) -> Playback:
+    if not makes_pictures(shown, file, fps):
+        return shown.playback
+    frames = _reel_frames_a_picture(shown, file, fps)
+    speed_before_in = -timing.clip_time(shown.speed, -1)
+    return shown.playback._replace(
         making_run_up=math.ceil(timing.PICTURES_OF_RUN_UP * frames),
-        frames_before_in=math.ceil(clip.in_ / speed_before_in * fps),
+        frames_before_in=math.ceil(shown.in_ / speed_before_in * fps),
     )
 
 
@@ -974,12 +981,13 @@ def followed(
     )
 
 
-def _with_follow(
+def _with_playback(
     layer: compose.Layer,
     cut: Revision,
     frame: tuple[int, int],
     name: str,
     shot_mode: Mode,
+    fps: float,
 ) -> compose.Layer:
     inset = layer.inset
     width, height = (
@@ -989,7 +997,8 @@ def _with_follow(
     path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
-    return layer._replace(follow=path)
+    playback = _making(inset, layer.file, fps)._replace(follow=path)
+    return layer._replace(playback=playback)
 
 
 def _carried_by_its_shot(
