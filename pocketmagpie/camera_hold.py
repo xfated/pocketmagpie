@@ -18,7 +18,7 @@ MOST_PIXELS_OFF = 3.0
 FEWEST_POINTS = 25
 
 
-class _Scene:
+class Scene:
     def __init__(self, held: Gray) -> None:
         self.finder = cv2.SIFT.create(MOST_POINTS)
         self.matcher = cv2.BFMatcher()
@@ -49,8 +49,17 @@ class _Scene:
         return np.asarray(moved, dtype=np.float64)
 
 
+def held_points_in_the_picture(
+    moved: Similarity, size: tuple[int, int], enlarge: float
+) -> Similarity:
+    middle = np.array(size) / 2
+    turned = moved[:, :2] / enlarge
+    start = moved[:, :2] @ middle + moved[:, 2] - turned @ middle
+    return np.column_stack([turned, start])
+
+
 def moves_from(held: Gray, pictures: Gray) -> NDArray[np.float64]:
-    scene = _Scene(held)
+    scene = Scene(held)
     height, width = held.shape
     middle = np.array([width / 2, height / 2])
     found = []

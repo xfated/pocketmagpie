@@ -1766,7 +1766,7 @@ Examples:
 
 ### erase
 
-Take a person or a thing out of the shot: the background behind it, seen in other frames of the clip, is put in its place. The camera must stand still, the background must be free at some time, and one good cut-out must cover the shot. List it before the shot's other effects: it also covers what was drawn there earlier.
+Take a person or a thing out of the shot: the background behind it, seen in other frames of the clip, is put in its place. The camera must stand still, or the shot must have steady with hold, the background must be free at some time, and one good cut-out must cover the shot. List it before the shot's other effects: it also covers what was drawn there earlier.
 
 - `object` (required): {"$ref": "#/$defs/ErasedObject", "description": "{at, of, guess, also, without, soft, grow}: what to take out. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. A shadow or a reflection stays unless the cut-out holds it (also)."}
 - `empty`: {"anyOf": [{"$ref": "#/$defs/Stretch"}, {"type": "null"}], "default": null, "description": "[from, to] in seconds of the clip when the place is free, for an object that stays in front of the same place all through the shot."}
