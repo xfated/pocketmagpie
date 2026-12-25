@@ -69,7 +69,6 @@ moments got a sound and ask how they sound.
 
 | For | Read |
 |---|---|
-| which moves could make the video's star bigger, in pictures | `menu.md` |
 | any sound: the kit of 320 effects, the kinds you can make, recordings, copying a reference's sounds | `sounds.md` |
 | anything with a cut-out, an `object` or a `subject` matte | `cut-outs.md` |
 | the joins of 1 to 3 seconds | `joins.md` |

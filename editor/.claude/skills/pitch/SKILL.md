@@ -37,8 +37,8 @@ list holds, so the plan is made by someone who hasn't seen it.
 
 Read the plan with `pmag plan show <id> --json`. The planner has already refined it with the taste
 notes. Read them too (`pmag taste --json`), only to choose what the plan leaves open and to avoid what
-the user dislikes. Then open the effects skill, look at its picture menu (`menu.md`) with the plan's goal in
-mind, and go through the plan move by move. For each one write
+the user dislikes. Then open the effects skill and its picture menu (`menu.md`), and go
+through the plan move by move. For each one write
 down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
 pictures and animated positions combine into most of what a plan can ask for.
 

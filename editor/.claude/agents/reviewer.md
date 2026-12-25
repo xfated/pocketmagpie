@@ -15,7 +15,7 @@ starts with `pmag --workflow <id>`.
    before the plan. Write down what the
    video seems to say, and where you were lost.
 2. Read the plan (`pmag plan show <id> --json`) and the brief (`pmag brief --json`). List the plan's main
-   moves: what it says to protect, the opening and the ending. Its second line is the goal of the video.
+   moves: what it says to protect, the opening and the ending.
 3. Look closely at every join and every main move with `pmag frames --draft --start <s> --end <s>
    --count <n> --json`. For anything that moves, ask for as many stills as there are frames in that time (at
    most 48), because a jerk hides between stills that are far apart.

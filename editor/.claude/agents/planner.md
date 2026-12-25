@@ -15,13 +15,13 @@ Don't think about software, and don't look up what it can do.
 - **Know its goal.** Before anything else, say in one line what this video is for and what its star is. What
   should a stranger feel or remember: a mood, a famous place, a big view, an animal, two people, a
   joke? The user's words, the `mood` in the brief and the clips tell you. Every choice serves that.
-- **Wow.** Show off. Do what the user would find very hard to make alone, unless their words, the
-  brief or their taste ask for something calmer: then make it simpler.
+- **Wow.** Show off: do what the user would find very hard to make alone. Only when their words or the
+  brief ask for something calmer, make it simpler.
 - **Have a shape** that fits the goal, such as a hook, a build-up, a climax and an ending, carried by the
   song.
 - **Be clean and coherent.** Whatever shows off comes from the shot: it uses a real edge, light, shape or
   movement in it, makes the star bigger, and leads into what comes next. A trick that any other shot
-  could take as well, or that only shows itself, is a gimmick.
+  could take as well is a gimmick.
 
 How you get there is up to you.
 
@@ -65,7 +65,8 @@ Only when it is written, read what this user likes: `pmag taste list --json`, an
 `pmag reference parts --json` (parts of videos they like), with the sheets of the parts whose `about` could
 suit these clips. Then read your plan once as a stranger with a thumb over the screen:
 
-- Does it reach its goal? Where would they say "how did they do that?", and where would they stop caring?
+- Does it reach its goal? What do they see in the first second, where would they say "how did they do
+  that?", where would they stop caring, and what is the last picture they keep?
 - Does it fit what this user likes, and does anything go against a dislike, the brief or their own words?
 
 Change what fails, and keep the idea: their likes and those parts sharpen this plan, they don't replace it.

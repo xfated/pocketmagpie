@@ -4,9 +4,12 @@ Look at it once, when the plan is saved: read the sheets below. It shows a few o
 can't explain, each with three stills in the order they happen. The pictures are only examples: another
 subject, colour or time makes another video.
 
-Hold the plan's goal and its strongest moments against it. If one of these would make the star of
-this video bigger, and the shot has what it needs, put it in the plan (`pmag plan save` again) in your own way.
-Otherwise leave the plan as it is. A move from the plan that isn't here is just as good: build it.
+Hold the plan's goal and its strongest moments against it. Take a move when it comes from a real edge,
+light, shape or movement in that very shot, makes the star of this video bigger, and fits the brief, the taste
+notes and the user's words. If any other shot could take it as well, leave it out. Add none when they
+asked for something calm or the brief's `follow` is `exactly`.
+
+When this changes the plan, save the whole plan again and use its new id from then on, in the pitch too.
 
 | What is in the shot | Read | Shown there |
 |---|---|---|
