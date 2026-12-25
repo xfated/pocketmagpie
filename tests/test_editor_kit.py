@@ -535,7 +535,9 @@ def test_the_kit_asks_once_about_the_end_card_and_never_turns_it_on_unasked():
     assert "don't ask again, don't persuade" in driver
     assert "Never turn it on without a yes" in driver
     assert "deliver the video first, then ask" in driver
-    assert "When they ask for a watermark or a logo, ask first which they mean" in driver
+    assert (
+        "When they ask for a watermark or a logo, ask first which they mean" in driver
+    )
     assert "`answered` is false" in kit_text(".claude/skills/one-pass/SKILL.md")
     assert "`pmag signoff --json` says `answered` is false" in kit_text("CLAUDE.md")
 
