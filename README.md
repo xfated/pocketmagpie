@@ -1,13 +1,14 @@
 <h1 align="center">PocketMagpie</h1>
 
 <p align="center">
-  <strong>Turn a folder of clips and a song into an edited video, by chatting with Claude.</strong>
+  <strong>An AI-native video editing engine. Claude decides what the video should be, and
+  PocketMagpie makes it.</strong>
 </p>
 
 <p align="center">
-  PocketMagpie (or Pocket Magpie) is a free, open-source AI video editor for Mac. You say what
-  you want and give notes. Claude picks the shots, cuts them to the music and makes the video
-  on your Mac. Your original files are never changed.
+  Turn a folder of clips and a song into an edited video, by chatting. It does the job of an AI
+  video editor, but the ideas come from you and Claude, not from built-in rules. PocketMagpie (or
+  Pocket Magpie) is free, open source and runs on your Mac. Your original files are never changed.
 </p>
 
 <p align="center">
@@ -18,6 +19,23 @@
 
 I had far too many videos and never the time to edit them, so I made this. It is young and
 changes often, so expect some rough edges.
+
+## Who does what
+
+PocketMagpie doesn't try to know what a good video is. You and Claude decide that, and
+PocketMagpie gives Claude the tools to make it.
+
+| | Does |
+| --- | --- |
+| **You** | Say what you want, give notes, and decide when it is done |
+| **Claude** | Finds the idea, picks the shots and their order, and chooses the pace, words, colours and effects |
+| **PocketMagpie** | Finds the beats, cuts on the exact frame, cuts out people and things, draws, mixes the sound and renders. It also measures each draft and tells Claude what looks off |
+
+The effects and transitions are parts that Claude can combine and change, not templates. When an
+idea needs a tool that is missing, Claude can [write down what it needs](#contributing).
+
+You can also [make a video without Claude](#without-claude). PocketMagpie then picks the shots
+itself, by simple rules.
 
 ## What you need
 
@@ -141,7 +159,7 @@ artist. It is told to leave out the people in your clips, file names and any pla
 
 ## More in this page
 
-[Grade a whole folder](#grade-a-whole-folder) · [The app](#a-tour-of-the-app) ·
+[Who does what](#who-does-what) · [Grade a whole folder](#grade-a-whole-folder) · [The app](#a-tour-of-the-app) ·
 [Settings, colour, sounds and maps](#make-it-yours) · [Without Claude](#without-claude) ·
 [More about `pmag chat`](#more-about-pmag-chat) · [The shell](#the-shell) ·
 [More about the install](#more-about-the-install) · [Commands](#command-cheat-sheet) ·
