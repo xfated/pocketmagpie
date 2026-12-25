@@ -1,3 +1,4 @@
+import math
 from itertools import pairwise
 from typing import NamedTuple
 
@@ -34,9 +35,9 @@ MADE_BETWEEN = (
     MAKING_FILTER
     + "=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
 )
-# From a picture of 5120x3414 on, minterpolate of ffmpeg 8.1 asks for more memory than
-# ffmpeg gives in one piece, and fails. The slowed clips of 6240x4160 are why this is here.
-LARGEST_PICTURE_TO_MAKE = 3840 * 2560
+# minterpolate of ffmpeg 8.1 fails on a picture of 5120x3414, because it asks for more
+# memory than ffmpeg gives in one piece. 5120x3200 still works.
+LARGEST_PICTURE_TO_MAKE = 5120 * 3200
 HELD_FOR_THE_LAST = "tpad=stop=3:stop_mode=clone"
 PICTURES_OF_RUN_UP = 3
 
@@ -156,22 +157,28 @@ def run_up(playback: Playback, first: int) -> int:
     return max(0, min(first + playback.frames_before_in, playback.making_run_up))
 
 
-def _made_between(fps: float, size: tuple[int, int] | None) -> str:
+def _made_between(fps: float, picture_size: tuple[int, int] | None) -> str:
     made = MADE_BETWEEN.format(fps=fps)
-    if not size or size[0] * size[1] <= LARGEST_PICTURE_TO_MAKE:
+    if not picture_size or math.prod(picture_size) <= LARGEST_PICTURE_TO_MAKE:
         return made
-    width, height = size
-    half = f"scale={width // 4 * 2}:{height // 4 * 2}:flags=area"
-    return f"{half},{made},scale={width}:{height}:flags=lanczos"
+    width, height = picture_size
+    times = math.ceil(math.sqrt(width * height / LARGEST_PICTURE_TO_MAKE))
+    smaller = [edge // times // 2 * 2 for edge in picture_size]
+    shrink = f"scale={smaller[0]}:{smaller[1]}:flags=area"
+    return f"{shrink},{made},scale={width}:{height}:flags=lanczos"
 
 
 def on_reel_frames(
-    retimed: str, fps: float, *, making: bool, size: tuple[int, int] | None = None
+    retimed: str,
+    fps: float,
+    *,
+    making: bool,
+    picture_size: tuple[int, int] | None = None,
 ) -> str:
     if not making:
         later = f"{retimed}+{PAST_HALFWAY_SECONDS}/TB"
         return f"settb=AVTB,setpts={later},fps={fps}:start_time=0,"
-    made = _made_between(fps, size)
+    made = _made_between(fps, picture_size)
     return f"{HELD_FOR_THE_LAST},setpts={retimed},{made},fps={fps}:start_time=0,"
 
 

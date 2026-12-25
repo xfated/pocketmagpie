@@ -152,7 +152,7 @@ def played(
     span: tuple[int, int],
     fps: float,
     run_up: int = 0,
-    size: tuple[int, int] | None = None,
+    picture_size: tuple[int, int] | None = None,
 ) -> str:
     if playback.freeze:
         return frozen(fps)
@@ -163,7 +163,7 @@ def played(
         timing.retime(playback.speed, first, frames, fps, playback.reverse),
         fps,
         making=playback.making_run_up > 0,
-        size=size,
+        picture_size=picture_size,
     )
     if run_up:
         retime += f"trim=start_frame={run_up},setpts=PTS-STARTPTS,"
@@ -550,12 +550,12 @@ def prepare(
         prepared, convert = converted(
             folder, file, final, in_eight_bits=making or stabilising is not None
         )
-        source = source_size(folder, file, reads_original(file, final))
+        picture_size = source_size(folder, file, reads_original(file, final))
         if stabilising:
-            timed = played(playback, stabilising.span, fps, size=source)
+            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
         else:
             run_up = timing.run_up(playback, first)
-            timed = played(playback, span, fps, run_up, source)
+            timed = played(playback, span, fps, run_up, picture_size)
         if making:
             timed, prepared = f"{prepared}{timed}", ""
     if stabilising and not plate:
