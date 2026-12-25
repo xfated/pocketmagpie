@@ -38,10 +38,10 @@ from pocketmagpie.sheets import (
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
 from pocketmagpie.state import CheckSettings, UserError
-from pocketmagpie.to_fix import Brightness, ToFix, to_fix
+from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
 
 FPS = 30
-CHOSEN_LOOK = {"strength": 1}
+CHOSEN_LOOK = {"preset": "muted_film", "strength": 1}
 CUT = {"transition": "cut"}
 MIX = {"transition": "mix", "length": 0.1}
 
@@ -71,7 +71,9 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["length"] == pytest.approx(1.1)
     assert pack["warnings"] == []
     assert list(pack).index("to_fix") == list(pack).index("warnings") + 1
-    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted", "no_look"]
+    assert list(pack).index("optional_notes") == list(pack).index("to_fix") + 1
+    assert [entry["what"] for entry in pack["to_fix"]] == ["not_vetted"]
+    assert [entry["what"] for entry in pack["optional_notes"]] == ["no_look"]
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
@@ -223,7 +225,11 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
         length=40,
         video="v",
         warnings=[],
-        to_fix=[ToFix(what="warning", at=None, shots=[], detail="y" * 160)] * 20,
+        to_fix=[CheckEntry(what="warning", at=None, shots=[], detail="y" * 160)] * 20,
+        optional_notes=[
+            CheckEntry(what="plain_run", at=None, shots=[], detail="z" * 160)
+        ]
+        * 20,
         shots_sheet="s",
         moments_sheet=MomentsSheet(file="m", times=[0]),
         song_start=0,
@@ -252,6 +258,7 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
     pages = [first, *map(page, range(2, first["pages"] + 1))]
 
     assert first["pages"] > 1 and len(first["to_fix"]) == 20
+    assert sum(len(each["optional_notes"]) for each in pages) == 20
     assert not any("left_out" in each for each in pages)
     assert sum(len(each["shots"]) for each in pages) == 40
     assert "Hello there" in json.dumps([each["effects"] for each in pages])
@@ -263,12 +270,18 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
 def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.7)
-    [entry, unseen, unchosen] = pmag("review-pack")["to_fix"]
+    pack = pmag("review-pack")
+    [entry, unseen] = pack["to_fix"]
+    [unchosen] = pack["optional_notes"]
     assert (unseen["what"], unchosen["what"]) == ("not_vetted", "no_look")
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
     assert "comment at 0.7 s, shots 2: Comment 1: too slow" in lines
+    fault = lines.index("comment at 0.7 s, shots 2: Comment 1: too slow")
+    [note] = [line for line in lines if line.startswith("optional: ")]
+    assert note.startswith("optional: no_look: Nobody chose a look")
+    assert lines.index(note) > fault
 
 
 def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
@@ -280,7 +293,7 @@ def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     pack = pmag("review-pack")
     [warning] = pack["warnings"]
     assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
-    [entry, _, _] = pack["to_fix"]
+    [entry, _] = pack["to_fix"]
     assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
 
 
@@ -723,16 +736,58 @@ TWO_FILES = separate_files(CUT, CUT)
         "warning-twice",
     ],
 )
-def test_what_still_fails_is_listed(cut, facts, found):
-    entries = listed(cut, **facts)
-    assert [(each.what, each.at, each.shots) for each in entries] == found
+def test_faults_and_optional_notes_are_listed_apart(cut, facts, found):
+    faults = [each for each in found if each[0] not in OPTIONAL]
+    notes = [each for each in found if each[0] in OPTIONAL]
+    fault_facts = {
+        name: value for name, value in facts.items() if name != "unused_moments"
+    }
+    note_facts = {name: value for name, value in facts.items() if name in NOTE_FACTS}
+    assert places(listed(cut, fault_facts.pop("checks", None), **fault_facts)) == faults
+    assert places(noted(cut, facts.get("checks"), **note_facts)) == notes
+
+
+OPTIONAL = (
+    "no_look",
+    "plain_run",
+    "even_pace",
+    "clip_returns",
+    "unused_moments",
+    "transitions",
+    "uneven_transition",
+)
+NOTE_FACTS = ("song_parts", "unused_moments", "reference", "clip_names")
+
+
+def places(entries):
+    return [(each.what, each.at, each.shots) for each in entries]
 
 
 def listed(cut, checks=None, **facts):
     nothing = {"warnings": [], "song_parts": [], "cut_short": []}
-    nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
+    nothing |= {"open_comments": [], "beat": 0.25}
     lengths = {clip.file: 100 for clip in cut.clips}
     return to_fix(cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts))
+
+
+def noted(cut, checks=None, **facts):
+    nothing = {"song_parts": [], "unused_moments": []}
+    lengths = {clip.file: 100 for clip in cut.clips}
+    return optional_notes(
+        cut, FPS, lengths, checks or CheckSettings(), **(nothing | facts)
+    )
+
+
+def test_a_reel_with_only_taste_findings_has_nothing_to_fix():
+    cut = dressed()
+    cut.clips = separate_files(*[CUT] * 4).clips
+    parts = [part(0, 1.0, cut=0), part(1, 0.9, cut=0)]
+    assert listed(cut, song_parts=parts) == []
+    assert [each.what for each in noted(cut, song_parts=parts)] == [
+        "no_look",
+        "plain_run",
+        "even_pace",
+    ]
 
 
 def shots_of(*files):
@@ -745,8 +800,13 @@ def shots_of(*files):
 
 
 def plain_runs(cut, **more):
-    found = [each for each in listed(cut, **more) if each.what == "plain_run"]
+    found = [each for each in noted(cut, **more) if each.what == "plain_run"]
     return [(each.at, each.shots) for each in found]
+
+
+def test_a_note_on_plain_cuts_states_the_count_and_asks_nothing():
+    [entry] = noted(separate_files(*[CUT] * 4))
+    assert entry.detail == "4 shots in a row with only plain cuts."
 
 
 def test_a_run_of_plain_cuts_is_named_with_its_shots():
@@ -818,11 +878,11 @@ def test_a_clip_that_keeps_coming_back_is_named_with_its_shots():
     cut = shots_of("f0", "f0", "f1", "f0", "f1", "f0")
     cut.clips[5] = cut.clips[5].model_copy(update={"reverse": True})
 
-    [entry] = clip_returns(listed(cut, clip_names={"f0": "c007", "f1": "c008"}))
+    [entry] = clip_returns(noted(cut, clip_names={"f0": "c007", "f1": "c008"}))
 
     assert entry.detail == "1 clip is shown more than 2 times: c007 3."
     assert (entry.at, entry.shots) == (5, [1, 2, 4, 6])
-    assert not clip_returns(listed(cut, CheckSettings(clip_returns=3)))
+    assert not clip_returns(noted(cut, CheckSettings(clip_returns=3)))
 
 
 def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
@@ -833,7 +893,7 @@ def test_many_clips_that_keep_coming_back_are_cut_to_fit_one_entry_most_first():
         for number, clip in enumerate(cut.clips)
     ]
 
-    [entry] = clip_returns(listed(cut))
+    [entry] = clip_returns(noted(cut))
 
     assert entry.detail.startswith(
         "14 clips are shown more than 2 times: file-13 5, file-00 4, file-05 4, file-01 3, "
@@ -858,6 +918,7 @@ def dressed(*effects, **settings):
         dressed(),
         dressed(look={"preset": None}),
         dressed(look={"preset": None, "strength": 1}),
+        dressed(look={"strength": 0.7}),
         dressed(toned(0, 0.4)),
         dressed(toned(0, 1, mask={"matte": "wipe"})),
         dressed(toned(0, 1, "tone", object={"shot": "s1"})),
@@ -889,6 +950,7 @@ def dressed(*effects, **settings):
         "default-look",
         "no-preset",
         "no-preset-at-another-strength",
+        "a-strength-with-no-preset",
         "short-colour-map",
         "masked",
         "on-an-object",
@@ -910,7 +972,7 @@ def dressed(*effects, **settings):
     ],
 )
 def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
-    [entry] = listed(cut)
+    [entry] = noted(cut)
     assert (entry.what, entry.at, entry.shots) == ("no_look", None, [])
     assert entry.detail.startswith("Nobody chose a look")
     assert not entry.detail.endswith("…")
@@ -921,7 +983,7 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
     [
         dressed(grade={"warmth": 0.2, "contrast": 0.1}),
         dressed(look={"preset": "another"}),
-        dressed(look={"strength": 0.7}),
+        dressed(look={"preset": "muted_film"}),
         dressed(toned(0, 1)),
         dressed(toned(0, 0.5, "tone", saturation=-1, mask=None, object=None)),
         dressed(toned(0, 0.25), toned(0.5, 0.75, "tone", contrast=0.2)),
@@ -943,7 +1005,7 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
     ids=[
         "reel-grade",
         "another-preset",
-        "another-strength",
+        "a-preset-an-older-project-stored",
         "long-colour-map",
         "tone-over-half",
         "short-ones-that-reach-half",
@@ -953,27 +1015,23 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
     ],
 )
 def test_a_reel_with_a_look_of_its_own_is_not_listed(cut):
+    assert noted(cut) == []
     assert listed(cut) == []
 
 
-def test_no_look_comes_before_the_song_changes():
-    entries = listed(
-        dressed(),
-        song_parts=[part(0, 2.0, changes=False), part(0.5, 1.8)],
-        cut_short=[short(1)],
-    )
-    assert [each.what for each in entries] == [
-        "no_look",
-        "song_change",
-        "even_pace",
-        "cut_short",
-    ]
+def test_no_look_is_noted_before_an_even_pace():
+    parts = [part(0, 2.0, changes=False), part(0.5, 1.8)]
+    faults = listed(dressed(), song_parts=parts, cut_short=[short(1)])
+    assert [each.what for each in faults] == ["song_change", "cut_short"]
+    notes = noted(dressed(), song_parts=parts)
+    assert [each.what for each in notes] == ["no_look", "even_pace"]
 
 
 def test_many_actions_cut_short_never_hide_what_else_fails():
-    entries = listed(shots_of(*["a", "b"] * 6), cut_short=[short(1)] * 25)
-    kinds = [each.what for each in entries]
-    assert "clip_returns" in kinds
+    cut = shots_of(*["a", "b"] * 6)
+    kinds = [each.what for each in listed(cut, cut_short=[short(1)] * 25)]
+    assert "clip_returns" in [each.what for each in noted(cut)]
+    assert "repeated" in kinds
     assert kinds[-2:] == ["cut_short", "more"]
 
 
@@ -988,11 +1046,20 @@ def test_a_draft_is_named_when_its_grading_darkens_it_by_more_than_the_setting()
 
 
 def test_an_even_pace_says_how_far_apart_the_averages_must_be():
-    [entry] = listed(
+    [entry] = noted(
         TWO_FILES,
         song_parts=[part(0, 2.0, changes=False), part(1, 1.8, changes=False)],
     )
-    assert entry.detail.endswith("they must be 0.5 s apart.")
+    assert entry.detail.endswith("s a shot, less than 0.5 s apart.")
+
+
+def test_a_long_list_of_optional_notes_ends_with_the_count_of_the_rest():
+    notes = noted(separate_files(*[*[CUT] * 3, then("push")] * 25, CUT))
+    assert len(notes) == 20
+    assert (notes[-1].what, notes[-1].detail) == (
+        "more",
+        "6 more entries are not listed.",
+    )
 
 
 def test_a_long_list_of_what_fails_ends_with_the_count_of_the_rest():

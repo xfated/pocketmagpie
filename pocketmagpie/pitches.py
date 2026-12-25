@@ -53,7 +53,7 @@ class StoryShot(State):
         "",
         max_length=120,
         description="What ties this shot to the one before: the same subject, action, "
-        "shape, direction, colour or sound. Needed on every shot but the first.",
+        "shape, direction, colour or sound. Can be left out.",
     )
     text: str | None = Field(
         None, max_length=200, description="Words on screen, if any."
@@ -259,22 +259,6 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
             )
 
 
-def _link_problems(draft: PitchDraft) -> Iterator[str]:
-    missing = [
-        str(number)
-        for number, shot in enumerate(draft.storyboard[1:], 2)
-        if not shot.link.strip()
-    ]
-    if missing:
-        those = f"shot {missing[0]} has"
-        if len(missing) > 1:
-            those = f"shots {', '.join(missing)} have"
-        yield (
-            f"{those} no link to the shot before. Fix: give each a link that says what "
-            "ties it to the shot before, or change the order of the shots"
-        )
-
-
 def _named(tool: str) -> str:
     return f" {tool!r}" if re.fullmatch(r"[a-z_]+", tool) else ""
 
@@ -333,7 +317,6 @@ def _plan_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
 def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
     yield from _word_problems(draft)
     yield from _shot_problems(folder, draft)
-    yield from _link_problems(draft)
     yield from _tool_problems(draft)
     yield from _motif_problems(draft)
     yield from _need_problems(draft)
@@ -386,10 +369,7 @@ def _leads_in(tool: str) -> bool:
 
 
 def plain_run_line(shots: list[ShotNumber]) -> str:
-    return (
-        f"Shots {shots[0]} to {shots[-1]} are joined only by plain cuts. "
-        "Let something lead from one to the next, or say why they stay."
-    )
+    return f"Shots {shots[0]} to {shots[-1]} are joined only by plain cuts."
 
 
 def add_pitch(

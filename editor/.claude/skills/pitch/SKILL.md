@@ -61,7 +61,7 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 - One line: the idea, and its mode (craft).
 - How it opens and how it ends, and which clips carry it.
 - How it follows the reference, if there is one: `from_reference` (follow-reference).
-- What carries the video from start to end, in `idea` (up to 600 characters). The `link` of each
+- What carries the video from start to end, in `idea` (up to 600 characters). The `link` of a
   shot (up to 120 characters) says what the move before leaves for it.
 - Pacing: for each change of the song in the reel, its time and what the picture does there
   (`shape`, up to 600 characters).
@@ -116,9 +116,8 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
-- `link` says what ties the shot to the one before (craft, "Linking shots"), or why nothing
-  ties them, and where the eye goes across the cut. Every shot after the first needs one. If
-  you can't name a link, change the order or the shot.
+- `link` says what ties the shot to the one before (craft, "Linking shots") and where the eye
+  goes across the cut. Leave it out where nothing ties them.
 - `plain_runs` in the answer lists the shots of each run joined only by plain cuts. Compare each
   run with the plan: a move that got lost on the way goes back in now. A run that the plan wants
   stays.

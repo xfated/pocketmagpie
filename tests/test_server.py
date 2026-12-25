@@ -34,6 +34,7 @@ from pocketmagpie.notes import set_brief, set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import (
+    Look,
     ProjectSettings,
     SongSettings,
 )
@@ -309,7 +310,8 @@ def add_cut(folder, revision):
     head = Head(alternative="a", revision=revision)
     edits = folder.artifacts / "edits"
     facts = {"parent": None, "command": "assemble", "clips": [clip]}
-    settings = ProjectSettings(vibe="calm", formats=["square"])
+    look = Look(preset="muted_film")
+    settings = ProjectSettings(vibe="calm", formats=["square"], look=look)
     cut = Revision(**head.model_dump(), **facts, settings=settings)
     cut.save(edits / f"a/r{revision:04}.json")
     head.save(edits / "head.json")

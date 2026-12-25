@@ -77,7 +77,7 @@ class Pacing(State):
 
 
 class Look(State):
-    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
+    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = None
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
@@ -227,7 +227,7 @@ class ProjectSettings(State):
     grade: Grade = Grade()
     formats: list[str] | None = Field(default=None, min_length=1)
     framing: Framing = Framing()
-    colour_match: float = Field(default=0.5, ge=0, le=1)
+    colour_match: float = Field(default=0.0, ge=0, le=1)
 
 
 @contextmanager

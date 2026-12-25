@@ -44,6 +44,7 @@ def test_a_vibe_fills_the_settings_and_the_rest_stays_yours(
         "high": "3 beats",
     }
     assert found.look.strength == vibes()["calm"]["look"]["strength"]
+    assert found.colour_match == 0.5
     assert "pacing.high = 3 beats" in shown
     assert "Vibes: calm, " in shown
     pmag_set("look.preset=null", "formats=null")
@@ -71,6 +72,7 @@ def test_a_project_can_be_saved_as_a_vibe(folder, tmp_path, monkeypatch):
     calm = vibes()["calm"]
     mine = calm | {"pacing": calm["pacing"] | {"high": "3 beats"}}
     assert vibes()["mine"] == mine
+    assert vibes()["mine"]["colour_match"] == 0.5
     assert config().active_folder == folder.root
     refused = CliRunner().invoke(app, ["save-vibe", "My vibe"])
     assert (refused.exit_code, "a-z, 0-9 and _" in refused.stderr) == (1, True)
@@ -82,6 +84,28 @@ def test_a_project_can_be_saved_as_a_vibe(folder, tmp_path, monkeypatch):
             open_folder(folder.root)
         with pytest.raises(Busy):
             save_vibe("other", ProjectSettings().model_dump())
+
+
+def test_a_new_project_starts_with_no_look_and_no_colour_matching(folder):
+    found = project_settings(folder)
+    assert (found.look.preset, found.look.strength, found.colour_match) == (
+        None,
+        0.6,
+        0,
+    )
+    pmag_set("look.preset=warm_film")
+    assert project_settings(folder).look.strength == 0.6
+
+
+def test_a_vibe_saved_without_colour_match_still_applies(folder, tmp_path):
+    home = tmp_path / "home/.pocketmagpie/config.json"
+    old = {"old": {"look": {"preset": "warm_film", "strength": 0.4}}}
+    config().model_copy(update={"vibes": old}).save(home)
+    pmag_set("colour_match=0.3")
+    applied = pmag_set("vibe=old")
+    assert applied.exit_code == 0, applied.stderr
+    found = project_settings(folder)
+    assert (found.look.preset, found.colour_match) == ("warm_film", 0.3)
 
 
 def set_folder(*args):

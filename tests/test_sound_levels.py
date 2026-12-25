@@ -103,7 +103,6 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
         warnings=[],
         song_parts=[],
         cut_short=[],
-        unused_moments=[],
         open_comments=[],
         sound_levels=[*ticks, loud, fine],
     )

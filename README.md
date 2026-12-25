@@ -248,7 +248,8 @@ short sample of each built-in transition and effect.
 
 ## Make it yours
 
-**Vibes.** A vibe sets the pacing, which moments win, the colour look and the song's fade.
+**Vibes.** A vibe sets the pacing, which moments win, the colour look, how closely the
+colours of your clips are matched, and the song's fade.
 Start from `calm`, `upbeat`, `cinematic` or `nostalgic`, then tune it:
 
 ```bash
