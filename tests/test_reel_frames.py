@@ -16,7 +16,7 @@ from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.render import reel_frames
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.sheets import changed_box
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import _run, run_tool
 
 trip = test_transitions.trip
 folder = test_transitions.folder
@@ -175,7 +175,7 @@ def test_an_interrupted_draft_does_not_render_its_stopped_shots_again(
         def one_ffmpeg(*command, **options):
             starts.append(command)
             started.set()
-            return run_tool("sh", "-c", "sleep 1; exit 1")
+            return _run("sh", ["sh", "-c", "sleep 1; exit 1"], timeout=5)
 
         play(folder, one_ffmpeg, *given)
 

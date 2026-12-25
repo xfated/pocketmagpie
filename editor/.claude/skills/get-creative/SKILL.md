@@ -5,11 +5,12 @@ description: Move a video away from the usual edit, each time for a reason found
 
 # Get creative
 
-Being bold is normal (craft). This skill goes further, away from the usual edit, and is off
-until the user asks. Say in one line that it is on, and use it for this video: its pitches
-and any new idea after a comment. Add "get creative" to the brief's `mood`, so that a later
-session sees it. Take it out when they say so, such as "keep it normal", or when a new video
-starts, unless they ask again.
+A normal video is clean and catchy (craft). This skill goes further, away from the usual
+edit, and is off until the user asks. Say in one line that it is on, and use it for this
+video: its pitches and any new idea after a comment. Add "get creative" to the brief's
+`mood`, so that a later session sees it. While it is on, a thing from one scene may go into
+another, and two places may look like one. Take it out when they say so, such as "keep it
+normal", or when a new video starts, unless they ask again.
 
 ## The usual edit, named first
 
