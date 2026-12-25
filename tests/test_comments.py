@@ -354,7 +354,12 @@ def test_the_text_of_a_comment_is_not_logged(folder):
     pmag("comment", "--at", "1", "--", "- the lake house")
     pmag("comments", "--done", "1", "--note", "the lake house")
     pmag(
-        "request-tool", "Hold", "--why", "comment 1: the lake house", "--skill", "craft"
+        "request-tool",
+        "Hold",
+        "--why",
+        "comment 1: the lake house",
+        "--skill",
+        "judge-draft",
     )
     assert all("lake" not in line.command for line in activities(folder))
 

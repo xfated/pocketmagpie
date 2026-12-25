@@ -1,7 +1,7 @@
 # A clip's own sound and the song under it
 
 - `sound_before` and `sound_after` (with `sound`, in seconds of the reel or beats such as
-  `"2 beats"`) make J and L cuts (craft): the shot's own sound starts that long before its
+  `"2 beats"`) make J and L cuts: the shot's own sound starts that long before its
   picture, or carries on that long after it, in sync with its own picture. It can pass over
   a whole short shot, such as a silent one between two with sound, but not the ends of the
   reel. Both count from the cut, also under a `mix`, which blends pictures and not sounds. The

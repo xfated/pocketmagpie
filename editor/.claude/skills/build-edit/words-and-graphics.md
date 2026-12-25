@@ -15,6 +15,8 @@ A search that finds many answers with names by kind and the moods to narrow it b
 - Thin fonts, most cursive ones too, get lost over snow, leaves, rock and other busy or
   bright footage. Put them over a dark or calm area, or pick a heavier one, such as
   Yellowtail for cursive. Check in `pmag frames` that every word is readable at the size of a phone.
+- In an upright video, the app it is posted in draws its own buttons and caption over the picture, mostly
+  low down and on the right. Keep words clear of them and of faces.
 - Captions: a `sans` or `rounded` font, or Barlow Condensed.
 - Other languages: pick a font whose `languages` lists it, or missing letters fall back to
   another font. French, German, Spanish and the like are listed as `Western European`; Polish,

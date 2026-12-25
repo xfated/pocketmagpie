@@ -447,15 +447,15 @@ def test_a_skill_change_is_recorded_for_a_kit_skill_and_listed_with_it():
         "--why",
         "Comment 3: we don't see the couple's interactions play out",
         "--skill",
-        "craft",
+        "judge-draft",
         "--json",
     )
-    assert json.loads(asked.stdout)["skill"] == "craft"
+    assert json.loads(asked.stdout)["skill"] == "judge-draft"
     refused = pmag("request-tool", "x", "--why", "y", "--skill", "nope")
-    assert refused.exit_code == 1 and "craft" in refused.stderr
+    assert refused.exit_code == 1 and "judge-draft" in refused.stderr
     found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]
-    assert [each["skill"] for each in found] == ["craft"]
-    assert "skill craft" in pmag("tool-requests").stdout
+    assert [each["skill"] for each in found] == ["judge-draft"]
+    assert "skill judge-draft" in pmag("tool-requests").stdout
 
 
 def test_the_kit_says_to_read_health_before_heavy_work_and_not_to_poll():

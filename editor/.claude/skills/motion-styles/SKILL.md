@@ -1,6 +1,6 @@
 ---
 name: motion-styles
-description: Choose how titles, lines and pictures move in a video, from five motion styles with a recipe each, and keep to it. Use when pitching or building any video with a title, labels, moving pictures or drawn lines, and when the user finds the text or graphics stiff, plain or dated.
+description: Choose how titles, lines and pictures move in a video, from five motion styles with a recipe each, and keep to it. Use when the plan leaves open how titles, labels, pictures or lines move, and when the user finds the text or graphics stiff, plain or dated.
 ---
 
 # Motion styles
@@ -11,8 +11,8 @@ Quiet, because ...") and build everything that moves with it.
 
 ## Choose
 
-Read the brief, the song's pace and the shots, then go down this table. What the video is about
-decides, not which style looks most impressive.
+What the plan or the taste notes say comes first. The table shows uses that worked. What the video is
+about decides, not which style looks most impressive.
 
 | Style | What the viewer sees | Suits | Needs | Not when |
 | -- | -- | -- | -- | -- |

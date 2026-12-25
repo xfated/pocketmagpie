@@ -12,23 +12,21 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## How to choose
 
-- Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
-  carries motion across a cut, a flash marks a beat, a tile change says "another place, same
-  trip". Use different ones: the same move at every join gets boring.
-- Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
-  burst with a hold.
-- Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
-  a whoosh, a riser, a whoomp or any kit sound; the engine then lands its `peak` on `at`.
+- Start from the plan, one move at a time: what turns into what, and what carries the eye? Look up only
+  what the plan needs. The lists below don't add ideas to it, and what they say an effect is for is a
+  use that worked, not a limit.
+- When nothing here makes a move, build it from **The parts** and look at it. Never swap it for a blur, a
+  fade or a plain cut because that is easier.
+- Put sounds only where they belong (see **When a sound belongs**). `"align": "peak"` on
+  a whoosh, a riser, a whoomp or any kit sound lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
   `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
   with the `make` kind and length it gives.
 - To copy a technique from a reference, read `pmag reference <name> --json`: it names the
   tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
-- Read `pmag fits --json` once per project to see what the clips allow: still shots with
-  a clear subject for the vanish, same framing for match cuts and day/night swaps, places
-  with many shots for bursts and grids, the song's gaps for drop-outs. Say in the pitch
-  which fact a motif rests on.
+- `pmag fits --clip <clip> --json` says what a clip allows for a move that the plan has, such as a still shot
+  with a clear subject, the same framing as another shot, or the song's gaps.
 - Read a still's `cut_out` as facts to judge by. A `matte_share` close to 1
   suggests the subject can take **Clones**, **Vanish on the beat**, **Appear on the beat** or
   **Title behind a person**. A `free` side with
@@ -42,10 +40,8 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
   moment may suit a **Passer-by wipe** into the next shot, with a whoosh whose `pan` goes from
   its `entry` side to its `exit` side (left to right is `[-0.5, 0.5]`), a **Dragged line**
   or **Plucked lines**.
-- The biggest moments sit on the song's `changes` (`pmag song --json`), big ones on
-  downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
-  the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
-  beat, and `busy` in `pmag fits --json` where they come fast.
+- `pmag hits --json` lists the song's hits in reel seconds with their names (`12.25b`) when they land on
+  a step of a beat, and `busy` in `pmag fits --json` where they come fast.
 - A change under singing lands on the start of the word it belongs to (`words` in
   `pmag song --json`, after `pmag songs lyrics`; a word's reel time is its line's `at` + the
   word's `start` - the line's `start`; with a reference on the same song, its caption times come
@@ -53,31 +49,19 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
   peak there, with the cut on the same time. Where the song has neither words nor beats at
   that moment, don't pick a round second in silence: say that the time is a guess and ask the
   owner which word or moment it should hit.
-- One accent colour for flashes and lines. Heavy transitions (zoom, push, tiles) may follow each
-  other in a chain; scattered over the reel with nothing between them, they wear out.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
 ## When a sound belongs
 
-Decide this for the whole reel before you look for any sound.
+The plan, the brief and the taste notes decide which moments get a sound, and no added sound at
+all can be right. Each sound goes with something that the viewer sees. If the clip's own sound is good, keep that.
 
-1. Read the brief, the mood and what the shots keep of their own sound. A calm, tender or
-   sad reel, a voice that tells the story, or a song that carries it, often needs no added
-   effect. None is a good answer: say so in one line and why.
-2. Go through the edit and list only the moments that ask for a sound: a move or change the
-   viewer notices, text or a graphic that arrives, a thing seen to happen whose own sound is
-   missing or weak. If the clip's own sound is good, keep that and add nothing.
-3. Choose the few that matter most. Leave plain cuts silent, and don't put the same sound on
-   every change. Two or three well-placed sounds usually beat ten.
-4. For each, name the moment, the job and how strong it should be. A sound with no job, or
-   one that only fills a gap, goes.
-5. A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
-   The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
-   0 means that it is over the reel's usual level: go lower, and lower still where the song is
-   quiet. `problem` says `loud` only when it is far over.
-6. Tell the user which moments got a sound and which you left silent on purpose. You can't
-   hear them, so ask how they sound.
+A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
+The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
+0 means that it is over the reel's usual level: go lower, and lower still where the song is
+quiet. `problem` says `loud` only when it is far over. You can't hear them, so tell the user which
+moments got a sound and ask how they sound.
 
 ## Read before you use them
 
@@ -92,38 +76,10 @@ Decide this for the whole reel before you look for any sound.
 
 ## Find the right one
 
-Read this list once in full: it is every recipe there is, one line each. Before you use one, read its
+The list has one line for each recipe there is, by what happens on the screen. Before you use one, read its
 file, `recipes/<name>.md`, with the name in lower case and one dash for all that stands between two
 words, such as `recipes/colour-pop-object-by-object.md`. It holds the edit to paste, what to change and what to
 look for. Read the files of all the recipes you mean to use in one go.
-
-### Chains: one thing leads to the next
-
-For a chain that the plan has, look for what the shot
-leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
-start the next thing from exactly that, in the same place, at the same speed. A chain works
-best from something worth looking at, and stops once it has landed. Such as:
-
-- **A move goes on.** A bird, a train or a pan leaves one way: a push with blur the same way, then a
-  shot that moves that way, its `speed` keyed from fast to normal as it lands.
-- **An edge becomes a line, a line becomes a frame.** `trace` a roof or a bridge, let a `path` run
-  on from where the edge ends (`draw_to` keyed), and let it be the border along which insets slide in
-  (`x` of the box keyed, `motion_blur`) while the old shot plays on.
-- **Panels become one scene.** Something crosses all panels, such as water, a bird or a walker, and
-  opens the one it ends in to the whole frame: a `subject` matte, then a `band` or `string`.
-- **A light travels.** A lamp, flame or sun glares (`glow`, `flare`), leaves its place, writes the
-  title or lands as the next shot's light. A flame can bloom into a sunrise: raise the `tone` or
-  `glow` until it is bright, then `mix`.
-- **A colour carries over.** A letter, a sign or a coat grows until its colour fills the frame, and
-  the next shot starts on a surface of that colour.
-- **Words hold across the cut.** The title stands behind a person, and a second `text` with the same
-  settings keeps it up over the next shot.
-- **A shape closes and opens.** A vignette or a circle closes on the sun, and the next shot opens
-  from the same point.
-
-These are examples, not a list to choose from. Most settings of effects, moves and boxes take
-keys, an effect can have a `mask`, and an inset can have two mattes at once. So when no recipe does
-what the idea needs, build it from the parts below and look at it.
 
 ### The parts
 
@@ -142,6 +98,8 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
   mirror, pixelate, rays, rgb_split, step, tape, tone, vignette, zoom_blur.
 - **Moves of the view:** frame (zoom, pan, turn), shake.
+- **Most settings take keys**, an effect can have a `mask`, and an inset can have two mattes at once. In a
+  chain, the next move starts from what the last one left: the same place, direction and speed.
 - **Layers:** an inset is a clip over the shot in a box that can move, turn, be cut out, filled or
   painted; a collage is many clips at once. Any effect can keep to one real thing with `object`.
 
@@ -181,7 +139,6 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 
 ### The next shot opens inside this one
-**Iris to a picture**, **Window tiles**, **Grid cells that follow** and all from **Snap-in** to **Drawn on a blank page** are only for a user who asks for it or for something creative, because they easily look forced. The others open the whole next shot and are for any video.
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
@@ -204,7 +161,7 @@ For flying into a real object, or out into one, use the first. The others are an
 - **Full painting**: pencil, then paint, then the whole picture turns real. For the opening of a reel or chapter
 
 ### Joins that need the right two shots
-Showpieces of 1 to 3 seconds. Those that put a piece of one scene into another are only for a user who asks for it or for something creative. Read `joins.md` before you pick one, and check the **Needs** in its file.
+Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the **Needs** in its file.
 - **Silk threads**: a line of the shot is drawn out into swaying threads. From and into rows of many colours
 - **Raindrops**: puddles open the next shot. Into or out of rain, mist, lakes or wet streets
 - **Tiny planet**: the shot curls into a small world and unrolls. From and into wide views with a level horizon
@@ -234,7 +191,7 @@ Read `cut-outs.md` first.
 - **Title behind branches or steel**: big words in the sky behind a bridge, trees or masts. From a clear sky
 - **Title inside a window**: words behind a mirror, a shop window or a car window
 - **Bars close behind the subject**: cinema bars shut while the subject stays in front. They can open again in a later shot
-- **New places behind a person**: strips of other shots replace the background while the person stays. Only for a user who asks for it or for something creative. Leaves them in a new place
+- **New places behind a person**: strips of other shots replace the background while the person stays. Leaves them in a new place
 - **Cut-out on a colour**: the subject alone on a flat colour. Leaves a plain colour that the next shot can start from
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place

@@ -10,7 +10,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 ## The plan first
 
 Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the sheets
-below: is the move there, does it show what turns into what, and would a stranger get it? A move
+below. Where a transition of the draft is plainer than the plan's, such as a blur, a fade or a plain cut
+that the plan doesn't have, make the planned one. For every other move: is it there, does it show what
+turns into what, and would a stranger get it? A move
 that is missing or can't be understood comes before everything below. When a check below disagrees
 with the plan, the plan wins, unless the picture is really broken. The user's comments, the brief
 and the taste notes win over the plan: a move they ruled out isn't missing.
@@ -91,7 +93,7 @@ run `pmag vet --json` until `left` is 0.
    question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
    the plan doesn't ask for is `bad`. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
-     and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
+     and after it, two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:
      judge it by `off_hit`, and by `off_by` only where the song has no hit nearby, because a late
      cut can still sit on a small step;
@@ -127,17 +129,10 @@ run `pmag vet --json` until `left` is 0.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
-  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) that comes
-  back soon is part of a chain or has a reason, every heavy transition has a sound near its cut unless it was
-  left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
-  sheets of `review`.
-- Each change in `song_parts` is seen as well as heard: a cut on it, or something in
-  `on_screen`, and on the sheets the picture turns there. A shot held through a change on
-  purpose is fine when the pitch says so.
-- The rhythm differs from part to part: compare `shots` for the length of each part,
-  `shortest` and `longest`. When they are much the same and it feels flat, recut (craft, "Pacing").
+  said and no more often than its `budget`. Every sound goes with something seen (effects).
+- Each change in `song_parts` is treated as the plan says. Where the plan says nothing, look whether the
+  picture should turn there.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
-- A thread that the plan has (craft) can be followed on the sheet of shots alone.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
   pace. An entry with `people: false` is usually scenery (mist, water, a tilt), which may
@@ -158,13 +153,10 @@ run `pmag vet --json` until `left` is 0.
   under it.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
-  the video still looks like it came from a phone, grade again (grade, "The look").
-- It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated, unfinished, boring, forced or silly, and fix it.
+  the draft doesn't show it, grade again (grade, "The look").
+- The user can post it as it is. Name what looks unfinished or broken, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
-- Each transition, zoom and effect does something for its shot that you can name. A trick
-  used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
@@ -176,13 +168,13 @@ run `pmag vet --json` until `left` is 0.
 ## A reviewer who didn't make it
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
-the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus the
-workflow's id when you work with `--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
+the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any
+planned move that the user's comments or taste notes changed, and the workflow's id when you work with `--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
 small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.
 - **Repair a main move before you give it up.** Try another way to make the same move first (effects). When
-  none works, or when the move itself looks forced or silly, invent another one for these two shots that
+  none works, invent another one for these two shots that
   you can make well, and tell the user. A plain cut there is no fix.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then

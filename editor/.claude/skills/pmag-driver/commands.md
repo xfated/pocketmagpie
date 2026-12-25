@@ -1117,7 +1117,7 @@ What the owner likes and dislikes, kept for every folder.
 
 ### pmag taste list
 
-Show the kept taste notes, newest first. The list for people is grouped by topic. They apply to every folder. Read them before pitching. Where two notes disagree, the newer one holds. --json gives every note, however many there are.
+Show the kept taste notes, newest first. The list for people is grouped by topic. They apply to every folder. Read them once a video is planned. Where two notes disagree, the newer one holds. --json gives every note, however many there are.
 
 - `--kind` (list[str]): Only this kind: like, dislike, habit.
 - `--topic` (list[str]): Only this topic: story, pacing, shots, text, sound, look, effects, other.

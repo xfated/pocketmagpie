@@ -22,13 +22,14 @@ Tick each clip you add, with why, and untick each you take out.
 
 ## Send the edit
 
-Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
+Read the chosen pitch with `pmag pitch show <id> --json`, and its plan with `pmag plan show <plan> --json`:
+only the plan has the times in the reel. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
 --all` first. Then read the song's `changes` with `pmag song --json`.
 
-Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
-when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
+Place the shots at the plan's times. Where a cut belongs on a change of the song, use the change's `beat`,
+or its `reel` seconds when `beat` is null. A
 change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
 lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
 number of seconds.
@@ -57,13 +58,11 @@ The values here are made up. Only the keys are fixed.
   "song_start": 12.0,
   "clips": [
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
-     "steady": {"smoothing": 1.0, "edges": "zoom"},
-     "then": {"transition": "mix", "length": 0.5}},
+     "steady": {"smoothing": 1.0, "edges": "zoom"}},
     {"clip": "c011", "in": 4.0, "until": "16b", "speed": 0.5, "sound": -12,
-     "sound_before": "1 beat", "sound_fade_in": 0.3,
-     "then": {"transition": "dip", "length": 1.0}}
+     "sound_before": "1 beat", "sound_fade_in": 0.3}
   ],
-  "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
+  "effects": [{"effect": "tone", "from": "8b", "to": "16b", "settings": {"saturation": 0.1}}],
   "sounds": [{"sound": "whoosh", "at": "8b", "volume": -12}]
 }
 ```
@@ -112,9 +111,10 @@ The values here are made up. Only the keys are fixed.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both, and for the look of the whole reel: grade
   before the first draft render, because a draft without its look can't be judged.
-- `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
-  out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
-  cut, and `build` says how much is missing. The last shot can only cut
+- `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
+  "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out,
+  it is a cut, and a `length` left out is the transition's default. All but `burn` and `dip` need spare
+  footage on both sides of the cut, and `build` says how much is missing. The last shot can only cut
   or dip.
   `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
   peak recipe suit only some pairs of shots: read `joins.md` in the effects skill

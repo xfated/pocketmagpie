@@ -7,7 +7,7 @@ description: Suggest songs the user doesn't have yet, by what a song is about, i
 
 ## 1. Know what the video needs
 
-Read `pmag brief --json` and `pmag taste --json`, and `pmag notes list --json` if the clips are
+Read `pmag brief --json` and `pmag taste --topic sound --json`, and `pmag notes list --json` if the clips are
 studied. Work out the feeling, what the video is about, how it should build, and its length. If the
 user named a song they like, it shows the taste: look for its kind.
 
