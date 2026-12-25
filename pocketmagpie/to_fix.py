@@ -54,6 +54,7 @@ type What = Literal[
     "reference_place",
     "reference_ink",
     "plain_run",
+    "hits_alone",
     "even_pace",
     "no_look",
     "darker",
@@ -179,6 +180,7 @@ def optional_notes(
     *,
     song_parts: Sequence[SongPart],
     unused_moments: Sequence[UnusedMoment],
+    hits: Sequence[Seconds] = (),
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
 ) -> list[CheckEntry]:
@@ -192,6 +194,7 @@ def optional_notes(
             if reference
             else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
         ),
+        *_hits_alone(cut, borders, joined, fps, hits, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_unused(unused_moments),
@@ -423,11 +426,7 @@ def _missed_changes(
 ) -> Iterator[CheckEntry]:
     a_frame = _over_a_frame(fps)
     last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
-    in_transition = [
-        range(first, first + window.frames)
-        for border, window in joined.items()
-        for first in [borders[border + 1] - window.before]
-    ]
+    in_transition = _transition_frames(borders, joined)
     for part in parts:
         if not part.change or part.on_screen:
             continue
@@ -444,6 +443,62 @@ def _missed_changes(
                 part.start,
                 [bisect_right(borders[:-1], frame)],
             )
+
+
+def _hits_alone(
+    cut: Revision,
+    borders: Sequence[int],
+    joined: dict[int, Joined],
+    fps: float,
+    hits: Sequence[Seconds],
+    most: int,
+) -> Iterator[CheckEntry]:
+    a_frame = _over_a_frame(fps)
+    marks = sorted(_starts_and_ends_on_screen(cut, borders, joined, fps))
+    for start, end in pairwise(marks):
+        alone = [at for at in hits if start + a_frame < at < end - a_frame]
+        if len(alone) > most:
+            yield _entry(
+                "hits_alone",
+                f"{len(alone)} song hits in a row with no cut and nothing landing or "
+                f"leaving, only what moves inside the shot: "
+                f"{', '.join(f'{at:.2f}' for at in alone)}",
+                alone[0],
+                [bisect_right(borders[:-1], frame_at(alone[0], fps))],
+            )
+
+
+def _starts_and_ends_on_screen(
+    cut: Revision,
+    borders: Sequence[int],
+    joined: dict[int, Joined],
+    fps: float,
+) -> set[Seconds]:
+    cells = [cell for collage in cut.collages for cell in collage.cells]
+    times = [
+        *(border / fps for border in borders),
+        *(
+            frame / fps
+            for frames in _transition_frames(borders, joined)
+            for frame in (frames.start, frames.stop)
+        ),
+        *(at for use in cut.effects for at in (use.from_, use.to)),
+        *(at for inset in cut.insets for at in (inset.from_, inset.to)),
+        *(at for collage in cut.collages for at in (collage.from_, collage.to)),
+        *(cell.lands for cell in cells),
+        *(cell.until for cell in cells if cell.until is not None),
+    ]
+    return {at for at in times if at <= borders[-1] / fps}
+
+
+def _transition_frames(
+    borders: Sequence[int], joined: dict[int, Joined]
+) -> list[range]:
+    return [
+        range(first, first + window.frames)
+        for border, window in joined.items()
+        for first in [borders[border + 1] - window.before]
+    ]
 
 
 def _plain_runs(
