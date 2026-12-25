@@ -131,12 +131,20 @@ def _light_left(shade_colour: str) -> str:
     )
 
 
+def _tint(colour: str) -> str:
+    return ":".join(
+        f"{plane}='val*{level / 255:.6f}'"
+        for plane, level in zip("rgb", colour_channels(colour), strict=True)
+    )
+
+
 def warped(
     on: Window,
     name: str,
     made_from: list[Any],
     draw: Draw,
     shade_colour: str = "#000000",
+    shine_colour: str | None = None,
 ) -> str:
     chains = [
         f"[a]{in_step(on)},split=2[a_to_warp][a_plain]",
@@ -154,7 +162,12 @@ def warped(
         "[with_a][b_plain][kept_b]maskedmerge[plain]",
         f"[shade]lutrgb={_light_left(shade_colour)}[light]",
         "[plain][light]blend=all_mode=multiply:shortest=1[shaded]",
-        "[shaded][shine]blend=all_mode=screen:shortest=1,format=gbrp,"
-        + in_whole_frames(on.fps),
+        *(
+            [f"[shine]lutrgb={_tint(shine_colour)}[shine_tinted]"]
+            if shine_colour
+            else []
+        ),
+        f"[shaded][{'shine_tinted' if shine_colour else 'shine'}]"
+        "blend=all_mode=screen:shortest=1,format=gbrp," + in_whole_frames(on.fps),
     ]
     return ";".join(chains)

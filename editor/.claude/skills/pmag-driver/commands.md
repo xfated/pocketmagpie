@@ -2616,6 +2616,31 @@ Examples:
 - `{"first": "light"}`
 - `{"first": "light", "ignore_details": 0.05}`
 
+### open_along_lines
+
+Light runs out from a point along real lines of the shot before, the areas between them open onto the next shot, and the lines fly out of the frame. The shot before should be held still (freeze), because the lines don't follow movement. Place it with align after.
+
+`length` left out: 3 s.
+
+- `centre` (required): {"description": "[x, y] of the point the lines run out from, as parts of the frame.", "maxItems": 2, "minItems": 2, "prefixItems": [{"maximum": 1, "minimum": 0, "type": "number"}, {"maximum": 1, "minimum": 0, "type": "number"}], "type": "array"}
+- `lines` (required): {"description": "2 to 24 real lines of the shot before, such as seams, spokes, veins or roof bars. Each is 2 to 40 points [x, y] in parts of the frame (-0.5 to 1.5, so it may end off the frame), from near the centre outwards. In any order: they are sorted clockwise from the first by the angle at which each ends, and area 1 is between line 1 and the next one clockwise. A line that stops inside the frame is continued straight as the border of its areas, but not lit there.", "items": {"$ref": "#/$defs/LineOfPoints"}, "maxItems": 24, "minItems": 2, "type": "array"}
+- `opens` (required): {"anyOf": [{"$ref": "#/$defs/OpenSecond"}, {"items": {"$ref": "#/$defs/OpenSecond"}, "type": "array"}], "description": "The second of the join at which the areas start to open onto the next shot: one for all, or a list with one per area."}
+- `opens_in`: {"default": 0.35, "description": "Seconds an area takes to clear from the centre out.", "exclusiveMinimum": 0, "type": "number"}
+- `lines_lit`: {"default": 0.6, "description": "Second by which the light has run from the centre to the end of every line.", "exclusiveMinimum": 0, "type": "number"}
+- `flies_from`: {"anyOf": [{"minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Second from which the shot before, its lines and stays grow about the centre until all has left the frame. Left out: when the last area has opened."}
+- `lines_stay`: {"default": 0.4, "description": "Seconds a line's light stays after both areas beside it have opened.", "minimum": 0, "type": "number"}
+- `opening`: {"anyOf": [{"$ref": "#/$defs/ClosedOutline"}, {"type": "null"}], "default": null, "description": "A closed outline round the centre, such as a mouth or a hub: [x, y] points in parts of the frame. It opens first, at lines_lit."}
+- `stays`: {"anyOf": [{"$ref": "#/$defs/ClosedOutline"}, {"type": "null"}], "default": null, "description": "A closed outline that keeps showing the shot before in front of everything, such as the ground or cloth in front: [x, y] points in parts of the frame. Keep it clear of the centre."}
+- `colour`: {"default": "#ffb347", "description": "The colour of the light.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `line`: {"default": 0.003, "description": "Width of the bright core of a line, part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.02, "type": "number"}
+- `glow`: {"default": 0.7, "description": "How strong the soft glow is. 0 leaves thin lines.", "maximum": 1, "minimum": 0, "type": "number"}
+- `snap`: {"default": true, "description": "Move each line sideways, by up to about 1.2% of the height, onto the nearest dark or bright line of the join's first frame. A line with no clear one near it stays as given.", "type": "boolean"}
+
+Examples:
+
+- `{"centre": [0.5, 0.5], "lines": [[[0.52, 0.47], [1.0, 0.1]], [[0.52, 0.53], [1.0, 0.9]], [[0.48, 0.53], [0.0, 0.9]], [[0.48, 0.47], [0.0, 0.1]]], "opens": [0.2, 0.3, 0.25, 0.3], "opens_in": 0.2, "lines_lit": 0.2}`
+- `{"centre": [0.5, 0.45], "lines": [[[0.5, 0.4], [0.5, 0.0]], [[0.5, 0.5], [0.5, 1.0]]], "opens": 1.2, "opening": [[0.4, 0.4], [0.6, 0.4], [0.6, 0.5], [0.4, 0.5]], "stays": [[0, 0.8], [1, 0.8], [1, 1], [0, 1]], "colour": "#80c0ff"}`
+
 ### outlines
 
 A wave spreads from a point and turns the shot dark, leaving only its glowing outlines. They turn into the outlines of the next shot, which then fills in with the same wave. Place it with align.

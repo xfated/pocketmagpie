@@ -746,6 +746,11 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     for clip in cut.clips:
         file = files[clip.file]
         assert file.video
+        if clip.then.transition == "open_along_lines" and not clip.freeze:
+            warnings.append(
+                f"Clip {clip.slot} moves, and the lines of open_along_lines don't "
+                "follow it. Give it freeze, unless the camera and the thing stand still."
+            )
         if makes_pictures(clip, file, style.fps):
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
@@ -2481,6 +2486,7 @@ class Shoot:
         insets_before = 0
         chains: list[str] = []
         sources: list[compose.Fed] = []
+        pictures_alone: list[str] = []
         for input_number, (each, offset, played, label, hold, stabilising) in enumerate(
             shots
         ):
@@ -2528,7 +2534,9 @@ class Shoot:
                     surround, inner, height, fps, self.folder.state
                 ),
             )
-            picture = f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}"
+            alone = f"{head}{fill},{RGB},setsar=1{hold}"
+            pictures_alone.append(alone)
+            picture = f"[{input_number}:V:0]{alone}"
             on_shot = carried[input_number]
             if on_shot:
                 laid, stacked = compose.stack(
@@ -2548,6 +2556,23 @@ class Shoot:
             index = "ab".index(side)
             return self._object_video(number + index, shots[index], frames, pointed)
 
+        def grey_first_frame(side: transitions.Side) -> Path:
+            index = "ab".index(side)
+            graph = f"[0:V:0]{pictures_alone[index]},format=gray[v]"
+            options = [
+                *("-filter_complex", graph, "-map", "[v]", "-an"),
+                *("-c:v", "ffv1", "-frames:v", "1"),
+            ]
+            return _make_fed_segment(
+                self.folder,
+                [sources[index]],
+                options,
+                used_versions([clip, after]) | _zone_versions(clip, after),
+                self.final,
+                60 + 10 * frames,
+                _make_grey_still,
+            )
+
         on = transitions.Window(
             width,
             height,
@@ -2556,6 +2581,7 @@ class Shoot:
             self.cache,
             shots_up_to_here=shots_up_to_here,
             objects=object_video,
+            grey_first_frame=grey_first_frame,
         )
         graph = transitions.graph(clip.then, on)
         versions |= _inset_matte_versions(over)
@@ -2740,7 +2766,27 @@ def _make_segment(
     options: list[str],
     timeout: float,
 ) -> Path:
-    output = _segment_file(folder, made)
+    return _play_into(folder, _segment_file(folder, made), sources, options, timeout)
+
+
+def _make_grey_still(
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
+    output = folder.state / "cache/mattes" / f"first-frame-{made[:24]}.mkv"
+    return _play_into(folder, output, sources, options, timeout)
+
+
+def _play_into(
+    folder: Folder,
+    output: Path,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
     if output.exists():
         return output
     refuse_links(output)
