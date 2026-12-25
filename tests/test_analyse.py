@@ -94,6 +94,16 @@ def test_the_best_windows_do_not_overlap():
     assert (first.in_, first.out) == (0, 4)
 
 
+def test_only_a_photo_is_ranked_without_its_steadiness():
+    quality = features(0.8)
+    quality.seconds[0].steadiness = 0.5
+    video = clip(1)
+    photo = video.model_copy(update={"kind": "photo"})
+    [filmed] = best_windows(video, quality, MotionSettings())
+    [still] = best_windows(photo, quality, MotionSettings())
+    assert (filmed.total, still.total) == (0.68, 0.8)
+
+
 def test_a_clip_shorter_than_a_second_is_measured(tmp_path):
     source = ["-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=0.5"]
     subprocess.run(
@@ -210,6 +220,24 @@ def test_a_photo_measured_without_subjects_is_measured_again_on_a_mac(
     assert pipeline.status(folder_of_a_photo).project["analyse"].status == "stale"
     analyse.analyse(folder_of_a_photo)
     assert people_seen(folder_of_a_photo) == [[PERSON]]
+
+
+def test_photo_scores_from_an_older_version_are_out_of_date(
+    folder_of_a_photo, monkeypatch
+):
+    with monkeypatch.context() as older:
+        older.setattr(analyse, "PHOTO_SCORES_VERSION", "1")
+        analyse.analyse(folder_of_a_photo)
+    assert pipeline.status(folder_of_a_photo).project["analyse"].status == "stale"
+    analyse.analyse(folder_of_a_photo)
+    assert pipeline.status(folder_of_a_photo).project["analyse"].status == "ready"
+
+
+def test_photo_scores_do_not_put_a_folder_of_videos_out_of_date(folder, monkeypatch):
+    scan(folder)
+    before = analyse.analyse_step(folder).inputs()
+    monkeypatch.setattr(analyse, "PHOTO_SCORES_VERSION", "1")
+    assert analyse.analyse_step(folder).inputs() == before
 
 
 def test_the_subjects_a_mac_found_in_a_photo_are_kept_off_a_mac(
