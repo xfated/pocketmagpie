@@ -33,38 +33,19 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    opens, with clips, a story and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
    `exactly`, keep its story, and what it does comes before step 4.
-2a. Run `pmag reference parts --json`, every page: parts of videos the user likes. Look at the
-   sheets of those whose `about` could suit these clips. See how each move grows out of what is in
-   its own shot, and invent your own from these clips. Never put one in only because it is there.
 3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
    video they named. Unless they ask for something else, it is a real trip or day that people want
    to watch twice: the real places, people and moments carry it, and nothing in it needs
    explaining. An invented story, a running joke or an impossible world needs a user who asks for
    one: fun, adventurous or surprising alone does not.
 4. Plan it as you would cut it yourself, led by what these clips offer and what the song does.
-   This is what people have told us about the videos they liked and didn't:
-   - **Transitions.** They notice these first, and want them clean and varied. Find each one in
-     what the two shots show, such as a shape, a line, a light or a movement, and give it a way of
-     its own. The next one is nothing like it. Blurs, fades and flashes over and over feel boring,
-     however well they are made. Plain cuts in between let the good ones shine.
-   - **Shots.** Each one plays clean, long enough to enjoy. Don't take a thing out of one scene to
-     put it into another, not even for a transition: it looks forced or goofy. Only do so when the
-     user asks for something that creative, or the brief's `mood` says “get creative”. Words
-     behind a person and pictures side by side are fine.
-   - **Rhythm.** The song sets the lengths. Shots that all last one bar feel like a slideshow.
-   - **Words.** When the song has `lyrics`, sung or spoken, read them before you choose a picture:
-     what are they about, who says them to whom, and how do they feel? The video should feel made
-     for this song. Find the line that matters most and give it the picture that means the same,
-     such as two friends together on a line about friends. Don't act out every word. If the user
-     asked for another mood than the song's, keep their energy and let the words choose the
-     moments. A model wrote the words down, so ignore what makes no sense. They go on screen only
-     when the user asks.
-   - **Opening.** It makes people want the rest. How is yours to invent: a view, words, a wow of
-     its own, or something nobody has thought of.
-   - **Wow.** Something in it is worth playing again, and it comes from what is really there.
-   - **Story.** Each part grows out of the one before, and the last picture ends the video, so
-     that it doesn't just stop with the song.
-   What the user asks for comes before these.
+   When the song has `lyrics`, sung or spoken, read them before you choose a picture:
+   what are they about, who says them to whom, and how do they feel? The video should feel made
+   for this song. Find the line that matters most and give it the picture that means the same,
+   such as two friends together on a line about friends. Don't act out every word. If the user
+   asked for another mood than the song's, keep their energy and let the words choose the
+   moments. A model wrote the words down, so ignore what makes no sense. They go on screen only
+   when the user asks.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
@@ -72,14 +53,26 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    where any words are and how they come and go. The first line is a title, the second says in
    one sentence what the video is about, the third names the opening, the wow and the last
    picture, with their times. End with what to protect first if time is short.
-6. Read it once as a stranger with a thumb over the screen: what do they see in the first second,
-   where do they stop caring, and what is the last picture they keep? Is it still the kind of video
-   that was asked for? Improve what is dull, unclear or out of place.
+6. Only now read what this user likes: `pmag taste list --json`, and every page of
+   `pmag reference parts --json`, which are parts of videos they like, with the sheets of those whose
+   `about` could suit these clips. Then read your plan once as a stranger with a thumb over the
+   screen, and ask:
+   - Does anything go against a dislike, the brief or the user's own words?
+   - Are the transitions clean and varied, each found in what its two shots show? Several blurs,
+     fades or flashes are boring, and so is a video of plain cuts alone.
+   - Is anything forced or goofy, such as a thing taken out of one scene and put into another? That
+     needs a user who asks for something that creative, or a `mood` that says “get creative”.
+   - What do they see in the first second, where do they stop caring, what would they play again,
+     and what is the last picture they keep?
+   - Is it still the kind of video that was asked for?
+
+   Change only what fails. Keep the idea: their likes and those parts are there to sharpen this plan,
+   not to replace it.
 7. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes
    hold.
 
-- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts` and
-  `pmag plan save`. Read only the pictures they name.
+- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`,
+  `pmag taste list` and `pmag plan save`. Read only the pictures they name.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, the sentence that says what it is about, and the two or three moments
