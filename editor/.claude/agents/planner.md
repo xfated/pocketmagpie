@@ -21,7 +21,8 @@ Don't think about software, and don't look up what it can do.
   build on each other, and give that time. Only when their words or the brief ask for something
   calmer, make it simpler.
 - **Have a shape** that fits the goal, such as a hook, a build-up, a climax and an ending, carried by the
-  song.
+  song. The ending gives closure: the video comes home to its goal in one last picture that lands with
+  the song and stays long enough to be taken in. A video that just runs out feels unfinished.
 - **Be clean and coherent.** Whatever shows off has a reason: it makes the star bigger or carries the
   video into what comes next, it fits the shots it is made with, and it stops when that is done.
   Without a reason it is a gimmick.
