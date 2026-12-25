@@ -45,7 +45,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 6
+PROMPT_VERSION = 7
 STORY_PROMPT_VERSION = 2
 MAX_PARTS = 100
 MAX_AWKWARD = 5
@@ -148,7 +148,7 @@ CLIP_PROMPT = (
 "camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
-"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
+"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt or a person walking out. A dark, blurred or shaky picture is not awkward by itself,
 "camera_in": where the camera is, exactly one of: {places},
 "sound_sources": the things in view that make a sound, as a list of names chosen only from: {sources}. Leave out what you cannot see,
 "shapes": a list of at most {max_shapes} objects {{"what": text, "where": place}} for the strongest still shapes and lines in the picture, such as a round clock, a tall tower, a road leading away, the skyline, the horizon or a clear reflection in water. "where" is exactly one of: {frame_places}. Leave out anything faint or small,
@@ -687,6 +687,7 @@ class Viewing(NamedTuple):
 
 
 CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
+CLIP_PROMPTS_STILL_GOOD = (6,)
 CLIP_NOTES_STILL_GOOD = (Asked(engine_version="2", prompt_version=5),)
 STORY_VIEWING = Viewing(
     story_prompt, STORY_PROMPT_VERSION, _clean_story_notes, story_schema
@@ -706,7 +707,10 @@ def _older_sources(watcher: Watcher, settings: WatchSettings) -> list[str]:
         _asked_source(asked_of, settings, asked, written_as)
         for asked_of in (watcher, *eyes.others_whose_notes_count(watcher))
         for asked in (
-            Asked(asked_of.version, CLIP_VIEWING.version),
+            *(
+                Asked(asked_of.version, prompt)
+                for prompt in (CLIP_VIEWING.version, *CLIP_PROMPTS_STILL_GOOD)
+            ),
             *CLIP_NOTES_STILL_GOOD,
         )
         for written_as in (_whole_if_it_can_be, float)
