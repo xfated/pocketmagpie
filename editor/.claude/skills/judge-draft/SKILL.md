@@ -160,8 +160,8 @@ run `pmag vet --json` until `left` is 0.
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is
   under it.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
-  meant, and no shot is too dark or falls out of it. When the video still looks like it came
-  from a phone and the brief didn't ask for that, grade again (grade, "The look").
+  meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
+  the video still looks like it came from a phone, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
   template, dated, unfinished, forced or silly, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check

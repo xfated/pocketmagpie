@@ -20,7 +20,7 @@ looks like the work of a good creator today:
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,
   clear of faces and of the app's own buttons and caption.
 - Colour and light look meant: skin looks right, and the shots of one part match. Footage that
-  only had its white balance fixed still looks like it came straight from a phone.
+  only had its white balance fixed can still look like it came straight from a phone.
 - Every second has a job, and nothing is there to fill time.
 
 An old look is fine when it is the idea, such as home video, and wrong when it is a habit.
@@ -46,8 +46,8 @@ or silly. Do it only when the user asks for it, or for something creative (get-c
   blown out.
 - **Find room, then leave out.** The user filmed these scenes to see them. First look for an
   idea that holds most of the good moments: like ones fit together as a fast run or a
-  collage. Then leave out what weakens it, and say what and why. A clip can give several
-  moments, in any order.
+  collage. Then leave out what weakens it. A clip can give several moments, in any
+  order.
 
 ## Linking shots
 
@@ -73,9 +73,9 @@ or the title itself. The viewer meets it early, meets it again changed, and find
 - Many edits spend their ideas in the first half and end as a row of nice shots. Give the last
   third as much invention, and let the ending answer the opening in the picture, not only in words.
 
-**Chain the moves** where the plan does. Its wow is one chain, in which each move leaves something
-on the screen that the next one starts from (effects, **Chains**). End it as soon as it has landed,
-and hold a shot before or after. If it feels forced, use a clean transition instead.
+**Chain moves** only where the plan has a chain, in which each move leaves something on the screen
+that the next one starts from (effects, **Chains**). End it as soon as it has landed, and hold a shot
+before or after. If it feels forced, use a clean transition instead.
 
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
@@ -164,12 +164,11 @@ body. Break the group only on purpose, best where the song changes.
 
 ## Look
 
-- **Every video gets a look**, chosen in the pitch from the brief, the reference and the
-  footage: which colour the light has, which the shadows have, how dark and how contrasty it is,
-  and what the eye goes to. Say it in a line a colourist could work from: "low amber sun, deep
-  green shadows, dark edges", or "hazy noon, pale blue shadows, milky blacks". "Natural", "warm"
-  or "crisp" alone says nothing. How far it goes follows the mode, and a brief that asks for
-  natural colours gets a light one. Screen recordings keep their true colours.
+- **The look is a choice**, made in the pitch from the brief, the reference and the footage. It
+  can be to keep the colours as they were filmed. If you change them, say how in a line a
+  colourist could work from, with the light, the shadows and the contrast: "low amber sun, deep
+  green shadows, dark edges", or "hazy noon, pale blue shadows, milky blacks". Screen recordings
+  keep their true colours.
 - One grade for the reel, so clips feel like one place and one day (grade).
 - Light leads the eye. Where a shot has a ray of light or a clear subject, darken the rest
   a little with a zone (grade) so that it stands out. A flat landscape can be relit with

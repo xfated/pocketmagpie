@@ -65,8 +65,8 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
   shot (up to 120 characters) says what the move before leaves for it.
 - Pacing: for each change of the song in the reel, its time and what the picture does there
   (`shape`, up to 600 characters).
-- The look (craft, "Look"): the colour of the light and of the shadows, how dark, and what is
-  lit. Then the transitions and effects, by their names in the tools.
+- The look (craft, "Look"): the colours as filmed, or the colour of the light and of the
+  shadows, how dark, and what is lit. Then the transitions and effects, by their names in the tools.
 - How titles, labels and pictures move, when the plan leaves that open: one motion style
   (motion-styles), named in `look`.
 - Motifs, only where the plan brings a technique back: each with its sound, if one belongs, and
@@ -166,9 +166,9 @@ words on screen, or choose a simpler idea.
 - Shortlist with `pmag moments list --tag <tag> --json` (and `--person`). Name the moment id
   in the storyboard's Clip column, such as `m7 c021 96–100 s`.
 - The answer gives `clips_used` of `usable_clips`, and `unused_moments`: the checked moments
-  left out. Go through that list before you show the pitch: add each one that fits, with
-  `pmag pitch revise`, and say in `left_out` what you left and why, like ones together.
-  Tell the user how many of their clips the pitch uses.
+  left out. Look through that list once for something better than what you have. Leaving the
+  rest out needs no reason. Name in `left_out` only what the user would miss, such as something
+  they asked for, and tell them how many of their clips the pitch uses.
 - When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
   gives a sheet. Ask before making many: each one costs tokens.
 - The sheet that `pmag pitch add` makes has one still per shot, numbered, with its clip and
