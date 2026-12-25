@@ -454,25 +454,21 @@ def _hits_alone(
     most: int,
 ) -> Iterator[CheckEntry]:
     a_frame = _over_a_frame(fps)
-    changes = sorted(_changes_on_screen(cut, borders, joined, fps))
-    for start, end in pairwise(changes):
+    marks = sorted(_starts_and_ends_on_screen(cut, borders, joined, fps))
+    for start, end in pairwise(marks):
         alone = [at for at in hits if start + a_frame < at < end - a_frame]
         if len(alone) > most:
-            first, last = (frame_at(at, fps) for at in (alone[0], alone[-1]))
             yield _entry(
                 "hits_alone",
                 f"{len(alone)} song hits in a row with no cut and nothing landing or "
                 f"leaving, only what moves inside the shot: "
                 f"{', '.join(f'{at:.2f}' for at in alone)}",
                 alone[0],
-                range(
-                    bisect_right(borders[:-1], first),
-                    bisect_right(borders[:-1], last) + 1,
-                ),
+                [bisect_right(borders[:-1], frame_at(alone[0], fps))],
             )
 
 
-def _changes_on_screen(
+def _starts_and_ends_on_screen(
     cut: Revision,
     borders: Sequence[int],
     joined: dict[int, Joined],

@@ -7495,9 +7495,10 @@ def highlights_(
     """Gather all that a video is planned from: the clips, the song and the brief.
 
     Each clip has one picture of stills (`file`, with their `times`), its note, its
-    moments and what the video model saw. The song has its beats, the
-    `hits` that are really heard, its changes, how loud each bar is and its `lyrics`, all in seconds of the video. The first time takes longer,
-    because the words are written down. `highlights.*` in pmag set-folder says
+    moments and what the video model saw. The song has its beats, the `hits` that are
+    really heard, its changes, how loud each bar is and its `lyrics`, all in seconds of
+    the video. The first time takes longer, because the words are written down.
+    `highlights.*` in pmag set-folder says
     how many stills and clips. With more clips, `left_out` lists the ones not shown;
     name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred
     or shaky stretches of a clip, and some places go to clips that have one: the pictures
