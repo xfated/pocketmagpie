@@ -39,17 +39,17 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
    - **Joins.** The moves people remember are made from something that is really in both
-     pictures and understood at once, and they feel natural. The boldest points at something
-     that matters in its own right, such as a landmark: its own edge, light or movement starts
-     the next picture, that one opens into the next, and there it stops. Then the shots play
-     plainly again. Choose it from the clips, never the clips for it: when none has such a
-     thing, the boldest join is a simple one that fits, because a forced link is worse than a
-     plain cut. A drawn line follows a real edge in the picture and is not used again elsewhere.
-     Besides the boldest, at most two joins in 20 seconds need a cut-out or one picture inside
-     another. Others can be a camera move that goes on across the cut, or a shape or colour in
-     the same place on both sides. Between them, plain cuts on a beat, movement into movement.
-     When every join is a trick of its own, none is, but a row of places with only plain cuts
-     between them is a slideshow.
+     pictures and understood at once, and they feel natural. Make one of them the boldest. It
+     points at something that matters in its own right, such as a landmark: that thing's edge,
+     light or movement starts the next picture, which opens into the one after, and there it
+     stops. Then the shots play plainly again. Choose it from the clips, never the clips for
+     it: when none has such a thing, the boldest join is a simple one that fits, because a
+     forced link is worse than a plain cut. A drawn line follows a real edge in the picture,
+     and no other join draws one. Besides the boldest, at most two joins in 20 seconds need a
+     cut-out or one picture inside another. Others can be a camera move that goes on across the
+     cut, or a shape or colour in the same place on both sides. Between them, plain cuts on a
+     beat, movement into movement. When every join is a trick of its own, none is, but a row of
+     places with only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
      before, and the high point comes late. Whoever it is about comes back near the end, faces
      clear. The last picture is sharp, holds, and does something that ends the video, so that it
