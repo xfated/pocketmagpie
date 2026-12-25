@@ -41,15 +41,17 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    to watch twice: the real places, people and moments carry it, and nothing in it needs
    explaining. An invented story, a running joke or an impossible world needs a user who asks for
    one: fun, adventurous or surprising alone does not.
-4. Find the idea in the pictures: their shapes, colours, movement and light. Say it in one
-   sentence, the way someone would tell a friend about it. Then make it catchy:
-   - **Hook.** The opening makes people want the rest. How is yours to invent: it can be a view
-     that stops the thumb, a line of text, a wow of its own, or something nobody has thought of.
-     Imagine several openings that have nothing in common, not even the clip, and take the one you
-     would be least likely to scroll past, not the first that came to you.
-   - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
-     opens up or there is something to feel. Leave most shots while people still
-     want more. Shots that all last one bar feel like a slideshow.
+4. Plan it as you would cut it yourself, led by what these clips offer and what the song does.
+   This is what people have told us about the videos they liked and didn't:
+   - **Transitions.** They notice these first, and want them clean and varied. Find each one in
+     what the two shots show, such as a shape, a line, a light or a movement, and give it a way of
+     its own. The next one is nothing like it. Blurs, fades and flashes over and over feel boring,
+     however well they are made. Plain cuts in between let the good ones shine.
+   - **Shots.** Each one plays clean, long enough to enjoy. Don't take a thing out of one scene to
+     put it into another, not even for a transition: it looks forced or goofy. Only do so when the
+     user asks for something that creative, or the brief's `mood` says “get creative”. Words
+     behind a person and pictures side by side are fine.
+   - **Rhythm.** The song sets the lengths. Shots that all last one bar feel like a slideshow.
    - **Words.** When the song has `lyrics`, sung or spoken, read them before you choose a picture:
      what are they about, who says them to whom, and how do they feel? The video should feel made
      for this song. Find the line that matters most and give it the picture that means the same,
@@ -57,34 +59,19 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      asked for another mood than the song's, keep their energy and let the words choose the
      moments. A model wrote the words down, so ignore what makes no sense. They go on screen only
      when the user asks.
-   - **Shots.** Each one plays whole and clean, as it was filmed. Don't cut a thing out of one
-     scene to put it into another, and don't make two places look like one: it looks forced or
-     goofy. Do either only when the user asks for something that creative, or the brief's `mood`
-     says “get creative”. Pictures side by side are fine.
-   - **Transitions.** Here goes the invention: between the shots, not inside them. Each one starts
-     from what the shot is already doing, such as a pan that whips on into the next place or a
-     light that grows until the picture is gone. It takes about half a second, lands on a beat and
-     leaves the next shot clean. Make them differ, and put plain cuts between them, movement into
-     movement: only plain cuts is a slideshow, and a trick at every cut is tiring.
-   - **Wow.** Besides the hook, one moment gets more than that: a great sight, on a big turn of
-     the song, once, for about 3 seconds, after the first third. It can be a chain, such as light
-     that runs along the real edges of a landmark, whose lines then divide the picture for the
-     next places. Then it stops. If the clips don't offer one by themselves, don't force it: give
-     that sight the turn of the song and the time to be looked at.
-   - **Build and ending.** It is a story, not a list of places: each part grows out of the one
-     before, and the high point comes late. Unless they want a calm video, it gets quicker or
-     more playful after the wow, with people, animals and faces where the clips have them, not a
-     row of calm views. Whoever it is about comes back near the end, faces clear. The last
-     picture is sharp, holds, and does something that ends the video, so that it doesn't just
-     stop with the song.
+   - **Opening.** It makes people want the rest. How is yours to invent: a view, words, a wow of
+     its own, or something nobody has thought of.
+   - **Wow.** Something in it is worth playing again, and it comes from what is really there.
+   - **Story.** Each part grows out of the one before, and the last picture ends the video, so
+     that it doesn't just stop with the song.
    What the user asks for comes before these.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
-   one sentence what the video is about, the third names the hook, the wow, the high point and
-   the last picture, with their times. End with what to protect first if time is short.
+   one sentence what the video is about, the third names the opening, the wow and the last
+   picture, with their times. End with what to protect first if time is short.
 6. Read it once as a stranger with a thumb over the screen: what do they see in the first second,
    where do they stop caring, and what is the last picture they keep? Is it still the kind of video
    that was asked for? Improve what is dull, unclear or out of place.
