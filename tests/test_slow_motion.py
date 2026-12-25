@@ -9,7 +9,7 @@ from helpers import disc_clip, pmag, song_and_lengths
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
-from pocketmagpie import timing
+from pocketmagpie import compose, timing
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
@@ -198,3 +198,35 @@ def test_stills_and_drafts_make_the_pictures_of_a_slow_inset_once(folder):
     drafted(*under, insets=[inset])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
+
+
+def final_pictures(clip):
+    drafted(clip)
+    [video] = pmag("render", "--final")["files"]
+    reader, pictures = cv2.VideoCapture(video), []
+    while (read := reader.read())[0]:
+        pictures.append(read[1].astype(int))
+    Path(video).unlink()
+    return np.array(pictures)
+
+
+def framed(**settings):
+    return {"moves": [{"move": "frame", "settings": settings}]}
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [framed(zoom=3, x=0.4), framed(zoom=2, x=0.2, rotation=20), framed(zoom=2, x=0)],
+    ids=["zoomed", "turned", "past the edge"],
+)
+def test_making_only_the_seen_part_shows_what_making_it_all_does(
+    folder, monkeypatch, moved
+):
+    clip = shot(speed=0.5, **moved)
+    seen_part = final_pictures(clip)
+    monkeypatch.setattr(compose, "_trim", lambda whole, *_: compose.Trim(whole))
+    shutil.rmtree(folder.state / "cache/segments")
+    all_of_it = final_pictures(clip)
+    difference = np.abs(seen_part - all_of_it)
+    assert difference.mean() < 0.5
+    assert np.percentile(difference, 99.9) < 12
