@@ -57,7 +57,6 @@ def test_a_kept_part_is_a_sheet_and_words_and_nothing_of_its_source():
         ({"start": 3, "end": 3}, "after"),
         ({"start": 5, "end": 7}, "video"),
         ({"start": -1, "end": 1}, "video"),
-        ({"end": 10.5}, "video"),
         ({"about": "a" * 401}, "400"),
         ({"about": "  "}, "400"),
         ({"name": "Bad-Name"}, "not allowed"),
@@ -107,3 +106,37 @@ def test_what_is_said_about_a_part_stays_out_of_the_activity_log():
 
     args = ["reference", "keep", "reel", "flip", "--about", "a private view"]
     assert "private" not in logged(args)
+
+
+def test_a_part_may_end_at_the_rounded_length_of_the_video():
+    assert keep(start=5, end=6.01).exit_code == 0
+
+
+def test_a_part_inside_the_last_frame_shows_that_frame():
+    assert keep(start=5.99, end=6).exit_code == 0
+
+
+def test_every_part_can_be_reached_page_by_page(monkeypatch):
+    monkeypatch.setattr("pocketmagpie.cli.PAGE_LIMIT", 1000)
+    for name in ("first", "second", "third"):
+        keep(name=name, about="a" * 400)
+    pages = json.loads(run("parts", "--json").output)["pages"]
+    answers = [
+        json.loads(run("parts", "--page", str(page), "--json").output)
+        for page in range(1, pages + 1)
+    ]
+    names = [part["name"] for answer in answers for part in answer["parts"]]
+    assert pages > 1 and names == ["first", "second", "third"]
+
+
+def test_forgetting_a_part_removes_the_editors_copy_of_only_its_sheet():
+    keep(name="flip")
+    keep(name="tile_flip")
+    copies = [Path(part["sheet"]) for part in listed()]
+    run("forget", "flip")
+    assert [copy.exists() for copy in copies] == [False, True]
+
+
+def test_a_mistyped_reference_command_names_the_right_help():
+    refused = run("keep", "two_scenes", "flip", "--start", "1")
+    assert "pmag reference --help" in refused.output

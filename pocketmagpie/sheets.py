@@ -1490,30 +1490,14 @@ def reference_sheet(
 def motion_frames(length: Seconds, fps: float, every: Seconds) -> list[int]:
     last = max(round(length * fps) - 1, 0)
     wanted = math.ceil(last / fps / every - STILL_COUNT_ROUNDING) + 1
-    return spread(0, last, min(wanted, MOTION_MOST_STILLS))
-
-
-def spread(first: int, last: int, count: int) -> list[int]:
-    steps = max(min(count, last - first + 1) - 1, 1)
-    span = last - first
-    return sorted(
-        {first + (2 * n * span + steps) // (2 * steps) for n in range(steps + 1)}
-    )
-
-
-def _spread_expression(first: int, last: int, count: int) -> str:
-    steps = max(min(count, last - first + 1) - 1, 1)
-    span = max(last - first, 1)
-    nearest = f"floor((2*(n-{first})*{steps}+{span})/(2*{span}))"
-    taken = f"floor((2*{nearest}*{span}+{steps})/(2*{steps}))"
-    return f"between(n,{first},{last})*eq(n-{first},{taken})"
+    return evenly_drawn(0, last, min(wanted, MOTION_MOST_STILLS))
 
 
 def decoded_stills(
     path: Path, video: Video, frames: Sequence[int], box: tuple[int, int]
 ) -> list[Picture]:
     width, height = box
-    wanted = _spread_expression(frames[0], frames[-1], len(frames))
+    wanted = "+".join(f"eq(n,{frame})" for frame in frames)
     raw = run_tool(
         "ffmpeg",
         "-i",
@@ -1533,7 +1517,7 @@ def motion_grid(width: int, height: int, most: int) -> tuple[int, int, tuple[int
             (_widest_cell(columns, per_sheet, width / height), columns)
             for columns in range(1, per_sheet + 1)
         )
-        if cell >= MOTION_NARROWEST_CELL or per_sheet == 1:
+        if cell >= MOTION_NARROWEST_CELL:
             break
     return per_sheet, columns, (cell, max(1, round(cell * height / width)))
 
@@ -1580,7 +1564,7 @@ def motion_sheets(
 
 
 def part_sheet(path: Path, video: Video, first: int, last: int, stills: int) -> bytes:
-    frames = spread(first, last, stills)
+    frames = evenly_drawn(first, last, stills)
     [picture] = motion_pictures(path, video, frames, stills, counted_from=first)
     return _jpg(picture)
 

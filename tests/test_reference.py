@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from pocketmagpie import reference, sheets
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import _print_reading, app
+from pocketmagpie.hard_moves import evenly_drawn
 from pocketmagpie.reference import (
     CutOut,
     HeardSound,
@@ -1547,7 +1548,7 @@ def counting_video(tmp_path, width, height, frames):
 
 
 def test_motion_stills_are_even_from_the_first_frame_to_the_last():
-    assert sheets.motion_frames(3, FPS, 0.5) == [0, 15, 30, 45, 59, 74, 89]
+    assert sheets.motion_frames(3, FPS, 0.5) == [0, 15, 30, 44, 59, 74, 89]
 
 
 def test_a_long_video_has_wider_spacing_and_never_more_than_144_stills():
@@ -1574,7 +1575,7 @@ def test_a_very_tall_video_has_fewer_stills_on_a_sheet_to_stay_readable():
 
 def test_the_stills_decoded_in_one_pass_are_the_wanted_frames(tmp_path):
     path = counting_video(tmp_path, 64, 64, 100)
-    wanted = sheets.spread(10, 90, 12)
+    wanted = evenly_drawn(10, 90, 12)
     pictures = sheets.decoded_stills(path, read_video(path), wanted, (64, 64))
     shown = [round(float(each.mean()) * 219 / 255 + 16) / 2 for each in pictures]
     assert shown == pytest.approx(wanted, abs=1)

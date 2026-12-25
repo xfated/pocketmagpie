@@ -1436,8 +1436,9 @@ Keep a good part of a reference as an example for every folder: 12 stills of tha
 
 ### pmag reference parts
 
-List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules.
+List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules. With --json a long list comes in pages.
 
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag reference forget

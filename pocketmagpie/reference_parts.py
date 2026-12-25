@@ -4,6 +4,7 @@ from pathlib import Path
 from pydantic import AwareDatetime
 
 from pocketmagpie import techniques
+from pocketmagpie.chat import SHEETS, installed_kit
 from pocketmagpie.notes import checked_text
 from pocketmagpie.reference import reference_path
 from pocketmagpie.sheets import part_sheet
@@ -48,6 +49,10 @@ def sheet_path(name: str) -> Path:
     return _file(name, ".jpg")
 
 
+def shared_sheet_name(name: str) -> str:
+    return f"part-{name}.jpg"
+
+
 def _names() -> list[str]:
     return sorted(path.stem for path in folder().glob("*.json"))
 
@@ -63,10 +68,13 @@ def every() -> list[tuple[Part, Path | None]]:
     return [(Part.load(_file(name, ".json")), _sheet_of(name)) for name in _names()]
 
 
-def _checked_stretch(start: Seconds, end: Seconds, duration: Seconds) -> None:
+def _check_stretch(
+    start: Seconds, end: Seconds, duration: Seconds, half_a_frame: Seconds
+) -> None:
     if not end > start:
         raise UserError("--end must be after --start. Fix: give a later --end")
-    if start < 0 or end > duration:
+    # A reading rounds its length, so an end taken from it can lie just past the video.
+    if start < 0 or start >= duration or end > duration + half_a_frame:
         raise UserError(
             f"{start:g} to {end:g} s is not all in the video, which is "
             f"{duration:.2f} s long. Fix: change --start or --end"
@@ -88,9 +96,10 @@ def keep(
     techniques.check_name(name)
     about = checked_text(about, ABOUT_LENGTH, "About", 1)
     path, video = reference_path(folder_, reference)
-    _checked_stretch(start, end, video.duration)
-    first = round(start * video.fps)
-    last = max(first, round(end * video.fps) - 1)
+    _check_stretch(start, end, video.duration, 0.5 / video.fps)
+    last_frame = max(round(video.duration * video.fps) - 1, 0)
+    first = min(round(start * video.fps), last_frame)
+    last = min(max(first, round(end * video.fps) - 1), last_frame)
     sheet = part_sheet(path, video, first, last, STILLS)
     techniques.refuse_linked(folder())
     folder().mkdir(parents=True, exist_ok=True)
@@ -111,6 +120,10 @@ def keep(
     return made
 
 
+def _sheets_shared_with_editor(name: str) -> list[Path]:
+    return list((installed_kit() / SHEETS).glob(f"*-{shared_sheet_name(name)}"))
+
+
 def forget(name: str) -> list[str]:
     techniques.check_name(name)
     techniques.refuse_linked(folder())
@@ -126,4 +139,6 @@ def forget(name: str) -> list[str]:
             if path.is_symlink() or path.is_file():
                 path.unlink()
                 removed.append(path.name)
+        for path in _sheets_shared_with_editor(name):
+            path.unlink()
     return removed

@@ -597,6 +597,11 @@ def _usage(group: str) -> str:
             "That isn't a questions command. Fix: pmag questions --help, and quote "
             "the text of --words"
         )
+    if group == "reference":
+        return (
+            "That isn't a reference command. Fix: pmag reference --help, or pmag "
+            "reference keep --help, and quote the text of --about"
+        )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
     return (
@@ -5304,6 +5309,9 @@ def show_references(
         _print_reading(read_reference(folder, name), as_json, page)
         return
     rows = list_references(folder)
+    for row in rows:
+        if row["name"] in COMMAND_NAMES:
+            row["read_with"] = f"pmag reference list {row['name']}"
     if as_json:
         _print_json({"references": rows})
         return
@@ -5311,17 +5319,17 @@ def show_references(
         say(
             f"{row['name']:<20} {row['length']:>8.2f} s  {row['width']}x{row['height']}"
         )
-    for taken in (row["name"] for row in rows if row["name"] in COMMAND_NAMES):
-        say(f"{taken} is also a command. To read it: pmag reference list {taken}")
+        if "read_with" in row:
+            say(f"{row['name']} is also a command. To read it: {row['read_with']}")
     if not rows:
         say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
 
 
-def _shared_part_sheet(sheet: Path) -> str:
+def _shared_part_sheet(name: str, sheet: Path) -> str:
     if actor() != "claude":
         return str(sheet)
     folder = announced_folder()
-    return str(chat.share_sheet(folder, sheet, f"part-{sheet.name}"))
+    return str(chat.share_sheet(folder, sheet, reference_parts.shared_sheet_name(name)))
 
 
 @references.command("keep")
@@ -5333,20 +5341,24 @@ def keep_reference_part(
     ],
     start: Annotated[float, typer.Option(help="Seconds into the reference.")],
     end: Annotated[
-        float, typer.Option(help="Seconds into the reference, at most 8 after --start.")
+        float,
+        typer.Option(
+            help="Seconds into the reference, at most "
+            f"{reference_parts.LONGEST_PART_SECONDS} after --start."
+        ),
     ],
     about: Annotated[
         str,
         typer.Option(
             help="What happens step by step, what in the shot starts it and why it "
-            "works, in at most 400 characters. Never text or places read from the video."
+            f"works, in at most {reference_parts.ABOUT_LENGTH} characters. Never text or places read from the video."
         ),
     ],
     as_json: Json = False,
 ) -> None:
     """Keep a good part of a reference as an example for every folder: 12 stills of that stretch on a sheet, and what you say about it. No video, file or name of the reference is kept."""
     made = reference_parts.keep(announced_folder(), reference, name, start, end, about)
-    sheet = _shared_part_sheet(reference_parts.sheet_path(made.name))
+    sheet = _shared_part_sheet(name, reference_parts.sheet_path(name))
     if as_json:
         _print_json(made.model_dump(mode="json") | {"sheet": sheet})
         return
@@ -5355,14 +5367,15 @@ def keep_reference_part(
 
 
 @references.command("parts")
-def list_reference_parts(as_json: Json = False) -> None:
-    """List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules."""
+def list_reference_parts(page: Page = 1, as_json: Json = False) -> None:
+    """List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules. With --json a long list comes in pages."""
     rows = [
-        each.model_dump(mode="json") | {"sheet": sheet and _shared_part_sheet(sheet)}
+        each.model_dump(mode="json")
+        | {"sheet": sheet and _shared_part_sheet(each.name, sheet)}
         for each, sheet in reference_parts.every()
     ]
     if as_json:
-        _print_json({"parts": rows})
+        _print_page({"parts": rows}, page, "parts")
         return
     for row in rows:
         say(f"{row['name']}: {row['length']:g} s. {row['about']}")

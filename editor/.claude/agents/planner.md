@@ -33,9 +33,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    opens, with clips, a story and joins of your own. `scenes`: the same kinds of scenes in
    the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
    `exactly`, keep its story, and what it does comes before step 4.
-2a. Run `pmag reference parts --json` and look at the sheets: parts of videos the user likes. See
-   how each move grows out of what is in its own shot, and invent your own from these clips. Never
-   put one in only because it is there. An empty list is fine.
+2a. Run `pmag reference parts --json`, every page: parts of videos the user likes. Look at the
+   sheets of those whose `about` could suit these clips. See how each move grows out of what is in
+   its own shot, and invent your own from these clips. Never put one in only because it is there.
 3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
    video they named. Unless they ask for something else, it is a real trip or day that people want
    to watch twice: the real places, people and moments carry it, and nothing in it needs

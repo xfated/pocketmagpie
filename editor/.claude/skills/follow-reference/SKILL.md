@@ -63,8 +63,8 @@ In the pitch, `from_reference` says how each of these is followed, or why one is
 ## Keep its best parts
 
 After you read a new reference, keep its best parts, three to ten, as examples for later videos in
-every folder. First look at the ones kept already with `pmag reference parts --json`, so that none
-is kept twice. Then, for each part:
+every folder. First look at the ones kept already with `pmag reference parts --json`, every page, so
+that none is kept twice. Then, for each part:
 
 `pmag reference keep <reference> <name> --start <s> --end <s> --about "<what it is>" --json`
 

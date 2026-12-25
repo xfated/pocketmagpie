@@ -421,7 +421,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     if not may_be_added(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
-            "digits or _, other than add, list, keep, parts and forget"
+            f"digits or _, other than {', '.join(sorted(COMMAND_NAMES))}"
         )
     video = read_video(source)
     if video is None:

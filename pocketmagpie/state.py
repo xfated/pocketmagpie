@@ -1692,10 +1692,10 @@ class ReferenceSettings(State):
     )
     motion_every: Seconds = Field(
         default=1 / 6,
-        gt=0,
+        ge=0.01,
         le=10,
-        description="How far apart the stills of a reference's motion sheets are. A "
-        "long video's are farther apart, so that there are never more than 144.",
+        description="How far apart the stills of a reference's motion sheets are. They "
+        "are farther apart in a long video, so that the sheets stay few.",
     )
     text_every: Seconds = Field(
         default=0.2,
