@@ -47,7 +47,7 @@ and when the user's last video had the same style, check that this one really as
 - The style is for the few places where something has to move: the opening, a change of part,
   the end, or the same label on each place. A set of 25 pictures
   lands only a few at a time in one or two places.
-- One font, or two that build-edit allows, one accent colour and one set of times for the whole video. The fonts in the
+- One font, or two that build-edit's `words-and-graphics.md` allows, one accent colour and one set of times for the whole video. The fonts in the
   recipes only show the kind of letter that suits the style: choose from `pmag fonts`.
 - What moves has a reason to come from where it comes from: the way the camera goes, the side
   the next shot enters, the line that it underlines.
