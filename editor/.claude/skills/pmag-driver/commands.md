@@ -469,6 +469,7 @@ Make one picture of stills of a clip, the edit, the draft or a reference, each w
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
 - `--whole` (bool): With --draft: all of the draft, eight stills a second, on several pictures.
+- `--glance` (bool): With a clip: only look. Don't mark its moments as checked.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sound-timeline
@@ -515,7 +516,7 @@ Find kept songs and sounds that match some words, by their tags, role, descripti
 
 ### pmag highlights
 
-Gather all that a video is planned from: the clips, the song and the brief. Each clip has one picture of stills (`file`, with their `times`), its note, its moments and what the video model saw. The song has its beats, its changes and how loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says how many stills and clips. With more clips, `left_out` lists the ones not shown; name them to see them. `unreadable` names clips that `pmag proxies` has not read.
+Gather all that a video is planned from: the clips, the song and the brief. Each clip has one picture of stills (`file`, with their `times`), its note, its moments and what the video model saw. The song has its beats, its changes and how loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says how many stills and clips. With more clips, `left_out` lists the ones not shown; name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred or shaky stretches of a clip, and some places go to clips that have one: the pictures say whether they add something or are mistakes. `unreadable` names clips that `pmag proxies` has not read.
 
 - `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all but the unticked, the best of them when too many.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.

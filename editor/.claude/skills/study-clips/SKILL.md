@@ -158,8 +158,9 @@ from these words.
   insets and collages that were removed because they used a left-out clip. Effects stay
   where they were, so check any effect that sat over a removed collage.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
-  verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
-  best shot of the party.
+  verdict. It scores sharpness, steadiness and light, not expression or mood: a blurry laugh can
+  be the best shot of the party, and a streaked, foggy or dark shot can give a video speed or
+  mood, meant or not. Look before you drop one, and say in the note what it could add.
 - `peak` is how sure the classifier is, not how good the moment is. It can miss quiet
   laughs and take a loud room for cheering, so check the stills before you save a moment. How sure
   it must be is a first guess that has not been measured yet. A

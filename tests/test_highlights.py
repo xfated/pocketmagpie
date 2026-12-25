@@ -4,13 +4,15 @@ import json
 from helpers import blue_strip_photo, fails, pmag
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import cli, highlights, watch
-from pocketmagpie.analyse import Scores, Shot, Shots
+from pocketmagpie import analyse, cli, highlights, watch
+from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
+from pocketmagpie.colour import Tone
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
+from pocketmagpie.state import HighlightsSettings
 
 
 def notes(words):
@@ -118,7 +120,12 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
 
     [left] = pmag("highlights")["left_out"]
 
-    assert left == {"clip": "c002", "must_use": False, "what": "Water moves."}
+    assert left == {
+        "clip": "c002",
+        "must_use": False,
+        "what": "Water moves.",
+        "rough": [],
+    }
     assert drawn == ["c001"]
     pmag("moments", "add", "c002", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
     assert pmag("highlights")["left_out"][0]["what"] == "A wave"
@@ -126,7 +133,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
     assert pmag("highlights")["left_out"][0]["what"] == "Waves."
     pmag("picks", "tick", "c002")
     [left] = pmag("highlights")["left_out"]
-    assert left == {"clip": "c001", "must_use": True, "what": None}
+    assert left == {"clip": "c001", "must_use": True, "what": None, "rough": []}
 
 
 def test_left_out_clips_are_paged_with_the_clips(folder, monkeypatch):
@@ -223,3 +230,142 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
     assert "no plan 3" in fails("pitch", "add", json.dumps(pitch(plan=3)))
     made = pmag("pitch", "add", json.dumps(pitch(plan=1)))
     assert pmag("pitch", "show", made["id"])["plan"] == 1
+
+
+def measured(looks_of, length):
+    scores = ScoresOfEachSecond(
+        by_file={
+            id: [
+                Scores(
+                    steadiness=0.01 if look == "shaky" else 0.9,
+                    sharpness=0.1 if look == "soft" else 0.9,
+                    exposure=0.9,
+                    motion=0,
+                )
+                for look in looks
+            ]
+            for id, looks in looks_of.items()
+        }
+    )
+    shots = Shots(
+        shots=[],
+        lengths=dict.fromkeys(looks_of, length),
+        tones={
+            id: [
+                Tone(light=0.1 if look == "dark" else 0.5, black=0, white=1)
+                for look in looks
+            ]
+            for id, looks in looks_of.items()
+        },
+    )
+    return shots, scores
+
+
+def stretch(start, end, look):
+    return RoughStretch(start=start, end=end, look=look)
+
+
+def test_like_seconds_are_one_rough_stretch(folder):
+    file = library(folder).files[0]
+    looks = ["dark", "dark", "fine", "soft", "shaky", "shaky"]
+    shots, scores = measured({file.id: looks}, length=5.5)
+    settings = HighlightsSettings()
+    assert analyse.rough_stretches(shots, scores, file, settings) == [
+        stretch(0, 2, "dark"),
+        stretch(3, 4, "soft"),
+        stretch(4, 5.5, "shaky"),
+    ]
+    shots.lengths[file.id] = 4
+    assert analyse.rough_stretches(shots, scores, file, settings)[-1].look == "soft"
+    settings.dark_below = 0.05
+    assert analyse.rough_stretches(shots, scores, file, settings)[0] == stretch(
+        3, 4, "soft"
+    )
+
+
+def test_a_photo_and_a_clip_that_is_not_measured_have_no_rough_stretch(folder):
+    file = library(folder).files[0]
+    shots, scores = measured({file.id: ["dark"]}, length=1)
+    settings = HighlightsSettings()
+    photo = file.model_copy(update={"kind": "photo"})
+    assert analyse.rough_stretches(shots, scores, photo, settings) == []
+    new = file.model_copy(update={"id": "new"})
+    assert analyse.rough_stretches(shots, scores, new, settings) == []
+
+
+def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(folder):
+    [video] = [each for each in library(folder).files if each.clip == "c001"]
+    ids = ["ranked", "shaky", "dark", "soft", "longer_dark", "marked", "ticked"]
+    files = [video.model_copy(update={"id": id}) for id in ids]
+    known = highlights.Known(
+        ticked={"ticked"},
+        notes={},
+        moments={"marked": []},
+        seen={},
+        rough={
+            "shaky": [stretch(0, 9, "shaky")],
+            "dark": [stretch(10, 12, "dark")],
+            "soft": [stretch(0, 1, "soft")],
+            "longer_dark": [stretch(0, 3, "dark")],
+        },
+    )
+
+    def chosen(most):
+        return {file.id for file in highlights._best_clips(folder, files, known, most)}
+
+    first = {"ticked", "marked"}
+    assert chosen(3) == first | {"longer_dark"}
+    assert chosen(4) == first | {"longer_dark", "soft"}
+    assert chosen(5) == first | {"longer_dark", "soft", "shaky"}
+    pmag("set-folder", "highlights.rough_clips=1")
+    assert chosen(4) == first | {"longer_dark", "ranked"}
+    pmag("set-folder", "highlights.rough_clips=0")
+    assert chosen(4) == first | {"ranked", "shaky"}
+
+
+def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folder):
+    looks = ["soft", "fine", "dark", "dark", "fine", "shaky", "shaky", "fine"]
+    looks += ["dark", "dark", "dark"]
+    looks_of = {file.id: looks for file in library(folder).files}
+    shots, scores = measured(looks_of, len(looks))
+    shots.save(analyse._shots_path(folder))
+    scores.save(analyse._seconds_path(folder))
+    pmag("set-folder", "highlights.most_clips=1")
+    pmag("picks", "tick", "c001")
+    longest = [
+        {"start": 2, "end": 4, "look": "dark"},
+        {"start": 5, "end": 7, "look": "shaky"},
+        {"start": 8, "end": 11, "look": "dark"},
+    ]
+
+    found = pmag("highlights")
+
+    assert found["clips"][0]["rough"] == longest
+    assert found["left_out"][0]["rough"] == longest
+
+    analyse._seconds_path(folder).unlink()
+    assert pmag("highlights")["clips"][0]["rough"] == []
+
+
+def test_looking_at_a_clip_does_not_change_which_are_chosen(folder):
+    pmag("set-folder", "highlights.most_clips=1", "highlights.soft_below=1")
+    before = pmag("highlights")
+    assert before["clips"][0]["rough"] == []
+    assert pmag("highlights") == before
+    pmag("analyse")
+    after = pmag("highlights")
+    assert after["clips"][0]["rough"]
+    pmag("clean", "cache")
+    pmag("frames", "c002", "--start", 0, "--end", 1, "--glance")
+    assert pmag("highlights") == after
+
+
+def test_a_glance_at_a_stretch_checks_no_moment(folder):
+    (folder.state / "looks.json").unlink()
+    pmag("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
+    stills = ("frames", "c001", "--start", 1, "--end", 2, "--count", 6)
+    pmag(*stills, "--glance")
+    assert not pmag("moments", "list")["moments"][0]["checked"]
+    pmag(*stills)
+    assert pmag("moments", "list")["moments"][0]["checked"]
+    assert "--glance needs a clip" in fails("frames", "--edit", "--glance")

@@ -1,9 +1,9 @@
 import sys
 from collections.abc import Iterator, Sequence
-from itertools import count, pairwise
+from itertools import count, groupby, pairwise
 from math import ceil
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import cv2
 import numpy as np
@@ -31,6 +31,7 @@ from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.state import (
     Folder,
+    HighlightsSettings,
     MotionSettings,
     Seconds,
     State,
@@ -65,6 +66,15 @@ class Scores(State):
         )
 
 
+Look = Literal["dark", "soft", "shaky"]
+
+
+class RoughStretch(State):
+    start: Seconds
+    end: Seconds
+    look: Look
+
+
 class Features(State):
     seconds: list[Scores] = Field(min_length=1)
     length: Seconds
@@ -91,8 +101,21 @@ class Shots(State):
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
 
 
+class ScoresOfEachSecond(State):
+    by_file: dict[str, list[Scores]] = Field(default_factory=dict)
+
+
 def _shots_path(folder: Folder) -> Path:
     return folder.analysis / "shots.json"
+
+
+def _seconds_path(folder: Folder) -> Path:
+    return folder.analysis / "seconds.json"
+
+
+def load_scores_of_each_second(folder: Folder) -> ScoresOfEachSecond:
+    path = _seconds_path(folder)
+    return ScoresOfEachSecond.load(path) if path.exists() else ScoresOfEachSecond()
 
 
 def analysed(folder: Folder) -> bool:
@@ -146,7 +169,9 @@ def analyse(folder: Folder) -> Shots:
         )
         path = _shots_path(folder)
         shots.save(path)
-        return shots, [path]
+        by_file = {file.id: features.seconds for file, features in measured}
+        ScoresOfEachSecond(by_file=by_file).save(_seconds_path(folder))
+        return shots, [path, _seconds_path(folder)]
 
     return analyse_step(folder).run(work)
 
@@ -313,6 +338,40 @@ def saved_movements(
         else None
         for clip, start, end in spans
     ]
+
+
+def rough_stretches(
+    shots: Shots,
+    scores: ScoresOfEachSecond,
+    file: File,
+    settings: HighlightsSettings,
+) -> list[RoughStretch]:
+    seconds = scores.by_file.get(file.id)
+    if file.kind == "photo" or seconds is None:
+        return []
+    length = shots.lengths[file.id]
+    light = [tone.light for tone in shots.tones[file.id]]
+    sharpness = [second.sharpness for second in seconds]
+    steadiness = [second.steadiness for second in seconds]
+    measures: list[tuple[Look, list[float], float]] = [
+        ("dark", light, settings.dark_below),
+        ("soft", sharpness, settings.soft_below),
+        ("shaky", steadiness, settings.shaky_below),
+    ]
+    found = [
+        RoughStretch(start=start, end=min(end, length), look=look)
+        for look, values, below in measures
+        for start, end in _runs_below(values, below)
+        if start < length
+    ]
+    return sorted(found, key=lambda each: each.start)
+
+
+def _runs_below(values: list[float], below: float) -> Iterator[tuple[int, int]]:
+    for is_below, run in groupby(range(len(values)), lambda at: values[at] < below):
+        if is_below:
+            seconds = list(run)
+            yield seconds[0], seconds[-1] + 1
 
 
 def camera_segments(
