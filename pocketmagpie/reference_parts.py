@@ -79,7 +79,7 @@ def _check_stretch(
             f"{start:g} to {end:g} s is not all in the video, which is "
             f"{duration:.2f} s long. Fix: change --start or --end"
         )
-    if end - start > LONGEST_PART_SECONDS:
+    if round(end - start, 3) > LONGEST_PART_SECONDS:
         raise UserError(
             f"A part is at most {LONGEST_PART_SECONDS} s. Fix: keep a shorter stretch"
         )

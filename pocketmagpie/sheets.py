@@ -1489,7 +1489,7 @@ def reference_sheet(
 
 def motion_frames(length: Seconds, fps: float, every: Seconds) -> list[int]:
     last = max(round(length * fps) - 1, 0)
-    wanted = math.ceil(last / fps / every - STILL_COUNT_ROUNDING) + 1
+    wanted = stills_needed(0, last / fps, every)
     return evenly_drawn(0, last, min(wanted, MOTION_MOST_STILLS))
 
 

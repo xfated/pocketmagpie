@@ -71,6 +71,7 @@ def test_a_part_that_cannot_be_kept_is_refused(change, why):
 def test_a_part_is_at_most_8_seconds(monkeypatch):
     monkeypatch.setattr(reference_parts, "LONGEST_PART_SECONDS", 1)
     assert "at most 1 s" in keep().output
+    assert keep(start=2.01, end=3.01).exit_code == 0
 
 
 def test_a_used_name_is_refused_and_the_part_stays():
