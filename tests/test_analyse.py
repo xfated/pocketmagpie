@@ -160,6 +160,44 @@ def test_clips_are_measured_once(folder, monkeypatch):
     assert (step.status, step.reason) == ("stale", "changed: c001, c002")
 
 
+def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
+    tmp_path, monkeypatch
+):
+    looks = []
+
+    def find(pictures, limits):
+        left_edges = [round(float(picture.mean()) / 255, 3) for picture in pictures]
+        looks.append(len(left_edges))
+        return [
+            [Subject(kind="person", box=(left, 0, 0.2, 0.6))] for left in left_edges
+        ]
+
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    for name in ("landscape.mp4", "late_start.mp4", "two_scenes.mp4", "wide.mp4"):
+        shutil.copy(FIXTURES / name, folder.root)
+    scan(folder)
+    pmag("proxies")
+    monkeypatch.setattr(analyse, "find_subjects_in", find)
+
+    def analysed_with(seconds_at_once):
+        looks.clear()
+        shutil.rmtree(folder.analysis / "features", ignore_errors=True)
+        monkeypatch.setattr(analyse, "SECONDS_LOOKED_AT_ONCE", seconds_at_once)
+        analyse.analyse(folder)
+        found = [
+            Features.load(path)
+            for path in sorted((folder.analysis / "features").iterdir())
+        ]
+        return found, len(looks)
+
+    alone, looks_alone = analysed_with(0)
+    together, looks_together = analysed_with(120)
+
+    assert together == alone
+    assert (looks_alone, looks_together) == (4, 2)
+
+
 def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
     for path in folder.root.glob("*.mp4"):
         path.unlink()
