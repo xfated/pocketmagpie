@@ -7417,7 +7417,9 @@ def highlights_(
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
-        _print_page(found.model_dump(mode="json"), page, "clips", "left_out")
+        _print_page(
+            found.model_dump(mode="json"), page, "song.lyrics", "clips", "left_out"
+        )
         return
     for each in found.clips:
         say(f"{each.clip}  {each.file}")

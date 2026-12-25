@@ -3,7 +3,12 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from pocketmagpie.captions import chosen_language, chosen_transcriber
+from pocketmagpie.captions import (
+    TIMEOUT_BASE_SECONDS,
+    TIMEOUT_SECONDS_PER_SECOND,
+    chosen_language,
+    chosen_transcriber,
+)
 from pocketmagpie.songs import (
     LyricLine,
     Lyrics,
@@ -13,7 +18,7 @@ from pocketmagpie.songs import (
     songs,
 )
 from pocketmagpie.sound.labels import computed_once
-from pocketmagpie.state import AUTO_LANGUAGE, Folder, UserError
+from pocketmagpie.state import AUTO_LANGUAGE, Folder, UserError, locked
 
 LYRICS_ON = "the whole mix"
 
@@ -71,4 +76,9 @@ def lyrics_of_placed_song(folder: Folder) -> Lyrics:
             "The project's song is not in the song library as it was placed, so its "
             "words are not known. Fix: pmag song <file> again"
         )
-    return lyrics_of_song(song.name, None, again=False)
+    if song.record.lyrics:
+        return song.record.lyrics
+    lock = folder.state / "song-lyrics.lock"
+    longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
+    with locked(lock, patience=longest):
+        return lyrics_of_song(song.name, None, again=False)

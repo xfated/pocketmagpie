@@ -92,4 +92,4 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, the sentence that says what it is about, and the two or three moments
-  you care most about. Nothing else.
+  you care most about. If the song has `no_lyrics`, add what it says. Nothing else.
