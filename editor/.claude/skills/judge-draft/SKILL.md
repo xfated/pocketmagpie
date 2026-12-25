@@ -137,7 +137,7 @@ run `pmag vet --json` until `left` is 0.
 - Every cut and the landing of every transition sits on the song: read `off_hit` and `off_by` of all `cuts`, and
   fix what is more than a frame off without a reason in the plan.
 - Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it.
-- The ending gives closure: the last picture brings the video home to its goal, is sharp, holds long
+- The ending gives closure: the last picture makes the video feel complete, is sharp, holds long
   enough to be taken in, and ends with the song instead of being cut off by it.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
