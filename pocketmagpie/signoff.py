@@ -45,8 +45,7 @@ NAME_LINE_BELOW_BASE = 21.5
 LETTER_DROP = 77.4
 MADE_SCALE = 0.45
 MADE_ABOVE_NAME = 81
-MADE_LINE_HEIGHT = 62
-BIRD_ABOVE_MADE = 59
+BIRD_ABOVE_MADE = 86.9
 MADE_DROP = 6
 MADE_OPACITY = 0.72
 
@@ -66,7 +65,6 @@ COLOURS_CONTRAST = 4.5
 COLOURS_HALVINGS = 8
 LIGHTENING_GAIN = 7
 DARKENING_SHARE = 0.8
-EVENING_OF_BLUR = 0.35
 MELT_SECONDS: Seconds = 0.45
 PUSH_SECONDS: Seconds = 1.5
 PUSH_ZOOM = 0.06
@@ -186,8 +184,8 @@ def _clear_radius() -> float:
 
 def _bird_above_name() -> float:
     lowest = max(float(each[:, 1].max()) for each in shapes().bird)
-    made_top = MADE_ABOVE_NAME + MADE_LINE_HEIGHT * MADE_SCALE
-    return made_top + BIRD_ABOVE_MADE + (lowest - float(BIRD_CENTRE[1])) * BIRD_SCALE
+    below_centre = (lowest - float(BIRD_CENTRE[1])) * BIRD_SCALE
+    return MADE_ABOVE_NAME + BIRD_ABOVE_MADE + below_centre
 
 
 def _luminance(colours: NDArray[np.generic] | Colour) -> NDArray[np.float64]:
@@ -231,21 +229,12 @@ def _standing_out(colours: NDArray[np.float32], paper: Colour, ink: Colour) -> P
     return _moved_from_paper(colours, enough, paper, ink)
 
 
-def _blurred_by(picture: NDArray[np.float32], sigma: float) -> NDArray[np.float32]:
-    blurred = cv2.GaussianBlur(
-        picture, (0, 0), sigma, borderType=cv2.BORDER_REFLECT_101
-    )
-    return np.asarray(blurred, np.float32)
-
-
 def _melted_colours(film: Picture, paper: Colour, ink: Colour) -> Picture:
     sigma = COLOURS_BLUR_OF_BIRD * film.shape[1]
-    soft = _blurred_by(film.astype(np.float32), sigma)
+    soft = cv2.GaussianBlur(film.astype(np.float32), (0, 0), sigma)
     grey = (soft @ LUMA.astype(np.float32))[..., None]
     richer = np.clip(grey + (soft - grey) * COLOURS_SATURATION, 0, 255)
-    moved = _standing_out(richer.astype(np.float32), paper, ink)
-    even = _blurred_by(moved.astype(np.float32), EVENING_OF_BLUR * sigma)
-    return _standing_out(even, paper, ink)
+    return _standing_out(richer.astype(np.float32), paper, ink)
 
 
 class EndCard(ABC):
@@ -361,9 +350,12 @@ class MagpieCard(EndCard):
         zoom = float(((high - low) / size).max())
         shift = (low + high) / 2 - size / 2 * zoom - (patch.left, patch.top)
         height, width = patch.mask.shape
+        small_size = np.ceil(size * zoom).astype(int)
+        small = cv2.resize(self.last, small_size.tolist(), interpolation=cv2.INTER_AREA)
+        fit = size * zoom / small_size
         film = cv2.warpAffine(
-            self.last,
-            np.array(((zoom, 0, shift[0]), (0, zoom, shift[1])), np.float32),
+            small,
+            np.array(((fit[0], 0, shift[0]), (0, fit[1], shift[1])), np.float32),
             (width, height),
             flags=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_REFLECT_101,

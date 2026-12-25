@@ -138,9 +138,11 @@ def test_the_background_is_as_chosen_and_auto_keeps_a_light_film_visible(
     assert (np.abs(settled.astype(int) - ink).max(axis=2) < 10).any()
 
 
-def _checks(width, height, colours):
-    squares = np.random.default_rng(1).integers(0, len(colours), (height, width))
-    return np.array(colours, np.uint8)[squares]
+def _checks(width, height, colours, side=1):
+    squares = np.random.default_rng(1).integers(
+        0, len(colours), (height // side, width // side)
+    )
+    return np.array(colours, np.uint8)[squares].repeat(side, 0).repeat(side, 1)
 
 
 def _wcag_contrast(colours, other):
@@ -165,7 +167,7 @@ def _wcag_contrast(colours, other):
     ids=["black", "white", "colourful"],
 )
 def test_the_bird_melts_into_colours_that_stand_out(colours, background):
-    card = signoff.MagpieCard(_checks(540, 960, colours), background)
+    card = signoff.MagpieCard(_checks(540, 960, colours, side=20), background)
     patch, sharp = card._film_in_bird(1)
     inside = patch.mask == 255
     settled = patch.of(card.frame(card.settled_at))
@@ -175,6 +177,13 @@ def test_the_bird_melts_into_colours_that_stand_out(colours, background):
     assert steps[neighbours].max() < 12
     if len(colours) > 1:
         assert np.abs(np.diff(sharp.astype(int), axis=1)).mean() > 40
+
+
+def test_fine_detail_does_not_shimmer_while_the_film_shrinks():
+    black_and_white = _checks(1080, 1920, [(0, 0, 0), (255, 255, 255)])
+    card = signoff.MagpieCard(black_and_white, CardBackground.BLACK)
+    _, film = card._film_in_bird(1)
+    assert np.abs(film.astype(int) - 127).mean() < 40
 
 
 @pytest.mark.parametrize("size", [(1080, 1920), (1920, 1080), (1080, 1080)])
