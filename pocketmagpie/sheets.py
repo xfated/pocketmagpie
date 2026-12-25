@@ -67,6 +67,8 @@ from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.reference import (
+    TIMEOUT_BASE_SECONDS,
+    TIMEOUT_SECONDS_PER_SECOND,
     ReferenceShot,
     first_of_each_clip,
     reference_path,
@@ -125,6 +127,12 @@ WHOLE_DRAFT_SHORT_SIDE = 240
 WHOLE_DRAFT_STILLS_ON_A_SHEET = 16
 WHOLE_DRAFT_SHEET_PIXELS = 1920
 WHOLE_DRAFT_COLUMNS = 8
+# Larger pictures are shrunk before Claude sees them.
+MOTION_SHEET_PIXELS = 2000
+MOTION_STILLS_ON_A_SHEET = 36
+MOTION_MOST_STILLS = 144
+MOTION_WIDEST_CELL = 320
+MOTION_NARROWEST_CELL = 150
 
 Picture = NDArray[np.uint8]
 Crop = tuple[int, int, int, int]
@@ -1477,6 +1485,88 @@ def reference_sheet(
         picture = _cells(cells, columns, box)
         files.append(write_sheet(folder, f"reference-{name}{part}.jpg", picture))
     return files, len(stills)
+
+
+def motion_frames(length: Seconds, fps: float, every: Seconds) -> list[int]:
+    last = max(round(length * fps) - 1, 0)
+    wanted = stills_needed(0, last / fps, every)
+    return evenly_drawn(0, last, min(wanted, MOTION_MOST_STILLS))
+
+
+def decoded_stills(
+    path: Path, video: Video, frames: Sequence[int], box: tuple[int, int]
+) -> list[Picture]:
+    width, height = box
+    wanted = "+".join(f"eq(n,{frame})" for frame in frames)
+    raw = run_tool(
+        "ffmpeg",
+        "-i",
+        path,
+        *("-map", "0:V:0"),
+        *("-vf", f"select='{wanted}',scale={width}:{height}:flags=area"),
+        *("-fps_mode", "passthrough", "-frames:v", str(len(frames))),
+        *("-pix_fmt", "bgr24", "-f", "rawvideo"),
+        timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * video.duration,
+    )
+    return list(np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3))
+
+
+def motion_grid(width: int, height: int, most: int) -> tuple[int, int, tuple[int, int]]:
+    for per_sheet in range(most, 0, -1):
+        cell, columns = max(
+            (_widest_cell(columns, per_sheet, width / height), columns)
+            for columns in range(1, per_sheet + 1)
+        )
+        if cell >= MOTION_NARROWEST_CELL:
+            break
+    return per_sheet, columns, (cell, max(1, round(cell * height / width)))
+
+
+def _widest_cell(columns: int, count: int, aspect: float) -> int:
+    rows = math.ceil(count / columns)
+    by_width = MOTION_SHEET_PIXELS // columns - GAP_PIXELS
+    by_height = (MOTION_SHEET_PIXELS // rows - CAPTION_PIXELS) * aspect
+    return max(1, math.floor(min(by_width, by_height, MOTION_WIDEST_CELL)))
+
+
+def motion_pictures(
+    path: Path, video: Video, frames: Sequence[int], most: int, counted_from: int = 0
+) -> list[Picture]:
+    per_sheet, columns, box = motion_grid(video.width, video.height, most)
+    stills = decoded_stills(path, video, frames, box)
+    cells = [
+        (f"{(frame - counted_from) / video.fps:.2f}s", still)
+        for frame, still in zip(frames, stills, strict=False)
+    ]
+    sheet_width = columns * (box[0] + GAP_PIXELS)
+    return [
+        _cells(list(group), columns, box, sheet_width=sheet_width)
+        for group in batched(cells, per_sheet)
+    ]
+
+
+def motion_sheets(
+    folder: Folder,
+    name: str,
+    path: Path,
+    video: Video,
+    length: Seconds,
+    every: Seconds,
+) -> tuple[list[str], Seconds]:
+    frames = motion_frames(length, video.fps, every)
+    pictures = motion_pictures(path, video, frames, MOTION_STILLS_ON_A_SHEET)
+    files = [
+        write_sheet(folder, f"reference-{name}-motion-{number}.jpg", picture)
+        for number, picture in enumerate(pictures, 1)
+    ]
+    apart = frames[-1] / video.fps / max(len(frames) - 1, 1)
+    return files, round(apart, 3)
+
+
+def part_sheet(path: Path, video: Video, first: int, last: int, stills: int) -> bytes:
+    frames = evenly_drawn(first, last, stills)
+    [picture] = motion_pictures(path, video, frames, stills, counted_from=first)
+    return _jpg(picture)
 
 
 CUTOUT_FRAMES = 8

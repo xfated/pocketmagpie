@@ -13,10 +13,12 @@ from typer.testing import CliRunner
 from pocketmagpie import reference, sheets
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import _print_reading, app
+from pocketmagpie.hard_moves import evenly_drawn
 from pocketmagpie.reference import (
     CutOut,
     HeardSound,
     Look,
+    Motion,
     OnScreenText,
     PacePart,
     Reading,
@@ -1021,6 +1023,7 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
         height=54,
         fps=FPS,
         stills=1,
+        motion=Motion(sheets=["motion.jpg"], every=0.5),
         storyboards=["board.jpg", "board-2.jpg"],
         runs=[
             Run(
@@ -1067,6 +1070,7 @@ def test_the_printed_reading_names_each_part_of_the_reading(capsys):
     assert capsys.readouterr().out.splitlines() == [
         "board.jpg",
         "board-2.jpg",
+        "motion.jpg",
         "Run 0-2 s: 1 shots from shot 1 of 2 s (4 beats), clips 1",
         (
             "1  0-2 s  light 0.5 contrast 0.25 saturation 0.1 warmth -0.2"
@@ -1145,6 +1149,7 @@ def test_a_reading_is_printed_whole_where_other_answers_are_cut(capsys):
         height=54,
         fps=FPS,
         stills=0,
+        motion=Motion(sheets=[], every=0.5),
         storyboards=["board.jpg"],
         runs=[],
         missing={},
@@ -1368,6 +1373,7 @@ def test_many_shots_come_in_few_pages_each_within_the_limit(capsys):
         height=54,
         fps=FPS,
         stills=0,
+        motion=Motion(sheets=[], every=0.5),
         storyboards=["board.jpg"],
         runs=reference.runs(shots, FPS, 0.5),
         missing={},
@@ -1407,6 +1413,7 @@ def test_a_long_reading_comes_in_pages_with_nothing_left_out(capsys):
         height=54,
         fps=FPS,
         stills=0,
+        motion=Motion(sheets=[], every=0.5),
         storyboards=["board.jpg"],
         runs=[],
         missing={},
@@ -1525,3 +1532,72 @@ def test_text_read_with_rapidocr_is_kept_under_a_name_a_mac_never_reads(
     assert parts._read_part("text-1") == "text-1-rapidocr"
     (tmp_path / "reel-k-text-1.json").touch()
     assert parts._read_part("text-1") == "text-1"
+
+
+def counting_video(tmp_path, width, height, frames):
+    path = tmp_path / "counting.mp4"
+    source = (
+        f"color=s={width}x{height}:r={FPS}:d={frames / FPS},geq=lum='N*2':cb=128:cr=128"
+    )
+    subprocess.run(
+        [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
+        + ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", path],
+        check=True,
+    )
+    return path
+
+
+def test_motion_stills_are_even_from_the_first_frame_to_the_last():
+    assert sheets.motion_frames(3, FPS, 0.5) == [0, 15, 30, 44, 59, 74, 89]
+
+
+def test_a_long_video_has_wider_spacing_and_never_more_than_144_stills():
+    frames = sheets.motion_frames(100, FPS, 1 / 6)
+    assert len(frames) == 144 and frames[0] == 0 and frames[-1] == 2999
+    assert {b - a for a, b in pairwise(frames)} <= {20, 21}
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "least_cell"), [(720, 404, 300), (404, 720, 150)]
+)
+def test_36_motion_stills_fit_a_sheet_of_2000_pixels(width, height, least_cell):
+    per_sheet, columns, (wide, high) = sheets.motion_grid(width, height, 36)
+    rows = math.ceil(per_sheet / columns)
+    assert per_sheet == 36 and wide >= least_cell
+    assert columns * (wide + sheets.GAP_PIXELS) <= 2000
+    assert rows * (sheets.CAPTION_PIXELS + high) <= 2000
+
+
+def test_a_very_tall_video_has_fewer_stills_on_a_sheet_to_stay_readable():
+    per_sheet, _, (wide, _) = sheets.motion_grid(200, 1000, 36)
+    assert per_sheet < 36 and wide >= 150
+
+
+def test_the_stills_decoded_in_one_pass_are_the_wanted_frames(tmp_path):
+    path = counting_video(tmp_path, 64, 64, 100)
+    wanted = evenly_drawn(10, 90, 12)
+    pictures = sheets.decoded_stills(path, read_video(path), wanted, (64, 64))
+    shown = [round(float(each.mean()) * 219 / 255 + 16) / 2 for each in pictures]
+    assert shown == pytest.approx(wanted, abs=1)
+
+
+def test_a_reading_has_motion_sheets_of_all_of_the_video(folder):
+    pmag("reference", "add", str(FIXTURES / "two_scenes.mp4"))
+    read = json.loads(pmag("reference", "two_scenes", "--json").output)
+    assert read["motion"]["every"] == pytest.approx(1 / 6, abs=0.01)
+    first, second = read["motion"]["sheets"]
+    assert "reference-two_scenes-motion-1" in first
+    assert max(cv2.imread(first).shape[:2]) <= 2000
+    assert second in pmag("reference", "two_scenes").output
+
+
+def test_a_reference_named_like_a_new_command_can_still_be_read(folder):
+    pmag("reference", "add", str(FIXTURES / "two_scenes.mp4"))
+    kept = folder.state / "references"
+    (kept / "two_scenes.mp4").rename(kept / "parts.mp4")
+    assert "pmag reference list parts" in pmag("reference").output
+    assert json.loads(pmag("reference", "list", "parts", "--json").output)["shots"]
+    refused = pmag(
+        "reference", "add", str(FIXTURES / "two_scenes.mp4"), "--name", "keep"
+    )
+    assert "not allowed" in refused.output

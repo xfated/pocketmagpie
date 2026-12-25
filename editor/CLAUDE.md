@@ -8,8 +8,8 @@ skill says how, and the other skills cover each part of the work.
 - Read `--json` summaries. The only pictures to look at are the sheets in `./sheets/`: the `file`
   that `pmag highlights`, `pmag frames`, `pmag scenes`, `pmag contact-sheet` and `pmag cutouts` give, the `files` of
   `pmag grades sheet`, the sheets of `pmag draft`, `pmag review-pack` and `pmag vet`, the `files` of `pmag frames --draft --whole`
-  (for the `viewer`), and the `storyboards` and
-  `sheets` of `pmag reference`.
+  (for the `viewer`), the `storyboards`,
+  `motion` sheets and `sheets` of `pmag reference`, and the `sheet` of `pmag reference parts` and `keep`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch).
@@ -25,6 +25,7 @@ skill says how, and the other skills cover each part of the work.
   `pmag signoff`, `pmag magpie`, `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag tags add`, `pmag tags remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag taste merge`, `pmag taste undo`,
+  `pmag reference keep`, `pmag reference forget`,
   `pmag plan save`, `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag ask`,
   `pmag questions answer`, `pmag questions withdraw`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,

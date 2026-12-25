@@ -83,7 +83,7 @@ SONG_NOT_FOUND = (
 )
 HIDDEN_PLACE = "[hidden: it looks like a location]"
 LONGEST_READ_TEXT = 300
-COMMAND_NAMES = {"add", "list"}
+COMMAND_NAMES = {"add", "list", "keep", "parts", "forget"}
 # Chosen on a test reel of seven stock clips joined by known cuts, mixes, dips and
 # flashes, with pans and pushes inside the shots, and on those clips alone (spec 8.14).
 MEASURE_EDGE = 96
@@ -276,6 +276,11 @@ class HeardSound(State):
     from_beat: Seconds | None
 
 
+class Motion(State):
+    sheets: list[str]
+    every: Seconds
+
+
 class Reading(State):
     name: str
     length: Seconds
@@ -292,6 +297,7 @@ class Reading(State):
     loudness: list[Lufs | None]
     storyboards: list[str]
     stills: int
+    motion: Motion
     missing: dict[str, str]
     song: SameSong | None = None
 
@@ -338,7 +344,7 @@ def references_folder(folder: Folder) -> Path:
 
 
 def is_reference_name(name: str) -> bool:
-    return bool(re.fullmatch(NAME_RULE, name)) and name not in COMMAND_NAMES
+    return bool(re.fullmatch(NAME_RULE, name))
 
 
 def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
@@ -381,13 +387,17 @@ def newest_reference(folder: Folder) -> str | None:
     return newest.stem if newest else None
 
 
+def may_be_added(name: str) -> bool:
+    return is_reference_name(name) and name not in COMMAND_NAMES
+
+
 def _name_from(source: Path) -> str:
     return re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
 
 
 def free_reference_name(folder: Folder, source: Path) -> str:
     wanted = _name_from(source)
-    base = wanted if is_reference_name(wanted) else "inspo"
+    base = wanted if may_be_added(wanted) else "inspo"
     name, number = base, 1
     while (references_folder(folder) / f"{name}.mp4").exists():
         number += 1
@@ -408,10 +418,10 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
         raise UserError(f"{source.name} is not a file. Fix: give the path of a video")
     refuse_devices(source)
     name = name or _name_from(source)
-    if not is_reference_name(name):
+    if not may_be_added(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
-            "digits or _, other than add and list"
+            f"digits or _, other than {', '.join(sorted(COMMAND_NAMES))}"
         )
     video = read_video(source)
     if video is None:
@@ -454,13 +464,16 @@ def _copy(folder: Folder, source: Path, video: Video, target: Path) -> None:
 
 def read_reference(folder: Folder, name: str) -> Reading:
     # Deferred: sheets imports this module for the review pack's reference check.
-    from pocketmagpie.sheets import reference_sheet
+    from pocketmagpie.sheets import motion_sheets, reference_sheet
 
     path, video = reference_path(folder, name)
     settings = folder_settings(folder).reference
     shots, length = find_shots(path, video, settings)
     storyboards, stills = reference_sheet(
         folder, name, path, (video.width, video.height), shots
+    )
+    moving, every = motion_sheets(
+        folder, name, path, video, length, settings.motion_every
     )
     parts = Parts(folder, path)
     beats = parts.beats()
@@ -489,6 +502,7 @@ def read_reference(folder: Folder, name: str) -> Reading:
         loudness=parts.loudness(length),
         storyboards=storyboards,
         stills=stills,
+        motion=Motion(sheets=moving, every=every),
         missing=parts.missing,
         song=song,
     )

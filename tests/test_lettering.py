@@ -302,6 +302,7 @@ def test_the_fonts_are_in_the_printed_and_the_json_reading(
         loudness=[],
         storyboards=[],
         stills=0,
+        motion=reference.Motion(sheets=[], every=0.5),
         missing={},
     )
     _print_reading(found, False)

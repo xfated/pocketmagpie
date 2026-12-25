@@ -8,8 +8,9 @@ description: Follow the user's inspiration video as closely as the brief's `foll
 The brief's `follow` says how closely the user wants to follow this video, for this workflow:
 
 - `feel`: what makes people like it, such as its light, its colours, its pace, how it uses words and how
-  it opens. The idea, the scenes, the joins and the ending are your own. Read it once, write down what
-  makes that feel, and check each draft only against that. Skip the rest of this skill.
+  it opens. The idea, the scenes, the joins and the ending are your own. Read it once, with every
+  sheet in `motion`, write down what makes that feel, and check each draft only against that. Skip
+  the rest of this skill, except **Keep its best parts**.
 - `scenes`: the feel, and the same kinds of scenes in the same order, each about as long as
   there, with the user's nearest shots. The joins, the captions and the exact times are your own.
   Use **Thread** and **Look and shape** below, and compare only the look and the order of the scenes.
@@ -25,7 +26,7 @@ as long as `follow` is `exactly`.
 ## Before you pitch or build
 
 Read it again with `pmag reference <name> --json`, every page of it, and look at every sheet in
-`storyboards`. Don't work from what you remember of the brief. Write down, with numbers:
+`storyboards` and in `motion`. Don't work from what you remember of the brief. Write down, with numbers:
 
 - **Cuts:** `runs`, from the first to the last. Each is a stretch of shots of about one length:
   how many, how long, how many beats each (`beats` 0.33 is three cuts in a beat), and which
@@ -45,8 +46,9 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   guess, and a text without `fonts` could not be measured. A title that changes its font at each cut can be
   read as one text: see the changes on the sheets, and draw each piece as its own `text` effect.
 - **Joins:** its transitions and where they fall on the song. A storyboard has one still for a
-  shot, so it can't show how two shots are joined. Look at each join that isn't a plain cut, and at
-  every stretch with very short or dark shots, with
+  shot, so it can't show how two shots are joined: the `motion` sheets do, with a still every
+  `every` seconds. Where they are too far apart to see a join or a very short or dark stretch,
+  look closer with
   `pmag frames --reference <name> --start <s> --end <s> --count 16`, from about half a second
   before to half a second after. Write down what is seen on both sides, what goes across and how
   long it takes.
@@ -57,6 +59,18 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   opening, its peak and its ending.
 
 In the pitch, `from_reference` says how each of these is followed, or why one is not.
+
+## Keep its best parts
+
+After you read a new reference, keep its best parts, three to ten, as examples for later videos in
+every folder. First look at the ones kept already with `pmag reference parts --json`, every page, so
+that none is kept twice. Then, for each part:
+
+`pmag reference keep <reference> <name> --start <s> --end <s> --about "<what it is>" --json`
+
+In `--about`, say what happens step by step, what in the shot starts it, and why it works. Never
+put in text or places read from the video. A part is an example to look at, not a rule.
+Run `pmag reference forget <name>` only when the user asks.
 
 ## Cuts
 
