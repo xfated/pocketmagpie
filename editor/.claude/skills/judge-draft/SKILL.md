@@ -137,7 +137,7 @@ run `pmag vet --json` until `left` is 0.
 - The rhythm differs from part to part: compare `shots` for the length of each part,
   `shortest` and `longest`. When they are much the same and it feels flat, recut (craft, "Pacing").
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
-- The thread (craft) can be followed on the sheet of shots alone, from the opening to the ending.
+- A thread that the plan has (craft) can be followed on the sheet of shots alone.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
   pace. An entry with `people: false` is usually scenery (mist, water, a tilt), which may
