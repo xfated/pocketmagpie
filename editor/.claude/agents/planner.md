@@ -39,14 +39,15 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
    - **Joins.** The moves people remember are made from something that is really in both
-     pictures and understood at once. The boldest is a chain through three to five shots, where each move
-     hands something on: the line, light, shape or movement that one leaves in the picture makes
-     the next one, on the beat, until the last opens into a full picture. So nothing in it comes
-     from nowhere, and one idea holds many places together. Besides the chain, at most two joins in 20 seconds
-     need a cut-out or one picture inside another. Others can be a camera move that goes on across
-     the cut, or a shape or colour in the same place on both sides. Between them, plain cuts on a
-     beat, movement into movement. When every join is a trick of its own, none is, but a row of
-     places with only plain cuts between them is a slideshow.
+     pictures and understood at once. The boldest is a chain through three to five shots, each
+     move handing something to the next: the line, light, shape or movement that one leaves in
+     the picture makes the next one, on the beat, until the last opens into a full picture. So
+     nothing in it comes from nowhere, and one idea holds many places together. What is handed
+     on comes from these clips: a drawn line is only one way. Besides the chain, at most two
+     joins in 20 seconds need a cut-out or one picture inside another. Others can be a camera
+     move that goes on across the cut, or a shape or colour in the same place on both sides.
+     Between them, plain cuts on a beat, movement into movement. When every join is a trick of
+     its own, none is, but a row of places with only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
      before, and the high point comes late. Whoever it is about comes back near the end, faces
      clear. The last picture is sharp, holds, and does something that ends the video, so that it
