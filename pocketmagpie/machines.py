@@ -4,7 +4,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -100,15 +99,17 @@ class Pieces(State):
 
 
 def _pieces_path(step: Step) -> Path:
-    # A file in stamps is not noted in the activity log.
     return step.stamps / "render-pieces.json"
 
 
 def pieces_made(step: Step) -> Pieces | None:
     path = _pieces_path(step)
-    if not path.exists():
+    try:
+        found = Pieces.load(path)
+    except UserError:
+        if path.exists():
+            raise
         return None
-    found = Pieces.load(path)
     return found if found.step == step.name else None
 
 
@@ -135,16 +136,12 @@ class PieceCount:
         found.save(_pieces_path(self._step))
 
 
-counted: ContextVar[PieceCount | None] = ContextVar("pieces", default=None)
-
-
 @contextmanager
-def counting_pieces(step: Step, videos: int) -> Iterator[None]:
-    reset = counted.set(PieceCount(step, videos))
+def counting_pieces(step: Step, videos: int) -> Iterator[PieceCount]:
+    _pieces_path(step).unlink(missing_ok=True)
     try:
-        yield
+        yield PieceCount(step, videos)
     finally:
-        counted.reset(reset)
         _pieces_path(step).unlink(missing_ok=True)
 
 

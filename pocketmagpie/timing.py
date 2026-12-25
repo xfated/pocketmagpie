@@ -37,7 +37,7 @@ MADE_BETWEEN = (
     + "{name}=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
 )
 # The filter's name says how large its pictures are, for the memory they need.
-MADE_SIZE = re.compile(MAKING_FILTER + r"(?:@of(\d+)x(\d+))?=")
+MADE_SIZE = re.compile(MAKING_FILTER + r"@of(\d+)x(\d+)=")
 # minterpolate of ffmpeg 8.1 fails on a picture of 5120x3414, because it asks for more
 # memory than ffmpeg gives in one piece. 5120x3200 still works.
 LARGEST_PICTURE_TO_MAKE = 5120 * 3200
@@ -160,17 +160,19 @@ def run_up(playback: Playback, first: int) -> int:
     return max(0, min(first + playback.frames_before_in, playback.making_run_up))
 
 
-def _made_between(fps: float, picture_size: tuple[int, int] | None) -> str:
-    if not picture_size:
-        return MADE_BETWEEN.format(name="", fps=fps)
+def made_between(fps: float, picture_size: tuple[int, int]) -> str:
+    width, height = picture_size
+    return MADE_BETWEEN.format(name=f"@of{width}x{height}", fps=fps)
+
+
+def _made_within_the_limit(fps: float, picture_size: tuple[int, int]) -> str:
     if math.prod(picture_size) <= LARGEST_PICTURE_TO_MAKE:
-        width, height = picture_size
-        return MADE_BETWEEN.format(name=f"@of{width}x{height}", fps=fps)
+        return made_between(fps, picture_size)
     width, height = picture_size
     times = math.ceil(math.sqrt(width * height / LARGEST_PICTURE_TO_MAKE))
-    smaller = [edge // times // 2 * 2 for edge in picture_size]
+    smaller = width // times // 2 * 2, height // times // 2 * 2
     shrink = f"scale={smaller[0]}:{smaller[1]}:flags=area"
-    made = MADE_BETWEEN.format(name=f"@of{smaller[0]}x{smaller[1]}", fps=fps)
+    made = made_between(fps, smaller)
     return f"{shrink},{made},scale={width}:{height}:flags=lanczos"
 
 
@@ -184,7 +186,8 @@ def on_reel_frames(
     if not making:
         later = f"{retimed}+{PAST_HALFWAY_SECONDS}/TB"
         return f"settb=AVTB,setpts={later},fps={fps}:start_time=0,"
-    made = _made_between(fps, picture_size)
+    assert picture_size
+    made = _made_within_the_limit(fps, picture_size)
     return f"{HELD_FOR_THE_LAST},setpts={retimed},{made},fps={fps}:start_time=0,"
 
 

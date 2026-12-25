@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from pocketmagpie import moves
@@ -47,4 +45,4 @@ def test_each_frame_of_the_shot_has_its_own_part():
 def test_a_shake_is_seen_where_it_moves_the_view():
     shake = moves.Use(move="shake", settings={"amount": 0.1, "seed": 3})
     lefts = [part.left for part in seen(use(zoom=2), shake, frames=range(30))]
-    assert math.isclose(min(lefts), max(lefts)) is False
+    assert max(lefts) > min(lefts)

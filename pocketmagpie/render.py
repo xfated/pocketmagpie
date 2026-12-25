@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import (
     AbstractContextManager,
+    ExitStack,
     contextmanager,
     nullcontext,
     suppress,
@@ -33,7 +34,6 @@ from pocketmagpie import (
     effects,
     health,
     insets,
-    machines,
     making_of,
     mattes,
     moves,
@@ -67,6 +67,7 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.layers import paint
 from pocketmagpie.machines import (
+    PieceCount,
     cancellable,
     counting_pieces,
     job,
@@ -400,9 +401,11 @@ def _rendered_now(
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
         inputs = render_inputs(folder, cut)
-        with counting_pieces(step, len(names)):
+        with counting_pieces(step, len(names)) as count:
             for name in names:
-                path, warning = render_cut(folder, cut, name, check, final=final)
+                path, warning = render_cut(
+                    folder, cut, name, check, final=final, count=count
+                )
                 paths.append(path)
                 warnings += warning
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
@@ -464,6 +467,7 @@ def render_cut(
     final: bool,
     into: Path | None = None,
     trial: bool = False,
+    count: PieceCount | None = None,
 ) -> tuple[Path, list[str]]:
     _require_render_tools(cut)
     song = song_path(folder)
@@ -481,13 +485,15 @@ def render_cut(
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
-    count = machines.counted.get()
     one_made = count.one_made if count else _not_counted
     if count:
         count.next_video(reel_plan.piece_count())
-    in_turn = reel_plan.reads_finished_shots()
-    drawing = _segments_in_turn if in_turn else _segments_in_parallel
-    with drawing(folder, one_made) as make:
+    drawing = (
+        nullcontext(partial(_make_and_count, one_made))
+        if reel_plan.reads_finished_shots()
+        else _segments_in_parallel(folder, one_made)
+    )
+    with drawing as make:
         segments = _segments_of_the_reel(reel_plan, make)
     card_frames = 0
     if found.signoff.end_card and not trial:
@@ -981,33 +987,32 @@ def _frames_to_pick_the_same_picture(
 FFMPEG_BYTES = 400 * 1024**2
 BYTES_A_SOURCE_PIXEL = 60
 BYTES_A_MADE_PIXEL = 500
-# Two workflows may render at once (health.renders_at_once), each with its own budget.
-MEMORY_SHARE_OF_A_RENDER = 0.4
+MEMORY_SHARE_OF_ALL_RENDERS = 0.8
 LOOK_FOR_A_STOP_SECONDS = 0.2
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
     read = sum(map(math.prod, sources))
-    made = 0
-    for found in (each for text in filters for each in timing.MADE_SIZE.finditer(text)):
-        width, height = found.groups()
-        made += (
-            int(width) * int(height)
-            if width
-            else max(map(math.prod, sources), default=0)
-        )
+    made = sum(
+        int(width) * int(height)
+        for text in filters
+        for width, height in timing.MADE_SIZE.findall(text)
+    )
     return FFMPEG_BYTES + BYTES_A_SOURCE_PIXEL * read + BYTES_A_MADE_PIXEL * made
 
 
-def budget_of_this_machine() -> int:
-    return int((health.total_memory() or 0) * MEMORY_SHARE_OF_A_RENDER)
+def budget_of_this_machine(renders_at_once: int) -> float:
+    total = health.total_memory()
+    if not total:
+        return math.inf
+    return total * MEMORY_SHARE_OF_ALL_RENDERS / renders_at_once
 
 
 class NotStarted(Exception): ...
 
 
 class MemoryBudget:
-    def __init__(self, size: int) -> None:
+    def __init__(self, size: float) -> None:
         self.size = size
         self.condition = Condition()
         self.waiting: deque[object] = deque()
@@ -1015,7 +1020,7 @@ class MemoryBudget:
         self._closed = False
         self._makers = 0
         self._making_lock = Lock()
-        self._turn: AbstractContextManager[None] | None = None
+        self._turn = ExitStack()
 
     def close(self) -> None:
         with self.condition:
@@ -1052,9 +1057,7 @@ class MemoryBudget:
     def making_pictures(self, folder: Folder) -> Iterator[None]:
         with self._making_lock:
             if not self._makers:
-                turn = _turn_at_making_pictures(folder)
-                turn.__enter__()
-                self._turn = turn
+                self._turn.enter_context(_turn_at_making_pictures(folder))
             self._makers += 1
         try:
             yield
@@ -1062,8 +1065,7 @@ class MemoryBudget:
             with self._making_lock:
                 self._makers -= 1
                 if not self._makers:
-                    assert self._turn
-                    self._turn.__exit__(None, None, None)
+                    self._turn.close()
 
 
 _budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
@@ -1079,22 +1081,17 @@ def _not_counted() -> None:
     pass
 
 
-@contextmanager
-def _segments_in_turn(
-    folder: Folder, one_made: Callable[[], None]
-) -> Iterator[SegmentMaker]:
-    def make(
-        folder: Folder,
-        made: str,
-        sources: list[tuple[Path, str, Speed]],
-        options: list[str],
-        timeout: float,
-    ) -> Path:
-        output = _make_segment(folder, made, sources, options, timeout)
-        one_made()
-        return output
-
-    yield make
+def _make_and_count(
+    one_made: Callable[[], None],
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
+    output = _make_segment(folder, made, sources, options, timeout)
+    one_made()
+    return output
 
 
 def _count_if_made(one_made: Callable[[], None], rendering: Future[Path]) -> None:
@@ -1110,7 +1107,7 @@ def _segments_in_parallel(
     started: dict[Path, Future[Path]] = {}
     stopped = tools.stop.get() or Event()
     outer_stop = tools.stop.set(stopped)
-    budget = MemoryBudget(budget_of_this_machine())
+    budget = MemoryBudget(budget_of_this_machine(settings.renders_at_once))
     outer_budget = _budget.set(budget)
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) // 2)) as threads:
 
@@ -3114,7 +3111,7 @@ def _tracked_pictures(
 
 
 # Making pictures takes about twice the memory of drawing without, so the renders of a
-# folder take turns at it. The shots of one render share its turn, within its budget.
+# folder take turns at it.
 @contextmanager
 def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
     lock = folder.state / "stamps/making-pictures.lock"

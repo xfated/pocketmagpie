@@ -78,3 +78,27 @@ def test_status_shows_the_pieces_of_a_running_render(two_shots, monkeypatch):
     [(listed, shown)] = found
     assert listed == {"step": "draft", "done": 2, "total": 2}
     assert "Last draft: running, 2 of 2 pieces" in shown
+
+
+def leave_pieces(trip_folder):
+    step = render.render_step(trip_folder, final=False)
+    machines.PieceCount(step, 1).next_video(5)
+    return step
+
+
+def test_a_count_left_by_a_render_that_died_is_removed_as_the_next_starts(two_shots):
+    step = leave_pieces(two_shots)
+    with machines.counting_pieces(step, 1):
+        assert machines.pieces_made(step) is None
+
+
+def test_a_count_that_is_removed_while_it_is_read_is_none(two_shots, monkeypatch):
+    step = leave_pieces(two_shots)
+    load = machines.Pieces.load
+
+    def removed_first(path):
+        path.unlink()
+        return load(path)
+
+    monkeypatch.setattr(machines.Pieces, "load", removed_first)
+    assert machines.pieces_made(step) is None

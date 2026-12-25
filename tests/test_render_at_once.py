@@ -139,19 +139,27 @@ def test_a_ffmpeg_needs_more_for_larger_clips_and_for_making_pictures():
     plain = render.memory_needed([(1920, 1080)], [])
     larger = render.memory_needed([(3840, 2160)], [])
     two = render.memory_needed([(3840, 2160)] * 2, [])
-    made = render.memory_needed(
-        [(3840, 2160)], [timing.on_reel_frames("PTS", 30, making=True)]
-    )
+    made = render.memory_needed([(3840, 2160)], [timing.made_between(30, (3840, 2160))])
     slowed = [timing.on_reel_frames("PTS", 30, making=True, picture_size=(1080, 1920))]
     assert plain < larger < two
     assert plain < render.memory_needed([(3840, 2160)], slowed) < made
 
 
-def test_the_budget_is_a_part_of_the_memory(monkeypatch):
+@pytest.mark.parametrize(("renders", "part"), [(2, 4), (8, 1)])
+def test_the_renders_that_run_at_once_share_the_memory(monkeypatch, renders, part):
     monkeypatch.setattr(health, "total_memory", lambda: 10 * GIB)
-    assert render.budget_of_this_machine() == 4 * GIB
+    assert render.budget_of_this_machine(renders) == part * GIB
+
+
+def test_nothing_waits_for_memory_of_an_unknown_size(monkeypatch):
     monkeypatch.setattr(health, "total_memory", lambda: None)
-    assert render.budget_of_this_machine() == 0
+    budget, started = render.MemoryBudget(render.budget_of_this_machine(2)), []
+    first = Running(budget, 100 * GIB, "first", started)
+    second = Running(budget, 100 * GIB, "second", started)
+    assert first.inside.wait(SOON_SECONDS)
+    assert second.inside.wait(SOON_SECONDS)
+    first.end()
+    second.end()
 
 
 def test_a_final_draws_shots_at_once(folder, monkeypatch):  # noqa: F811

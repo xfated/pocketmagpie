@@ -1,14 +1,16 @@
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
-from helpers import a_video_file
+from helpers import a_video_file, ffmpeg
 
-from pocketmagpie import compose, moves, zones
+from pocketmagpie import compose, moves, timing, zones
 from pocketmagpie.project import Look
 from pocketmagpie.state import open_folder
 from pocketmagpie.steady import Reading, Stabilising, Steady
 from pocketmagpie.timing import MAKING_FILTER, FollowPoint, Playback
+from pocketmagpie.tools import run_tool
 
 UHD = a_video_file(width=3840, height=2160)
 WHOLE = (0, 0, 1, 1)
@@ -26,7 +28,7 @@ def prepared(tmp_path):
     def made(size=(3840, 2160), part=WHOLE, playback=SLOW, span=(0, 30), *uses, **more):
         filters, _ = compose.prepare(
             folder,
-            UHD,
+            more.pop("file", UHD),
             part,
             size,
             30,
@@ -130,3 +132,70 @@ def test_a_steadied_shot_is_made_whole(prepared, tmp_path):
     before, after = prepared(size=(1920, 1080), stabilising=stabilising)
     assert "flags=area" not in before
     assert "pad=" not in after
+
+
+def made_size(filters):
+    found = re.search(r"@of(\d+)x(\d+)=", MAKING_FILTER + filters)
+    return tuple(map(int, found.groups()))
+
+
+def put_back_on(filters):
+    return tuple(map(int, re.search(r"pad=(\d+):(\d+):", filters).groups()))
+
+
+def test_every_piece_of_a_shot_too_large_to_make_is_made_at_one_scale(prepared):
+    eight_k = a_video_file(width=7680, height=4320)
+    push = frame_move(zoom=[{"at": 0, "value": 1}, {"at": 2, "value": 2}])
+    whole, zoomed = (
+        prepared((3840, 2160), WHOLE, SLOW, span, push, file=eight_k)[1]
+        for span in [(0, 1), (60, 30)]
+    )
+    assert put_back_on(whole) == put_back_on(zoomed) == (4800, 2700)
+    for filters in (whole, zoomed):
+        assert np.prod(made_size(filters)) <= timing.LARGEST_PICTURE_TO_MAKE
+
+
+def test_a_followed_shot_is_only_cut_so_that_it_moves_by_the_clips_pixels(prepared):
+    path = (FollowPoint(0, 0.1, 0), FollowPoint(1, 0.2, 0))
+    before, after = prepared((240, 540), (0.1, 0, 0.25, 1), SLOW._replace(follow=path))
+    assert cut_to(before)
+    assert "flags=area" not in before
+    assert put_back_on(after) == (3840, 2160)
+
+
+def test_pictures_are_never_made_too_small_for_minterpolate(prepared):
+    small = a_video_file(width=320, height=240)
+    _, after = prepared((32, 24), file=small)
+    assert min(made_size(after)) >= 32
+
+
+def test_a_clip_with_wide_pixels_shows_the_same_part_as_made_whole(tmp_path):
+    clip = tmp_path / "wide_pixels.mp4"
+    source = "testsrc2=s=360x240:r=30:d=1,setsar=4/3"
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", clip)
+    file = a_video_file(width=480, height=240)
+    folder = open_folder(tmp_path)
+
+    def pictures(whole_picture):
+        filters, (width, height) = compose.prepare(
+            folder,
+            file,
+            WHOLE,
+            (240, 120),
+            30,
+            Look(preset=None),
+            True,
+            SLOW,
+            (0, 10),
+            None,
+            (frame_move(zoom=3, x=0.3),),
+            grading="",
+            whole_picture=whole_picture,
+        )
+        raw = run_tool(
+            *("ffmpeg", "-i", clip, "-vf", filters.removesuffix(",")),
+            *("-frames:v", "10", "-pix_fmt", "gray", "-f", "rawvideo"),
+        )
+        return np.frombuffer(raw, np.uint8).reshape(-1, height, width).astype(int)
+
+    assert np.abs(pictures(False) - pictures(True)).mean() < 4

@@ -13,7 +13,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.keys import FLOAT_NOISE
 from pocketmagpie.state import UserError
-from pocketmagpie.timing import HELD_FOR_THE_LAST, MADE_BETWEEN, PICTURES_OF_RUN_UP
+from pocketmagpie.timing import HELD_FOR_THE_LAST, PICTURES_OF_RUN_UP, made_between
 
 PICTURES_MADE_PER_FRAME = 8
 # On a river pan (0.7 s, 854x1280) half size took 11 s against 48 s, and its streaks were
@@ -127,9 +127,7 @@ def _made_between(on: Canvas, steps: _Steps, label: str) -> str:
     width, height = _side_made(on.width), _side_made(on.height)
     lengths = steps.lengths()
     made = "".join(f"[{label}_p{n}]" for n in range(len(lengths)))
-    between = MADE_BETWEEN.format(
-        name=f"@of{width}x{height}", fps=on.fps * PICTURES_MADE_PER_FRAME
-    )
+    between = made_between(on.fps * PICTURES_MADE_PER_FRAME, (width, height))
     return (
         f"[{label}_made]scale={width}:{height},format=yuv444p,settb=1/{on.fps},setpts=N,"
         f"{HELD_FOR_THE_LAST},"
