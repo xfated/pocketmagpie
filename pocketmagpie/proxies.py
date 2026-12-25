@@ -13,6 +13,7 @@ from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
     FolderSettings,
+    Seconds,
     State,
     Step,
     UserError,
@@ -93,7 +94,8 @@ def proxy_size(
     folder: Folder, file: File, loaded: Presets | None = None
 ) -> tuple[int, int]:
     assert file.video
-    long_edge = (loaded or presets(folder)).proxy.long_edge
+    found = loaded or presets(folder)
+    long_edge = found.photo.long_edge if file.is_gif else found.proxy.long_edge
     return fit(file.video.width, file.video.height, long_edge)
 
 
@@ -104,7 +106,7 @@ def proxy_path(folder: Folder, file: File, setup: ProxySetup | None = None) -> P
 
 
 def reads_original(file: File, final: bool) -> bool:
-    return final and file.kind == "video"
+    return final and file.kind == "video" and not file.is_gif
 
 
 def ready_proxy(folder: Folder, file: File) -> Path:
@@ -181,13 +183,19 @@ def thumbnail(folder: Folder, file: File) -> Path:
     raw = run_tool(
         "ffmpeg",
         *decoder(),
-        *("-ss", f"{file.video.duration / 2:.6f}", "-i", source),
+        *("-ss", f"{_thumbnail_moment(file):.6f}", "-i", source),
         *("-map", "0:V:0", "-frames:v", "1", "-vf", filters),
         *("-pix_fmt", "bgr24", "-f", "rawvideo"),
     )
     if not raw:
         raise UserError(f"{file.path} has no picture in the middle.")
     return _save_picture(raw, width, height, path)
+
+
+def _thumbnail_moment(file: File) -> Seconds:
+    assert file.video
+    # ffmpeg finds no picture after the last one of a GIF starts, however long it is shown.
+    return 0 if file.is_gif else file.video.duration / 2
 
 
 def still(folder: Folder, file: File, at: float) -> Path:
@@ -262,7 +270,11 @@ def proxy_options(
         f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file, settings)},"
         "zscale=m=709:r=limited,setsar=1,format=yuv420p"
     )
-    encoder = h264(preset.bitrate_mbps, keyframe_every=max(1, round(fps / 2)))
+    keyframe_every = max(1, round(fps / 2))
+    if file.is_gif:
+        encoder = [*_photo_encoder(folder, loaded), "-g", str(keyframe_every)]
+    else:
+        encoder = h264(preset.bitrate_mbps, keyframe_every)
     return ["-map", "0:V:0", "-an", "-vf", filters, *encoder]
 
 

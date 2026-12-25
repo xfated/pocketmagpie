@@ -581,9 +581,7 @@ def _stabilising(
         shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
     )
     assert file.video
-    long_edge = max(file.video.width, file.video.height)
-    if not final:
-        long_edge = min(long_edge, presets(folder).proxy.long_edge)
+    long_edge = max(compose.source_size(folder, file, direct))
     search = steady.search_options(long_edge)
     held = None
     if isinstance(shown.steady, Held):

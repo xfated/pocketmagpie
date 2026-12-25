@@ -302,7 +302,7 @@ def warnings(
 ) -> list[str]:
     found = defaultdict(list)
     for file in files:
-        if file.kind == "photo":
+        if file.kind == "photo" or file.is_gif:
             continue
         profile, transfer = _declared(folder, file), _transfer(file)
         problem = None
@@ -350,7 +350,7 @@ def to_rgb(folder: Folder, file: File, settings: FolderSettings | None = None) -
     if lut:
         limited = f"zscale={AS_709}:rin=limited:{RGB}"
         return f"{limited},format=gbrpf32le,{lut_filter(lut)}"
-    source = "" if transfer in NORMAL and not _is_rgb(file) else f"{AS_709}:"
+    source = "" if transfer in NORMAL else f"{AS_709}:"
     return f"zscale={source}{RGB},format=gbrpf32le"
 
 
@@ -405,15 +405,11 @@ def _transfer(file: File) -> str | None:
     return facts.transfer if facts and facts.primaries and facts.matrix else None
 
 
-def _is_rgb(file: File) -> bool:
-    # ffmpeg's RGB pictures carry no colour tags, and zscale finds no path from them
-    # unless it is told, even when the file's facts state them.
-    return bool(file.video and file.video.matrix == "gbr")
-
-
 def _declared(
     folder: Folder, file: File, settings: FolderSettings | None = None
 ) -> str:
+    if file.is_gif:
+        return "auto"
     settings = settings or folder_settings(folder)
     return settings.colour_profiles.get(camera(file), "auto")
 
