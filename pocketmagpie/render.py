@@ -611,7 +611,15 @@ def _stabilising(
         )
     elif making and direct:
         return _steadied_from_pictures_made_once(
-            folder, file, shown.steady, reading, speed, start, fps, size_to_make(size)
+            folder,
+            file,
+            shown.steady,
+            reading,
+            speed,
+            start,
+            fps,
+            size,
+            size_to_make(size),
         )
     trace = steady.trace_path(
         folder.state / "cache",
@@ -638,9 +646,9 @@ def _steadied_from_pictures_made_once(
     speed: Speed,
     start: str,
     fps: float,
+    whole: tuple[int, int],
     size: tuple[int, int],
 ) -> Stabilising:
-    whole = compose.source_size(folder, file, original=True)
     retime = timing.retime(speed, reading.first, reading.frames, fps)
     timed = timing.on_reel_frames(retime, fps, making=True, picture_size=size)
     in_normal_colour, _ = compose.converted(folder, file, True, in_eight_bits=True)
@@ -658,6 +666,7 @@ def _steadied_from_pictures_made_once(
         reading.frames,
         whole,
         size,
+        full_range=True,
     )
     trace = steady.trace_path(
         folder.state / "cache", video.name, "0", reading, 1, fps, steady.THOROUGH_SEARCH
@@ -2918,16 +2927,15 @@ class _Source(NamedTuple):
 
 
 def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
+    direct = reads_original(fed.file, final)
+    if direct:
+        colour.check_lut(folder, fed.file)
     if fed.stabilising and fed.stabilising.made_once:
         video = fed.stabilising.made_once.video
         return _Source((video, "0", 1), [video.name])
     if fed.between:
         start = f"{fed.offset:.6f}"
         return _Source((fed.between.video, start, 1), [fed.between.video.name, start])
-    assert fed.file.video
-    direct = reads_original(fed.file, final)
-    if direct:
-        colour.check_lut(folder, fed.file)
     path = original(folder, fed.file) if direct else ready_proxy(folder, fed.file)
     start = _start(fed.in_, fed.file, fed.offset, direct)
     # Originals can be renamed.
@@ -3062,31 +3070,28 @@ def _play_into(
 
 def _make_pictures_between(folder: Folder, between: timing.PicturesBetween) -> None:
     with _making_now[between.video]:
-        _make_pictures_between_alone(folder, between)
-
-
-def _make_pictures_between_alone(
-    folder: Folder, between: timing.PicturesBetween
-) -> None:
-    if between.video.exists():
-        return
-    refuse_links(between.video)
-    between.video.parent.mkdir(parents=True, exist_ok=True)
-    make = partial(
-        run_tool,
-        "ffmpeg",
-        output=between.video,
-        folder=folder.state,
-        timeout=60 + 60 * between.frames,
-        while_working=True,
-    )
-    options = [
-        *("-map", "0:V:0", "-an", "-vf", between.filters),
-        *("-c:v", "ffv1", "-g", "1"),
-        *("-frames:v", str(between.frames)),
-    ]
-    with _memory_for(memory_needed([between.source_size], [between.filters])):
-        _play(folder, make, [(between.source, between.start, between.speed)], options)
+        if between.video.exists():
+            return
+        refuse_links(between.video)
+        between.video.parent.mkdir(parents=True, exist_ok=True)
+        make = partial(
+            run_tool,
+            "ffmpeg",
+            output=between.video,
+            folder=folder.state,
+            timeout=60 + 60 * between.frames,
+            while_working=True,
+        )
+        # Without a range, ffmpeg 8 squeezes full-range pictures into 220 levels.
+        levels = ["-color_range", "pc"] if between.full_range else []
+        options = [
+            *("-map", "0:V:0", "-an", "-vf", between.filters),
+            *("-c:v", "ffv1", "-g", "1", *levels),
+            *("-frames:v", str(between.frames)),
+        ]
+        played = [(between.source, between.start, between.speed)]
+        with _memory_for(memory_needed([between.source_size], [between.filters])):
+            _play(folder, make, played, options)
 
 
 def _measure(
@@ -3230,10 +3235,10 @@ def _play_or_from_the_start[Made](
 def _trimmed(option: str, starts: list[float]) -> str:
     def trim(found: re.Match[str]) -> str:
         start = starts[int(found["source"] or 0)]
-        return f"{found.group()}trim=start={start:.6f},setpts=PTS-STARTPTS,"
+        return f"{found.group()},trim=start={start:.6f},setpts=PTS-STARTPTS"
 
-    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0,"
-    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0,"
+    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0(?=,|$)"
+    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0(?=,|$)"
     labelled = re.search(from_its_source, option)
     return re.sub(from_its_source if labelled else only_one_source, trim, option)
 

@@ -468,9 +468,7 @@ def size_to_steady(
     shot_moves: Sequence[moves.Use],
     fps: float,
 ) -> tuple[int, int]:
-    working: Sequence[int] = inner
-    if shot_moves:
-        working, _ = moves.stage(shot_moves, crop, inner, fps, 0)
+    working = moves.stage(shot_moves, crop, inner, fps, 0)[0] if shot_moves else inner
     needed = max(wanted / has for wanted, has in zip(working, crop, strict=True))
     eighths = _eighths_to_make(whole, needed * SPARE_SIZE_TO_STEADY) or SCALE_STEPS
     wide, high = (edge * eighths // SCALE_STEPS for edge in whole)

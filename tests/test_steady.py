@@ -305,8 +305,33 @@ def test_a_slow_steady_final_makes_its_pictures_once_for_the_shot_and_its_mix(fo
     plain = frames_of("final")
     assert len(plain) == 48
     assert np.abs(plain[1:20] - plain[:19]).mean(axis=(1, 2)).min() > 0
-    assert len(list((folder.state / "cache/between").glob("*.mkv"))) == 1
+    [made_once] = (folder.state / "cache/between").glob("*.mkv")
+    entry = ["-show_entries", "stream=color_range", "-of", "csv=p=0"]
+    assert run_tool("ffprobe", *entry, made_once).decode().strip() == "pc"
     assert len(traces(folder)) == 1
+
+
+def test_a_slow_steady_final_can_start_in_a_last_picture_that_stays(folder):
+    recording = folder.root / "recording.mp4"
+    stays = "setts=duration=if(eq(N\\,59)\\,DURATION*60\\,DURATION)"
+    moving = ["-i", folder.root / "shaking.mp4", "-frames:v", 60]
+    ffmpeg(*moving, "-bf", 0, "-bsf:v", stays, recording)
+    scan(folder)
+    file = next(f for f in library(folder).files if f.path == recording.name)
+    how = {"speed": 0.4, "steady": Steady(**STEADY), "why": ""}
+    clip = Clip(slot=1, shot="s", file=file.id, **{"in": 3}, out=3.2, **how)
+    made_once = render._stabilising(
+        folder, True, file, clip, Reading(0, 6), 30
+    ).made_once
+
+    render._make_pictures_between(folder, made_once)
+
+    def pictures(path):
+        raw = run_tool("ffmpeg", "-i", path, "-pix_fmt", "gray", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(-1, 240, 320).astype(float)
+
+    last = pictures(recording)[59]
+    assert np.abs(pictures(made_once.video) - last).mean() < 3
 
 
 def filters_listing(*names):

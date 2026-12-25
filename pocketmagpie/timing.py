@@ -38,6 +38,7 @@ class PicturesBetween(NamedTuple):
     frames: int
     source_size: tuple[int, int]
     size: tuple[int, int]
+    full_range: bool = False
 
 
 # On ten real clips with every second picture taken out, this came as close to the missing
