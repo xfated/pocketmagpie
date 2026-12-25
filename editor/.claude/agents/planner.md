@@ -49,7 +49,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      landmark: that thing's edge, light or movement sets off the next change, which sets off
      another, two or three steps on the beat, each one caused by the one before. The last step
      breaks the changed picture open onto a new place that fills the frame. There it stops,
-     and the shots play plainly again. In a 20-second video the whole moment takes about 3 seconds
+     and plain cuts take over. In a 20-second video the whole moment takes about 3 seconds
      and comes after the first third, or people forget it. It must look like a real place that
      changes, as if the clips were filmed for it, not like an effect on top. If it feels forced,
      start it from another thing or other clips, but don't leave it out.
@@ -61,9 +61,11 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      may draw one. When every join is a trick of its own, none is, but a row of places with
      only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
-     before, and the high point comes late. Whoever it is about comes back near the end, faces
-     clear. The last picture is sharp, holds, and does something that ends the video, so that it
-     doesn't just stop with the song.
+     before, and the high point comes late. Unless they want a calm video, it gets quicker or
+     more playful after the wow, with people, animals and faces where the clips have them, not a
+     row of calm views. Whoever it is about comes back near the end, faces clear. The last
+     picture is sharp, holds, and does something that ends the video, so that it doesn't just
+     stop with the song.
    What the user asks for comes before these.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
