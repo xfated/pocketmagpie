@@ -246,6 +246,9 @@ What Claude learned about your taste, and where from. It counts for every trip. 
 it, add to it, or answer what Claude isn't sure about. The looks you saved are here too, and a
 short sample of each built-in transition and effect.
 
+Say "tidy my preferences" in the chat, and Claude merges the ones that say the same and asks you
+about those that contradict. Say "undo" to get them back, for up to 30 days.
+
 ## Make it yours
 
 **Vibes.** A vibe sets the pacing, which moments win, the colour look and the song's fade.

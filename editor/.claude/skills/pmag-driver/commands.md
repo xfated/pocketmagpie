@@ -1147,9 +1147,22 @@ Change a taste note in place, and keep its id. Use it to say a note better or fi
 
 ### pmag taste remove
 
-Delete taste notes by id. Their ids are not used again.
+Remove taste notes by id. For 30 days, `pmag taste undo` brings one back.
 
 - `<ids>` (list[str], repeatable, required): Such as t3.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste removed
+
+Show the taste notes that were removed or replaced in the last 30 days, newest first. `replaced_by` is the note that took its place. `pmag taste undo` brings one back.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste undo
+
+Bring back a removed taste note, or the notes that a note replaced. They keep their ids. A note that was made to replace them goes. It works for 30 days.
+
+- `<id>` (str, required): A removed note, or one that replaced others.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste about

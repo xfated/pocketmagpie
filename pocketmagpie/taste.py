@@ -1,7 +1,7 @@
 import re
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
@@ -23,6 +23,7 @@ SOURCE_LENGTH = 120
 ABOUT_LENGTH = 400
 QUESTION_LENGTH = 200
 MAX_GUESSES = 10
+REMOVED_KEPT_DAYS = 30
 
 
 class Taste(State):
@@ -46,6 +47,12 @@ class Guess(State):
     text: str
 
 
+class RemovedTaste(State):
+    note: Taste
+    at: AwareDatetime
+    replaced_by: str | None = None
+
+
 class Tastes(State):
     next_number: int = 1
     tastes: list[Taste] = Field(default_factory=list)
@@ -55,6 +62,14 @@ class Tastes(State):
     next_guess: int = Field(default=1, exclude_if=lambda number: number == 1)
     unsure: list[Guess] = Field(default_factory=list, exclude_if=lambda all_: not all_)
     dropped: list[str] = Field(default_factory=list, exclude_if=lambda all_: not all_)
+    removed_notes: list[RemovedTaste] = Field(
+        default_factory=list, exclude_if=lambda all_: not all_
+    )
+
+
+class Undone(NamedTuple):
+    back: list[Taste]
+    gone: str | None
 
 
 class Added(NamedTuple):
@@ -152,6 +167,22 @@ def _point_replaced(saved: Tastes, gone: list[str], new_id: str) -> None:
     } | {id: new_id for id in gone}
 
 
+def _take_off(
+    saved: Tastes, ids: Sequence[str], now: datetime, replaced_by: str | None = None
+) -> None:
+    going = [each for each in saved.tastes if each.id in ids]
+    saved.tastes = [each for each in saved.tastes if each.id not in ids]
+    saved.removed |= dict.fromkeys(ids, now)
+    saved.removed_notes = _still_kept(saved, now) + [
+        RemovedTaste(note=each, at=now, replaced_by=replaced_by) for each in going
+    ]
+
+
+def _still_kept(saved: Tastes, now: datetime) -> list[RemovedTaste]:
+    oldest = now - timedelta(days=REMOVED_KEPT_DAYS)
+    return [each for each in saved.removed_notes if each.at > oldest]
+
+
 def add_taste(
     kind: str,
     text: str,
@@ -173,10 +204,10 @@ def add_taste(
             raise _opposite(same, checked_kind)
         if same and not gone:
             return Added(same, [], [])
-        remaining = [each for each in saved.tastes if each.id not in gone]
+        now = datetime.now().astimezone()
         made = same
         if made is None:
-            if len(remaining) >= MAX_TASTES:
+            if len(saved.tastes) - len(gone) >= MAX_TASTES:
                 raise UserError(
                     f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
                     "pmag taste remove"
@@ -187,15 +218,14 @@ def add_taste(
                 kind=checked_kind,
                 text=kept,
                 actor=actor(),
-                at=datetime.now().astimezone(),
+                at=now,
                 topic=checked_topic,
                 source=checked_source,
             )
-            remaining.append(made)
+            saved.tastes.append(made)
             saved.next_number = number + 1
         _point_replaced(saved, gone, made.id)
-        saved.removed |= dict.fromkeys(gone, datetime.now().astimezone())
-        saved.tastes = remaining
+        _take_off(saved, gone, now, made.id)
         saved.save(_path())
     others = [
         each for each in saved.tastes if each.topic == made.topic and each is not made
@@ -334,13 +364,94 @@ def remove_tastes(ids: list[str]) -> list[str]:
         saved = _saved()
         for id in ids:
             _found(saved, id)
-        saved.tastes = [each for each in saved.tastes if each.id not in ids]
-        saved.removed |= dict.fromkeys(ids, datetime.now().astimezone())
+        _take_off(saved, ids, datetime.now().astimezone())
         saved.replaced = {
             old: new for old, new in saved.replaced.items() if new not in ids
         }
         saved.save(_path())
     return list(dict.fromkeys(ids))
+
+
+def removed_tastes() -> list[RemovedTaste]:
+    kept = _still_kept(_saved(), datetime.now().astimezone())
+    return sorted(kept, key=lambda each: each.at, reverse=True)
+
+
+def removed_row(each: RemovedTaste) -> dict[str, str]:
+    row = short_taste_row(each.note) | {"removed": each.at.date().isoformat()}
+    return row | ({"replaced_by": each.replaced_by} if each.replaced_by else {})
+
+
+def undo_taste(id: str) -> Undone:
+    with _lock():
+        saved = _saved()
+        now = datetime.now().astimezone()
+        kept = _still_kept(saved, now)
+        merged = next((each for each in saved.tastes if each.id == id), None)
+        wanted = [
+            each
+            for each in kept
+            if (each.replaced_by if merged else each.note.id) == id
+        ]
+        if not wanted:
+            raise _nothing_to_undo(id)
+        was_made_for_them = merged and all(merged.at == each.at for each in wanted)
+        gone = id if was_made_for_them else None
+        if gone:
+            _take_off(saved, [gone], now)
+            kept = saved.removed_notes
+        for each in wanted:
+            _refuse_the_same_words(saved, each.note)
+            saved.tastes.append(_as_changed_now(each.note, now))
+            saved.removed.pop(each.note.id, None)
+        if len(saved.tastes) > MAX_TASTES:
+            raise UserError(
+                f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
+                "pmag taste remove"
+            )
+        saved.removed_notes = [each for each in kept if each not in wanted]
+        saved.replaced = _replaced_again(saved)
+        saved.save(_path())
+    return Undone([each.note for each in wanted], gone)
+
+
+def _nothing_to_undo(id: str) -> UserError:
+    return UserError(
+        f"{id} was not removed and replaced no note in the last {REMOVED_KEPT_DAYS} "
+        "days. Fix: pmag taste removed"
+    )
+
+
+def _refuse_the_same_words(saved: Tastes, note: Taste) -> None:
+    if same := _other_with_text(saved, note.text, set()):
+        raise UserError(
+            f"{same.id} already says what {note.id} said ({same.kind}). Fix: pmag "
+            f"taste remove {same.id} first, or leave it"
+        )
+
+
+def _as_changed_now(note: Taste, now: datetime) -> Taste:
+    note.said_at = _last_said(note)
+    note.changed_at = now
+    note.changed_by = actor()
+    return note
+
+
+def _replaced_again(saved: Tastes) -> dict[str, str]:
+    live = {each.id for each in saved.tastes}
+    parent = {each.note.id: each.replaced_by for each in saved.removed_notes}
+
+    def newest(id: str | None) -> str | None:
+        while id is not None and id not in live:
+            id = parent.get(id)
+        return id
+
+    found = {
+        old: new if new in live else newest(parent.get(old))
+        for old, new in saved.replaced.items()
+        if old not in live
+    }
+    return {old: new for old, new in found.items() if new}
 
 
 def about_style() -> str:

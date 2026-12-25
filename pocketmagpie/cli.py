@@ -278,11 +278,14 @@ from pocketmagpie.taste import (
     newest_tastes,
     remove_guess,
     remove_tastes,
+    removed_row,
+    removed_tastes,
     set_about,
     short_taste_row,
     taste_row,
     taste_rows,
     topic_rows,
+    undo_taste,
 )
 from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import exiting_on_hangup, open_page
@@ -7124,13 +7127,50 @@ def remove_taste_notes(
     ids: Annotated[list[str], typer.Argument(help="Such as t3.")],
     as_json: Json = False,
 ) -> None:
-    """Delete taste notes by id. Their ids are not used again."""
+    """Remove taste notes by id. For 30 days, `pmag taste undo` brings one back."""
     removed = remove_tastes(ids)
     if as_json:
         _print_json({"removed": removed})
     else:
         for id in removed:
             say(f"Removed {id}.")
+
+
+@tastes.command("removed")
+def list_removed_tastes(as_json: Json = False) -> None:
+    """Show the taste notes that were removed or replaced in the last 30 days, newest first.
+
+    `replaced_by` is the note that took its place. `pmag taste undo` brings one back.
+    """
+    rows = [removed_row(each) for each in removed_tastes()]
+    if as_json:
+        _print_every_row({"removed": rows})
+        return
+    for row in rows:
+        why = f"replaced by {row['replaced_by']}" if "replaced_by" in row else "removed"
+        say(f"{row['id']}  {row['kind']}  {why} on {row['removed']}  {row['text']}")
+    if not rows:
+        say("No taste note was removed in the last 30 days.")
+
+
+@tastes.command("undo")
+def undo_taste_note(
+    id: Annotated[
+        str, typer.Argument(help="A removed note, or one that replaced others.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Bring back a removed taste note, or the notes that a note replaced.
+
+    They keep their ids. A note that was made to replace them goes. It works for 30 days.
+    """
+    back, gone = undo_taste(id)
+    if as_json:
+        _print_json({"back": [short_taste_row(each) for each in back], "gone": gone})
+        return
+    say(f"Brought back {', '.join(each.id for each in back)}.")
+    if gone:
+        say(f"Removed {gone}.")
 
 
 @picks_group.command("list")
