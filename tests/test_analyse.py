@@ -212,6 +212,15 @@ def test_a_photo_measured_without_subjects_is_measured_again_on_a_mac(
     assert people_seen(folder_of_a_photo) == [[PERSON]]
 
 
+def test_a_photo_scores_as_if_it_were_as_steady_as_it_is_good(folder_of_a_photo):
+    [photo] = analyse.analyse(folder_of_a_photo).shots
+    scores = photo.scores
+    assert scores.steadiness == 1
+    as_steady = scores.model_copy(update={"steadiness": photo.total})
+    assert photo.total < scores.total
+    assert photo.total == pytest.approx(as_steady.total, abs=0.001)
+
+
 def test_the_subjects_a_mac_found_in_a_photo_are_kept_off_a_mac(
     folder_of_a_photo, monkeypatch
 ):

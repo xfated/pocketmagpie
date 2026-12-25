@@ -65,6 +65,10 @@ class Scores(State):
             0.4 * self.steadiness + 0.35 * self.sharpness + 0.25 * self.exposure, 3
         )
 
+    @property
+    def total_without_steadiness(self) -> float:
+        return round((0.35 * self.sharpness + 0.25 * self.exposure) / 0.6, 3)
+
 
 Look = Literal["dark", "soft", "shaky"]
 
@@ -201,7 +205,9 @@ def best_windows(file: File, features: Features, motion: MotionSettings) -> list
                 **{"in": start},
                 out=out,
                 scores=scores,
-                total=scores.total,
+                total=scores.total_without_steadiness
+                if file.kind == "photo"
+                else scores.total,
                 entry=entry,
                 exit=exit_,
             )
