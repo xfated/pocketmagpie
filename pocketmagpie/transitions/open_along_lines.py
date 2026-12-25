@@ -39,12 +39,16 @@ FLARE_REACH_OF_HEIGHT = 0.62
 BLOOM_SPREAD_OF_HEIGHT, BLOOM_STRENGTH = 0.04, 1.5
 FLIGHT_SOFT_OF_HEIGHT = 0.0018
 STAYS_SOFT_IN_FLIGHT_OF_HEIGHT = 0.008
+MELTING_EDGE_REACH_OF_HEIGHT = 0.09
+LIGHT_FADES_TO_MELTED_EDGE_OF_HEIGHT = 0.03
 OPENING_KEEPS_OFF_STAYS_OF_HEIGHT, KEEPING_OFF_SOFT_OF_HEIGHT = 0.03, 0.006
 
 FLARE_SETTLES: Seconds = 0.3
 CORE_GONE_PART_WAY = 0.6
 STAYS_LIT_LESS_BY = 0.6
 LINES_LEAVE_FROM, LINES_GONE_AT = 0.6, 0.98
+MELTING_EDGE_FORMS_BY = 0.35
+MELTING_FROM, MELTED_AT = 0.25, 0.8
 LINES_THICKEN_WITH_ZOOM = 0.75
 LINES_DIM_AS_THEY_THICKEN = 0.1
 DARK_LIFTS_OUTWARD, DARK_LIFTS_OVER = 0.7, 0.6
@@ -330,6 +334,12 @@ def _line_light(
     far = np.exp(-((distance / (GLOW_FAR_OF_HEIGHT * height)) ** 2))
     light: between.Field = np.maximum(core, glow * (0.6 * near + 0.35 * far))
     return light
+
+
+def _unmelted(part: float, melts: float, far_inside: Plane) -> Plane:
+    edge = smooth(0, MELTING_EDGE_FORMS_BY, part) * (1 - far_inside)
+    whole = smooth(MELTING_FROM, MELTED_AT, part)
+    return np.asarray((1 - melts * edge) * (1 - melts * whole))
 
 
 def _single(values: Plane | between.Field) -> between.Field:
@@ -699,6 +709,15 @@ def open_along_lines(
             "parts of the frame. Keep it clear of the centre.",
         ),
     ] = None,
+    stays_melts: Annotated[
+        Fraction,
+        Field(
+            exclude_if=lambda share: share == 0,
+            description="How much stays melts into the next shot while it flies, its "
+            "edge first. At 0 it leaves the frame with a clear edge, which shows as a "
+            "band when the next shot is dark beside it.",
+        ),
+    ] = 0,
     colour: Annotated[
         Colour, Field(description="The colour of the light.")
     ] = "#ffb347",
@@ -823,13 +842,22 @@ def open_along_lines(
             )
         )
         part = flight.part(seconds)
-        in_front = np.zeros_like(opened)
+        in_front = still_shown = hides_light = np.zeros_like(opened)
         if stays_pixels is not None:
             grown = _grown(stays_pixels, frame, zoom)
             soft = (
                 EDGE_SOFT_OF_HEIGHT + STAYS_SOFT_IN_FLIGHT_OF_HEIGHT * part**2
             ) * on.height
-            in_front = between.filled(grown, grid, soft)
+            in_front = still_shown = hides_light = between.filled(grown, grid, soft)
+            if stays_melts and part > 0:
+                reach = MELTING_EDGE_REACH_OF_HEIGHT * on.height
+                far_inside = smooth(0.5, 1, between.filled(grown, grid, reach))
+                melting = _unmelted(part, stays_melts, far_inside)
+                still_shown = _single(in_front * melting)
+                fade = LIGHT_FADES_TO_MELTED_EDGE_OF_HEIGHT * on.height
+                beside = smooth(0, 0.5, between.filled(grown, grid, fade))
+                formed = stays_melts * smooth(0, MELTING_EDGE_FORMS_BY, part)
+                hides_light = _single(np.maximum(in_front, formed * beside))
         kept_off = np.ones_like(opened)
         clearance = float(smooth(times.lines_lit, times.lines_lit + opens_in, seconds))
         if stays_pixels is not None and opening_pixels is not None and clearance > 0:
@@ -849,7 +877,7 @@ def open_along_lines(
             spread = _blurred(light, BLOOM_SPREAD_OF_HEIGHT * on.height / cell)
             strength = glow * BLOOM_STRENGTH / _widening(zoom)
             bloom = _single(np.clip(strength * spread, 0, 1))
-            behind_stays = _single(_added(light, fronts) * (1 - in_front))
+            behind_stays = _single(_added(light, fronts) * (1 - hides_light))
             lit_less = 1 - STAYS_LIT_LESS_BY * in_front
             around = _single(_added(glare, bloom) * lit_less)
             return _added(behind_stays, around)
@@ -858,7 +886,7 @@ def open_along_lines(
         hidden = None
         if behind_dark_things:
             hidden = shine - shining(1 - behind_dark_things * opened * (1 - in_front))
-        over_share = np.maximum(in_front, 1 - opened)
+        over_share = np.maximum(still_shown, 1 - opened)
         shade = None
         if starts_dark:
             shade = ready[0].darkness(x, y, seconds) * over_share
@@ -884,6 +912,7 @@ def open_along_lines(
         lines,
         opening,
         stays,
+        stays_melts,
         list(times),
         line,
         glow,
