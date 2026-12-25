@@ -492,7 +492,7 @@ def render_cut(
     card_seconds = card_frames / style.fps
 
     audio = found.audio
-    loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
+    loudness_filter = mix.loudness(voices, length, audio.loudness_lufs)
     sounded = voices._replace(tail=card_seconds)
     options = [
         *("-map", "0:v:0", "-map", sounded.output(1), "-c:v", "copy"),

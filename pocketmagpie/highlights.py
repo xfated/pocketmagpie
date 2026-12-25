@@ -19,9 +19,10 @@ from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips, proxy_path
 from pocketmagpie.scan import File
 from pocketmagpie.sheets import frame_sheet, stills_needed
-from pocketmagpie.song import analysis_of_placed_song
+from pocketmagpie.song import Band, analysis_of_placed_song
 from pocketmagpie.song_changes import reel_changes
 from pocketmagpie.songs import LyricLine, Lyrics
+from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     Folder,
     HighlightsSettings,
@@ -89,9 +90,19 @@ class Bar(State):
     band: str
 
 
+class Hit(State):
+    at: Seconds
+    strength: float = Field(description="In dB. A bigger number stands out more.")
+    band: Band
+
+
 class SongHighlights(State):
     ends_at: Seconds
-    beats: list[Seconds]
+    beats: list[Seconds] = Field(description="The song's even count, heard or not.")
+    hits: list[Hit] = Field(
+        description="The drum hits and other sudden sounds that are really heard, on a "
+        "beat or between two."
+    )
     bars: list[Bar]
     changes: list[Change]
     lyrics: list[LyricLine] | None = Field(
@@ -324,6 +335,11 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
     return SongHighlights(
         ends_at=in_the_video(last),
         beats=[in_the_video(beat) for beat in song.beats if is_heard(beat)],
+        hits=[
+            Hit(at=each.at, strength=each.strength, band=each.band)
+            for each in reel_onsets(folder, project.song)
+            if each.at <= in_the_video(last)
+        ],
         bars=[
             Bar(
                 start=in_the_video(max(bar.start, first)),

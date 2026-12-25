@@ -48,6 +48,7 @@ from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
+from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
 from pocketmagpie.tools import Stalled, ToolError, find_tool, run_tool
@@ -193,6 +194,17 @@ def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
         "ffmpeg", *voices.inputs, *voices.filters(8, 0, meter), "-f", "null"
     ).decode()
     assert float(printed.rsplit("=", 1)[-1]) == pytest.approx(-14, abs=0.3)
+
+
+def test_a_draft_of_a_quiet_song_is_as_loud_as_the_final(folder, monkeypatch):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    quiet = folder.root / "quiet.flac"
+    ffmpeg("-f", "lavfi", "-i", "sine=f=500:d=10,volume=0.05", "-ar", "48000", quiet)
+    pmag("song", quiet)
+    for kind in ([], ["--final"]):
+        [video] = pmag("render", *kind)["files"]
+        loudness = measured_loudness("-i", video, "-vn", "-af", LOUDNESS_METER)
+        assert loudness == pytest.approx(-14, abs=1)
 
 
 def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):

@@ -56,7 +56,8 @@ run `pmag vet --json` until `left` is 0.
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
-     its own, a run of plain cuts, an even pace, a clip that keeps coming back, unused moments,
+     its own, a run of plain cuts, song hits in a row with no cut and nothing landing, an even
+     pace, a clip that keeps coming back, unused moments,
      many kinds of transition, one kind with different lengths or angles. They need no answer and
      no reason. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its

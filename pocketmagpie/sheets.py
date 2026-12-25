@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
     load_revision,
     used_files,
 )
-from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, nearest_off
+from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, hits_in_reel, nearest_off
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, measure_tone
@@ -1062,12 +1062,13 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             brightness=light,
         ),
         optional_notes=optional_notes(
-            cut,
+            shown,
             fps,
             footage_lengths,
             checks,
             song_parts=parts,
             unused_moments=used.unused_moments,
+            hits=hits_in_reel(folder, cut.settings.song),
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
         ),
