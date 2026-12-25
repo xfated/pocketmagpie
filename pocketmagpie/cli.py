@@ -5245,7 +5245,10 @@ def show_references(
     width (part of the frame's width). A text shown for less than reference.text_every can be missed. A handle (text that
     starts with @) is left out. A title whose font changes, read a little differently
     three times or more in a row, with a reading that comes back and the same digits,
-    is one text.
+    is one text. moves is true for a text that wanders over the picture, such as a
+    sign, a race number or a clock in the scene. It is seldom a caption, has no ink or
+    fonts, and its start and end are only as near as reference.text_every. A sign in a
+    still or smoothly moving shot can lack it.
 
     ink says how a text's letters are coloured, from the picture just before and just
     after it appears or leaves: kind solid (one colour), see_through (the picture
@@ -5301,8 +5304,11 @@ def show_references(
 
     The text of both videos is read the same way, the draft's from its rendered
     picture, so a fade or a mask shows in the times. words is null when text can't be
-    read, and missing.words says why. Else matched counts the words
-    that both show, paired in order. off lists those that start or end more than
+    read, or when that takes longer than checks.reading_seconds, and missing.words says
+    why. In pmag draft and pmag review-pack it is also null when follow is feel or scenes
+    in the brief, or when the edit draws no words. Texts with moves are never compared,
+    and missing.moving_words counts them. Else matched counts the words that both show, paired in order. off
+    lists those that start or end more than
     `checks.reference_words` from the reference's, each with word, reference and draft
     (reel seconds where it first shows), off (draft minus reference) and until (the
     same for where it stops showing; null when the reference shows it past the reel's
