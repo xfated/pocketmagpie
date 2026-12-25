@@ -148,7 +148,7 @@ def _where_moving(on: Canvas) -> str:
 
 def _mean_with_the_next(on: Canvas, steps: _Steps, length: int) -> str:
     return (
-        f"tmix=frames={length + 1},trim=start_frame=1,tpad=stop=1:stop_mode=clone,"
+        f"tpad=stop=1:stop_mode=clone,tmix=frames={length + 1},trim=start_frame=1,"
         f"{on_reel_time(on, on.shot)},"
         f"select='{steps.ends()}',{_at_step_start(steps)}"
     )

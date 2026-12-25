@@ -175,6 +175,14 @@ def test_a_step_of_one_picture_shown_twice_gets_a_streak_too():
     assert np.abs(brightness_across(smooth[4]) - brightness_across(mean[4])).max() > 20
 
 
+def test_a_still_last_step_stays_as_sharp_after_a_move():
+    clip = moving_square(speed=24, frames=9)
+    clip[6:] = clip[6]
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth[6:].astype(int) - mean[6:]).max() <= 2
+
+
 def test_smooth_without_smear_is_refused():
     with pytest.raises(UserError, match="Fix: "):
         made_filter("step", 64, 64, smooth=True)
