@@ -147,12 +147,22 @@ def test_the_kit_says_what_a_search_may_hold(path):
     assert SEARCH_LIMIT in kit_text(path)
 
 
-def test_the_driver_is_short_and_says_when_to_read_each_file_beside_it():
-    folder = SKILLS / "pmag-driver"
-    driver = (folder / "SKILL.md").read_text()
-    assert len(driver) < 11_000
-    beside = [path.name for path in folder.glob("*.md") if path.name != "SKILL.md"]
-    assert [name for name in beside if f"[{name}]({name})" not in driver] == []
+def test_the_driver_is_short():
+    assert len((SKILLS / "pmag-driver/SKILL.md").read_text()) < 11_000
+
+
+def files_named(text: str) -> set[str]:
+    return set(re.findall(r"`([\w-]+\.md)`|\]\(([\w-]+\.md)\)", text))
+
+
+@pytest.mark.parametrize("folder", skill_folders())
+def test_each_skill_names_every_file_beside_it_and_only_files_that_exist(folder):
+    skill = (SKILLS / folder / "SKILL.md").read_text()
+    named = {quoted or linked for quoted, linked in files_named(skill)}
+    beside = {path.name for path in (SKILLS / folder).glob("*.md")} - {"SKILL.md"}
+    kit = {path.name for path in SKILLS.glob("*/*.md")}
+    assert beside - named == set()
+    assert named - kit == set()
 
 
 def test_the_driver_keeps_which_song_and_sound_commands_are_the_users():
@@ -209,7 +219,7 @@ def test_the_example_pitch_is_one_that_pitch_add_reads():
 
 
 def test_the_text_presets_are_settings_that_text_reads(drawn):
-    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    text = (SKILLS / "build-edit/words-and-graphics.md").read_text()
     section = text.split("## Text presets")[1].split("\n## ")[0]
     presets = [json.loads(found) for found in re.findall(r"`(\{.+?\})`", section)]
     assert len(presets) >= 4
@@ -219,7 +229,7 @@ def test_the_text_presets_are_settings_that_text_reads(drawn):
 
 
 def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
-    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    text = (SKILLS / "build-edit/words-and-graphics.md").read_text()
     section = text.split("## Motion graphics")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\[\{.+?\}\])`", section)]
     beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
@@ -317,7 +327,7 @@ def test_the_grading_recipes_are_zones_that_an_edit_takes():
 
 
 def test_the_making_of_recipes_are_ones_that_an_edit_takes():
-    text = (SKILLS / "grade/SKILL.md").read_text()
+    text = (SKILLS / "grade/making-of.md").read_text()
     section = text.split("## 7. Show how it was made")[1]
     recipes = re.findall(r"`(\{\".+?\})`", section)
     beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
@@ -470,7 +480,7 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
         ".claude/skills/study-clips/SKILL.md"
     )
     assert "`sound`" in kit_text(".claude/skills/pitch/SKILL.md")
-    assert "`wind_noise`" in kit_text(".claude/skills/build-edit/SKILL.md")
+    assert "`wind_noise`" in kit_text(".claude/skills/build-edit/clip-sound.md")
 
 
 def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():

@@ -11,6 +11,15 @@ With a reference in the brief, read follow-reference first: it says what to take
 Read `pmag picks list --json` first, and keep to the user's ticks (pmag-driver, **Ticks**).
 Tick each clip you add, with why, and untick each you take out.
 
+## Read before you use them
+
+| For | Read |
+|---|---|
+| J and L cuts, fades, noise, rumble or wind on a clip's own sound, and the song's level and ducking (`mix`) | `clip-sound.md` |
+| a voiceover | `voiceover.md` |
+| titles, captions, labels and moving graphics: fonts, text presets, and any effect's `mask` and `blend` | `words-and-graphics.md` |
+| making a video again from its recipe on new footage | `recipe-on-new-footage.md` |
+
 ## Two ways in
 
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
@@ -80,46 +89,8 @@ The values here are made up. Only the keys are fixed.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
-  the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
+  the pitch has a `sound`, and lower the song under it (`mix`, in `clip-sound.md`). A shot with keyed
   `speed` can't have `sound`: give it a steady speed.
-- `sound_before` and `sound_after` (with `sound`, in seconds of the reel or beats such as
-  `"2 beats"`) make J and L cuts (craft): the shot's own sound starts that long before its
-  picture, or carries on that long after it, in sync with its own picture. It can pass over
-  a whole short shot, such as a silent one between two with sound, but not the ends of the
-  reel. Both count from the cut, also under a `mix`, which blends pictures and not sounds. The
-  clip needs that much more footage there, and `build` says how much it has. Check what is
-  heard in that footage with `pmag sound-timeline`. After the build, `pmag captions` gives
-  the lines heard: one that starts or ends exactly where the shot's sound does is probably
-  cut off, though its text shows the whole line, so move that end into a pause.
-- `sound_fade_in` and `sound_fade_out` (with `sound`, same units) fade the shot's own sound
-  at the ends of what is heard. A sound of a place that starts or stops with no cut in the
-  picture sounds like a mistake without one; speech needs only a very short one. Where
-  two shots' sounds overlap, fade one out as the other comes in, and never overlap two lines
-  of speech.
-- `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
-  before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
-  talking clips no strength made an audible difference, so use it only when the user hears
-  noise or `pmag sound-timeline` hears `wind_noise`.
-- `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
-  For the rumble of a car or the inside of a train, start at 200, unless that sound is part
-  of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
-  ask the user how it sounds. Where `pmag sound-timeline` hears `wind_noise`, wind is
-  blowing on the microphone: start with `low_cut` and `clean`, and if the user still hears a
-  roar, leave that shot's sound out.
-  `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
-  microphone.
-- `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
-  (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
-  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
-  and lowers the song by itself while the clips' own sound, or a placed sound with
-  `"voice": true`, is loud. It follows loudness only, so wind
-  ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
-  under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
-  the dip up to that long before the sound, and keeps the song low across pauses shorter than
-  that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise `threshold`
-  if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
-  `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near
-  them. Where no line has to be heard clearly, a steady lower `song_volume` is enough.
 - `soft` puts the shot's own picture out of focus, to set it back behind a sharp inset or
   text. It is a part of the frame's height, 0 to 0.1, or keys with reel times inside the
   shot. What is drawn over the shot stays sharp, unlike under the `blur` effect.
@@ -260,121 +231,11 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   photo shot or inset can be any length. Automatic assembly leaves photos out: place them
   with `pmag build`.
 
-## Voiceover
-
-- Ask whose voice it is before you make one: the user's own recording, or a generated voice.
-  For their own, ask them to record it and run `/sounds add <file>` in the `pmag` pane.
-- For a generated one, ask which voice and style, or suggest one. The voices are `emma` (the
-  default) and `isabella` (British women), `heart` and `bella` (American women), `george`
-  (British man), `michael` and `fenrir` (American men); `pmag sounds voices --json` lists them
-  with the styles' settings. `pmag sounds say "<text>" --name <name> --voice <voice> --style
-  <style>` makes the sound. `plain` (the default) is the voice as it is. `announcer` is a
-  two-note chime and then the voice as in a station hall, all in one sound, with the words
-  1.35 s in. `--speed` (0.5 to 2), `--chime` and `--no-chime` change the style. It speaks
-  English only. The voices are the model's own fixed set, and there is no way to
-  copy someone's voice with them. If the voice model is missing, ask the user before
-  `pmag models fetch voice`, a download of several hundred MB.
-- The answer's `lines` say where each sentence starts and ends inside the sound, so a shot or
-  a title can meet it. A line break in the text is a longer pause than a full stop.
-- A place name or other name can come out wrong: respell it as it sounds in the text, and
-  write it right in any title. Write short forms out (Saint Kilda, not St. Kilda). Put a name that a title shows in a sound of its own, so that
-  you can place it to land on the title. A second announcer sound takes `--no-chime`.
-- Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
-  in `mix`) and `pmag captions` writes its words.
-- Keep any treatment light, so that the voice stays clean. For the user's own
-  recording, or for other settings than a style's, `pmag sounds treat <sound> --name <new>`
-  makes a treated copy and keeps the original: `--low-cut` and `--high-cut` (Hz) trim the low and high
-  sound, and `--room` (0 to 1, keep it low) adds a room's soft echo that fades over
-  `--room-seconds` (0.2 to 3, default 0.7). Place the new sound, not the original. To change
-  the treatment, treat the original again under another name.
-- You can't hear it. Ask the user how it sounds: whether it is clean, the voice, the names
-  and the level.
-
 ## Speech and captions
 
 `pmag captions --json` gives what is said in the clips and by placed voices, with its time in
 the reel. Show it, or any title,
 name or date, with the `text` effect: `pmag effects text` lists its settings.
-
-## Choosing fonts
-
-`font` is a name from the font set, such as `Montserrat Black`, or an installed font. Run
-`pmag fonts <mood, kind, language or paid name> --json`, such as `pmag fonts cursive --json`.
-A search that finds many answers with names by kind and the moods to narrow it by.
-
-- Decide from the mood and the footage, not habit. At most two fonts in a video: one for
-  titles, and one for captions and small text. `pairs` lists fonts that go together. Another
-  style of the same family counts as the same font. Keep them for the whole video and note
-  them. Leave a font whose `use` says "only when asked" unless the user asks for that look.
-- Cursive: one to three words, large, in mixed case. Never all capitals or letter-spaced (it
-  breaks the joins), no `piece: letter`, and not for spoken captions.
-- Thin fonts, most cursive ones too, get lost over snow, leaves, rock and other busy or
-  bright footage. Put them over a dark or calm area, or pick a heavier one, such as
-  Yellowtail for cursive. Check in `pmag frames` that every word is readable at the size of a phone.
-- Captions: a `sans` or `rounded` font, or Barlow Condensed.
-- Other languages: pick a font whose `languages` lists it, or missing letters fall back to
-  another font. French, German, Spanish and the like are listed as `Western European`; Polish,
-  Czech, Turkish and the like as `Central European`.
-- `thick` fonts suit glass, text mattes with footage inside, and hollow letters.
-- If the user names a paid font, find it by name and say in one line which free one you use
-  instead. An installed copy can be used if the user's licence allows it.
-- For a font in `not_fetched`, run `pmag fetch-fonts "<name>"`. Without a name it skips the
-  large ones, mostly Chinese, Japanese and Korean (up to 15 MB each).
-
-## Text presets
-
-Starting points for the settings of a `text` effect. Add `words`, `font`, `size` and `colour`,
-which have no default. Every value can be changed, and none is used unless you choose it.
-When the video has a motion style (motion-styles), its recipe and its times come first.
-The times must fit inside the effect's length, or the render says how long it needs to be.
-
-- Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
-- A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
-- A title with weight, each word passing its place a little and settling, then leaving faster than it came: `{"piece": "word", "gap": 0.05, "in_time": 0.5, "out_time": 0.25, "from_y": 0.6, "to_y": -0.7, "ease": {"settle": 0.1}, "trail": 0.04, "from_turn": 6, "fade": false, "motion_blur": 0.5}`
-- A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
-- A masked title, the words rising from behind the edge of their own line: `{"piece": "line", "gap": 0.1, "in_time": 0.4, "out_time": 0.3, "reveal_in": "up", "reveal_out": "up", "fade": false}`
-- A title tracked in, its letters spreading while it holds (give `at` as reel times inside the effect): `{"spacing": [{"at": 2.0, "value": -0.05}, {"at": 4.0, "value": 0.25, "ease": "cubic-out"}], "in_time": 0.3}`; keep it short or small enough to fit at its widest
-- A label on a plate: `{"plate": "black", "plate_opacity": 0.7, "plate_corner": 0.2, "plate_in": 0.3, "plate_out": 0.3}`
-- A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
-- A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
-- An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
-- Liquid Glass letters that the shot shows through: `{"glass": true}`, and over busy footage softer: `{"glass": true, "glass_frost": 0.022, "glass_tint": 0.16}`; choose the font as for any text; `colour`, `colour_to` and `outline` show only as strongly as `glass_tint`; pick a thick, rounded font and a large size
-- A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
-
-## Motion graphics
-
-Moving graphics are made from general effects, layered in the order they are listed: `flat`
-fills the frame or a box with one colour, `shape` draws a box or an ellipse that can move,
-grow, turn, draw itself on with `sweep` or be only a line, `paper` lays a sheet with torn
-edges under words or round a picture, `path` draws a line through any
-points (straight or curved, closed or filled, with arrows or dots, dashes and a hand-drawn
-wobble, drawing itself on with `draw_to`), `text` brings words in and out,
-and `overlay` places a picture from `pmag pictures`. `pmag effects shape` gives its
-settings. Its `width` and `height` are parts of the frame's height, so a circle stays round
-in every format, and `anchor` is the point that stays put while it grows. Key numbers with
-reel times, as in the recipes below. `motion_fps` on `shape` and `path`, such as 12, holds each
-picture for stepped motion. Combine them with the `frame` move on the shot under
-them for a fast camera move.
-
-Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
-"invert": false, "soft": 0}`: the effect shows only where a matte from `pmag transitions` is
-white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
-`soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
-too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
-draws (such as flat, paper, shape, path, text, overlay, grid, light_leak, flare, rain, gate, screen) adds to the shot: `add` or
-`screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
-`soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
-of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that
-change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens,
-colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: a blend changes little, or tints the shot grey. Masks cost render time, so try them on a draft first.
-
-These recipes are starting points, not styles: change the words, colours, places, sizes and
-times to fit the reel, or build something else from the same effects.
-
-- A lower third, a name on a plate that fits it, wiped on with the words rising out of it. Keep a lower third on screen long enough to read it twice: `[{"effect": "text", "from": 2.0, "to": 5.5, "settings": {"words": "Name", "font": "Inter SemiBold", "size": 0.035, "colour": "black", "x": 0.3, "y": 0.82, "plate": "white", "plate_corner": 0.2, "plate_in": 0.4, "plate_out": 0.4, "delay": 0.3, "in_time": 0.3, "out_time": 0.2, "reveal_in": "up", "reveal_out": "down", "fade": false}}]`
-- A logo sting, a ring that draws itself on and grows while the logo pops in: `[{"effect": "shape", "from": 0, "to": 1.5, "settings": {"shape": "ellipse", "fill": false, "line": 0.01, "colour": "white", "width": [{"at": 0, "value": 0.2}, {"at": 1.5, "value": 0.5, "ease": "cubic-out"}], "height": [{"at": 0, "value": 0.2}, {"at": 1.5, "value": 0.5, "ease": "cubic-out"}], "sweep": [{"at": 0, "value": 0}, {"at": 0.6, "value": 1, "ease": "cubic-in-out"}], "opacity": [{"at": 1.0, "value": 1}, {"at": 1.5, "value": 0}]}}, {"effect": "overlay", "from": 0.4, "to": 2.0, "settings": {"picture": "logo", "width": [{"at": 0.4, "value": 0.01}, {"at": 0.7, "value": 0.3, "ease": [0.3, 1.6, 0.6, 1]}], "fade_in": 0.2}}]`
-- A clock wipe to a colour scene with large type: `[{"effect": "shape", "from": 3.0, "to": 6.0, "settings": {"width": 2, "height": 2, "colour": "#111111", "sweep": [{"at": 3.0, "value": 0}, {"at": 3.5, "value": 1, "ease": "cubic-in-out"}]}}, {"effect": "text", "from": 3.5, "to": 6.0, "settings": {"words": "DAY TWO", "font": "Anton", "size": 0.12, "colour": "white", "piece": "letter", "gap": 0.04, "in_time": 0.2, "from_y": 0.05}}]`
-- A dot that beats in a corner: `[{"effect": "shape", "from": 8.0, "to": 10.0, "settings": {"shape": "ellipse", "x": 0.88, "y": 0.08, "colour": "#ff3000", "softness": 0.01, "width": [{"at": 8.0, "value": 0.03}, {"at": 8.5, "value": 0.05, "ease": "hold"}, {"at": 9.0, "value": 0.03, "ease": "hold"}, {"at": 9.5, "value": 0.05, "ease": "hold"}], "height": [{"at": 8.0, "value": 0.03}, {"at": 8.5, "value": 0.05, "ease": "hold"}, {"at": 9.0, "value": 0.03, "ease": "hold"}, {"at": 9.5, "value": 0.05, "ease": "hold"}]}}]`
 
 ## After building
 
@@ -416,24 +277,3 @@ times to fit the reel, or build something else from the same effects.
 4. `pmag draft --json`, then judge-draft. If the edit changes while your own render
    runs, or the user says stop, run `pmag render --cancel --json` and then render again if it
    is still wanted.
-
-## Make it again on new footage
-
-For a video of this folder that has a recipe (`pmag recipe list`), `pmag recipe apply
-<video> --json` makes a draft of the new footage with the recipe's song, settings, effects,
-sounds, mix, transitions and moves, and never makes a final. For a recipe from another
-folder, ask the user to run `pmag recipe apply <path>`. It lays the recipe on the cut that
-assemble makes for this footage; the instructions list the shots that were picked by hand.
-Use `--dry-run` first to see the steps and instructions.
-
-1. Tell the user what was `dropped` and why: a drop is an effect, sound, transition or
-   move that had no place on this footage. An effect that ran to the end of the old reel
-   runs to the end of the new one; nothing else was moved to fit.
-2. Each `instructions` entry is a choice the recipe tied to its own footage: `rule` says
-   what it was, `original` has the values (shot, in, out, speed, why, reel times). The shot
-   ids are those of the recipe's folder, so never reuse them. Find a shot of this footage
-   that fits the rule from the notes and moments (study-clips, and look only once), and
-   place it at the same reel times with `pmag edit swap` or `pmag edit trim`. Insets and
-   collage cells have no edit command: re-pick them with `pmag build`, which changes
-   several parts at once (start from the edit that `pmag build` prints).
-3. Render a draft and use judge-draft. For a final, run `pmag render --final` when the user asks.
