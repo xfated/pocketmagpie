@@ -580,14 +580,13 @@ def _stabilising(
     start = _start(
         shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
     )
-    assert file.video
-    long_edge = max(compose.source_size(folder, file, direct))
-    search = steady.search_options(long_edge)
+    size = compose.source_size(folder, file, direct)
+    search = steady.search_options(max(size))
     held = None
     if isinstance(shown.steady, Held):
         held = HeldPicture(
             _start(shown.steady.hold, file, 0, direct),
-            compose.source_size(folder, file, direct),
+            size,
             shown.steady.enlarge,
         )
     trace = steady.trace_path(

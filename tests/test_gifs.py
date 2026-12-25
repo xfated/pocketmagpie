@@ -13,6 +13,7 @@ from pocketmagpie.tools import run_tool
 
 ORANGE, BLUE = (180, 90, 40), (40, 120, 200)
 GREEN, PURPLE, OLIVE = (60, 160, 70), (140, 60, 160), (150, 150, 50)
+SMOOTHED = {"smoothing": 0.5, "edges": "zoom"}
 
 
 @pytest.fixture
@@ -21,12 +22,12 @@ def folder(tmp_path):
     return open_folder(tmp_path / "Trip")
 
 
-def gif(path, rate, *colours, seconds=1, last_shown=None):
+def gif(path, rate, *colours, seconds=1, retimed="", last_shown=None):
     sources = []
     for red, green, blue in colours:
         picture = f"color=c=0x{red:02x}{green:02x}{blue:02x}:s=320x180:r={rate}"
         sources += ["-f", "lavfi", "-i", f"{picture}:d={seconds}"]
-    exact = f"concat=n={len(colours)},split[a][b];[a]palettegen[p];[b][p]paletteuse"
+    exact = f"concat=n={len(colours)}{retimed},split[a][b];[a]palettegen[p];[b][p]paletteuse"
     held = ["-final_delay", last_shown * 100] if last_shown else []
     ffmpeg(*sources, "-filter_complex", exact, *held, path)
 
@@ -59,19 +60,14 @@ def test_a_slow_gif_is_analysed(folder):
     assert len(analyse.load_scores_of_each_second(folder).by_file[shot.file]) == 10
 
 
-def held_gif(path):
-    """Five pictures, shown for 0.1, 3, 0.1, 0.1 and 0.1 s."""
-    sources = []
-    for red, green, blue in (ORANGE, BLUE, GREEN, PURPLE, OLIVE):
-        picture = f"color=c=0x{red:02x}{green:02x}{blue:02x}:s=320x180:r=10:d=0.1"
-        sources += ["-f", "lavfi", "-i", picture]
-    held = "concat=n=5,settb=1/10,setpts='if(lt(N,2),N,N+29)'"
-    exact = "split[a][b];[a]palettegen[p];[b][p]paletteuse"
-    ffmpeg(*sources, "-filter_complex", f"{held},{exact}", "-fps_mode", "vfr", path)
+def gif_holding_its_second_picture(path):
+    colours = (ORANGE, BLUE, GREEN, PURPLE, OLIVE)
+    three_seconds = ",settb=1/10,setpts='if(lt(N,2),N,N+29)'"
+    gif(path, 10, *colours, seconds=0.1, retimed=three_seconds)
 
 
-def gif_without_delays(path, colour_of_it):
-    gif(path, 10, colour_of_it, seconds=0.1)
+def gif_without_delays(path, rgb):
+    gif(path, 10, rgb, seconds=0.1)
     delay_block = re.compile(rb"\x21\xf9\x04.{4}\x00", re.DOTALL)
     path.write_bytes(delay_block.sub(b"", path.read_bytes()))
 
@@ -89,8 +85,8 @@ def rendered(folder, final, **shot):
     return path
 
 
-def near(colour_wanted):
-    return pytest.approx(list(colour_wanted), abs=5)
+def near(rgb):
+    return pytest.approx(list(rgb), abs=5)
 
 
 @pytest.fixture
@@ -106,19 +102,15 @@ def scanned_with_proxies(folder):
 
 
 @pytest.mark.parametrize("final", [False, True], ids=["draft", "final"])
-def test_a_cut_in_a_held_picture_shows_that_picture(folder, beats, final):
-    held_gif(folder.root / "held.gif")
+@pytest.mark.parametrize(
+    "extra",
+    [{}, pytest.param({"steady": SMOOTHED}, marks=needs_vidstab)],
+    ids=["plain", "smoothed"],
+)
+def test_a_cut_in_a_held_picture_shows_that_picture(folder, beats, final, extra):
+    gif_holding_its_second_picture(folder.root / "held.gif")
     scanned_with_proxies(folder)
-    assert pixel(rendered(folder, final, **{"in": 0.5, "until": 1})) == near(BLUE)
-
-
-@needs_vidstab
-@pytest.mark.parametrize("final", [False, True], ids=["draft", "final"])
-def test_a_gif_can_be_smoothed(folder, beats, final):
-    held_gif(folder.root / "held.gif")
-    scanned_with_proxies(folder)
-    steady = {"smoothing": 0.5, "edges": "zoom"}
-    video = rendered(folder, final, **{"in": 0.5, "until": 1, "steady": steady})
+    video = rendered(folder, final, **{"in": 0.5, "until": 1}, **extra)
     assert pixel(video) == near(BLUE)
 
 
@@ -135,8 +127,7 @@ def test_smoothing_a_large_gif_searches_as_its_small_copy_needs(
         "search_options",
         lambda long_edge: searched.append(long_edge) or choose(long_edge),
     )
-    smoothing = {"smoothing": 0.5, "edges": "zoom"}
-    rendered(folder, False, **{"in": 0.5, "until": 1, "steady": smoothing})
+    rendered(folder, False, **{"in": 0.5, "until": 1, "steady": SMOOTHED})
     assert set(searched) == {2000}
 
 

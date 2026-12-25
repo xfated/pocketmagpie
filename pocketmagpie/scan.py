@@ -290,9 +290,8 @@ def _gif_timing(stream: dict[str, Any]) -> dict[str, str]:
     slowest, fastest = GIF_FPS_RANGE
 
     def usable(rate: str) -> str:
-        pictures, seconds = map(int, rate.split("/"))
-        fps = Fraction(pictures, seconds) if seconds else Fraction(0)
-        return str(min(max(fps, Fraction(slowest)), Fraction(fastest)))
+        fps = Fraction(0 if rate == "0/0" else rate)
+        return str(min(max(fps, slowest), fastest))
 
     duration = max(float(stream.get("duration", 0)), SHORTEST_GIF_SECONDS)
     return {
