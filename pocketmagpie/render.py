@@ -638,6 +638,10 @@ def _stabilising(
     )
 
 
+def _between_video(folder: Folder, made_from: list[object]) -> Path:
+    return folder.state / "cache/between" / f"{short_fingerprint(made_from, 24)}.mkv"
+
+
 def _steadied_from_pictures_made_once(
     folder: Folder,
     file: File,
@@ -655,8 +659,7 @@ def _steadied_from_pictures_made_once(
     filters = (
         f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,{timed}"
     ).removesuffix(",")
-    made = short_fingerprint([file.id, start, filters, reading.frames], 24)
-    video = folder.state / "cache/between" / f"{made}.mkv"
+    video = _between_video(folder, [file.id, start, filters, reading.frames])
     made_once = timing.PicturesBetween(
         video,
         original(folder, file),
@@ -1119,7 +1122,7 @@ class MemoryBudget:
                     self._turn.close()
 
 
-_making_now: defaultdict[Path, Lock] = defaultdict(Lock)
+_between_locks: defaultdict[Path, Lock] = defaultdict(Lock)
 _budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
 _needed: ContextVar[int] = ContextVar("memory_needed", default=0)
 
@@ -1272,9 +1275,8 @@ def _pictures_made_once(
     picture_size = compose.source_size(folder, file, original=False)
     timed = compose.played(playback, span, fps, run_up, picture_size)
     filters = timed.removesuffix(",")
-    made = short_fingerprint([name, filters, reading.frames], 24)
     between = timing.PicturesBetween(
-        folder.state / "cache/between" / f"{made}.mkv",
+        _between_video(folder, [name, filters, reading.frames]),
         path,
         start,
         speed,
@@ -3069,7 +3071,7 @@ def _play_into(
 
 
 def _make_pictures_between(folder: Folder, between: timing.PicturesBetween) -> None:
-    with _making_now[between.video]:
+    with _between_locks[between.video]:
         if between.video.exists():
             return
         refuse_links(between.video)
