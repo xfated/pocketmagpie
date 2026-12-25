@@ -265,7 +265,8 @@ def test_colours_are_matched_to_the_typical_clip(folder):
 
 
 def test_an_older_cut_without_saved_settings_keeps_its_look_and_matching(folder):
-    pmag("set", "look.preset=muted_film", "colour_match=0.5")
+    pmag("set", "look.preset=muted_film", "colour_match=0.5", "length=30")
+    assert pmag("assemble").exit_code == 0
     (folder.artifacts / "project.json").unlink()
     cut = edit(folder, "speed", 1, 0.9)
     assert (cut.settings.look.preset, cut.settings.colour_match) == ("muted_film", 0.5)
