@@ -4,8 +4,9 @@ import json
 from helpers import blue_strip_photo, fails, pmag
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import cli, highlights, watch
-from pocketmagpie.analyse import Scores, Shot, Shots
+from pocketmagpie import analyse, cli, highlights, watch
+from pocketmagpie.analyse import Features, RoughStretch, Scores, Shot, Shots
+from pocketmagpie.colour import Tone
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
@@ -91,6 +92,7 @@ def test_too_many_clips_are_cut_to_the_ticked_then_marked_then_best(folder):
     scan(folder)
     make_proxies(folder)
     rate(folder, ("c001", 0.2), ("c002", 0.9), ("c002", 0.1))
+    pmag("set-folder", "highlights.rough_clips=0")
     pmag("set-folder", "highlights.most_clips=2")
     assert shown(pmag("highlights")) == ["c001", "c002"]
     pmag("set-folder", "highlights.most_clips=1")
@@ -118,7 +120,12 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
 
     [left] = pmag("highlights")["left_out"]
 
-    assert left == {"clip": "c002", "must_use": False, "what": "Water moves."}
+    assert left == {
+        "clip": "c002",
+        "must_use": False,
+        "what": "Water moves.",
+        "rough": [],
+    }
     assert drawn == ["c001"]
     pmag("moments", "add", "c002", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
     assert pmag("highlights")["left_out"][0]["what"] == "A wave"
@@ -126,6 +133,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
     assert pmag("highlights")["left_out"][0]["what"] == "Waves."
     pmag("picks", "tick", "c002")
     [left] = pmag("highlights")["left_out"]
+    del left["rough"]
     assert left == {"clip": "c001", "must_use": True, "what": None}
 
 
@@ -223,3 +231,98 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
     assert "no plan 3" in fails("pitch", "add", json.dumps(pitch(plan=3)))
     made = pmag("pitch", "add", json.dumps(pitch(plan=1)))
     assert pmag("pitch", "show", made["id"])["plan"] == 1
+
+
+def measured(folder, clip, *looks, length=None):
+    file = next(each for each in library(folder).files if each.clip == clip)
+    seconds = [
+        Scores(
+            steadiness=0.01 if look == "shaky" else 0.9,
+            sharpness=0.1 if look == "soft" else 0.9,
+            exposure=0.9,
+            motion=0,
+        )
+        for look in looks
+    ]
+    tones = [
+        Tone(light=0.1 if look == "dark" else 0.5, black=0, white=1) for look in looks
+    ]
+    found = Features(
+        seconds=seconds, length=length or len(looks), subjects=[], tones=tones
+    )
+    found.save(analyse._features_path(folder, file))
+    return file
+
+
+def stretch(start, end, look):
+    return RoughStretch(start=start, end=end, look=look)
+
+
+def test_like_seconds_of_the_saved_features_are_one_rough_stretch(folder):
+    looks = ("dark", "dark", "fine", "soft", "shaky", "shaky")
+    file = measured(folder, "c001", *looks, length=5.5)
+    assert analyse.rough_stretches(folder, file) == [
+        stretch(0, 2, "dark"),
+        stretch(3, 4, "soft"),
+        stretch(4, 5.5, "shaky"),
+    ]
+    pmag("set-folder", "highlights.dark_below=0.05")
+    assert analyse.rough_stretches(folder, file)[0] == stretch(3, 4, "soft")
+
+
+def test_a_photo_and_a_clip_without_saved_features_have_no_rough_stretch(folder):
+    file = measured(folder, "c001", "dark")
+    photo = file.model_copy(update={"kind": "photo"})
+    assert analyse.rough_stretches(folder, photo) == []
+    analyse._features_path(folder, file).unlink()
+    assert analyse.rough_stretches(folder, file) == []
+    assert not analyse._features_path(folder, file).exists()
+
+
+def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(folder):
+    [video] = [each for each in library(folder).files if each.clip == "c001"]
+    ids = ["ranked", "shaky", "dark", "soft", "longer_dark", "marked", "ticked"]
+    files = [video.model_copy(update={"id": id}) for id in ids]
+    known = highlights.Known(
+        ticked={"ticked"},
+        notes={},
+        moments={"marked": []},
+        seen={},
+        rough={
+            "shaky": [stretch(0, 9, "shaky")],
+            "dark": [stretch(0, 2, "dark")],
+            "soft": [stretch(0, 1, "soft")],
+            "longer_dark": [stretch(0, 3, "dark")],
+        },
+    )
+
+    def chosen(most):
+        return {file.id for file in highlights._best_clips(folder, files, known, most)}
+
+    first = {"ticked", "marked"}
+    assert chosen(3) == first | {"longer_dark"}
+    assert chosen(4) == first | {"longer_dark", "soft"}
+    assert chosen(5) == first | {"longer_dark", "soft", "shaky"}
+    pmag("set-folder", "highlights.rough_clips=1")
+    assert chosen(4) == first | {"longer_dark", "ranked"}
+    pmag("set-folder", "highlights.rough_clips=0")
+    assert chosen(4) == first | {"ranked", "shaky"}
+
+
+def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folder):
+    looks = ["soft", "fine", "dark", "dark", "fine", "shaky", "shaky", "fine"]
+    looks += ["dark", "dark", "dark"]
+    measured(folder, "c001", *looks)
+    measured(folder, "c002", *looks)
+    pmag("set-folder", "highlights.most_clips=1")
+    pmag("picks", "tick", "c001")
+    longest = [
+        {"start": 2, "end": 4, "look": "dark"},
+        {"start": 5, "end": 7, "look": "shaky"},
+        {"start": 8, "end": 11, "look": "dark"},
+    ]
+
+    found = pmag("highlights")
+
+    assert found["clips"][0]["rough"] == longest
+    assert found["left_out"][0]["rough"] == longest

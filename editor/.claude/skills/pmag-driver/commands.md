@@ -515,7 +515,7 @@ Find kept songs and sounds that match some words, by their tags, role, descripti
 
 ### pmag highlights
 
-Gather all that a video is planned from: the clips, the song and the brief. Each clip has one picture of stills (`file`, with their `times`), its note, its moments and what the video model saw. The song has its beats, its changes and how loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says how many stills and clips. With more clips, `left_out` lists the ones not shown; name them to see them. `unreadable` names clips that `pmag proxies` has not read.
+Gather all that a video is planned from: the clips, the song and the brief. Each clip has one picture of stills (`file`, with their `times`), its note, its moments and what the video model saw. The song has its beats, its changes and how loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says how many stills and clips. With more clips, some places go to clips with a dark, blurred or shaky stretch, and `left_out` lists the ones not shown; name them to see them. `rough` names up to three such stretches of a clip: the pictures say whether they add something or are mistakes. `unreadable` names clips that `pmag proxies` has not read.
 
 - `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all but the unticked, the best of them when too many.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.

@@ -1,8 +1,14 @@
-from typing import NamedTuple
+from typing import NamedTuple, get_args
 
 from pydantic import Field
 
-from pocketmagpie.analyse import analysed, load_shots
+from pocketmagpie.analyse import (
+    Look,
+    RoughStretch,
+    analysed,
+    load_shots,
+    rough_stretches,
+)
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
 from pocketmagpie.picks import pick_rows
@@ -23,6 +29,11 @@ from pocketmagpie.state import (
 from pocketmagpie.watch import ClipNotes, saved_parts
 
 FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "one_pass", "paths"}
+ROUGH_STRETCHES_TOLD = 3
+ROUGH_DESCRIPTION = (
+    "Dark, blurred or shaky stretches. The pictures say whether they add something or "
+    "are mistakes."
+)
 
 
 class Seen(State):
@@ -50,12 +61,14 @@ class ClipHighlights(State):
     seen: list[Seen] = Field(
         [], description="What the small video model wrote. The pictures are right."
     )
+    rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
 
 
 class LeftOut(State):
     clip: str
     must_use: bool = Field(False, description="The owner ticked it.")
     what: str | None = None
+    rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
 
 
 class Change(State):
@@ -122,6 +135,7 @@ class Known(NamedTuple):
     notes: dict[str, str]
     moments: dict[str, list[MomentSeen]]
     seen: dict[str, list[Seen]]
+    rough: dict[str, list[RoughStretch]]
 
 
 def _known(folder: Folder, files: list[File]) -> Known:
@@ -148,7 +162,46 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for file, row in pick_rows(folder).items()
         if row.by == "you" and row.ticked
     }
-    return Known(ticked, notes, moments, seen)
+    rough = {file.id: rough_stretches(folder, file) for file in files}
+    return Known(ticked, notes, moments, seen, rough)
+
+
+def _length(stretch: RoughStretch) -> Seconds:
+    return stretch.end - stretch.start
+
+
+def _longest_first(
+    files: list[File], rough: dict[str, list[RoughStretch]], look: Look
+) -> list[str]:
+    longest = {
+        file.id: max(
+            (_length(each) for each in rough.get(file.id, []) if each.look == look),
+            default=0,
+        )
+        for file in files
+    }
+    having = [file for file, length in longest.items() if length]
+    return sorted(having, key=lambda file: -longest[file])
+
+
+def _rough_in_turn(
+    files: list[File], rough: dict[str, list[RoughStretch]], most: int
+) -> list[str]:
+    queues = [iter(_longest_first(files, rough, look)) for look in get_args(Look)]
+    taken: dict[str, None] = {}
+    before = -1
+    while len(taken) > before:
+        before = len(taken)
+        for queue in queues:
+            found = next((file for file in queue if file not in taken), None)
+            if found:
+                taken[found] = None
+    return list(taken)[:most]
+
+
+def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
+    longest = sorted(stretches, key=_length, reverse=True)[:ROUGH_STRETCHES_TOLD]
+    return sorted(longest, key=lambda each: each.start)
 
 
 def _best_clips(
@@ -165,6 +218,12 @@ def _best_clips(
             rank.get(file.id, len(rank)),
         ),
     )
+    marked = known.ticked | known.moments.keys()
+    rest = [file for file in ranked if file.id not in marked]
+    rough_clips = folder_settings(folder).highlights.rough_clips
+    turns = _rough_in_turn(rest, known.rough, rough_clips)
+    turn = {file: place for place, file in enumerate(turns)}
+    ranked.sort(key=lambda file: (file.id not in marked, turn.get(file.id, len(turn))))
     best = {file.id for file in ranked[:most]}
     return [file for file in files if file.id in best]
 
@@ -178,6 +237,7 @@ def _left_out(file: File, known: Known) -> LeftOut:
         clip=file.clip,
         must_use=file.id in known.ticked,
         what=next(filter(None, said), None),
+        rough=_told(known.rough[file.id]),
     )
 
 
@@ -199,6 +259,7 @@ def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights
         note=known.notes.get(file.id),
         moments=known.moments.get(file.id, []),
         seen=known.seen.get(file.clip, []),
+        rough=_told(known.rough[file.id]),
     )
 
 
