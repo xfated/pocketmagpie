@@ -233,6 +233,13 @@ def test_photo_scores_from_an_older_version_are_out_of_date(
     assert pipeline.status(folder_of_a_photo).project["analyse"].status == "ready"
 
 
+def test_photo_scores_do_not_put_a_folder_of_videos_out_of_date(folder, monkeypatch):
+    scan(folder)
+    before = analyse.analyse_step(folder).inputs()
+    monkeypatch.setattr(analyse, "PHOTO_SCORES_VERSION", "1")
+    assert analyse.analyse_step(folder).inputs() == before
+
+
 def test_the_subjects_a_mac_found_in_a_photo_are_kept_off_a_mac(
     folder_of_a_photo, monkeypatch
 ):
