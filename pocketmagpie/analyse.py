@@ -307,12 +307,12 @@ def clip_features(folder: Folder, file: File) -> Features:
 
 
 def features_of_clips(folder: Folder, files: list[File]) -> list[Features]:
-    paths = [_features_path(folder, file) for file in files]
-    by_path = dict(zip(paths, files, strict=True))
-    missing = [file for path, file in by_path.items() if not path.exists()]
+    paths = {file.id: _features_path(folder, file) for file in files}
+    by_id = {file.id: file for file in files}
+    missing = [file for id, file in by_id.items() if not paths[id].exists()]
     for together in _looked_at_together(missing):
-        _measure_clips(folder, together)
-    return [Features.load(path) for path in paths]
+        _measure_clips(folder, together, paths)
+    return [Features.load(paths[file.id]) for file in files]
 
 
 def _looked_at_together(files: list[File]) -> Iterator[list[File]]:
@@ -338,7 +338,7 @@ def _picture_size(file: File) -> tuple[int, int]:
     return fit(file.video.width, file.video.height, SUBJECT_EDGE)
 
 
-def _measure_clips(folder: Folder, files: list[File]) -> None:
+def _measure_clips(folder: Folder, files: list[File], paths: dict[str, Path]) -> None:
     measured = [_measured_without_subjects(folder, file) for file in files]
 
     def pictures() -> Iterator[Frames]:
@@ -352,7 +352,7 @@ def _measure_clips(folder: Folder, files: list[File]) -> None:
     found = iter(find_subjects_in(pictures(), folder_settings(folder).health))
     for file, features in zip(files, measured, strict=True):
         features.subjects = list(islice(found, len(features.tones)))
-        features.save(_features_path(folder, file))
+        features.save(paths[file.id])
 
 
 def _measured_without_subjects(folder: Folder, file: File) -> Features:
