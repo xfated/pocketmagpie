@@ -19,6 +19,11 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    could make the video better, look at it with `pmag highlights <names> --json`. Never pick clips by
    their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
    What the video model wrote (`seen`) can be wrong, the pictures are right.
+   `rough` lists dark, soft (blurred, foggy or plain) and shaky stretches, also of clips left out. They can give
+   what clean shots don't: speed, mystery, mood, a change of texture, a way into the next shot.
+   Others are plain mistakes, such as a covered lens. It doesn't matter whether it was meant,
+   only whether it adds something to this video. Judge by eye, with
+   `pmag frames <clip> --start <s> --end <s> --count 6`, because a short one falls between the stills.
    A clip with `must_use` has to be in the video.
 2. If you got a video to follow, read `pmag reference <name> --json` and its `storyboards`, and
    follow it as closely as you were told, or as `follow` in the brief says. `feel`: take
@@ -72,7 +77,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 7. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes
    hold.
 
-- Run only `pmag highlights`, `pmag reference <name>` and `pmag plan save`. Read only the pictures
+- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>` and `pmag plan save`. Read only the pictures
   they name.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
