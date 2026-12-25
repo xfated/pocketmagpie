@@ -131,6 +131,41 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def ffmpeg_that_aborts(folder, monkeypatch, times):
+    runs = folder / "runs"
+    fake = folder / "ffmpeg"
+    script(
+        fake,
+        f"""echo x >> "{runs}"
+for last; do :; done
+[ -f "$last" ] && exit 1
+[ "$last" = pipe:1 ] && last=/dev/stdout
+echo half > "$last"
+[ $(wc -l < "{runs}") -le {times} ] && kill -ABRT $$
+echo whole > "$last"
+""",
+    )
+    monkeypatch.setattr(tools, "find_tool", lambda name: str(fake))
+    return runs
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_an_ffmpeg_that_aborts_is_run_once_more(tmp_path, monkeypatch, saved):
+    folder = tmp_path / "drafts"
+    folder.mkdir()
+    ffmpeg_that_aborts(tmp_path, monkeypatch, times=1)
+    output = folder / "a.mp4" if saved else None
+    printed = run_tool("ffmpeg", output=output, folder=folder)
+    assert (output.read_bytes() if output else printed).endswith(b"whole\n")
+
+
+def test_an_ffmpeg_that_aborts_twice_fails(tmp_path, monkeypatch):
+    runs = ffmpeg_that_aborts(tmp_path, monkeypatch, times=9)
+    with pytest.raises(ToolError, match="ffmpeg failed"):
+        run_tool("ffmpeg")
+    assert len(runs.read_text().split()) == 2
+
+
 def ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, cpu_readings):
     fake = tmp_path / "ffmpeg"
     fake.write_text(f"""#!{sys.executable}
