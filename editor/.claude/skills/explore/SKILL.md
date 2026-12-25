@@ -53,6 +53,7 @@ Leave the other workflows as they are. The user can come back to them.
 
 ## 4. Refine the pick
 
-Read its plan (`pmag plan show <plan id> --json`) and the builder's list of what to fix first. Then improve it
-in rounds as the one-pass skill says in section 3, starting with that list, until it holds. The idea stays
-the one they picked: make it cleaner, and don't make it another video.
+Read its plan (`pmag plan show <plan id> --json`, with the new id if the builder reports one) and the
+builder's list of what to fix first. Then improve it in rounds as the one-pass skill says in section 3,
+starting with that list, until it holds. The idea stays the one they picked: make it cleaner, and don't
+make it another video.

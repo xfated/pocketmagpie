@@ -25,7 +25,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   planning from before the planner starts.
 - Its message holds the user's own words, word for word, and nothing else but:
   - the name of the reference, if the brief has one, and how closely (`follow` in the brief);
-  - for a further pitch, the sentence each earlier plan is about, and that this one must be a
+  - for a further pitch, the idea of each earlier plan, and that this one must be a
     different video;
   - when the user asked you to get creative, or the brief's `mood` says so: the
     section "The usual edit, named first" of the get-creative skill, copied whole.
@@ -37,7 +37,8 @@ list holds, so the plan is made by someone who hasn't seen it.
 
 Read the plan with `pmag plan show <id> --json`. The planner has already refined it with the taste
 notes. Read them too (`pmag taste --json`), only to choose what the plan leaves open and to avoid what
-the user dislikes. Then open the effects skill, and go through the plan move by move. For each one write
+the user dislikes. Then open the effects skill and its picture menu (`menu.md`), and go
+through the plan move by move. For each one write
 down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
 pictures and animated positions combine into most of what a plan can ask for.
 
@@ -60,7 +61,7 @@ pictures and animated positions combine into most of what a plan can ask for.
 
 A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 
-- One line: the idea.
+- One line: the idea, and the goal it serves (the plan's second line).
 - How it opens and how it ends, and which clips carry it.
 - How it follows the reference, if there is one: `from_reference` (follow-reference).
 - What carries the video from start to end, in `idea` (up to 600 characters). The `link` of a

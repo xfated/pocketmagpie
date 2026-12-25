@@ -873,6 +873,7 @@ def test_an_app_that_failed_to_start_can_be_started_again(background):
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
+        await until(pilot, lambda: background.started and not shown.launching)
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: len(background.started) == 2)
 
