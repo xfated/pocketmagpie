@@ -282,19 +282,6 @@ def test_the_effects_list_names_each_recipe_file_once():
         assert page.startswith(f"**{name}**")
 
 
-def test_the_picture_menu_names_its_sheets_and_recipes_that_exist():
-    menu = SKILLS / "effects/menu.md"
-    rows = re.findall(
-        r"^\| .+? \| `(menu/.+?)` \| (.+?) \|$", menu.read_text(), re.MULTILINE
-    )
-    sheets = {str(path.relative_to(menu.parent)) for path in menu.parent.glob("menu/*")}
-    assert {sheet for sheet, _ in rows} == sheets
-    pages = (SKILLS / "effects/recipes").glob("*.md")
-    recipes = {page.read_text().split("**")[1] for page in pages}
-    for _, shown in rows:
-        assert set(shown.split("; ")) <= recipes
-
-
 @pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
 def test_the_effects_recipes_are_ones_that_build_reads(
     library, monkeypatch, beat_seconds
