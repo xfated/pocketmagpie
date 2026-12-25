@@ -201,7 +201,7 @@ def test_a_clip_with_wide_pixels_shows_the_same_part_as_made_whole(tmp_path):
             whole_picture=whole_picture,
         )
         raw = run_tool(
-            *("ffmpeg", "-i", clip, "-vf", filters.removesuffix(",")),
+            *("ffmpeg", "-i", clip, "-vf", f"{filters}format=gbrp"),
             *("-frames:v", "10", "-pix_fmt", "gray", "-f", "rawvideo"),
         )
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width).astype(int)

@@ -1721,13 +1721,16 @@ def _chain(
         assert scene.painted
         made = scene.painted(layer, drawn, size)
         picture = _part_of_movie(made, skipped, frames, scene.fps)
+    elif inset.fill:
+        picture = (
+            f"color=s={size[0]}x{size[1]}:r={scene.fps},trim=end_frame={frames},"
+            f"format=gbrp,{flat_colour(inset.fill)}"
+        )
     else:
         picture = f"[{number}:V:0]{drawn}"
     colours_spread = _takes_its_edge_colour_from_the_solid(inset)
     if not colours_spread:
         picture = _printed(picture, inset, scene, size, f"inset{number}_print")
-    if inset.fill:
-        picture += f",{flat_colour(inset.fill)}"
     if inset.flash:
         picture = _flashed(picture, on, scene, size, framing, file, number)
     outline = f"[inset{number}_outline]null"

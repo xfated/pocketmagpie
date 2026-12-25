@@ -9,7 +9,7 @@ from helpers import disc_clip, pmag, song_and_lengths
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
-from pocketmagpie import compose, timing
+from pocketmagpie import compose, render, timing
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
@@ -59,6 +59,23 @@ def drafted(*clips, insets=()):
     pmag("build", json.dumps({"clips": list(clips), "insets": list(insets)}))
     made = pmag("render", "--draft")
     return Path(made["files"][0]), made["warnings"]
+
+
+def test_no_pictures_are_made_for_a_slow_inset_that_shows_one_flat_colour(
+    folder, monkeypatch
+):
+    options_used = []
+    make_segment = render._make_segment
+
+    def spy(folder, made, sources, options, timeout):
+        options_used.extend(options)
+        return make_segment(folder, made, sources, options, timeout)
+
+    monkeypatch.setattr(render, "_make_segment", spy)
+    drafted(shot(), insets=[full_frame_inset(speed=0.5, fill="white")])
+    assert options_used
+    assert timing.MAKING_FILTER not in " ".join(options_used)
+    assert not (folder.state / "cache/between").exists()
 
 
 def moves_evenly(edges, expected_step):

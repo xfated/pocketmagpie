@@ -63,7 +63,7 @@ def folder(tmp_path, monkeypatch):
     cut(folder, 1)
     (folder.root / "made").write_text("")
 
-    def make(folder, revision, name, check, *, final):
+    def make(folder, revision, name, check, *, final, count):
         check()
         assert is_locked(folder.artifacts / "stamps/edit.lock") == final
         path = folder.root / "made"
