@@ -1047,6 +1047,18 @@ def test_an_even_pace_says_how_far_apart_the_averages_must_be():
     assert entry.detail.endswith("s a shot, less than 0.5 s apart.")
 
 
+def test_a_look_over_only_the_first_of_two_shots_is_noted():
+    cut = dressed(toned(0, 0.9))
+    cut.clips = shots_of("a", "b").clips
+    assert [each.what for each in noted(cut)] == ["no_look"]
+
+
+def test_a_list_that_just_fits_is_whole():
+    warnings = [str(number) for number in range(20)]
+    entries = listed(TWO_FILES, warnings=warnings)
+    assert [each.detail for each in entries] == warnings
+
+
 def test_a_long_list_of_optional_notes_ends_with_the_count_of_the_rest():
     notes = noted(separate_files(*[*[CUT] * 3, then("push")] * 25, CUT))
     assert len(notes) == 20
