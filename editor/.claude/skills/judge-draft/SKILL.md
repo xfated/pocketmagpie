@@ -27,7 +27,7 @@ Then look at the whole draft, before any sheet of `vet`:
 **Someone will pause this video anywhere.** Run `pmag frames --draft --whole --json` and start one
 fresh `viewer` with only the `files` in its prompt: no word about the plan, and don't read those
 stills yourself. A picture on its list that the plan asks for, such as the blur in the middle of a
-whip, stays. Fix every other 6 and up, by making it well and not by taking a main move out. Look
+whip, stays. Fix every other 6 and up. Look
 closer at a 3 to 5, and fix it or have a reason that a stranger would
 accept. To overrule the viewer, look at that place and name what the plan asks for there: "it looks
 fine to me" is no reason. Open stills (`pmag frames --draft --start <s> --end <s> --count <n>`) only
@@ -163,7 +163,7 @@ run `pmag vet --json` until `left` is 0.
   meant, and no shot is too dark or falls out of it. When the video still looks like it came
   from a phone and the brief didn't ask for that, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated, unfinished or too safe, and fix it.
+  template, dated, unfinished, forced or silly, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
@@ -184,9 +184,8 @@ workflow's id when you work with `--workflow`. Don't tell it what you think of t
 small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.
-- **Repair a main move, never remove it.** Cutting it, shrinking it or putting a plain cut or a stock
-  transition there is no fix. Try another way to make the same move first (effects). When none works,
-  keep the better version and tell the user what is still rough.
+- **Repair a main move before you give it up.** Try another way to make the same move first (effects). When
+  none works, or when the move itself looks forced or silly, put a clean transition there and tell the user.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then
   show the draft. Two reviews are enough.
