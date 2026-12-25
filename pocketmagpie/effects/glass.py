@@ -11,6 +11,7 @@ from pocketmagpie.effects.base import (
     just_before_each_frame,
     layer_source,
     on_reel_time,
+    only_on_frames,
     shown_frames,
 )
 from pocketmagpie.keys import Keyed, on_frames
@@ -133,34 +134,6 @@ def _on_the_covered_part(on: Canvas, text: Path, settings: dict[str, Any]) -> st
     return ";".join(chains)
 
 
-def _only_on_the_shown_frames(on: Canvas, chain: str) -> str:
-    name = f"{on.instance}_glass"
-    shot = range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
-    shown = shown_frames(on)
-    first, stop = shown.start - shot.start, shown.stop - shot.start
-    spans = {
-        "before": (0, first),
-        "during": (first, stop),
-        "after": (stop, len(shot)),
-    }
-    parts = {part: span for part, span in spans.items() if span[0] < span[1]}
-    if list(parts) == ["during"]:
-        return chain
-    split = "".join(f"[{name}_{part}]" for part in parts)
-    graph = [f"format=gbrp,split={len(parts)}{split}"]
-    for part, (start, end) in parts.items():
-        until = "" if part == "after" else f":end_frame={end}"
-        trimmed = f"[{name}_{part}]trim=start_frame={start}{until}"
-        if part != "during":
-            graph.append(f"{trimmed}[{name}_{part}_done]")
-            continue
-        graph.append(f"{trimmed},{chain}[{name}_during_done]")
-    done = "".join(f"[{name}_{part}_done]" for part in parts)
-    # concat leaves the frame rate unset, and xfade and the encoder read it.
-    rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, shot)}"
-    graph.append(f"{done}{rejoined},fps={on.fps}:eof_action=pass")
-    return ";".join(graph)
-
-
 def over_shot(on: Canvas, text: Path, settings: dict[str, Any]) -> str:
-    return _only_on_the_shown_frames(on, _on_the_covered_part(on, text, settings))
+    covered = _on_the_covered_part(on, text, settings)
+    return only_on_frames(on, shown_frames(on), f"{on.instance}_glass", covered)

@@ -110,9 +110,37 @@ def test_a_smooth_still_pattern_stays_as_sharp():
     assert np.abs(smooth[:, 104:].astype(int) - mean[:, 104:]).max() <= 2
 
 
-@pytest.mark.parametrize("start", [3, 4])
+def noisy_still_pattern(levels: float, frames: int = 9) -> np.ndarray:
+    tall, wide = 720, 128
+    checks = (np.indices((tall, wide)) // 3).sum(0) % 2 * 200 + 20
+    noise = np.random.default_rng(0).normal(0, levels, (frames, tall, wide))
+    clip = np.clip((checks + noise).round(), 0, 255).astype(np.uint8)
+    return np.repeat(clip[..., None], 3, axis=3)
+
+
+# The frame is tall because the noise floor is met by averaging over a part of the height.
+@pytest.mark.parametrize("levels", [2, 4])
+def test_noise_on_a_smooth_still_pattern_does_not_count_as_movement(levels):
+    clip = noisy_still_pattern(levels)
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth.astype(int) - mean).max() <= 2
+
+
+def test_a_smooth_step_of_one_frame_has_a_streak_too():
+    speed = 24
+    clip = moving_square(speed=speed)
+    out = through_effect("step", clip, rate=20, smear=1, smooth=True)
+    single = [step[0] for step in steps(20, range(8)) if len(step) == 1]
+    assert single
+    for frame in single:
+        lit = np.flatnonzero(brightness_across(out[frame]) > 8)
+        assert lit.max() > frame * speed + SQUARE + speed / 2
+
+
+@pytest.mark.parametrize("start", [3, 5])
 def test_a_smooth_effect_leaves_the_frames_around_it(start):
-    clip = moving_square(speed=20, frames=12)
+    clip = moving_square(speed=16, frames=16)
     out = through_effect(
         "step", clip, start=start, end=9, rate=10, smear=1, smooth=True
     )

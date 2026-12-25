@@ -837,6 +837,33 @@ def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
 
 
+def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
+    shot = range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
+    first, stop = frames.start - shot.start, frames.stop - shot.start
+    spans = {
+        "before": (0, first),
+        "during": (first, stop),
+        "after": (stop, len(shot)),
+    }
+    parts = {part: span for part, span in spans.items() if span[0] < span[1]}
+    if list(parts) == ["during"]:
+        return chain
+    split = "".join(f"[{name}_{part}]" for part in parts)
+    graph = [f"format=gbrp,split={len(parts)}{split}"]
+    for part, (start, end) in parts.items():
+        until = "" if part == "after" else f":end_frame={end}"
+        trimmed = f"[{name}_{part}]trim=start_frame={start}{until}"
+        if part != "during":
+            graph.append(f"{trimmed}[{name}_{part}_done]")
+            continue
+        graph.append(f"{trimmed},{chain}[{name}_during_done]")
+    done = "".join(f"[{name}_{part}_done]" for part in parts)
+    # concat leaves the frame rate unset, and xfade and the encoder read it.
+    rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, shot)}"
+    graph.append(f"{done}{rejoined},fps={on.fps}:eof_action=pass")
+    return ";".join(graph)
+
+
 def just_before_each_frame(on: Canvas) -> str:
     return f"setpts=PTS-{0.01 / on.fps:.9f}/TB"
 
