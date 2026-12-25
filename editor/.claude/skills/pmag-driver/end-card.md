@@ -20,8 +20,10 @@ For example:
 - Never turn it on without a yes.
 
 When they ask for it themselves, `pmag signoff --end-card` is for this video; add
-`--every-video` only when they say all their videos. `--look magpie|soft` chooses the card
-and `--background auto|white|black` what is behind the magpie. A new render shows it.
+`--every-video` only when they say all their videos. `--look magpie|soft` chooses the card.
+In the magpie card the last picture shrinks into a small magpie and melts into its colours, on
+black; `--background white` for white, `auto` for warm white unless the picture is very light.
+A new render shows it.
 
 When they ask for a watermark or a logo, ask first which they mean: this end card, or a small mark
 over the picture, and then with which words or picture. Don't make up a mark from the name PocketMagpie.

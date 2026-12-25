@@ -107,8 +107,8 @@ The optional "made with PocketMagpie" end card, off unless you turn it on. Shows
 
 - `--end-card, --no-end-card` (bool): End on a short "made with PocketMagpie" card, in silence.
 - `--seconds` (float): How long the end card lasts, 1.2 to 5.
-- `--look` (magpie|soft): magpie: the last picture shrinks into the bird. soft: it blurs and darkens, and the bird is drawn over it in white.
-- `--background` (auto|white|black): Behind the magpie look: auto picks warm white, or dark for a very light picture. No effect with the soft look.
+- `--look` (magpie|soft): magpie: the last picture shrinks into a small bird and melts into its colours. soft: it blurs and darkens, and the bird is drawn over it in white.
+- `--background` (auto|white|black): Behind the magpie look: black (the default), white, or auto, which picks warm white, or black for a very light picture. No effect with the soft look.
 - `--every-video` (bool): For all videos, not only this folder's.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
