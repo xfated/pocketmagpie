@@ -99,6 +99,7 @@ class PicturesBetween(NamedTuple):
     speed: Speed
     filters: str
     frames: int
+    size: tuple[int, int]
 
 
 class Layer(NamedTuple):

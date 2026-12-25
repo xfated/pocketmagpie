@@ -1,4 +1,5 @@
 import math
+import re
 from itertools import pairwise
 from typing import NamedTuple
 
@@ -33,8 +34,10 @@ class Playback(NamedTuple):
 MAKING_FILTER = "minterpolate"
 MADE_BETWEEN = (
     MAKING_FILTER
-    + "=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
+    + "{name}=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
 )
+# The filter's name says how large its pictures are, for the memory they need.
+MADE_SIZE = re.compile(MAKING_FILTER + r"(?:@of(\d+)x(\d+))?=")
 # minterpolate of ffmpeg 8.1 fails on a picture of 5120x3414, because it asks for more
 # memory than ffmpeg gives in one piece. 5120x3200 still works.
 LARGEST_PICTURE_TO_MAKE = 5120 * 3200
@@ -158,13 +161,16 @@ def run_up(playback: Playback, first: int) -> int:
 
 
 def _made_between(fps: float, picture_size: tuple[int, int] | None) -> str:
-    made = MADE_BETWEEN.format(fps=fps)
-    if not picture_size or math.prod(picture_size) <= LARGEST_PICTURE_TO_MAKE:
-        return made
+    if not picture_size:
+        return MADE_BETWEEN.format(name="", fps=fps)
+    if math.prod(picture_size) <= LARGEST_PICTURE_TO_MAKE:
+        width, height = picture_size
+        return MADE_BETWEEN.format(name=f"@of{width}x{height}", fps=fps)
     width, height = picture_size
     times = math.ceil(math.sqrt(width * height / LARGEST_PICTURE_TO_MAKE))
     smaller = [edge // times // 2 * 2 for edge in picture_size]
     shrink = f"scale={smaller[0]}:{smaller[1]}:flags=area"
+    made = MADE_BETWEEN.format(name=f"@of{smaller[0]}x{smaller[1]}", fps=fps)
     return f"{shrink},{made},scale={width}:{height}:flags=lanczos"
 
 
