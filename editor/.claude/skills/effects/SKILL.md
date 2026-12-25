@@ -346,6 +346,7 @@ A line can travel: end one where the next thing starts.
 - **Light trails**: lamps leave a fading tail against dark
 - **Stop motion**: 8 pictures a second
 - **Step print**: 6 pictures a second, each a blur
+- **Slow shutter**: a moving camera smears into streaks for about a second
 - **Tilt-shift**: a wide view looks like a model
 - **Fisheye**: the shot bulges like a wide action camera
 - **Lens fringe**: red and blue part slightly at the edges

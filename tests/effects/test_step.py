@@ -2,7 +2,11 @@ import numpy as np
 import pytest
 from looks import made_filter, through_effect
 
+from pocketmagpie.state import UserError
+
 SIDE = 4
+FRAME_WIDE, FRAME_TALL = 320, 128
+SQUARE = 32
 
 
 def counting(frames: int = 30) -> np.ndarray:
@@ -74,3 +78,67 @@ def test_steps_stay_on_the_reels_time_far_into_the_reel(smear):
         held = [number - 3000 for number in step]
         expected += [np.mean(held) if smear else held[0]] * len(step)
     assert shown(out) == pytest.approx(expected, abs=1 / 8)
+
+
+def moving_square(frames: int = 9, speed: int = 24) -> np.ndarray:
+    clip = np.full((frames, FRAME_TALL, FRAME_WIDE, 3), 30, np.uint8)
+    for number in range(frames):
+        left = number * speed
+        clip[number, 40 : 40 + SQUARE, left : left + SQUARE] = 230
+    checks = (np.indices((32, FRAME_WIDE)) // 3).sum(0) % 2 * 200 + 20
+    clip[:, 96:] = checks[None, :, :, None]
+    return clip
+
+
+def brightness_across(frame: np.ndarray) -> np.ndarray:
+    return frame[56, :, 0].astype(int) - 30
+
+
+def test_smooth_leaves_one_streak_where_the_mean_shows_copies():
+    clip = moving_square(speed=40, frames=8)
+    copies = through_effect("step", clip, start=3, rate=10, smear=1)
+    smooth = through_effect("step", clip, start=3, rate=10, smear=1, smooth=True)
+    passed = slice(3 * 40 + SQUARE // 2, 5 * 40 + SQUARE // 2)
+    assert brightness_across(copies[3])[passed].min() == 0
+    assert brightness_across(smooth[3])[passed].min() > 10
+
+
+def test_a_smooth_still_pattern_stays_as_sharp():
+    clip = moving_square()
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth[:, 104:].astype(int) - mean[:, 104:]).max() <= 2
+
+
+@pytest.mark.parametrize("start", [3, 4])
+def test_a_smooth_effect_leaves_the_frames_around_it(start):
+    clip = moving_square(speed=20, frames=12)
+    out = through_effect(
+        "step", clip, start=start, end=9, rate=10, smear=1, smooth=True
+    )
+    assert (out[:start] == clip[:start]).all() and (out[9:] == clip[9:]).all()
+    for step in steps(10, range(start, 9)):
+        assert (out[step] == out[step[0]]).all()
+        assert (out[step[0]] != clip[step[0]]).any()
+
+
+def test_a_smooth_step_shows_only_where_its_own_frames_went():
+    out = through_effect("step", moving_square(speed=20), rate=10, smear=1, smooth=True)
+    for step in steps(10, range(9)):
+        lit = np.flatnonzero(brightness_across(out[step[0]]) > 8)
+        assert lit.min() == pytest.approx(step[0] * 20, abs=4)
+        assert lit.max() <= step[-1] * 20 + 20 + SQUARE + 4
+
+
+def test_a_smooth_effect_stays_on_the_reels_time_far_into_the_reel():
+    clip = moving_square()
+    early = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    far = through_effect(
+        "step", clip, start=3000, first=3000, rate=10, smear=1, smooth=True
+    )
+    assert (far == early).all()
+
+
+def test_smooth_without_smear_is_refused():
+    with pytest.raises(UserError, match="Fix: "):
+        made_filter("step", 64, 64, smooth=True)

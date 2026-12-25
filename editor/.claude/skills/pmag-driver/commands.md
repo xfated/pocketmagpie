@@ -2275,6 +2275,7 @@ Show fewer pictures a second: stop motion and step printing.
 
 - `rate`: {"default": 8, "description": "Pictures a second: each is held until the next step. Steps are counted on the reel's time.", "maximum": 30, "minimum": 1, "type": "number"}
 - `smear`: {"default": 0, "description": "0 holds the step's first frame; 1 holds the mean of all the frames of the step, as a slow shutter.", "maximum": 1, "minimum": 0, "type": "number"}
+- `smooth`: {"default": false, "description": "Make pictures between the frames before the mean, so that a fast thing leaves one streak and no separate copies. Needs smear above 0 and renders slowly.", "type": "boolean"}
 - Shared: mask, blend, under_insets, object
 
 Examples:
@@ -2282,6 +2283,7 @@ Examples:
 - `{"rate": 8}`
 - `{"rate": 6, "smear": 1}`
 - `{"rate": 12, "smear": 0.5}`
+- `{"rate": 12, "smear": 1, "smooth": true}`
 
 ### tape
 
