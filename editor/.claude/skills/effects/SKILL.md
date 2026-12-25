@@ -14,7 +14,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 - Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
   carries motion across a cut, a flash marks a beat, a tile change says "another place, same
-  trip". Two or three that hand something on beat any single one (**Chains**).
+  trip". A clean transition that fits both shots is enough for most joins.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
 - Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
@@ -183,6 +183,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 
 ### The next shot opens inside this one
+Only when the user asks for one of these or for something creative, because putting one scene inside another easily looks forced.
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off

@@ -29,13 +29,13 @@ starts with `pmag --workflow <id>`.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
    - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
-     would miss, an ending that doesn't answer the opening.
+     would miss, a trick that looks forced or silly, an ending that doesn't answer the opening.
    - **Consistent**: lettering, colour, line or kind of movement that changes with no reason, one shot
      that falls out of the look.
 5. Look again at each fault you found, and drop it if the frames don't show it.
 
-- Never ask for less: no fault is fixed by removing a main move, making it smaller or putting a plain
-  cut or a stock transition there. Say what a good version would look like.
+- Say what a good version would look like. A main move that is rough needs a better version, not a
+  smaller one. One that looks forced or silly needs a clean transition instead.
 - Report only what you saw. For each fault: its time, its kind, what the frames show, what a good version
   shows, and `main move` when it is one. Worst first, at most ten. Then the main moves that work and must
   stay as they are. Praise nothing else. When you find no fault, say so, and don't invent one.
