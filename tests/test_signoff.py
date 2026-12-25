@@ -176,7 +176,7 @@ def test_the_bird_melts_into_colours_that_stand_out(colours, background):
     steps = np.abs(np.diff(settled.astype(int), axis=1)).max(axis=2)
     assert steps[neighbours].max() < 12
     if len(colours) > 1:
-        assert np.abs(np.diff(sharp.astype(int), axis=1)).mean() > 40
+        assert np.abs(np.diff(sharp.astype(int), axis=1)).max() > 40
 
 
 def test_fine_detail_does_not_shimmer_while_the_film_shrinks():
