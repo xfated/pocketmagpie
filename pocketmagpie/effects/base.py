@@ -265,7 +265,7 @@ BLEND_MODES = {
     "difference": BlendMode("difference", "black"),
 }
 DIFFERENCE_VERSION = 2
-DEFAULTS = {"mask": None, "blend": "normal", "object": None}
+DEFAULTS = {"mask": None, "blend": "normal", "object": None, "under_insets": False}
 # blend copies all_opacity into the plane opacities only below 1, so a key to 1 needs them sent
 # after it.
 OPACITIES = ["all_opacity", "c0_opacity", "c1_opacity", "c2_opacity"]
@@ -416,6 +416,16 @@ def effect[F: Callable[..., str]](
                     "normal: the others change little, or tint the shot grey.",
                 ),
             ),
+            under_insets=(
+                bool,
+                Field(
+                    False,
+                    description="Draw the effect over the shots but under the insets, "
+                    "except those with in_shot, so that a title stands behind a bridge "
+                    "or a cut-out that an inset lays over the shot. Collages lie over it "
+                    "too.",
+                ),
+            ),
             **optional,
         )
 
@@ -425,6 +435,7 @@ def effect[F: Callable[..., str]](
             mask: Mask | None = None,
             blend: Blend = "normal",
             object: EffectObject | None = None,
+            under_insets: bool = False,
             **named: Any,
         ) -> str:
             def drawn(canvas: Canvas) -> str:

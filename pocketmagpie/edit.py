@@ -273,8 +273,8 @@ class Laid(State):
         description="{matte, settings, invert, soft, cells}: a second matte that also "
         "limits the inset, so it shows only where both mattes are white, as for a cell "
         "of a grid whose lines bend: a string upright as matte and a string level as "
-        "within. Needs matte. A matte that is cut from the inset's own clip, such as "
-        "subject, can only be matte.",
+        "within. Needs matte. A matte that is made from the inset's own clip, "
+        "subject or tones, can only be matte.",
     )
     matte_over: insets.MatteOver = Field(
         default="box",
@@ -286,7 +286,7 @@ class Laid(State):
         "box can be keys, and the box can reach outside the frame: the matte stays "
         "put on the frame while the box slides under it. The box can't have keyed "
         "scale or rotation, a rotation or motion_blur. Not with window, or a matte "
-        "cut from the inset's own clip.",
+        "made from the inset's own clip.",
     )
     window: bool = Field(
         default=False,
@@ -1251,9 +1251,9 @@ def _within_problem(each: Laid) -> str | None:
             "within needs a matte, which it limits. "
             "Fix: give it as matte, or leave out within"
         )
-    if mattes.cut_from_the_inset(each.within.matte):
+    if mattes.made_from_own_clip(each.within.matte):
         return (
-            f"the {each.within.matte} matte is cut from the inset's own clip, so it "
+            f"the {each.within.matte} matte is made from the inset's own clip, so it "
             "can only be matte. Fix: swap matte and within"
         )
     return None
@@ -1319,6 +1319,11 @@ def _ground_problem(each: Laid, shadow: insets.Shadow) -> str | None:
             "a shadow on the ground is not allowed with paint, whose shape appears "
             "stroke by stroke. Fix: leave out ground or paint"
         )
+    if each.matte and mattes.made_from_the_picture(each.matte.matte):
+        return (
+            f"a shadow on the ground is not allowed with the {each.matte.matte} matte, "
+            "which has no feet to start at. Fix: leave out ground, or use a subject matte"
+        )
     if shadow.model_fields_set & {"x", "y"}:
         return (
             "a shadow on the ground starts at the feet, so its own x and y have no "
@@ -1363,9 +1368,9 @@ def _matte_over_problem(each: Laid) -> str | None:
             "the frame agree only for a box as large as the frame. "
             "Fix: leave out window"
         )
-    if mattes.cut_from_the_inset(each.matte.matte):
+    if mattes.made_from_own_clip(each.matte.matte):
         return (
-            f"the {each.matte.matte} matte is cut from the inset's own clip, so it "
+            f"the {each.matte.matte} matte is made from the inset's own clip, so it "
             "lies where the picture does. Fix: leave out matte_over"
         )
     if isinstance(each.box.scale, list):
@@ -1493,8 +1498,9 @@ def _inset(
     out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
     end = footage_length(where.lengths, file)
     limit = slowest(file.video, where.output_fps)
-    if timing.slowest(speed) < limit / TOLERANCE:
-        return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
+    lowest = _lowest_speed(limit, backwards=each.reverse)
+    if timing.slowest(speed) < lowest / TOLERANCE:
+        return refuse(f"the slowest speed of {each.clip} is {lowest:.3g}")
     if each.freeze and start > end - 1 / where.output_fps - 1e-4:
         return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
     if problem := _hold_problem(each.steady, each.clip, end, where.output_fps):

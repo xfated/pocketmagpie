@@ -71,11 +71,12 @@ The values here are made up. Only the keys are fixed.
 - A shot can be `{"moment": "m7"}`: it starts where the moment starts and runs to its end,
   so the action plays out. Give `until` only to end on a beat after the moment ends, or
   when the user asks for a shorter shot. A keyed `speed` needs `until`.
-- A shot's `speed` can go down to 0.01 on any clip: the pictures that the clip lacks are made. A final
-  takes a few seconds for each, and longer from a 4K clip. Keyed from 1 to 0.3 and back, it stretches one moment.
-  Glitter on water, and thin things that cross fast, can smear, and a zone, an erased thing or words
-  behind a person can trail: look at stills one frame apart.
-  An inset, and a shot played backwards, stay at the slowest speed that the clip's own pictures allow.
+- The `speed` of a shot or an inset can go down to 0.01 on any clip: the pictures that the
+  clip lacks are made. A final takes a few seconds for each, and longer from a 4K clip. Keyed
+  from 1 to 0.3 and back, it stretches one moment. Glitter on water, and thin things that cross
+  fast, can smear, and a zone, an inset's cut-out, an erased thing or words behind a person
+  can trail: look at stills one frame apart. A shot or an inset played backwards stays at the
+  slowest speed that the clip's own pictures allow.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
@@ -193,7 +194,7 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 clockwise). `x`, `y`, `scale`, `opacity` and `rotation` can be keys in reel times, and
 `motion_blur` (0.5) smears a box along its keyed `x` and `y`. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
+as text are over the insets, unless they have `under_insets`. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. For a cut-out from
 another clip, `pmag scene-light <inset>` measures a `grade`, `pmag scene-sharpness <inset>` the `soft` for its box, and `shadow` with `ground` makes them stand there (see `cut-outs.md` of the effects skill). `fill` paints an
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
