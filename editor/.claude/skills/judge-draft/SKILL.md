@@ -10,7 +10,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 ## The plan first
 
 Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the sheets
-below: is the move there, does it show what turns into what, and would a stranger get it? A move
+below. Put every transition of the draft next to the one the plan describes: where the draft is plainer,
+such as a blur, a fade or a plain cut that the plan doesn't have, make the planned one. For each other move: is it there, does it show what turns into what, and would a stranger get it? A move
 that is missing or can't be understood comes before everything below. When a check below disagrees
 with the plan, the plan wins, unless the picture is really broken. The user's comments, the brief
 and the taste notes win over the plan: a move they ruled out isn't missing.

@@ -57,13 +57,11 @@ The values here are made up. Only the keys are fixed.
   "song_start": 12.0,
   "clips": [
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
-     "steady": {"smoothing": 1.0, "edges": "zoom"},
-     "then": {"transition": "mix", "length": 0.5}},
+     "steady": {"smoothing": 1.0, "edges": "zoom"}},
     {"clip": "c011", "in": 4.0, "until": "16b", "speed": 0.5, "sound": -12,
-     "sound_before": "1 beat", "sound_fade_in": 0.3,
-     "then": {"transition": "dip", "length": 1.0}}
+     "sound_before": "1 beat", "sound_fade_in": 0.3}
   ],
-  "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
+  "effects": [{"effect": "tone", "from": "8b", "to": "16b", "settings": {"saturation": 0.1}}],
   "sounds": [{"sound": "whoosh", "at": "8b", "volume": -12}]
 }
 ```
@@ -112,8 +110,9 @@ The values here are made up. Only the keys are fixed.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both, and for the look of the whole reel: grade
   before the first draft render, because a draft without its look can't be judged.
-- `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
-  out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
+- `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
+  "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out, it is
+  a cut, and a `length` left out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
   cut, and `build` says how much is missing. The last shot can only cut
   or dip.
   `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising

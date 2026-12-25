@@ -35,8 +35,9 @@ list holds, so the plan is made by someone who hasn't seen it.
 
 ## 2. Match the plan to the tools
 
-Read the plan with `pmag plan show <id> --json`. Then read the craft, taste and effects skills, and
-go through the plan move by move. For each one write down what makes it: an effect, a recipe, or
+Read the plan with `pmag plan show <id> --json`. The planner has
+already read the taste notes and refined its plan with them. Now open the effects skill, and
+go through the plan move by move. Look up only what the plan needs. For each move write down what makes it: an effect, a recipe, or
 several together. Cut-outs, drawn shapes, mattes, split pictures and animated positions combine
 into most of what a plan can ask for.
 
@@ -44,7 +45,7 @@ into most of what a plan can ask for.
   idea: what turns into what, and what carries the eye. Put what is missing in `needs`, precisely
   enough to be built. Never swap a planned move for a plain cut or a stock transition because
   that is easier.
-- Where the craft skill, an effect's advice or a check disagrees with the plan, the plan wins,
+- Where an effect's advice, the craft skill or a check disagrees with the plan, the plan wins,
   unless the picture is really broken. The brief, the taste notes and the user's words,
   their comments too, win over the plan.
 - The plan was made from stills. Check its times on close stills, and move them where the clip
