@@ -332,9 +332,9 @@ the picture, and its feet stay on the perch as the camera moves.
 The command changes this folder's video; add `--every-video` for all of yours. Turn it off
 with `--no-hide`, then render again: the edit stays as it is.
 
-**Made with PocketMagpie.** If you want to say what you edited with, `pmag signoff --end-card`
-adds a short card after your reel, in silence (1.8 seconds, or 1.2 to 5 with `--seconds`). It is
-off unless you say yes; `pmag chat` asks you once. The command changes this folder's
+**The end card.** If you want to say what you edited with, `pmag signoff --end-card`
+adds a short "made with PocketMagpie" card after your reel, in silence (1.8 seconds, or 1.2 to
+5 with `--seconds`). It is off unless you say yes; `pmag chat` asks you once. The command changes this folder's
 video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, then render again.
 
 - `--look magpie` (the default): the last picture shrinks into a magpie and "made with

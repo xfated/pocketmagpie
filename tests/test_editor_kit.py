@@ -520,13 +520,13 @@ def test_the_hard_moves_are_right_before_the_first_draft():
     assert "get its hard moves right" in kit_text(".claude/skills/one-pass/SKILL.md")
 
 
-def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
+def test_the_kit_asks_once_about_the_end_card_and_never_turns_it_on_unasked():
     driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
     assert "When `answered` in `pmag signoff --json` is false, ask once" in driver
     assert "In one pass, never ask before delivery" in driver
     assert "Never turn it on without a yes" in driver
-    assert "[sign-off.md](sign-off.md)" in driver
-    driver = kit_text(".claude/skills/pmag-driver/sign-off.md")
+    assert "[end-card.md](end-card.md)" in driver
+    driver = kit_text(".claude/skills/pmag-driver/end-card.md")
     assert "When `answered` is false, ask once" in driver
     assert "after they are happy with a draft and before its final" in driver
     assert "It helps other people find PocketMagpie" in driver
@@ -535,6 +535,7 @@ def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     assert "don't ask again, don't persuade" in driver
     assert "Never turn it on without a yes" in driver
     assert "deliver the video first, then ask" in driver
+    assert "When they ask for a watermark, ask first which they mean" in driver
     assert "`answered` is false" in kit_text(".claude/skills/one-pass/SKILL.md")
     assert "`pmag signoff --json` says `answered` is false" in kit_text("CLAUDE.md")
 

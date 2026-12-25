@@ -1,13 +1,13 @@
-# The "made with PocketMagpie" sign-off
+# The end card
 
-An optional short card after the video, off until the user says yes. `pmag signoff --json`
-shows what is used, and `answered`: whether they have said yes or no.
+An optional "made with PocketMagpie" card after the video, off until the user says yes.
+`pmag signoff --json` shows what is used, and `answered`: whether they have said yes or no.
 
 When `answered` is false, ask once, near the first finished video: after they are happy with a
 draft and before its final. In one pass, never stop for it: deliver the video first, then ask.
 For example:
 
-> One small thing: would you like your videos to end on a short 'made with PocketMagpie' card?
+> One small thing: would you like an end card, a short 'made with PocketMagpie' after your videos?
 > It helps other people find PocketMagpie. It's completely up to you, and you can change it any
 > time.
 
@@ -22,3 +22,6 @@ For example:
 When they ask for it themselves, `pmag signoff --end-card` is for this video; add
 `--every-video` only when they say all their videos. `--look magpie|soft` chooses the card
 and `--background auto|white|black` what is behind the magpie. A new render shows it.
+
+When they ask for a watermark, ask first which they mean: this end card, or a small mark over the
+picture, and then with which words or logo. Don't make up a mark from the name PocketMagpie.
