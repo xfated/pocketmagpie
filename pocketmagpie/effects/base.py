@@ -482,11 +482,14 @@ def check(
     beats: Beats | None = None,
     within: tuple[Seconds, Seconds, float] | None = None,
 ) -> dict[str, Any]:
-    valid = find(name).settings.model_validate(settings, context=beats)
+    tool = find(name)
+    valid = tool.settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
     found = {k: v for k, v in found.items() if k not in DEFAULTS or DEFAULTS[k] != v}
     if within:
         check_within(found, *within)
+    if refuse_clashing_settings := tool.extra.get("refuse_clashing_settings"):
+        refuse_clashing_settings(found)
     if picture := picture_of(name, found):
         pictures.check(picture)
     return found

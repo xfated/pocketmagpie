@@ -830,6 +830,22 @@ def test_a_stopped_build_leaves_the_settings_as_they_were(folder, monkeypatch):
     assert project_settings(folder) == before
 
 
+def test_build_refuses_clashing_text_settings_and_saves_nothing(folder, drawn):
+    words = {"words": "a b", "font": "Inter", "size": 0.1, "colour": "white"}
+    settings = words | {"piece": "word", "times": [0, 0.5]}
+    title = {"effect": "text", "from": 0, "to": 2, "settings": settings}
+    clips = [{"clip": "c001", "in": 0, "until": 2}]
+    built(folder, {"clips": clips, "effects": [title]})
+    before = now(folder)
+    changes = [{"set": "effects/1/settings/gap", "to": 0.1}]
+
+    result = pmag("build", "--changes", json.dumps(changes))
+
+    assert result.exit_code == 1, result.stdout
+    assert "effect 1: text: times replaces gap and order" in result.stderr
+    assert now(folder) == before
+
+
 def test_build_names_every_wrong_shot_and_saves_nothing(folder):
     before = now(folder), project_settings(folder)
 

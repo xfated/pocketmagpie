@@ -2394,8 +2394,8 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `from_y`: {"default": 0, "description": "Arrive from here, part of the height.", "maximum": 2, "minimum": -2, "type": "number"}
 - `to_x`: {"default": 0, "description": "Leave to here, part of the width.", "maximum": 2, "minimum": -2, "type": "number"}
 - `to_y`: {"default": 0, "description": "Leave to here, part of the height.", "maximum": 2, "minimum": -2, "type": "number"}
-- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own.", "maximum": 10, "minimum": 0, "type": "number"}
-- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "type": "number"}
+- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own. Each piece scales round its own middle: above 1 words or letters run into each other, below 1 the gaps between them open. With piece all the title scales as one.", "maximum": 10, "minimum": 0, "type": "number"}
+- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own. Pieces scale as with from_scale.", "maximum": 10, "minimum": 0, "type": "number"}
 - `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "type": "number"}
 - `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "type": "number"}
 - `from_tilt_x`: {"default": 0, "description": "Each piece arrives tipping from here round its own level axis, signs as tilt_x: letters flip in. Not with reveal_in.", "maximum": 360, "minimum": -360, "type": "number"}
