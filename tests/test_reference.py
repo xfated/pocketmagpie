@@ -41,7 +41,7 @@ from pocketmagpie.song_place import SongPlace
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.state import ReferenceSettings, UserError, Word, open_folder
-from pocketmagpie.tools import find_tool
+from pocketmagpie.tools import find_tool, one_of_the_frames
 
 FIXTURES = Path(__file__).parent / "synthetic"
 FPS = 30
@@ -1579,6 +1579,17 @@ def test_the_stills_decoded_in_one_pass_are_the_wanted_frames(tmp_path):
     pictures = sheets.decoded_stills(path, read_video(path), wanted, (64, 64))
     shown = [round(float(each.mean()) * 219 / 255 + 16) / 2 for each in pictures]
     assert shown == pytest.approx(wanted, abs=1)
+
+
+def test_a_long_choice_of_frames_is_a_shallow_sum():
+    assert one_of_the_frames([7]) == "eq(n,7)"
+    assert one_of_the_frames([1, 4, 6, 9]) == "((eq(n,1)+eq(n,4))+(eq(n,6)+eq(n,9)))"
+
+
+def test_as_many_stills_as_a_long_reference_has_are_decoded(tmp_path):
+    path = counting_video(tmp_path, 64, 64, 150)
+    wanted = evenly_drawn(0, 149, sheets.MOTION_MOST_STILLS)
+    assert len(sheets.decoded_stills(path, read_video(path), wanted, (64, 64))) == 144
 
 
 def test_a_reading_has_motion_sheets_of_all_of_the_video(folder):
