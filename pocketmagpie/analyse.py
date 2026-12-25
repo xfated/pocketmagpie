@@ -46,6 +46,7 @@ from pocketmagpie.tools import ToolError, run_tool, stream_values
 Frames = NDArray[np.uint8]
 
 MEASURING_VERSION = 6
+PHOTO_SCORES_VERSION = "2"
 TARGET_FPS = 10
 LONG_EDGE = 320
 SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
@@ -151,7 +152,9 @@ def analyse_step(folder: Folder) -> Step:
         files = clips(folder)
         found = {str(file.clip): _features_path(folder, file).stem for file in files}
         motion = folder_settings(folder).motion
-        return found | {"motion": motion.model_dump_json()}
+        has_photo = any(file.kind == "photo" for file in files)
+        photo_scores = {"photo_scores": PHOTO_SCORES_VERSION} if has_photo else {}
+        return found | {"motion": motion.model_dump_json()} | photo_scores
 
     return Step("analyse", folder.analysis / "stamps", inputs)
 
