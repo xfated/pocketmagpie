@@ -411,6 +411,16 @@ def _segment(
     return moved
 
 
+def piece_in_force(pieces: Sequence[tuple[Seconds, str]], variable: str) -> str:
+    # ffmpeg refuses an expression with about 100 ifs inside each other.
+    if len(pieces) == 1:
+        return pieces[0][1]
+    half = len(pieces) // 2
+    earlier = piece_in_force(pieces[:half], variable)
+    later = piece_in_force(pieces[half:], variable)
+    return f"if(lt({variable},{pieces[half][0]:.6f}),{earlier},{later})"
+
+
 def expression(
     keys: float | list[Key],
     fps: float,
@@ -423,15 +433,14 @@ def expression(
     keys = joined_smoothly(keys)
     times = [key.at if exact else frame_at(key.at, fps) / fps for key in keys]
     half_frame = 0 if exact else 0.5 / fps
-    text = f"{keys[-1].value:.6f}"
-    for number in range(len(keys) - 1, 0, -1):
-        before, after = keys[number - 1], keys[number]
-        span = (times[number - 1], times[number])
+    pieces = [(-math.inf, f"{keys[0].value:.6f}")]
+    for (before, after), span in zip(pairwise(keys), pairwise(times), strict=True):
         if span[1] <= span[0]:
             continue
         moved = _segment(before, after, span, bounds, variable)
-        text = f"if(lt({variable},{times[number] - half_frame:.6f}),{moved},{text})"
-    return f"if(lt({variable},{times[0] - half_frame:.6f}),{keys[0].value:.6f},{text})"
+        pieces.append((span[0] - half_frame, moved))
+    pieces.append((times[-1] - half_frame, f"{keys[-1].value:.6f}"))
+    return piece_in_force(pieces, variable)
 
 
 def _value_on_frame(
