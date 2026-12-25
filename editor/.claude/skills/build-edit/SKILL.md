@@ -180,7 +180,7 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 clockwise). `x`, `y`, `scale`, `opacity` and `rotation` can be keys in reel times, and
 `motion_blur` (0.5) smears a box along its keyed `x` and `y`. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets, unless they have `under_insets`. `grade` grades an inset alone, as on a clip; it does not take
+as text are over the insets, unless their `settings` have `under_insets`. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. For a cut-out from
 another clip, `pmag scene-light <inset>` measures a `grade`, `pmag scene-sharpness <inset>` the `soft` for its box, and `shadow` with `ground` makes them stand there (see `cut-outs.md` of the effects skill). `fill` paints an
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
