@@ -236,6 +236,10 @@ class Canvas(NamedTuple):
     scenery: "Callable[[Patch | None], Scenery] | None" = None
     plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
 
+    @property
+    def shot(self) -> range:
+        return range(self.shot_first_frame, self.shot_first_frame + self.shot_frames)
+
 
 class Use(State):
     effect: str
@@ -838,12 +842,11 @@ def on_reel_time(on: Canvas, shown: range) -> str:
 
 
 def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
-    shot = range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
-    first, stop = frames.start - shot.start, frames.stop - shot.start
+    first, stop = frames.start - on.shot.start, frames.stop - on.shot.start
     spans = {
         "before": (0, first),
         "during": (first, stop),
-        "after": (stop, len(shot)),
+        "after": (stop, len(on.shot)),
     }
     parts = {part: span for part, span in spans.items() if span[0] < span[1]}
     if list(parts) == ["during"]:
@@ -859,7 +862,7 @@ def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
         graph.append(f"{trimmed},{chain}[{name}_during_done]")
     done = "".join(f"[{name}_{part}_done]" for part in parts)
     # concat leaves the frame rate unset, and xfade and the encoder read it.
-    rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, shot)}"
+    rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, on.shot)}"
     graph.append(f"{done}{rejoined},fps={on.fps}:eof_action=pass")
     return ";".join(graph)
 

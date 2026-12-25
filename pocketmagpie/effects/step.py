@@ -22,7 +22,7 @@ MADE_SIZE_SHARE = 0.5
 # minterpolate of ffmpeg 6.1 fails on a side under 32 pixels.
 SMALLEST_SIDE_MADE = 32
 # On the same pan, eight made pictures left a fine ripple in the streaks. This much blur
-# hides it and keeps the clover of a slow shot.
+# hides it and still shows the small flowers in the grass of a slow shot.
 RIPPLE_BLUR_OF_HEIGHT = 0.002
 # Camera noise differs from frame to frame, so the difference is averaged with its
 # neighbours and a floor taken off. At 1280 tall, noise of 4 levels showed through a floor
@@ -108,14 +108,9 @@ def _side_made(side: int) -> int:
     return max(SMALLEST_SIDE_MADE, 2 * round(side * MADE_SIZE_SHARE / 2))
 
 
-def _shot_range(on: Canvas) -> range:
-    return range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
-
-
-def _with_run_up(on: Canvas, shown: range) -> range:
-    shot = _shot_range(on)
-    first = max(shot.start, shown.start - PICTURES_OF_RUN_UP)
-    return range(first, min(shot.stop, shown.stop + PICTURES_OF_RUN_UP))
+def _with_pictures_around(on: Canvas, shown: range) -> range:
+    first = max(on.shot.start, shown.start - PICTURES_OF_RUN_UP)
+    return range(first, min(on.shot.stop, shown.stop + PICTURES_OF_RUN_UP))
 
 
 def _last_of_each_frame(on: Canvas, steps: _Steps) -> str:
@@ -123,7 +118,7 @@ def _last_of_each_frame(on: Canvas, steps: _Steps) -> str:
     last = PICTURES_MADE_PER_FRAME - 1
     return (
         f"select='eq(mod(n,{PICTURES_MADE_PER_FRAME}),{last})',"
-        f"{on_reel_time(on, _shot_range(on))},"
+        f"{on_reel_time(on, on.shot)},"
         f"trim=start_frame={before}:end_frame={before + len(steps.shown)}"
     )
 
@@ -151,25 +146,12 @@ def _where_moving(on: Canvas) -> str:
     )
 
 
-def _mean_with_the_next(on: Canvas, steps: _Steps) -> str:
+def _mean_with_the_next(on: Canvas, steps: _Steps, length: int) -> str:
     return (
-        "tmix=frames=2,trim=start_frame=1,tpad=stop=1:stop_mode=clone,"
-        f"{on_reel_time(on, _shot_range(on))},"
+        f"tmix=frames={length + 1},trim=start_frame=1,tpad=stop=1:stop_mode=clone,"
+        f"{on_reel_time(on, on.shot)},"
         f"select='{steps.ends()}',{_at_step_start(steps)}"
     )
-
-
-def _plain_and_compared(
-    on: Canvas, steps: _Steps, length: int, number: int, label: str
-) -> list[str]:
-    name = f"{label}_{number}"
-    mean = f"[{label}_n{number}]"
-    if length > 1:
-        return [f"{mean}split[{name}_plain][{name}_compared]"]
-    return [
-        f"{mean}null[{name}_plain]",
-        f"[{label}_next]{_mean_with_the_next(on, steps)}[{name}_compared]",
-    ]
 
 
 def _smooth_where_moving(
@@ -184,11 +166,12 @@ def _smooth_where_moving(
         f"scale={on.width}:{on.height},format=gbrp[{name}_mean]"
     )
     overlaid = (
-        f"[{name}_plain][{name}_streaks]overlay=format=gbrp:eof_action=repeat"
+        f"[{label}_n{number}][{name}_streaks]overlay=format=gbrp:eof_action=repeat"
         f"[{name}_blurred]"
     )
+    with_the_next = _mean_with_the_next(on, steps, length)
     return [
-        *_plain_and_compared(on, steps, length, number, label),
+        f"[{label}_next{number}]{with_the_next}[{name}_compared]",
         f"[{label}_t{number}][{name}_compared]{_where_moving(on)}[{name}_moving]",
         mean,
         f"[{name}_mean][{name}_moving]alphamerge[{name}_streaks]",
@@ -211,10 +194,10 @@ def _smeared(
     on: Canvas, steps: _Steps, smear: float, smooth: bool, label: str
 ) -> tuple[str, str]:
     lengths = steps.lengths()
-    names = "".join(f"[{label}_m{n}]" for n in range(len(lengths)))
-    if smooth and 1 in lengths:
-        names += f"[{label}_next]"
-    chains = [f"[{label}_means]{FINE_TIME_BASE},split={names.count('[')}{names}"]
+    means = [f"[{label}_m{n}]" for n in range(len(lengths))]
+    if smooth:
+        means += [f"[{label}_next{n}]" for n in range(len(lengths))]
+    chains = [f"[{label}_means]{FINE_TIME_BASE},split={len(means)}{''.join(means)}"]
     over = f"[{label}_held]"
     if smooth:
         held = "".join(f"[{label}_t{n}]" for n in range(len(lengths)))
@@ -304,7 +287,7 @@ def step(
         return _stepped(on, steps, smear, smooth, label)
     # The streaks start with the effect, so overlay would hold every earlier full-size frame
     # of the shot: 7.1 GB against 0.4 GB for a 10 s shot at 1080x1920.
-    near = _with_run_up(on, shown)
+    near = _with_pictures_around(on, shown)
     alone = on._replace(shot_first_frame=near.start, shot_frames=len(near))
     chain = _stepped(alone, steps, smear, smooth, label)
     return only_on_frames(on, near, label, chain)
