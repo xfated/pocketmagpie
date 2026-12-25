@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from pocketmagpie.insets import Ground
 from pocketmagpie.layers import cached_layer, layer_path
 from pocketmagpie.shadows import BLUR_REACH_IN_SIGMAS
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import run_tool, stream_values
 
 VERSION = 1
 TALLEST_DRAWN = 720
@@ -78,9 +78,8 @@ def layer(
 
 
 def _size(movie: Path) -> Size:
-    show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
-    width, height = run_tool("ffprobe", *show, "-of", "csv=p=0", movie).split(b",")
-    return int(width), int(height)
+    width, height = map(int, stream_values(movie, "width", "height"))
+    return width, height
 
 
 def _read(chain: str, size: Size, frames: int) -> Matte:
