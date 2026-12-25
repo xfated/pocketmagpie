@@ -31,6 +31,7 @@ from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.state import (
     Folder,
+    HighlightsSettings,
     MotionSettings,
     Seconds,
     State,
@@ -98,6 +99,7 @@ class Shots(State):
     lengths: dict[str, Seconds]
     subjects: dict[str, list[list[Subject]]] = Field(default_factory=dict)
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
+    seconds: dict[str, list[Scores]] = Field(default_factory=dict)
 
 
 def _shots_path(folder: Folder) -> Path:
@@ -152,6 +154,7 @@ def analyse(folder: Folder) -> Shots:
             },
             subjects={file.id: features.subjects for file, features in measured},
             tones={file.id: features.tones for file, features in measured},
+            seconds={file.id: features.seconds for file, features in measured},
         )
         path = _shots_path(folder)
         shots.save(path)
@@ -324,27 +327,15 @@ def saved_movements(
     ]
 
 
-def lengths_still_measured(folder: Folder, files: list[File]) -> dict[str, Seconds]:
-    stamp = analyse_step(folder).stamp()
-    if stamp is None or not analysed(folder):
-        return {}
-    lengths = load_shots(folder).lengths
-    return {
-        file.id: lengths[file.id]
-        for file in files
-        if file.id in lengths
-        and stamp.inputs.get(str(file.clip)) == _features_path(folder, file).stem
-    }
-
-
-def rough_stretches(folder: Folder, file: File, length: Seconds) -> list[RoughStretch]:
-    features = _readable_features(_features_path(folder, file))
-    if features is None or file.kind == "photo":
+def rough_stretches(
+    shots: Shots, file: File, settings: HighlightsSettings
+) -> list[RoughStretch]:
+    if file.kind == "photo" or file.id not in shots.seconds:
         return []
-    settings = folder_settings(folder).highlights
-    light = [tone.light for tone in features.tones]
-    sharpness = [second.sharpness for second in features.seconds]
-    steadiness = [second.steadiness for second in features.seconds]
+    length = shots.lengths[file.id]
+    light = [tone.light for tone in shots.tones[file.id]]
+    sharpness = [second.sharpness for second in shots.seconds[file.id]]
+    steadiness = [second.steadiness for second in shots.seconds[file.id]]
     measures: list[tuple[Look, list[float], float]] = [
         ("dark", light, settings.dark_below),
         ("soft", sharpness, settings.soft_below),

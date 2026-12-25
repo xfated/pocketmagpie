@@ -7,7 +7,6 @@ from pocketmagpie.analyse import (
     Look,
     RoughStretch,
     analysed,
-    lengths_still_measured,
     load_shots,
     rough_stretches,
 )
@@ -164,12 +163,10 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for file, row in pick_rows(folder).items()
         if row.by == "you" and row.ticked
     }
-    lengths = lengths_still_measured(folder, files)
-    rough = {
-        file.id: rough_stretches(folder, file, lengths[file.id])
-        for file in files
-        if file.id in lengths
-    }
+    rough = {}
+    if analysed(folder):
+        shots, settings = load_shots(folder), folder_settings(folder).highlights
+        rough = {file.id: rough_stretches(shots, file, settings) for file in files}
     return Known(ticked, notes, moments, seen, rough)
 
 
