@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from itertools import chain, groupby, pairwise
+from itertools import groupby, pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -42,7 +42,6 @@ UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
 WHITE_BALANCE = {"warmth", "tint"}
 DRAWN_OVER_A_CUT = ("path", "trace", "shape", "map", "flare", "light_leak")
-REEL_TIMES = ("at", "from", "to", "lands", "until")
 TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type ShotNumber = int
@@ -427,11 +426,7 @@ def _missed_changes(
 ) -> Iterator[CheckEntry]:
     a_frame = _over_a_frame(fps)
     last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
-    in_transition = [
-        range(first, first + window.frames)
-        for border, window in joined.items()
-        for first in [borders[border + 1] - window.before]
-    ]
+    in_transition = _transition_frames(borders, joined)
     for part in parts:
         if not part.change or part.on_screen:
             continue
@@ -466,8 +461,9 @@ def _hits_alone(
             first, last = (frame_at(at, fps) for at in (alone[0], alone[-1]))
             yield _entry(
                 "hits_alone",
-                f"{len(alone)} song hits in a row with nothing starting, landing or "
-                f"ending on screen: {', '.join(f'{at:.2f}' for at in alone)}",
+                f"{len(alone)} song hits in a row with no cut and nothing landing or "
+                f"leaving, only what moves inside the shot: "
+                f"{', '.join(f'{at:.2f}' for at in alone)}",
                 alone[0],
                 range(
                     bisect_right(borders[:-1], first),
@@ -482,35 +478,31 @@ def _changes_on_screen(
     joined: dict[int, Joined],
     fps: float,
 ) -> set[Seconds]:
-    transitions = [
-        (first / fps, (first + window.frames) / fps)
+    cells = [cell for collage in cut.collages for cell in collage.cells]
+    times = [
+        *(border / fps for border in borders),
+        *(
+            frame / fps
+            for frames in _transition_frames(borders, joined)
+            for frame in (frames.start, frames.stop)
+        ),
+        *(at for use in cut.effects for at in (use.from_, use.to)),
+        *(at for inset in cut.insets for at in (inset.from_, inset.to)),
+        *(at for collage in cut.collages for at in (collage.from_, collage.to)),
+        *(cell.lands for cell in cells),
+        *(cell.until for cell in cells if cell.until is not None),
+    ]
+    return {at for at in times if at <= borders[-1] / fps}
+
+
+def _transition_frames(
+    borders: Sequence[int], joined: dict[int, Joined]
+) -> list[range]:
+    return [
+        range(first, first + window.frames)
         for border, window in joined.items()
         for first in [borders[border + 1] - window.before]
     ]
-    drawn = [*cut.effects, *cut.insets, *cut.collages]
-    length = borders[-1] / fps
-    return {
-        *(border / fps for border in borders),
-        *chain.from_iterable(transitions),
-        *(
-            at
-            for each in drawn
-            for at in _reel_times(each.model_dump(mode="json", by_alias=True))
-            if 0 <= at <= length
-        ),
-    }
-
-
-def _reel_times(value: Any) -> Iterator[Seconds]:
-    if isinstance(value, list):
-        for each in value:
-            yield from _reel_times(each)
-    if isinstance(value, dict):
-        for name, each in value.items():
-            if name in REEL_TIMES and isinstance(each, int | float):
-                yield each
-            else:
-                yield from _reel_times(each)
 
 
 def _plain_runs(

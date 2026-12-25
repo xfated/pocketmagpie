@@ -1062,7 +1062,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             brightness=light,
         ),
         optional_notes=optional_notes(
-            cut,
+            shown,
             fps,
             footage_lengths,
             checks,

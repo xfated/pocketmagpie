@@ -1561,8 +1561,8 @@ class CheckSettings(State):
     hits_alone: int = Field(
         default=3,
         ge=0,
-        description="The most song hits in a row with nothing starting, landing or "
-        "ending on screen before the draft check gives an optional note on them. In a "
+        description="The most song hits in a row with no cut and nothing landing or "
+        "leaving before the draft check gives an optional note on them. In a "
         "reel whose person asked for cuts that match the song more, the shot over the "
         "busiest part of the song held through 4.",
     )
