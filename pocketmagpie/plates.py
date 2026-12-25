@@ -20,7 +20,7 @@ from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import ready_proxy
 from pocketmagpie.settling import Deep, Gray, Mask, median_of_seen, settle
 from pocketmagpie.state import Seconds, UserError
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import one_of_the_frames, run_tool
 from pocketmagpie.zones import Filmed, cut_out_of_shot
 
 PLATE_VERSION = 2
@@ -243,7 +243,7 @@ def _decoded(
     seek = max(0.0, frames[0] / rate - SEEK_EARLIER_SECONDS) + clip_starts_at
     from_first_frame = f"setpts=round(PTS-{clip_starts_at:.6f}/TB)"
     counted_as_in_the_proxy = f"{from_first_frame},fps={rate}:start_time=0"
-    wanted = "+".join(f"eq(n,{frame})" for frame in frames)
+    wanted = one_of_the_frames(frames)
     return run_tool(
         "ffmpeg",
         *("-noaccurate_seek", "-ss", f"{seek:.6f}"),
