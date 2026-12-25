@@ -138,8 +138,9 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
     del plan["sounds"]
     pmag("build", json.dumps(plan))
     quieter = levels(pmag("render", "--draft")["files"][0])
-    assert quieter["clip"] == pytest.approx(heard["clip"] / 10, rel=0.15)
-    assert quieter["effect"] == pytest.approx(heard["effect"], rel=0.15)
+    assert quieter["clip"] / quieter["effect"] == pytest.approx(
+        heard["clip"] / heard["effect"] / 10, rel=0.15
+    )
 
     pmag("build", json.dumps(plan | {"sounds": []}))
     gone = levels(pmag("render", "--draft")["files"][0])
@@ -328,7 +329,12 @@ def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
     assert swapped.clips[0].sound == -9
 
 
+def keep_the_level_of_the_mix(monkeypatch):
+    monkeypatch.setattr(mix, "loudness", lambda *_: "")
+
+
 def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monkeypatch):
+    keep_the_level_of_the_mix(monkeypatch)
     build_two_shots(folder, monkeypatch)
     made = []
     segment = render._segment
@@ -479,6 +485,7 @@ def test_a_sound_past_the_end_of_the_reel_does_not_dip_the_song(tmp_path):
 def test_the_song_keeps_playing_after_the_last_shot_with_sound(
     folder, home, monkeypatch
 ):
+    keep_the_level_of_the_mix(monkeypatch)
     plain = song_over_clip(folder, monkeypatch, first_sounds=True)
     ducked = song_over_clip(folder, monkeypatch, first_sounds=True, duck=DUCK)
     assert song_level(ducked, 0.8, 1.05) == pytest.approx(

@@ -1558,6 +1558,14 @@ class CheckSettings(State):
         "check gives an optional note on them. A reel with about 7 was called coherent "
         "by the person it was made for.",
     )
+    hits_alone: int = Field(
+        default=3,
+        ge=0,
+        description="The most song hits in a row with nothing starting, landing or "
+        "ending on screen before the draft check gives an optional note on them. In a "
+        "reel whose person asked for cuts that match the song more, the shot over the "
+        "busiest part of the song held through 4.",
+    )
     plain_joins: int = Field(
         default=2,
         ge=0,

@@ -857,6 +857,45 @@ def test_what_is_on_screen_at_a_cut_links_it_but_a_caption_does_not(carried, nam
     assert plain_runs(cut) == named
 
 
+FOUR_HITS = (1.2, 1.4, 1.6, 1.8)
+
+
+def hits_alone(cut, hits=FOUR_HITS, **more):
+    found = [
+        each for each in noted(cut, hits=hits, **more) if each.what == "hits_alone"
+    ]
+    return [(each.at, each.shots) for each in found]
+
+
+def test_song_hits_in_a_row_with_nothing_new_on_screen_are_named():
+    cut = reel([1.0, 1.0], [CUT] * 2)
+    assert hits_alone(cut) == [(1.2, [2])]
+    assert hits_alone(cut, hits=FOUR_HITS[1:]) == []
+    assert hits_alone(cut, checks=CheckSettings(hits_alone=4)) == []
+
+
+def keyed_text(at):
+    use = drawn("text", 0, 2)
+    use.settings["opacity"] = [{"at": 0, "value": 0}, {"at": at, "value": 1}]
+    return use
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"clips": reel([1.5, 0.5], [CUT] * 2).clips},
+        {"clips": reel([2.0, 1.0], [then("push", 0.6), CUT]).clips},
+        {"insets": [inset(1.5, 2)]},
+        {"insets": [inset(0.5, 1.5)]},
+        {"effects": [keyed_text(1.5)]},
+    ],
+    ids=["cut", "transition", "inset-lands", "inset-leaves", "key"],
+)
+def test_a_change_on_screen_among_the_hits_answers_them(answer):
+    cut = reel([1.0, 1.0], [CUT] * 2).model_copy(update=answer)
+    assert hits_alone(cut) == []
+
+
 def test_a_link_at_the_first_join_leaves_the_run_after_it():
     cut = separate_files(*[CUT] * 5).model_copy(update={"insets": [inset(0.9, 1.1)]})
     assert plain_runs(cut) == [(2.0, [2, 3, 4, 5])]

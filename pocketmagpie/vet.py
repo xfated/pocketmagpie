@@ -33,6 +33,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
 )
+from pocketmagpie.to_fix import REEL_TIMES
 from pocketmagpie.windows import Joined, plan, shot_frames, used_versions, window_frames
 
 SPREAD_FRAMES = 3
@@ -308,9 +309,7 @@ def _from_anchor(value: Any, anchor: int, fps: float) -> Any:
         return value
     moved = {}
     for name, each in value.items():
-        if name in ("at", "from", "to", "lands", "until") and isinstance(
-            each, int | float
-        ):
+        if name in REEL_TIMES and isinstance(each, int | float):
             moved[name] = round(each * fps - anchor, 1)
         else:
             moved[name] = _from_anchor(each, anchor, fps)

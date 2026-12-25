@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from itertools import groupby, pairwise
+from itertools import chain, groupby, pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -42,6 +42,7 @@ UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
 WHITE_BALANCE = {"warmth", "tint"}
 DRAWN_OVER_A_CUT = ("path", "trace", "shape", "map", "flare", "light_leak")
+REEL_TIMES = ("at", "from", "to", "lands", "until")
 TONE_CONTROLS = ("saturation", "exposure", "contrast")
 
 type ShotNumber = int
@@ -54,6 +55,7 @@ type What = Literal[
     "reference_place",
     "reference_ink",
     "plain_run",
+    "hits_alone",
     "even_pace",
     "no_look",
     "darker",
@@ -179,6 +181,7 @@ def optional_notes(
     *,
     song_parts: Sequence[SongPart],
     unused_moments: Sequence[UnusedMoment],
+    hits: Sequence[Seconds] = (),
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
 ) -> list[CheckEntry]:
@@ -192,6 +195,7 @@ def optional_notes(
             if reference
             else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
         ),
+        *_hits_alone(cut, borders, joined, fps, hits, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_unused(unused_moments),
@@ -444,6 +448,69 @@ def _missed_changes(
                 part.start,
                 [bisect_right(borders[:-1], frame)],
             )
+
+
+def _hits_alone(
+    cut: Revision,
+    borders: Sequence[int],
+    joined: dict[int, Joined],
+    fps: float,
+    hits: Sequence[Seconds],
+    most: int,
+) -> Iterator[CheckEntry]:
+    a_frame = _over_a_frame(fps)
+    changes = sorted(_changes_on_screen(cut, borders, joined, fps))
+    for start, end in pairwise(changes):
+        alone = [at for at in hits if start + a_frame < at < end - a_frame]
+        if len(alone) > most:
+            first, last = (frame_at(at, fps) for at in (alone[0], alone[-1]))
+            yield _entry(
+                "hits_alone",
+                f"{len(alone)} song hits in a row with nothing starting, landing or "
+                f"ending on screen: {', '.join(f'{at:.2f}' for at in alone)}",
+                alone[0],
+                range(
+                    bisect_right(borders[:-1], first),
+                    bisect_right(borders[:-1], last) + 1,
+                ),
+            )
+
+
+def _changes_on_screen(
+    cut: Revision,
+    borders: Sequence[int],
+    joined: dict[int, Joined],
+    fps: float,
+) -> set[Seconds]:
+    transitions = [
+        (first / fps, (first + window.frames) / fps)
+        for border, window in joined.items()
+        for first in [borders[border + 1] - window.before]
+    ]
+    drawn = [*cut.effects, *cut.insets, *cut.collages]
+    length = borders[-1] / fps
+    return {
+        *(border / fps for border in borders),
+        *chain.from_iterable(transitions),
+        *(
+            at
+            for each in drawn
+            for at in _reel_times(each.model_dump(mode="json", by_alias=True))
+            if 0 <= at <= length
+        ),
+    }
+
+
+def _reel_times(value: Any) -> Iterator[Seconds]:
+    if isinstance(value, list):
+        for each in value:
+            yield from _reel_times(each)
+    if isinstance(value, dict):
+        for name, each in value.items():
+            if name in REEL_TIMES and isinstance(each, int | float):
+                yield each
+            else:
+                yield from _reel_times(each)
 
 
 def _plain_runs(
