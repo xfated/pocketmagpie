@@ -145,6 +145,9 @@ class ToolError(UserError): ...
 class Stalled(UserError): ...
 
 
+class Aborted(ToolError): ...
+
+
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
@@ -284,9 +287,13 @@ def run_tool(
             command += [*_limits(allow_stills), arg] if arg == "-i" else [arg]
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
+
+    def run() -> bytes:
+        return _run(name, command, timeout, listed, while_working=while_working)
+
     if output is None:
         command += ["pipe:1"] * (name == "ffmpeg")
-        return _run(name, command, timeout, listed, while_working=while_working)
+        return _again_if_aborted(run)
     # A link could lead out of the folder, to an original.
     if output.resolve() != output or folder not in output.parents:
         raise ValueError(f"{output} is not inside {folder}")
@@ -297,9 +304,24 @@ def run_tool(
         # Otherwise a video without any frames counts as a success.
         command += ["-abort_on", "empty_output_stream"]
         command.append(partial)
-        printed = _run(name, command, timeout, listed, while_working=while_working)
+
+        def run_afresh() -> bytes:
+            partial.unlink(missing_ok=True)
+            return run()
+
+        printed = _again_if_aborted(run_afresh)
         partial.replace(output)
     return printed
+
+
+# ffmpeg 8.0.1 aborted in 2 of 5,000 runs on a busy computer, as it read a layer's film:
+# "Assertion frame->data[i] failed". Reading with one thread avoids it, but made a small
+# 4K render about a quarter slower.
+def _again_if_aborted(run: Callable[[], bytes]) -> bytes:
+    try:
+        return run()
+    except Aborted:
+        return run()
 
 
 # ffmpeg 7.0 brought `-/option file`, and 9.0 dropped the older `-filter_script`.
@@ -442,6 +464,8 @@ def _run(
             raise
     if stopped and stopped.is_set():
         raise KeyboardInterrupt
+    if name == "ffmpeg" and process.returncode == -signal.SIGABRT:
+        raise Aborted(str(_failed(name, errors)))
     if process.returncode not in fine_codes:
         raise _failed(name, errors)
     return printed
