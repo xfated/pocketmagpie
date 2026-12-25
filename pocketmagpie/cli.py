@@ -1738,16 +1738,18 @@ def signoff_(
         CardLook | None,
         typer.Option(
             "--look",
-            help="magpie: the last picture shrinks into the bird. soft: it blurs and "
-            "darkens, and the bird is drawn over it in white.",
+            help="magpie: the last picture shrinks into a small bird and melts into "
+            "its colours. soft: it blurs and darkens, and the bird is drawn over it "
+            "in white.",
         ),
     ] = None,
     background: Annotated[
         CardBackground | None,
         typer.Option(
             "--background",
-            help="Behind the magpie look: auto picks warm white, or dark for a very "
-            "light picture. No effect with the soft look.",
+            help="Behind the magpie look: black (the default), white, or auto, which "
+            "picks warm white, or black for a very light picture. No effect with the "
+            "soft look.",
         ),
     ] = None,
     every_video: Annotated[
