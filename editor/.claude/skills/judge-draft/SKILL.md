@@ -10,8 +10,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 ## The plan first
 
 Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the sheets
-below. Put every transition of the draft next to the one the plan describes: where the draft is plainer,
-such as a blur, a fade or a plain cut that the plan doesn't have, make the planned one. For each other move: is it there, does it show what turns into what, and would a stranger get it? A move
+below. Where a transition of the draft is plainer than the plan's, such as a blur, a fade or a plain cut
+that the plan doesn't have, make the planned one. For every other move: is it there, does it show what
+turns into what, and would a stranger get it? A move
 that is missing or can't be understood comes before everything below. When a check below disagrees
 with the plan, the plan wins, unless the picture is really broken. The user's comments, the brief
 and the taste notes win over the plan: a move they ruled out isn't missing.
@@ -129,9 +130,8 @@ run `pmag vet --json` until `left` is 0.
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
   said and no more often than its `budget`. Every sound goes with something seen (effects).
-- Each change in `song_parts` is seen as well as heard: a cut on it, or something in
-  `on_screen`, and on the sheets the picture turns there. A shot held through a change on
-  purpose is fine when the pitch says so.
+- Each change in `song_parts` is treated as the plan says. Where the plan says nothing, look whether the
+  picture should turn there.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
@@ -153,9 +153,8 @@ run `pmag vet --json` until `left` is 0.
   under it.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
-  the video still looks like it came from a phone, grade again (grade, "The look").
-- The user can post it as it is. Name what looks unfinished or broken, and what goes against the
-  taste notes, and fix it.
+  the draft doesn't show it, grade again (grade, "The look").
+- The user can post it as it is. Name what looks unfinished or broken, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
 - No shot repeats by mistake.
@@ -169,8 +168,8 @@ run `pmag vet --json` until `left` is 0.
 ## A reviewer who didn't make it
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
-the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus the
-workflow's id when you work with `--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
+the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any
+planned move that the user's comments or taste notes changed, and the workflow's id when you work with `--workflow`. Don't tell it what you think of the draft. Skip it for the rough drafts of explore, and for a
 small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.

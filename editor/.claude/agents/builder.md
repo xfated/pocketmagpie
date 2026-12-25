@@ -13,7 +13,7 @@ Every command starts with `pmag --workflow <id>`, so that it works on your workf
 make, rename or remove a workflow.
 
 1. Read the plan with `pmag --workflow <id> plan show <plan> --json`, the brief with `pmag --workflow <id>
-   brief --json`, and the skills you need in `.claude/skills`: build-edit, and effects with the files it
+   brief --json`, the taste notes with `pmag taste --json`, and the skills you need in `.claude/skills`: build-edit, and effects with the files it
    names.
 2. Match the plan to the tools as section 2 of the pitch skill says. **The plan leads**: never swap a
    planned move for a plain cut or a stock transition because that is easier.

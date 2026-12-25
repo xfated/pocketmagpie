@@ -45,7 +45,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    one sentence what the video is about, the third names the opening, the strongest moment and the last
    picture, with their times. End with what to protect first if time is short.
 6. Only now read what this user likes: `pmag taste list --json`, and every page of
-   `pmag reference parts --json`, which are parts of videos they like, with the sheets of those whose
+   `pmag reference parts --json` (parts of videos they like). Look at the sheets of the parts whose
    `about` could suit these clips. Then read your plan once as a stranger with a thumb over the
    screen, and ask:
    - Does it fit what they like, and does anything go against a dislike, the brief or their own words?

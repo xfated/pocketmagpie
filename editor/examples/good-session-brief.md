@@ -40,7 +40,7 @@ one video.
 > - Mia's birthday, for friends and family.
 > - Must have: Mia, her parents, Jun. Leave out the man in the red cap.
 > - Great moments: real laughs, the cake.
-> - Mode: cinematic. From the teaser: its shape (slow warm details with mixes, then cuts on
+> - Mood: slow and warm, then it kicks in. From the teaser: its shape (slow warm details with mixes, then cuts on
 >   the beat) and its warm look, not its text. Peak on the cake, end on Mia laughing.
 > - 45 s, vertical, `song.m4a`.
 >
@@ -83,7 +83,7 @@ is about. It matches each plan to the tools, and answers:
 
 > Two ideas, both 45 s, vertical. The brief is at the top of each.
 >
-> 1. **Candlelight** (my pick, cinematic). Slow warm details for 12 s, the room filling,
+> 1. **Candlelight** (my pick). Slow warm details for 12 s, the room filling,
 >    then the cake on the drop, ending on Mia laughing. Follows the teaser's shape.
 >
 > | # | Clip and time | What we see | Why | Tools |
@@ -94,7 +94,7 @@ is about. It matches each plan to the tools, and answers:
 > | 11 | m1 c021 96–100 s | Mia blows out the candles | The peak, on the drop | |
 > | 12 | m1 c021 100–104 s | Mia laughing, held | The landing | |
 >
-> 2. **The table** (creative reel). Starts on the loudest laugh, cuts on every beat between
+> 2. **The table**. Starts on the loudest laugh, cuts on every beat between
 >    faces, and slows only for the cake. Uses c021 three times, at different moments.
 >
 > Which one, or a mix?

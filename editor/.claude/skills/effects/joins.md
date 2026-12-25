@@ -1,23 +1,21 @@
 # Joins that need the right two shots
 
-These are showpieces. Each works only between shots that have what it needs, so start from the
-shots and never from the list:
+Use one of these when the plan has such a move. Each works only between shots that have what it needs:
 
-1. Read the "For joins" line of the clip notes (study-clips) for both shots of a cut that
-   matters: a new place, a change of mood, the start of a chorus. Leave ordinary cuts as cuts.
+1. Read the "For joins" line of the clip notes (study-clips) for both shots of the cut.
    A note without that line: look at a still of each shot instead.
-2. Check the **Needs** of a transition against both shots. If one is missing, or the **Not**
-   line fits the video, look for another one or for a chain of simpler recipes.
+2. Check the **Needs** of the transition against both shots. If one is missing, make the plan's move
+   another way, from **The parts** in the effects skill.
 3. Look at one still of each side of the cut (`pmag frames`) and set the numbers from what
    you see: where the horizon, the subject or the colourful line sits. The numbers in the
    recipes are examples.
-4. Use each kind once, unless it returns on purpose. Give it its full length on the
+4. Give it its full length on the
    song: most last 1 to 2 seconds, and the memory wall nearly 3, so each shot needs about half that
    much spare footage past the cut, and the song needs a phrase that carries it, not a run of
    fast hits. The middle of it sits on the cut, so put the cut on the beat that matters.
    `"align": "before"` ends it on the cut, and `"after"` starts it there.
 5. Look at 8 to 12 frames of it before there is a draft (`pmag frames --edit`) against **Look for**. If
-   it fails and one change of settings doesn't fix it, use another recipe.
+   it fails and one change of settings doesn't fix it, make the same move another way.
 
 No transition, effect or matte may leave a tight cluster of small dots or holes on the
 picture, at any moment of it: many people find that sight unpleasant. Use fewer, larger and

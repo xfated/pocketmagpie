@@ -7117,7 +7117,7 @@ def list_tastes(
 ) -> None:
     """Show the kept taste notes, newest first. The list for people is grouped by topic.
 
-    They apply to every folder. Read them before pitching. Where two notes disagree, the
+    They apply to every folder. Read them once a video is planned. Where two notes disagree, the
     newer one holds. --json gives every note, however many there are.
     """
     notes = newest_tastes(kind or [], topic or [])

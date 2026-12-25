@@ -125,9 +125,8 @@ that you can see as a zone is too strong or too hard.
 
 ### Relight a flat landscape
 
-A landscape under a dull or even light can get depth and one place to look. Do it without
-being asked when a shot is flat and stays on screen long enough to be seen, and the pitch has
-room for mood. Leave a shot that is already well lit, or whose flat, bright look is the point.
+A landscape under a dull or even light can get depth and one place to look. Do it when
+the plan or the pitch's look asks for it. Leave a shot that is already well lit, or whose flat, bright look is the point.
 
 1. **Find the light that is there.** Look at `pmag frames` for the brighter side of the sky,
    a sunlit face, a glow in mist or a reflection, and for where the shadows fall. Say it in a
@@ -173,9 +172,7 @@ colours as filmed. Before the first draft:
 
 1. **Light.** `pmag edit grade` without `--clip` sets how dark and how contrasty the reel is, with
    `exposure`, `contrast`, `highlights` and `shadows`: down and stronger for a low sun or a night
-   feel, up and softer for a bright, airy one. What the video is about decides: spring, a beach day
-   or a party in the sun looks brighter than its clips, and a filmed look there comes from soft
-   highlights and few colours. A `colour_map`, a `vignette` and `grain` can also take
+   feel, up and softer for a bright, airy one. The pitch's look decides. A `colour_map`, a `vignette` and `grain` can also take
    light, and `pmag scopes` measures only grades and zones. The draft check measures the finished
    picture (`darker`).
 2. **Colour of the light and of the shadows.** A `colour_map` effect over the whole reel, with

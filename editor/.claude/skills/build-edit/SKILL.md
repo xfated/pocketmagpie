@@ -27,8 +27,8 @@ length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, 
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
 --all` first. Then read the song's `changes` with `pmag song --json`.
 
-Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
-when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
+Place the shots at the plan's times. Where a cut belongs on a change of the song, use the change's `beat`,
+or its `reel` seconds when `beat` is null. A
 change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
 lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
 number of seconds.
@@ -111,9 +111,9 @@ The values here are made up. Only the keys are fixed.
   everything around it. Use the grade skill for both, and for the look of the whole reel: grade
   before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
-  "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out, it is
-  a cut, and a `length` left out is the transition's default. All but `burn` and `dip` need spare footage on both sides of the
-  cut, and `build` says how much is missing. The last shot can only cut
+  "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out,
+  it is a cut, and a `length` left out is the transition's default. All but `burn` and `dip` need spare
+  footage on both sides of the cut, and `build` says how much is missing. The last shot can only cut
   or dip.
   `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
   peak recipe suit only some pairs of shots: read `joins.md` in the effects skill

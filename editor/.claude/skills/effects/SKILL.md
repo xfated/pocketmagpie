@@ -25,7 +25,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
   with the `make` kind and length it gives.
 - To copy a technique from a reference, read `pmag reference <name> --json`: it names the
   tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
-- `pmag fits <clip> --json` says what a clip allows for a move that the plan has, such as a still shot
+- `pmag fits --clip <clip> --json` says what a clip allows for a move that the plan has, such as a still shot
   with a clear subject, the same framing as another shot, or the song's gaps.
 - Read a still's `cut_out` as facts to judge by. A `matte_share` close to 1
   suggests the subject can take **Clones**, **Vanish on the beat**, **Appear on the beat** or
@@ -54,8 +54,8 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## When a sound belongs
 
-The plan, the brief and the taste notes decide which moments get a sound, and none can be right. Each one
-goes with something that the viewer sees. If the clip's own sound is good, keep that.
+The plan, the brief and the taste notes decide which moments get a sound, and no added sound at
+all can be right. Each sound goes with something that the viewer sees. If the clip's own sound is good, keep that.
 
 A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
 The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
@@ -139,7 +139,6 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 
 ### The next shot opens inside this one
-**Iris to a picture**, **Window tiles**, **Grid cells that follow** and all from **Snap-in** to **Drawn on a blank page** put a part of the next scene into this one. The others open the whole next shot.
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off

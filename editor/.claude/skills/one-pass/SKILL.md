@@ -21,7 +21,7 @@ do each step; this one says what changes:
 
 - Ask the starter questions (brief, section 1) that their message doesn't answer, once, together
   with anything below that you must ask. Someone who asked for one video has answered the second.
-- Write it from their message, their taste notes and the settings, and save it with
+- Write it from their message and the settings, not from the taste notes, and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
   their message doesn't support, with `""` (`--paths 0`).

@@ -35,11 +35,11 @@ list holds, so the plan is made by someone who hasn't seen it.
 
 ## 2. Match the plan to the tools
 
-Read the plan with `pmag plan show <id> --json`. The planner has
-already read the taste notes and refined its plan with them. Now open the effects skill, and
-go through the plan move by move. Look up only what the plan needs. For each move write down what makes it: an effect, a recipe, or
-several together. Cut-outs, drawn shapes, mattes, split pictures and animated positions combine
-into most of what a plan can ask for.
+Read the plan with `pmag plan show <id> --json`. The planner has already refined it with the taste
+notes. Read them too (`pmag taste --json`), only to choose what the plan leaves open and to avoid what
+the user dislikes. Then open the effects skill, and go through the plan move by move. For each one write
+down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
+pictures and animated positions combine into most of what a plan can ask for.
 
 - **The plan leads.** When nothing gives a move exactly, build the nearest thing that keeps its
   idea: what turns into what, and what carries the eye. Put what is missing in `needs`, precisely
@@ -86,7 +86,8 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 Keep the idea to a short paragraph and a few bullets.
 
 Save each one with `pmag pitch add '<json>' --json`. It checks the pitch, makes its
-storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes after `--`.
+storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes after `--`. The values here
+are made up. Only the keys are fixed.
 
 ```json
 {
@@ -100,19 +101,18 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   "look": "Candlelight: amber light on faces, the room falls to deep brown, a soft glow round the flames",
   "left_out": "The dancing, which has no steady shots",
   "unsure": "The last shot is a bit shaky",
-  "motifs": [{"name": "warm flash on each chorus downbeat", "tools": ["dip"], "sound": "hit", "returns": "every chorus downbeat", "budget": 4}],
+  "motifs": [{"name": "a flame lights up", "tools": ["glow"], "sound": "hit", "returns": "each chorus", "budget": 3}],
   "accent": "#ffb347",
   "needs": [{"what": "Text that appears word by word", "shots": [2]}],
   "mixes": [],
   "storyboard": [
     {"clip": "c004", "start": 2.0, "end": 5.0, "still": 3.0,
-     "see": "Candles being lit, close", "why": "The hook: warm, quiet",
-     "tools": ["fade"]},
+     "see": "Candles being lit, close", "why": "The hook: warm, quiet"},
     {"clip": "c021", "start": 96.0, "end": 100.0,
      "see": "Mia blows out the candles", "why": "The peak, on the drop",
      "link": "The same candles, now lit and in front of her",
      "text": "Happy birthday", "sound": "The cheer as the candles go out, the song lowered under it",
-     "tools": ["mix"]}
+     "tools": ["text"]}
   ]
 }
 ```
@@ -146,7 +146,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 
 | # | Clip and time | What we see | Why | Tools |
 | -- | -- | -- | -- | -- |
-| 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | fade |
+| 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | glow |
 
 - Every shot must be checked on close stills. `pmag pitch add` refuses a shot whose span
   isn't, and gives the `pmag frames` command that checks it. Check first with

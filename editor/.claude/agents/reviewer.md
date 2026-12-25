@@ -29,7 +29,8 @@ starts with `pmag --workflow <id>`.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
    - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
-     would miss, a draft plainer or other than its plan.
+     would miss, a move plainer than the plan's or different from it, unless the user's words or the brief
+     ruled the planned one out.
    - **Consistent**: lettering or colour that changes when the plan doesn't ask for it.
 5. Look again at each fault you found, and drop it if the frames don't show it.
 
