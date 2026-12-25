@@ -97,7 +97,8 @@ def test_stills_that_finish_out_of_order_stay_in_the_order_of_their_times(
     made = pmag("frames", "c001", "--end", 2, "--count", 3)
     picture = cv2.imread(made["file"])
     middle_row = picture[picture.shape[0] // 2]
-    levels = [middle_row[x].mean() for x in (200, 600, 1000)]
+    middles = [len(middle_row) * n // 6 for n in (1, 3, 5)]
+    levels = [middle_row[x].mean() for x in middles]
     assert len(made["times"]) == 3
     assert levels == sorted(levels)
     assert levels[2] - levels[0] > 100

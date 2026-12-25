@@ -2091,12 +2091,12 @@ def _sheet(
 def _thumbnails(
     moments: list[tuple[Path, float, str]], box: tuple[int, int]
 ) -> list[Picture]:
-    draws = [
-        partial(copy_context().run, _thumbnail, video, time, box)
-        for video, time, _ in moments
-    ]
     with ThreadPoolExecutor() as threads:
-        return list(threads.map(lambda draw: draw(), draws))
+        drawing = [
+            threads.submit(copy_context().run, _thumbnail, video, time, box)
+            for video, time, _ in moments
+        ]
+        return [each.result() for each in drawing]
 
 
 def _cells(
