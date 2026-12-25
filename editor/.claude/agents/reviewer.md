@@ -35,7 +35,7 @@ starts with `pmag --workflow <id>`.
 5. Look again at each fault you found, and drop it if the frames don't show it.
 
 - Say what a good version would look like. A main move that is rough needs a better version, not a
-  smaller one. One that looks forced or silly needs a clean transition instead.
+  smaller one. One that looks forced or silly needs another idea for the same two shots, not a plain cut.
 - Report only what you saw. For each fault: its time, its kind, what the frames show, what a good version
   shows, and `main move` when it is one. Worst first, at most ten. Then the main moves that work and must
   stay as they are. Praise nothing else. When you find no fault, say so, and don't invent one.
