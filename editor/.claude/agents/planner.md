@@ -42,7 +42,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
-   one sentence what the video is about, the third names the opening, the wow and the last
+   one sentence what the video is about, the third names the opening, the strongest moment and the last
    picture, with their times. End with what to protect first if time is short.
 6. Only now read what this user likes: `pmag taste list --json`, and every page of
    `pmag reference parts --json`, which are parts of videos they like, with the sheets of those whose
