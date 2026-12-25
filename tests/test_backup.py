@@ -56,6 +56,8 @@ def fill_home() -> None:
     put(home() / "taste.json", '{"taste": 1}')
     put(home() / "techniques/grid.json", "{}")
     put(home() / "techniques/grid.mp4", b"\x00\x01video")
+    put(home() / "reference-parts/flip.json", "{}")
+    put(home() / "reference-parts/flip.jpg", b"sheet")
     put(home() / "pictures/deep/er/logo.png", b"png")
     put(home() / "models/beats/weights.bin", b"weights")
     put(home() / "fonts/0.ttf", b"font")
@@ -116,6 +118,8 @@ def test_round_trip_into_a_fresh_home(tmp_path):
         "home/taste.json",
         "home/techniques/grid.json",
         "home/techniques/grid.mp4",
+        "home/reference-parts/flip.json",
+        "home/reference-parts/flip.jpg",
         "home/pictures/deep/er/logo.png",
         "home/config.json",
         "chat/abc.jsonl",

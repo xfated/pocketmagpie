@@ -140,6 +140,11 @@ scenic reel. Each workflow has its own brief (with the inspiration video it foll
 pitches, cut and drafts. The reference videos you added, and what was seen in your clips, are
 shared, so nothing is watched or measured twice.
 
+Claude can also keep the best parts of a video you like, such as how one shot turns into the next,
+as examples for every folder. Each is a sheet of stills and a few words, with no video, in
+`~/.pocketmagpie/reference-parts`. `pmag reference parts` lists them, and
+`pmag reference forget <name>` removes one.
+
 To make a second video, choose **Make another video** on the page's home, or ask Claude. The name
 beside your trip then shows the open workflow: choose it to switch or to start more. In the `pmag`
 pane beside the chat, `/workflow new "Grand scenic"` makes one (add `--copy` to start from where you
@@ -545,7 +550,7 @@ shell pane beside Claude has closed, `pmag chat` opens it again before it takes 
 ## Move to another Mac
 
 Everything you made or kept in PocketMagpie, such as your taste, songs, sounds, pictures, LUTs,
-saved techniques, lives in `~/.pocketmagpie`. The chats with Claude are kept by Claude Code in
+saved techniques, parts of reference videos, lives in `~/.pocketmagpie`. The chats with Claude are kept by Claude Code in
 `~/.claude/projects`. To take it all with you:
 
 1. On the old Mac, run `pmag export`. It writes `~/Downloads/pocketmagpie-<date>.zip`.
@@ -643,7 +648,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
-| `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
+| `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |
