@@ -14,7 +14,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 - Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
   carries motion across a cut, a flash marks a beat, a tile change says "another place, same
-  trip". A clean transition that fits both shots is enough for most joins.
+  trip". Use different ones: the same move at every join gets boring.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
 - Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
@@ -102,8 +102,7 @@ look for. Read the files of all the recipes you mean to use in one go.
 For a chain that the plan has, look for what the shot
 leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
 start the next thing from exactly that, in the same place, at the same speed. A chain works
-best from something worth looking at, and stops once it has landed. If the shots offer nothing, use
-a plain cut. Such as:
+best from something worth looking at, and stops once it has landed. Such as:
 
 - **A move goes on.** A bird, a train or a pan leaves one way: a push with blur the same way, then a
   shot that moves that way, its `speed` keyed from fast to normal as it lands.
@@ -182,7 +181,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 
 ### The next shot opens inside this one
-Only when the user asks for one of these or for something creative, because putting one scene inside another easily looks forced.
+**Iris to a picture**, **Window tiles**, **Grid cells that follow** and all from **Snap-in** to **Drawn on a blank page** are only for a user who asks for it or for something creative, because they easily look forced. The others open the whole next shot and are for any video.
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
@@ -235,7 +234,7 @@ Read `cut-outs.md` first.
 - **Title behind branches or steel**: big words in the sky behind a bridge, trees or masts. From a clear sky
 - **Title inside a window**: words behind a mirror, a shop window or a car window
 - **Bars close behind the subject**: cinema bars shut while the subject stays in front. They can open again in a later shot
-- **New places behind a person**: strips of other shots replace the background while the person stays. Leaves them in a new place
+- **New places behind a person**: strips of other shots replace the background while the person stays. Only for a user who asks for it or for something creative. Leaves them in a new place
 - **Cut-out on a colour**: the subject alone on a flat colour. Leaves a plain colour that the next shot can start from
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place

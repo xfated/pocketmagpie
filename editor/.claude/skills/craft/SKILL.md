@@ -29,10 +29,11 @@ What looks current changes, and what you learned has a date. Take it first from 
 shows you: their references, the techniques they saved, the drafts they picked and their newest
 taste notes. When nothing there tells you, ask for a video they like when you show the draft.
 
-**Clean and catchy.** Whole shots, cool transitions between them on the beat, and a pace that keeps
-people watching. Put the boldness into which shots you choose, how long they run and how one moves
-into the next. Cropping one scene into another, or pasting a thing from one place into another, looks forced
-or silly. Do it only when the user asks for it, or for something creative (get-creative).
+**Clean and catchy, not plain.** Clean is about the shots: each plays whole. The invention goes
+between them: transitions that start from what these two shots hold, each different from the last,
+on the beat. A row of good shots with little happening between them is boring. Don't crop one scene
+into another, or paste a thing from one place into another, unless the user asks for it or for
+something creative (get-creative): it looks forced or silly.
 
 ## Story
 
@@ -59,7 +60,7 @@ Each shot hands something to the next, so the reel reads as one thought and not 
 
 A match of shapes works only when a viewer sees it at phone size without being told: the same
 clear outline, about as big and in about the same place in both shots. When you have to look
-for it on the sheet, link the two shots another way and use a plain cut.
+for it on the sheet, link the two shots another way.
 
 **One thread through the whole video.** A video feels like one hand made it when one thing from
 this footage runs through it: a light, a colour, a shape, a line, a movement, a person, an object
@@ -75,7 +76,7 @@ or the title itself. The viewer meets it early, meets it again changed, and find
 
 **Chain moves** only where the plan has a chain, in which each move leaves something on the screen
 that the next one starts from (effects, **Chains**). End it as soon as it has landed, and hold a shot
-before or after. If it feels forced, use a clean transition instead.
+before or after. If it feels forced, invent another transition for these shots.
 
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment
@@ -217,8 +218,7 @@ The table shows how each mode usually leans, not what it must do.
 | Look | A strong, even grade, wide formats | Bold, can change by part | Natural, matched |
 | Text | Few words, a title | Words on beats | Names or none |
 
-Simple is a real choice, not a lesser one. Pick it when the moments are strong on their
-own.
+Pick simple when the user asks for a simple or calm video.
 
 ## From a reference
 

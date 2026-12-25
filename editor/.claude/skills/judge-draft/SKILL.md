@@ -160,7 +160,7 @@ run `pmag vet --json` until `left` is 0.
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
   the video still looks like it came from a phone, grade again (grade, "The look").
 - It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated, unfinished, forced or silly, and fix it.
+  template, dated, unfinished, boring, forced or silly, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
 - Each transition, zoom and effect does something for its shot that you can name. A trick
@@ -182,7 +182,8 @@ small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.
 - **Repair a main move before you give it up.** Try another way to make the same move first (effects). When
-  none works, or when the move itself looks forced or silly, put a clean transition there and tell the user.
+  none works, or when the move itself looks forced or silly, invent another one for these two shots that
+  you can make well, and tell the user. A plain cut there is no fix.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then
   show the draft. Two reviews are enough.
