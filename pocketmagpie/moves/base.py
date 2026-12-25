@@ -39,6 +39,13 @@ class View(NamedTuple):
     pose_on_frame: Callable[[int], Pose]
 
 
+class Extent(NamedTuple):
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+
 class Use(State):
     move: str
     settings: dict[str, Any]
@@ -188,6 +195,30 @@ def _composed(poses: list[Pose], size: tuple[float, float]) -> tuple[float, ...]
     return left, top, scale, cos, sin
 
 
+def seen(
+    uses: Sequence[Use],
+    crop: tuple[float, float],
+    working: tuple[float, float],
+    fps: float,
+    frames: range,
+) -> list[Extent]:
+    views = _views(uses, Canvas(round(crop[0]), round(crop[1]), fps, 0, 0))
+    width, height = working
+    found = []
+    for frame in frames:
+        view = _composed([v.pose_on_frame(frame) for v in views], working)
+        across, down = zip(*_corners(view, working), strict=True)
+        found.append(
+            Extent(
+                min(across) / width,
+                min(down) / height,
+                max(across) / width,
+                max(down) / height,
+            )
+        )
+    return found
+
+
 def edges(
     uses: Sequence[Use], shape: tuple[float, float], fps: float, frames: int
 ) -> list[tuple[Seconds, Seconds]]:
@@ -207,14 +238,24 @@ def edges(
     return [(run[0] / fps, (run[-1] + 1) / fps) for run in runs]
 
 
-def _shows_edge(view: tuple[float, ...], shape: tuple[float, float]) -> bool:
+def _corners(
+    view: tuple[float, ...], shape: tuple[float, float]
+) -> list[tuple[float, float]]:
     width, height = shape
     left, top, scale, cos, sin = view
-    slack = EDGE_TOLERANCE * max(width, height)
+    found = []
     for sign_x, sign_y in CORNERS:
         dx, dy = sign_x * width / 2, sign_y * height / 2
         x = left + scale * (cos * dx + sin * dy)
         y = top + scale * (-sin * dx + cos * dy)
-        if not -slack <= x <= width + slack or not -slack <= y <= height + slack:
-            return True
-    return False
+        found.append((x, y))
+    return found
+
+
+def _shows_edge(view: tuple[float, ...], shape: tuple[float, float]) -> bool:
+    width, height = shape
+    slack = EDGE_TOLERANCE * max(width, height)
+    return any(
+        not -slack <= x <= width + slack or not -slack <= y <= height + slack
+        for x, y in _corners(view, shape)
+    )

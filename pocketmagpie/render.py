@@ -4,22 +4,23 @@ import math
 import os
 import re
 import wave
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import (
     AbstractContextManager,
+    ExitStack,
     contextmanager,
     nullcontext,
     suppress,
 )
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event
+from threading import Condition, Event, Lock
 from typing import NamedTuple
 
 import numpy as np
@@ -66,7 +67,14 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.layers import paint
-from pocketmagpie.machines import cancellable, job, render_holder, turn_at_rendering
+from pocketmagpie.machines import (
+    PieceCount,
+    cancellable,
+    counting_pieces,
+    job,
+    render_holder,
+    turn_at_rendering,
+)
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -394,11 +402,14 @@ def _rendered_now(
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
         inputs = render_inputs(folder, cut)
-        for name in names:
-            path, warning = render_cut(folder, cut, name, check, final=final)
-            paths.append(path)
-            warnings += warning
-            warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        with counting_pieces(step, len(names)) as count:
+            for name in names:
+                path, warning = render_cut(
+                    folder, cut, name, check, final=final, count=count
+                )
+                paths.append(path)
+                warnings += warning
+                warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         warnings += [
             each.text
             for each in soft_zooms(
@@ -457,6 +468,7 @@ def render_cut(
     final: bool,
     into: Path | None = None,
     trial: bool = False,
+    count: PieceCount | None = None,
 ) -> tuple[Path, list[str]]:
     _require_render_tools(cut)
     song = song_path(folder)
@@ -474,8 +486,15 @@ def render_cut(
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
-    in_turn = final or reel_plan.reads_finished_shots()
-    with nullcontext() if in_turn else _segments_in_parallel(folder) as make:
+    one_made = count.one_made if count else _not_counted
+    if count:
+        count.next_video(reel_plan.piece_count())
+    drawing = (
+        nullcontext(partial(_make_and_count, one_made))
+        if reel_plan.reads_finished_shots()
+        else _segments_in_parallel(folder, one_made)
+    )
+    with drawing as make:
         segments = _segments_of_the_reel(reel_plan, make)
     card_frames = 0
     if found.signoff.end_card and not trial:
@@ -672,6 +691,10 @@ class _ReelPlan(NamedTuple):
             )
             for each in shown
         )
+
+    def piece_count(self) -> int:
+        shots = range(len(self.shoot.cut.clips))
+        return sum(len(self.pieces_of_shot(n)) for n in shots) + len(self.windows)
 
     def shots_up_to(self, number: int) -> tuple[transitions.Finished, ...]:
         finished = []
@@ -959,12 +982,134 @@ def _frames_to_pick_the_same_picture(
     return max(1, math.ceil(_reel_frames_a_picture(shown, file, fps) - 0.5))
 
 
+# Peaks measured with /usr/bin/time on ffmpeg 6.1, on finals of 4K HLG clips into
+# 1080x1920: 0.83 GiB for a shot, 1.24 GiB for a mix of two, and 1.8 and 2.2 GiB for
+# slowed shots that made pictures of 1080x1920 and 1456x2240.
+FFMPEG_BYTES = 400 * 1024**2
+BYTES_A_SOURCE_PIXEL = 60
+BYTES_A_MADE_PIXEL = 500
+MEMORY_SHARE_OF_ALL_RENDERS = 0.8
+LOOK_FOR_A_STOP_SECONDS = 0.2
+
+
+def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
+    read = sum(map(math.prod, sources))
+    made = sum(
+        int(width) * int(height)
+        for text in filters
+        for width, height in timing.MADE_SIZE.findall(text)
+    )
+    return FFMPEG_BYTES + BYTES_A_SOURCE_PIXEL * read + BYTES_A_MADE_PIXEL * made
+
+
+def budget_of_this_machine(renders_at_once: int) -> float:
+    total = health.total_memory()
+    if not total:
+        return math.inf
+    return total * MEMORY_SHARE_OF_ALL_RENDERS / renders_at_once
+
+
+class NotStarted(Exception): ...
+
+
+class MemoryBudget:
+    def __init__(self, size: float) -> None:
+        self.size = size
+        self.condition = Condition()
+        self.waiting: deque[object] = deque()
+        self._taken: list[int] = []
+        self._closed = False
+        self._makers = 0
+        self._making_lock = Lock()
+        self._turn = ExitStack()
+
+    def close(self) -> None:
+        with self.condition:
+            self._closed = True
+            self.condition.notify_all()
+
+    def _has_room_for(self, need: int) -> bool:
+        return not self._taken or sum(self._taken) + need <= self.size
+
+    @contextmanager
+    def holding(self, need: int) -> Iterator[None]:
+        ticket = object()
+        with self.condition:
+            self.waiting.append(ticket)
+            self.condition.notify_all()
+            try:
+                while self.waiting[0] is not ticket or not self._has_room_for(need):
+                    tools.stop_if_asked()
+                    if self._closed:
+                        raise NotStarted
+                    self.condition.wait(LOOK_FOR_A_STOP_SECONDS)
+                self._taken.append(need)
+            finally:
+                self.waiting.remove(ticket)
+                self.condition.notify_all()
+        try:
+            yield
+        finally:
+            with self.condition:
+                self._taken.remove(need)
+                self.condition.notify_all()
+
+    @contextmanager
+    def making_pictures(self, folder: Folder) -> Iterator[None]:
+        with self._making_lock:
+            if not self._makers:
+                self._turn.enter_context(_turn_at_making_pictures(folder))
+            self._makers += 1
+        try:
+            yield
+        finally:
+            with self._making_lock:
+                self._makers -= 1
+                if not self._makers:
+                    self._turn.close()
+
+
+_budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
+_needed: ContextVar[int] = ContextVar("memory_needed", default=0)
+
+
+def _memory_for(need: int) -> AbstractContextManager[None]:
+    budget = _budget.get()
+    return budget.holding(need) if budget else nullcontext()
+
+
+def _not_counted() -> None:
+    pass
+
+
+def _make_and_count(
+    one_made: Callable[[], None],
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
+    output = _make_segment(folder, made, sources, options, timeout)
+    one_made()
+    return output
+
+
+def _count_if_made(one_made: Callable[[], None], rendering: Future[Path]) -> None:
+    if not rendering.cancelled() and not rendering.exception():
+        one_made()
+
+
 @contextmanager
-def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
+def _segments_in_parallel(
+    folder: Folder, one_made: Callable[[], None] = _not_counted
+) -> Iterator[SegmentMaker]:
     settings = folder_settings(folder).health
     started: dict[Path, Future[Path]] = {}
     stopped = tools.stop.get() or Event()
     outer_stop = tools.stop.set(stopped)
+    budget = MemoryBudget(budget_of_this_machine(settings.renders_at_once))
+    outer_budget = _budget.set(budget)
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) // 2)) as threads:
 
         def make(
@@ -986,6 +1131,7 @@ def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
                     options,
                     timeout,
                 )
+            started[output].add_done_callback(partial(_count_if_made, one_made))
             return output
 
         try:
@@ -997,9 +1143,11 @@ def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
             # take that for a failure and render its shot again.
             if not isinstance(error, Exception):
                 stopped.set()
+            budget.close()
             threads.shutdown(cancel_futures=True)
             raise
         finally:
+            _budget.reset(outer_budget)
             tools.stop.reset(outer_stop)
 
 
@@ -1081,6 +1229,7 @@ def _pictures_made_once(
         speed,
         filters,
         reading.frames,
+        picture_size,
     )
     playback = playback._replace(making_run_up=0, between_starts_at=reading.first)
     return playback, between
@@ -1091,6 +1240,9 @@ def _with_pictures_between(
 ) -> compose.Layer:
     inset = layer.inset
     if inset.steady or inset.paint or not layer.playback.making_run_up:
+        return layer
+    cut_by_its_picture = inset.matte and mattes.made_from_the_picture(inset.matte.matte)
+    if inset.fill and not cut_by_its_picture:
         return layer
     playback, between = _pictures_made_once(
         folder,
@@ -2774,7 +2926,18 @@ def _make_fed_segment(
         for each in fed:
             if each.between:
                 _make_pictures_between(folder, each.between)
-    return (make or _make_segment)(folder, made, seeking, options, timeout)
+    sizes = [_size_read(folder, each, final) for each in fed]
+    reset = _needed.set(memory_needed(sizes, options))
+    try:
+        return (make or _make_segment)(folder, made, seeking, options, timeout)
+    finally:
+        _needed.reset(reset)
+
+
+def _size_read(folder: Folder, fed: compose.Fed, final: bool) -> tuple[int, int]:
+    if fed.between:
+        return fed.between.size
+    return compose.source_size(folder, fed.file, reads_original(fed.file, final))
 
 
 def _end_card(
@@ -2839,7 +3002,8 @@ def _play_into(
         timeout=timeout,
         while_working=True,
     )
-    _play(folder, make, sources, options)
+    with _memory_for(_needed.get()):
+        _play(folder, make, sources, options)
     return output
 
 
@@ -2861,7 +3025,8 @@ def _make_pictures_between(folder: Folder, between: compose.PicturesBetween) -> 
         *("-c:v", "ffv1", "-g", "1"),
         *("-frames:v", str(between.frames)),
     ]
-    _play(folder, make, [(between.source, between.start, between.speed)], options)
+    with _memory_for(memory_needed([between.size], [between.filters])):
+        _play(folder, make, [(between.source, between.start, between.speed)], options)
 
 
 def _measure(
@@ -2879,17 +3044,22 @@ def _measure(
             *("-vf", stabilising.measuring_filters(result)),
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
-        _play(
-            folder,
-            partial(
-                run_tool,
-                "ffmpeg",
-                timeout=stabilising.measuring_timeout,
-                while_working=True,
-            ),
-            [(source, start, stabilising.speed)],
-            options,
-        )
+        with _memory_for(memory_needed(_measured_sizes(stabilising), options)):
+            _play(
+                folder,
+                partial(
+                    run_tool,
+                    "ffmpeg",
+                    timeout=stabilising.measuring_timeout,
+                    while_working=True,
+                ),
+                [(source, start, stabilising.speed)],
+                options,
+            )
+
+
+def _measured_sizes(stabilising: Stabilising) -> list[tuple[int, int]]:
+    return [stabilising.picture_size] if stabilising.picture_size else []
 
 
 def _measure_against_held(
@@ -2952,8 +3122,8 @@ def _tracked_pictures(
     return pictures.reshape(-1, height, width)
 
 
-# Making pictures from a 4K clip took 3.9 GB in one ffmpeg, against 0.3 GB without.
-# So the renders of a folder take turns at it.
+# Making pictures takes about twice the memory of drawing without, so the renders of a
+# folder take turns at it.
 @contextmanager
 def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
     lock = folder.state / "stamps/making-pictures.lock"
@@ -2976,7 +3146,9 @@ def _play[Made](
         seeking += [*decoder(), "-ss", jump_to, "-i", path]
         held.append(held_start)
     making = any(timing.MAKING_FILTER in option for option in options)
-    with _turn_at_making_pictures(folder) if making else nullcontext():
+    budget = _budget.get()
+    turn = budget.making_pictures if budget else _turn_at_making_pictures
+    with turn(folder) if making else nullcontext():
         return _play_or_from_the_start(folder, make, seeking, sources, options, held)
 
 

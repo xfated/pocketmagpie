@@ -6,10 +6,11 @@ import cv2
 import numpy as np
 import pytest
 from helpers import disc_clip, pmag, song_and_lengths
+from test_inset_tones import BRIGHT
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
-from pocketmagpie import timing
+from pocketmagpie import compose, render, timing
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
@@ -59,6 +60,31 @@ def drafted(*clips, insets=()):
     pmag("build", json.dumps({"clips": list(clips), "insets": list(insets)}))
     made = pmag("render", "--draft")
     return Path(made["files"][0]), made["warnings"]
+
+
+def test_no_pictures_are_made_for_a_slow_inset_that_shows_one_flat_colour(
+    folder, monkeypatch
+):
+    options_used = []
+    make_segment = render._make_segment
+
+    def spy(folder, made, sources, options, timeout):
+        options_used.extend(options)
+        return make_segment(folder, made, sources, options, timeout)
+
+    monkeypatch.setattr(render, "_make_segment", spy)
+    drafted(shot(), insets=[full_frame_inset(speed=0.5, fill="white")])
+    assert options_used
+    assert timing.MAKING_FILTER not in " ".join(options_used)
+    assert not (folder.state / "cache/between").exists()
+
+
+def test_a_slow_flat_inset_cut_by_its_tones_has_its_pictures_made_once(folder):
+    drafted(
+        shot(),
+        insets=[full_frame_inset(speed=0.5, fill="white", matte=BRIGHT)],
+    )
+    assert len(list((folder.state / "cache/between").glob("*.mkv"))) == 1
 
 
 def moves_evenly(edges, expected_step):
@@ -198,3 +224,35 @@ def test_stills_and_drafts_make_the_pictures_of_a_slow_inset_once(folder):
     drafted(*under, insets=[inset])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
+
+
+def final_pictures(clip):
+    drafted(clip)
+    [video] = pmag("render", "--final")["files"]
+    reader, pictures = cv2.VideoCapture(video), []
+    while (read := reader.read())[0]:
+        pictures.append(read[1].astype(int))
+    Path(video).unlink()
+    return np.array(pictures)
+
+
+def framed(**settings):
+    return {"moves": [{"move": "frame", "settings": settings}]}
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [framed(zoom=3, x=0.4), framed(zoom=2, x=0.2, rotation=20), framed(zoom=2, x=0)],
+    ids=["zoomed", "turned", "past the edge"],
+)
+def test_making_only_the_seen_part_shows_what_making_it_all_does(
+    folder, monkeypatch, moved
+):
+    clip = shot(speed=0.5, **moved)
+    seen_part = final_pictures(clip)
+    monkeypatch.setattr(compose, "_trim", lambda whole, *_: compose.Trim(whole))
+    shutil.rmtree(folder.state / "cache/segments")
+    all_of_it = final_pictures(clip)
+    difference = np.abs(seen_part - all_of_it)
+    assert difference.mean() < 0.5
+    assert np.percentile(difference, 99.9) < 12

@@ -92,6 +92,57 @@ class Job(Record):
     step: str
 
 
+class Pieces(State):
+    step: str
+    done: int
+    total: int
+
+
+def _pieces_path(step: Step) -> Path:
+    return step.stamps / "render-pieces.json"
+
+
+def pieces_made(step: Step) -> Pieces | None:
+    path = _pieces_path(step)
+    try:
+        found = Pieces.load(path)
+    except UserError:
+        return None
+    return found if found.step == step.name else None
+
+
+class PieceCount:
+    def __init__(self, step: Step, videos: int) -> None:
+        self._step = step
+        self._videos_left = videos
+        self._done = self._total = 0
+        self._lock = threading.Lock()
+
+    def next_video(self, pieces: int) -> None:
+        with self._lock:
+            self._total = self._done + pieces * self._videos_left
+            self._videos_left -= 1
+            self._save()
+
+    def one_made(self) -> None:
+        with self._lock:
+            self._done += 1
+            self._save()
+
+    def _save(self) -> None:
+        found = Pieces(step=self._step.name, done=self._done, total=self._total)
+        found.save(_pieces_path(self._step))
+
+
+@contextmanager
+def counting_pieces(step: Step, videos: int) -> Iterator[PieceCount]:
+    _pieces_path(step).unlink(missing_ok=True)
+    try:
+        yield PieceCount(step, videos)
+    finally:
+        _pieces_path(step).unlink(missing_ok=True)
+
+
 def approvals(folder: Folder) -> list[Approval]:
     lines = Approval.load_lines(folder.state / APPROVALS_FILE)
     return [
