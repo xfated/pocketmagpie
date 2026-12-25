@@ -1,7 +1,7 @@
 from itertools import pairwise
 from typing import NamedTuple
 
-from pocketmagpie.keys import Key, joined_smoothly, value_at
+from pocketmagpie.keys import Key, joined_smoothly, piece_in_force, value_at
 from pocketmagpie.state import Seconds
 
 type Speed = float | list[Key]
@@ -161,21 +161,14 @@ def on_reel_frames(retimed: str, fps: float, *, making: bool) -> str:
     return f"{HELD_FOR_THE_LAST},setpts={retimed},{made},fps={fps}:start_time=0,"
 
 
-def _tree(pieces: list[tuple[float, float, float]], low: int, high: int) -> str:
-    if high - low == 1:
-        clip_start, reel_start, slope = pieces[low]
-        return f"{reel_start:.6f}+(T-{clip_start:.6f})*{slope:.9f}"
-    middle = (low + high) // 2
-    return (
-        f"if(lt(T,{pieces[middle][0]:.6f}),"
-        f"{_tree(pieces, low, middle)},{_tree(pieces, middle, high)})"
-    )
-
-
 def retime(
     speed: Speed, first: int, frames: int, fps: float, reverse: bool = False
 ) -> str:
     if not isinstance(speed, list):
         return f"PTS/{speed}"
     pieces = _pieces(speed, first, max(1, frames), fps, reverse)
-    return f"'({_tree(pieces, 0, len(pieces))})/TB'"
+    on_reel = [
+        (clip_start, f"{reel_start:.6f}+(T-{clip_start:.6f})*{slope:.9f}")
+        for clip_start, reel_start, slope in pieces
+    ]
+    return f"'({piece_in_force(on_reel, 'T')})/TB'"
