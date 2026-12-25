@@ -330,7 +330,7 @@ def test_one_bad_frame_of_the_cut_out_does_not_shake_the_background():
 
 def test_a_steady_motion_is_followed_exactly_also_at_both_ends():
     middles = [(3.0 + 2.5 * n, 40.0 - n) for n in range(FRAMES)]
-    assert np.allclose(aperture._smoothed_in_time(middles, FPS), middles)
+    assert np.allclose(aperture._on_a_line_through_neighbours(middles, FPS), middles)
 
 
 def test_a_cached_join_does_not_work_out_the_opening_again(tmp_path, monkeypatch):
@@ -368,3 +368,10 @@ def test_a_recipe_does_not_bring_the_object_of_an_old_clip():
     kept, [dropped] = recipe_apply._lay_thens({30: then}, [(0, 30), (30, 60)], FPS)
     assert not kept
     assert "new object" in dropped.why
+
+
+def test_a_speck_left_of_the_object_is_refused_as_not_on_the_picture():
+    speck = np.zeros((HEIGHT, WIDTH), bool)
+    speck[40, 40:42] = True
+    with pytest.raises(UserError, match="not on the picture"):
+        aperture.opening([disc(), speck], [0, 1], FPS, rim=0, neck=0.12)

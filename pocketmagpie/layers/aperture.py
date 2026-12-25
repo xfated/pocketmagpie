@@ -99,7 +99,8 @@ def _smoothed(shape: Shape) -> Shape:
 
 def _cleaned(mask: Shape, neck: float, at: Seconds) -> Shape:
     shape = _filled(_largest(mask))
-    if not shape.any():
+    cleaned = _smoothed(_without_what_hangs_on(shape, neck))
+    if not cleaned.any():
         raise UserError(
             f"through: the object is not on the picture {at:.2f} s into the join. "
             "Fix: point object.at at it as it is at the cut-out command's --start, "
@@ -113,7 +114,7 @@ def _cleaned(mask: Shape, neck: float, at: Seconds) -> Shape:
             "it has no closed shape to open. Fix: an object that is seen whole, or "
             "an earlier or later moment of it"
         )
-    return _smoothed(_without_what_hangs_on(shape, neck))
+    return cleaned
 
 
 def _signed_distance(shape: Shape) -> Field:
@@ -136,8 +137,7 @@ def _moved(field: Field, across: float, down: float) -> Field:
     )
 
 
-def _smoothed_in_time(middles: list[Point], fps: float) -> list[Point]:
-    """A weighted line through the neighbours, so a steady motion doesn't lag."""
+def _on_a_line_through_neighbours(middles: list[Point], fps: float) -> list[Point]:
     if len(middles) < 2:
         return middles
     sigma = MIDDLES_STEADIED_OVER * fps
@@ -248,7 +248,7 @@ def opening(
 ) -> Opening:
     height, width = masks[0].shape
     shapes = [_cleaned(mask, neck, number / fps) for number, mask in enumerate(masks)]
-    middles = _smoothed_in_time([_middle(shape) for shape in shapes], fps)
+    middles = _on_a_line_through_neighbours([_middle(shape) for shape in shapes], fps)
 
     @lru_cache(maxsize=2 * _reach(fps) + 1)
     def field(number: int) -> Field:
