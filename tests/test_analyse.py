@@ -14,9 +14,10 @@ from pocketmagpie import analyse, pipeline
 from pocketmagpie.analyse import Features, Scores, best_windows
 from pocketmagpie.cli import app
 from pocketmagpie.framing import Subject
+from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, Video, scan
-from pocketmagpie.state import MotionSettings, open_folder
-from pocketmagpie.tools import find_tool
+from pocketmagpie.state import MotionSettings, UserError, open_folder
+from pocketmagpie.tools import ToolError, find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -196,6 +197,25 @@ def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
 
     assert together == alone
     assert (looks_alone, looks_together) == (4, 2)
+
+
+def test_a_damaged_proxy_is_named_whichever_read_finds_it(folder, monkeypatch):
+    pmag("proxies")
+    proxies = {file.clip: analyse.proxy_path(folder, file) for file in clips(folder)}
+    whole = proxies["c002"].read_bytes()
+    proxies["c002"].write_bytes(b"damaged")
+    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+        analyse.analyse(folder)
+    proxies["c002"].write_bytes(whole)
+
+    def fails_on_the_second_clip(proxy, file):
+        if file.clip == "c002":
+            raise ToolError("cut off")
+        yield np.zeros((180, 320, 3), np.uint8)
+
+    monkeypatch.setattr(analyse, "pictures_per_second", fails_on_the_second_clip)
+    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+        analyse.analyse(folder)
 
 
 def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
