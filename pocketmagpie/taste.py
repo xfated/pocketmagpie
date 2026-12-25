@@ -73,10 +73,15 @@ class Undone(NamedTuple):
     gone: str | None
 
 
+class NotCompared(UserError):
+    def __init__(self, notes: list[Taste]) -> None:
+        super().__init__("Not kept yet. Fix: compare it with the notes there are")
+        self.notes = notes
+
+
 class Added(NamedTuple):
     made: Taste
     replaced: list[str]
-    same_topic: list[Taste]
 
 
 def _path() -> Path:
@@ -198,6 +203,8 @@ def add_taste(
     topic: str,
     source: str | None = None,
     replaces: Sequence[str] = (),
+    *,
+    is_compared: bool = True,
 ) -> Added:
     checked_kind = _one_kind(kind)
     checked_topic = _one_topic(topic)
@@ -212,7 +219,9 @@ def add_taste(
         if same and same.kind != checked_kind:
             raise _opposite(same, checked_kind)
         if same and not gone:
-            return Added(same, [], [])
+            return Added(same, [])
+        if saved.tastes and not gone and not is_compared:
+            raise NotCompared(saved.tastes)
         now = datetime.now().astimezone()
         made = same
         if made is None:
@@ -233,10 +242,7 @@ def add_taste(
         saved.replaced |= dict.fromkeys(gone, made.id)
         _move_to_removed(saved, gone, now, made.id, made is not same)
         saved.save(_path())
-    others = [
-        each for each in saved.tastes if each.topic == made.topic and each is not made
-    ]
-    return Added(made, gone, others)
+    return Added(made, gone)
 
 
 def merge_tastes(

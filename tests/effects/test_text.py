@@ -363,6 +363,14 @@ def test_times_that_do_not_fit_the_pieces_are_refused(tmp_path, drawn, change, m
     assert drawn == []
 
 
+def test_a_saved_edit_with_clashing_times_is_refused_when_drawn(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=100)
+    settings = effects.check("text", {**WORDS, "times": [0]}) | {"gap": 0.1}
+    with pytest.raises(UserError, match="times replaces gap"):
+        effects.EFFECTS["text"].make(on, **settings)
+    assert drawn == []
+
+
 def test_with_times_the_time_check_counts_to_the_last_time(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=30)
     words = {"words": "a b", "piece": "word", "in_time": 0.2, "out_time": 0.2}

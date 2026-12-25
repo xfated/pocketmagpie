@@ -49,6 +49,14 @@ class HardMove(NamedTuple):
 class SavedMoves(State):
     drawn: dict[str, str] = Field(default_factory=dict)
     viewed: list[str] = Field(default_factory=list)
+    drawn_moves: dict[str, str] = Field(default_factory=dict)
+    too_few: list[str] = Field(default_factory=list)
+
+
+class ShownMoves(NamedTuple):
+    drawn: dict[str, str]
+    too_few: list[str]
+    keys_of_the_edit: set[str]
 
 
 class Finding(State):
@@ -234,20 +242,44 @@ def _saving(folder: Folder) -> Iterator[SavedMoves]:
         saved.save(folder.artifacts / HARD_MOVES)
 
 
-def shown_by(folder: Folder, cut: Revision, frames: Sequence[int]) -> list[str]:
-    return [
-        stretch.key
-        for move in hard_moves(folder, cut)
-        for stretch in move.stretches
-        if shows(frames, stretch.move, move.fps)
-    ]
+def _keys_of(moves: list[HardMove]) -> set[str]:
+    return {stretch.key for move in moves for stretch in move.stretches}
 
 
-def note_drawn(folder: Folder, keys: list[str], sheet: str) -> None:
-    if not keys:
+def shown_by(folder: Folder, cut: Revision, frames: Sequence[int]) -> ShownMoves:
+    moves = hard_moves(folder, cut)
+    shown = ShownMoves({}, [], _keys_of(moves))
+    for move in moves:
+        for stretch in move.stretches:
+            if shows(frames, stretch.move, move.fps):
+                shown.drawn[stretch.key] = move.place.what
+            elif any(frame in stretch.move for frame in frames):
+                shown.too_few.append(stretch.key)
+    return shown
+
+
+def _without_drawn_again(
+    drawn_moves: dict[str, str], shown: ShownMoves
+) -> dict[str, str]:
+    drawn_now = shown.drawn.values()
+    return {
+        key: what
+        for key, what in drawn_moves.items()
+        if key in shown.keys_of_the_edit or what not in drawn_now
+    }
+
+
+def note_drawn(folder: Folder, shown: ShownMoves, sheet: str) -> None:
+    if not shown.drawn and not shown.too_few:
         return
     with _saving(folder) as saved:
-        saved.drawn |= dict.fromkeys(keys, sheet)
+        saved.drawn |= dict.fromkeys(shown.drawn, sheet)
+        saved.drawn_moves = _without_drawn_again(saved.drawn_moves, shown) | shown.drawn
+        saved.too_few = [
+            key
+            for key in dict.fromkeys([*saved.too_few, *shown.too_few])
+            if key not in shown.drawn
+        ]
 
 
 def _still_drawn(saved: SavedMoves) -> dict[str, str]:
@@ -291,13 +323,34 @@ def _moves_without(moves: list[HardMove], done: Collection[str]) -> list[HardMov
     ]
 
 
-def _draw_them(undrawn: list[HardMove]) -> str:
+def _changed_since_drawn(saved: SavedMoves, moves: list[HardMove]) -> set[str]:
+    current = _keys_of(moves)
+    return {what for key, what in saved.drawn_moves.items() if key not in current}
+
+
+def _why_undrawn(move: HardMove, too_few: Collection[str], changed: set[str]) -> str:
+    if any(each.key in too_few for each in move.stretches):
+        return ": its stills were too few or too far apart"
+    if move.place.what in changed:
+        return (
+            ": an earlier one was drawn, but the move, the shots under it or the "
+            "edit's settings, such as its look, have changed since"
+        )
+    return ""
+
+
+def _draw_them(
+    undrawn: list[HardMove], too_few: Collection[str], changed: set[str]
+) -> str:
     stretches = [each for move in undrawn for each in move.stretches]
     commands = "; ".join(drawing_commands(stretches, undrawn[0].fps))
     return "\n".join(
         [
-            "Nobody has drawn these hard moves, and a first draft waits for that:",
-            *map(_listed, undrawn),
+            (
+                "These hard moves have no stills that show them as they are now, "
+                "and a first draft waits for that:"
+            ),
+            *(_listed(each) + _why_undrawn(each, too_few, changed) for each in undrawn),
             f"Fix: {commands}",
             (
                 "Run them by themselves, not in one line with pmag draft. Then give "
@@ -332,7 +385,7 @@ def what_is_left_to_look_at(folder: Folder) -> str | None:
     drawn = _still_drawn(saved)
     moves = hard_moves(folder, load_revision(folder))
     if undrawn := _moves_without(moves, drawn):
-        return _draw_them(undrawn)
+        return _draw_them(undrawn, saved.too_few, _changed_since_drawn(saved, moves))
     if unviewed := _moves_without(moves, set(saved.viewed)):
         return _show_them_to_a_viewer(unviewed, drawn)
     return None

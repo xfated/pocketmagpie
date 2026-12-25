@@ -7,7 +7,7 @@ from pydantic import BeforeValidator, Field, ValidationError
 from pocketmagpie.effects import Use, check
 from pocketmagpie.effects.path import LineColour, LineWidth, Opacity
 from pocketmagpie.song import LONGEST_TIME_SECONDS, read_length
-from pocketmagpie.state import Seconds, State, frame_at
+from pocketmagpie.state import Seconds, State, UserError, frame_at
 from pocketmagpie.zones import Zone
 
 if TYPE_CHECKING:
@@ -121,7 +121,7 @@ def _unshowable(shot: "Clip | Part", made: MakingOf) -> str | None:
                 "outlines don't follow a shot with moves or steady. Fix: take the "
                 "outlines, moves or steady off with pmag build"
             )
-    return _wrong_style(made.labels) if made.labels else None
+    return _wrong_style(made.labels, shot.zones, made.steps) if made.labels else None
 
 
 def _lands_late(
@@ -151,7 +151,7 @@ def _floored(seconds: Seconds) -> Seconds:
     return math.floor(seconds * 100) / 100
 
 
-def _wrong_style(labels: Labels) -> str | None:
+def _wrong_style(labels: Labels, zones: list[Zone], steps: bool) -> str | None:
     fix = "Fix: give settings of the text effect in labels.style"
     if "words" in labels.style:
         return (
@@ -159,14 +159,15 @@ def _wrong_style(labels: Labels) -> str | None:
             "of the zones"
         )
     try:
-        check("text", label_settings(labels, labels.original))
+        for words in _label_words(labels, zones, steps):
+            check("text", label_settings(labels, words))
     except ValidationError as error:
         wrong = "; ".join(
             f"labels.style: {'.'.join(map(str, each['loc']))}: {each['msg']}"
             for each in error.errors()
         )
         return f"{wrong}. {fix}"
-    except ValueError as error:
+    except (ValueError, UserError) as error:
         return f"labels.style: {error}. {fix}"
     return None
 
@@ -224,21 +225,25 @@ def _outlines(
     ]
 
 
-def _labels(
-    labels: Labels, zones: list[Zone], landed: list[int], steps: bool
-) -> list[tuple[int, int, str, dict[str, Any]]]:
+def _label_words(labels: Labels, zones: list[Zone], steps: bool) -> list[str]:
     masks = []
     for number, zone in enumerate(zones, 1):
         name = zone.name.strip()
         numbered = f"Mask {number}: {name}" if labels.numbered else name
         masks.append(numbered if name else f"Mask {number}")
-    if steps:
-        words, shows = [labels.original, labels.graded, *masks], [0, *landed]
-    else:
-        words, shows = [labels.graded, *masks], [0, *landed[1:]]
+    before_the_grade = [labels.original] if steps else []
+    return [*before_the_grade, labels.graded, *masks]
+
+
+def _labels(
+    labels: Labels, zones: list[Zone], landed: list[int], steps: bool
+) -> list[tuple[int, int, str, dict[str, Any]]]:
+    shows = [0, *landed] if steps else [0, *landed[1:]]
     return [
-        (from_, to, "text", label_settings(labels, each))
-        for each, (from_, to) in zip(words, pairwise(shows), strict=True)
+        (from_, to, "text", label_settings(labels, words))
+        for words, (from_, to) in zip(
+            _label_words(labels, zones, steps), pairwise(shows), strict=True
+        )
     ]
 
 
