@@ -542,24 +542,6 @@ def prepare(
     plate: Still | None = None,
 ) -> tuple[str, list[int]]:
     first = span[0]
-    if plate:
-        timed = plate.played(span[1], fps)
-        prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
-    else:
-        making = playback.making_run_up > 0
-        prepared, convert = converted(
-            folder, file, final, in_eight_bits=making or stabilising is not None
-        )
-        picture_size = source_size(folder, file, reads_original(file, final))
-        if stabilising:
-            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
-        else:
-            run_up = timing.run_up(playback, first)
-            timed = played(playback, span, fps, run_up, picture_size)
-        if making:
-            timed, prepared = f"{prepared}{timed}", ""
-    if stabilising and not plate:
-        timed += stabilised(stabilising, first, prepared)
     shown = geometry(
         folder,
         file,
@@ -573,6 +555,32 @@ def prepare(
         stabilising,
         plate,
     )
+    if plate:
+        timed = plate.played(span[1], fps)
+        prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
+    else:
+        making = playback.making_run_up > 0
+        prepared, convert = converted(
+            folder, file, final, in_eight_bits=making or stabilising is not None
+        )
+        picture_size = source_size(folder, file, reads_original(file, final))
+        # A crop that follows something moves in whole pixels, so it needs the large picture.
+        if making and not stabilising and not playback.follow:
+            needed = _only_as_large_as_shown(picture_size, part, shown.working)
+            if needed != picture_size:
+                prepared = (
+                    f"zscale=w={needed[0]}:h={needed[1]}:filter=lanczos,{prepared}"
+                )
+                picture_size = needed
+        if stabilising:
+            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
+        else:
+            run_up = timing.run_up(playback, first)
+            timed = played(playback, span, fps, run_up, picture_size)
+        if making:
+            timed, prepared = f"{prepared}{timed}", ""
+    if stabilising and not plate:
+        timed += stabilised(stabilising, first, prepared)
     working, inner = shown.working, shown.inner
     filters = f"{timed}{shown.cropping}"
     filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
@@ -594,6 +602,16 @@ def prepare(
             f"{RGB},{shown.moving},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
         )
     return filters, inner
+
+
+def _only_as_large_as_shown(
+    picture: tuple[int, int], part: Box, working: tuple[int, int]
+) -> tuple[int, int]:
+    _, _, across, _ = part
+    times = working[0] / (picture[0] * across)
+    if times >= 1:
+        return picture
+    return even_up(picture[0] * times), even_up(picture[1] * times)
 
 
 def inner_size(file: File, part: Box, size: tuple[float, float]) -> list[int]:
