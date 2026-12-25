@@ -4917,6 +4917,13 @@ def frames(
             help="With --draft: all of the draft, eight stills a second, on several pictures.",
         ),
     ] = False,
+    glance: Annotated[
+        bool,
+        typer.Option(
+            "--glance",
+            help="With a clip: only look. Don't mark its moments as checked.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make one picture of stills of a clip, the edit, the draft or a reference, each with its time.
@@ -4939,11 +4946,20 @@ def frames(
         raise typer.BadParameter("--whole needs --draft")
     if [clip is not None, edit, draft, reference is not None].count(True) != 1:
         raise typer.BadParameter("give one of a clip, --edit, --draft and --reference")
+    if glance and clip is None:
+        raise typer.BadParameter("--glance needs a clip")
     if whole:
         _print_whole_draft(context, folder, as_json)
         return
     if clip is not None:
-        made = frame_sheet(folder, clip, start=start, end=end, count=count)
+        made = frame_sheet(
+            folder,
+            clip,
+            start=start,
+            end=end,
+            count=count,
+            counts_as_checked=not glance,
+        )
     elif reference is not None:
         made = reference_frames(folder, reference, start=start, end=end, count=count)
     elif edit:
@@ -7314,8 +7330,11 @@ def highlights_(
     Each clip has one picture of stills (`file`, with their `times`), its note, its
     moments and what the video model saw. The song has its beats, its changes and how
     loud each bar is, all in seconds of the video. `highlights.*` in pmag set-folder says
-    how many stills and clips. With more clips, `left_out` lists the ones not shown; name
-    them to see them. `unreadable` names clips that `pmag proxies` has not read.
+    how many stills and clips. With more clips, `left_out` lists the ones not shown;
+    name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred
+    or shaky stretches of a clip, and some places go to clips that have one: the pictures
+    say whether they add something or are mistakes. `unreadable` names clips that `pmag
+    proxies` has not read.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:

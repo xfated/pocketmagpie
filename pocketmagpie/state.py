@@ -1470,6 +1470,33 @@ class HighlightsSettings(State):
         description="The most clips shown at once to plan from: each one is a picture "
         "to read.",
     )
+    rough_clips: int = Field(
+        default=10,
+        ge=0,
+        description="When there are more clips than most_clips, up to this many of the "
+        "places go to clips with a dark, blurred or shaky stretch, after the ticked "
+        "clips and those with moments.",
+    )
+    # The three limits below were chosen on 172 real clips, where they mark 12, 19 and
+    # 48 clips.
+    dark_below: float = Field(
+        default=0.2,
+        ge=0,
+        le=1,
+        description="A second with less light than this is dark.",
+    )
+    soft_below: float = Field(
+        default=0.3,
+        ge=0,
+        le=1,
+        description="A second with a sharpness score under this is blurred.",
+    )
+    shaky_below: float = Field(
+        default=0.05,
+        ge=0,
+        le=1,
+        description="A second with a steadiness score under this is shaky.",
+    )
 
 
 class CheckSettings(State):
