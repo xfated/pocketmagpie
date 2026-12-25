@@ -43,15 +43,20 @@ PLAIN = {
 }
 
 
-def drawn(settings, size=(WIDTH, HEIGHT), fps=FPS, cache=None, **window):
+def drawn(
+    settings, size=(WIDTH, HEIGHT), fps=FPS, cache=None, next_shot=None, **window
+):
     width, height = size
     frames = round(LENGTH * fps)
     on = Window(width, height, fps, frames, cache, **window)
     then = Then(transition="open_along_lines", length=LENGTH, settings=settings)
     chains = [
-        f"color=c={colour}:s={width}x{height}:r={fps},format=gbrp,"
+        f"color=c={colour}:s={width}x{height}:r={fps},{drawing}format=gbrp,"
         f"trim=end_frame={frames}[{name}]"
-        for name, colour in (("a", "red"), ("b", "blue"))
+        for name, colour, drawing in (
+            ("a", "red", ""),
+            ("b", *(next_shot or ("blue", ""))),
+        )
     ]
     graph_text = f"{';'.join(chains)};{graph(then, on)}[out]"
     command = ["-filter_complex", graph_text, "-map", "[out]"]
@@ -96,6 +101,61 @@ def test_light_runs_outwards_along_the_lines_and_shows_nowhere_far(plain):
     assert at(green, 0.2, far) < 8
     assert at(green, 0.4, far) > 80
     assert at(green, 0.4, TOP_RIGHT) < 8
+
+
+def test_the_light_at_the_centre_glares_first_and_is_gone_when_all_is_open(tmp_path):
+    settings = PLAIN | {"light_at_centre": 1, "opens": 0.6, "lines_stay": 0}
+    frames = drawn(settings, cache=tmp_path)
+    green = frames[..., 1]
+    corner, beside_centre = (0.05, 0.05), (0.53, 0.52)
+    assert at(green, 0, corner) > 60
+    assert at(green, 0, beside_centre) > 180
+    assert at(green, 0.35, corner) < 15
+    assert at(green, 0.35, beside_centre) > 180
+    assert (np.abs(at(frames, 0.9, (0.5, 0.5)) - BLUE) <= 8).all()
+
+
+def test_what_stays_is_lit_less_by_the_light_at_the_centre(tmp_path):
+    floor = [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
+    settings = PLAIN | {"light_at_centre": 1, "stays": floor, "flies_from": 1.3}
+    frames = drawn(settings | {"centre": [0.5, 0.45]}, cache=tmp_path)
+    above, below = (0.56, 0.36), (0.56, 0.54)
+    assert at(frames, 0.35, above)[1] > at(frames, 0.35, below)[1] + 20
+
+
+DARK_BOX = "drawbox=x=0:y=0:w=iw:h=ih/4:c=black:t=fill,"
+
+
+@pytest.mark.parametrize("behind", [0, 1])
+def test_light_of_the_lines_goes_behind_what_is_dark_in_the_next_shot(tmp_path, behind):
+    settings = PLAIN | {
+        "opens": 0.6,
+        "lines_stay": 2,
+        "behind_dark_things": behind,
+        "line": 0.012,
+    }
+    frames = drawn(settings, cache=tmp_path, next_shot=("0x808080", DARK_BOX))
+    green = frames[..., 1]
+    over_the_box, under_the_box = (0.5, 0.1), (0.5, 0.35)
+    assert at(green, 0.5, over_the_box) > 120
+    assert at(green, 1.1, under_the_box) > 190
+    if behind:
+        assert at(green, 1.1, over_the_box) < 40
+    else:
+        assert at(green, 1.1, over_the_box) > 150
+
+
+def lit_across(frames, seconds, row=0.2):
+    green = frames[round(seconds * FPS), int(row * frames.shape[1]), :, 1]
+    return int((green > 60).sum())
+
+
+def test_in_the_flight_the_lines_stay_lit_and_grow_thicker(tmp_path):
+    settings = PLAIN | {"lines": UP_RIGHT_DOWN_LEFT[:3], "opens": 0.5}
+    settings |= {"lines_stay": 3, "flies_from": 0.9, "line": 0.008}
+    frames = drawn(settings, size=(360, 640), cache=tmp_path)
+    assert lit_across(frames, 1.35) > 1.3 * lit_across(frames, 0.85)
+    assert lit_across(frames, 1.57) == 0
 
 
 def test_lines_given_out_of_order_are_sorted_clockwise_from_the_first(tmp_path):
@@ -167,6 +227,23 @@ def test_snap_leaves_a_line_alone_on_a_flat_picture():
     [found] = line_snapping.snapped_to_lines(
         picture_with_a_line(None), [ONE_PERCENT_OFF]
     )
+    assert found == ONE_PERCENT_OFF
+
+
+def grain(spread, size=(640, 360)):
+    return np.random.default_rng(7).normal(0, spread, size)
+
+
+def test_snap_pulls_onto_a_faint_line_that_runs_the_whole_way():
+    faint = picture_with_a_line(123) + grain(3)
+    across = snapped_across(np.clip(faint, 0, 255).astype(np.uint8))
+    assert np.abs(across[3:-3] - 0.5).max() * 360 / 640 < 0.003
+
+
+@pytest.mark.parametrize("spread", [4, 12, 30])
+def test_snap_leaves_a_line_alone_on_grain(spread):
+    grainy = np.clip(128 + grain(spread), 0, 255).astype(np.uint8)
+    [found] = line_snapping.snapped_to_lines(grainy, [ONE_PERCENT_OFF])
     assert found == ONE_PERCENT_OFF
 
 

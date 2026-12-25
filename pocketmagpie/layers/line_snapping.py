@@ -1,4 +1,5 @@
 from itertools import pairwise
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -16,9 +17,14 @@ STEP_PIXELS = 4
 REACH_PIXELS = 15
 LINE_HALF_WIDTHS = (4, 9)
 COST_PER_PIXEL_AWAY = 0.15
-COST_PER_PIXEL_OF_TURN = 6.0
+COST_PER_PIXEL_OF_TURN = 20.0
 SMOOTH_OVER_STEPS = 2.0
-CLEAR_MEAN_LEVELS = 6.0
+# Faint seams on a balloon's cloth read 4 to 5 levels and 1.5 to 3 times what grain and
+# wrinkles beside them do. Grain alone reads the same everywhere.
+CLEAR_MEAN_LEVELS = 3.5
+CLEAR_OVER_BESIDE = 1.6
+BESIDE_PIXELS = (-45, -30, 30, 45)
+SECOND_LOWEST = 1
 CLEAR_POINT_LEVELS = 3.0
 CLEAR_SHARE_OF_POINTS = 0.5
 
@@ -103,31 +109,50 @@ def _smoothed(values: Pixels) -> Pixels:
     return smoothed
 
 
+class _Path(NamedTuple):
+    offsets: Pixels
+    strength: Pixels
+
+
+def _best_paths(
+    picture: NDArray[np.float32], along: Pixels, sideways: Pixels, shifted_by: int
+) -> list[_Path]:
+    wide = REACH_PIXELS + max(LINE_HALF_WIDTHS)
+    offsets = np.arange(-wide, wide + 1) + shifted_by
+    at = along[:, None] + sideways[:, None] * offsets[None, :, None]
+    height, width = picture.shape
+    inside = ((along >= 0) & (along <= (width, height))).all(axis=1)
+    reach = np.arange(-REACH_PIXELS, REACH_PIXELS + 1)
+    paths = []
+    for strength in _line_strengths(_sampled(picture, at)):
+        strength = strength * inside[:, None]
+        path = _cheapest_path(COST_PER_PIXEL_AWAY * np.abs(reach) - strength)
+        found = strength[np.arange(len(along)), path][inside]
+        paths.append(_Path(reach[path].astype(float), found))
+    return paths
+
+
 def _sideways_onto_the_line(
     picture: NDArray[np.float32], along: Pixels
 ) -> Pixels | None:
     tangent = np.gradient(along, axis=0)
     tangent /= np.maximum(np.hypot(*tangent.T), 1e-9)[:, None]
     sideways = np.column_stack([-tangent[:, 1], tangent[:, 0]])
-    wide = REACH_PIXELS + max(LINE_HALF_WIDTHS)
-    offsets = np.arange(-wide, wide + 1)
-    at = along[:, None] + sideways[:, None] * offsets[None, :, None]
     height, width = picture.shape
-    inside = ((along >= 0) & (along <= (width, height))).all(axis=1)
-    if not inside.any():
+    if not ((along >= 0) & (along <= (width, height))).all(axis=1).any():
         return None
-    reach = np.arange(-REACH_PIXELS, REACH_PIXELS + 1)
+    beside = [_best_paths(picture, along, sideways, by) for by in BESIDE_PIXELS]
     best: tuple[float, Pixels] | None = None
-    for strength in _line_strengths(_sampled(picture, at)):
-        strength = strength * inside[:, None]
-        path = _cheapest_path(COST_PER_PIXEL_AWAY * np.abs(reach) - strength)
-        found = strength[np.arange(len(along)), path][inside]
+    for polarity, path in enumerate(_best_paths(picture, along, sideways, 0)):
+        mean = float(path.strength.mean())
+        noise = sorted(each[polarity].strength.mean() for each in beside)
         clear = (
-            found.mean() >= CLEAR_MEAN_LEVELS
-            and (found > CLEAR_POINT_LEVELS).mean() >= CLEAR_SHARE_OF_POINTS
+            mean >= CLEAR_MEAN_LEVELS
+            and mean >= CLEAR_OVER_BESIDE * noise[SECOND_LOWEST]
+            and (path.strength > CLEAR_POINT_LEVELS).mean() >= CLEAR_SHARE_OF_POINTS
         )
-        if clear and (best is None or found.mean() > best[0]):
-            best = float(found.mean()), _smoothed(reach[path].astype(float))
+        if clear and (best is None or mean > best[0]):
+            best = mean, _smoothed(path.offsets)
     if best is None:
         return None
     moved: Pixels = along + sideways * best[1][:, None]
