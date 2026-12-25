@@ -20,6 +20,9 @@ PICTURES_MADE_PER_FRAME = 8
 MADE_SIZE_SHARE = 0.5
 # minterpolate of ffmpeg 6.1 fails on a side under 32 pixels.
 SMALLEST_SIDE_MADE = 32
+# On the same pan, eight made pictures left a fine ripple in the streaks. This much blur
+# hides it and keeps the clover of a slow shot.
+RIPPLE_BLUR_OF_HEIGHT = 0.002
 MOVEMENT_MASK_GAIN = 8
 MOVEMENT_SPREAD_GAIN = 32
 MOVEMENT_SPREAD_OF_HEIGHT = 0.02
@@ -156,6 +159,7 @@ def _smooth_where_moving(
         f"[{label}_p{number}]tmix=frames={length * PICTURES_MADE_PER_FRAME},"
         f"{_last_of_each_frame(on, steps)},"
         f"select='{steps.ends()}',{_at_step_start(steps)},"
+        f"gblur=sigma={RIPPLE_BLUR_OF_HEIGHT * _side_made(on.height):.6f},"
         f"scale={on.width}:{on.height},format=gbrp[{name}_mean]"
     )
     overlaid = (
