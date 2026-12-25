@@ -26,6 +26,7 @@ from pocketmagpie.tools import (
     run_program,
     run_tool,
     stop,
+    stream_values,
 )
 
 CLIP = Path(__file__).parent / "synthetic/landscape.mp4"
@@ -106,6 +107,17 @@ def test_a_video_without_frames_is_a_failure(tmp_path):
     with pytest.raises(ToolError):
         run_tool("ffmpeg", *after_the_end, output=tmp_path / "x.mp4", folder=tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+def test_what_a_video_says_is_read_when_it_also_has_side_data(tmp_path):
+    turned = ["-display_rotation", "90", "-i", CLIP, "-an", "-c", "copy"]
+    movie = tmp_path / "turned.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", *turned, movie], check=True)
+
+    width, height, seconds = stream_values(movie, "width", "height", "duration")
+
+    assert (int(width), int(height)) == (320, 180)
+    assert float(seconds) > 0
 
 
 def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
