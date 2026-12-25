@@ -41,8 +41,8 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    sentence, the way someone would tell a friend about it. Then make it catchy:
    - **Hook.** The opening makes people want the rest. How is yours to invent: it can be a view
      that stops the thumb, a line of text, a wow of its own, or something nobody has thought of.
-     Imagine several openings that have nothing in common, not even the clip, and take the one
-     you would least expect to scroll past, not the first that came to you.
+     Imagine several openings that have nothing in common, not even the clip, and take the one you
+     would be least likely to scroll past, not the first that came to you.
    - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
@@ -53,8 +53,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      before. The last step breaks the changed picture open onto a new place that fills the frame.
      There it stops, and plain cuts take over. In a 20-second video the whole moment takes about 3
      seconds and comes after the first third, or people forget it. It must look like a real place
-     that changes, as if the clips were filmed for it, not like an effect on top. If it feels
-     forced, start it from another thing or other clips, but don't leave it out.
+     that changes, as if the clips were filmed for it, not like an effect on top. So the camera
+     and the filmed pictures do the work: water or scenery that nobody filmed looks fake. If it
+     feels forced, start it from another thing or other clips, but don't leave it out.
    - **Joins.** Every move between shots outside a wow is simpler, made from something that is
      really in both pictures and understood at once. At most two of them in 20 seconds need a
      cut-out or one picture inside another. Others can be a camera move that goes on across the
