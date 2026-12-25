@@ -215,6 +215,7 @@ def test_the_fast_search_goes_after_the_filter_name_and_before_the_result(tmp_pa
         1,
         30,
         steady.search_options(3840),
+        (3840, 2160),
     )
     found = waiting.measuring_filters(tmp_path / "b.trf")
     assert ",vidstabdetect=result=" in found
@@ -296,6 +297,18 @@ def test_a_final_steadies_the_original_and_keeps_its_colour(folder):
     assert len(traces(folder)) == 1
 
 
+@needs_vidstab
+def test_a_slow_steady_final_makes_its_pictures_once_for_the_shot_and_its_mix(folder):
+    slow = {"speed": 0.4, "steady": STEADY}
+    mix = {"then": {"transition": "mix", "length": 0.2}}
+    build([shot(0.8, **slow, **mix), shot(1.6, start=1)])
+    plain = frames_of("final")
+    assert len(plain) == 48
+    assert np.abs(plain[1:20] - plain[:19]).mean(axis=(1, 2)).min() > 0
+    assert len(list((folder.state / "cache/between").glob("*.mkv"))) == 1
+    assert len(traces(folder)) == 1
+
+
 def filters_listing(*names):
     lines = "".join(f" T.. {name:<16} V->V  Filter\n" for name in names)
     return f"Filters:\n{lines}"
@@ -334,7 +347,13 @@ def test_measuring_stops_with_a_fix_before_running_when_vidstab_is_missing(
         render, "run_tool", lambda *arguments, **_: ran.append(arguments)
     )
     waiting = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30, ""
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, 30),
+        tmp_path / "a.trf",
+        1,
+        30,
+        "",
+        (64, 64),
     )
     with pytest.raises(UserError, match="vidstab"):
         render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
@@ -352,7 +371,13 @@ def test_measuring_may_be_slow(tmp_path, monkeypatch):
     monkeypatch.setattr(steady, "writing", lambda trace: nullcontext(trace))
     monkeypatch.setattr(render, "run_tool", fake)
     waiting = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "trace", 1, 30, ""
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, 30),
+        tmp_path / "trace",
+        1,
+        30,
+        "",
+        (64, 64),
     )
     render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
     assert [options.get("while_working") for options in calls] == [True]
@@ -372,6 +397,7 @@ def test_long_measuring_filters_reach_ffmpeg_in_a_file(tmp_path, monkeypatch):
         keys,
         30,
         "",
+        (64, 64),
     )
     render._measure(open_folder(tmp_path), waiting, tmp_path / "in.mp4", "0")
     [args] = calls
@@ -388,6 +414,12 @@ def test_the_measuring_timeout_follows_the_footage_read(
     speed, frames, expected, tmp_path
 ):
     reading = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, frames), tmp_path, speed, 30, ""
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, frames),
+        tmp_path,
+        speed,
+        30,
+        "",
+        (64, 64),
     )
     assert reading.measuring_timeout == expected
