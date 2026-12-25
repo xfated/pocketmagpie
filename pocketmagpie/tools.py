@@ -31,7 +31,7 @@ INPUT_LIMITS = [
     "-protocol_whitelist",
     "file",
     "-format_whitelist",
-    "mov,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
+    "mov,gif,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
 ]
 
 # The demuxers of one picture, for `allow_stills`. Not image2 or apng, which read

@@ -25,9 +25,13 @@ from pocketmagpie.tools import SIDEWAYS, run_tool, still_size
 MB = 1024 * 1024
 PROBE = (
     "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
-    "color_primaries,color_transfer,color_space,sample_aspect_ratio"
-    ":stream_side_data=rotation:format=start_time,duration"
+    "color_primaries,color_transfer,color_space,sample_aspect_ratio,nb_frames"
+    ":stream_side_data=rotation:format=format_name,start_time,duration"
 )
+# A GIF holds a delay for each picture and no frame rate, so ffprobe makes one up.
+GIF_FPS_RANGE = (10, 60)
+# How long ffmpeg shows a GIF picture that states no delay.
+SHORTEST_GIF_SECONDS: Seconds = 0.1
 
 
 class Video(State):
@@ -43,6 +47,7 @@ class Video(State):
     primaries: str | None
     transfer: str | None
     matrix: str | None
+    is_gif: bool = Field(default=False, exclude_if=lambda gif: not gif)
 
     @property
     def slow_motion(self) -> bool:
@@ -60,6 +65,10 @@ class File(State):
     wall_time_from_file: bool = Field(default=False, exclude_if=lambda known: not known)
     clip: str | None = Field(default=None, pattern="^c[0-9]+$")
     video: Video | None = None
+
+    @property
+    def is_gif(self) -> bool:
+        return bool(self.video and self.video.is_gif)
 
 
 class Library(State):
@@ -245,6 +254,9 @@ def read_video(path: Path) -> Video | None:
     if not probed["streams"]:
         return None
     stream = probed["streams"][0]
+    is_gif = probed["format"].get("format_name") == "gif"
+    if is_gif and "nb_frames" in stream:
+        stream |= _gif_timing(stream)
     sides = stream.get("side_data_list", [])
     rotation = next((int(s["rotation"]) for s in sides if "rotation" in s), 0)
     file_start = float(probed["format"].get("start_time", 0))
@@ -268,9 +280,25 @@ def read_video(path: Path) -> Video | None:
             primaries=stream.get("color_primaries"),
             transfer=stream.get("color_transfer"),
             matrix=stream.get("color_space"),
+            is_gif=is_gif,
         )
     except (KeyError, ValueError, ZeroDivisionError):
         raise UserError("its size, length or frame rate is missing or wrong") from None
+
+
+def _gif_timing(stream: dict[str, Any]) -> dict[str, str]:
+    slowest, fastest = GIF_FPS_RANGE
+
+    def usable(rate: str) -> str:
+        fps = Fraction(0 if rate == "0/0" else rate)
+        return str(min(max(fps, slowest), fastest))
+
+    duration = max(float(stream.get("duration", 0)), SHORTEST_GIF_SECONDS)
+    return {
+        "avg_frame_rate": usable(stream["avg_frame_rate"]),
+        "r_frame_rate": usable(stream["r_frame_rate"]),
+        "duration": str(duration),
+    }
 
 
 def moving_video(file: File) -> Video:

@@ -302,7 +302,7 @@ def warnings(
 ) -> list[str]:
     found = defaultdict(list)
     for file in files:
-        if file.kind == "photo":
+        if file.kind == "photo" or file.is_gif:
             continue
         profile, transfer = _declared(folder, file), _transfer(file)
         problem = None
@@ -408,6 +408,8 @@ def _transfer(file: File) -> str | None:
 def _declared(
     folder: Folder, file: File, settings: FolderSettings | None = None
 ) -> str:
+    if file.is_gif:
+        return "auto"
     settings = settings or folder_settings(folder)
     return settings.colour_profiles.get(camera(file), "auto")
 
