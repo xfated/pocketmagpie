@@ -14,7 +14,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 
 1. Run `pmag highlights --json` (with the clip names, if you got a list), and every further
    `--page` when the answer has `pages`. It gives the brief, the `length` of the video, the song in seconds of the video
-   (its beats, where it changes, how loud each bar is) and the clips. Read the picture (`file`)
+   (its beats, where it changes, how loud each bar is, and its `lyrics`) and the clips. Read the picture (`file`)
    of every clip. `left_out` lists the clips that aren't shown, and what is known of each: when one
    could make the video better, look at it with `pmag highlights <names> --json`. Never pick clips by
    their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
@@ -52,6 +52,13 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      user asks for something that creative, or the brief's `mood` says “get creative”. Words
      behind a person and pictures side by side are fine.
    - **Rhythm.** The song sets the lengths. Shots that all last one bar feel like a slideshow.
+   - **Words.** When the song has `lyrics`, sung or spoken, read them before you choose a picture:
+     what are they about, who says them to whom, and how do they feel? The video should feel made
+     for this song. Find the line that matters most and give it the picture that means the same,
+     such as two friends together on a line about friends. Don't act out every word. If the user
+     asked for another mood than the song's, keep their energy and let the words choose the
+     moments. A model wrote the words down, so ignore what makes no sense. They go on screen only
+     when the user asks.
    - **Opening.** It makes people want the rest. How is yours to invent: a view, words, a wow of
      its own, or something nobody has thought of.
    - **Wow.** Something in it is worth playing again, and it comes from what is really there.
@@ -76,4 +83,4 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, the sentence that says what it is about, and the two or three moments
-  you care most about. Nothing else.
+  you care most about. If the song has `no_lyrics`, add what it says. Nothing else.
