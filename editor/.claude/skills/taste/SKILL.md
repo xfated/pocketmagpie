@@ -49,14 +49,20 @@ There is no fixed style. What the user likes is kept in two places:
 ## Keeping it coherent
 
 - Give every note a `--topic` and a `--source`, such as "said in the chat" or "comment 4".
-- Read the topic first with `pmag taste --topic <topic> --json`, so that a note is never
-  added twice or against another.
+- Absorb before you add. When there are notes, `pmag taste add` keeps nothing at first and lists
+  them all. Compare what they mean, not only their words or topic:
+  - One says nearly the same: write one sentence that holds both, and add it with
+    `--replaces <id>`. Keep what only the old one said.
+  - One says the opposite: ask the user which holds, then use `--replaces <id>` or keep both, each
+    with the situation it is for.
+  - None does: add it with `--new`.
+- Tell the user in one line what became of it, such as "I put that into your note on slow cuts."
 - Keep the list short. What a skill of this kit already says is never saved as a note, wherever it
   came up (the chat, a comment or a variant): follow the skill and
   tell the user in one line that it is covered. Save only what is stricter, more specific or
   different.
 - If a note already says it, `pmag taste edit <id>` it to say it better.
-- If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
+- If the user changed their mind, add with `--replaces <id>`.
 - Two notes that seem to disagree often speak of different things, such as captions of speech
   and lyrics: each holds for its own. When they really contradict, what the user asks for now
   comes first, then the newer note (`day`). Go on with it, and when you show the video, say which older

@@ -523,7 +523,16 @@ def sorted_of(folder, number=1):
 
 def test_a_comment_is_sorted_by_the_cli_as_kept_and_taught(folder):
     add_comment(folder, "cuts too fast", 1)
-    pmag("taste", "add", "--topic", "other", "--kind", "dislike", "cuts too fast")
+    pmag(
+        "taste",
+        "add",
+        "--new",
+        "--topic",
+        "other",
+        "--kind",
+        "dislike",
+        "cuts too fast",
+    )
     sorting = pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--json")
     shown = json.loads(sorting.stdout)["comments"][0]["sort"]
     assert (shown["keep"], shown["tastes"]) == (True, ["t1"])
@@ -576,7 +585,7 @@ def test_done_and_sort_in_one_call_are_saved_together_or_not_at_all(folder):
 )
 def test_the_listing_says_what_a_sort_kept_or_taught(folder, flags, line):
     add_comment(folder, "x", 1)
-    pmag("taste", "add", "--topic", "other", "--kind", "like", "slow")
+    pmag("taste", "add", "--new", "--topic", "other", "--kind", "like", "slow")
     plain = pmag("comments", "--sort", "1", *flags)
     assert line in plain.stdout.splitlines()
     assert comments(folder)[0].sort.actor
@@ -584,11 +593,21 @@ def test_the_listing_says_what_a_sort_kept_or_taught(folder, flags, line):
 
 def test_a_comment_shows_the_note_that_replaced_what_it_taught(folder):
     add_comment(folder, "cuts too fast", 1)
-    pmag("taste", "add", "--topic", "pacing", "--kind", "dislike", "cuts too fast")
+    pmag(
+        "taste",
+        "add",
+        "--new",
+        "--topic",
+        "pacing",
+        "--kind",
+        "dislike",
+        "cuts too fast",
+    )
     pmag("comments", "--sort", "1", "--keep", "--taste", "t1")
     pmag(
         "taste",
         "add",
+        "--new",
         "--topic",
         "pacing",
         "--kind",
@@ -612,7 +631,7 @@ def test_keeping_a_comment_changes_only_whether_it_is_kept(folder):
     from pocketmagpie.comments import keep_comment
 
     add_comment(folder, "x", 1)
-    pmag("taste", "add", "--topic", "pacing", "--kind", "like", "slow")
+    pmag("taste", "add", "--new", "--topic", "pacing", "--kind", "like", "slow")
     assert keep_comment(folder, 1, True).sort.tastes == []
     pmag("comments", "--sort", "1", "--keep", "--taste", "t1")
     keep_comment(folder, 1, False)
@@ -624,10 +643,19 @@ def test_notes_merged_into_one_show_once_and_keeping_stores_the_live_id(folder):
 
     add_comment(folder, "cuts too fast", 1)
     for text in ("cuts too fast", "fast cuts"):
-        pmag("taste", "add", "--topic", "pacing", "--kind", "dislike", text)
+        pmag("taste", "add", "--new", "--topic", "pacing", "--kind", "dislike", text)
     pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--taste", "t2")
     pmag(
-        *("taste", "add", "--topic", "pacing", "--kind", "dislike", "Slower cuts"),
+        *(
+            "taste",
+            "add",
+            "--new",
+            "--topic",
+            "pacing",
+            "--kind",
+            "dislike",
+            "Slower cuts",
+        ),
         *("--replaces", "t1", "--replaces", "t2"),
     )
     shown = json.loads(pmag("comments", "--json").stdout)["comments"][0]

@@ -1125,13 +1125,14 @@ Show the kept taste notes, newest first. The list for people is grouped by topic
 
 ### pmag taste add
 
-Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. Read the notes on its topic first: if one says the same, don't add it, and if the owner changed their mind or two notes belong together, use --replaces instead of adding another. A text that starts with `-` goes after `--`.
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. When there are notes already, it lists them and keeps nothing until you say how this one fits: --replaces with one sentence that holds both, or --new when it is really new. A text that starts with `-` goes after `--`.
 
 - `<text>` (str, required): One sentence of 1 to 300 characters.
 - `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
 - `--topic` (str, required): What it is about: story, pacing, shots, text, sound, look, effects, other.
 - `--source` (str): Where it came from, such as 'comment 4'. Never a place.
 - `--replaces` (list[str]): A note this one takes the place of, such as t3. Repeat.
+- `--new` (bool): No other note says nearly the same or the opposite.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste edit

@@ -192,12 +192,23 @@ def _too_many_notes() -> UserError:
     )
 
 
+def _compare_first(notes: list[Taste]) -> UserError:
+    listed = "; ".join(f'{each.id} {each.kind} "{each.text}"' for each in notes)
+    return UserError(
+        f"Not kept yet. Compare it with the notes there are: {listed}. Fix: when one says "
+        "nearly the same, add one sentence that holds both, with --replaces <id>. When one "
+        "says the opposite, ask the user which holds. When none does, add it with --new"
+    )
+
+
 def add_taste(
     kind: str,
     text: str,
     topic: str,
     source: str | None = None,
     replaces: Sequence[str] = (),
+    *,
+    is_compared: bool = True,
 ) -> Added:
     checked_kind = _one_kind(kind)
     checked_topic = _one_topic(topic)
@@ -213,6 +224,8 @@ def add_taste(
             raise _opposite(same, checked_kind)
         if same and not gone:
             return Added(same, [], [])
+        if saved.tastes and not gone and not is_compared:
+            raise _compare_first(saved.tastes)
         now = datetime.now().astimezone()
         made = same
         if made is None:

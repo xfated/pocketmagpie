@@ -447,6 +447,7 @@ _KNOWN_IN = {
         "--question",
         "--yes",
         "--no",
+        "--new",
     },
     "notes": {"--asked"},
     "comments": {"--remove"},
@@ -7166,16 +7167,24 @@ def add_taste_note(
         list[str] | None,
         typer.Option(help="A note this one takes the place of, such as t3. Repeat."),
     ] = None,
+    is_new: Annotated[
+        bool,
+        typer.Option(
+            "--new", help="No other note says nearly the same or the opposite."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
 
-    Keep what carries over between videos, never a place, one idea per note. Read the
-    notes on its topic first: if one says the same, don't add it, and if the owner changed
-    their mind or two notes belong together, use --replaces instead of adding another.
+    Keep what carries over between videos, never a place, one idea per note. When there
+    are notes already, it lists them and keeps nothing until you say how this one fits:
+    --replaces with one sentence that holds both, or --new when it is really new.
     A text that starts with `-` goes after `--`.
     """
-    made, replaced, same = add_taste(kind, text, topic, source, replaces or [])
+    made, replaced, same = add_taste(
+        kind, text, topic, source, replaces or [], is_compared=is_new
+    )
     others = [taste_row(each) for each in same]
     if as_json:
         _print_json(
