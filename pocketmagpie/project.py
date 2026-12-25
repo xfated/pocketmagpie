@@ -295,7 +295,20 @@ def workflow_of_video(folder: Folder, name: str) -> str:
 
 def project_settings(folder: Folder) -> ProjectSettings:
     path = folder.artifacts / "project.json"
-    return ProjectSettings.load(path) if path.exists() else ProjectSettings()
+    if path.exists():
+        return ProjectSettings.load(path)
+    return _unsaved_settings(folder)
+
+
+def _unsaved_settings(folder: Folder) -> ProjectSettings:
+    from pocketmagpie.assemble import last_revision
+
+    cut = last_revision(folder)
+    if not cut:
+        return ProjectSettings()
+    return ProjectSettings(
+        look=cut.settings.look, colour_match=cut.settings.colour_match
+    )
 
 
 def parse_settings(values: dict[str, Any]) -> ProjectSettings:

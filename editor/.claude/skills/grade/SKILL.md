@@ -34,7 +34,8 @@ Work in this order.
   tones of the other clips one by one, and look at them on `pmag contact-sheet --top 20`. Say
   in a line what they share: how bright, how warm, how much contrast.
 - **Start from the plain shots.** In an edit nobody has graded yet, a look may already be on that
-  nobody chose: a built-in vibe brings one. It colours
+  nobody chose: a built-in vibe brings one, and an older project may
+  still have the old default, `muted_film` at 0.6. It colours
   every number and sheet below, so take it off with `pmag edit look null`; section 5 puts the
   chosen one on. Leave a look that the user, their own vibe or an earlier pass chose.
 - **Decide shot by shot**, before the look of the reel goes on and without being asked. Go

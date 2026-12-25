@@ -1551,8 +1551,7 @@ class CheckSettings(State):
         default=2,
         ge=0,
         description="The most joins in a row that are only plain cuts before the draft "
-        "check gives an optional note, or a new pitch names the run. In three test "
-        "reels, blind judges named a run of 4 to 7 joins as the weakest part.",
+        "check's optional notes, or a new pitch, name the run. In three test reels, blind judges named a run of 4 to 7 joins as the weakest part.",
     )
     reference_cuts: Seconds = Field(
         default=0.05,

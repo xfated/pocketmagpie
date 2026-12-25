@@ -24,9 +24,7 @@ change without `reel` comes before the part of the song you use. In a stretch th
 lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
 number of seconds.
 
-You choose every shot, its order and its length.
-
-- **Give the exact edit.** `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
+- **You choose every shot, its order and its length.** Send them with `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
   the draft too. `pmag build` alone prints the whole current edit.
 - **A command of more than 10,000 characters is refused.** Send a long edit in pieces:
   `pmag build` with `clips` (with `song_start` and `song_delay`: beats count from them), then with `effects`, then with `insets`, and send

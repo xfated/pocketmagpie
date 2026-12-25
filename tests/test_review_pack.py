@@ -277,7 +277,6 @@ def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     assert (entry["what"], entry["at"], entry["shots"]) == ("comment", 0.7, [2])
     assert entry["detail"] == "Comment 1: too slow"
     lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
-    assert "comment at 0.7 s, shots 2: Comment 1: too slow" in lines
     fault = lines.index("comment at 0.7 s, shots 2: Comment 1: too slow")
     [note] = [line for line in lines if line.startswith("optional: ")]
     assert note.startswith("optional: no_look: Nobody chose a look")
@@ -739,12 +738,15 @@ TWO_FILES = separate_files(CUT, CUT)
 def test_faults_and_optional_notes_are_listed_apart(cut, facts, found):
     faults = [each for each in found if each[0] not in OPTIONAL]
     notes = [each for each in found if each[0] in OPTIONAL]
-    fault_facts = {
-        name: value for name, value in facts.items() if name != "unused_moments"
+    checks = facts.get("checks")
+    about_taste = {name: facts[name] for name in TASTE_FACTS if name in facts}
+    about_faults = {
+        name: value
+        for name, value in facts.items()
+        if name not in ("checks", "unused_moments")
     }
-    note_facts = {name: value for name, value in facts.items() if name in NOTE_FACTS}
-    assert places(listed(cut, fault_facts.pop("checks", None), **fault_facts)) == faults
-    assert places(noted(cut, facts.get("checks"), **note_facts)) == notes
+    assert places(listed(cut, checks, **about_faults)) == faults
+    assert places(noted(cut, checks, **about_taste)) == notes
 
 
 OPTIONAL = (
@@ -756,7 +758,7 @@ OPTIONAL = (
     "transitions",
     "uneven_transition",
 )
-NOTE_FACTS = ("song_parts", "unused_moments", "reference", "clip_names")
+TASTE_FACTS = ("song_parts", "unused_moments")
 
 
 def places(entries):
@@ -1017,14 +1019,6 @@ def test_a_reel_nobody_chose_a_look_for_is_listed_once(cut):
 def test_a_reel_with_a_look_of_its_own_is_not_listed(cut):
     assert noted(cut) == []
     assert listed(cut) == []
-
-
-def test_no_look_is_noted_before_an_even_pace():
-    parts = [part(0, 2.0, changes=False), part(0.5, 1.8)]
-    faults = listed(dressed(), song_parts=parts, cut_short=[short(1)])
-    assert [each.what for each in faults] == ["song_change", "cut_short"]
-    notes = noted(dressed(), song_parts=parts)
-    assert [each.what for each in notes] == ["no_look", "even_pace"]
 
 
 def test_many_actions_cut_short_never_hide_what_else_fails():

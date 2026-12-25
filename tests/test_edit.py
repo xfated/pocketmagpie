@@ -264,6 +264,13 @@ def test_colours_are_matched_to_the_typical_clip(folder):
     assert {clip.gamma for clip in now(folder).clips} == {None}
 
 
+def test_an_older_cut_without_saved_settings_keeps_its_look_and_matching(folder):
+    pmag("set", "look.preset=muted_film", "colour_match=0.5")
+    (folder.artifacts / "project.json").unlink()
+    cut = edit(folder, "speed", 1, 0.9)
+    assert (cut.settings.look.preset, cut.settings.colour_match) == ("muted_film", 0.5)
+
+
 def test_a_crop_is_yours_or_around_the_subject(folder):
     place = folder.analysis / "shots.json"
     shots = Shots.load(place)

@@ -97,15 +97,16 @@ def test_a_new_project_starts_with_no_look_and_no_colour_matching(folder):
     assert project_settings(folder).look.strength == 0.6
 
 
-def test_a_vibe_saved_without_colour_match_still_applies(folder, tmp_path):
+def test_a_vibe_saved_before_vibes_held_colour_match_keeps_the_old_half(
+    folder, tmp_path
+):
     home = tmp_path / "home/.pocketmagpie/config.json"
     old = {"old": {"look": {"preset": "warm_film", "strength": 0.4}}}
     config().model_copy(update={"vibes": old}).save(home)
-    pmag_set("colour_match=0.3")
     applied = pmag_set("vibe=old")
     assert applied.exit_code == 0, applied.stderr
     found = project_settings(folder)
-    assert (found.look.preset, found.colour_match) == ("warm_film", 0.3)
+    assert (found.look.preset, found.colour_match) == ("warm_film", 0.5)
 
 
 def set_folder(*args):
