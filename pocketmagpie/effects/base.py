@@ -236,6 +236,10 @@ class Canvas(NamedTuple):
     scenery: "Callable[[Patch | None], Scenery] | None" = None
     plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
 
+    @property
+    def shot(self) -> range:
+        return range(self.shot_first_frame, self.shot_first_frame + self.shot_frames)
+
 
 class Use(State):
     effect: str
@@ -835,6 +839,32 @@ def looped_still(fps: float) -> str:
 
 def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+
+
+def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
+    first, stop = frames.start - on.shot.start, frames.stop - on.shot.start
+    spans = {
+        "before": (0, first),
+        "during": (first, stop),
+        "after": (stop, len(on.shot)),
+    }
+    parts = {part: span for part, span in spans.items() if span[0] < span[1]}
+    if list(parts) == ["during"]:
+        return chain
+    split = "".join(f"[{name}_{part}]" for part in parts)
+    graph = [f"format=gbrp,split={len(parts)}{split}"]
+    for part, (start, end) in parts.items():
+        until = "" if part == "after" else f":end_frame={end}"
+        trimmed = f"[{name}_{part}]trim=start_frame={start}{until}"
+        if part != "during":
+            graph.append(f"{trimmed}[{name}_{part}_done]")
+            continue
+        graph.append(f"{trimmed},{chain}[{name}_during_done]")
+    done = "".join(f"[{name}_{part}_done]" for part in parts)
+    # concat leaves the frame rate unset, and xfade and the encoder read it.
+    rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, on.shot)}"
+    graph.append(f"{done}{rejoined},fps={on.fps}:eof_action=pass")
+    return ";".join(graph)
 
 
 def just_before_each_frame(on: Canvas) -> str:
