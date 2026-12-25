@@ -1579,6 +1579,12 @@ def motion_sheets(
     return files, round(apart, 3)
 
 
+def part_sheet(path: Path, video: Video, first: int, last: int, stills: int) -> bytes:
+    frames = spread(first, last, stills)
+    [picture] = motion_pictures(path, video, frames, stills, counted_from=first)
+    return _jpg(picture)
+
+
 CUTOUT_FRAMES = 8
 CUTOUT_CHANGES = 2
 CUTOUT_COLUMNS = 4

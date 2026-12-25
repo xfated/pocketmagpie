@@ -86,10 +86,10 @@ def _file(name: str, suffix: str) -> Path:
     return folder() / f"{name}{suffix}"
 
 
-def _refuse_linked() -> None:
-    # A linked folder would let a technique be read from or written to wherever it leads.
-    if folder().is_symlink():
-        raise UserError(f"{tilde(folder())} is a link. Fix: remove the link")
+def refuse_linked(kept: Path) -> None:
+    # A linked folder would let what is kept be read from or written to wherever it leads.
+    if kept.is_symlink():
+        raise UserError(f"{tilde(kept)} is a link. Fix: remove the link")
 
 
 def check_name(name: str) -> None:
@@ -110,7 +110,7 @@ def exists(name: str) -> bool:
 
 def find(name: str) -> Technique:
     check_name(name)
-    _refuse_linked()
+    refuse_linked(folder())
     if not exists(name):
         raise UserError(
             f"There is no technique called {name}. Fix: choose from "
@@ -120,7 +120,7 @@ def find(name: str) -> Technique:
 
 
 def every() -> list[Technique]:
-    _refuse_linked()
+    refuse_linked(folder())
     return [Technique.load(_file(name, ".json")) for name in names()]
 
 
@@ -381,7 +381,7 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
     fragment, holes, left_out, span = _cut_out(
         edit.show(folder_, as_seconds=True), first, last
     )
-    _refuse_linked()
+    refuse_linked(folder())
     folder().mkdir(parents=True, exist_ok=True)
     with locked(_lock()):
         if exists(name):

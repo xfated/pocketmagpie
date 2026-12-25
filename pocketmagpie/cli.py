@@ -41,6 +41,7 @@ from pocketmagpie import (
     places,
     recipe_apply,
     recommend,
+    reference_parts,
     sam,
     samples,
     scene_light,
@@ -171,6 +172,7 @@ from pocketmagpie.recipes import (
     summary,
 )
 from pocketmagpie.reference import (
+    COMMAND_NAMES,
     Reading,
     add_reference,
     list_references,
@@ -378,7 +380,7 @@ _PRIVATE = {
     "comments",
 }
 _PRIVATE |= {"request-tool", "technique", "picks", "workflow"}
-_PRIVATE |= {"ask", "questions"}
+_PRIVATE |= {"ask", "questions", "reference"}
 _WORKFLOW_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
 _WORKFLOW_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
@@ -5309,8 +5311,78 @@ def show_references(
         say(
             f"{row['name']:<20} {row['length']:>8.2f} s  {row['width']}x{row['height']}"
         )
+    for taken in (row["name"] for row in rows if row["name"] in COMMAND_NAMES):
+        say(f"{taken} is also a command. To read it: pmag reference list {taken}")
     if not rows:
         say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
+
+
+def _shared_part_sheet(sheet: Path) -> str:
+    if actor() != "claude":
+        return str(sheet)
+    folder = announced_folder()
+    return str(chat.share_sheet(folder, sheet, f"part-{sheet.name}"))
+
+
+@references.command("keep")
+def keep_reference_part(
+    reference: Annotated[str, typer.Argument(help="A reference from pmag reference.")],
+    name: Annotated[
+        str,
+        typer.Argument(help="1 to 40 lowercase letters, digits and _, not used yet."),
+    ],
+    start: Annotated[float, typer.Option(help="Seconds into the reference.")],
+    end: Annotated[
+        float, typer.Option(help="Seconds into the reference, at most 8 after --start.")
+    ],
+    about: Annotated[
+        str,
+        typer.Option(
+            help="What happens step by step, what in the shot starts it and why it "
+            "works, in at most 400 characters. Never text or places read from the video."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep a good part of a reference as an example for every folder: 12 stills of that stretch on a sheet, and what you say about it. No video, file or name of the reference is kept."""
+    made = reference_parts.keep(announced_folder(), reference, name, start, end, about)
+    sheet = _shared_part_sheet(reference_parts.sheet_path(made.name))
+    if as_json:
+        _print_json(made.model_dump(mode="json") | {"sheet": sheet})
+        return
+    say(f"Kept part {name}: {made.length:g} s.")
+    say(f"Sheet: {sheet}")
+
+
+@references.command("parts")
+def list_reference_parts(as_json: Json = False) -> None:
+    """List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules."""
+    rows = [
+        each.model_dump(mode="json") | {"sheet": sheet and _shared_part_sheet(sheet)}
+        for each, sheet in reference_parts.every()
+    ]
+    if as_json:
+        _print_json({"parts": rows})
+        return
+    for row in rows:
+        say(f"{row['name']}: {row['length']:g} s. {row['about']}")
+        if row["sheet"]:
+            say(f"Sheet: {row['sheet']}")
+    if not rows:
+        say("No parts yet. Fix: pmag reference keep <reference> <name>")
+
+
+@references.command("forget")
+def forget_reference_part(
+    name: Annotated[str, typer.Argument(help="A part from pmag reference parts.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a kept part of a reference and its sheet. Do it only when the user asks."""
+    removed = reference_parts.forget(name)
+    if as_json:
+        _print_json({"forgotten": name, "files": removed})
+        return
+    say(f"Forgot part {name}.")
 
 
 def _print_comparison(found: ReferenceCheck, as_json: bool, page: int) -> None:

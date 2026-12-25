@@ -627,11 +627,11 @@ def sheet_prefix(folder: Folder) -> str:
     return f"{video_prefix(folder)}-{place}-"
 
 
-def share_sheet(folder: Folder, sheet: Path) -> Path:
+def share_sheet(folder: Folder, sheet: Path, named: str | None = None) -> Path:
     """The editor session reads only its kit folder, so it gets a copy of the sheet."""
     if actor() != "claude":
         return sheet
-    name = f"{sheet_prefix(folder)}{sheet.name}"
+    name = f"{sheet_prefix(folder)}{named or sheet.name}"
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy

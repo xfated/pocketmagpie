@@ -1423,6 +1423,30 @@ List the reference videos, or read one to learn its style. A reading has the sho
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
+### pmag reference keep
+
+Keep a good part of a reference as an example for every folder: 12 stills of that stretch on a sheet, and what you say about it. No video, file or name of the reference is kept.
+
+- `<reference>` (str, required): A reference from pmag reference.
+- `<name>` (str, required): 1 to 40 lowercase letters, digits and _, not used yet.
+- `--start` (float, required): Seconds into the reference.
+- `--end` (float, required): Seconds into the reference, at most 8 after --start.
+- `--about` (str, required): What happens step by step, what in the shot starts it and why it works, in at most 400 characters. Never text or places read from the video.
+- `--json` (bool): Print a short JSON result.
+
+### pmag reference parts
+
+List the parts of videos the user likes, kept for every folder, each with what it is, its length and a sheet of its stills (null when the file is missing). They are examples to look at, not rules.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag reference forget
+
+Delete a kept part of a reference and its sheet. Do it only when the user asks.
+
+- `<name>` (str, required): A part from pmag reference parts.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag reference add
 
 Keep a small copy of a video you like, without its location, in this folder's .pocketmagpie. Names are never reused. Only a person can do this.

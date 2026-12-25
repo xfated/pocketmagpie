@@ -1588,3 +1588,15 @@ def test_a_reading_has_motion_sheets_of_all_of_the_video(folder):
     assert "reference-two_scenes-motion-1" in first
     assert max(cv2.imread(first).shape[:2]) <= 2000
     assert second in pmag("reference", "two_scenes").output
+
+
+def test_a_reference_named_like_a_new_command_can_still_be_read(folder):
+    pmag("reference", "add", str(FIXTURES / "two_scenes.mp4"))
+    kept = folder.state / "references"
+    (kept / "two_scenes.mp4").rename(kept / "parts.mp4")
+    assert "pmag reference list parts" in pmag("reference").output
+    assert json.loads(pmag("reference", "list", "parts", "--json").output)["shots"]
+    refused = pmag(
+        "reference", "add", str(FIXTURES / "two_scenes.mp4"), "--name", "keep"
+    )
+    assert "not allowed" in refused.output
