@@ -134,7 +134,7 @@ The values here are made up. Only the keys are fixed.
 
 ## Mask and blend
 
-Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
+Every effect also takes `mask` and `blend`, inside its `settings`. `mask` is `{"matte": "tiles", "settings": {...},
 "invert": false, "soft": 0}`: the effect shows only where a matte from `pmag transitions` is
 white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
 `soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it

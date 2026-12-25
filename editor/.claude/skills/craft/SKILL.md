@@ -30,10 +30,10 @@ shows you: their references, the techniques they saved, the drafts they picked a
 taste notes. When nothing there tells you, ask for a video they like when you show the draft.
 
 **Clean and catchy, not plain.** Clean is about the shots: each plays whole. The invention goes
-between them: transitions that start from what these two shots hold, each different from the last,
-on the beat. A row of good shots with little happening between them is boring. Don't crop one scene
-into another, or paste a thing from one place into another, unless the user asks for it or for
-something creative (get-creative): it looks forced or silly.
+between them: transitions found in what these two shots show, no two alike in a row, with plain cuts
+in between that let them shine. The same blur, fade or flash over and over is boring, however well it
+is made. Don't take a thing out of one scene to put it into another, not even for a transition, unless
+the user asks for it or for something creative (get-creative): it looks forced or silly.
 
 ## Story
 
@@ -62,8 +62,8 @@ A match of shapes works only when a viewer sees it at phone size without being t
 clear outline, about as big and in about the same place in both shots. When you have to look
 for it on the sheet, link the two shots another way.
 
-**One thread through the whole video.** A video feels like one hand made it when one thing from
-this footage runs through it: a light, a colour, a shape, a line, a movement, a person, an object
+**One thread through the whole video,** where the plan has one. A video feels like one hand made it when
+one thing from this footage runs through it: a light, a colour, a shape, a line, a movement, a person, an object
 or the title itself. The viewer meets it early, meets it again changed, and finds it at the end.
 
 - Choose it from what several clips really hold, never from an effect you would like to use.
@@ -71,8 +71,6 @@ or the title itself. The viewer meets it early, meets it again changed, and find
   something seen in the next, in its place, size and colour: a red umbrella closes and a red door
   opens there. Something may also come in from off the frame, but it always lands on something.
 - It changes each time, most at the strongest turns of the song.
-- Many edits spend their ideas in the first half and end as a row of nice shots. Give the last
-  third as much invention, and let the ending answer the opening in the picture, not only in words.
 
 **Chain moves** only where the plan has a chain, in which each move leaves something on the screen
 that the next one starts from (effects, **Chains**). End it as soon as it has landed, and hold a shot
@@ -214,7 +212,7 @@ The table shows how each mode usually leans, not what it must do.
 | -- | -- | -- | -- |
 | Story | A clear arc, a slow open, a held ending | A hook and a run of peaks | Moments in order |
 | Pacing | Long shots, few fast parts | Fast, with sudden slow parts | Even, on the bars |
-| Cuts | Match cuts, J and L cuts, mixes | On the beat, moves, flashes | Mostly cuts |
+| Cuts | Match cuts, J and L cuts, mixes | On the beat, varied moves | Mostly cuts |
 | Look | A strong, even grade, wide formats | Bold, can change by part | Natural, matched |
 | Text | Few words, a title | Words on beats | Names or none |
 
