@@ -33,10 +33,12 @@ from pocketmagpie.machines import (
     JOB,
     Approval,
     Job,
+    Pieces,
     approvals,
     cancellable,
     is_vetting,
     last_job,
+    pieces_made,
     turn_at_rendering,
 )
 from pocketmagpie.notes import clip_notes
@@ -98,6 +100,7 @@ class Status(State):
     project: dict[str, StepStatus]
     approvals: list[Approval]
     jobs: list[Job]
+    pieces: Pieces | None = Field(default=None, exclude_if=lambda found: found is None)
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
@@ -381,12 +384,15 @@ def status(folder: Folder) -> Status:
     found = dict(steps)
     asked = approvals(folder)
     jobs = []
+    pieces = None
     for name, step in _steps(folder).items():
         found[name] = step.status({need: found[need] for need in NEEDS[name]})
         if job := last_job(step):
             if job.state == "done" and _changed(step):
                 job = job.move(JOB, "stale")
             jobs.append(job)
+            if job.state == "running":
+                pieces = pieces or pieces_made(step)
     project = {name: found[name] for name in NEEDS}
     for name, state in project.items():
         new_song = name == "song" and state.status == "missing"
@@ -402,6 +408,7 @@ def status(folder: Folder) -> Status:
         project=project,
         approvals=[each for each in asked if each.state in ("approved", "pending")],
         jobs=jobs,
+        pieces=pieces,
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),

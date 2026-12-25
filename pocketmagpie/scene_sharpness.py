@@ -111,7 +111,9 @@ def _drawn(
     crisp_box = inset.box.model_copy(update={"soft": 0, "opacity": 1})
     plain = {"flash": None, "shadow": None, "outline": None, "blend": "normal"}
     shown = inset.model_copy(update={"box": crisp_box, **plain})
-    white, black = (shown.model_copy(update={"fill": each}) for each in FILLS)
+    white, black = (
+        shown.model_copy(update={"fill": each, "print": None}) for each in FILLS
+    )
     fps = presets(folder).formats[size.format].fps
 
     def seen(this: Inset) -> list[Gray]:

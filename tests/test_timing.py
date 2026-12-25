@@ -49,7 +49,7 @@ def test_only_pictures_too_large_for_minterpolate_are_made_smaller():
             "PTS/0.5", 30, making=True, picture_size=picture_size
         )
 
-    assert made((5312, 2988)) == made(None)
+    assert "scale=" not in made((5312, 2988))
     assert "scale=3120:2080:flags=area,minterpolate" in made((6240, 4160))
     assert "scale=4096:2160:flags=area,minterpolate" in made((12288, 6480))
     assert ",scale=6240:4160:flags=lanczos," in made((6240, 4160))

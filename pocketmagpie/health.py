@@ -199,6 +199,25 @@ def _heavy(look: Look) -> list[Heavy]:
     return [each for _, each in sorted(found, key=lambda pair: -pair[0])[:HEAVY_LISTED]]
 
 
+def _mac_total(look: Look) -> int | None:
+    printed = (look.command("/usr/sbin/sysctl", "-n", "hw.memsize") or "").strip()
+    return int(printed) if printed.isdigit() else None
+
+
+def _linux_total(look: Look) -> int | None:
+    machine = _kilobytes(look.file("/proc/meminfo") or "", "MemTotal")
+    # A container's limit, which /proc/meminfo does not show. It says `max` for none.
+    limit = (look.file("/sys/fs/cgroup/memory.max") or "").strip()
+    sizes = [machine, float(limit) if limit.isdigit() else None]
+    return min((int(size) for size in sizes if size), default=None)
+
+
+def total_memory(look: Look | None = None, mac: bool | None = None) -> int | None:
+    look = look or System()
+    mac = sys.platform == "darwin" if mac is None else mac
+    return _mac_total(look) if mac else _linux_total(look)
+
+
 class Light(NamedTuple):
     pressure: Pressure
     swap_used_gb: float | None

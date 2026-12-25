@@ -75,6 +75,13 @@ BLUR_REDUCTION = 4
 STILL_MATTE = "gate"
 SNAPS_IN_A_PIXEL = 256
 PAD_SPARE_PIXELS = 2
+# minterpolate compares blocks of 16 pixels and looks 32 pixels away for them.
+BLOCK_PIXELS = 16
+MARGIN_PIXELS = 64
+# minterpolate refuses a picture with a side under this.
+SMALLEST_SIDE_TO_MAKE = 32
+SCALE_STEPS = 8
+NEARLY_THE_WHOLE_PICTURE = 0.9
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
 SPREAD_BLUR_OF_HEIGHT = 3 / 1280
@@ -94,6 +101,7 @@ class PicturesBetween(NamedTuple):
     speed: Speed
     filters: str
     frames: int
+    size: tuple[int, int]
 
 
 class Layer(NamedTuple):
@@ -373,18 +381,160 @@ def follow_first(span: tuple[int, int], reverse: bool) -> int:
     return -(first + frames) if reverse else first
 
 
-def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
-    def moving(size: str, values: list[float]) -> str:
-        keys = [
+def _follow_keys(
+    path: FollowPath, first: int, fps: float
+) -> tuple[list[Key], list[Key]]:
+    lefts, tops = (
+        [
             Key.model_construct(at=point.at - first / fps, value=value)
             for point, value in zip(path, values, strict=True)
         ]
-        return f"{size}*({expression(keys, fps, UNIT)})"
-
-    return (
-        moving("iw", [point.left for point in path]),
-        moving("ih", [point.top for point in path]),
+        for values in (
+            [point.left for point in path],
+            [point.top for point in path],
+        )
     )
+    return lefts, tops
+
+
+def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
+    lefts, tops = _follow_keys(path, first, fps)
+    return (
+        f"iw*({expression(lefts, fps, UNIT)})",
+        f"ih*({expression(tops, fps, UNIT)})",
+    )
+
+
+def _corner_on_frames(
+    part: Box, playback: Playback, span: tuple[int, int], fps: float
+) -> list[tuple[float, float]]:
+    left, top, across, down = part
+    frames = span[1]
+    if not playback.follow:
+        return [(left, top)] * frames
+    first = follow_first(span, playback.reverse)
+    lefts, tops = (
+        on_frames(keys, fps, UNIT) for keys in _follow_keys(playback.follow, first, fps)
+    )
+    return [
+        (_within(lefts(n), 0, 1 - across), _within(tops(n), 0, 1 - down))
+        for n in range(frames)
+    ]
+
+
+def _within(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _seen_of_the_picture(
+    part: Box,
+    playback: Playback,
+    span: tuple[int, int],
+    fps: float,
+    crop: tuple[float, float],
+    working: Sequence[int],
+    shot_moves: Sequence[moves.Use],
+) -> moves.Extent:
+    across, down = part[2], part[3]
+    first, frames = span
+    corners = _corner_on_frames(part, playback, span, fps)
+    inside = [moves.Extent(0, 0, 1, 1)] * frames
+    if shot_moves:
+        wide, high = working
+        inside = moves.seen(
+            shot_moves, crop, (wide, high), fps, range(first, first + frames)
+        )
+    lefts, tops, rights, bottoms = [], [], [], []
+    for (left, top), shows in zip(corners, inside, strict=True):
+        lefts.append(left + across * _within(shows.left, 0, 1))
+        tops.append(top + down * _within(shows.top, 0, 1))
+        rights.append(left + across * _within(shows.right, 0, 1))
+        bottoms.append(top + down * _within(shows.bottom, 0, 1))
+    return moves.Extent(min(lefts), min(tops), max(rights), max(bottoms))
+
+
+class Trim(NamedTuple):
+    size: tuple[int, int]
+    cut: str = ""
+    shrink: str = ""
+    put_back: str = ""
+
+
+def _can_be_made(whole: tuple[int, int], eighths: int) -> bool:
+    return (
+        all(edge * eighths % (2 * SCALE_STEPS) == 0 for edge in whole)
+        and min(whole) * eighths >= SMALLEST_SIDE_TO_MAKE * SCALE_STEPS
+        and eighths <= math.ceil(SCALE_STEPS / timing.times_too_large_to_make(whole))
+    )
+
+
+def _eighths_to_make(whole: tuple[int, int], needed: float) -> int | None:
+    possible = [n for n in range(1, SCALE_STEPS + 1) if _can_be_made(whole, n)]
+    enough = needed * SCALE_STEPS - ROUNDING_NOISE
+    return next((n for n in possible if n >= enough), max(possible, default=None))
+
+
+def _cut_on_blocks(low: float, high: float, whole: int, eighths: int) -> range:
+    # Cut here, a block of the made picture starts on the same pixel of the clip in
+    # every piece of a shot.
+    step = BLOCK_PIXELS * SCALE_STEPS // math.gcd(SCALE_STEPS, eighths)
+    margin = MARGIN_PIXELS * SCALE_STEPS / eighths
+    start = max(0, math.floor((low * whole - margin) / step) * step)
+    stop = min(whole, math.ceil((high * whole + margin) / step) * step)
+    return range(start, stop)
+
+
+def _trim(whole: tuple[int, int], seen: moves.Extent, needed: float) -> Trim:
+    eighths = _eighths_to_make(whole, needed)
+    if eighths is None:
+        return Trim(whole)
+    across = _cut_on_blocks(seen.left, seen.right, whole[0], eighths)
+    down = _cut_on_blocks(seen.top, seen.bottom, whole[1], eighths)
+    kept = len(across) * len(down) / math.prod(whole)
+    nearly_all = eighths == SCALE_STEPS and kept >= NEARLY_THE_WHOLE_PICTURE
+    if nearly_all:
+        return Trim(whole)
+
+    def made(pixels: int) -> int:
+        return pixels * eighths // SCALE_STEPS
+
+    size = made(len(across)), made(len(down))
+    shrink = (
+        f"scale={size[0]}:{size[1]}:flags=lanczos," if eighths < SCALE_STEPS else ""
+    )
+    return Trim(
+        size,
+        # Pixels that are not square make the stored picture narrower or wider than
+        # the size on record, which the numbers here count in.
+        f"scale={whole[0]}:{whole[1]},"
+        f"crop={len(across)}:{len(down)}:{across.start}:{down.start},",
+        shrink,
+        f"pad={made(whole[0])}:{made(whole[1])}:"
+        f"{made(across.start)}:{made(down.start)},",
+    )
+
+
+def _trimmed_to_what_is_seen(
+    file: File,
+    part: Box,
+    whole: tuple[int, int],
+    working: Sequence[int],
+    playback: Playback,
+    span: tuple[int, int],
+    fps: float,
+    shot_moves: Sequence[moves.Use],
+) -> Trim:
+    crop = whole[0] * part[2], whole[1] * part[3]
+    needed = max(wanted / has for wanted, has in zip(working, crop, strict=True))
+    if playback.follow:
+        # The crop moves by whole pixels, which are coarser in a shrunk picture.
+        if timing.times_too_large_to_make(whole) > 1:
+            return Trim(whole)
+        needed = 1
+    seen = _seen_of_the_picture(
+        part, playback, span, fps, pixels(file, part), working, shot_moves
+    )
+    return _trim(whole, seen, needed)
 
 
 def source_size(folder: Folder, file: File, original: bool) -> tuple[int, int]:
@@ -540,26 +690,9 @@ def prepare(
     stabilising: Stabilising | None = None,
     zoned: Zoned | None = None,
     plate: Still | None = None,
+    whole_picture: bool = False,
 ) -> tuple[str, list[int]]:
     first = span[0]
-    if plate:
-        timed = plate.played(span[1], fps)
-        prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
-    else:
-        making = playback.making_run_up > 0
-        prepared, convert = converted(
-            folder, file, final, in_eight_bits=making or stabilising is not None
-        )
-        picture_size = source_size(folder, file, reads_original(file, final))
-        if stabilising:
-            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
-        else:
-            run_up = timing.run_up(playback, first)
-            timed = played(playback, span, fps, run_up, picture_size)
-        if making:
-            timed, prepared = f"{prepared}{timed}", ""
-    if stabilising and not plate:
-        timed += stabilised(stabilising, first, prepared)
     shown = geometry(
         folder,
         file,
@@ -574,6 +707,32 @@ def prepare(
         plate,
     )
     working, inner = shown.working, shown.inner
+    if plate:
+        timed = plate.played(span[1], fps)
+        prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
+    else:
+        making = playback.making_run_up > 0
+        prepared, convert = converted(
+            folder, file, final, in_eight_bits=making or stabilising is not None
+        )
+        picture_size = source_size(folder, file, reads_original(file, final))
+        trim = Trim(picture_size)
+        if making and not stabilising and not whole_picture:
+            zones_may_blur_what_was_left_out = zoned is not None
+            moves_shown = () if zones_may_blur_what_was_left_out else shot_moves
+            trim = _trimmed_to_what_is_seen(
+                file, part, picture_size, working, playback, span, fps, moves_shown
+            )
+        if stabilising:
+            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
+        else:
+            run_up = timing.run_up(playback, first)
+            timed = played(playback, span, fps, run_up, trim.size)
+        if making:
+            timed, prepared = f"{trim.cut}{prepared}{trim.shrink}{timed}", ""
+            timed += trim.put_back
+    if stabilising and not plate:
+        timed += stabilised(stabilising, first, prepared)
     filters = f"{timed}{shown.cropping}"
     filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
     if gamma:
@@ -1527,6 +1686,7 @@ def _prepared(
         layer.inset.moves,
         grading=grading,
         stabilising=layer.stabilising,
+        whole_picture=bool(layer.inset.paint),
     )
 
 
@@ -1561,13 +1721,16 @@ def _chain(
         assert scene.painted
         made = scene.painted(layer, drawn, size)
         picture = _part_of_movie(made, skipped, frames, scene.fps)
+    elif inset.fill:
+        picture = (
+            f"color=s={size[0]}x{size[1]}:r={scene.fps},trim=end_frame={frames},"
+            f"format=gbrp,{flat_colour(inset.fill)}"
+        )
     else:
         picture = f"[{number}:V:0]{drawn}"
     colours_spread = _takes_its_edge_colour_from_the_solid(inset)
     if not colours_spread:
         picture = _printed(picture, inset, scene, size, f"inset{number}_print")
-    if inset.fill:
-        picture += f",{flat_colour(inset.fill)}"
     if inset.flash:
         picture = _flashed(picture, on, scene, size, framing, file, number)
     outline = f"[inset{number}_outline]null"

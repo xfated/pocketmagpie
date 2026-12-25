@@ -230,7 +230,9 @@ def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
 def test_a_trace_is_named_by_the_speed_and_by_pictures_made_between(tmp_path):
     def trace(speed, first=0, making=False):
         reading = steady.Reading(first, first + 30)
-        return steady.trace_path(tmp_path, "f", "0", reading, speed, 30, "", making)
+        return steady.trace_path(
+            tmp_path, "f", "0", reading, speed, 30, "", making, picture_size=(64, 64)
+        )
 
     ramp = [Key(at=0, value=1), Key(at=1, value=0.5)]
     names = {trace(1), trace(0.4), trace(0.4, making=True), trace(ramp), trace(ramp, 9)}
