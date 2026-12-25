@@ -54,7 +54,7 @@ skill says how, and the other skills cover each part of the work.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.
   Before it, say which cut it renders, its alternative and revision, and if
   `pmag signoff --json` says `answered` is false, ask about the end card once (pmag-driver,
-  **The "made with PocketMagpie" sign-off**). `pmag sounds get`,
+  **The end card**). `pmag sounds get`,
   except for a kit sound once the kit is downloaded, needs the user's `/approve <id>` in the `pmag` pane beside the chat (or `pmag approve <id>`
   in their own terminal).
 - Only the user cleans up, with `/clean` in the `pmag` pane beside the chat (or `pmag clean`
