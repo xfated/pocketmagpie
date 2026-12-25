@@ -28,7 +28,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    and which one is chosen. `questions.answers_to_read` in the status means the user answered
    in the app while you were away: read them with `pmag questions --json` first.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
-   `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag draft`. A step that is
+   `pmag analyse`, `pmag song <file>`, then `pmag draft '<json>'` with your edit (build-edit). A step that is
    out of date says why with `pmag why <step>`. When `pmag proxies` names clips in
    `unwatched`, start the video model on them (study-clips, step 2).
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.

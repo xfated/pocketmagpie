@@ -20,7 +20,7 @@ Tick each clip you add, with why, and untick each you take out.
 | titles, captions, labels and moving graphics: fonts, text presets, recipes | `words-and-graphics.md` |
 | making a video again from its recipe on new footage | `recipe-on-new-footage.md` |
 
-## Two ways in
+## Send the edit
 
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
@@ -33,10 +33,7 @@ change without `reel` comes before the part of the song you use. In a stretch th
 lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
 number of seconds.
 
-- **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
-  then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
-  `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.
-- **Give the exact edit.** `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
+- **You choose every shot, its order and its length.** Send them with `pmag build '<json>' --json`, or `pmag draft '<json>' --json` to see
   the draft too. `pmag build` alone prints the whole current edit.
 - **A command of more than 10,000 characters is refused.** Send a long edit in pieces:
   `pmag build` with `clips` (with `song_start` and `song_delay`: beats count from them), then with `effects`, then with `insets`, and send

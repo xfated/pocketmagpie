@@ -107,7 +107,7 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 from pocketmagpie.steadying import Matte
-from pocketmagpie.to_fix import Brightness, ToFix, to_fix
+from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
@@ -771,7 +771,8 @@ class ReviewPack(State):
     length: Seconds
     video: str
     warnings: list[str]
-    to_fix: list[ToFix]
+    to_fix: list[CheckEntry]
+    optional_notes: list[CheckEntry]
     shots_sheet: str
     moments_sheet: MomentsSheet
     song_start: float | None
@@ -1045,14 +1046,22 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             warnings=warnings,
             song_parts=parts,
             cut_short=short,
-            unused_moments=used.unused_moments,
             open_comments=open_comments,
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
             reference=reference,
-            clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             sound_levels=sound_levels(folder).sounds,
             brightness=light,
+        ),
+        optional_notes=optional_notes(
+            cut,
+            fps,
+            footage_lengths,
+            checks,
+            song_parts=parts,
+            unused_moments=used.unused_moments,
+            reference=reference,
+            clip_names={file.id: file.clip for file in clips(folder) if file.clip},
         ),
         shots_sheet=str(
             contact_sheet(

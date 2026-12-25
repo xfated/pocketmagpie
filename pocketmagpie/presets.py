@@ -194,12 +194,19 @@ def _built_in(name: str) -> dict[str, Any]:
     return found
 
 
+COLOUR_MATCH_OF_OLDER_VIBES = 0.5
+
+
 def built_in_vibes() -> dict[str, dict[str, Any]]:
     return _built_in("vibes")
 
 
 def vibes() -> dict[str, dict[str, Any]]:
-    return merge_settings(built_in_vibes(), config().vibes)
+    saved = {
+        name: {"colour_match": COLOUR_MATCH_OF_OLDER_VIBES} | vibe
+        for name, vibe in config().vibes.items()
+    }
+    return merge_settings(built_in_vibes(), saved)
 
 
 def save_vibe(name: str, settings: dict[str, Any]) -> None:

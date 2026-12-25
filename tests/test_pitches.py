@@ -150,14 +150,13 @@ def test_a_pitch_is_kept_with_one_still_per_shot_in_order(folder):
     assert kept["file"] == made["file"]
 
 
-def test_a_storyboard_says_what_ties_each_shot_to_the_one_before(folder):
+def test_a_pitch_without_links_is_kept(folder):
     shots = pitch()["storyboard"]
     del shots[1]["link"]
     shots[2]["link"] = "  "
-    result = add(pitch(storyboard=shots))
-    assert "shots 2, 3 have no link" in result.stderr
-    assert "Fix: " in result.stderr
-    assert json.loads(run("pitch", "--json").stdout)["pitches"] == []
+    assert added(pitch(storyboard=shots))["id"] == 1
+    kept = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["link"].strip() for shot in kept["storyboard"]] == ["", "", ""]
 
 
 def test_a_pitch_saved_without_links_still_loads(folder):
@@ -212,7 +211,7 @@ def test_a_revised_pitch_says_which_shots_have_only_plain_cuts(folder):
     plain = pitch(storyboard=[first, second | {"tools": []}, third])
     line = "Shots 1 to 3 are joined only by plain cuts."
     revised = run("pitch", "revise", 1, json.dumps(plain), "--changes", "Plain")
-    assert line in revised.stdout
+    assert line in revised.stdout.splitlines()
     assert line in run("pitch", "add", json.dumps(plain)).stdout
 
 

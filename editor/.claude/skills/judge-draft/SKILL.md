@@ -46,16 +46,15 @@ run `pmag vet --json` until `left` is 0.
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - `to_fix`: what a count shows to be wrong, with `what`, `at`, the `shots` and a `detail`.
      It has the open comments, the warnings, cuts, words and lettering that differ from
-     the reference's (`reference_...`), a song change with nothing on it, a run of shots with nothing
-     that leads from one to the next (`plain_run`: compare it with the plan), an even pace, a reel
-     with no look of its own, a draft that its grading made darker (`darker`: lift the reel, or say
-     why this video should be dark), actions cut short, a clip that keeps coming back (put another
-     clip there; in a loop that the reference has too, only when the user minds repeats),
-     repeated footage, unused moments, more kinds of transition than
-     `checks.transition_kinds`, one kind used with different lengths or angles, and sound
-     effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
+     the reference's (`reference_...`), a song change with nothing on it, a draft that its grading made
+     darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
+     repeated footage, and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
+   - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
+     its own, a run of plain cuts, an even pace, a clip that keeps coming back, unused moments,
+     many kinds of transition, one kind with different lengths or angles. They need no answer and
+     no reason. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its
      time, and `pmag build --show <parts>` the ones you need (build-edit);
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
@@ -136,11 +135,9 @@ run `pmag vet --json` until `left` is 0.
   `on_screen`, and on the sheets the picture turns there. A shot held through a change on
   purpose is fine when the pitch says so.
 - The rhythm differs from part to part: compare `shots` for the length of each part,
-  `shortest` and `longest`. When they are much the same, recut (craft, "Pacing"), unless the
-  pitch chose an even pace.
-- Each shot follows from the one before, as its `link` in the pitch says.
+  `shortest` and `longest`. When they are much the same and it feels flat, recut (craft, "Pacing").
+- Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - The thread (craft) can be followed on the sheet of shots alone, from the opening to the ending.
-- Each strong moment in `unused_moments` has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
   pace. An entry with `people: false` is usually scenery (mist, water, a tilt), which may

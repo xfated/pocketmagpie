@@ -77,7 +77,7 @@ class Pacing(State):
 
 
 class Look(State):
-    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
+    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = None
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
@@ -227,7 +227,7 @@ class ProjectSettings(State):
     grade: Grade = Grade()
     formats: list[str] | None = Field(default=None, min_length=1)
     framing: Framing = Framing()
-    colour_match: float = Field(default=0.5, ge=0, le=1)
+    colour_match: float = Field(default=0.0, ge=0, le=1)
 
 
 @contextmanager
@@ -295,7 +295,20 @@ def workflow_of_video(folder: Folder, name: str) -> str:
 
 def project_settings(folder: Folder) -> ProjectSettings:
     path = folder.artifacts / "project.json"
-    return ProjectSettings.load(path) if path.exists() else ProjectSettings()
+    if path.exists():
+        return ProjectSettings.load(path)
+    return _unsaved_settings(folder)
+
+
+def _unsaved_settings(folder: Folder) -> ProjectSettings:
+    from pocketmagpie.assemble import last_revision
+
+    cut = last_revision(folder)
+    if not cut:
+        return ProjectSettings()
+    return ProjectSettings(
+        look=cut.settings.look, colour_match=cut.settings.colour_match
+    )
 
 
 def parse_settings(values: dict[str, Any]) -> ProjectSettings:

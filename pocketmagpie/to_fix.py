@@ -77,7 +77,7 @@ class Brightness(NamedTuple):
     draft: float
 
 
-class ToFix(State):
+class CheckEntry(State):
     what: What
     at: Seconds | None
     shots: list[int]
@@ -99,10 +99,10 @@ class TransitionUse(NamedTuple):
 
 def _entry(
     what: What, detail: str, at: Seconds | None = None, shots: Sequence[int] = ()
-) -> ToFix:
+) -> CheckEntry:
     detail = _cut_to_fit(" ".join(detail.split()))
     at = None if at is None else round(at, 3)
-    return ToFix(what=what, at=at, shots=list(shots), detail=detail)
+    return CheckEntry(what=what, at=at, shots=list(shots), detail=detail)
 
 
 def _json_characters(text: str) -> int:
@@ -128,19 +128,15 @@ def to_fix(
     warnings: Sequence[str],
     song_parts: Sequence[SongPart],
     cut_short: Sequence[CutShort],
-    unused_moments: Sequence[UnusedMoment],
     open_comments: Sequence[dict[str, Any]],
     vetted: Sequence[Vetted] = (),
     warning_shots: Mapping[str, Sequence[int]] | None = None,
     reference: ReferenceCheck | None = None,
-    clip_names: Mapping[str, str] | None = None,
     sound_levels: Sequence[SoundLevel] = (),
     brightness: Brightness | None = None,
-) -> list[ToFix]:
-    counts, borders = shot_frames(cut.clips, fps)
+) -> list[CheckEntry]:
+    borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
-    joined, _ = plan(cut.clips, counts, fps, footage_lengths)
-    used = _transitions_used(cut.clips, joined, borders, fps)
     shots_of = warning_shots or {}
     found = [
         *(_comment(cut, each) for each in open_comments),
@@ -150,26 +146,15 @@ def to_fix(
         ),
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
-        *_no_look(cut, borders[-1] / fps),
         *_darker(brightness, checks.darker),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
-        *(
-            []
-            if reference
-            else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
-        ),
-        *_even_pace(song_parts, checks.even_pace),
-        *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_repeated(
             cut.clips,
             starts,
             fps,
             _looped_spans(reference, checks.reference_cuts),
         ),
-        *_unused(unused_moments),
-        *_too_many_kinds(used, checks.transition_kinds),
-        *_uneven(used),
         *_sounds_off(sound_levels),
         *(
             _entry(
@@ -183,6 +168,48 @@ def to_fix(
             if each.people is not False
         ),
     ]
+    return _no_more_than_fit(found)
+
+
+def optional_notes(
+    cut: Revision,
+    fps: float,
+    footage_lengths: dict[str, Seconds],
+    checks: CheckSettings,
+    *,
+    song_parts: Sequence[SongPart],
+    unused_moments: Sequence[UnusedMoment],
+    reference: ReferenceCheck | None = None,
+    clip_names: Mapping[str, str] | None = None,
+) -> list[CheckEntry]:
+    borders, joined = _joined_shots(cut, fps, footage_lengths)
+    starts = [border / fps for border in borders[:-1]]
+    used = _transitions_used(cut.clips, joined, borders, fps)
+    found = [
+        *_no_look(cut, borders[-1] / fps),
+        *(
+            []
+            if reference
+            else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
+        ),
+        *_even_pace(song_parts, checks.even_pace),
+        *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
+        *_unused(unused_moments),
+        *_too_many_kinds(used, checks.transition_kinds),
+        *_uneven(used),
+    ]
+    return _no_more_than_fit(found)
+
+
+def _joined_shots(
+    cut: Revision, fps: float, footage_lengths: dict[str, Seconds]
+) -> tuple[list[int], dict[int, Joined]]:
+    counts, borders = shot_frames(cut.clips, fps)
+    joined, _ = plan(cut.clips, counts, fps, footage_lengths)
+    return borders, joined
+
+
+def _no_more_than_fit(found: list[CheckEntry]) -> list[CheckEntry]:
     if len(found) <= MOST_ENTRIES:
         return found
     rest = len(found) - MOST_ENTRIES + 1
@@ -192,7 +219,7 @@ def to_fix(
     ]
 
 
-def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
+def _comment(cut: Revision, comment: dict[str, Any]) -> CheckEntry:
     head = (comment["revision"], comment["alternative"])
     if head != (cut.revision, cut.alternative):
         made_on = f"{comment['revision']}{comment['alternative']}"
@@ -208,7 +235,7 @@ def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
     )
 
 
-def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
+def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[CheckEntry]:
     ids = [each.place.id for each in vetted if each.verdict is None]
     if not ids:
         return
@@ -234,7 +261,7 @@ def _naming_what_fits(names: Sequence[str], detail: Callable[[str], str]) -> str
         named -= 1
 
 
-def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
+def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[CheckEntry]:
     for place, _, verdict in vetted:
         if verdict and not verdict.good:
             yield _entry(
@@ -247,7 +274,7 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
 
 def reference_entries(
     check: ReferenceCheck | None, checks: CheckSettings
-) -> list[ToFix]:
+) -> list[CheckEntry]:
     if not check:
         return []
     found = [_cuts_entry(check, checks.reference_cuts)]
@@ -261,7 +288,7 @@ def reference_entries(
     return [each for each in found if each]
 
 
-def _cuts_entry(check: ReferenceCheck, allowed: Seconds) -> ToFix | None:
+def _cuts_entry(check: ReferenceCheck, allowed: Seconds) -> CheckEntry | None:
     cuts = check.cuts
     if not cuts or not (cuts.missing or cuts.extra):
         return None
@@ -287,7 +314,7 @@ def _missing_in(run: RunCompared, missing: Sequence[Seconds]) -> int:
     return sum(run.start <= at < run.end for at in missing)
 
 
-def _left_out_entry(name: str, words: Sequence[str]) -> ToFix | None:
+def _left_out_entry(name: str, words: Sequence[str]) -> CheckEntry | None:
     if not words:
         return None
     detail = (
@@ -299,7 +326,7 @@ def _left_out_entry(name: str, words: Sequence[str]) -> ToFix | None:
 
 def _place_entry(
     name: str, places: Places | None, checks: CheckSettings
-) -> ToFix | None:
+) -> CheckEntry | None:
     if not places:
         return None
     theirs, ours = places.reference, places.draft
@@ -316,7 +343,7 @@ def _place_entry(
     return _entry("reference_place", detail)
 
 
-def _ink_entry(name: str, inks: Inks | None) -> ToFix | None:
+def _ink_entry(name: str, inks: Inks | None) -> CheckEntry | None:
     if not inks or not inks.reference or not inks.draft:
         return None
     if inks.reference.kind == inks.draft.kind:
@@ -334,7 +361,7 @@ def _ink_said(ink: Ink) -> str:
     }[ink.kind]
 
 
-def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:
+def reference_words_entry(check: ReferenceCheck | None) -> CheckEntry | None:
     if not check or not check.words or check.words.matched < 2 or not check.words.off:
         return None
     off = sorted(check.words.off, key=lambda each: -abs(_worst_of(each)[1]))
@@ -358,7 +385,7 @@ def _worst_of(word: WordOff) -> tuple[str, Seconds]:
     return "", word.off
 
 
-def _sounds_off(levels: Sequence[SoundLevel]) -> Iterator[ToFix]:
+def _sounds_off(levels: Sequence[SoundLevel]) -> Iterator[CheckEntry]:
     groups: dict[tuple[str, str], list[SoundLevel]] = {}
     for each in sorted(levels, key=lambda level: level.at):
         if each.problem:
@@ -393,7 +420,7 @@ def _missed_changes(
     joined: dict[int, Joined],
     beat: Seconds,
     fps: float,
-) -> Iterator[ToFix]:
+) -> Iterator[CheckEntry]:
     a_frame = _over_a_frame(fps)
     last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
     in_transition = [
@@ -425,7 +452,7 @@ def _plain_runs(
     joined: dict[int, Joined],
     fps: float,
     most: int,
-) -> Iterator[ToFix]:
+) -> Iterator[CheckEntry]:
     plain = [
         number not in joined
         and clip.file != later.file
@@ -435,8 +462,7 @@ def _plain_runs(
     for shots in shots_in_long_runs(plain, most):
         yield _entry(
             "plain_run",
-            f"{len(shots)} shots in a row with only plain cuts. Let something lead from "
-            "one to the next, or say why they stay.",
+            f"{len(shots)} shots in a row with only plain cuts.",
             borders[shots[0]] / fps,
             shots,
         )
@@ -461,7 +487,9 @@ def _drawn_at(cut: Revision, at: Seconds, fps: float) -> bool:
     return any(start < at + a_frame and end > at - a_frame for start, end in shown)
 
 
-def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[ToFix]:
+def _even_pace(
+    parts: Sequence[SongPart], least_difference: float
+) -> Iterator[CheckEntry]:
     averages = [part.average for part in parts if part.average and part.shots >= 2]
     if len(averages) < 2:
         return
@@ -470,7 +498,7 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         yield _entry(
             "even_pace",
             f"The {len(averages)} parts of the song with two shots or more average "
-            f"{shortest:g} to {longest:g} s a shot; they must be "
+            f"{shortest:g} to {longest:g} s a shot, less than "
             f"{least_difference * longest:.2g} s apart.",
         )
 
@@ -485,7 +513,7 @@ def _looped_spans(
     ]
 
 
-def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
+def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[CheckEntry]:
     if _graded_for_a_look(cut.settings.grade) or _chose_a_look(cut.settings):
         return
     coloured = [
@@ -501,7 +529,7 @@ def _no_look(cut: Revision, reel_length: Seconds) -> Iterator[ToFix]:
         )
 
 
-def _darker(measured: Brightness | None, most: float) -> Iterator[ToFix]:
+def _darker(measured: Brightness | None, most: float) -> Iterator[CheckEntry]:
     if measured and measured.draft < measured.ungraded * (1 - most):
         yield _entry(
             "darker",
@@ -520,7 +548,7 @@ def _chose_a_look(settings: ProjectSettings) -> bool:
     look = settings.look
     if look.preset is None or look.strength == 0:
         return False
-    return look not in (Look(), _built_in_vibe_look(settings.vibe))
+    return look != _built_in_vibe_look(settings.vibe)
 
 
 def _built_in_vibe_look(vibe: str | None) -> Look | None:
@@ -558,7 +586,7 @@ def _repeated(
     starts: list[Seconds],
     fps: float,
     looped: Sequence[tuple[Seconds, Seconds]],
-) -> Iterator[ToFix]:
+) -> Iterator[CheckEntry]:
     most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
@@ -596,7 +624,7 @@ def _clip_returns(
     starts: list[Seconds],
     most: int,
     names: Mapping[str, str],
-) -> Iterator[ToFix]:
+) -> Iterator[CheckEntry]:
     often = sorted(
         (
             (file, runs)
@@ -627,7 +655,7 @@ def _covered(spans: Iterable[tuple[Seconds, Seconds]]) -> Seconds:
     return total
 
 
-def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
+def _unused(moments: Sequence[UnusedMoment]) -> Iterator[CheckEntry]:
     if moments:
         ids = ", ".join(moment.id for moment in moments)
         yield _entry(
@@ -665,7 +693,9 @@ def _transitions_used(
     return used
 
 
-def _too_many_kinds(used: dict[str, list[TransitionUse]], most: int) -> Iterator[ToFix]:
+def _too_many_kinds(
+    used: dict[str, list[TransitionUse]], most: int
+) -> Iterator[CheckEntry]:
     if len(used) > most:
         yield _entry(
             "transitions",
@@ -674,7 +704,7 @@ def _too_many_kinds(used: dict[str, list[TransitionUse]], most: int) -> Iterator
         )
 
 
-def _uneven(used: dict[str, list[TransitionUse]]) -> Iterator[ToFix]:
+def _uneven(used: dict[str, list[TransitionUse]]) -> Iterator[CheckEntry]:
     for kind, uses in used.items():
         frames = [each.frames for each in uses]
         differs = []

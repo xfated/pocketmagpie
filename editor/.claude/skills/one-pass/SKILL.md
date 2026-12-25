@@ -49,7 +49,8 @@ Then each round:
 1. Look and check as judge-draft says, all of it, with the reference beside it if there is one.
    Repair first what the plan says to protect.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
-   saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
+   saw yourself. `to_fix` holds only what can be counted. The pack's `optional_notes`
+   need no answer: act on one only when it makes the video better. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening
    makes someone stay. Rework both even when nothing in them is wrong. Think of the notes a demanding viewer would give, and find the cause
    behind each as fix-comments says.

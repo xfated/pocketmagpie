@@ -231,7 +231,8 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     file = next(f for f in library(folder).files if f.path == "a.mp4")
 
     def colour(gamma=None, **look):
-        settings = ProjectSettings.model_validate({"look": look}).look
+        chosen = {"preset": "muted_film"} | look
+        settings = ProjectSettings.model_validate({"look": chosen}).look
         options = render._filters(
             folder,
             file,
@@ -271,7 +272,7 @@ def test_a_move_is_drawn_in_8_bits_after_the_colour_work_with_no_hidden_conversi
     file = next(f for f in library(folder).files if f.path == "a.mp4")
     push = {"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]}
     shot_moves = [moves.Use(move="frame", settings=moves.check("frame", push))]
-    look = ProjectSettings.model_validate({"look": {"strength": 1}}).look
+    look = Look(preset="muted_film", strength=1)
     options = render._filters(
         folder, file, SQUARE, (64, 64), 30, look, False, Playback(1), (0, 4), (1.5, 1, 1),
         shot_moves=shot_moves,
@@ -1345,6 +1346,7 @@ def test_shots_and_joining_may_be_slow_and_a_stalled_join_keeps_the_shots(
 def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypatch):
     pmag("edit", "grade", "--clip", 2, "--exposure", 0.5)
     pmag("edit", "grade", "--contrast", 0.2)
+    pmag("edit", "look", "muted_film")
     seen, looks, laid = [], [], {}
 
     def fake_frame(folder, cut, planned, clip, file, size):

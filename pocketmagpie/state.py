@@ -1527,8 +1527,9 @@ class CheckSettings(State):
         default=0.25,
         ge=0,
         le=1,
-        description="The draft check names an even pace when the average shot lengths "
-        "of the song's parts differ by less than this part of the longest average. "
+        description="The draft check gives an optional note on an even pace when the "
+        "average shot lengths of the song's parts differ by less than this part of the "
+        "longest average. "
         "The first real run, on one song, felt flat at 0.17 and right at 0.42.",
     )
     darker: float = Field(
@@ -1543,14 +1544,14 @@ class CheckSettings(State):
         default=7,
         ge=0,
         description="The most kinds of transition, not counting cuts, before the draft "
-        "check names them. A reel with about 7 was called coherent by the person it was made for.",
+        "check gives an optional note on them. A reel with about 7 was called coherent "
+        "by the person it was made for.",
     )
     plain_joins: int = Field(
         default=2,
         ge=0,
         description="The most joins in a row that are only plain cuts before the draft "
-        "check, or a new pitch, names the run. In three test reels, blind judges named a "
-        "run of 4 to 7 joins as the weakest part.",
+        "check's optional notes, or a new pitch, name the run. In three test reels, blind judges named a run of 4 to 7 joins as the weakest part.",
     )
     reference_cuts: Seconds = Field(
         default=0.05,
@@ -1581,7 +1582,8 @@ class CheckSettings(State):
     clip_returns: int = Field(
         default=2,
         ge=1,
-        description="The most times a clip is shown before the draft check names it. "
+        description="The most times a clip is shown before the draft check gives an "
+        "optional note on it. "
         "A viewer noticed a clip on its third time.",
     )
     sound_buried: float = Field(
