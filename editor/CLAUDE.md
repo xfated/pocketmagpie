@@ -24,6 +24,7 @@ skill says how, and the other skills cover each part of the work.
 - Change the project only with `pmag build`, `pmag draft`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag signoff`, `pmag magpie`, `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag tags add`, `pmag tags remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
+  `pmag taste merge`, `pmag taste undo`,
   `pmag plan save`, `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag ask`,
   `pmag questions answer`, `pmag questions withdraw`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,

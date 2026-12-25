@@ -498,3 +498,234 @@ def test_a_note_becomes_newer_when_it_says_something_else_not_when_it_is_refiled
     assert [each["id"] for each in listed()] == ["t2", "t1"]
     pmag("taste", "edit", "t1", "said again")
     assert [each["id"] for each in listed()] == ["t1", "t2"]
+
+
+def undone(id):
+    result = pmag("taste", "undo", id, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def removed():
+    return json.loads(pmag("taste", "removed", "--json").stdout)["removed"]
+
+
+def test_undoing_a_merge_brings_back_what_it_replaced_and_takes_it_away():
+    from pocketmagpie.taste import current_taste
+
+    add("Cuts every second", "like", "pacing")
+    add("Cuts on the beat", "like", "pacing")
+    add(
+        "Quick cuts on the beat",
+        "like",
+        "pacing",
+        "--replaces",
+        "t1",
+        "--replaces",
+        "t2",
+    )
+    assert {row["id"]: row["replaced_by"] for row in removed()} == {
+        "t1": "t3",
+        "t2": "t3",
+    }
+    done = undone("t3")
+    assert [row["text"] for row in done["back"]] == [
+        "Cuts every second",
+        "Cuts on the beat",
+    ]
+    assert done["gone"] == "t3"
+    assert {row["id"] for row in listed()} == {"t1", "t2"}
+    assert current_taste("t1") == "t1" and current_taste("t3") is None
+    assert [row["id"] for row in removed()] == ["t3"]
+
+
+def test_undoing_the_last_of_two_merges_keeps_the_first():
+    from pocketmagpie.taste import current_taste
+
+    add("Cuts every second", "like", "pacing")
+    add("Quick cuts", "like", "pacing", "--replaces", "t1")
+    add("Slow cuts", "like", "pacing", "--replaces", "t2")
+    assert undone("t3")["gone"] == "t3"
+    assert [row["id"] for row in listed()] == ["t2"]
+    assert current_taste("t1") == "t2"
+
+
+def test_undoing_a_merge_into_an_older_note_keeps_that_note():
+    add("Quick cuts", "like", "pacing")
+    add("Cuts every second", "like", "pacing")
+    add("quick cuts", "like", "pacing", "--replaces", "t2")
+    assert undone("t1") == {"back": [listed()[0]], "gone": None}
+    assert {row["id"] for row in listed()} == {"t1", "t2"}
+
+
+def test_a_removed_note_comes_back_as_it_was():
+    add("Loud songs", "dislike", "sound", "--source", "comment 4")
+    before = listed()
+    pmag("taste", "remove", "t1")
+    assert "Loud songs" in pmag("taste", "removed").stdout
+    assert undone("t1")["back"] == before
+    assert listed() == before and taste_rows([])[0]["source"] == "comment 4"
+    assert removed() == []
+    pmag("taste", "remove", "t1")
+    assert "Brought back t1." in pmag("taste", "undo", "t1").stdout
+
+
+def test_undo_says_why_it_cannot():
+    assert "No taste note was removed" in pmag("taste", "removed").stdout
+    add("Loud songs", "dislike", "sound")
+    assert "t1 was not removed" in pmag("taste", "undo", "t1").stderr
+    pmag("taste", "remove", "t1")
+    add("loud songs", "like", "sound")
+    refused = pmag("taste", "undo", "t1")
+    assert refused.exit_code == 1
+    assert "t2 already says what t1 said (like)" in refused.stderr
+    assert [row["id"] for row in listed()] == ["t2"]
+
+
+def test_undo_never_goes_past_the_most_notes():
+    add("The first", "like", "story")
+    pmag("taste", "remove", "t1")
+    for number in range(MAX_TASTES):
+        add_taste("like", f"Note {number}", "story")
+    assert f"keeps {MAX_TASTES} notes" in pmag("taste", "undo", "t1").stderr
+    assert len(listed()) == MAX_TASTES
+
+
+def test_a_note_removed_long_ago_is_forgotten():
+    from datetime import datetime, timedelta
+
+    from pocketmagpie import taste
+
+    add("Loud songs", "dislike", "sound")
+    add("Slow cuts", "like", "pacing")
+    pmag("taste", "remove", "t1")
+    saved = taste._saved()
+    saved.removed_notes[0].at = datetime.now().astimezone() - timedelta(days=31)
+    saved.save(taste._path())
+    assert removed() == []
+    assert pmag("taste", "undo", "t1").exit_code == 1
+    pmag("taste", "remove", "t2")
+    assert "Loud songs" not in taste._path().read_text()
+
+
+def test_pitches_see_a_note_that_came_back():
+    from datetime import datetime
+
+    from pocketmagpie.taste import changed_since
+
+    add("Loud songs", "dislike", "sound")
+    pmag("taste", "remove", "t1")
+    before = datetime.now().astimezone()
+    undone("t1")
+    assert changed_since(before) == ["t1"]
+
+
+def test_undo_takes_back_only_the_last_replacement():
+    add("Fast cuts", "like", "pacing")
+    add("Slow cuts", "like", "pacing", "--replaces", "t1")
+    add("Unhurried cuts", "like", "pacing")
+    add("slow cuts", "like", "pacing", "--replaces", "t3")
+    assert [row["id"] for row in undone("t2")["back"]] == ["t3"]
+    assert {row["id"] for row in listed()} == {"t2", "t3"}
+    assert [row["id"] for row in undone("t2")["back"]] == ["t1"]
+
+
+def test_a_merged_note_that_comes_back_still_stands_for_the_ones_before_it():
+    from pocketmagpie.taste import current_taste
+
+    add("Fast cuts", "like", "pacing")
+    add("Quick cuts", "like", "pacing")
+    merged("t1", "t2")
+    pmag("taste", "remove", "t3")
+    assert current_taste("t1") is None
+    undone("t3")
+    assert current_taste("t1") == "t3"
+
+
+def merged(*args):
+    result = pmag("taste", "merge", *args, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def _said_on(id, day, by="you-ui"):
+    from datetime import datetime
+
+    from pocketmagpie import taste
+
+    saved = taste._saved()
+    note = taste._found(saved, id)
+    note.at = datetime.fromisoformat(f"{day}T12:00:00+00:00")
+    note.actor = by
+    saved.save(taste._path())
+
+
+def test_a_merged_note_keeps_the_day_words_and_writer_of_the_newest():
+    add("Quick cuts", "like", "pacing", "--source", "comment 4")
+    add("Fast cuts", "like", "effects", "--source", "comment 1")
+    _said_on("t1", "2025-03-01")
+    _said_on("t2", "2025-01-01", by="claude")
+    made = merged("t1", "t2")
+    assert made == {
+        "id": "t3",
+        "kind": "like",
+        "topic": "pacing",
+        "by": "you-ui",
+        "day": "2025-03-01",
+        "text": "Quick cuts",
+    }
+    assert [row["id"] for row in listed()] == ["t3"]
+    [row] = taste_rows([])
+    assert (row["source"], row["at"][:10]) == ("comment 4", "2025-03-01")
+    assert row["changed_at"] > row["at"]
+    assert undone("t3")["gone"] == "t3"
+    assert {row["id"] for row in listed()} == {"t1", "t2"}
+
+
+def test_a_merge_in_new_words_says_who_wrote_them(monkeypatch):
+    add("Quick cuts", "like", "pacing")
+    add("On the beat", "like", "pacing")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    made = merged("t1", "t2", "--text", "Quick cuts on the beat")
+    assert (made["text"], made["by"]) == ("Quick cuts on the beat", "claude")
+
+
+def test_a_merge_that_would_guess_is_refused():
+    add("Slow cuts", "like", "pacing")
+    add("Fast cuts", "dislike", "pacing")
+    add("Calm", "like", "pacing")
+    for args, why in [
+        (["t1"], "name two or more"),
+        (["t1", "t1"], "name two or more"),
+        (["t1", "t9"], "There is no taste note t9"),
+        (["t1", "t2"], "different kinds"),
+        (["t1", "t2", "--kind", "like"], "different kinds"),
+        (["t1", "t2", "--kind", "like", "--text", "calm"], "merge t3 too"),
+    ]:
+        refused = pmag("taste", "merge", *args)
+        assert refused.exit_code == 1 and why in refused.stderr
+    assert len(listed()) == 3
+    assert merged("t1", "t2", "--kind", "like", "--text", "Slow cuts")["kind"] == "like"
+
+
+def test_a_note_replaced_long_ago_still_leads_to_the_newest_after_an_undo():
+    from datetime import datetime, timedelta
+
+    from pocketmagpie import taste
+
+    add("Fast cuts", "like", "pacing")
+    add("Quick cuts", "like", "pacing", "--replaces", "t1")
+    saved = taste._saved()
+    saved.removed_notes[0].at = datetime.now().astimezone() - timedelta(days=31)
+    saved.save(taste._path())
+    add("Slow cuts", "like", "pacing", "--replaces", "t2")
+    undone("t3")
+    assert taste.current_taste("t1") == "t2"
+
+
+def test_the_log_names_merge_and_undo_and_hides_the_words():
+    from pocketmagpie.cli import logged
+
+    line = logged(["taste", "merge", "t1", "t2", "--kind", "like", "--text", "Slow"])
+    assert "taste merge t1 t2" in line and "Slow" not in line
+    assert logged(["taste", "undo", "t3"]).endswith("taste undo t3")

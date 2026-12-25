@@ -73,6 +73,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | Check a draft before the user sees it (`pmag draft`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
+| The user asks to tidy their preferences: duplicates and contradictions | tidy-preferences |
 | Story, shots, cutting, pacing and the modes | craft |
 | Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
 | How titles, labels, lines and pictures move: one of five styles for the whole video | motion-styles |
