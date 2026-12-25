@@ -115,7 +115,7 @@ def test_each_ease_moves_into_its_key_and_is_exact_on_the_frame_of_the_key():
     assert moved("cubic-in-out")[15] == 0.5
 
 
-@pytest.mark.parametrize("ease", ["linear", "smooth"])
+@pytest.mark.parametrize("ease", ["linear", "hold", "smooth"])
 def test_many_keys_on_one_setting_are_all_drawn(ease):
     heights = [number * 7 % 11 / 10 for number in range(150)]
     keys = [
