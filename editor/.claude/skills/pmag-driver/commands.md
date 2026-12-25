@@ -469,7 +469,7 @@ Make one picture of stills of a clip, the edit, the draft or a reference, each w
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
 - `--whole` (bool): With --draft: all of the draft, eight stills a second, on several pictures.
-- `--glance` (bool): With a clip: only look. Its moments don't count as checked.
+- `--glance` (bool): With a clip: only look. Don't mark its moments as checked.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sound-timeline

@@ -314,7 +314,10 @@ def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folde
     measured(folder, "c001", *looks)
     measured(folder, "c002", *looks)
     lengths = {file.id: len(looks) for file in library(folder).files}
-    Shots(shots=[], lengths=lengths).save(analyse._shots_path(folder))
+    found = Shots(shots=[], lengths=lengths)
+    path = analyse._shots_path(folder)
+    found.save(path)
+    analyse.analyse_step(folder).run(lambda: (found, [path]))
     pmag("set-folder", "highlights.most_clips=1")
     pmag("picks", "tick", "c001")
     longest = [
@@ -334,6 +337,15 @@ def test_looking_at_unanalysed_clips_does_not_change_which_are_chosen(folder):
     first = pmag("highlights")
     assert first["clips"][0]["rough"] == []
     assert pmag("highlights") == first
+
+
+def test_clips_measured_anew_since_analyse_have_no_rough_stretch(folder, monkeypatch):
+    pmag("analyse")
+    pmag("set-folder", "highlights.soft_below=1")
+    assert clip(pmag("highlights"), "c001")["rough"]
+    monkeypatch.setattr(analyse, "MEASURING_VERSION", analyse.MEASURING_VERSION + 1)
+    measured(folder, "c001", "soft")
+    assert clip(pmag("highlights"), "c001")["rough"] == []
 
 
 def test_a_glance_at_a_stretch_checks_no_moment(folder):

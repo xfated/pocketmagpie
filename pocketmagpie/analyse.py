@@ -324,6 +324,19 @@ def saved_movements(
     ]
 
 
+def lengths_still_measured(folder: Folder, files: list[File]) -> dict[str, Seconds]:
+    stamp = analyse_step(folder).stamp()
+    if stamp is None or not analysed(folder):
+        return {}
+    lengths = load_shots(folder).lengths
+    return {
+        file.id: lengths[file.id]
+        for file in files
+        if file.id in lengths
+        and stamp.inputs.get(str(file.clip)) == _features_path(folder, file).stem
+    }
+
+
 def rough_stretches(folder: Folder, file: File, length: Seconds) -> list[RoughStretch]:
     features = _readable_features(_features_path(folder, file))
     if features is None or file.kind == "photo":

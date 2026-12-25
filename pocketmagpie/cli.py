@@ -4921,7 +4921,7 @@ def frames(
         bool,
         typer.Option(
             "--glance",
-            help="With a clip: only look. Its moments don't count as checked.",
+            help="With a clip: only look. Don't mark its moments as checked.",
         ),
     ] = False,
     as_json: Json = False,

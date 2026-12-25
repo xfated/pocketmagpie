@@ -1,3 +1,4 @@
+from itertools import chain, zip_longest
 from typing import NamedTuple, get_args
 
 from pydantic import Field
@@ -6,6 +7,7 @@ from pocketmagpie.analyse import (
     Look,
     RoughStretch,
     analysed,
+    lengths_still_measured,
     load_shots,
     rough_stretches,
 )
@@ -162,7 +164,7 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for file, row in pick_rows(folder).items()
         if row.by == "you" and row.ticked
     }
-    lengths = load_shots(folder).lengths if analysed(folder) else {}
+    lengths = lengths_still_measured(folder, files)
     rough = {
         file.id: rough_stretches(folder, file, lengths[file.id])
         for file in files
@@ -193,14 +195,8 @@ def _rough_in_turn(
     files: list[File], rough: dict[str, list[RoughStretch]], most: int
 ) -> list[str]:
     queues = [_longest_first(files, rough, look) for look in get_args(Look)]
-    taken: list[str] = []
-    while any(queues):
-        for queue in queues:
-            while queue and queue[0] in taken:
-                queue.pop(0)
-            if queue:
-                taken.append(queue.pop(0))
-    return taken[:most]
+    turns = chain.from_iterable(zip_longest(*queues))
+    return list(dict.fromkeys(filter(None, turns)))[:most]
 
 
 def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
