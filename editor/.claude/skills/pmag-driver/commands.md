@@ -147,7 +147,7 @@ Turn the speech in the cut's clips and placed voices into text, with its time in
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. --outline and --show read a part of the current edit and change nothing, so give them alone. --outline prints one line for each part, named as --changes names it, with its time in reel seconds: the span of a clip, effect, inset or collage, and where a sound is placed. Then the fields that the part has set, `then` with the transition where it isn't a cut, and after `keys` the settings with times of their own (keys, and pieces or cells with `lands`), which must move with the part. An effect's line has its words and then only its keyed settings. With --json it is {"outline": [lines]}. --show takes parts with commas between, such as clips/8-9,effects/1,mix, and a list's name alone means all of it. It prints them exactly as the whole edit has them, as one JSON object keyed by path, never cut short. With --changes, send only what differs from that printed edit, as a JSON list whose changes are made together: {"set": "clips/3/in", "to": 2.1} sets a value, and may add one, with the objects on the way (clips/3/grade/exposure); {"remove": "effects/2"} removes a list item or a key; {"insert": "effects", "to": {...}} adds at the end of a list, and {"insert": "clips/4", "to": {...}} puts it before item 4. Numbers count from 1 and always mean the edit as printed, whatever else the list removes or inserts. Removing effects, insets, collages, sounds or mix empties it; song_start, song_delay and clips can't be removed. Two set or remove changes may not be one inside the other. Give the whole edit or --changes, not both. The answer's `picks` compares the edit with the ticks of pmag picks: `missing` lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses. Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix. song_start is the song time that is heard first, and song_delay is the seconds of silence in the reel before it: beats are counted from where the song is heard, and all times stay reel times. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. A clip's `sound_before` is how long its own sound starts before its picture (a J cut) and `sound_after` how long it carries on after the picture (an L cut), in step with the picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard. All four are seconds or beats ("2 beats"), and need `sound`. Build refuses more than the clip's footage or the reel has there; a later edit that leaves too little cuts them short with a warning in the draft. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the song while shots with sound or placed voices are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. `length` can be left out, and is then the transition's default, which `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. Leave `until` out and the shot runs to the moment's end (at the shot's speed); a keyed speed needs `until`. A clip's `soft` is how far out of focus its own picture is, a part of the frame's height, 0 (the default) to 0.1: a number, or keys as for `speed`. Insets, collages, effects and text over the shot stay sharp. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. Or it is {hold, enlarge} to hold the camera still: every picture is lined up with the one at hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges. Parts of one clip with the same hold show the place in the same spot. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade, print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale, opacity and rotation can be keys in reel times. x and y go from -2 to 3 and scale from 0.01 to 16, so an inset can come from far outside the frame and grow past the camera. A scale above 4 needs keys, unless width and height times the scale are at most 4. `rotation` is degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y turn with the box. `motion_blur` blurs the box along the movement of its keyed x and y (scale and rotation do not smear): the part of a frame that the shutter is open, 0 (default) to 1, 0.5 as on a film camera; a slanted movement blurs softer, on both axes. `soft` puts the inset out of focus with its edge and shadow, as a part of the frame's height (0 to 0.1, or keys in reel times). The box's `rest` {x, y, scale} is written by pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. `fill` (black, white or #rrggbb) shows that flat colour in place of the picture, so with a `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject` matte each piece flashes from when it lands. `paint` {kind, tier, subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen inset's picture by hand over its time, the subject first and the background last, over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused with matte, fill, flash or moves. kind: oil (default), watercolour, marker, pencil, ink, charcoal, or outline for the subject's clean lines alone. tier: quick draws only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to 2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a rough outline of 3 or more points round the main subject, in parts of the box; left out, what stands out near the middle. line: the colour of the lines, for oil of the sketch. For oil: sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default 0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand. `grade` is a clip's grade for the inset alone. `print` {size, angle, ink, paper, grey, contrast, detail} prints the inset's picture as dots, like newsprint, after its grade: size is from one dot to the next, a part of the frame's height (0.006), angle 45, ink and paper the two colours, grey how much of the smooth picture stays under the dots (0.4), contrast how far lights and darks are pushed away from the tones round them (0.6), detail how much fine detail is brought up (0.4), and {} takes the defaults; not with paint or fill. `in_shot` true makes the inset part of the picture of the shot that it is over for the longest, under the insets that are not, so a transition moves, zooms or tears it together with that shot. It must stay inside the time that shot is seen, transitions included. Left out, the inset stays where it is, over the transition. `shadow` {size, opacity, colour, x, y} is a soft shadow under the inset, in the shape its matte or paint leaves: size, the blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5 to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the defaults. A light colour with y 0 glows. It is refused with a blend other than normal, or with window and no matte. Its `ground` {x, y, fade} lays the shape on the ground from its lowest point in each frame, so a person stands there: x (0.4, -3 to 3) and y (-0.15, -2 to 2, at least 0.02 from 0) are where the top of the shape falls, right and down, in heights of the shape: a y below 0 falls away from the camera, above 0 towards it. fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a tenth of it at the feet. It takes the place of the shadow's x and y, and is refused with paint or the tones matte. `outline` {width, colour, torn} draws a line along the edge of the inset's matte, over its picture and under later insets: width is a part of the frame's height at the box's largest scale (0.0015, at most 0.02), colour white, and {} takes both. `torn` (0, at most 1) above 0 makes the line the edge of torn paper, the higher the more ragged, wholly outside the matte. No line where the matte meets the edge of the box. It needs a matte, without soft. At most six insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and `cells` {columns, rows, share, hold} rounds it to a grid over the box: a cell shows whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold` seconds after it was last covered (0 to 2, default 0.3). `within` is a second matte, with the same settings: the inset shows only where both are white. It needs `matte`, and a matte made from the inset's own clip, subject or tones, can only be `matte`. `matte_over` is box (default) or frame. frame draws `matte` and `within` at the frame's size, their places and sizes (also `soft`, `cells` and a box's height in a matte's settings) as parts of the frame, and the inset shows the part under its box, while its picture still fills the box. So the cells of a grid with the same line keys fit with no gap, also where the lines bend, and `outline` follows the lines, not the box. x and y of its box can be keys, and the box can reach outside the frame: the matte stays put on the frame while the box slides under it, so a box can slide out while a matte of a line bends its lower edge. It needs `matte`, no keys for scale or rotation (opacity can), no rotation, motion_blur or soft, no `window`, and no matte made from the inset's own clip. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale, rotation, motion_blur or soft, and must lie inside the frame. An inset's `blend` is how its picture joins what is under it, within its box, matte and opacity: normal (the default), add, screen, multiply, overlay, soft-light, lighten, darken or difference. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once, over the shots and insets and under the effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells, scale, highlight, opens}. Each cell is {clip, in, column, row, across, down, box, lands, until, speed, freeze, crops, picked, border, flash}, filled around its clip's subject. At most 48 cells are on screen at once and 120 are in one collage. Cells are drawn in the order of the list, so a later one covers an earlier one. In the grid of `columns` and `rows` (1 and 1) a cell gives both column and row, or neither to take the next free place. One without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. A cell with `box` {x, y, width, height} has a free place instead, with no column, row, across or down: its centre and size as parts of the frame, as an inset's box, x and y from -1 to 2, width and height over 0 to 2. Boxes may overlap and reach outside the frame. One without `lands` lands in the order of cells, `together` at a time, `spacing` seconds apart from `from`; `order` is for the grid. `until` (a reel time or beat, after `lands` and not after `to`) ends a cell before the collage does, and its clip is needed only that far. So a window that changes its clip is several cells with the same box, next to each other in the list, each ending where the next lands: the next covers the one before and stays under later windows. `border` {width, colour} is a line inside the cell's edges, width a part of the frame's height (0.004, over 0 to 0.05), white; {} takes both. `flash` {colour, seconds} starts the cell as a flat colour (white, 0.04 s, at least one frame); {} takes both. A collage's `scale` (0.1 to 4, default 1) is one number, or keys as for `speed` inside the collage: every cell's place and size around the middle of the frame, moved by parts of a pixel. A border grows with its cell. `background` still fills the whole frame. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column and row (null with a box), `lands`, `until` where given, and `boxes`, its box in each format at scale 1, which a `flat` or `tone` with the same x, y, width and height covers. A collage's `highlight` is {at, spacing, fade, dim, line, colour}. From `at` the cells without `picked` true dim over `fade` seconds (0.25) by `dim` (0.65, the share of the background colour, or black, laid over them), and the picked ones get an outline of `line` (part of the frame's height, 0.004, 0 for none) in `colour` (white), one after another `spacing` seconds apart (0: together), in the order of cells. A collage's `opens` is {cell, from}: from `from` that cell (its number in cells, from 1) grows over everything until it fills the frame on the collage's last frame. The answer's `opens` gives {collage, clip, in}: start the next shot with that clip and `in` and it carries on without a jump. It needs formats that fill the frame, and is refused with `scale` or for a cell with `until` or `border`.
+Make exactly the edit that is given. Without one, print the current edit. --outline and --show read a part of the current edit and change nothing, so give them alone. --outline prints one line for each part, named as --changes names it, with its time in reel seconds: the span of a clip, effect, inset or collage, and where a sound is placed. Then the fields that the part has set, `then` with the transition where it isn't a cut, and after `keys` the settings with times of their own (keys, and pieces or cells with `lands`), which must move with the part. An effect's line has its words and then only its keyed settings. With --json it is {"outline": [lines]}. --show takes parts with commas between, such as clips/8-9,effects/1,mix, and a list's name alone means all of it. It prints them exactly as the whole edit has them, as one JSON object keyed by path, never cut short. With --changes, send only what differs from that printed edit, as a JSON list whose changes are made together: {"set": "clips/3/in", "to": 2.1} sets a value, and may add one, with the objects on the way (clips/3/grade/exposure); {"remove": "effects/2"} removes a list item or a key; {"insert": "effects", "to": {...}} adds at the end of a list, and {"insert": "clips/4", "to": {...}} puts it before item 4. Numbers count from 1 and always mean the edit as printed, whatever else the list removes or inserts. Removing effects, insets, collages, sounds or mix empties it; song_start, song_delay and clips can't be removed. Two set or remove changes may not be one inside the other. Give the whole edit or --changes, not both. The answer's `picks` compares the edit with the ticks of pmag picks: `missing` lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses. Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix. song_start is the song time that is heard first, and song_delay is the seconds of silence in the reel before it: beats are counted from where the song is heard, and all times stay reel times. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. A clip's `sound_before` is how long its own sound starts before its picture (a J cut) and `sound_after` how long it carries on after the picture (an L cut), in step with the picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard. All four are seconds or beats ("2 beats"), and need `sound`. Build refuses more than the clip's footage or the reel has there; a later edit that leaves too little cuts them short with a warning in the draft. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the song while shots with sound or placed voices are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the middle: one number, or [from, to] to move evenly over its whole length. `typing_of` marks a sound that pmag edit typing made for that clip: give it back as printed. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. `length` can be left out, and is then the transition's default, which `pmag transitions` shows. Without `then`, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. Leave `until` out and the shot runs to the moment's end (at the shot's speed); a keyed speed needs `until`. A clip's `soft` is how far out of focus its own picture is, a part of the frame's height, 0 (the default) to 0.1: a number, or keys as for `speed`. Insets, collages, effects and text over the shot stay sharp. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. Or it is {hold, enlarge} to hold the camera still: every picture is lined up with the one at hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges. Parts of one clip with the same hold show the place in the same spot. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade, print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale, opacity and rotation can be keys in reel times. x and y go from -2 to 3 and scale from 0.01 to 16, so an inset can come from far outside the frame and grow past the camera. A scale above 4 needs keys, unless width and height times the scale are at most 4. `rotation` is degrees clockwise around the centre (0, -720 to 720), and the shadow and its x and y turn with the box. `motion_blur` blurs the box along the movement of its keyed x and y (scale and rotation do not smear): the part of a frame that the shutter is open, 0 (default) to 1, 0.5 as on a film camera; a slanted movement blurs softer, on both axes. `soft` puts the inset out of focus with its edge and shadow, as a part of the frame's height (0 to 0.1, or keys in reel times). The box's `rest` {x, y, scale} is written by pmag edit typing --inset: give it back as printed. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects that don't have `under_insets`. `fill` (black, white or #rrggbb) shows that flat colour in place of the picture, so with a `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject` matte each piece flashes from when it lands. `paint` {kind, tier, subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen inset's picture by hand over its time, the subject first and the background last, over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused with matte, fill, flash or moves. kind: oil (default), watercolour, marker, pencil, ink, charcoal, or outline for the subject's clean lines alone. tier: quick draws only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to 2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a rough outline of 3 or more points round the main subject, in parts of the box; left out, what stands out near the middle. line: the colour of the lines, for oil of the sketch. For oil: sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default 0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand. `grade` is a clip's grade for the inset alone. `print` {size, angle, ink, paper, grey, contrast, detail} prints the inset's picture as dots, like newsprint, after its grade: size is from one dot to the next, a part of the frame's height (0.006), angle 45, ink and paper the two colours, grey how much of the smooth picture stays under the dots (0.4), contrast how far lights and darks are pushed away from the tones round them (0.6), detail how much fine detail is brought up (0.4), and {} takes the defaults; not with paint or fill. `in_shot` true makes the inset part of the picture of the shot that it is over for the longest, under the insets that are not, so a transition moves, zooms or tears it together with that shot. It must stay inside the time that shot is seen, transitions included. Left out, the inset stays where it is, over the transition. `shadow` {size, opacity, colour, x, y} is a soft shadow under the inset, in the shape its matte or paint leaves: size, the blur (0.03, at most 0.2), opacity (0.5), colour (black), x (0) and y (0.012), -0.5 to 0.5; size, x and y are parts of the frame's height at scale 1, and {} takes the defaults. A light colour with y 0 glows. It is refused with a blend other than normal, or with window and no matte. Its `ground` {x, y, fade} lays the shape on the ground from its lowest point in each frame, so a person stands there: x (0.4, -3 to 3) and y (-0.15, -2 to 2, at least 0.02 from 0) are where the top of the shape falls, right and down, in heights of the shape: a y below 0 falls away from the camera, above 0 towards it. fade (0.6) is the part of the opacity gone at that end, and size is the blur there, a tenth of it at the feet. It takes the place of the shadow's x and y, and is refused with paint or the tones matte. `outline` {width, colour, torn} draws a line along the edge of the inset's matte, over its picture and under later insets: width is a part of the frame's height at the box's largest scale (0.0015, at most 0.02), colour white, and {} takes both. `torn` (0, at most 1) above 0 makes the line the edge of torn paper, the higher the more ragged, wholly outside the matte. No line where the matte meets the edge of the box. It needs a matte, without soft. At most six insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and `cells` {columns, rows, share, hold} rounds it to a grid over the box: a cell shows whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold` seconds after it was last covered (0 to 2, default 0.3). `within` is a second matte, with the same settings: the inset shows only where both are white. It needs `matte`, and a matte made from the inset's own clip, subject or tones, can only be `matte`. `matte_over` is box (default) or frame. frame draws `matte` and `within` at the frame's size, their places and sizes (also `soft`, `cells` and a box's height in a matte's settings) as parts of the frame, and the inset shows the part under its box, while its picture still fills the box. So the cells of a grid with the same line keys fit with no gap, also where the lines bend, and `outline` follows the lines, not the box. x and y of its box can be keys, and the box can reach outside the frame: the matte stays put on the frame while the box slides under it, so a box can slide out while a matte of a line bends its lower edge. It needs `matte`, no keys for scale or rotation (opacity can), no rotation, motion_blur or soft, no `window`, and no matte made from the inset's own clip. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale, rotation, motion_blur or soft, and must lie inside the frame. An inset's `blend` is how its picture joins what is under it, within its box, matte and opacity: normal (the default), add, screen, multiply, overlay, soft-light, lighten, darken or difference. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once, over the shots and insets and under the effects that don't have `under_insets`, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells, scale, highlight, opens}. Each cell is {clip, in, column, row, across, down, box, lands, until, speed, freeze, crops, picked, border, flash}, filled around its clip's subject. At most 48 cells are on screen at once and 120 are in one collage. Cells are drawn in the order of the list, so a later one covers an earlier one. In the grid of `columns` and `rows` (1 and 1) a cell gives both column and row, or neither to take the next free place. One without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. A cell with `box` {x, y, width, height} has a free place instead, with no column, row, across or down: its centre and size as parts of the frame, as an inset's box, x and y from -1 to 2, width and height over 0 to 2. Boxes may overlap and reach outside the frame. One without `lands` lands in the order of cells, `together` at a time, `spacing` seconds apart from `from`; `order` is for the grid. `until` (a reel time or beat, after `lands` and not after `to`) ends a cell before the collage does, and its clip is needed only that far. So a window that changes its clip is several cells with the same box, next to each other in the list, each ending where the next lands: the next covers the one before and stays under later windows. `border` {width, colour} is a line inside the cell's edges, width a part of the frame's height (0.004, over 0 to 0.05), white; {} takes both. `flash` {colour, seconds} starts the cell as a flat colour (white, 0.04 s, at least one frame); {} takes both. A collage's `scale` (0.1 to 4, default 1) is one number, or keys as for `speed` inside the collage: every cell's place and size around the middle of the frame, moved by parts of a pixel. A border grows with its cell. `background` still fills the whole frame. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column and row (null with a box), `lands`, `until` where given, and `boxes`, its box in each format at scale 1, which a `flat` or `tone` with the same x, y, width and height covers. A collage's `highlight` is {at, spacing, fade, dim, line, colour}. From `at` the cells without `picked` true dim over `fade` seconds (0.25) by `dim` (0.65, the share of the background colour, or black, laid over them), and the picked ones get an outline of `line` (part of the frame's height, 0.004, 0 for none) in `colour` (white), one after another `spacing` seconds apart (0: together), in the order of cells. A collage's `opens` is {cell, from}: from `from` that cell (its number in cells, from 1) grows over everything until it fills the frame on the collage's last frame. The answer's `opens` gives {collage, clip, in}: start the next shot with that clip and `in` and it carries on without a jump. It needs formats that fill the frame, and is refused with `scale` or for a cell with `until` or `border`.
 
 - `<edit>` (str): The whole edit.
 - `--changes` (str): A list of changes to the current edit, instead of the whole edit. See the help of pmag build.
@@ -1725,6 +1725,7 @@ Settings that most effects take, listed for each one only by name:
 
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, magpie, map, text, overlay, grid, light_leak, flare, rain, gate, screen): on effects that change the shot (erase, blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
+- `under_insets`: {"default": false, "description": "Draw the effect over the shots but under the insets, except those with in_shot, so that a title stands behind a bridge or a cut-out that an inset lays over the shot. Collages lie over it too.", "type": "boolean"}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, grow, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
 
 ### blur
@@ -1733,7 +1734,7 @@ Soften the frame.
 
 - `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "type": "number"}
 - `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Blur only along this line, like motion blur: degrees, clockwise from pointing right. Without it the blur is round."}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1749,7 +1750,7 @@ Give the dark and the bright parts their own colour.
 - `strength`: {"default": 0.5, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `balance`: {"default": 0, "description": "Where the two colours cross over: above 0 gives more of the picture to the highlights' colour, below 0 to the shadows'.", "keyed": true, "maximum": 1, "minimum": -1, "type": "number"}
 - `way`: {"default": "tint", "description": "tint: a split tone that keeps the shot's colours, brightness and black. replace: a duotone that runs from shadows to highlights.", "enum": ["tint", "replace"], "type": "string"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1765,7 +1766,7 @@ Show fading copies of earlier frames of the shot over it: ghost trails, light tr
 - `decay`: {"default": 0.6, "description": "Each older copy's share of the one before it.", "maximum": 1, "minimum": 0, "type": "number"}
 - `strength`: {"default": 1, "description": "0 is the shot, 1 is the full trail.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `join`: {"default": "mix", "description": "How the copies join: mix averages them; lighten lets bright things trail; darken lets dark things trail.", "enum": ["mix", "lighten", "darken"], "type": "string"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1780,7 +1781,7 @@ Take a person or a thing out of the shot: the background behind it, seen in othe
 - `object` (required): {"$ref": "#/$defs/ErasedObject", "description": "{at, of, guess, also, without, soft, grow}: what to take out. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. A shadow or a reflection stays unless the cut-out holds it (also)."}
 - `empty`: {"anyOf": [{"$ref": "#/$defs/Stretch"}, {"type": "null"}], "default": null, "description": "[from, to] in seconds of the clip when the place is free, for an object that stays in front of the same place all through the shot."}
 - `amount`: {"default": 1, "description": "1 is gone, 0 is there. Keys fade it.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend
+- Shared: mask, blend, under_insets
 
 Examples:
 
@@ -1795,7 +1796,7 @@ Fade in from a colour, or out to it.
 - `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."}
 - `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1816,7 +1817,7 @@ A lens flare: a light with a line through it, a ring and ghosts, screened over t
 - `streak`: {"default": 0.4, "description": "A level line of light through the light.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `ring`: {"default": 0.3, "description": "A ring of light round the light.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same ghosts.", "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1833,7 +1834,7 @@ Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 - `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
 - `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1848,7 +1849,7 @@ Old-film flicker: the brightness wobbles smoothly, with dust and scratches if as
 - `dust`: {"default": 0, "description": "Dark specks and a few short hairs, a different number on every frame, with now and then a blotch. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `scratches`: {"default": 0, "description": "Thin light lines from the top of the picture to the bottom, patchy and faint, that each stay about one place for half a second to a few seconds. 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same flicker.", "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1868,7 +1869,7 @@ A border that leaves a window of any ratio open: letterbox bars, a film gate, a 
 - `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is no border, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `pair`: {"default": 0, "description": "Above 0 there are two windows side by side, as through binoculars: the part of a window's width that their centres are apart. The open part is both together.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1886,7 +1887,7 @@ Swap strips of the frame and split its colour, on some frames.
 - `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "keyed": true, "maximum": 0.5, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "type": "integer"}
 - `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "type": "string"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1905,7 +1906,7 @@ Spread light from the bright parts of the shot over what is round them, as a glo
 - `streaks`: {"default": 0, "description": "0 is a round glow; 1 a line both ways, 2 a cross, 3 a six-point star.", "maximum": 3, "minimum": 0, "type": "integer"}
 - `angle`: {"default": 0, "description": "Turn of the streaks, degrees clockwise from level.", "maximum": 360, "minimum": -360, "type": "number"}
 - `outside`: {"default": false, "description": "The light falls only round the bright parts, not on them, so snow, clouds and lamps keep their own colour.", "type": "boolean"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1921,7 +1922,7 @@ Film grain that changes every frame, the same size in a draft and a final.
 - `size`: {"default": 0.0014, "description": "One grain, as a part of the frame's shorter side. The default is as fine as scanned film; a larger size looks like a coarse, fast stock.", "maximum": 0.01, "minimum": 0.0005, "type": "number"}
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1942,7 +1943,7 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "type": "string"}
 - `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "type": "string"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1963,7 +1964,7 @@ Print the shot as dots, like a newspaper or a comic.
 - `grey`: {"default": 0, "description": "How much of the smooth picture stays under the dots: 0 is dots alone, 0.4 keeps the shape of faces and fur.", "maximum": 1, "minimum": 0, "type": "number"}
 - `contrast`: {"default": 0, "description": "How much each light and dark is pushed away from the tones round it before it is printed, so that a face stands out from what is behind it. 0 leaves it.", "maximum": 1, "minimum": 0, "type": "number"}
 - `detail`: {"default": 0, "description": "How much the picture's fine detail is brought up before it is printed, so that fur and faces read in the dots. 0 leaves it.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1980,7 +1981,7 @@ Bend the picture like a lens, and part its colours towards the edges.
 - `fringe`: {"default": 0, "description": "Colour fringes: how far red and blue part at the left and right edge, as a part of the frame's width. None at the centre.", "keyed": true, "maximum": 0.05, "minimum": 0, "type": "number"}
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -1997,7 +1998,7 @@ Add a soft glow of colour over the frame.
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2021,7 +2022,7 @@ One black magpie flies into a shot from outside the picture, lands on a perch, l
 - `opacity`: {"default": 0.965, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "type": "number"}
 - `soft`: {"default": 0.0004, "description": "Blur to match the shot, part of the height.", "maximum": 0.01, "minimum": 0, "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2057,7 +2058,7 @@ A line through any points over the video, straight, curved, closed or filled, wh
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2084,7 +2085,7 @@ A map drawn over the shot from the names of places the user gave: countries, sta
 - `pins`: {"default": [], "description": "[{place, size, colour, shape, from}]: a dot or ring on a place; size is part of the height; from, in reel seconds or beats, is when it pops on.", "items": {"$ref": "#/$defs/Pin"}, "maxItems": 50, "type": "array"}
 - `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2097,7 +2098,7 @@ Reflect one part of the picture over the rest.
 
 - `side`: {"default": "left", "description": "The part that is kept and reflected over the rest: left, right, top or bottom of the fold, or corners (the top-left, four ways).", "enum": ["left", "right", "top", "bottom", "corners"], "type": "string"}
 - `line`: {"default": 0.5, "description": "Where the fold is, from the left or top edge. Where the reflection runs out it is reflected again.", "maximum": 0.9, "minimum": 0.1, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2120,7 +2121,7 @@ Put a picture from `pmag pictures` over the video, in its own shape and colours.
 - `tilt_x`: {"default": 0, "description": "Degrees the picture, a flat card, turns round the level axis through its middle: positive leans the top away. rotation turns it afterwards.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
 - `tilt_y`: {"default": 0, "description": "Degrees round the upright axis through its middle: positive brings the left edge nearer. Past 90 it shows mirrored.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
 - `perspective`: {"default": 1.5, "description": "The viewer's distance from the video in its heights, for tilt. Smaller is stronger.", "maximum": 10, "minimum": 0.3, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2152,7 +2153,7 @@ A sheet of paper with torn edges over the video: a strip under words, a mount be
 - `shadow_size`: {"default": 0.02, "description": "How far the shadow spreads, part of the height.", "maximum": 0.1, "minimum": 0, "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
 - `crumple`: {"default": 0, "description": "How crumpled the sheet is: flat facets and sharp creases on its face, lit from the upper left. 0 is smooth.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2165,7 +2166,7 @@ Examples:
 Turn the picture into square blocks; with a mask, hide a part of it.
 
 - `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.26, "minimum": 0.002, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2184,7 +2185,7 @@ Falling rain streaks over the video. Near drops are longer, thicker, faster and 
 - `length`: {"default": 0.05, "description": "Streak length of a middle drop, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.5, "type": "number"}
 - `blur`: {"default": 0.0007, "description": "Softness of the streaks, as a part of the frame's height.", "maximum": 0.01, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same rain.", "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2202,7 +2203,7 @@ Stream light out from a point, made from the bright parts of the shot: sun rays.
 - `length`: {"default": 0.5, "description": "How far each bright part smears away from the point, as a part of its distance from it.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `colour`: {"default": "white", "description": "The tint of the light: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
 - `tint`: {"default": 0, "description": "0 keeps the light's own colour, 1 is all colour.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2215,7 +2216,7 @@ Move the red and the blue apart.
 
 - `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2229,7 +2230,7 @@ What a camera's screen shows over the shot: REC, a running clock, a battery, a f
 
 - `clock`: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "description": "The date and time at the effect's start that {clock:...} runs from, such as 2026-03-14T14:20:00: the clip's own taken, from pmag frames, plus the seconds of the clip at which the effect starts. A fraction of a second is dropped. Never filled in by itself."}
 - `parts` (required): {"description": "What the screen shows, drawn in order. Each part has part, x and y (keyed; the centre, part of the width and of the height; sizes are part of the height), and opacity (keyed), from and to (seconds after the effect starts), blink (seconds on, then as long off; 0 is steady). text: words, anchor (middle, left, right, top, bottom), size, font (of the font set, pmag fonts), colour, shadow, capitals. Marks in words: {timer} (h:mm:ss since the effect started, plus timer_from seconds), {frames} (the frame in the second, two digits), {clock:FORMAT} (strftime, running from clock), {number} (number, keyed, with decimals). Never write a place from GPS data. corners: width, height (keyed), arm, line, colour, round (0 to 1, the share of the arm that curves round the corner; 0 is square). box: width, height, line (keyed; line 0 is filled), corner, colour: equal sides and corner 1 make a dot; copies (1 to 64) draws a row of the same box, each step_x and step_y (parts of the width and of the height) on from the last, and keyed x and y move them together. line: to_x, to_y (keyed), line, colour: from x,y to to_x,to_y. battery: size (its height), level (keyed), colour. scale: length, way (across or down), ticks, major (every nth is long), size (of a long tick), labels (one a long tick, from the left or the top), font, value (keyed, 0 to 1 from the left or the top; left out: no pointer), colour, pointer. meter: width, height, cells, level (keyed; left out: it moves by itself from seed), colour, high, high_from. histogram (one at most): width, height, colour: the brightness of the shot under it, frame by frame, in one place: its x and y take no keys. of_x, of_y, of_width, of_height (the centre and size of a part of the frame, default all of it): measure only that part, such as a picture with black round it.", "items": {"$ref": "#/$defs/AnyPart"}, "maxItems": 40, "minItems": 1, "type": "array"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2258,7 +2259,7 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "type": "number"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
 - `motion_blur`: {"default": 0, "description": "Blurs the shape along its movement: the part of a frame that the shutter is open, 0.5 as on a film camera. Not with motion_fps.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2273,7 +2274,7 @@ Show fewer pictures a second: stop motion and step printing.
 
 - `rate`: {"default": 8, "description": "Pictures a second: each is held until the next step. Steps are counted on the reel's time.", "maximum": 30, "minimum": 1, "type": "number"}
 - `smear`: {"default": 0, "description": "0 holds the step's first frame; 1 holds the mean of all the frames of the step, as a slow shutter.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2291,7 +2292,7 @@ VHS tape and camcorder: smeared colour, wobbling lines, scan lines, noise and a 
 - `noise`: {"default": 0.3, "description": "Short sideways streaks of noise: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `tracking`: {"default": 0, "description": "A band of torn, noisy lines that drifts up: 0 is none.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same tape.", "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2387,7 +2388,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `glass_light`: {"default": -150, "description": "Degrees, clockwise from the right, that the light comes from: -90 is above. The edge facing it and the one opposite catch it. Keys move the shine round the letters.", "keyed": true, "maximum": 720, "minimum": -720, "type": "number"}
 - `glass_saturation`: {"default": 1.18, "description": "Strength of the colours seen through the glass: 1 leaves them as they are, 0 is grey.", "maximum": 2, "minimum": 0, "type": "number"}
 - `glass_tint`: {"default": 0.05, "description": "How much of the text's own colours (colour, colour_to, outline) lies on the glass.", "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2409,7 +2410,7 @@ Change the colour, brightness and contrast of the frame, or a box of it: black a
 - `y`: {"default": 0.5, "description": "Centre of the part changed, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
 - `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2441,7 +2442,7 @@ A line along the outline of a real object of the shot, cut out with `pmag cutout
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "type": "integer"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2458,7 +2459,7 @@ Fade the frame towards its edges, to black or to a colour.
 - `size`: {"default": 0, "description": "Where the darkening starts, as a part of the way from the centre to the farthest corner.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "type": "number"}
 - `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 
@@ -2475,7 +2476,7 @@ Punch in and blur outwards from a point, for a few frames on a hit.
 - `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
-- Shared: mask, blend, object
+- Shared: mask, blend, under_insets, object
 
 Examples:
 

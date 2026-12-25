@@ -1575,9 +1575,21 @@ def _zone_versions(*shown: Clip) -> dict[str, int | str]:
     return {"zones": zones.ZONES_VERSION} if used else {}
 
 
-def timed(before: int, under: list[str]) -> str:
+class Drawn(NamedTuple):
+    under_insets: Sequence[str] = ()
+    over_all: Sequence[str] = ()
+
+    @property
+    def every(self) -> list[str]:
+        return [*self.under_insets, *self.over_all]
+
+
+NOTHING_DRAWN = Drawn()
+
+
+def timed(before: int, chains: Sequence[str]) -> str:
     # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
-    return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
+    return f"setpts=PTS+{before},{','.join(chains)},setpts=PTS-STARTPTS"
 
 
 def _picture(
@@ -1634,7 +1646,7 @@ def _filters(
     span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
-    under: list[str] | None = None,
+    drawn: Drawn = NOTHING_DRAWN,
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
     scene: compose.Scene | None = None,
@@ -1663,16 +1675,17 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
-        stages, label = compose.stack("base", scene, 1, before)
-        tail = timed(before, under) if under else "null"
+        behind = timed(before, drawn.under_insets) if drawn.under_insets else ""
+        stages, label = compose.stack("base", scene, 1, before, under_insets=behind)
+        tail = timed(before, drawn.over_all) if drawn.over_all else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
-    if under:
+    if drawn.every:
         around = compose.fitted(size, surround, mask=mask)
         filters += (
-            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, under)},{OUT}"
+            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, drawn.every)},{OUT}"
         )
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
@@ -1862,13 +1875,13 @@ class Shoot:
             fps,
         )
 
-    def _under(
+    def _drawn(
         self,
         first: int,
         frames: int,
         matte_of: Callable[[SoftObject], str] | None = None,
         plate_of: Callable[..., str] | None = None,
-    ) -> tuple[list[str], dict[str, int | str]]:
+    ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -1893,17 +1906,22 @@ class Shoot:
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
         gathered = self._collages(first, frames)
-        under = [
-            *gathered,
-            *(effects.filters(use, canvas) for use, canvas in touching),
-        ]
+        under_insets, over_all = (
+            [
+                effects.filters(use, canvas)
+                for use, canvas in touching
+                if use.settings.get("under_insets", False) == under
+            ]
+            for under in (True, False)
+        )
         versions: dict[str, int | str] = {
             use.effect: effects.find(use.effect).version for use, _ in touching
         }
         if gathered:
             versions["collage"] = collage.VERSION
         used = [use for use, _ in touching]
-        return under, versions | effects.matte_versions(used)
+        drawn = Drawn(under_insets, [*gathered, *over_all])
+        return drawn, versions | effects.matte_versions(used)
 
     def _collages(self, first: int, frames: int) -> list[str]:
         chains = []
@@ -2347,7 +2365,7 @@ class Shoot:
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
         plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
-        under, versions = self._under(first, frames, matte_of, plate_of)
+        drawn, versions = self._drawn(first, frames, matte_of, plate_of)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(clip)
         graded = clip_grading(
@@ -2380,7 +2398,7 @@ class Shoot:
                 (skip, frames),
                 clip.gamma,
                 first,
-                under,
+                drawn,
                 clip.moves,
                 grading=graded.grading,
                 zoned=graded.zoned,
@@ -2524,7 +2542,7 @@ class Shoot:
                 picture = f"[{stacked}]fps={fps}:start_time=0"
                 insets_before += len(on_shot)
             chains.append(f"{picture}[{label}]")
-        under, versions = self._under(first, frames)
+        drawn, versions = self._drawn(first, frames)
 
         def object_video(side: transitions.Side, pointed: PointedObject) -> Path:
             index = "ab".index(side)
@@ -2547,12 +2565,13 @@ class Shoot:
             len(shots) + insets_before,
             first,
             insets_before,
+            timed(first, drawn.under_insets) if drawn.under_insets else "",
         )
         sources += [compose.fed(each, fps) for each in over]
         inset_chains = stages[: len(on_top)]
         overlays = stages[len(on_top) :]
-        tail = f",{timed(first, under)}" if under else ""
-        if on_top:
+        tail = f",{timed(first, drawn.over_all)}" if drawn.over_all else ""
+        if on_top or drawn.under_insets:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",
                 *overlays,
