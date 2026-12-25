@@ -45,7 +45,7 @@
   `pmag songs listen <name>` (or `pmag sounds listen`). When `listen`
   fails, `describe` and `recommend` still work.
 - `pmag songs lyrics <name>` saves a kept song's timed lyrics (if it fails, the rest
-  works). `recommend` then matches the words and gives `lines` with times; `no_lyrics`
+  works). `pmag highlights` does it by itself for the song of the project. `recommend` then matches the words and gives `lines` with times; `no_lyrics`
   names the songs to run it on. `pmag song --json` gives `lyrics`, each line with
   `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
   it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null

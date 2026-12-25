@@ -14,8 +14,9 @@ list holds, so the plan is made by someone who hasn't seen it.
 ## 1. Plan, without the tools
 
 - Have the brief confirmed, the clips studied and the song in place. Choose the part of the song
-  by its `changes`, and set it with `pmag set song.start=<s> length=<s>`: the planner gets beats
-  and changes in seconds of the video.
+  by its `changes` and its words (`pmag songs lyrics <name>`), and don't cut a sentence in half. Set
+  it with `pmag set song.start=<s> length=<s>`: the planner gets beats, changes and words in seconds
+  of the video.
 - Start one `planner` subagent for each pitch. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
   out the clips the user unticked (pmag-driver, **Ticks**). With many clips it keeps the ticked
