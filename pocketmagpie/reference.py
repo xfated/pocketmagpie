@@ -77,9 +77,9 @@ LOOK_SAMPLES = 5
 # Frames of this long are held at once while text is read.
 TEXT_DECODE_SECONDS = 1
 # Between two samples the movement of signs, bibs and timers filmed by hand changed by
-# 0.02 of the picture or more, and that of a still caption by at most 0.002.
+# 0.018 of the picture or more, and that of a still caption by at most 0.002.
 SCENE_TEXT_JOLT = 0.005
-SCENE_TEXT_LEAST_READINGS = 3
+SCENE_TEXT_LEAST_READINGS = 6
 TOO_LONG_TO_READ = (
     "Reading the words of the two videos took longer than checks.reading_seconds"
 )
@@ -1770,14 +1770,14 @@ def _sample_spans(seen: list[dict[str, SeenText]]) -> list[ReadText]:
 def _moves(readings: list[tuple[int, SeenText]]) -> bool:
     if len(readings) < SCENE_TEXT_LEAST_READINGS:
         return False
-    # A caption can drift too, but evenly.
     speeds = [
         ((b.x - a.x) / (after - before), (b.y - a.y) / (after - before))
         for (before, a), (after, b) in pairwise(readings)
     ]
+    speeds_between_entrance_and_exit = speeds[1:-1]
     return SCENE_TEXT_JOLT < median(
         max(abs(x - earlier_x), abs(y - earlier_y))
-        for (earlier_x, earlier_y), (x, y) in pairwise(speeds)
+        for (earlier_x, earlier_y), (x, y) in pairwise(speeds_between_entrance_and_exit)
     )
 
 

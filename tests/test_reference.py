@@ -824,6 +824,13 @@ def test_a_title_that_drifts_evenly_is_a_caption(speed):
     assert not reference._moves(readings)
 
 
+@pytest.mark.parametrize("places", [[0.2, 0.22, 0.22], [0.1, 0.2, 0.2, 0.2, 0.2, 0.3]])
+def test_a_caption_that_slides_in_or_out_is_no_sign(places):
+    readings = [(n, seen("RUN")._replace(x=x)) for n, x in enumerate(places)]
+
+    assert not reference._moves(readings)
+
+
 def test_the_silence_before_a_late_sound_track_is_kept(tmp_path):
     video = tmp_path / "late.mp4"
     tone = "aevalsrc=sin(2000*t):s=44100:d=1"

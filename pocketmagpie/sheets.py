@@ -13,8 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects, making_of, timing
-from pocketmagpie import transitions as transition_kinds
+from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
@@ -86,6 +85,7 @@ from pocketmagpie.reference_check import (
 from pocketmagpie.render import (
     PlannedSize,
     Still,
+    draws_with_text_engine,
     frame_options,
     planned_sizes,
     reel_frames,
@@ -625,10 +625,8 @@ def _reading_for_a_while(folder: Folder) -> WordReading:
 
 
 def _draws_words(cut: Revision) -> bool:
-    return (
-        making_of.draws_text(cut)
-        or any(transition_kinds.draws_text(clip.then.transition) for clip in cut.clips)
-        or any(use.effect in ("map", "screen") for use in cut.effects)
+    return draws_with_text_engine(cut) or any(
+        use.effect in ("map", "screen") for use in cut.effects
     )
 
 
