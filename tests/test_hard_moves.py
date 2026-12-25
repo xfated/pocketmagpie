@@ -274,7 +274,7 @@ def test_a_viewed_move_that_changes_is_drawn_and_viewed_again(folder, monkeypatc
 
     refusal = refused("--viewed", "[]", "--changes", changes)
 
-    assert "planet of" in refusal and "Nobody has drawn" in refusal
+    assert "planet of" in refusal and "no stills that show them" in refusal
     run_the_printed_commands(refusal)
     assert "start one new viewer" in refused()
 
@@ -297,7 +297,7 @@ def test_a_move_whose_sheet_is_gone_is_not_drawn(folder, monkeypatch):
     for sheet in sheets_of(refused()):
         sheet.unlink()
 
-    assert "Nobody has drawn" in refused("--viewed", "[]")
+    assert "no stills that show them" in refused("--viewed", "[]")
 
 
 @pytest.mark.parametrize(
@@ -409,7 +409,40 @@ def test_too_few_stills_do_not_count_as_drawn(folder, monkeypatch):
 
     pmag("frames", "--edit", "--count", "12")
 
-    assert "drops of" in refused()
+    assert "drops of 6 frames: its stills were too few or too far apart" in refused()
+
+
+def test_a_drawn_move_says_it_changed_after_the_edit_did(folder, monkeypatch):
+    shots(folder, monkeypatch)
+    run_the_printed_commands(refused())
+
+    pmag("edit", "grade", "--contrast", 0.2)
+
+    assert "it was drawn before, but it, the shots under it, or the look" in refused()
+
+
+def test_a_new_move_beside_an_unchanged_one_is_not_called_changed(folder, monkeypatch):
+    shots(folder, monkeypatch, effects=[white_box(0.1, 0.3)])
+    run_the_printed_commands(refused())
+
+    shots(folder, monkeypatch, effects=[white_box(0.1, 0.3), white_box(1.1, 1.3)])
+
+    refusal = refused()
+    assert "effect flat with mask" in refusal
+    assert "changed since" not in refusal
+
+
+def test_a_new_move_like_one_that_was_drawn_again_is_not_called_changed(
+    folder, monkeypatch
+):
+    changed = white_box(0.1, 0.3, x=0.4)
+    for box in (white_box(0.1, 0.3), changed):
+        shots(folder, monkeypatch, effects=[box])
+        run_the_printed_commands(refused())
+
+    shots(folder, monkeypatch, effects=[changed, white_box(1.1, 1.3)])
+
+    assert "changed since" not in refused()
 
 
 @pytest.mark.parametrize("viewed", [False, True])

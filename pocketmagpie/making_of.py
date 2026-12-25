@@ -7,7 +7,7 @@ from pydantic import BeforeValidator, Field, ValidationError
 from pocketmagpie.effects import Use, check
 from pocketmagpie.effects.path import LineColour, LineWidth, Opacity
 from pocketmagpie.song import LONGEST_TIME_SECONDS, read_length
-from pocketmagpie.state import Seconds, State, frame_at
+from pocketmagpie.state import Seconds, State, UserError, frame_at
 from pocketmagpie.zones import Zone
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ def _wrong_style(labels: Labels) -> str | None:
             for each in error.errors()
         )
         return f"{wrong}. {fix}"
-    except ValueError as error:
+    except (ValueError, UserError) as error:
         return f"labels.style: {error}. {fix}"
     return None
 

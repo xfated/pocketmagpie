@@ -1000,7 +1000,7 @@ def _effects(
             except ValidationError as error:
                 problems += wrong_fields(error, [label, each.effect])
                 continue
-            except ValueError as error:
+            except (ValueError, UserError) as error:
                 problems.append(f"{label}: {each.effect}: {error}")
                 continue
             found.append(effects.Use(effect=each.effect, settings=settings, **times))

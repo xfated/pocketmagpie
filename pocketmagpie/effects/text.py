@@ -188,6 +188,28 @@ def _refuse_clashing_glass(settings: dict[str, Any]) -> None:
         )
 
 
+def _refuse_clashing_pieces(settings: dict[str, Any]) -> None:
+    times = settings["times"]
+    pieces = pieces_of(settings["words"], settings["piece"])
+    if times is not None:
+        if len(times) != pieces:
+            raise UserError(
+                f"The text has {pieces} pieces and times has {len(times)} times. "
+                "Fix: give one time for each piece"
+            )
+        if any(later <= earlier for earlier, later in pairwise(times)):
+            raise UserError("times must be increasing, one after the other")
+        if settings["gap"] != 0 or settings["order"] != "forward":
+            raise UserError(
+                "times replaces gap and order. Fix: leave gap at 0 and order at forward"
+            )
+    if settings["one_at_a_time"] and pieces == 1:
+        raise UserError(
+            "one_at_a_time has nothing to swap in a single piece. "
+            "Fix: set piece to line, word or letter"
+        )
+
+
 def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
     refuse_blur_of_held_pictures(settings["motion_blur"], settings["motion_fps"])
     _refuse_clashing_glass(settings)
@@ -198,6 +220,7 @@ def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
         raise UserError("times replaces delay. Fix: add the delay to each time")
     if settings["plate"] is not None and settings["curve"] != 0:
         raise UserError("A curve has no box for a plate. Fix: leave curve at 0")
+    _refuse_clashing_pieces(settings)
 
 
 # A guess that needs no font: most letters are narrower than this part of the size. CJK ones are 1,
@@ -316,25 +339,7 @@ def _arriving_time(settings: dict[str, Any]) -> Seconds:
 
 
 def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
-    piece, times, gap = settings["piece"], settings["times"], settings["gap"]
-    pieces = pieces_of(settings["words"], piece)
-    if times is not None:
-        if len(times) != pieces:
-            raise UserError(
-                f"The text has {pieces} pieces and times has {len(times)} times. "
-                "Fix: give one time for each piece"
-            )
-        if any(later <= earlier for earlier, later in pairwise(times)):
-            raise UserError("times must be increasing, one after the other")
-        if gap != 0 or settings["order"] != "forward":
-            raise UserError(
-                "times replaces gap and order. Fix: leave gap at 0 and order at forward"
-            )
-    if settings["one_at_a_time"] and pieces == 1:
-        raise UserError(
-            "one_at_a_time has nothing to swap in a single piece. "
-            "Fix: set piece to line, word or letter"
-        )
+    pieces = pieces_of(settings["words"], settings["piece"])
     arrivals = _starts(settings, pieces)
     arriving, out_time = _arriving_time(settings), settings["out_time"]
     parts_of_arriving = "in_time + trail" if settings["trail"] else "in_time"
@@ -541,6 +546,7 @@ def still_layer(
         },
     ],
     draws=True,
+    refuse_clashing_settings=_refuse_clashing_settings,
 )
 def text(
     on: Canvas,
@@ -712,10 +718,18 @@ def text(
     to_x: Annotated[Part, Field(description="Leave to here, part of the width.")] = 0,
     to_y: Annotated[Part, Field(description="Leave to here, part of the height.")] = 0,
     from_scale: Annotated[
-        Scale, Field(description="Arrive at this size, 1 is its own.")
+        Scale,
+        Field(
+            description="Arrive at this size, 1 is its own. Each piece scales round "
+            "its own middle: above 1 words or letters run into each other, below 1 "
+            "the gaps between them open. piece all scales the title as one."
+        ),
     ] = 1,
     to_scale: Annotated[
-        Scale, Field(description="Leave at this size, 1 is its own.")
+        Scale,
+        Field(
+            description="Leave at this size, 1 is its own. Pieces scale as with from_scale."
+        ),
     ] = 1,
     from_turn: Annotated[
         Degrees, Field(description="Arrive turning from here, degrees clockwise.")
