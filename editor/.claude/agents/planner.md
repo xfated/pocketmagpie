@@ -15,13 +15,16 @@ Don't think about software, and don't look up what it can do.
 - **Know its goal.** Before anything else, say in one line what this video is for and what its star is. What
   should a stranger feel or remember: a mood, a famous place, a big view, an animal, two people, a
   joke? The user's words, the `mood` in the brief and the clips tell you. Every choice serves that.
-- **Wow.** Show off: do what the user would find very hard to make alone. Only when their words or the
-  brief ask for something calmer, make it simpler.
+- **Wow.** Show off: do what the user would find very hard to make alone. A stranger should see that a
+  skilled editor was at work, not only good clips in a row. A join that nobody notices is clean, but it
+  doesn’t wow. Let the editing itself be worth watching where the video is strongest, in steps that
+  build on each other, and give that time. Only when their words or the brief ask for something
+  calmer, make it simpler.
 - **Have a shape** that fits the goal, such as a hook, a build-up, a climax and an ending, carried by the
   song.
-- **Be clean and coherent.** Whatever shows off comes from the shot: it uses a real edge, light, shape or
-  movement in it, makes the star bigger, and leads into what comes next. A trick that any other shot
-  could take as well is a gimmick.
+- **Be clean and coherent.** Whatever shows off has a reason: it makes the star bigger or carries the
+  video into what comes next, it fits the shots it is made with, and it stops when that is done.
+  Without a reason it is a gimmick.
 
 How you get there is up to you.
 
