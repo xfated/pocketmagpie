@@ -146,7 +146,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 Someone who scrolls onto this video knows nothing about the user or the pitch. Read each
 storyboard as that person, with only the pictures, the words on screen and the song:
 
-- By the end of the opening they can say what this video is about.
+- The opening makes them want the rest. It may keep what the video is about for later.
 - The idea comes back in the middle, so that part isn't a row of nice shots about nothing.
 - The ending gives them something for staying: an answer, a turn, the opening seen again with
   a new meaning, or the strongest moment held.

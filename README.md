@@ -1,13 +1,14 @@
 <h1 align="center">PocketMagpie</h1>
 
 <p align="center">
-  <strong>Turn a folder of clips and a song into an edited video, by chatting with Claude.</strong>
+  <strong>An AI-native video editing engine. You and Claude decide what the video should be,
+  and PocketMagpie makes it.</strong>
 </p>
 
 <p align="center">
-  PocketMagpie (or Pocket Magpie) is a free, open-source AI video editor for Mac. You say what
-  you want and give notes. Claude picks the shots, cuts them to the music and makes the video
-  on your Mac. Your original files are never changed.
+  Turn a folder of clips and a song into an edited video, by chatting. PocketMagpie (or
+  Pocket Magpie) isn't an AI video editor that makes every choice itself: those stay with you and
+  Claude. It is free, open source and runs on your Mac. Your original files are never changed.
 </p>
 
 <p align="center">
@@ -18,6 +19,19 @@
 
 I had far too many videos and never the time to edit them, so I made this. It is young and
 changes often, so expect some rough edges.
+
+## Who does what
+
+| | Does |
+| --- | --- |
+| **You** | Say what you want, give notes, and decide when it is done |
+| **Claude** | Finds the idea, picks the shots and their order, and chooses the pace, words, colours and effects |
+| **PocketMagpie** | Finds the beats, times every cut to the frame, cuts out people and things, draws, mixes the sound and renders. It also checks each draft for faults it can count, such as a sound nobody can hear |
+
+The effects and transitions are parts that Claude can combine and change, not templates. When an
+idea needs a tool that is missing, Claude can [write down what it needs](#contributing).
+
+You can also [make a video without Claude](#without-claude).
 
 ## What you need
 

@@ -2,7 +2,11 @@ import numpy as np
 import pytest
 from looks import made_filter, through_effect
 
+from pocketmagpie.state import UserError
+
 SIDE = 4
+FRAME_WIDE, FRAME_TALL = 320, 128
+SQUARE = 32
 
 
 def counting(frames: int = 30) -> np.ndarray:
@@ -74,3 +78,111 @@ def test_steps_stay_on_the_reels_time_far_into_the_reel(smear):
         held = [number - 3000 for number in step]
         expected += [np.mean(held) if smear else held[0]] * len(step)
     assert shown(out) == pytest.approx(expected, abs=1 / 8)
+
+
+def moving_square(frames: int = 9, speed: int = 24) -> np.ndarray:
+    clip = np.full((frames, FRAME_TALL, FRAME_WIDE, 3), 30, np.uint8)
+    for number in range(frames):
+        left = number * speed
+        clip[number, 40 : 40 + SQUARE, left : left + SQUARE] = 230
+    checks = (np.indices((32, FRAME_WIDE)) // 3).sum(0) % 2 * 200 + 20
+    clip[:, 96:] = checks[None, :, :, None]
+    return clip
+
+
+def brightness_across(frame: np.ndarray) -> np.ndarray:
+    return frame[56, :, 0].astype(int) - 30
+
+
+def test_smooth_leaves_one_streak_where_the_mean_shows_copies():
+    clip = moving_square(speed=40, frames=8)
+    copies = through_effect("step", clip, start=3, rate=10, smear=1)
+    smooth = through_effect("step", clip, start=3, rate=10, smear=1, smooth=True)
+    passed = slice(3 * 40 + SQUARE // 2, 5 * 40 + SQUARE // 2)
+    assert brightness_across(copies[3])[passed].min() == 0
+    assert brightness_across(smooth[3])[passed].min() > 10
+
+
+def test_a_smooth_still_pattern_stays_as_sharp():
+    clip = moving_square()
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth[:, 104:].astype(int) - mean[:, 104:]).max() <= 2
+
+
+def noisy_still_pattern(levels: float, frames: int = 9) -> np.ndarray:
+    tall, wide = 720, 128
+    checks = (np.indices((tall, wide)) // 3).sum(0) % 2 * 200 + 20
+    noise = np.random.default_rng(0).normal(0, levels, (frames, tall, wide))
+    clip = np.clip((checks + noise).round(), 0, 255).astype(np.uint8)
+    return np.repeat(clip[..., None], 3, axis=3)
+
+
+# The frame is tall because the noise floor is met by averaging over a part of the height.
+@pytest.mark.parametrize("levels", [2, 4])
+def test_noise_on_a_smooth_still_pattern_does_not_count_as_movement(levels):
+    clip = noisy_still_pattern(levels)
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth.astype(int) - mean).max() <= 2
+
+
+def test_a_smooth_step_of_one_frame_has_a_streak_too():
+    speed = 24
+    clip = moving_square(speed=speed)
+    out = through_effect("step", clip, rate=20, smear=1, smooth=True)
+    single = [step[0] for step in steps(20, range(8)) if len(step) == 1]
+    assert single
+    for frame in single:
+        lit = np.flatnonzero(brightness_across(out[frame]) > 8)
+        assert lit.max() > frame * speed + SQUARE + speed / 2
+
+
+@pytest.mark.parametrize("start", [3, 5])
+def test_a_smooth_effect_leaves_the_frames_around_it(start):
+    clip = moving_square(speed=16, frames=16)
+    out = through_effect(
+        "step", clip, start=start, end=9, rate=10, smear=1, smooth=True
+    )
+    assert (out[:start] == clip[:start]).all() and (out[9:] == clip[9:]).all()
+    for step in steps(10, range(start, 9)):
+        assert (out[step] == out[step[0]]).all()
+        assert (out[step[0]] != clip[step[0]]).any()
+
+
+def test_a_smooth_step_shows_only_where_its_own_frames_went():
+    out = through_effect("step", moving_square(speed=20), rate=10, smear=1, smooth=True)
+    for step in steps(10, range(9)):
+        lit = np.flatnonzero(brightness_across(out[step[0]]) > 8)
+        assert lit.min() == pytest.approx(step[0] * 20, abs=4)
+        assert lit.max() <= step[-1] * 20 + 20 + SQUARE + 4
+
+
+def test_a_smooth_effect_stays_on_the_reels_time_far_into_the_reel():
+    clip = moving_square()
+    early = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    far = through_effect(
+        "step", clip, start=3000, first=3000, rate=10, smear=1, smooth=True
+    )
+    assert (far == early).all()
+
+
+def test_a_step_of_one_picture_shown_twice_gets_a_streak_too():
+    moving = moving_square(speed=24, frames=6)
+    clip = np.repeat(moving, 2, axis=0)
+    mean = through_effect("step", clip, rate=15, smear=1)
+    smooth = through_effect("step", clip, rate=15, smear=1, smooth=True)
+    assert np.abs(brightness_across(smooth[4]) - brightness_across(mean[4])).max() > 20
+
+
+def test_a_still_last_step_stays_as_sharp_after_a_move():
+    clip = moving_square(speed=24, frames=9)
+    clip[6:] = clip[6]
+    mean = through_effect("step", clip, rate=10, smear=1)
+    smooth = through_effect("step", clip, rate=10, smear=1, smooth=True)
+    assert np.abs(smooth[6:].astype(int) - mean[6:]).max() <= 2
+
+
+def test_smooth_without_smear_is_refused():
+    with pytest.raises(UserError, match="Fix: "):
+        made_filter("step", 64, 64, smooth=True)

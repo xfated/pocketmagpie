@@ -39,27 +39,30 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    one: fun, adventurous or surprising alone does not.
 4. Find the idea in the pictures: their shapes, colours, movement and light. Say it in one
    sentence, the way someone would tell a friend about it. Then make it catchy:
-   - **Hook.** The first second already moves, shows who or what it is about, and makes
-     people want the rest.
+   - **Hook.** The opening makes people want the rest. How is yours to invent: it can be a view
+     that stops the thumb, a line of text, a wow of its own, or something nobody has thought of.
+     Imagine several openings that have nothing in common, not even the clip, and take the one you
+     would be least likely to scroll past, not the first that came to you.
    - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
    - **Wow.** One moment that makes people ask how it was done and play it again. Every plan has
-     one. It starts from something in the clips that matters in its own right, such as a
-     landmark: that thing's edge, light or movement sets off the next change, which sets off
-     another, two or three steps on the beat, each one caused by the one before. The last step
-     breaks the changed picture open onto a new place that fills the frame. There it stops,
-     and plain cuts take over. In a 20-second video the whole moment takes about 3 seconds
-     and comes after the first third, or people forget it. It must look like a real place that
-     changes, as if the clips were filmed for it, not like an effect on top. If it feels forced,
-     start it from another thing or other clips, but don't leave it out.
-   - **Joins.** Every other move between shots is simpler, made from something that is really
-     in both pictures and understood at once. At most two of them in 20 seconds need a cut-out or
-     one picture inside another. Others can be a camera move that goes on across the cut, or a
-     shape or colour in the same place on both sides. Between them, plain cuts on a beat,
-     movement into movement. A drawn line follows a real edge in the picture, and only the wow
-     may draw one. When every join is a trick of its own, none is, but a row of places with
-     only plain cuts between them is a slideshow.
+     this one, even when the hook is a wow. It starts from something in the clips that matters in
+     its own right, such as a landmark: that thing's edge, light or movement sets off the next
+     change, which sets off another, two or three steps on the beat, each one caused by the one
+     before. The last step breaks the changed picture open onto a new place that fills the frame.
+     There it stops, and plain cuts take over. In a 20-second video the whole moment takes about 3
+     seconds and comes after the first third, or people forget it. It must look like a real place
+     that changes, as if the clips were filmed for it, not like an effect on top. So the camera
+     and the filmed pictures do the work: water or scenery that nobody filmed looks fake. If it
+     feels forced, start it from another thing or other clips, but don't leave it out.
+   - **Joins.** Every move between shots outside a wow is simpler, made from something that is
+     really in both pictures and understood at once. At most two of them in 20 seconds need a
+     cut-out or one picture inside another. Others can be a camera move that goes on across the
+     cut, or a shape or colour in the same place on both sides. Between them, plain cuts on a
+     beat, movement into movement. A drawn line follows a real edge in the picture, and only a wow
+     may draw one. When every join is a trick of its own, none is, but a row of places with only
+     plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
      before, and the high point comes late. Unless they want a calm video, it gets quicker or
      more playful after the wow, with people, animals and faces where the clips have them, not a

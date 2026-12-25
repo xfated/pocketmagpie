@@ -41,8 +41,7 @@ def _plate(on: Canvas, thing: EffectObject, empty: Stretch | None) -> str:
     assert on.plate_of
     shown = shown_frames(on)
     slots = range(shown.start - on.shot_first_frame, shown.stop - on.shot_first_frame)
-    whole_shot = range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
-    return f"{on.plate_of(thing, empty, slots)},{on_reel_time(on, whole_shot)}"
+    return f"{on.plate_of(thing, empty, slots)},{on_reel_time(on, on.shot)}"
 
 
 @effect(
