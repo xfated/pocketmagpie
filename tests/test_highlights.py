@@ -275,6 +275,8 @@ def test_like_seconds_are_one_rough_stretch(folder):
         stretch(3, 4, "soft"),
         stretch(4, 5.5, "shaky"),
     ]
+    shots.lengths[file.id] = 4
+    assert analyse.rough_stretches(shots, scores, file, settings)[-1].look == "soft"
     settings.dark_below = 0.05
     assert analyse.rough_stretches(shots, scores, file, settings)[0] == stretch(
         3, 4, "soft"
@@ -302,7 +304,7 @@ def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(fol
         seen={},
         rough={
             "shaky": [stretch(0, 9, "shaky")],
-            "dark": [stretch(0, 2, "dark")],
+            "dark": [stretch(10, 12, "dark")],
             "soft": [stretch(0, 1, "soft")],
             "longer_dark": [stretch(0, 3, "dark")],
         },
@@ -340,6 +342,9 @@ def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folde
 
     assert found["clips"][0]["rough"] == longest
     assert found["left_out"][0]["rough"] == longest
+
+    analyse._seconds_path(folder).unlink()
+    assert pmag("highlights")["clips"][0]["rough"] == []
 
 
 def test_looking_at_a_clip_does_not_change_which_are_chosen(folder):

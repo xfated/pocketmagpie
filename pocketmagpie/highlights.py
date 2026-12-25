@@ -166,8 +166,9 @@ def _known(folder: Folder, files: list[File]) -> Known:
     }
     rough = {}
     if analysed(folder):
-        shots, settings = load_shots(folder), folder_settings(folder).highlights
+        settings = folder_settings(folder).highlights
         scores = load_scores_of_each_second(folder)
+        shots = load_shots(folder)
         rough = {
             file.id: rough_stretches(shots, scores, file, settings) for file in files
         }
