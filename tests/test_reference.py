@@ -786,6 +786,35 @@ def test_a_text_that_one_sample_misses_stays_one_text():
     assert (span.start, span.end) == (0.433, 2.0)
 
 
+def test_a_text_that_wanders_over_the_picture_is_told_from_a_caption():
+    pictures = np.arange(90, dtype=np.uint8)[:, None, None, None]
+    read_frames: list[int] = []
+
+    def recognise(picture):
+        number = int(picture[0, 0, 0])
+        read_frames.append(number)
+        sign = seen("FINISH")._replace(x=0.3 + number * 0.004)
+        caption = seen("RUN")._replace(x=0.5 + number % 2 * 0.001)
+        return [sign, caption] if 13 <= number < 60 else []
+
+    samples = range(0, 90, 6)
+    run, finish = reference.find_texts(
+        samples,
+        lambda wanted: pictures[wanted.start : wanted.stop],
+        90,
+        30,
+        recognise,
+    )
+
+    assert (finish.text, finish.moves, finish.start, finish.end) == (
+        "FINISH",
+        True,
+        0.6,
+        2.0,
+    )
+    assert (run.text, run.moves, run.start, run.end) == ("RUN", False, 0.433, 2.0)
+
+
 def test_the_silence_before_a_late_sound_track_is_kept(tmp_path):
     video = tmp_path / "late.mp4"
     tone = "aevalsrc=sin(2000*t):s=44100:d=1"

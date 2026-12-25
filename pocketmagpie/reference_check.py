@@ -150,6 +150,14 @@ class Compared(NamedTuple):
     moments: list[Moment]
 
 
+class WordReading(NamedTuple):
+    until: float | None = None
+    skipped: str | None = None
+
+
+READ_ALL_WORDS = WordReading()
+
+
 def check_reference(
     folder: Folder,
     name: str,
@@ -158,10 +166,11 @@ def check_reference(
     fps: float,
     length: Seconds,
     starts_at: Seconds | None,
+    reading: WordReading = READ_ALL_WORDS,
 ) -> Compared:
     path, video = reference_path(folder, name)
     settings = folder_settings(folder)
-    parts = Parts(folder, path)
+    parts = Parts(folder, path, reading.until)
     song = parts.song(folder, cut.settings.song.reel_start, length)
     reference_reel = starts_at if starts_at is not None else song.reel if song else 0
     shots = parts.shots(video)
@@ -186,12 +195,14 @@ def check_reference(
     assert drafted
     theirs: list[ShownWord] = []
     words = None
-    if lined_up:
+    if lined_up and reading.skipped:
+        missing["words"] = reading.skipped
+    elif lined_up:
         read = _words_of_both(
             parts,
             video,
             shots,
-            Parts(folder, draft),
+            Parts(folder, draft, reading.until),
             drafted,
             settings.reference.text_every,
         )
@@ -397,6 +408,8 @@ def _on_the_reel(
 ) -> list[OnScreenText]:
     found = []
     for each in texts:
+        if each.moves:
+            continue
         start = max(each.start, round(-reference_reel, 3))
         if each.end > start and (heard is None or heard.start <= start < heard.end):
             update = {"start": start, "reel": round(start + reference_reel, 3)}

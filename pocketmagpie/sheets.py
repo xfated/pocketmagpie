@@ -75,9 +75,11 @@ from pocketmagpie.reference import (
     reference_path,
 )
 from pocketmagpie.reference_check import (
+    READ_ALL_WORDS,
     Compared,
     Moment,
     ReferenceCheck,
+    WordReading,
     check_reference,
 )
 from pocketmagpie.render import (
@@ -100,6 +102,7 @@ from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     Busy,
     Folder,
+    Follow,
     Seconds,
     State,
     UserError,
@@ -604,17 +607,40 @@ def compare_draft(
     return _against_reference(folder, cut, video, fps, length, name, starts_at)
 
 
+WORDS_ARE_ITS_OWN = (
+    "follow is {follow} in the brief, so the words of the edit are its own and were not "
+    "compared. Only exactly compares them."
+)
+DRAWS_WORDS = {"map", "screen", "text"}
+NO_WORDS_IN_THE_EDIT = (
+    "The edit draws no words, so none were compared. pmag reference {name} lists the "
+    "words of {name}."
+)
+
+
+def _draws_words(cut: Revision) -> bool:
+    return any(use.effect in DRAWS_WORDS for use in cut.effects)
+
+
 def _brief_comparison(
     folder: Folder, cut: Revision, video: Path, fps: float, length: Seconds
 ) -> ReferenceCheck | None:
-    name = brief(folder).reference
+    wishes = brief(folder)
+    name = wishes.reference
     if not name:
         return None
     try:
         reference_path(folder, name)
     except UserError:
         return None
-    return _against_reference(folder, cut, video, fps, length, name, None)
+    if wishes.follow in (Follow.feel, Follow.scenes):
+        reading = WordReading(skipped=WORDS_ARE_ITS_OWN.format(follow=wishes.follow))
+    elif not _draws_words(cut):
+        reading = WordReading(skipped=NO_WORDS_IN_THE_EDIT.format(name=name))
+    else:
+        seconds = folder_settings(folder).checks.reading_seconds
+        reading = WordReading(until=monotonic() + seconds)
+    return _against_reference(folder, cut, video, fps, length, name, None, reading)
 
 
 def _against_reference(
@@ -625,8 +651,9 @@ def _against_reference(
     length: Seconds,
     name: str,
     starts_at: Seconds | None,
+    reading: WordReading = READ_ALL_WORDS,
 ) -> ReferenceCheck:
-    found = check_reference(folder, name, cut, video, fps, length, starts_at)
+    found = check_reference(folder, name, cut, video, fps, length, starts_at, reading)
     moments = _one_for_each_frame(found.moments, fps)
     files = [
         _side_by_side_sheet(folder, found, video, fps, group, number)

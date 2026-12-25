@@ -1527,6 +1527,14 @@ class CheckSettings(State):
         "pmag draft again without a change, gets further. pmag draft counts from "
         "its own start.",
     )
+    reading_seconds: int = Field(
+        default=90,
+        ge=1,
+        le=3600,
+        description="The draft check stops reading the words of the draft and of the "
+        "brief's reference after this many seconds, and then doesn't compare them. "
+        "On two processors, reading took 22 s for each second of a video full of signs.",
+    )
     cut_short: Seconds = Field(
         default=0.3,
         ge=0,

@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from itertools import pairwise
 from pathlib import Path
@@ -11,6 +12,7 @@ from helpers import pmag
 
 from pocketmagpie import cli, reference, reference_check, sheets, to_fix
 from pocketmagpie.assemble import Clip, Revision
+from pocketmagpie.effects import Use
 from pocketmagpie.ink import Ink
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
@@ -446,6 +448,7 @@ def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
     kept = draft_with_a_reference(folder, monkeypatch)
     assert pmag("review-pack")["reference"] is None
     pmag("brief", "set", "--reference", "kai_reel")
+    monkeypatch.setattr(sheets, "_draws_words", lambda cut: True)
     place = SameSong(at=0, start=0, end=6, reel=0)
     monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
 
@@ -460,6 +463,70 @@ def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
     assert [Path(sheet).is_file() for sheet in found["sheets"]] == [True]
     kept.unlink()
     assert pmag("review-pack")["reference"] is None
+
+
+def brief_comparison(folder, draft: Path, *effects: Use, follow="exactly"):
+    pmag("brief", "set", "--reference", "kai_reel", "--follow", follow)
+    cut = Revision.model_construct(
+        clips=[a_clip(3)], settings=ProjectSettings(), effects=list(effects)
+    )
+    return sheets._brief_comparison(folder, cut, draft, 30, 3.0)
+
+
+A_TITLE = Use.model_construct(effect="text", from_=0, to=1, settings={})
+
+
+@pytest.fixture
+def same_song(monkeypatch):
+    place = SameSong(at=0, start=0, end=3, reel=0)
+    monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
+
+
+def test_no_picture_is_read_for_words_when_the_edit_draws_none(
+    two_videos, same_song, monkeypatch
+):
+    monkeypatch.setattr(reference, "recognise_text", None)
+
+    found = brief_comparison(*two_videos)
+
+    assert found.words is None and "draws no words" in found.missing["words"]
+    assert found.cuts is not None
+
+
+@pytest.mark.parametrize("follow", ["feel", "scenes"])
+def test_no_picture_is_read_for_words_when_only_the_feel_or_the_scenes_are_followed(
+    two_videos, same_song, monkeypatch, follow
+):
+    monkeypatch.setattr(reference, "recognise_text", None)
+
+    found = brief_comparison(*two_videos, A_TITLE, follow=follow)
+
+    assert found.words is None and follow in found.missing["words"]
+
+
+def test_a_sign_in_the_scene_is_not_compared():
+    caption = span(0, 1, "RUN", None)
+    sign = span(0, 1, "FINISH", None).model_copy(update={"moves": True})
+
+    assert reference_check._on_the_reel([caption, sign], 0, None) == [
+        caption.model_copy(update={"reel": 0})
+    ]
+
+
+def test_the_draft_check_gives_up_on_words_that_take_too_long_to_read(
+    two_videos, same_song, monkeypatch
+):
+    assert brief_comparison(*two_videos, A_TITLE).words.matched == 3
+    folder, _ = two_videos
+    shutil.rmtree(folder.state / "cache/references")
+    now = iter(range(0, 10_000, 40))
+    monkeypatch.setattr(reference, "monotonic", lambda: next(now))
+    monkeypatch.setattr(sheets, "monotonic", lambda: 0)
+
+    found = brief_comparison(*two_videos, A_TITLE)
+
+    assert found.words is None and "too long" in found.missing["words"]
+    assert next(now) < 200
 
 
 def test_the_draft_alone_is_compared_from_the_reel_second_that_is_given(
