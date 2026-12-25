@@ -33,6 +33,7 @@ from pocketmagpie import (
     compose,
     effects,
     health,
+    held_pictures,
     insets,
     making_of,
     mattes,
@@ -610,7 +611,7 @@ def _stabilising(
         )
     trace = steady.trace_path(
         folder.state / "cache",
-        file.id if direct else path.name,
+        _name_of_original(file) if direct else path.name,
         start,
         reading,
         speed,
@@ -2856,6 +2857,12 @@ def _segment(
     return _make_fed_segment(folder, fed, options, versions, final, timeout, make)
 
 
+def _name_of_original(file: File) -> str:
+    assert file.video
+    can_hold = held_pictures.can_hold_pictures(file.path, file.video)
+    return f"{file.id}-held" if can_hold else file.id
+
+
 class _Source(NamedTuple):
     played: tuple[Path, str, Speed]
     name: list[str]
@@ -2873,7 +2880,8 @@ def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
     start = _start(fed.in_, fed.file, fed.offset, direct)
     # Originals can be renamed.
     return _Source(
-        (path, start, fed.speed), [fed.file.id if direct else path.name, start]
+        (path, start, fed.speed),
+        [_name_of_original(fed.file) if direct else path.name, start],
     )
 
 
@@ -3130,13 +3138,18 @@ def _play[Made](
     options: list[str],
 ) -> Made:
     seeking: list[str | Path] = []
+    held = []
     for path, start, _ in sources:
-        seeking += [*decoder(), "-ss", start, "-i", path]
+        is_copy = path.is_relative_to(folder.state)
+        held_start = None if is_copy else held_pictures.held_start(path, float(start))
+        jump_to = f"{held_start.jump_to:.6f}" if held_start else start
+        seeking += [*decoder(), "-ss", jump_to, "-i", path]
+        held.append(held_start)
     making = any(timing.MAKING_FILTER in option for option in options)
     budget = _budget.get()
     turn = budget.making_pictures if budget else _turn_at_making_pictures
     with turn(folder) if making else nullcontext():
-        return _play_or_from_the_start(folder, make, seeking, sources, options)
+        return _play_or_from_the_start(folder, make, seeking, sources, options, held)
 
 
 def _play_or_from_the_start[Made](
@@ -3145,9 +3158,11 @@ def _play_or_from_the_start[Made](
     seeking: list[str | Path],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
+    held: list[held_pictures.HeldStart | None],
 ) -> Made:
     try:
-        return make(*seeking, *with_long_filters_in_files(folder, options))
+        shown = held_pictures.with_held_starts(options, held)
+        return make(*seeking, *with_long_filters_in_files(folder, shown))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
