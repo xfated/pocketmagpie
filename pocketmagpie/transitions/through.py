@@ -182,7 +182,7 @@ def through(
             description="How much of the object is left standing round the window, "
             "as a share of the object's thickness.",
         ),
-    ] = 0.01,
+    ] = 0.02,
     neck: Annotated[
         float,
         Field(

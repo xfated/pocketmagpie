@@ -2820,7 +2820,7 @@ The next shot opens inside an object of this shot and the camera flies into it u
 - `way`: {"default": "in", "description": "in: the next shot opens inside an object of this shot and the camera flies into it. out: the shot before shrinks into an object of the next shot and the window goes out.", "enum": ["in", "out"], "type": "string"}
 - `x`: {"default": 0.5, "description": "The point of the picture inside that is kept in the middle of the window while it is small, from the left.", "maximum": 1, "minimum": 0, "type": "number"}
 - `y`: {"default": 0.5, "description": "The same, from the top.", "maximum": 1, "minimum": 0, "type": "number"}
-- `rim`: {"default": 0.01, "description": "How much of the object is left standing round the window, as a share of the object's thickness.", "maximum": 0.2, "minimum": 0, "type": "number"}
+- `rim`: {"default": 0.02, "description": "How much of the object is left standing round the window, as a share of the object's thickness.", "maximum": 0.2, "minimum": 0, "type": "number"}
 - `neck`: {"default": 0.12, "description": "Parts that hang on by less than this share of the object's inner radius, such as a basket or a string, stay as they are. 0 opens the whole object.", "maximum": 0.5, "minimum": 0, "type": "number"}
 - `appears`: {"default": 0.12, "description": "Seconds in which the window lights up at the small end.", "maximum": 1, "minimum": 0, "type": "number"}
 - `light`: {"anyOf": [{"$ref": "#/$defs/Light"}, {"type": "null"}], "default": null, "description": "{colour, amount}: the picture inside is tinted towards this colour, less colourful and darker while it is small, and becomes itself as the window nears the full frame."}
