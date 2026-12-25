@@ -4,9 +4,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from pocketmagpie.captions import chosen_language, chosen_transcriber
-from pocketmagpie.songs import LyricLine, Lyrics, edit_song, read_kept, songs
+from pocketmagpie.songs import (
+    LyricLine,
+    Lyrics,
+    edit_song,
+    placed,
+    read_kept,
+    songs,
+)
 from pocketmagpie.sound.labels import computed_once
-from pocketmagpie.state import AUTO_LANGUAGE
+from pocketmagpie.state import AUTO_LANGUAGE, Folder, UserError
 
 LYRICS_ON = "the whole mix"
 
@@ -55,3 +62,13 @@ def lyrics_of_song(name: str, language: str | None, *, again: bool) -> Lyrics:
     ).lyrics
     assert saved is not None
     return saved
+
+
+def lyrics_of_placed_song(folder: Folder) -> Lyrics:
+    song = placed(folder)
+    if song is None:
+        raise UserError(
+            "The project's song is not in the song library as it was placed, so its "
+            "words are not known. Fix: pmag song <file> again"
+        )
+    return lyrics_of_song(song.name, None, again=False)

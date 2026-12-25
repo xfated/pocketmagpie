@@ -11,6 +11,7 @@ from pocketmagpie.analyse import (
     load_shots,
     rough_stretches,
 )
+from pocketmagpie.lyrics import lyrics_of_placed_song
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
 from pocketmagpie.picks import pick_rows
@@ -20,12 +21,14 @@ from pocketmagpie.scan import File
 from pocketmagpie.sheets import frame_sheet, stills_needed
 from pocketmagpie.song import analysis_of_placed_song
 from pocketmagpie.song_changes import reel_changes
+from pocketmagpie.songs import Lyrics
 from pocketmagpie.state import (
     Folder,
     HighlightsSettings,
     Seconds,
     State,
     UserError,
+    Word,
     folder_settings,
 )
 from pocketmagpie.watch import ClipNotes, saved_parts
@@ -86,11 +89,27 @@ class Bar(State):
     band: str
 
 
+class HeardLine(State):
+    start: Seconds
+    end: Seconds
+    text: str
+    words: list[Word]
+
+
 class SongHighlights(State):
     ends_at: Seconds
     beats: list[Seconds]
     bars: list[Bar]
     changes: list[Change]
+    lyrics: list[HeardLine] | None = Field(
+        None,
+        description="The lines heard in the video, in seconds of the video. A line's "
+        "start is below 0 when it began before the video, and `words` has only the "
+        "words heard. A model heard them over the music, so words can be wrong. An "
+        "empty list means no words were heard. null means not known, and `no_lyrics` "
+        "says why.",
+    )
+    no_lyrics: str | None = Field(None, description="Why `lyrics` is null.")
 
 
 class Highlights(State):
@@ -283,6 +302,28 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
         bar for bar in song.bars if bar.end > first and max(bar.start, first) < last
     ]
     loudest = max((bar.energy for bar in bars), default=0) or 1
+
+    def heard_lines(lyrics: Lyrics) -> list[HeardLine]:
+        return [
+            HeardLine(
+                start=in_the_video(line.start),
+                end=in_the_video(line.end),
+                text=line.text,
+                words=[
+                    Word(start=in_the_video(word.start), text=word.text)
+                    for word in line.words
+                    if is_heard(word.start)
+                ],
+            )
+            for line in lyrics.lines
+            if line.end > first and max(line.start, first) < last
+        ]
+
+    lines, no_lyrics = None, None
+    try:
+        lines = heard_lines(lyrics_of_placed_song(folder))
+    except UserError as error:
+        no_lyrics = str(error)
     return SongHighlights(
         ends_at=in_the_video(last),
         beats=[in_the_video(beat) for beat in song.beats if is_heard(beat)],
@@ -304,6 +345,8 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
             for each in reel_changes(folder)
             if is_heard(each.at)
         ],
+        lyrics=lines,
+        no_lyrics=no_lyrics,
     )
 
 

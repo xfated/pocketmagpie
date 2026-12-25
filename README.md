@@ -148,10 +148,12 @@ Claude is working, it carries on in the workflow it was in.
 
 ## What leaves your Mac
 
-Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent
-small sheets of stills from your clips and text about them. It isn't sent the location saved
-in your clips. To suggest songs, Claude searches the web with general words, such as a mood or an
-artist. It is told to leave out the people in your clips, file names and any place you didn't name. PocketMagpie has no account and no usage tracking of its own.
+Your video files are never uploaded, and everything is rendered on your Mac. Claude is sent small
+sheets of stills from your clips and text about them, and the words heard in your song, so that it
+can choose pictures by them. It isn't sent the location saved in your clips. To suggest songs,
+Claude searches the web with general words, such as a mood or an artist. It is told to leave out the
+people in your clips, file names and any place you didn't name. PocketMagpie has no account and no
+usage tracking of its own.
 
 ## More in this page
 

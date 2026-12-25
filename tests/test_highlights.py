@@ -2,6 +2,7 @@
 import json
 
 from helpers import blue_strip_photo, fails, pmag
+from test_lyrics import fake, keep_song  # noqa: F401
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
 from pocketmagpie import analyse, cli, highlights, watch
@@ -167,7 +168,11 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
     monkeypatch.setattr(highlights, "reel_changes", lambda _: changes)
     change_settings(folder, {"length": 5, "song": {"start": 3}})
 
-    assert pmag("highlights", "c001")["song"] == {
+    song = pmag("highlights", "c001")["song"]
+
+    assert "Fix:" in song.pop("no_lyrics")
+    assert song.pop("lyrics", None) is None
+    assert song == {
         "ends_at": 5,
         "beats": [0, 2, 4],
         "bars": [
@@ -176,6 +181,50 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
         ],
         "changes": [{"at": 3, "louder": 4, "low": 1, "high": 3}],
     }
+
+
+def place_a_kept_song(tmp_path):
+    keep_song(tmp_path)
+    pmag("song", "--kept", "tune")
+
+
+def test_the_words_are_told_in_seconds_of_the_video_and_clipped_to_it(
+    folder,
+    tmp_path,
+    fake,
+):
+    place_a_kept_song(tmp_path)
+    pmag("set", "song.start=1.2", "length=3")
+
+    assert pmag("highlights", "c001")["song"]["lyrics"] == [
+        {
+            "start": -0.2,
+            "end": 0.8,
+            "text": "sailing on the sea",
+            "words": [{"start": 0.3, "text": "on"}],
+        },
+        {"start": 1.8, "end": 2.8, "text": "hold my hand", "words": []},
+    ]
+
+
+def test_the_words_of_the_song_are_written_down_once(folder, tmp_path, fake):
+    place_a_kept_song(tmp_path)
+    first = pmag("highlights", "c001")["song"]["lyrics"]
+    assert pmag("highlights", "c001")["song"]["lyrics"] == first
+    assert fake.calls == 1
+
+
+def test_without_a_speech_model_the_song_is_told_with_the_reason(
+    folder,
+    tmp_path,
+    fake,
+):
+    place_a_kept_song(tmp_path)
+    fake.ready = False
+    song = pmag("highlights", "c001")["song"]
+    assert song["beats"]
+    assert song.get("lyrics") is None
+    assert "pmag models fetch whisper" in song["no_lyrics"]
 
 
 def test_the_brief_is_told_without_what_is_empty(folder):
@@ -208,6 +257,8 @@ def test_a_song_that_starts_after_its_end_has_no_beats(folder, monkeypatch):
     monkeypatch.setattr(highlights, "reel_changes", lambda _: [])
     change_settings(folder, {"song": {"start": 20}})
     found = pmag("highlights", "c001")["song"]
+    del found["no_lyrics"]
+    found.pop("lyrics", None)
     assert found == {"ends_at": 0, "beats": [], "bars": [], "changes": []}
 
 
