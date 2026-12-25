@@ -40,7 +40,10 @@ type Draw = Callable[[Grid, int], Picture]
 
 
 def _mirrored(at: Plane, size: int) -> Plane:
-    folded: Plane = size - np.abs(np.mod(at, 2 * size) - size)
+    once = np.abs(at)
+    if once.max() > 2 * size:
+        once = np.mod(at, 2 * size)
+    folded: Plane = size - np.abs(once - size)
     return folded
 
 

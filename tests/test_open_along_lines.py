@@ -145,6 +145,71 @@ def test_light_of_the_lines_goes_behind_what_is_dark_in_the_next_shot(tmp_path, 
         assert at(green, 1.1, over_the_box) > 150
 
 
+def test_shot_a_starts_darker_and_comes_to_its_light_from_the_centre_out(tmp_path):
+    settings = PLAIN | {"starts_dark": 0.6, "opens": [0.0, 1.0, 1.0, 1.0]}
+    frames = drawn(settings, cache=tmp_path)
+    red = frames[..., 0]
+    near_the_centre, far = (0.4, 0.42), (0.05, 0.95)
+    assert 80 < at(red, 0, far) < 125
+    assert at(red, 0.27, near_the_centre) > at(red, 0.27, far) + 40
+    assert at(red, 0.6, far) > 245
+    assert is_next(at(frames, 0.3, TOP_RIGHT))
+
+
+def test_the_openings_light_keeps_off_the_edge_of_what_stays(tmp_path):
+    floor = [[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]]
+    opening = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.6], [0.3, 0.6]]
+    settings = PLAIN | {"opening": opening, "stays": floor, "opens": 0.5}
+    settings |= {"lines_stay": 3, "flies_from": 1.3, "line": 0.012}
+    frames = drawn(settings, size=(360, 640), cache=tmp_path)
+    green = frames[..., 1]
+    assert at(green, 1.1, (0.3, 0.45)) > 150
+    for above_the_edge in (0.575, 0.585, 0.595):
+        assert at(green, 1.1, (0.4, above_the_edge)) < 40
+
+
+DIAGONAL_LINES = [
+    [[0.55, 0.44], [0.65, 0.0]],
+    [[0.5, 0.56], [0.5, 1.0]],
+    [[0.4, 0.5], [0.0, 0.5]],
+]
+FLYING = PLAIN | {
+    "lines": DIAGONAL_LINES,
+    "opens": 0.5,
+    "lines_stay": 3,
+    "flies_from": 0.9,
+}
+
+
+def test_in_the_flight_the_lines_grow_without_turning_whiter(tmp_path):
+    frames = drawn(FLYING | {"line": 0.008}, size=(360, 640), cache=tmp_path)
+
+    def brightest(seconds, channel):
+        return int(frames[round(seconds * FPS), 100:200, 200:, channel].max())
+
+    assert 0.6 * brightest(0.85, 1) < brightest(1.3, 1) < brightest(0.85, 1) - 8
+
+
+def test_in_the_flight_a_slanted_line_shows_no_stair_steps(tmp_path):
+    floor = [[0.0, 0.58], [1.0, 0.58], [1.0, 1.0], [0.0, 1.0]]
+    settings = FLYING | {"stays": floor, "line": 0.002, "glow": 0}
+    frames = drawn(settings, size=(720, 1280), cache=tmp_path)
+    shown = frames[round(1.33 * FPS), :, :, 1]
+    peaks = shown[1280 // 8 : 1280 // 4, 360:].max(axis=1)
+    assert peaks.mean() > 100
+    assert peaks.std() < 0.05 * peaks.mean()
+
+
+def test_the_opening_is_rounded_where_it_bends_gently_and_sharp_at_a_corner():
+    angles = np.linspace(np.pi, 2 * np.pi, 7)
+    arch = np.column_stack([np.cos(angles), np.sin(angles)]) * 100
+    outline = np.vstack([arch, [[100, 100], [-100, 100]]])
+    rounded = transition_module._gentle_corners_rounded(outline)
+    assert len(rounded) > 4 * len(outline)
+    assert [100, 100] in rounded.tolist()
+    assert np.abs(np.hypot(*rounded[rounded[:, 1] < -20].T) - 100).max() < 4
+
+
 def lit_across(frames, seconds, row=0.2):
     green = frames[round(seconds * FPS), int(row * frames.shape[1]), :, 1]
     return int((green > 60).sum())
@@ -154,7 +219,7 @@ def test_in_the_flight_the_lines_stay_lit_and_grow_thicker(tmp_path):
     settings = PLAIN | {"lines": UP_RIGHT_DOWN_LEFT[:3], "opens": 0.5}
     settings |= {"lines_stay": 3, "flies_from": 0.9, "line": 0.008}
     frames = drawn(settings, size=(360, 640), cache=tmp_path)
-    assert lit_across(frames, 1.35) > 1.3 * lit_across(frames, 0.85)
+    assert lit_across(frames, 1.35) > 1.15 * lit_across(frames, 0.85)
     assert lit_across(frames, 1.57) == 0
 
 

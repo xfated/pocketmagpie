@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 from typing import Annotated, NamedTuple
 
@@ -18,6 +19,7 @@ NAME = "open_along_lines"
 FLIGHT_SECONDS_AT_LEAST = 0.25
 MOST_ZOOM = 30.0
 ZOOM_WHEN_NOTHING_STAYS = 3.0
+GENTLE_TURN, ROUNDING_PASSES = math.radians(50), 3
 ROWS_TO_MEASURE_ON = 320
 PAST_THE_EDGE = 0.05
 
@@ -36,13 +38,17 @@ HALO_STRENGTH = 0.85
 FLARE_REACH = 0.62
 BLOOM_SPREAD, BLOOM_STRENGTH = 0.04, 1.5
 FLIGHT_SOFT = 0.0018
-LIT_UP_AGAINST_SOFTNESS = 1.0
 STAYS_SOFT_IN_FLIGHT = 0.008
+OPENING_KEEPS_OFF_STAYS, KEEPING_OFF_SOFT = 0.03, 0.006
 
 FLARE_SETTLES: Seconds = 0.3
 CORE_GONE_PART_WAY = 0.6
 STAYS_LIT_LESS_BY = 0.6
 LINES_LEAVE_FROM, LINES_GONE_AT = 0.6, 0.98
+LINES_THICKEN_WITH_ZOOM = 0.75
+LINES_DIM_AS_THEY_THICKEN = 0.1
+DARK_LIFTS_OUTWARD, DARK_LIFTS_OVER = 0.7, 0.6
+BLUR_SIGMA_AT_FULL_SIZE = 4
 
 type FrameShare = Annotated[float, Field(ge=-0.5, le=1.5)]
 type PointOnLine = tuple[FrameShare, FrameShare]
@@ -107,6 +113,26 @@ def _first_frame_grey(on: Window, video: Path) -> line_snapping.Grey:
     )
 
 
+def _gentle_corners_rounded(outline: between.Pixels) -> between.Pixels:
+    for _ in range(ROUNDING_PASSES):
+        back = np.roll(outline, 1, axis=0) - outline
+        ahead = np.roll(outline, -1, axis=0) - outline
+        lengths = np.hypot(*back.T) * np.hypot(*ahead.T)
+        turns_little = -(back * ahead).sum(axis=1) > lengths * np.cos(GENTLE_TURN)
+        outline = np.array(
+            [
+                corner
+                for point, to_last, to_next, gentle in zip(
+                    outline, back, ahead, turns_little, strict=True
+                )
+                for corner in (
+                    (point + to_last / 4, point + to_next / 4) if gentle else (point,)
+                )
+            ]
+        )
+    return outline
+
+
 def _pixels(on: Window, points: list[tuple[float, float]]) -> between.Pixels:
     return np.array(points, float) * (on.width, on.height)
 
@@ -163,6 +189,10 @@ def _zoom_at_the_end(stays: between.Pixels | None, frame: between.Frame) -> floa
 
 
 class Prepared(NamedTuple):
+    frame: between.Frame
+    grid: Grid
+    curves: list[between.Pixels]
+    closed_opening: between.Pixels | None
     radius: Plane
     areas: list[between.Field]
     reaches: list[float]
@@ -196,7 +226,7 @@ def _prepared(
     soft = EDGE_SOFT * frame.height
     areas = between.areas(lines, frame, grid, soft)
     reaches = [between.farthest(each, radius, frame, grid) for each in areas]
-    mask, reach, outline, outline_radius = None, 0.0, None, None
+    mask, reach, outline, outline_radius, closed = None, 0.0, None, None, None
     glow_reach = GLOW_REACH * frame.height
     if opening is not None:
         mask = between.filled(opening, grid, soft)
@@ -207,6 +237,10 @@ def _prepared(
     near = [between.near(line, grid, glow_reach) for line in lines]
     burning, away = _burning(frame, radius, mask, between.cell_size(grid))
     return Prepared(
+        frame,
+        grid,
+        lines,
+        closed,
         radius,
         areas,
         reaches,
@@ -223,9 +257,21 @@ def _prepared(
 class Lit(NamedTuple):
     lines: between.Field
     outline: between.Field
+    spark: between.Field
     fronts: between.Field
-    glare: between.Field
+    opening_front: between.Field
+    opening_glare: between.Field
+    flare: between.Field
     opened: between.Field
+
+
+def _grown(points: between.Pixels, frame: between.Frame, zoom: float) -> between.Pixels:
+    grown: between.Pixels = frame.centre + (points - frame.centre) * zoom
+    return grown
+
+
+def _widening(zoom: float) -> float:
+    return float(zoom**LINES_THICKEN_WITH_ZOOM)
 
 
 def _line_light(
@@ -255,6 +301,7 @@ class Drawing(NamedTuple):
     glow: float
     cell: float
     light_at_centre: float
+    starts_dark: float
 
     def _front(
         self, mask: between.Field, reach: float, opens: Seconds, seconds: Seconds
@@ -280,6 +327,7 @@ class Drawing(NamedTuple):
         fade: float | between.Field,
         seconds: Seconds,
         width: float,
+        widening: float,
     ) -> None:
         part = float(np.clip(seconds / self.times.lines_lit, 0, 1))
         head = part * (length + LIGHT_FRONT_SOFT * self.on.height)
@@ -289,26 +337,93 @@ class Drawing(NamedTuple):
         front = np.exp(-(((head - travelled) / (BRIGHT_FRONT * self.on.height)) ** 2))
         boost = 1 + 0.8 * front * float(1 - smooth(0.85, 1, part))
         profile = _line_light(
-            near.distance, self.on.height, width, self.glow, self.cell
+            near.distance, self.on.height, width, self.glow, self.cell / widening
         )
-        value = np.clip(profile * visible * boost * fade, 0, 1).astype(np.float32)
+        dimmed = widening**-LINES_DIM_AS_THEY_THICKEN
+        value = np.clip(profile * visible * boost * fade, 0, 1) * dimmed
         flat = light.ravel()
-        flat[near.cells] = np.maximum(flat[near.cells], value)
+        flat[near.cells] = np.maximum(flat[near.cells], value.astype(np.float32))
+
+    def _near_the_grown(self, line: between.Pixels, zoom: float) -> between.NearLine:
+        frame, widening = self.prepared.frame, _widening(zoom)
+        reach = GLOW_REACH * frame.height * widening
+        grown = _fewer_points(_grown(line, frame, zoom), reach / 4)
+        near = between.near(grown, self.prepared.grid, reach)
+        return between.NearLine(
+            near.cells,
+            near.distance / widening,
+            near.along / zoom,
+            near.length / zoom,
+        )
 
     def _fade(self, opened_by: Seconds, seconds: Seconds) -> float:
         starts = opened_by + self.times.opens_in
         gone = np.clip((seconds - starts) / (self.times.lines_stay + 1e-6), 0, 1)
         return float(1 - gone**3)
 
-    def _fade_beside_each_area(
-        self, outline: between.NearLine, seconds: Seconds
-    ) -> between.Field:
+    def _fade_beside_each_area(self, seconds: Seconds) -> between.Field:
         beside = zip(self.prepared.areas, self.times.opens, strict=True)
-        fade = sum(
-            area.ravel()[outline.cells] * self._fade(opens, seconds)
-            for area, opens in beside
-        )
+        fade = sum(area * self._fade(opens, seconds) for area, opens in beside)
         return np.asarray(fade, np.float32)
+
+    def _lines(self, seconds: Seconds, zoom: float) -> between.Field:
+        light = np.zeros(self.prepared.radius.shape, np.float32)
+        for number, curve in enumerate(self.prepared.curves):
+            near = self.prepared.lines[number]
+            if zoom > 1:
+                near = self._near_the_grown(curve, zoom)
+            beside = max(self.times.opens[number - 1], self.times.opens[number])
+            self._running_light(
+                light,
+                near,
+                near.along,
+                near.length,
+                self._fade(beside, seconds),
+                seconds,
+                self.line_width,
+                _widening(zoom),
+            )
+        return light
+
+    def _outline(self, seconds: Seconds, zoom: float) -> between.Field:
+        prepared = self.prepared
+        light = np.zeros(prepared.radius.shape, np.float32)
+        near, radius = prepared.outline, prepared.outline_radius
+        closed = prepared.closed_opening
+        if near is None or radius is None or closed is None:
+            return light
+        fade = self._fade_beside_each_area(seconds)
+        if zoom > 1:
+            near = self._near_the_grown(closed, zoom)
+            x, y = _shrunk(prepared.grid, prepared.frame, zoom)
+            fade = _read_at(fade, x, y, self.cell)
+            apart = np.hypot(x - prepared.frame.centre[0], y - prepared.frame.centre[1])
+            radius = apart.ravel()[near.cells].astype(np.float32)
+        self._running_light(
+            light,
+            near,
+            radius,
+            prepared.opening_reach,
+            fade.ravel()[near.cells],
+            seconds,
+            self.line_width * OUTLINE_WIDER_THAN_LINES,
+            _widening(zoom),
+        )
+        return light
+
+    def darkness(self, x: Plane, y: Plane, seconds: Seconds) -> Plane:
+        frame, lit = self.prepared.frame, self.times.lines_lit
+        across, down = frame.centre
+        farthest = np.hypot(
+            max(across, frame.width - across), max(down, frame.height - down)
+        )
+        arrives = (
+            DARK_LIFTS_OUTWARD
+            * lit
+            * np.clip(np.hypot(x - across, y - down) / farthest, 0, 1)
+        )
+        lifted = smooth(arrives, arrives + DARK_LIFTS_OVER * lit, seconds)
+        return np.asarray(self.starts_dark * (1 - lifted), float)
 
     def _all_open_at(self) -> Seconds:
         last = max(self.times.opens)
@@ -316,11 +431,12 @@ class Drawing(NamedTuple):
             last = max(last, self.times.lines_lit)
         return last + self.times.opens_in
 
-    def _glare(self, seconds: Seconds) -> between.Field:
+    def _glare(self, seconds: Seconds) -> tuple[between.Field, between.Field]:
         prepared, height = self.prepared, self.on.height
         dark = self._all_open_at()
         if self.light_at_centre == 0 or seconds >= dark:
-            return np.zeros_like(prepared.burning)
+            nothing = np.zeros_like(prepared.burning)
+            return nothing, nothing
         thins_from = min(self.times.lines_lit, dark / 2)
         core_gone = thins_from + CORE_GONE_PART_WAY * (dark - thins_from)
         core = prepared.burning * float(1 - smooth(thins_from, core_gone, seconds))
@@ -329,10 +445,12 @@ class Drawing(NamedTuple):
         halo *= float(1 - smooth(thins_from, dark, seconds))
         settling = float(1 - smooth(0, min(FLARE_SETTLES, dark), seconds)) ** 2
         flare = settling * np.exp(-((prepared.radius / (FLARE_REACH * height)) ** 2))
-        glare = _added(_added(core, _single(halo)), _single(flare))
-        return _single(self.light_at_centre * glare)
+        return (
+            _single(self.light_at_centre * _added(core, _single(halo))),
+            _single(self.light_at_centre * flare),
+        )
 
-    def at(self, seconds: Seconds) -> Lit:
+    def at(self, seconds: Seconds, zoom: float) -> Lit:
         prepared, times = self.prepared, self.times
         opened = np.zeros(prepared.radius.shape, np.float32)
         fronts = np.zeros_like(opened)
@@ -342,30 +460,12 @@ class Drawing(NamedTuple):
             cleared, shine = self._front(mask, reach, opens, seconds)
             opened += cleared
             fronts = _added(fronts, shine)
+        opening_front = np.zeros_like(opened)
         if prepared.opening is not None:
-            cleared, shine = self._front(
+            cleared, opening_front = self._front(
                 prepared.opening, prepared.opening_reach, times.lines_lit, seconds
             )
             opened = np.maximum(opened, cleared)
-            fronts = _added(fronts, shine)
-        lines = np.zeros_like(opened)
-        outline = np.zeros_like(opened)
-        for number, near in enumerate(prepared.lines):
-            beside = max(times.opens[number - 1], times.opens[number])
-            fade = self._fade(beside, seconds)
-            self._running_light(
-                lines, near, near.along, near.length, fade, seconds, self.line_width
-            )
-        if prepared.outline is not None and prepared.outline_radius is not None:
-            self._running_light(
-                outline,
-                prepared.outline,
-                prepared.outline_radius,
-                prepared.opening_reach,
-                self._fade_beside_each_area(prepared.outline, seconds),
-                seconds,
-                self.line_width * OUTLINE_WIDER_THAN_LINES,
-            )
         spark = float(
             smooth(0, 0.3 * times.lines_lit, seconds)
             * (1 - smooth(0.5 * times.lines_lit, 2 * times.lines_lit, seconds))
@@ -373,17 +473,54 @@ class Drawing(NamedTuple):
         from_centre = prepared.radius / (CENTRE_GLOW * self.on.height)
         centre = (self.glow * spark * np.exp(-(from_centre**2))).astype(np.float32)
         return Lit(
-            lines,
-            np.maximum(outline, centre),
+            self._lines(seconds, zoom),
+            self._outline(seconds, zoom),
+            centre,
             fronts,
-            self._glare(seconds),
+            opening_front,
+            *self._glare(seconds),
             np.clip(opened, 0, 1),
         )
 
 
 def _blurred(field: between.Field, sigma: float) -> between.Field:
-    blurred = cv2.GaussianBlur(field, (0, 0), max(sigma, 0.01))
+    shrink = max(1, int(sigma / BLUR_SIGMA_AT_FULL_SIZE))
+    height, width = field.shape
+    if shrink > 1:
+        small = (-(-width // shrink), -(-height // shrink))
+        field = np.asarray(
+            cv2.resize(field, small, interpolation=cv2.INTER_AREA), np.float32
+        )
+    blurred = cv2.GaussianBlur(field, (0, 0), max(sigma / shrink, 0.01))
+    if shrink > 1:
+        blurred = cv2.resize(blurred, (width, height), interpolation=cv2.INTER_LINEAR)
     return np.asarray(blurred, np.float32)
+
+
+def _shrunk(grid: Grid, frame: between.Frame, zoom: float) -> Grid:
+    return Grid(
+        *(
+            middle + (at - middle) / zoom
+            for at, middle in zip(grid, frame.centre, strict=True)
+        )
+    )
+
+
+def _near_what_stays(
+    in_front: between.Field, height: int, cell: float
+) -> between.Field:
+    outside = (in_front < 0.5).astype(np.uint8)
+    away = cv2.distanceTransform(outside, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    soft = KEEPING_OFF_SOFT * height
+    near = (OPENING_KEEPS_OFF_STAYS * height + soft - away * cell) / (2 * soft)
+    return np.asarray(np.clip(near, 0, 1), np.float32)
+
+
+def _fewer_points(line: between.Pixels, apart: float) -> between.Pixels:
+    travelled = np.concatenate(([0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))))
+    _, firsts = np.unique(np.floor(travelled / apart), return_index=True)
+    kept: between.Pixels = line[np.union1d(firsts, [len(line) - 1])]
+    return kept
 
 
 def _read_at(field: between.Field, x: Plane, y: Plane, cell: float) -> between.Field:
@@ -488,7 +625,8 @@ def open_along_lines(
         Field(
             exclude_if=lambda outline: outline is None,
             description="A closed outline round the centre, such as a mouth or a hub: "
-            "[x, y] points in parts of the frame. It opens first, at lines_lit.",
+            "[x, y] points in parts of the frame, rounded where it bends gently and "
+            "sharp at a sharp corner. It opens first, at lines_lit.",
         ),
     ] = None,
     stays: Annotated[
@@ -537,6 +675,16 @@ def open_along_lines(
             "of the lines.",
         ),
     ] = 0,
+    starts_dark: Annotated[
+        Fraction,
+        Field(
+            exclude_if=lambda share: share == 0,
+            description="How much darker the shot before starts. It comes to its own "
+            "light as the light runs out along the lines, near the centre first and "
+            "then outwards, all of it soon after lines_lit, so the first frame is no "
+            "longer exactly the shot before.",
+        ),
+    ] = 0,
     snap: Annotated[
         bool,
         Field(
@@ -571,7 +719,11 @@ def open_along_lines(
         ],
         frame,
     )
-    mouth = None if opening is None else _outline_pixels(on, opening)
+    mouth = (
+        None
+        if opening is None
+        else _gentle_corners_rounded(_outline_pixels(on, opening))
+    )
     ground = None if stays is None else _outline_pixels(on, stays)
 
     flight = Flight(_zoom_at_the_end(ground, frame), times.flies_from, times.end)
@@ -582,35 +734,55 @@ def open_along_lines(
         if not ready:
             prepared = _prepared(frame, grid, curves, mouth)
             ready.append(
-                Drawing(on, prepared, times, line, glow, cell, light_at_centre)
+                Drawing(
+                    on,
+                    prepared,
+                    times,
+                    line,
+                    glow,
+                    cell,
+                    light_at_centre,
+                    starts_dark,
+                )
             )
         seconds = number / on.fps
         zoom = flight.zoom(seconds)
-        x, y = (
-            middle + (at - middle) / zoom
-            for at, middle in zip(grid, frame.centre, strict=True)
-        )
-        lit = ready[0].at(seconds)
-        opened, lines, outline, fronts, glare = (
+        x, y = _shrunk(grid, frame, zoom)
+        lit = ready[0].at(seconds, zoom)
+        opened, spark, fronts, opening_front, opening_glare, flare = (
             _read_at(field, x, y, cell)
-            for field in (lit.opened, lit.lines, lit.outline, lit.fronts, lit.glare)
+            for field in (
+                lit.opened,
+                lit.spark,
+                lit.fronts,
+                lit.opening_front,
+                lit.opening_glare,
+                lit.flare,
+            )
         )
         part = flight.part(seconds)
         in_front = np.zeros_like(opened)
         if ground is not None:
-            grown = frame.centre + (ground - frame.centre) * zoom
+            grown = _grown(ground, frame, zoom)
             soft = (EDGE_SOFT + STAYS_SOFT_IN_FLIGHT * part**2) * on.height
             in_front = between.filled(grown, grid, soft)
+        kept_off = np.ones_like(opened)
+        clearance = float(smooth(times.lines_lit, times.lines_lit + opens_in, seconds))
+        if ground is not None and mouth is not None and clearance > 0:
+            near_stays = _near_what_stays(in_front, on.height, cell)
+            kept_off = _single(1 - clearance * near_stays)
+        fronts = _added(fronts, _single(opening_front * kept_off))
+        outline = np.maximum(lit.outline * kept_off, spark)
+        glare = _added(_single(opening_glare * kept_off), flare)
 
         def shining(shown: float | between.Field) -> between.Field:
-            light = _single(np.maximum(lines, outline) * flight.light_left(seconds))
+            light = _single(np.maximum(lit.lines, outline) * flight.light_left(seconds))
             if part > 0:
-                soft = FLIGHT_SOFT * on.height * part**2 / cell
-                brighter = 1 + LIT_UP_AGAINST_SOFTNESS * part**2
-                light = _single(np.clip(_blurred(light, soft) * brighter, 0, 1))
+                light = _blurred(light, FLIGHT_SOFT * on.height * part**2 / cell)
             light = _single(light * shown)
             spread = _blurred(light, BLOOM_SPREAD * on.height / cell)
-            bloom = _single(np.clip(glow * BLOOM_STRENGTH * spread, 0, 1))
+            strength = glow * BLOOM_STRENGTH / _widening(zoom)
+            bloom = _single(np.clip(strength * spread, 0, 1))
             behind_stays = _single(_added(light, fronts) * (1 - in_front))
             lit_less = 1 - STAYS_LIT_LESS_BY * in_front
             around = _single(_added(glare, bloom) * lit_less)
@@ -620,17 +792,23 @@ def open_along_lines(
         hidden = None
         if behind_dark_things:
             hidden = shine - shining(1 - behind_dark_things * opened)
+        over_share = np.maximum(in_front, 1 - opened)
+        shade = None
+        if starts_dark:
+            shade = ready[0].darkness(x, y, seconds) * over_share
         if number == on.frames - 1:
             opened, shine, in_front = (
                 np.ones_like(opened),
                 np.zeros_like(shine),
                 np.zeros_like(in_front),
             )
-            hidden = None
+            hidden = shade = None
+            over_share = np.zeros_like(opened)
         return Picture(
             under=Look("next", grid.x, grid.y),
             over=Look("before", x, y),
-            over_share=np.maximum(in_front, 1 - opened),
+            over_share=over_share,
+            shade=shade,
             shine=shine.astype(float),
             shine_hidden_by_dark=None if hidden is None else hidden.astype(float),
         )
@@ -645,6 +823,7 @@ def open_along_lines(
         glow,
         light_at_centre,
         behind_dark_things,
+        starts_dark,
     ]
     return warped(
         on,
