@@ -7,6 +7,7 @@ from pocketmagpie.analyse import (
     Look,
     RoughStretch,
     analysed,
+    load_scores_of_each_second,
     load_shots,
     rough_stretches,
 )
@@ -166,7 +167,10 @@ def _known(folder: Folder, files: list[File]) -> Known:
     rough = {}
     if analysed(folder):
         shots, settings = load_shots(folder), folder_settings(folder).highlights
-        rough = {file.id: rough_stretches(shots, file, settings) for file in files}
+        scores = load_scores_of_each_second(folder)
+        rough = {
+            file.id: rough_stretches(shots, scores, file, settings) for file in files
+        }
     return Known(ticked, notes, moments, seen, rough)
 
 

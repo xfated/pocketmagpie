@@ -5,7 +5,7 @@ from helpers import blue_strip_photo, fails, pmag
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
 from pocketmagpie import analyse, cli, highlights, watch
-from pocketmagpie.analyse import RoughStretch, Scores, Shot, Shots
+from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
 from pocketmagpie.colour import Tone
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_path
@@ -233,10 +233,8 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
 
 
 def measured(looks_of, length):
-    return Shots(
-        shots=[],
-        lengths=dict.fromkeys(looks_of, length),
-        seconds={
+    scores = ScoresOfEachSecond(
+        by_file={
             id: [
                 Scores(
                     steadiness=0.01 if look == "shaky" else 0.9,
@@ -247,7 +245,11 @@ def measured(looks_of, length):
                 for look in looks
             ]
             for id, looks in looks_of.items()
-        },
+        }
+    )
+    shots = Shots(
+        shots=[],
+        lengths=dict.fromkeys(looks_of, length),
         tones={
             id: [
                 Tone(light=0.1 if look == "dark" else 0.5, black=0, white=1)
@@ -256,6 +258,7 @@ def measured(looks_of, length):
             for id, looks in looks_of.items()
         },
     )
+    return shots, scores
 
 
 def stretch(start, end, look):
@@ -265,24 +268,27 @@ def stretch(start, end, look):
 def test_like_seconds_are_one_rough_stretch(folder):
     file = library(folder).files[0]
     looks = ["dark", "dark", "fine", "soft", "shaky", "shaky"]
-    shots = measured({file.id: looks}, length=5.5)
+    shots, scores = measured({file.id: looks}, length=5.5)
     settings = HighlightsSettings()
-    assert analyse.rough_stretches(shots, file, settings) == [
+    assert analyse.rough_stretches(shots, scores, file, settings) == [
         stretch(0, 2, "dark"),
         stretch(3, 4, "soft"),
         stretch(4, 5.5, "shaky"),
     ]
     settings.dark_below = 0.05
-    assert analyse.rough_stretches(shots, file, settings)[0] == stretch(3, 4, "soft")
+    assert analyse.rough_stretches(shots, scores, file, settings)[0] == stretch(
+        3, 4, "soft"
+    )
 
 
 def test_a_photo_and_a_clip_that_is_not_measured_have_no_rough_stretch(folder):
     file = library(folder).files[0]
-    shots, settings = measured({file.id: ["dark"]}, length=1), HighlightsSettings()
+    shots, scores = measured({file.id: ["dark"]}, length=1)
+    settings = HighlightsSettings()
     photo = file.model_copy(update={"kind": "photo"})
-    assert analyse.rough_stretches(shots, photo, settings) == []
+    assert analyse.rough_stretches(shots, scores, photo, settings) == []
     new = file.model_copy(update={"id": "new"})
-    assert analyse.rough_stretches(shots, new, settings) == []
+    assert analyse.rough_stretches(shots, scores, new, settings) == []
 
 
 def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(folder):
@@ -319,7 +325,9 @@ def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folde
     looks = ["soft", "fine", "dark", "dark", "fine", "shaky", "shaky", "fine"]
     looks += ["dark", "dark", "dark"]
     looks_of = {file.id: looks for file in library(folder).files}
-    measured(looks_of, len(looks)).save(analyse._shots_path(folder))
+    shots, scores = measured(looks_of, len(looks))
+    shots.save(analyse._shots_path(folder))
+    scores.save(analyse._seconds_path(folder))
     pmag("set-folder", "highlights.most_clips=1")
     pmag("picks", "tick", "c001")
     longest = [

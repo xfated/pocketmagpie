@@ -99,11 +99,23 @@ class Shots(State):
     lengths: dict[str, Seconds]
     subjects: dict[str, list[list[Subject]]] = Field(default_factory=dict)
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
-    seconds: dict[str, list[Scores]] = Field(default_factory=dict)
+
+
+class ScoresOfEachSecond(State):
+    by_file: dict[str, list[Scores]] = Field(default_factory=dict)
 
 
 def _shots_path(folder: Folder) -> Path:
     return folder.analysis / "shots.json"
+
+
+def _seconds_path(folder: Folder) -> Path:
+    return folder.analysis / "seconds.json"
+
+
+def load_scores_of_each_second(folder: Folder) -> ScoresOfEachSecond:
+    path = _seconds_path(folder)
+    return ScoresOfEachSecond.load(path) if path.exists() else ScoresOfEachSecond()
 
 
 def analysed(folder: Folder) -> bool:
@@ -154,11 +166,12 @@ def analyse(folder: Folder) -> Shots:
             },
             subjects={file.id: features.subjects for file, features in measured},
             tones={file.id: features.tones for file, features in measured},
-            seconds={file.id: features.seconds for file, features in measured},
         )
         path = _shots_path(folder)
         shots.save(path)
-        return shots, [path]
+        by_file = {file.id: features.seconds for file, features in measured}
+        ScoresOfEachSecond(by_file=by_file).save(_seconds_path(folder))
+        return shots, [path, _seconds_path(folder)]
 
     return analyse_step(folder).run(work)
 
@@ -328,14 +341,18 @@ def saved_movements(
 
 
 def rough_stretches(
-    shots: Shots, file: File, settings: HighlightsSettings
+    shots: Shots,
+    scores: ScoresOfEachSecond,
+    file: File,
+    settings: HighlightsSettings,
 ) -> list[RoughStretch]:
-    if file.kind == "photo" or file.id not in shots.seconds:
+    seconds = scores.by_file.get(file.id)
+    if file.kind == "photo" or seconds is None:
         return []
     length = shots.lengths[file.id]
     light = [tone.light for tone in shots.tones[file.id]]
-    sharpness = [second.sharpness for second in shots.seconds[file.id]]
-    steadiness = [second.steadiness for second in shots.seconds[file.id]]
+    sharpness = [second.sharpness for second in seconds]
+    steadiness = [second.steadiness for second in seconds]
     measures: list[tuple[Look, list[float], float]] = [
         ("dark", light, settings.dark_below),
         ("soft", sharpness, settings.soft_below),
