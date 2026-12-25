@@ -2,12 +2,15 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import cv2
+import numpy as np
 from helpers import blue_strip_photo, fails, pmag
 from test_lyrics import fake, keep_song  # noqa: F401
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import analyse, cli, highlights, watch
+from pocketmagpie import analyse, cli, highlights, sheets, watch
 from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
 from pocketmagpie.colour import Tone
 from pocketmagpie.lyrics import lyrics_of_placed_song
@@ -18,7 +21,8 @@ from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset
-from pocketmagpie.state import HighlightsSettings
+from pocketmagpie.state import FolderSettings, HighlightsSettings
+from pocketmagpie.tools import ToolError
 
 
 def notes(words):
@@ -50,6 +54,65 @@ def test_each_clip_comes_with_one_picture_and_all_that_is_known_of_it(
     assert first["seen"] == [
         {"start": 0, "end": 2, "what": "Water moves.", "camera": "static"}
     ]
+
+
+def forbid_ffmpeg(monkeypatch):
+    def refuse(*args, **options):
+        raise AssertionError(f"ran {args}")
+
+    monkeypatch.setattr(sheets, "run_tool", refuse)
+
+
+def test_a_sheet_drawn_before_is_not_drawn_again(folder, monkeypatch):
+    first = pmag("highlights")
+    forbid_ffmpeg(monkeypatch)
+    assert pmag("highlights") == first
+
+
+def test_other_stills_are_drawn_anew(folder):
+    [few] = pmag("highlights", "c001")["clips"]
+    pmag("set-folder", "highlights.fewest_stills=9", "highlights.most_stills=9")
+    [more] = pmag("highlights", "c001")["clips"]
+    assert more["file"] != few["file"]
+    assert Path(few["file"]).is_file()
+
+
+def test_another_proxy_of_the_clip_is_drawn_anew(folder):
+    [before] = pmag("highlights", "c001")["clips"]
+    smaller = FolderSettings(presets={"proxy": {"long_edge": 160}})
+    smaller.save(folder.state / "folder.json")
+    make_proxies(folder)
+    [after] = pmag("highlights", "c001")["clips"]
+    assert after["times"] == before["times"]
+    assert after["file"] != before["file"]
+
+
+def test_stills_that_finish_out_of_order_stay_in_the_order_of_their_times(
+    folder, monkeypatch
+):
+    def later_stills_finish_first(video, at, size):
+        time.sleep((2 - at) / 10)
+        width, height = size
+        return np.full((height, width, 3), round(20 + 100 * at), np.uint8)
+
+    monkeypatch.setattr(sheets, "_thumbnail", later_stills_finish_first)
+    made = pmag("frames", "c001", "--end", 2, "--count", 3)
+    picture = cv2.imread(made["file"])
+    middle_row = picture[picture.shape[0] // 2]
+    middles = [len(middle_row) * n // 6 for n in (1, 3, 5)]
+    levels = [middle_row[x].mean() for x in middles]
+    assert len(made["times"]) == 3
+    assert levels == sorted(levels)
+    assert levels[2] - levels[0] > 100
+
+
+def test_a_still_that_fails_fails_the_sheet(folder, monkeypatch):
+    def fail(*args, **options):
+        raise ToolError("ffmpeg broke")
+
+    monkeypatch.setattr(sheets, "run_tool", fail)
+    assert "ffmpeg broke" in fails("frames", "c001")
+    assert not list((folder.artifacts / "sheets").glob("c001-*"))
 
 
 def test_a_photo_is_one_still_with_no_length(folder):
