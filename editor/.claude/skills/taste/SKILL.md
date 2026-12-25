@@ -28,6 +28,9 @@ There is no fixed style. What the user likes is kept in two places:
   the style, never a place:
   `pmag taste add --kind like --topic pacing --source "said in the chat" "slow, warm cuts on faces"`
   (or `--kind dislike`).
+- When what they like or dislike was made with a recipe of the effects skill, use the recipe's
+  name in the note, with its capital, such as "Skyline light on buildings at dusk". The effects
+  menu finds it by that name.
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
   `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
   sound, where it returns>"`.

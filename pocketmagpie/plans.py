@@ -39,6 +39,13 @@ def load_plan(folder: Folder, number: int | None = None) -> Plan:
     return Plan(id=number, text=_path(folder, number).read_text())
 
 
+def first_plan(folder: Folder) -> Plan:
+    numbers = _numbers(folder)
+    if not numbers:
+        raise UserError("No plan is saved yet. Fix: pmag plan save")
+    return load_plan(folder, numbers[0])
+
+
 def plan_titles(folder: Folder) -> list[tuple[int, str]]:
     return [
         (number, _path(folder, number).read_text().splitlines()[0].lstrip("# "))
