@@ -1690,6 +1690,13 @@ class ReferenceSettings(State):
     pace_seconds: Seconds = Field(
         default=5, ge=1, description="The length of each part of the pace over time."
     )
+    motion_every: Seconds = Field(
+        default=1 / 6,
+        gt=0,
+        le=10,
+        description="How far apart the stills of a reference's motion sheets are. A "
+        "long video's are farther apart, so that there are never more than 144.",
+    )
     text_every: Seconds = Field(
         default=0.2,
         ge=0.1,

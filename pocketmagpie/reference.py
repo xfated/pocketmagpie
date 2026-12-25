@@ -276,6 +276,11 @@ class HeardSound(State):
     from_beat: Seconds | None
 
 
+class Motion(State):
+    sheets: list[str]
+    every: Seconds
+
+
 class Reading(State):
     name: str
     length: Seconds
@@ -292,6 +297,7 @@ class Reading(State):
     loudness: list[Lufs | None]
     storyboards: list[str]
     stills: int
+    motion: Motion
     missing: dict[str, str]
     song: SameSong | None = None
 
@@ -454,13 +460,16 @@ def _copy(folder: Folder, source: Path, video: Video, target: Path) -> None:
 
 def read_reference(folder: Folder, name: str) -> Reading:
     # Deferred: sheets imports this module for the review pack's reference check.
-    from pocketmagpie.sheets import reference_sheet
+    from pocketmagpie.sheets import motion_sheets, reference_sheet
 
     path, video = reference_path(folder, name)
     settings = folder_settings(folder).reference
     shots, length = find_shots(path, video, settings)
     storyboards, stills = reference_sheet(
         folder, name, path, (video.width, video.height), shots
+    )
+    moving, every = motion_sheets(
+        folder, name, path, video, length, settings.motion_every
     )
     parts = Parts(folder, path)
     beats = parts.beats()
@@ -489,6 +498,7 @@ def read_reference(folder: Folder, name: str) -> Reading:
         loudness=parts.loudness(length),
         storyboards=storyboards,
         stills=stills,
+        motion=Motion(sheets=moving, every=every),
         missing=parts.missing,
         song=song,
     )

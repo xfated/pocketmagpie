@@ -5195,8 +5195,12 @@ def show_references(
     (its seconds from the nearest beat, null without beats; when the beats are known,
     only sounds off the beat are listed); the text on screen; the speech
     as text; the loudness in each second; and storyboards, sheets with one still for
-    each clip, from its first shot. missing says which parts could not be read, and
-    why. The limits are the reference settings (pmag set-folder).
+    each clip, from its first shot. motion shows how the video moves and gets from one
+    shot to the next: sheets of stills from the first frame to the last, in reading
+    order, each with its time, and every, the seconds between two stills
+    (reference.motion_every, farther apart in a long video). missing says which parts
+    could not be read, and why. The limits are the reference settings (pmag
+    set-folder).
 
     With --json a long reading comes in pages: runs (first), shots, sounds, text,
     speech, pace, rhythm.cuts and loudness are split over them and the rest is on
@@ -5231,7 +5235,7 @@ def show_references(
     most. Then each text that starts between start and end also has reel and reel_end,
     its start and end on the reel, unless it starts before the reel does.
 
-    Look at the storyboards before you trust a transition. Use what you learn to shape
+    Look at the storyboards and every motion sheet before you trust a transition. Use what you learn to shape
     the brief: never copy a reference's footage or text, except the lyrics when song
     says it is the same song. Use its song only when the owner asks for it (pmag song
     --reference).
@@ -5364,7 +5368,7 @@ def _print_reading(found: Reading, as_json: bool, page: int = 1) -> None:
     if as_json:
         _print_page(found.model_dump(mode="json"), page, *READING_LISTS)
         return
-    for sheet in found.storyboards:
+    for sheet in [*found.storyboards, *found.motion.sheets]:
         say(sheet)
     for run in found.runs:
         beats = "" if run.beats is None else f" ({run.beats:g} beats)"
