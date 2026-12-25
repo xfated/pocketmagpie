@@ -265,6 +265,27 @@ def test_no_light_shows_where_what_stays_has_melted(tmp_path):
     assert below_the_floors_edge.max() < 20
 
 
+def test_a_line_fades_out_softly_where_what_stays_has_melted(tmp_path):
+    floor = [[0.0, 0.62], [1.0, 0.62], [1.0, 1.0], [0.0, 1.0]]
+    settings = PLAIN | {"opens": 0.5, "stays": floor, "stays_melts": 1, "glow": 0}
+    settings |= {"lines_stay": 3, "flies_from": 0.8, "line": 0.01}
+    frames = drawn(settings, size=(360, 640), cache=tmp_path)
+    down_the_line = frames[round(1.2 * FPS), 320:, 150:210, 1].max(axis=1).astype(int)
+    after_its_start = down_the_line[down_the_line.argmax() :]
+    assert after_its_start[0] > 100
+    assert after_its_start[-1] == 0
+    assert np.abs(np.diff(after_its_start)).max() < 0.1 * after_its_start[0]
+
+
+def test_what_stays_melts_only_as_much_as_asked(tmp_path):
+    flying = PLAIN | {"opens": 0.5, "stays": FLOOR, "flies_from": 0.8}
+    kept, half, melted = (
+        int(at(drawn(flying | more, cache=tmp_path), 1.1, (0.3, 0.95))[0])
+        for more in ({}, {"stays_melts": 0.5}, {"stays_melts": 1})
+    )
+    assert melted + 20 < half < kept - 20
+
+
 @pytest.mark.parametrize(
     ("size", "fps"), [((180, 320), FPS), ((90, 160), 25), ((90, 160), 60)]
 )

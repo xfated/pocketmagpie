@@ -40,6 +40,7 @@ BLOOM_SPREAD_OF_HEIGHT, BLOOM_STRENGTH = 0.04, 1.5
 FLIGHT_SOFT_OF_HEIGHT = 0.0018
 STAYS_SOFT_IN_FLIGHT_OF_HEIGHT = 0.008
 MELTING_EDGE_REACH_OF_HEIGHT = 0.09
+LIGHT_FADES_TO_MELTED_EDGE_OF_HEIGHT = 0.03
 OPENING_KEEPS_OFF_STAYS_OF_HEIGHT, KEEPING_OFF_SOFT_OF_HEIGHT = 0.03, 0.006
 
 FLARE_SETTLES: Seconds = 0.3
@@ -841,18 +842,22 @@ def open_along_lines(
             )
         )
         part = flight.part(seconds)
-        in_front = still_shown = np.zeros_like(opened)
+        in_front = still_shown = hides_light = np.zeros_like(opened)
         if stays_pixels is not None:
             grown = _grown(stays_pixels, frame, zoom)
             soft = (
                 EDGE_SOFT_OF_HEIGHT + STAYS_SOFT_IN_FLIGHT_OF_HEIGHT * part**2
             ) * on.height
-            in_front = still_shown = between.filled(grown, grid, soft)
+            in_front = still_shown = hides_light = between.filled(grown, grid, soft)
             if stays_melts and part > 0:
                 reach = MELTING_EDGE_REACH_OF_HEIGHT * on.height
                 far_inside = smooth(0.5, 1, between.filled(grown, grid, reach))
                 melting = _unmelted(part, stays_melts, far_inside)
                 still_shown = _single(in_front * melting)
+                fade = LIGHT_FADES_TO_MELTED_EDGE_OF_HEIGHT * on.height
+                beside = smooth(0, 0.5, between.filled(grown, grid, fade))
+                formed = stays_melts * smooth(0, MELTING_EDGE_FORMS_BY, part)
+                hides_light = _single(np.maximum(in_front, formed * beside))
         kept_off = np.ones_like(opened)
         clearance = float(smooth(times.lines_lit, times.lines_lit + opens_in, seconds))
         if stays_pixels is not None and opening_pixels is not None and clearance > 0:
@@ -872,7 +877,7 @@ def open_along_lines(
             spread = _blurred(light, BLOOM_SPREAD_OF_HEIGHT * on.height / cell)
             strength = glow * BLOOM_STRENGTH / _widening(zoom)
             bloom = _single(np.clip(strength * spread, 0, 1))
-            behind_stays = _single(_added(light, fronts) * (1 - in_front))
+            behind_stays = _single(_added(light, fronts) * (1 - hides_light))
             lit_less = 1 - STAYS_LIT_LESS_BY * in_front
             around = _single(_added(glare, bloom) * lit_less)
             return _added(behind_stays, around)
