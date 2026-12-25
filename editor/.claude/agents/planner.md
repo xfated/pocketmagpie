@@ -42,12 +42,13 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      pictures and understood at once. The boldest is one chain through three to five shots:
      the line, light, shape or movement that each move leaves on screen starts the next, on
      the beat, and the last one opens onto a new place that fills the frame. So one idea holds
-     many places together. It starts from something in these clips, and a drawn line is just
-     one option. Besides the chain, at most two joins in 20 seconds need a cut-out or one
-     picture inside another. Others can be a camera move that goes on across the cut, or a
-     shape or colour in the same place on both sides. Between them, plain cuts on a beat,
-     movement into movement. When every join is a trick of its own, none is, but a row of
-     places with only plain cuts between them is a slideshow.
+     many places together. Make it from what moves, shines or has an edge in the clips
+     themselves. A drawn line follows a real edge in the picture, or it looks pasted on.
+     Besides the chain, at most two joins in 20 seconds need a cut-out or one picture inside
+     another. Others can be a camera move that goes on across the cut, or a shape or colour in
+     the same place on both sides. Between them, plain cuts on a beat, movement into movement.
+     When every join is a trick of its own, none is, but a row of places with only plain cuts
+     between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
      before, and the high point comes late. Whoever it is about comes back near the end, faces
      clear. The last picture is sharp, holds, and does something that ends the video, so that it
