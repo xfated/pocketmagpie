@@ -259,6 +259,8 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   Leave out `speed`, `reverse`, `sound`, `clean`, `low_cut`, `steady` and `in: follow`. A
   photo shot or inset can be any length. Automatic assembly leaves photos out: place them
   with `pmag build`.
+- A GIF is a video clip without sound that plays once. For longer, place it again, or freeze
+  it.
 
 ## Voiceover
 

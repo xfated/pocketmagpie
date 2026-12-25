@@ -26,8 +26,10 @@ MB = 1024 * 1024
 PROBE = (
     "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
     "color_primaries,color_transfer,color_space,sample_aspect_ratio"
-    ":stream_side_data=rotation:format=start_time,duration"
+    ":stream_side_data=rotation:format=format_name,start_time,duration"
 )
+# A GIF holds a delay for each picture and no frame rate, so ffprobe makes one up.
+GIF_FPS_RANGE = (10, 60)
 
 
 class Video(State):
@@ -256,7 +258,7 @@ def read_video(path: Path) -> Video | None:
             width = round(width * Fraction(pixel))
         if rotation % 180:
             width, height = height, width
-        return Video(
+        video = Video(
             width=width,
             height=height,
             rotation=rotation,
@@ -271,6 +273,20 @@ def read_video(path: Path) -> Video | None:
         )
     except (KeyError, ValueError, ZeroDivisionError):
         raise UserError("its size, length or frame rate is missing or wrong") from None
+    return _as_gif(video) if probed["format"]["format_name"] == "gif" else video
+
+
+def _as_gif(video: Video) -> Video:
+    slowest, fastest = GIF_FPS_RANGE
+    return video.model_copy(
+        update={
+            "fps": min(max(video.fps, slowest), fastest),
+            "nominal_fps": min(max(video.nominal_fps, slowest), fastest),
+            "primaries": "bt709",
+            "transfer": "bt709",
+            "matrix": "gbr",
+        }
+    )
 
 
 def moving_video(file: File) -> Video:

@@ -359,6 +359,7 @@ You can also make a video with commands only, with no Claude plan. PocketMagpie 
 cuts the shots by its own rules.
 
 Clips can be `.mp4`, `.mov`, `.mkv`, `.insv` and more, from a phone, action camera or drone.
+A GIF is a video clip too, without sound, and it plays once.
 Photos (JPEG, PNG, WebP, TIFF and HEIC/HEIF) are clips too, and can be shots in a reel you build by hand. A Live Photo's HEIC is its still;
 its MOV is a video clip. Other files in the folder are left alone.
 

@@ -33,7 +33,18 @@ from pydantic import (
 )
 from typer import Exit as TyperExit
 
-VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
+VIDEO = {
+    ".gif",
+    ".mp4",
+    ".mov",
+    ".m4v",
+    ".mkv",
+    ".avi",
+    ".mts",
+    ".m2ts",
+    ".webm",
+    ".insv",
+}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
 # A DNG goes through the TIFF reader, which may decode a preview or the raw data.
 RAW_PHOTO = {".dng"}

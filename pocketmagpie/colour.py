@@ -350,7 +350,7 @@ def to_rgb(folder: Folder, file: File, settings: FolderSettings | None = None) -
     if lut:
         limited = f"zscale={AS_709}:rin=limited:{RGB}"
         return f"{limited},format=gbrpf32le,{lut_filter(lut)}"
-    source = "" if transfer in NORMAL else f"{AS_709}:"
+    source = "" if transfer in NORMAL and not _is_rgb(file) else f"{AS_709}:"
     return f"zscale={source}{RGB},format=gbrpf32le"
 
 
@@ -403,6 +403,12 @@ def quote(path: Path) -> str:
 def _transfer(file: File) -> str | None:
     facts = file.video
     return facts.transfer if facts and facts.primaries and facts.matrix else None
+
+
+def _is_rgb(file: File) -> bool:
+    # ffmpeg's RGB pictures carry no colour tags, and zscale finds no path from them
+    # unless it is told, even when the file's facts state them.
+    return bool(file.video and file.video.matrix == "gbr")
 
 
 def _declared(

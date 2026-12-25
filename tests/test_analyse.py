@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from statistics import median
 
 import cv2
 import numpy as np
@@ -223,3 +224,29 @@ def test_the_subjects_a_mac_found_in_a_photo_are_kept_off_a_mac(
     assert pipeline.status(folder_of_a_photo).project["analyse"].status == "ready"
     analyse.analyse(folder_of_a_photo)
     assert people_seen(folder_of_a_photo) == [[PERSON]]
+
+
+def test_a_photo_ranks_like_the_clips_beside_it(folder, monkeypatch):
+    blue_strip_photo(folder.root / "photo.jpg")
+    scan(folder)
+    pmag("proxies")
+    found = analyse.analyse(folder).shots
+    photo_file = next(f for f in analyse.clips(folder) if f.kind == "photo")
+    [photo] = [shot for shot in found if shot.file == photo_file.id]
+    videos = [shot.scores.steadiness for shot in found if shot.file != photo_file.id]
+    ranked = photo.scores.model_copy(update={"steadiness": median(videos)})
+    assert photo.scores.steadiness == 1 > median(videos)
+    assert photo.total == ranked.total < photo.scores.total
+
+    saved = folder.analysis / "stamps/analyse.json"
+    stamp = json.loads(saved.read_text())
+    del stamp["inputs"]["photo_ranking"]
+    saved.write_text(json.dumps(stamp))
+    assert pipeline.status(folder).project["analyse"].status == "stale"
+    monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
+    analyse.analyse(folder)
+
+
+def test_a_photo_with_no_videos_keeps_its_own_steadiness(folder_of_a_photo):
+    [shot] = analyse.analyse(folder_of_a_photo).shots
+    assert shot.total == shot.scores.total

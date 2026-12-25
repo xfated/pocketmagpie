@@ -3,6 +3,7 @@ from collections.abc import Iterator, Sequence
 from itertools import count, groupby, pairwise
 from math import ceil
 from pathlib import Path
+from statistics import median
 from typing import Literal, NamedTuple
 
 import cv2
@@ -147,7 +148,9 @@ def analyse_step(folder: Folder) -> Step:
         files = clips(folder)
         found = {str(file.clip): _features_path(folder, file).stem for file in files}
         motion = folder_settings(folder).motion
-        return found | {"motion": motion.model_dump_json()}
+        photos = any(file.kind == "photo" for file in files)
+        ranked = {"photo_ranking": "as steady as videos"} if photos else {}
+        return found | ranked | {"motion": motion.model_dump_json()}
 
     return Step("analyse", folder.analysis / "stamps", inputs)
 
@@ -157,8 +160,9 @@ def analyse(folder: Folder) -> Shots:
         measured = [(file, clip_features(folder, file)) for file in clips(folder)]
         motion = folder_settings(folder).motion
         found = [shot for each in measured for shot in best_windows(*each, motion)]
+        ranked = _rank_photos_as_steady_as_videos(found, [f for f, _ in measured])
         shots = Shots(
-            shots=sorted(found, key=lambda shot: (-shot.total, shot.id)),
+            shots=sorted(ranked, key=lambda shot: (-shot.total, shot.id)),
             lengths={
                 file.id: min(file.video.duration, features.length)
                 for file, features in measured
@@ -207,6 +211,22 @@ def best_windows(file: File, features: Features, motion: MotionSettings) -> list
             )
         )
     return shots
+
+
+def _rank_photos_as_steady_as_videos(
+    shots: list[Shot], files: list[File]
+) -> list[Shot]:
+    photos = {file.id for file in files if file.kind == "photo"}
+    videos = [shot.scores.steadiness for shot in shots if shot.file not in photos]
+    if not videos:
+        return shots
+    usual = {"steadiness": median(videos)}
+    return [
+        shot.model_copy(update={"total": shot.scores.model_copy(update=usual).total})
+        if shot.file in photos
+        else shot
+        for shot in shots
+    ]
 
 
 class Track(NamedTuple):
