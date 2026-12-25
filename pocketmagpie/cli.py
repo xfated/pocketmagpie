@@ -271,6 +271,7 @@ from pocketmagpie.talk import read_from_page
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
+    NotCompared,
     about_style,
     add_guess,
     add_taste,
@@ -7141,11 +7142,14 @@ def list_tastes(
         say("No taste notes yet. Fix: pmag taste add <text> --kind like --topic pacing")
 
 
-def _also_on_topic(topic: str, same: list[dict[str, Any]]) -> str:
-    notes = "; ".join(f'{row["id"]} {row["kind"]} "{row["text"]}"' for row in same)
-    return (
-        f"Also on {topic}: {notes}. If one says the same or the opposite, fix: "
-        "pmag taste edit <id>, or pmag taste add --replaces <id>."
+def _compare_first(asked: NotCompared) -> Misuse:
+    listed = "\n".join(f'{each.id} {each.kind} "{each.text}"' for each in asked.notes)
+    return Misuse(
+        str(asked),
+        "Not kept yet. Fix: compare it with the notes below. If one says all of it, add "
+        "nothing. If one says nearly the same, add one sentence that holds both, with "
+        "--replaces <id>. If one says the opposite, ask the user which holds. If none "
+        f"does, add it with --new.\n{listed}",
     )
 
 
@@ -7182,10 +7186,12 @@ def add_taste_note(
     --replaces with one sentence that holds both, or --new when it is really new.
     A text that starts with `-` goes after `--`.
     """
-    made, replaced, same = add_taste(
-        kind, text, topic, source, replaces or [], is_compared=is_new
-    )
-    others = [taste_row(each) for each in same]
+    try:
+        made, replaced = add_taste(
+            kind, text, topic, source, replaces or [], is_compared=is_new
+        )
+    except NotCompared as asked:
+        raise _compare_first(asked) from None
     if as_json:
         _print_json(
             {
@@ -7193,15 +7199,12 @@ def add_taste_note(
                 "kind": made.kind,
                 "topic": made.topic,
                 "replaced": replaced,
-                "same_topic": others,
             }
         )
         return
     say(f"Kept {made.id} ({made.kind}, {made.topic}).")
     if replaced:
         say(f"Replaced {', '.join(replaced)}.")
-    if others:
-        say(_also_on_topic(made.topic, others))
 
 
 @tastes.command("edit")

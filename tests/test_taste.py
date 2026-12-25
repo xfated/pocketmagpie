@@ -34,7 +34,6 @@ def test_taste_is_kept_without_a_folder_listed_filtered_and_removed():
         "kind": "like",
         "topic": "other",
         "replaced": [],
-        "same_topic": [],
     }
     assert (
         pmag(
@@ -330,7 +329,6 @@ def test_a_replacing_note_takes_the_place_of_the_old_ones(tmp_path):
         "t2",
     )
     assert made["id"] == "t4" and made["replaced"] == ["t1", "t2"]
-    assert [row["id"] for row in made["same_topic"]] == ["t3"]
     assert [row["id"] for row in listed()] == ["t4", "t3"]
     assert current_taste("t1") == "t4" and current_taste("t3") == "t3"
     plain = pmag(
@@ -825,3 +823,20 @@ def test_a_note_can_be_put_into_another_or_kept_as_new(pmag):
 
     texts = {each["text"] for each in taste_rows([])}
     assert texts == {"Slow cuts on faces", "Calm music"}
+
+
+def test_the_log_says_that_a_note_was_not_kept_but_no_words_of_the_others(
+    pmag, tmp_path
+):
+    from pocketmagpie.state import open_folder
+
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    pmag("open", str(folder.root))
+    _add(pmag, "Secretword cuts")
+
+    assert _add(pmag, "Another").exit_code == 1
+
+    log = (folder.state / "activity.jsonl").read_text()
+    assert "Not kept yet" in log
+    assert "Secretword" not in log

@@ -73,10 +73,15 @@ class Undone(NamedTuple):
     gone: str | None
 
 
+class NotCompared(UserError):
+    def __init__(self, notes: list[Taste]) -> None:
+        super().__init__("Not kept yet. Fix: compare it with the notes there are")
+        self.notes = notes
+
+
 class Added(NamedTuple):
     made: Taste
     replaced: list[str]
-    same_topic: list[Taste]
 
 
 def _path() -> Path:
@@ -192,15 +197,6 @@ def _too_many_notes() -> UserError:
     )
 
 
-def _compare_first(notes: list[Taste]) -> UserError:
-    listed = "; ".join(f'{each.id} {each.kind} "{each.text}"' for each in notes)
-    return UserError(
-        f"Not kept yet. Compare it with the notes there are: {listed}. Fix: when one says "
-        "nearly the same, add one sentence that holds both, with --replaces <id>. When one "
-        "says the opposite, ask the user which holds. When none does, add it with --new"
-    )
-
-
 def add_taste(
     kind: str,
     text: str,
@@ -223,9 +219,9 @@ def add_taste(
         if same and same.kind != checked_kind:
             raise _opposite(same, checked_kind)
         if same and not gone:
-            return Added(same, [], [])
+            return Added(same, [])
         if saved.tastes and not gone and not is_compared:
-            raise _compare_first(saved.tastes)
+            raise NotCompared(saved.tastes)
         now = datetime.now().astimezone()
         made = same
         if made is None:
@@ -246,10 +242,7 @@ def add_taste(
         saved.replaced |= dict.fromkeys(gone, made.id)
         _move_to_removed(saved, gone, now, made.id, made is not same)
         saved.save(_path())
-    others = [
-        each for each in saved.tastes if each.topic == made.topic and each is not made
-    ]
-    return Added(made, gone, others)
+    return Added(made, gone)
 
 
 def merge_tastes(
