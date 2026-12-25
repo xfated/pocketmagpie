@@ -14,8 +14,7 @@ purpose is right (pitch).
 Whatever the mode, the user can post what you show them as it is, without checking it, and it
 looks like the work of a good creator today:
 
-- The footage carries it, and the edit does something with it that the viewer hasn't seen a
-  hundred times. The best effects come out of what is in the shot: its light, its edge, the way
+- The footage carries it. The best effects come out of what is in the shot: its light, its edge, the way
   it moves. When an effect would sit just as well on anyone's clips, start it from something in
   these clips, or leave it out.
 - Type is chosen, not left as it came: one family, few words, a size that reads on a phone,

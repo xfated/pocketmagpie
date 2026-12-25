@@ -27,7 +27,7 @@ Then look at the whole draft, before any sheet of `vet`:
 **Someone will pause this video anywhere.** Run `pmag frames --draft --whole --json` and start one
 fresh `viewer` with only the `files` in its prompt: no word about the plan, and don't read those
 stills yourself. A picture on its list that the plan asks for, such as the blur in the middle of a
-whip, stays. Fix every other 6 and up, by making it well and not by taking a main move out. Look
+whip, stays. Fix every other 6 and up. Look
 closer at a 3 to 5, and fix it or have a reason that a stranger would
 accept. To overrule the viewer, look at that place and name what the plan asks for there: "it looks
 fine to me" is no reason. Open stills (`pmag frames --draft --start <s> --end <s> --count <n>`) only

@@ -34,7 +34,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
   **Title behind a person**. A `free` side with
   low `detail` (sky or a wall) may take a title. `of: things` with a large `cover` is one
   clear close object, which may suit **Cut-out on a colour**, **Silhouette flash**, **Glint on
-  an object**, **Snap-in** or **Sticker from the footage**.
+  an object** or **Sticker from the footage**.
   `busy_scenery: true` means no frame has a clear subject: propose no cut-out effect there.
   `pmag cutouts` with the same `clip`, `start`, `end` and `of` gives the matte (cached).
 - A `crossings` entry is a foreground object that enters across one edge and leaves across
@@ -99,8 +99,8 @@ look for. Read the files of all the recipes you mean to use in one go.
 
 ### Chains: one thing leads to the next
 
-A join says the most when something of this shot becomes something of the next. Look for what the
-shot leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
+For a chain that the plan has, look for what the shot
+leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
 start the next thing from exactly that, in the same place, at the same speed. A chain works
 best from something worth looking at, and stops once it has landed. If the shots offer nothing, use
 a plain cut. Such as:
@@ -117,7 +117,6 @@ a plain cut. Such as:
   `glow` until it is bright, then `mix`.
 - **A colour carries over.** A letter, a sign or a coat grows until its colour fills the frame, and
   the next shot starts on a surface of that colour.
-- **The subject stays, the place changes.** Its cut-out is an inset over the next shot.
 - **Words hold across the cut.** The title stands behind a person, and a second `text` with the same
   settings keeps it up over the next shot.
 - **A shape closes and opens.** A vignette or a circle closes on the sun, and the next shot opens
@@ -206,7 +205,7 @@ For flying into a real object, or out into one, use the first. The others are an
 - **Full painting**: pencil, then paint, then the whole picture turns real. For the opening of a reel or chapter
 
 ### Joins that need the right two shots
-Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the **Needs** in its file.
+Showpieces of 1 to 3 seconds. Those that put a piece of one scene into another are only for a user who asks for it or for something creative. Read `joins.md` before you pick one, and check the **Needs** in its file.
 - **Silk threads**: a line of the shot is drawn out into swaying threads. From and into rows of many colours
 - **Raindrops**: puddles open the next shot. Into or out of rain, mist, lakes or wet streets
 - **Tiny planet**: the shot curls into a small world and unrolls. From and into wide views with a level horizon
