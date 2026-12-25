@@ -38,18 +38,22 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    - **Rhythm.** The song sets the lengths: quick pictures where it drives, a longer one where it
      opens up or there is something to feel. Leave most shots while people still
      want more. Shots that all last one bar feel like a slideshow.
-   - **Joins.** The moves people remember are made from something that is really in both
-     pictures and understood at once, and they feel natural. Make one of them the boldest. It
-     points at something that matters in its own right, such as a landmark: that thing's edge,
-     light or movement starts the next picture, which opens into the one after, and there it
-     stops. Then the shots play plainly again. Choose it from the clips, never the clips for
-     it: when none has such a thing, the boldest join is a simple one that fits, because a
-     forced link is worse than a plain cut. A drawn line follows a real edge in the picture,
-     and no other join draws one. Besides the boldest, at most two joins in 20 seconds need a
-     cut-out or one picture inside another. Others can be a camera move that goes on across the
-     cut, or a shape or colour in the same place on both sides. Between them, plain cuts on a
-     beat, movement into movement. When every join is a trick of its own, none is, but a row of
-     places with only plain cuts between them is a slideshow.
+   - **Wow.** One moment that makes people ask how it was done and play it again. Every plan has
+     one. It starts from something in the clips that matters in its own right, such as a
+     landmark: that thing's edge, light or movement sets off the next change, which sets off
+     another, two or three steps on the beat, each one caused by the one before. The last step
+     breaks the changed picture open onto a new place that fills the frame. There it stops,
+     and the shots play plainly again. In a 20-second video the whole moment takes about 3 seconds
+     and comes after the first third, or people forget it. It must look like a real place that
+     changes, as if the clips were filmed for it, not like an effect on top. If it feels forced,
+     start it from another thing or other clips, but don't leave it out.
+   - **Joins.** Every other move between shots is simpler, made from something that is really
+     in both pictures and understood at once. At most two of them in 20 seconds need a cut-out or
+     one picture inside another. Others can be a camera move that goes on across the cut, or a
+     shape or colour in the same place on both sides. Between them, plain cuts on a beat,
+     movement into movement. A drawn line follows a real edge in the picture, and only the wow
+     may draw one. When every join is a trick of its own, none is, but a row of places with
+     only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
      before, and the high point comes late. Whoever it is about comes back near the end, faces
      clear. The last picture is sharp, holds, and does something that ends the video, so that it
@@ -60,8 +64,8 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give
    times with at most two decimals. Say
    where any words are and how they come and go. The first line is a title, the second says in
-   one sentence what the video is about, the third names the hook, the high point and the last
-   picture, with their times. End with what to protect first if time is short.
+   one sentence what the video is about, the third names the hook, the wow, the high point and
+   the last picture, with their times. End with what to protect first if time is short.
 6. Read it once as a stranger with a thumb over the screen: what do they see in the first second,
    where do they stop caring, and what is the last picture they keep? Is it still the kind of video
    that was asked for? Improve what is dull, unclear or out of place.
