@@ -101,8 +101,9 @@ look for. Read the files of all the recipes you mean to use in one go.
 
 A join says the most when something of this shot becomes something of the next. Look for what the
 shot leaves on screen (an edge, a line, a direction, a light, a colour, a shape, an empty place) and
-start the next thing from exactly that, in the same place, at the same speed. When you plan two
-chains, put one in the last third. Such as:
+start the next thing from exactly that, in the same place, at the same speed. It works best on
+something worth looking at, and ends once it has landed. If the shots offer nothing, use a plain
+cut. Such as:
 
 - **A move goes on.** A bird, a train or a pan leaves one way: a push with blur the same way, then a
   shot that moves that way, its `speed` keyed from fast to normal as it lands.
