@@ -191,6 +191,18 @@ def _heif_size(path: Path) -> tuple[int, int]:
     return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
+def stream_values(movie: Path, *names: str) -> list[str]:
+    # ffprobe's csv ends in an empty field when the stream has side data, as the
+    # small copies of iPhone clips do from ffmpeg 8.1.
+    asked = ["-select_streams", "v:0", "-show_entries", f"stream={','.join(names)}"]
+    shown = json.loads(run_tool("ffprobe", *asked, "-of", "json", movie))
+    try:
+        [stream] = shown["streams"]
+        return [str(stream[name]) for name in names]
+    except (KeyError, ValueError):
+        raise ToolError(f"{movie.name} doesn't say its {' and '.join(names)}") from None
+
+
 def still_filters(picture: str, filters: str) -> list[str]:
     return ["-filter_complex", f"[0:{picture}]{filters}[picture]", "-map", "[picture]"]
 

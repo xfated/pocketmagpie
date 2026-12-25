@@ -40,7 +40,7 @@ from pocketmagpie.state import (
     clip_fix,
     folder_settings,
 )
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError, run_tool, stream_values
 
 Frames = NDArray[np.uint8]
 
@@ -281,8 +281,7 @@ def clip_features(folder: Folder, file: File) -> Features:
             _toned(pictures_per_second(proxy, file), tones),
             folder_settings(folder).health,
         )
-        show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
-        length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
+        [length] = map(float, stream_values(proxy, "duration"))
     except ToolError as error:
         raise UserError(
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
