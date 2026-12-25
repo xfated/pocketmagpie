@@ -442,11 +442,11 @@ def _seen_of_the_picture(
             shot_moves, crop, (wide, high), fps, range(first, first + frames)
         )
     lefts, tops, rights, bottoms = [], [], [], []
-    for (left, top), view in zip(corners, inside, strict=True):
-        lefts.append(left + across * _within(view.left, 0, 1))
-        tops.append(top + down * _within(view.top, 0, 1))
-        rights.append(left + across * _within(view.right, 0, 1))
-        bottoms.append(top + down * _within(view.bottom, 0, 1))
+    for (left, top), shows in zip(corners, inside, strict=True):
+        lefts.append(left + across * _within(shows.left, 0, 1))
+        tops.append(top + down * _within(shows.top, 0, 1))
+        rights.append(left + across * _within(shows.right, 0, 1))
+        bottoms.append(top + down * _within(shows.bottom, 0, 1))
     return moves.Extent(min(lefts), min(tops), max(rights), max(bottoms))
 
 
