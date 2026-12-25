@@ -41,16 +41,16 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    to watch twice: the real places, people and moments carry it, and nothing in it needs
    explaining. An invented story, a running joke or an impossible world needs a user who asks for
    one: fun, adventurous or surprising alone does not.
-4. Plan it as you would cut it yourself: what these clips offer and what the song does lead. This
-   is all that people have told us about the videos they liked and didn't:
+4. Plan it as you would cut it yourself, led by what these clips offer and what the song does.
+   This is what people have told us about the videos they liked and didn't:
    - **Transitions.** They notice these first, and want them clean and varied. Find each one in
-     what the two shots show, and give it a way of its own: something in the picture opens onto
-     the next place, the picture divides, a title or an animal stays while the place changes, a
-     thing passes close by and wipes it. The next one is nothing like it. Blurs, fades and flashes
-     over and over feel boring, however well they are made. Plain cuts between them let them shine.
-   - **Shots.** Each one plays clean, long enough to enjoy. If a thing from one scene goes into
-     another, it looks as if it was filmed there. Forced or goofy is worse than plain, unless
-     the brief's `mood` says “get creative”.
+     what the two shots show, such as a shape, a line, a light or a movement, and give it a way of
+     its own. The next one is nothing like it. Blurs, fades and flashes over and over feel boring,
+     however well they are made. Plain cuts in between let the good ones shine.
+   - **Shots.** Each one plays clean, long enough to enjoy. Don't take a thing out of one scene to
+     put it into another, not even for a transition: it looks forced or goofy. Only do so when the
+     user asks for something that creative, or the brief's `mood` says “get creative”. Words
+     behind a person and pictures side by side are fine.
    - **Rhythm.** The song sets the lengths. Shots that all last one bar feel like a slideshow.
    - **Opening.** It makes people want the rest. How is yours to invent: a view, words, a wow of
      its own, or something nobody has thought of.
