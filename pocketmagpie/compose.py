@@ -700,8 +700,8 @@ def prepare(
         picture_size = source_size(folder, file, reads_original(file, final))
         trim = Trim(picture_size)
         if making and not stabilising and not whole_picture:
-            # A zone may blur, and would then draw in what was left out around a move.
-            moves_shown = () if zoned else shot_moves
+            zones_may_blur_what_was_left_out = zoned is not None
+            moves_shown = () if zones_may_blur_what_was_left_out else shot_moves
             trim = _trimmed_to_what_is_seen(
                 file, part, picture_size, working, playback, span, fps, moves_shown
             )

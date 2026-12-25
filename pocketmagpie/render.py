@@ -158,7 +158,7 @@ from pocketmagpie.windows import (
 REVERSED_PIECE_FRAMES = 64
 
 type SegmentMaker = Callable[
-    [Folder, str, list[tuple[Path, str, Speed]], list[str], float, int], Path
+    [Folder, str, list[tuple[Path, str, Speed]], list[str], float], Path
 ]
 
 
@@ -1044,8 +1044,6 @@ class MemoryBudget:
                 self._taken.remove(need)
                 self.condition.notify_all()
 
-    # The other renders of the folder take turns with this one, and its own shots
-    # share the turn within the budget.
     @contextmanager
     def making_pictures(self, folder: Folder) -> Iterator[None]:
         with self._making_lock:
@@ -1065,6 +1063,7 @@ class MemoryBudget:
 
 
 _budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
+_needed: ContextVar[int] = ContextVar("memory_needed", default=0)
 
 
 def _memory_for(need: int) -> AbstractContextManager[None]:
@@ -1086,9 +1085,8 @@ def _segments_in_turn(
         sources: list[tuple[Path, str, Speed]],
         options: list[str],
         timeout: float,
-        need: int = 0,
     ) -> Path:
-        output = _make_segment(folder, made, sources, options, timeout, need)
+        output = _make_segment(folder, made, sources, options, timeout)
         one_made()
         return output
 
@@ -1118,7 +1116,6 @@ def _segments_in_parallel(
             sources: list[tuple[Path, str, Speed]],
             options: list[str],
             timeout: float,
-            need: int = 0,
         ) -> Path:
             output = _segment_file(folder, made)
             if output not in started:
@@ -1131,7 +1128,6 @@ def _segments_in_parallel(
                     sources,
                     options,
                     timeout,
-                    need,
                 )
             started[output].add_done_callback(partial(_count_if_made, one_made))
             return output
@@ -2919,8 +2915,11 @@ def _make_fed_segment(
             if each.between:
                 _make_pictures_between(folder, each.between)
     sizes = [_size_read(folder, each, final) for each in fed]
-    need = memory_needed(sizes, options)
-    return (make or _make_segment)(folder, made, seeking, options, timeout, need)
+    reset = _needed.set(memory_needed(sizes, options))
+    try:
+        return (make or _make_segment)(folder, made, seeking, options, timeout)
+    finally:
+        _needed.reset(reset)
 
 
 def _size_read(folder: Folder, fed: compose.Fed, final: bool) -> tuple[int, int]:
@@ -2956,10 +2955,8 @@ def _make_segment(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
-    need: int = 0,
 ) -> Path:
-    output = _segment_file(folder, made)
-    return _play_into(folder, output, sources, options, timeout, need)
+    return _play_into(folder, _segment_file(folder, made), sources, options, timeout)
 
 
 def _make_grey_still(
@@ -2968,10 +2965,9 @@ def _make_grey_still(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
-    need: int = 0,
 ) -> Path:
     output = folder.state / "cache/mattes" / f"first-frame-{made[:24]}.mkv"
-    return _play_into(folder, output, sources, options, timeout, need)
+    return _play_into(folder, output, sources, options, timeout)
 
 
 def _play_into(
@@ -2980,7 +2976,6 @@ def _play_into(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
-    need: int = 0,
 ) -> Path:
     if output.exists():
         return output
@@ -2994,7 +2989,7 @@ def _play_into(
         timeout=timeout,
         while_working=True,
     )
-    with _memory_for(need):
+    with _memory_for(_needed.get()):
         _play(folder, make, sources, options)
     return output
 
@@ -3115,7 +3110,7 @@ def _tracked_pictures(
 
 
 # Making pictures takes about twice the memory of drawing without, so the renders of a
-# folder take turns at it.
+# folder take turns at it. The shots of one render share its turn, within its budget.
 @contextmanager
 def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
     lock = folder.state / "stamps/making-pictures.lock"

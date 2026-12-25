@@ -127,10 +127,13 @@ def _made_between(on: Canvas, steps: _Steps, label: str) -> str:
     width, height = _side_made(on.width), _side_made(on.height)
     lengths = steps.lengths()
     made = "".join(f"[{label}_p{n}]" for n in range(len(lengths)))
+    between = MADE_BETWEEN.format(
+        name=f"@of{width}x{height}", fps=on.fps * PICTURES_MADE_PER_FRAME
+    )
     return (
         f"[{label}_made]scale={width}:{height},format=yuv444p,settb=1/{on.fps},setpts=N,"
         f"{HELD_FOR_THE_LAST},"
-        f"{MADE_BETWEEN.format(fps=on.fps * PICTURES_MADE_PER_FRAME)},"
+        f"{between},"
         f"split={len(lengths)}{made}"
     )
 
