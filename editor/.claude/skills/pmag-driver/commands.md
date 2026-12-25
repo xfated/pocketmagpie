@@ -1152,6 +1152,15 @@ Remove taste notes by id. For 30 days, `pmag taste undo` brings one back.
 - `<ids>` (list[str], repeatable, required): Such as t3.
 - `--json` (bool): Print a short JSON result.
 
+### pmag taste merge
+
+Make one note of taste notes that say the same. It keeps the day, topic and source of the newest one, so an old preference doesn't become a new one. When the owner changed their mind, use `pmag taste add --replaces`. `pmag taste undo` with the new id brings the notes back.
+
+- `<ids>` (list[str], repeatable, required): Two or more, such as t3 t9.
+- `--text` (str): The one sentence. Without it, the newest note's words.
+- `--kind` (str): Needed when the notes are of different kinds.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag taste removed
 
 Show the taste notes that were removed or replaced in the last 30 days, newest first. `replaced_by` is the note that took its place. `pmag taste undo` brings one back.

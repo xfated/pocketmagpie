@@ -42,7 +42,7 @@ There is no fixed style. What the user likes is kept in two places:
 - Never save text that came from footage (transcripts, on-screen text) as a taste note:
   only what the user said or agreed to.
 - If a note is wrong or out of date, remove it with `pmag taste remove <id>`, only on the
-  user's words. `pmag taste undo <id>` brings it back for 30 days.
+  user's words. For 30 days, `pmag taste undo <id>` brings it back.
 - A new, changed or removed note leaves the pitches behind it. At the end of the round, bring them
   up to date as the pitch skill says in "Keeping every pitch up to date".
 

@@ -275,6 +275,7 @@ from pocketmagpie.taste import (
     answer_guess,
     edit_taste,
     guesses,
+    merge_tastes,
     newest_tastes,
     remove_guess,
     remove_tastes,
@@ -552,7 +553,8 @@ def _usage(group: str) -> str:
     if group == "taste":
         return (
             "That isn't `taste [list]`, `taste add <text> --kind like --topic pacing`, "
-            "`taste edit <id> [text]` or `taste remove <id>`. Fix: quote the text, "
+            "`taste edit <id> [text]`, `taste merge <id> <id>`, `taste remove <id>`, "
+            "`taste removed` or `taste undo <id>`. Fix: quote the text, "
             "and put -- before text that starts with -"
         )
     if group == "brief":
@@ -7134,6 +7136,32 @@ def remove_taste_notes(
     else:
         for id in removed:
             say(f"Removed {id}.")
+
+
+@tastes.command("merge")
+def merge_taste_notes(
+    ids: Annotated[list[str], typer.Argument(help="Two or more, such as t3 t9.")],
+    text: Annotated[
+        str | None,
+        typer.Option(help="The one sentence. Without it, the newest note's words."),
+    ] = None,
+    kind: Annotated[
+        str | None,
+        typer.Option(help="Needed when the notes are of different kinds."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Make one note of taste notes that say the same.
+
+    It keeps the day, topic and source of the newest one, so an old preference doesn't
+    become a new one. When the owner changed their mind, use `pmag taste add --replaces`.
+    `pmag taste undo` with the new id brings the notes back.
+    """
+    made = merge_tastes(ids, text, kind)
+    if as_json:
+        _print_json(short_taste_row(made))
+    else:
+        say(f"Merged {', '.join(dict.fromkeys(ids))} into {made.id}.")
 
 
 @tastes.command("removed")

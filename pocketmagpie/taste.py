@@ -47,7 +47,7 @@ class Guess(State):
     text: str
 
 
-class RemovedTaste(State):
+class RemovedNote(State):
     note: Taste
     at: AwareDatetime
     replaced_by: str | None = None
@@ -62,7 +62,7 @@ class Tastes(State):
     next_guess: int = Field(default=1, exclude_if=lambda number: number == 1)
     unsure: list[Guess] = Field(default_factory=list, exclude_if=lambda all_: not all_)
     dropped: list[str] = Field(default_factory=list, exclude_if=lambda all_: not all_)
-    removed_notes: list[RemovedTaste] = Field(
+    removed_notes: list[RemovedNote] = Field(
         default_factory=list, exclude_if=lambda all_: not all_
     )
 
@@ -83,7 +83,10 @@ def _path() -> Path:
 
 
 def _saved() -> Tastes:
-    return Tastes.load(_path()) if _path().exists() else Tastes()
+    saved = Tastes.load(_path()) if _path().exists() else Tastes()
+    oldest = datetime.now().astimezone() - timedelta(days=REMOVED_KEPT_DAYS)
+    saved.removed_notes = [each for each in saved.removed_notes if each.at > oldest]
+    return saved
 
 
 def _lock() -> AbstractContextManager[None]:
@@ -167,20 +170,22 @@ def _point_replaced(saved: Tastes, gone: list[str], new_id: str) -> None:
     } | {id: new_id for id in gone}
 
 
-def _take_off(
+def _move_to_removed(
     saved: Tastes, ids: Sequence[str], now: datetime, replaced_by: str | None = None
 ) -> None:
-    going = [each for each in saved.tastes if each.id in ids]
+    saved.removed_notes += [
+        RemovedNote(note=each, at=now, replaced_by=replaced_by)
+        for each in saved.tastes
+        if each.id in ids
+    ]
     saved.tastes = [each for each in saved.tastes if each.id not in ids]
     saved.removed |= dict.fromkeys(ids, now)
-    saved.removed_notes = _still_kept(saved, now) + [
-        RemovedTaste(note=each, at=now, replaced_by=replaced_by) for each in going
-    ]
 
 
-def _still_kept(saved: Tastes, now: datetime) -> list[RemovedTaste]:
-    oldest = now - timedelta(days=REMOVED_KEPT_DAYS)
-    return [each for each in saved.removed_notes if each.at > oldest]
+def _too_many_notes() -> UserError:
+    return UserError(
+        f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with pmag taste remove"
+    )
 
 
 def add_taste(
@@ -208,10 +213,7 @@ def add_taste(
         made = same
         if made is None:
             if len(saved.tastes) - len(gone) >= MAX_TASTES:
-                raise UserError(
-                    f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
-                    "pmag taste remove"
-                )
+                raise _too_many_notes()
             number = _next_number(saved)
             made = Taste(
                 id=f"t{number}",
@@ -225,12 +227,55 @@ def add_taste(
             saved.tastes.append(made)
             saved.next_number = number + 1
         _point_replaced(saved, gone, made.id)
-        _take_off(saved, gone, now, made.id)
+        _move_to_removed(saved, gone, now, made.id)
         saved.save(_path())
     others = [
         each for each in saved.tastes if each.topic == made.topic and each is not made
     ]
     return Added(made, gone, others)
+
+
+def merge_tastes(
+    ids: Sequence[str], text: str | None = None, kind: str | None = None
+) -> Taste:
+    merged_ids = list(dict.fromkeys(ids))
+    if len(merged_ids) < 2:
+        raise UserError("One note can't be merged. Fix: name two or more")
+    checked_kind = None if kind is None else _one_kind(kind)
+    with _lock():
+        saved = _saved()
+        notes = [_found(saved, id) for id in merged_ids]
+        newest = max(notes, key=_last_said)
+        if checked_kind is None and len({each.kind for each in notes}) > 1:
+            raise UserError(
+                "Those notes are of different kinds. Fix: say with --kind what the "
+                "one sentence is"
+            )
+        kept = (
+            newest.text
+            if text is None
+            else checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
+        )
+        if same := _other_with_text(saved, kept, set(merged_ids)):
+            raise UserError(f"{same.id} already says that. Fix: merge {same.id} too")
+        now = datetime.now().astimezone()
+        number = _next_number(saved)
+        made = Taste(
+            id=f"t{number}",
+            kind=checked_kind or newest.kind,
+            text=kept,
+            actor=newest.actor if kept == newest.text else actor(),
+            at=now,
+            said_at=_last_said(newest),
+            topic=newest.topic,
+            source=newest.source,
+        )
+        saved.next_number = number + 1
+        _point_replaced(saved, merged_ids, made.id)
+        _move_to_removed(saved, merged_ids, now, made.id)
+        saved.tastes.append(made)
+        saved.save(_path())
+    return made
 
 
 def edit_taste(
@@ -364,7 +409,7 @@ def remove_tastes(ids: list[str]) -> list[str]:
         saved = _saved()
         for id in ids:
             _found(saved, id)
-        _take_off(saved, ids, datetime.now().astimezone())
+        _move_to_removed(saved, ids, datetime.now().astimezone())
         saved.replaced = {
             old: new for old, new in saved.replaced.items() if new not in ids
         }
@@ -372,12 +417,11 @@ def remove_tastes(ids: list[str]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def removed_tastes() -> list[RemovedTaste]:
-    kept = _still_kept(_saved(), datetime.now().astimezone())
-    return sorted(kept, key=lambda each: each.at, reverse=True)
+def removed_tastes() -> list[RemovedNote]:
+    return sorted(_saved().removed_notes, key=lambda each: each.at, reverse=True)
 
 
-def removed_row(each: RemovedTaste) -> dict[str, str]:
+def removed_row(each: RemovedNote) -> dict[str, str]:
     row = short_taste_row(each.note) | {"removed": each.at.date().isoformat()}
     return row | ({"replaced_by": each.replaced_by} if each.replaced_by else {})
 
@@ -385,34 +429,34 @@ def removed_row(each: RemovedTaste) -> dict[str, str]:
 def undo_taste(id: str) -> Undone:
     with _lock():
         saved = _saved()
-        now = datetime.now().astimezone()
-        kept = _still_kept(saved, now)
-        merged = next((each for each in saved.tastes if each.id == id), None)
-        wanted = [
-            each
-            for each in kept
-            if (each.replaced_by if merged else each.note.id) == id
-        ]
-        if not wanted:
+        replacement = next((each for each in saved.tastes if each.id == id), None)
+        back = _replaced_last(saved, id) if replacement else _removed_as(saved, id)
+        if not back:
             raise _nothing_to_undo(id)
-        was_made_for_them = merged and all(merged.at == each.at for each in wanted)
-        gone = id if was_made_for_them else None
+        now = datetime.now().astimezone()
+        gone = id if replacement and replacement.at == back[0].at else None
+        saved.removed_notes = [each for each in saved.removed_notes if each not in back]
         if gone:
-            _take_off(saved, [gone], now)
-            kept = saved.removed_notes
-        for each in wanted:
+            _move_to_removed(saved, [gone], now)
+        for each in back:
             _refuse_the_same_words(saved, each.note)
             saved.tastes.append(_as_changed_now(each.note, now))
             saved.removed.pop(each.note.id, None)
         if len(saved.tastes) > MAX_TASTES:
-            raise UserError(
-                f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
-                "pmag taste remove"
-            )
-        saved.removed_notes = [each for each in kept if each not in wanted]
-        saved.replaced = _replaced_again(saved)
+            raise _too_many_notes()
+        saved.replaced = _repointed_replacements(saved)
         saved.save(_path())
-    return Undone([each.note for each in wanted], gone)
+    return Undone([each.note for each in back], gone)
+
+
+def _removed_as(saved: Tastes, id: str) -> list[RemovedNote]:
+    return [each for each in saved.removed_notes if each.note.id == id]
+
+
+def _replaced_last(saved: Tastes, id: str) -> list[RemovedNote]:
+    replaced = [each for each in saved.removed_notes if each.replaced_by == id]
+    last = max((each.at for each in replaced), default=None)
+    return [each for each in replaced if each.at == last]
 
 
 def _nothing_to_undo(id: str) -> UserError:
@@ -437,21 +481,20 @@ def _as_changed_now(note: Taste, now: datetime) -> Taste:
     return note
 
 
-def _replaced_again(saved: Tastes) -> dict[str, str]:
+def _repointed_replacements(saved: Tastes) -> dict[str, str]:
     live = {each.id for each in saved.tastes}
-    parent = {each.note.id: each.replaced_by for each in saved.removed_notes}
-
-    def newest(id: str | None) -> str | None:
-        while id is not None and id not in live:
-            id = parent.get(id)
-        return id
-
-    found = {
-        old: new if new in live else newest(parent.get(old))
-        for old, new in saved.replaced.items()
-        if old not in live
+    replaced_by = saved.replaced | {
+        each.note.id: each.replaced_by for each in saved.removed_notes
     }
-    return {old: new for old, new in found.items() if new}
+
+    def live_successor(id: str) -> str | None:
+        successor = replaced_by.get(id)
+        while successor is not None and successor not in live:
+            successor = replaced_by.get(successor)
+        return successor
+
+    successors = {id: live_successor(id) for id in replaced_by if id not in live}
+    return {id: successor for id, successor in successors.items() if successor}
 
 
 def about_style() -> str:

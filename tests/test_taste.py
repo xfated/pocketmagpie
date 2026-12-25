@@ -506,8 +506,8 @@ def undone(id):
     return json.loads(result.stdout)
 
 
-def removed(*args):
-    return json.loads(pmag("taste", "removed", "--json", *args).stdout)["removed"]
+def removed():
+    return json.loads(pmag("taste", "removed", "--json").stdout)["removed"]
 
 
 def test_undoing_a_merge_brings_back_what_it_replaced_and_takes_it_away():
@@ -566,12 +566,8 @@ def test_a_removed_note_comes_back_as_it_was():
     assert undone("t1")["back"] == before
     assert listed() == before and taste_rows([])[0]["source"] == "comment 4"
     assert removed() == []
-    assert "Brought back t1." in _removed_and_undone("t1")
-
-
-def _removed_and_undone(id):
-    pmag("taste", "remove", id)
-    return pmag("taste", "undo", id).stdout
+    pmag("taste", "remove", "t1")
+    assert "Brought back t1." in pmag("taste", "undo", "t1").stdout
 
 
 def test_undo_says_why_it_cannot():
@@ -622,3 +618,88 @@ def test_pitches_see_a_note_that_came_back():
     before = datetime.now().astimezone()
     undone("t1")
     assert changed_since(before) == ["t1"]
+
+
+def test_undo_takes_back_only_the_last_replacement():
+    add("Fast cuts", "like", "pacing")
+    add("Slow cuts", "like", "pacing", "--replaces", "t1")
+    add("Unhurried cuts", "like", "pacing")
+    add("slow cuts", "like", "pacing", "--replaces", "t3")
+    assert [row["id"] for row in undone("t2")["back"]] == ["t3"]
+    assert {row["id"] for row in listed()} == {"t2", "t3"}
+    assert [row["id"] for row in undone("t2")["back"]] == ["t1"]
+
+
+def test_a_merged_note_that_comes_back_still_stands_for_the_ones_before_it():
+    from pocketmagpie.taste import current_taste
+
+    add("Fast cuts", "like", "pacing")
+    add("Quick cuts", "like", "pacing")
+    merged("t1", "t2")
+    pmag("taste", "remove", "t3")
+    assert current_taste("t1") is None
+    undone("t3")
+    assert current_taste("t1") == "t3"
+
+
+def merged(*args):
+    result = pmag("taste", "merge", *args, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def _said_on(id, day, by="you-ui"):
+    from datetime import datetime
+
+    from pocketmagpie import taste
+
+    saved = taste._saved()
+    note = taste._found(saved, id)
+    note.at = datetime.fromisoformat(f"{day}T12:00:00+00:00")
+    note.actor = by
+    saved.save(taste._path())
+
+
+def test_a_merged_note_keeps_the_day_words_and_writer_of_the_newest():
+    add("Quick cuts", "like", "pacing", "--source", "comment 4")
+    add("Fast cuts", "like", "effects", "--source", "comment 1")
+    _said_on("t1", "2025-03-01")
+    _said_on("t2", "2025-01-01", by="claude")
+    made = merged("t1", "t2")
+    assert made == {
+        "id": "t3",
+        "kind": "like",
+        "topic": "pacing",
+        "by": "you-ui",
+        "day": "2025-03-01",
+        "text": "Quick cuts",
+    }
+    assert [row["id"] for row in listed()] == ["t3"]
+    assert taste_rows([])[0]["source"] == "comment 4"
+    assert undone("t3")["gone"] == "t3"
+    assert {row["id"] for row in listed()} == {"t1", "t2"}
+
+
+def test_a_merge_in_new_words_says_who_wrote_them(monkeypatch):
+    add("Quick cuts", "like", "pacing")
+    add("On the beat", "like", "pacing")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    made = merged("t1", "t2", "--text", "Quick cuts on the beat")
+    assert (made["text"], made["by"]) == ("Quick cuts on the beat", "claude")
+
+
+def test_a_merge_that_would_guess_is_refused():
+    add("Slow cuts", "like", "pacing")
+    add("Fast cuts", "dislike", "pacing")
+    add("Calm", "like", "pacing")
+    for args, why in [
+        (["t1"], "name two or more"),
+        (["t1", "t1"], "name two or more"),
+        (["t1", "t9"], "There is no taste note t9"),
+        (["t1", "t2"], "different kinds"),
+        (["t1", "t2", "--kind", "like", "--text", "calm"], "merge t3 too"),
+    ]:
+        refused = pmag("taste", "merge", *args)
+        assert refused.exit_code == 1 and why in refused.stderr
+    assert len(listed()) == 3
+    assert merged("t1", "t2", "--kind", "like", "--text", "Slow cuts")["kind"] == "like"
