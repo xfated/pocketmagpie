@@ -19,6 +19,7 @@ EDGE = 64
 FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
+WINDOW_FRAMES_FOR_TIMES_IN_SECONDS = {"open_along_lines": 60}
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
 TIMES_LONG_ENOUGH_TO_LAND = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
@@ -355,14 +356,17 @@ def check_transition_goes_from_one_shot_to_the_next(
 ) -> None:
     needed = tool.extra["shots_needed"]
     shots = finished_shots(needed, cache) if needed > 1 else ()
-    on = window_of(cache)._replace(shots_up_to_here=shots)
+    window_frames = WINDOW_FRAMES_FOR_TIMES_IN_SECONDS.get(
+        tool.make.__name__, WINDOW_FRAMES
+    )
+    on = window_of(cache)._replace(shots_up_to_here=shots, frames=window_frames)
     graph = tool.make(on, **settings_of(tool, example))
-    inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
+    inputs = [*source("a", window_frames), *source("b", window_frames)]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
     frames = decode([*inputs, "-filter_complex", prefix + graph])
-    shot_before = decode([*source("a", WINDOW_FRAMES), "-vf", "format=gbrp"])
-    next_shot = decode([*source("b", WINDOW_FRAMES), "-vf", "format=gbrp"])
-    assert frames.shape == (WINDOW_FRAMES, EDGE, EDGE, 3)
+    shot_before = decode([*source("a", window_frames), "-vf", "format=gbrp"])
+    next_shot = decode([*source("b", window_frames), "-vf", "format=gbrp"])
+    assert frames.shape == (window_frames, EDGE, EDGE, 3)
     assert np.abs(frames[0] - shot_before[0]).max() <= ROUNDING
     assert np.abs(frames[-1] - next_shot[-1]).max() <= ROUNDING
 

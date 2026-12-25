@@ -10,8 +10,6 @@ from pocketmagpie.transitions.base import Window, in_whole_frames
 
 # Luma of the next shot, picked on a balloon and a treeline against a sunrise sky.
 DARK_FULLY, DARK_NOT_AT_ALL = 32, 56
-# Where coloured light is strongest it burns towards white, as film does: a weak
-# channel last, so orange turns yellow before it turns white.
 WHITE_FROM_LEVEL, WHITE_AT_MOST = 190, 0.97
 # remap shows the nearest pixel only, so it runs on shots of twice the size.
 OVERSAMPLED = 2
@@ -148,9 +146,12 @@ def _light_left(shade_colour: str) -> str:
 def _white_hot(colour: str) -> str:
     start = WHITE_FROM_LEVEL
     heat = f"pow(clip((val-{start})/{255 - start},0,1),2)"
+    channels = colour_channels(colour)
+    # pow(0, ...) stays 0, so a channel at 0 would never burn towards white.
+    dimmest = 1 if any(channels) else 0
     return ":".join(
-        f"{plane}='val*pow({level / 255:.6f},1-{WHITE_AT_MOST}*{heat})'"
-        for plane, level in zip("rgb", colour_channels(colour), strict=True)
+        f"{plane}='val*pow({max(level, dimmest) / 255:.6f},1-{WHITE_AT_MOST}*{heat})'"
+        for plane, level in zip("rgb", channels, strict=True)
     )
 
 

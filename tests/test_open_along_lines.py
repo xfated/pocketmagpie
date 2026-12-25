@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 
 import cv2
@@ -14,6 +15,7 @@ from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions import Then, Window, graph
 from pocketmagpie.transitions import open_along_lines as transition_module
+from pocketmagpie.windows import window_frames
 
 FPS = 30
 WIDTH, HEIGHT = 90, 160
@@ -357,9 +359,7 @@ def moving_warnings(rendered):
     return [each for each in rendered["warnings"] if "open_along_lines" in each]
 
 
-def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
-    tmp_path, monkeypatch, lined
-):
+def reel_of_the_lined_clip(tmp_path, monkeypatch, lined):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     folder = open_folder(shutil.copytree(lined, tmp_path / "Lined"))
     pmag("song", CLICKS)
@@ -368,6 +368,12 @@ def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
         json.dumps({"shots": [], "lengths": lengths})
     )
     pmag("set", "look.preset=null")
+
+
+def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
+    tmp_path, monkeypatch, lined
+):
+    reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
     in_the_frame = 0.5 + (SOURCE_LINE_ACROSS - 0.5) * 1.1
     given = [[in_the_frame + 0.015, 0.45], [in_the_frame + 0.015, 0.0]]
     join = {
@@ -403,3 +409,123 @@ def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
     pmag("build", json.dumps({"clips": [moving, after]}))
     [warned] = moving_warnings(pmag("render", "--draft"))
     assert "Give it freeze" in warned
+
+
+@pytest.mark.parametrize("behind", [0, 1])
+def test_what_stays_keeps_its_light_whatever_is_dark_in_the_next_shot(tmp_path, behind):
+    settings = PLAIN | {"opens": 0.3, "lines_stay": 3, "flies_from": 1.3}
+    settings |= {"stays": [[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]]}
+    settings |= {"line": 0.012, "behind_dark_things": behind}
+    frames = drawn(settings, cache=tmp_path, next_shot=("black", ""))
+    beside_the_line_on_the_floor = (0.53, 0.85)
+    assert at(frames, 1.1, beside_the_line_on_the_floor)[1] > 8
+
+
+SUGGESTED = r"(?:length of at least|flies_from at most|done by) ([0-9.]+)"
+
+
+def times_at(fps, length, opens=0.5, flies_from=None):
+    on = Window(WIDTH, HEIGHT, fps, window_frames(length, fps), None)
+    return transition_module._times(on, 4, opens, 0.2, 0.4, flies_from, 0.4, True)
+
+
+def suggested(fps, length, **given):
+    with pytest.raises(UserError) as refused:
+        times_at(fps, length, **given)
+    return [
+        float(each.rstrip(".")) for each in re.findall(SUGGESTED, str(refused.value))
+    ]
+
+
+@pytest.mark.parametrize("fps", [24, 25, 30, 60])
+@pytest.mark.parametrize("opens", [0.7, 0.71, 1.013, 1.3333])
+def test_a_suggested_length_and_latest_second_are_accepted(fps, opens):
+    length, latest = suggested(fps, 0.95, opens=opens)
+    times_at(fps, length, opens=opens)
+    times_at(fps, 0.95, opens=latest - 0.2)
+
+
+@pytest.mark.parametrize("fps", [24, 25, 30, 60])
+@pytest.mark.parametrize("length", [1.0, 1.29, 1.6])
+def test_a_suggested_flies_from_and_its_length_are_accepted(fps, length):
+    flies_from, longer = suggested(fps, length, flies_from=1.517)
+    times_at(fps, length, flies_from=flies_from)
+    times_at(fps, longer, flies_from=1.517)
+
+
+@pytest.mark.parametrize("fps", [24, 30])
+def test_the_suggested_length_covers_all_that_is_late(fps):
+    length, _ = suggested(fps, 0.9, opens=[0.7, 0.8, 0.9, 1.1], flies_from=1.6)
+    times_at(fps, length, opens=[0.7, 0.8, 0.9, 1.1], flies_from=1.6)
+
+
+def test_the_core_of_a_pure_colour_burns_near_white_and_black_is_no_light(tmp_path):
+    settings = PLAIN | {"line": 0.02, "colour": "#ff0000"}
+    frames = drawn(settings, size=(360, 640), cache=tmp_path / "red")
+    assert frames[round(0.4 * FPS), : 640 // 3, 170:190, 1].max() > 180
+    unlit = drawn(PLAIN | {"colour": "#000000"}, cache=tmp_path / "black")
+    assert unlit[round(0.4 * FPS), :, :, 1].max() < 8
+
+
+def test_repeated_neighbouring_points_change_nothing(tmp_path):
+    opening = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.6], [0.3, 0.6]]
+    floor = [[0.0, 0.8], [1.0, 0.8], [1.0, 1.0], [0.0, 1.0]]
+
+    def doubled(points):
+        return [point for each in points for point in (each, each)]
+
+    once = PLAIN | {"opening": opening, "stays": floor}
+    repeated = PLAIN | {
+        "lines": [doubled(line) for line in UP_RIGHT_DOWN_LEFT],
+        "opening": [*doubled(opening), opening[0]],
+        "stays": [*doubled(floor), floor[0]],
+    }
+    one, other = (
+        drawn(each, cache=tmp_path / name)
+        for name, each in (("once", once), ("repeated", repeated))
+    )
+    assert (one == other).all()
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"lines": [[[0.5, 0.4], [0.5, 0.4]], *UP_RIGHT_DOWN_LEFT[1:]]},
+        {"opening": [[0.3, 0.3], [0.7, 0.3], [0.3, 0.3]]},
+    ],
+    ids=["line", "outline"],
+)
+def test_too_few_different_points_are_refused_with_a_fix(tmp_path, changed):
+    with pytest.raises(UserError, match="Fix: "):
+        drawn(PLAIN | changed, cache=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("moves", "warns"),
+    [
+        ([{"move": "shake", "settings": {"amount": 0.02}}], True),
+        ([{"move": "frame", "settings": {"zoom": [[0, 1], [1, 1.2]]}}], True),
+        ([{"move": "frame", "settings": {"zoom": [[0, 1], [0.5, 1.2]]}}], False),
+        ([{"move": "frame", "settings": {"zoom": 1.2}}], False),
+    ],
+    ids=["shake", "keys-in-the-join", "keys-before-the-join", "still-zoom"],
+)
+def test_a_held_shot_that_a_move_moves_in_the_join_is_warned_of(
+    tmp_path, monkeypatch, lined, moves, warns
+):
+    reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
+    for each in moves:
+        settings = each["settings"]
+        if isinstance(settings.get("zoom"), list):
+            settings["zoom"] = [{"at": at, "value": to} for at, to in settings["zoom"]]
+    join = {
+        "transition": "open_along_lines",
+        "length": 0.8,
+        "align": "before",
+        "settings": PLAIN | {"opens": 0.3, "lines_lit": 0.2},
+    }
+    held = {"clip": "c001", "in": 0, "until": 1.4, "freeze": True, "moves": moves}
+    after = {"clip": "c001", "in": 1.5, "until": 2}
+    pmag("build", json.dumps({"clips": [held | {"then": join}, after]}))
+    warned = moving_warnings(pmag("render", "--draft"))
+    assert [("end it before the join" in each) for each in warned] == [True] * warns

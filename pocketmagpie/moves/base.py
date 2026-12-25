@@ -102,6 +102,17 @@ def _views(uses: Sequence[Use], on: Canvas) -> list[View]:
     return views
 
 
+def moving(
+    uses: Sequence[Use], size: tuple[int, int], fps: float, frames: range
+) -> list[str]:
+    views = _views(uses, Canvas(*size, fps, 0, 0))
+    return [
+        use.move
+        for use, view in zip(uses, views, strict=True)
+        if len({tuple(round(v, 6) for v in view.pose_on_frame(f)) for f in frames}) > 1
+    ]
+
+
 def _even(edge: float) -> int:
     return max(EVEN, round(edge / EVEN) * EVEN)
 

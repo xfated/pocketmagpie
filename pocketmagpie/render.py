@@ -766,6 +766,9 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
+    warnings += _moves_the_lines_do_not_follow(
+        cut.clips, counts, windows, (width, height), style.fps
+    )
     warnings += [
         f"{problem}. The rest of it is left out."
         for problem in in_shot_problems(
@@ -901,6 +904,29 @@ def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
 
 def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
     return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
+
+
+def _moves_the_lines_do_not_follow(
+    clips: list[Clip],
+    counts: list[int],
+    windows: dict[int, Joined],
+    size: tuple[int, int],
+    fps: float,
+) -> list[str]:
+    warnings = []
+    for border, joined in windows.items():
+        clip = clips[border]
+        if clip.then.transition != "open_along_lines" or not clip.freeze:
+            continue
+        first = counts[border] - joined.before
+        during = range(first, first + joined.frames)
+        if moving := moves.moving(clip.moves, size, fps, during):
+            warnings.append(
+                f"Clip {clip.slot} is held, but {' and '.join(moving)} moves it in "
+                "the join of open_along_lines, and the lines don't follow. Drop the "
+                "move or end it before the join."
+            )
+    return warnings
 
 
 def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float:
@@ -2486,7 +2512,7 @@ class Shoot:
         insets_before = 0
         chains: list[str] = []
         sources: list[compose.Fed] = []
-        pictures_alone: list[str] = []
+        pictures_without_insets: list[str] = []
         for input_number, (each, offset, played, label, hold, stabilising) in enumerate(
             shots
         ):
@@ -2534,9 +2560,9 @@ class Shoot:
                     surround, inner, height, fps, self.folder.state
                 ),
             )
-            alone = f"{head}{fill},{RGB},setsar=1{hold}"
-            pictures_alone.append(alone)
-            picture = f"[{input_number}:V:0]{alone}"
+            without_insets = f"{head}{fill},{RGB},setsar=1{hold}"
+            pictures_without_insets.append(without_insets)
+            picture = f"[{input_number}:V:0]{without_insets}"
             on_shot = carried[input_number]
             if on_shot:
                 laid, stacked = compose.stack(
@@ -2558,7 +2584,7 @@ class Shoot:
 
         def grey_first_frame(side: transitions.Side) -> Path:
             index = "ab".index(side)
-            graph = f"[0:V:0]{pictures_alone[index]},format=gray[v]"
+            graph = f"[0:V:0]{pictures_without_insets[index]},format=gray[v]"
             options = [
                 *("-filter_complex", graph, "-map", "[v]", "-an"),
                 *("-c:v", "ffv1", "-frames:v", "1"),
