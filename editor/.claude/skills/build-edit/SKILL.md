@@ -22,7 +22,8 @@ Tick each clip you add, with why, and untick each you take out.
 
 ## Send the edit
 
-Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
+Read the chosen pitch with `pmag pitch show <id> --json`, and its plan with `pmag plan show <plan> --json`:
+only the plan has the times in the reel. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
 --all` first. Then read the song's `changes` with `pmag song --json`.

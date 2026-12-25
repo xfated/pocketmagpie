@@ -4,8 +4,8 @@ Use one of these when the plan has such a move. Each works only between shots th
 
 1. Read the "For joins" line of the clip notes (study-clips) for both shots of the cut.
    A note without that line: look at a still of each shot instead.
-2. Check the **Needs** of the transition against both shots. If one is missing, make the plan's move
-   another way, from **The parts** in the effects skill.
+2. Check the **Needs** and the **Not** line of its recipe against both shots. If a need is missing, or
+   **Not** names something in these shots, make the plan's move another way, from **The parts** in the effects skill.
 3. Look at one still of each side of the cut (`pmag frames`) and set the numbers from what
    you see: where the horizon, the subject or the colourful line sits. The numbers in the
    recipes are examples.
