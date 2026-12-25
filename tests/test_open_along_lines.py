@@ -241,6 +241,30 @@ def test_what_stays_shows_the_shot_before_until_the_flight(tmp_path):
     assert (np.abs(frames[-1] - BLUE) <= 3).all()
 
 
+def test_what_stays_melts_into_the_next_shot_from_its_edge_as_it_flies(tmp_path):
+    flying = PLAIN | {"opens": 0.5, "stays": FLOOR, "flies_from": 0.8}
+    kept = drawn(flying, cache=tmp_path)
+    melting = drawn(flying | {"stays_melts": 1}, cache=tmp_path)
+    assert (melting[round(0.75 * FPS)] == kept[round(0.75 * FPS)]).all()
+
+    def red_at(frames, seconds, down):
+        return int(at(frames, seconds, (0.3, down))[0])
+
+    assert red_at(kept, 1.1, 0.9) > 200
+    assert red_at(melting, 1.1, 0.9) < red_at(melting, 1.1, 0.99) < 200
+
+
+def test_no_light_shows_where_what_stays_has_melted(tmp_path):
+    opening = [[0.4, 0.45], [0.6, 0.45], [0.6, 0.7], [0.4, 0.7]]
+    floor = [[0.0, 0.62], [1.0, 0.62], [1.0, 1.0], [0.0, 1.0]]
+    settings = PLAIN | {"lines": UP_RIGHT_DOWN_LEFT[:2], "opens": 0.5, "glow": 0}
+    settings |= {"opening": opening, "stays": floor, "stays_melts": 1}
+    settings |= {"lines_stay": 3, "flies_from": 0.8, "line": 0.01}
+    frames = drawn(settings, size=(360, 640), cache=tmp_path)
+    below_the_floors_edge = frames[round(1.2 * FPS), int(0.8 * 640) :, :, 1]
+    assert below_the_floors_edge.max() < 20
+
+
 @pytest.mark.parametrize(
     ("size", "fps"), [((180, 320), FPS), ((90, 160), 25), ((90, 160), 60)]
 )
