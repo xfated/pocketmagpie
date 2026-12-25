@@ -599,8 +599,11 @@ def _stabilising(
         search,
         making,
         held,
+        size,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search, making, held)
+    return Stabilising(
+        shown.steady, reading, trace, speed, fps, search, making, held, size
+    )
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -2883,15 +2886,12 @@ def _measure_against_held(
     start: str,
 ) -> None:
     still = _held_picture(folder, stabilising, held, source)
-    timed = timing.on_reel_frames(
-        stabilising.retime, stabilising.fps, making=stabilising.making
-    )
     shown = _tracked_pictures(
         folder,
         stabilising,
         held,
         (source, start, stabilising.speed),
-        timed,
+        stabilising.timed(),
         stabilising.reading.frames,
     )
     moves = camera_hold.moves_from(still, shown)

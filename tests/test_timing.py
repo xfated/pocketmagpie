@@ -41,3 +41,12 @@ def test_reel_time_of_a_negative_footage_time_undoes_clip_time():
     speed = ramp(2, 4)
     assert timing.clip_time(speed, timing.reel_time(speed, -1)) == pytest.approx(-1)
     assert timing.reel_time(speed, -1) == pytest.approx(-0.5)
+
+
+def test_only_pictures_too_large_for_minterpolate_are_made_at_half_size():
+    def made(size):
+        return timing.on_reel_frames("PTS/0.5", 30, making=True, size=size)
+
+    assert made((3840, 2160)) == made(None)
+    assert "scale=3120:2080:flags=area,minterpolate" in made((6240, 4160))
+    assert ",scale=6240:4160:flags=lanczos," in made((6240, 4160))
