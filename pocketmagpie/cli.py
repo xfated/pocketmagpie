@@ -271,6 +271,7 @@ from pocketmagpie.talk import read_from_page
 from pocketmagpie.taste import (
     KINDS,
     TOPICS,
+    NotCompared,
     about_style,
     add_guess,
     add_taste,
@@ -447,6 +448,7 @@ _KNOWN_IN = {
         "--question",
         "--yes",
         "--no",
+        "--new",
     },
     "notes": {"--asked"},
     "comments": {"--remove"},
@@ -3732,7 +3734,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number).
 
-    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
+    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -7140,11 +7142,14 @@ def list_tastes(
         say("No taste notes yet. Fix: pmag taste add <text> --kind like --topic pacing")
 
 
-def _also_on_topic(topic: str, same: list[dict[str, Any]]) -> str:
-    notes = "; ".join(f'{row["id"]} {row["kind"]} "{row["text"]}"' for row in same)
-    return (
-        f"Also on {topic}: {notes}. If one says the same or the opposite, fix: "
-        "pmag taste edit <id>, or pmag taste add --replaces <id>."
+def _compare_first(asked: NotCompared) -> Misuse:
+    listed = "\n".join(f'{each.id} {each.kind} "{each.text}"' for each in asked.notes)
+    return Misuse(
+        str(asked),
+        "Not kept yet. Fix: compare it with the notes below. If one says all of it, add "
+        "nothing. If one says nearly the same, add one sentence that holds both, with "
+        "--replaces <id>. If one says the opposite, ask the user which holds. If none "
+        f"does, add it with --new.\n{listed}",
     )
 
 
@@ -7166,17 +7171,27 @@ def add_taste_note(
         list[str] | None,
         typer.Option(help="A note this one takes the place of, such as t3. Repeat."),
     ] = None,
+    is_new: Annotated[
+        bool,
+        typer.Option(
+            "--new", help="No other note says nearly the same or the opposite."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
 
-    Keep what carries over between videos, never a place, one idea per note. Read the
-    notes on its topic first: if one says the same, don't add it, and if the owner changed
-    their mind or two notes belong together, use --replaces instead of adding another.
+    Keep what carries over between videos, never a place, one idea per note. When there
+    are notes already, it lists them and keeps nothing until you say how this one fits:
+    --replaces with one sentence that holds both, or --new when it is really new.
     A text that starts with `-` goes after `--`.
     """
-    made, replaced, same = add_taste(kind, text, topic, source, replaces or [])
-    others = [taste_row(each) for each in same]
+    try:
+        made, replaced = add_taste(
+            kind, text, topic, source, replaces or [], is_compared=is_new
+        )
+    except NotCompared as asked:
+        raise _compare_first(asked) from None
     if as_json:
         _print_json(
             {
@@ -7184,15 +7199,12 @@ def add_taste_note(
                 "kind": made.kind,
                 "topic": made.topic,
                 "replaced": replaced,
-                "same_topic": others,
             }
         )
         return
     say(f"Kept {made.id} ({made.kind}, {made.topic}).")
     if replaced:
         say(f"Replaced {', '.join(replaced)}.")
-    if others:
-        say(_also_on_topic(made.topic, others))
 
 
 @tastes.command("edit")
@@ -7495,9 +7507,10 @@ def highlights_(
     """Gather all that a video is planned from: the clips, the song and the brief.
 
     Each clip has one picture of stills (`file`, with their `times`), its note, its
-    moments and what the video model saw. The song has its beats, its changes, how loud
-    each bar is and its `lyrics`, all in seconds of the video. The first time takes longer,
-    because the words are written down. `highlights.*` in pmag set-folder says
+    moments and what the video model saw. The song has its beats, the `hits` that are
+    really heard, its changes, how loud each bar is and its `lyrics`, all in seconds of
+    the video. The first time takes longer, because the words are written down.
+    `highlights.*` in pmag set-folder says
     how many stills and clips. With more clips, `left_out` lists the ones not shown;
     name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred
     or shaky stretches of a clip, and some places go to clips that have one: the pictures
@@ -7507,7 +7520,12 @@ def highlights_(
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
         _print_page(
-            found.model_dump(mode="json"), page, "song.lyrics", "clips", "left_out"
+            found.model_dump(mode="json"),
+            page,
+            "song.hits",
+            "song.lyrics",
+            "clips",
+            "left_out",
         )
         return
     for each in found.clips:

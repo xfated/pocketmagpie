@@ -19,6 +19,8 @@ from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
+from pocketmagpie.sound import onsets
+from pocketmagpie.sound.onsets import Onset
 from pocketmagpie.state import FolderSettings, HighlightsSettings
 from pocketmagpie.tools import ToolError
 
@@ -232,6 +234,10 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
     changes = [ReelChange(at=at, reel=None, beat=None, **change) for at in (2, 6, 9.5)]
     monkeypatch.setattr(highlights, "analysis_of_placed_song", lambda _: heard)
     monkeypatch.setattr(highlights, "reel_changes", lambda _: changes)
+    struck = [
+        Onset(at=at, strength=20, band="low", rise=0) for at in (2.9, 3.2, 7.5, 8.1)
+    ]
+    monkeypatch.setattr(onsets, "song_hits", lambda _: struck)
     change_settings(folder, {"length": 5, "song": {"start": 3}})
 
     song = pmag("highlights", "c001")["song"]
@@ -241,6 +247,10 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
     assert song == {
         "ends_at": 5,
         "beats": [0, 2, 4],
+        "hits": [
+            {"at": 0.2, "strength": 20, "band": "low"},
+            {"at": 4.5, "strength": 20, "band": "low"},
+        ],
         "bars": [
             {"start": 0, "loudness": 0.5, "band": "low"},
             {"start": 3, "loudness": 1, "band": "high"},
@@ -347,11 +357,12 @@ def test_a_song_that_starts_after_its_end_has_no_beats(folder, monkeypatch):
     heard = Song(duration=12, beats=[1], downbeats=[1], bars=bars)
     monkeypatch.setattr(highlights, "analysis_of_placed_song", lambda _: heard)
     monkeypatch.setattr(highlights, "reel_changes", lambda _: [])
+    monkeypatch.setattr(onsets, "song_hits", lambda _: [])
     change_settings(folder, {"song": {"start": 20}})
     found = pmag("highlights", "c001")["song"]
     del found["no_lyrics"]
     del found["lyrics"]
-    assert found == {"ends_at": 0, "beats": [], "bars": [], "changes": []}
+    assert found == {"ends_at": 0, "beats": [], "hits": [], "bars": [], "changes": []}
 
 
 def test_a_long_plan_is_shown_whole(folder):

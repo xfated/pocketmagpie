@@ -13,8 +13,8 @@ Start only when the user asks, or says yes to your offer.
    then nothing is wrong. If they can't both hold, ask the user, with both notes in their own words
    and the `day` of each. Ask about all of them in one message.
 3. **The same thing said twice**: merge it yourself with `pmag taste merge t3 t9`. It keeps the newest note's
-   words; give clearer ones with `--text "<one sentence>"`. Merge only when following the one note would make the
-   same video as following both. "Slow cuts" and "slow cuts on faces" are not the same: keep both. A like
+   words; give clearer ones with `--text "<one sentence>"`. Merge when one sentence can hold both
+   without losing anything: "slow cuts" and "slow cuts on faces" become "slow cuts, above all on faces". A like
    and a dislike can say the same, such as liking slow cuts and disliking fast ones: that needs `--text` and
    `--kind`.
 4. **After the answer**, list the notes again, then `pmag taste remove <id>` the one that no longer holds, or keep

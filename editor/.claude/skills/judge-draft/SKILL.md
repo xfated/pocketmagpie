@@ -54,7 +54,8 @@ run `pmag vet --json` until `left` is 0.
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
-     its own, a run of plain cuts, an even pace, a clip that keeps coming back, unused moments,
+     its own, a run of plain cuts, song hits in a row with no cut and nothing landing, an even
+     pace, a clip that keeps coming back, unused moments,
      many kinds of transition, one kind with different lengths or angles. They need no answer and
      no reason. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its
@@ -130,8 +131,11 @@ run `pmag vet --json` until `left` is 0.
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
   said and no more often than its `budget`. Every sound goes with something seen (effects).
-- Each change in `song_parts` is treated as the plan says. Where the plan says nothing, look whether the
-  picture should turn there.
+- Every cut and the landing of every transition sits on the song: read `off_hit` and `off_by` of all `cuts`, and
+  fix what is more than a frame off without a reason in the plan.
+- Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it.
+- The ending is finished: the last picture is sharp, holds long enough to be taken in, and ends with the
+  song instead of being cut off by it.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
