@@ -133,10 +133,10 @@ def last_moment_shown(start: Seconds, end: Seconds, fps: float) -> Seconds:
 
 def _pieces(
     speed: Speed, first: int, frames: int, fps: float, reverse: bool
-) -> list[tuple[float, float, float]]:
+) -> list[tuple[Seconds, str]]:
     played = played_at_frame_ends(speed, first, frames, fps, reverse)
     return [
-        (start, n / fps, 1 / fps / (end - start))
+        (start, f"{n / fps:.6f}+(T-{start:.6f})*{1 / fps / (end - start):.9f}")
         for n, (start, end) in enumerate(pairwise(played))
     ]
 
@@ -167,8 +167,4 @@ def retime(
     if not isinstance(speed, list):
         return f"PTS/{speed}"
     pieces = _pieces(speed, first, max(1, frames), fps, reverse)
-    on_reel = [
-        (clip_start, f"{reel_start:.6f}+(T-{clip_start:.6f})*{slope:.9f}")
-        for clip_start, reel_start, slope in pieces
-    ]
-    return f"'({piece_in_force(on_reel, 'T')})/TB'"
+    return f"'({piece_in_force(pieces, 'T')})/TB'"
