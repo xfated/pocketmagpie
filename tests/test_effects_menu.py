@@ -29,7 +29,7 @@ def names(rows):
     return [row["name"] for row in rows]
 
 
-def like(text, kind="like"):
+def note(text, kind="like"):
     add_taste(kind, text, "effects")
 
 
@@ -52,7 +52,7 @@ def test_every_showpiece_is_a_recipe_with_known_subjects():
 def test_the_menu_holds_19_or_every_loved_recipe_and_3_more(planned, count):
     loved = list(effects_menu.recipes())[:count]
     for name in loved:
-        like(name)
+        note(name)
     found = menu("person,thing,landmark,wide")
     assert sorted(names(found["loved"])) == sorted(loved)
     assert len(found["others"]) == max(19, count + 3) - count
@@ -69,6 +69,12 @@ def test_a_plan_keeps_its_list_and_another_plan_gets_another(planned):
     second = menu()
     pmag("plan", "save", "And a last one")
     assert menu() == second
+
+
+def test_a_copied_workflow_gets_another_list(planned):
+    first = menu()
+    pmag("workflow", "new", "second", "--copy")
+    assert menu() != first
 
 
 def test_others_suit_what_the_shots_show_and_say_where_to_read_more(planned):
@@ -88,13 +94,13 @@ def test_nothing_unsuited_is_added_to_fill_the_menu(planned, monkeypatch):
 def test_a_recipe_named_in_a_dislike_is_left_out(planned, monkeypatch):
     few = {"Tide": ["water"], "Clones": "any", "Clones of light": "any"}
     monkeypatch.setattr(effects_menu, "showpieces", lambda: few)
-    like("No Clones of light, please", "dislike")
+    note("No Clones of light, please", "dislike")
     assert sorted(names(menu()["others"])) == ["Clones", "Tide"]
 
 
 def test_names_count_as_whole_words_with_their_capital_longest_first(planned):
-    like("Clones of light at dusk, and Counters or a tide")
-    like("Usually ends on a Landing.", "habit")
+    note("Clones of light at dusk, and Counters or a tide")
+    note("Usually ends on a Landing.", "habit")
     assert sorted(names(menu()["loved"])) == ["Clones of light", "Landing"]
 
 
@@ -115,7 +121,7 @@ def test_saved_techniques_and_kept_parts_are_loved_with_how_to_see_them(planned)
     reference_parts.Part(
         name="paper_flip", about="A page turns", length=1, by="claude", at=now
     ).save(reference_parts.folder() / "paper_flip.json")
-    like("Likes Tide")
+    note("Likes Tide")
     found = menu()
     assert found["loved"] == [
         {

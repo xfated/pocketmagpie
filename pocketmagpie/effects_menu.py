@@ -41,7 +41,7 @@ def showpieces() -> dict[str, Suits]:
     return found
 
 
-def checked_subjects(given: Sequence[str]) -> set[str]:
+def _checked_subjects(given: Sequence[str]) -> set[str]:
     subjects = {word.strip() for each in given for word in each.split(",")}
     if not subjects <= set(SUBJECTS):
         raise UserError(
@@ -50,14 +50,12 @@ def checked_subjects(given: Sequence[str]) -> set[str]:
     return subjects
 
 
-def _named_in(texts: Iterable[str], names: Iterable[str]) -> set[str]:
+def _named_in_taste(kinds: list[str], names: Iterable[str]) -> set[str]:
     longest_first = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
     whole_name = re.compile(rf"(?<!\w)(?:{longest_first})(?!\w)")
-    return {name for text in texts for name in whole_name.findall(text)}
-
-
-def _named_in_taste(kinds: list[str], names: Iterable[str]) -> set[str]:
-    return _named_in((note.text for note in newest_tastes(kinds)), names)
+    return {
+        name for note in newest_tastes(kinds) for name in whole_name.findall(note.text)
+    }
 
 
 def _recipe_row(name: str, about: str) -> Row:
@@ -86,8 +84,8 @@ def _saved_rows() -> list[Row]:
 
 
 def menu(folder: Folder, given: Sequence[str]) -> dict[str, list[Row]]:
-    subjects = checked_subjects(given)
-    seed = first_plan(folder).text
+    subjects = _checked_subjects(given)
+    seed = f"{folder.workflow}\n{first_plan(folder).text}"
     known = recipes()
     liked = _named_in_taste(["like", "habit"], known)
     disliked = _named_in_taste(["dislike"], known)

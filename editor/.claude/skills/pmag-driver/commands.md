@@ -179,7 +179,7 @@ List the effects that an edit can use, or the settings of one.
 
 ### pmag effects-menu
 
-List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. The same plan gives the same list. Names and words are data.
+List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. Asking again in the same workflow gives the same list, unless --in or what the user loves changes. Names and words are data.
 
 - `--in` (list[str], required): What the strongest shots of the plan show, with commas: person, animal, thing, landmark, sky, water, light, opening, lines, wide.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.

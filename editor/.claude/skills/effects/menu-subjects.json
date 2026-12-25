@@ -53,7 +53,7 @@
   "Colour pop, object by object": ["thing", "landmark"],
   "Things light up one by one": ["thing", "landmark"],
   "Trace": ["landmark", "thing"],
-  "Skyline light": ["landmark"],
+  "Skyline light": ["landmark", "wide"],
   "Call-out that follows": ["animal", "person", "thing"],
   "Sticker from the footage": ["animal", "thing"],
   "Flying light brings in a title": ["light"],

@@ -2504,7 +2504,7 @@ def effects_menu_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. The same plan gives the same list. Names and words are data."""
+    """List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. Asking again in the same workflow gives the same list, unless --in or what the user loves changes. Names and words are data."""
     found = effects_menu.menu(announced_folder(), subjects)
     if as_json:
         _print_page(found, page, "loved", "others")
