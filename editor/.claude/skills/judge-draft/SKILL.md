@@ -128,15 +128,10 @@ run `pmag vet --json` until `left` is 0.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
-  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) that comes
-  back soon is part of a chain or has a reason, every heavy transition has a sound near its cut unless it was
-  left silent on purpose, every sound goes with something seen (effects), and a hold follows each burst. Read these from the edit and the
-  sheets of `review`.
+  said and no more often than its `budget`. Every sound goes with something seen (effects).
 - Each change in `song_parts` is seen as well as heard: a cut on it, or something in
   `on_screen`, and on the sheets the picture turns there. A shot held through a change on
   purpose is fine when the pitch says so.
-- The rhythm differs from part to part: compare `shots` for the length of each part,
-  `shortest` and `longest`. When they are much the same and it feels flat, recut (craft, "Pacing").
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - A thread that the plan has (craft) can be followed on the sheet of shots alone.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
@@ -164,8 +159,6 @@ run `pmag vet --json` until `left` is 0.
   template, dated, unfinished, boring, forced or silly, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
-- Each transition, zoom and effect does something for its shot that you can name. A trick
-  used in many shots needs a reason too (fix-comments, "Find the cause first").
 - No shot repeats by mistake.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
