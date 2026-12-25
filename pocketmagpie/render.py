@@ -599,8 +599,11 @@ def _stabilising(
         search,
         making,
         held,
+        size,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, search, making, held)
+    return Stabilising(
+        shown.steady, reading, trace, speed, fps, search, making, held, size
+    )
 
 
 def _require_render_tools(cut: Revision) -> None:
@@ -1062,7 +1065,9 @@ def _pictures_made_once(
     fed = compose.Fed(in_, file, seek, speed)
     (path, start, speed), name = _source_of(folder, fed, final=False)
     run_up = timing.run_up(playback, reading.first)
-    filters = compose.played(playback, span, fps, run_up).removesuffix(",")
+    picture_size = compose.source_size(folder, file, original=False)
+    timed = compose.played(playback, span, fps, run_up, picture_size)
+    filters = timed.removesuffix(",")
     made = short_fingerprint([name, filters, reading.frames], 24)
     between = compose.PicturesBetween(
         folder.state / "cache/between" / f"{made}.mkv",
@@ -2883,15 +2888,12 @@ def _measure_against_held(
     start: str,
 ) -> None:
     still = _held_picture(folder, stabilising, held, source)
-    timed = timing.on_reel_frames(
-        stabilising.retime, stabilising.fps, making=stabilising.making
-    )
     shown = _tracked_pictures(
         folder,
         stabilising,
         held,
         (source, start, stabilising.speed),
-        timed,
+        stabilising.timed(),
         stabilising.reading.frames,
     )
     moves = camera_hold.moves_from(still, shown)

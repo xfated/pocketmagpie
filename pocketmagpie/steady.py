@@ -98,6 +98,7 @@ class Stabilising:
     search: str
     making: bool = False
     held: HeldPicture | None = None
+    picture_size: tuple[int, int] | None = None
 
     @property
     def retime(self) -> str:
@@ -114,13 +115,17 @@ class Stabilising:
         footage = timing.clip_time(self.speed, self.reading.frames / self.fps)
         return 60 + 60 * footage
 
+    def timed(self) -> str:
+        return timing.on_reel_frames(
+            self.retime, self.fps, making=self.making, picture_size=self.picture_size
+        )
+
     def transform(self) -> str:
         return transform_filter(self.steady, self.fps, self.trace)
 
     def measuring_filters(self, result: Path) -> str:
         return (
-            f"{timing.on_reel_frames(self.retime, self.fps, making=self.making)}"
-            f"{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
+            f"{self.timed()}{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
         )
 
 
@@ -166,9 +171,10 @@ def trace_path(
     search: str,
     making: bool = False,
     held: HeldPicture | None = None,
+    picture_size: tuple[int, int] | None = None,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    timed = timing.on_reel_frames(retime, fps, making=making)
+    timed = timing.on_reel_frames(retime, fps, making=making, picture_size=picture_size)
     how = [*held] if held else [search]
     made = fingerprint([content, start, reading.frames, timed, fps, *how])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
