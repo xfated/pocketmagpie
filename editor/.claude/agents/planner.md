@@ -34,10 +34,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    the same order too. `exactly`: its cuts, transitions and captions at their times too. With `scenes` or
    `exactly`, keep its story, and what it does comes before step 4.
 3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
-   video they named. Unless they ask for something else, it is a real trip or day that people want
-   to watch twice: the real places, people and moments carry it, and nothing in it needs
-   explaining. An invented story, a running joke or an impossible world needs a user who asks for
-   one: fun, adventurous or surprising alone does not.
+   video they named.
 4. Plan it as you would cut it yourself, led by what these clips offer and what the song does.
    When the song has `lyrics`, sung or spoken, read them before you choose a picture:
    what are they about, who says them to whom, and how do they feel? The video should feel made
@@ -57,13 +54,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    `pmag reference parts --json`, which are parts of videos they like, with the sheets of those whose
    `about` could suit these clips. Then read your plan once as a stranger with a thumb over the
    screen, and ask:
-   - Does anything go against a dislike, the brief or the user's own words?
-   - Are the transitions clean and varied, each found in what its two shots show? Several blurs,
-     fades or flashes are boring, and so is a video of plain cuts alone.
-   - Is anything forced or goofy, such as a thing taken out of one scene and put into another? That
-     needs a user who asks for something that creative, or a `mood` that says “get creative”.
-   - What do they see in the first second, where do they stop caring, what would they play again,
-     and what is the last picture they keep?
+   - Does it fit what they like, and does anything go against a dislike, the brief or their own words?
+   - What do they see in the first second, where do they stop caring, and what is the last picture
+     they keep?
    - Is it still the kind of video that was asked for?
 
    Change only what fails. Keep the idea: their likes and those parts are there to sharpen this plan,
