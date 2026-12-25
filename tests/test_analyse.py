@@ -14,9 +14,10 @@ from pocketmagpie import analyse, pipeline
 from pocketmagpie.analyse import Features, Scores, best_windows
 from pocketmagpie.cli import app
 from pocketmagpie.framing import Subject
+from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, Video, scan
-from pocketmagpie.state import MotionSettings, open_folder
-from pocketmagpie.tools import find_tool
+from pocketmagpie.state import MotionSettings, UserError, open_folder
+from pocketmagpie.tools import ToolError, find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -158,6 +159,63 @@ def test_clips_are_measured_once(folder, monkeypatch):
     monkeypatch.setattr(analyse, "MEASURING_VERSION", 99)
     step = pipeline.status(folder).project["analyse"]
     assert (step.status, step.reason) == ("stale", "changed: c001, c002")
+
+
+def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
+    tmp_path, monkeypatch
+):
+    looks = []
+
+    def find(pictures, limits):
+        left_edges = [round(float(picture.mean()) / 255, 3) for picture in pictures]
+        looks.append(len(left_edges))
+        return [
+            [Subject(kind="person", box=(left, 0, 0.2, 0.6))] for left in left_edges
+        ]
+
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    for name in ("landscape.mp4", "late_start.mp4", "two_scenes.mp4", "wide.mp4"):
+        shutil.copy(FIXTURES / name, folder.root)
+    scan(folder)
+    pmag("proxies")
+    monkeypatch.setattr(analyse, "find_subjects_in", find)
+
+    def analysed_with(seconds_at_once):
+        looks.clear()
+        shutil.rmtree(folder.analysis / "features", ignore_errors=True)
+        monkeypatch.setattr(analyse, "SECONDS_LOOKED_AT_ONCE", seconds_at_once)
+        analyse.analyse(folder)
+        found = [
+            Features.load(path)
+            for path in sorted((folder.analysis / "features").iterdir())
+        ]
+        return found, len(looks)
+
+    alone, looks_alone = analysed_with(0)
+    together, looks_together = analysed_with(120)
+
+    assert together == alone
+    assert (looks_alone, looks_together) == (4, 2)
+
+
+def test_a_damaged_proxy_is_named_whichever_read_finds_it(folder, monkeypatch):
+    pmag("proxies")
+    proxies = {file.clip: analyse.proxy_path(folder, file) for file in clips(folder)}
+    whole = proxies["c002"].read_bytes()
+    proxies["c002"].write_bytes(b"damaged")
+    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+        analyse.analyse(folder)
+    proxies["c002"].write_bytes(whole)
+
+    def fails_on_the_second_clip(proxy, file):
+        if file.clip == "c002":
+            raise ToolError("cut off")
+        yield np.zeros((180, 320, 3), np.uint8)
+
+    monkeypatch.setattr(analyse, "pictures_per_second", fails_on_the_second_clip)
+    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+        analyse.analyse(folder)
 
 
 def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):

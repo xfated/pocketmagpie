@@ -1,6 +1,7 @@
 import sys
 from collections.abc import Iterator, Sequence
-from itertools import count, groupby, pairwise
+from contextlib import contextmanager
+from itertools import count, groupby, islice, pairwise
 from math import ceil
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -52,6 +53,8 @@ LONG_EDGE = 320
 SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
 CHUNK_SECONDS = 60
 WINDOW_SECONDS = 4
+# On 4 cores of a PC, loading the subject finder took as long as looking at 25 seconds.
+SECONDS_LOOKED_AT_ONCE = 120
 
 
 class Scores(State):
@@ -161,7 +164,8 @@ def analyse_step(folder: Folder) -> Step:
 
 def analyse(folder: Folder) -> Shots:
     def work() -> tuple[Shots, list[Path]]:
-        measured = [(file, clip_features(folder, file)) for file in clips(folder)]
+        files = clips(folder)
+        measured = list(zip(files, features_of_clips(folder, files), strict=True))
         motion = folder_settings(folder).motion
         found = [shot for each in measured for shot in best_windows(*each, motion)]
         shots = Shots(
@@ -299,39 +303,80 @@ def _features_path(folder: Folder, file: File) -> Path:
 
 
 def clip_features(folder: Folder, file: File) -> Features:
-    path = _features_path(folder, file)
-    if path.exists():
-        return Features.load(path)
+    return features_of_clips(folder, [file])[0]
+
+
+def features_of_clips(folder: Folder, files: list[File]) -> list[Features]:
+    paths = {file.id: _features_path(folder, file) for file in files}
+    by_id = {file.id: file for file in files}
+    missing = [file for id, file in by_id.items() if not paths[id].exists()]
+    for together in _looked_at_together(missing):
+        _measure_clips(folder, together, paths)
+    return [Features.load(paths[file.id]) for file in files]
+
+
+def _looked_at_together(files: list[File]) -> Iterator[list[File]]:
+    for _, same_size in groupby(sorted(files, key=_picture_size), _picture_size):
+        together: list[File] = []
+        for file in same_size:
+            if (
+                together
+                and _length(together) + _length([file]) > SECONDS_LOOKED_AT_ONCE
+            ):
+                yield together
+                together = []
+            together.append(file)
+        yield together
+
+
+def _length(files: list[File]) -> Seconds:
+    return sum(file.video.duration for file in files if file.video)
+
+
+def _picture_size(file: File) -> tuple[int, int]:
+    assert file.video
+    return fit(file.video.width, file.video.height, SUBJECT_EDGE)
+
+
+def _measure_clips(folder: Folder, files: list[File], paths: dict[str, Path]) -> None:
+    measured = [_measured_without_subjects(folder, file) for file in files]
+
+    def pictures() -> Iterator[Frames]:
+        for file, features in zip(files, measured, strict=True):
+            proxy = ready_proxy(folder, file)
+            with _naming_a_damaged_proxy(file, proxy):
+                for picture in pictures_per_second(proxy, file):
+                    features.tones.append(measure_tone(picture))
+                    yield picture
+
+    found = iter(find_subjects_in(pictures(), folder_settings(folder).health))
+    for file, features in zip(files, measured, strict=True):
+        features.subjects = list(islice(found, len(features.tones)))
+        features.save(paths[file.id])
+
+
+def _measured_without_subjects(folder: Folder, file: File) -> Features:
     proxy = ready_proxy(folder, file)
     step, fps = _sampling(folder, file)
-    try:
-        seconds, steps = [], []
+    seconds, steps = [], []
+    with _naming_a_damaged_proxy(file, proxy):
         for second, frames in enumerate(_seconds(proxy, file, step, fps)):
             tracks = track(frames)
             seconds.append(measure(frames, fps, tracks))
             steps += _second_moves(frames, tracks, fps, second)
-        tones: list[Tone] = []
-        found = find_subjects_in(
-            _toned(pictures_per_second(proxy, file), tones),
-            folder_settings(folder).health,
-        )
         [length] = map(float, stream_values(proxy, "duration"))
+    return Features(seconds=seconds, length=length, subjects=[], tones=[], steps=steps)
+
+
+@contextmanager
+def _naming_a_damaged_proxy(file: File, proxy: Path) -> Iterator[None]:
+    try:
+        yield
     except ToolError as error:
         raise UserError(
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
         ) from None
-    features = Features(
-        seconds=seconds, length=length, subjects=found, tones=tones, steps=steps
-    )
-    features.save(path)
-    return features
-
-
-def _toned(pictures: Iterator[Frames], tones: list[Tone]) -> Iterator[Frames]:
-    for picture in pictures:
-        tones.append(measure_tone(picture))
-        yield picture
 
 
 def saved_movements(
