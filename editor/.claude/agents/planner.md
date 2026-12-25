@@ -43,8 +43,10 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      landmark: that thing's edge, light or movement sets off the next change, which sets off
      another, two or three steps on the beat, each one caused by the one before. The last step
      breaks open what the steps have made and fills the frame with a new place. There it stops,
-     and the shots play plainly again. It must look as if the clips were filmed for it. If it
-     feels forced, start it from another thing or other clips, but don't leave it out.
+     and the shots play plainly again. In a 20-second video the whole moment takes about 3 seconds
+     and comes after the first third, or people forget it. It must look like a real place that
+     changes, as if the clips were filmed for it, not like an effect on top. If it feels forced,
+     start it from another thing or other clips, but don't leave it out.
    - **Joins.** Every other move between shots is simpler, made from something that is really
      in both pictures and understood at once. At most two of them in 20 seconds need a cut-out or
      one picture inside another. Others can be a camera move that goes on across the cut, or a
