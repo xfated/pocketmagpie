@@ -99,7 +99,7 @@ def test_a_replaced_clip_is_read_again(tmp_path):
 
 
 def test_each_source_of_a_joined_window_gets_its_own_start():
-    held = held_pictures.HeldStart(jump_to=0, held_since=1, start=2, usual_gap=1)
+    held = held_pictures.HeldStart(jump_to=0, held_since=1, start=2, repeat_every=1)
     [_, graph] = held_pictures.with_held_starts(
         ["-filter_complex", "[0:V:0]null[a];[1:V:0]null[b]"], [None, held]
     )
@@ -109,14 +109,17 @@ def test_each_source_of_a_joined_window_gets_its_own_start():
     )
 
 
-def test_a_slower_part_of_a_clip_holds_no_pictures(tmp_path):
-    sixty_then_thirty_a_second = "if(lt(N,60),N/2,N-30)"
+@pytest.mark.parametrize(
+    ("in_sixtieths", "start"),
+    [("if(lt(N,60),N,2*N-60)", 2.01), ("if(lt(N,60),2*N,N+60)", 1.81)],
+    ids=["after faster", "before faster"],
+)
+def test_a_slower_part_of_a_clip_holds_no_pictures(tmp_path, in_sixtieths, start):
     clip = tmp_path / "mixed.mp4"
-    timed = f"settb=1/60,setpts='2*({sixty_then_thirty_a_second})'"
     source = ["-f", "lavfi", "-i", "testsrc=s=320x180:r=60,trim=end_frame=120"]
     exact = ["-fps_mode", "passthrough", "-enc_time_base", "1/60"]
-    ffmpeg(*source, "-vf", timed, *exact, clip)
-    assert held_pictures.held_start(clip, 2.01) is None
+    ffmpeg(*source, "-vf", f"settb=1/60,setpts='{in_sixtieths}'", *exact, clip)
+    assert held_pictures.held_start(clip, start) is None
 
 
 def test_a_picture_among_long_holds_counts(tmp_path):

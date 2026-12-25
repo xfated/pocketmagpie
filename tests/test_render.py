@@ -472,9 +472,9 @@ def test_clips_with_missing_frames(folder):
         raw = run_tool("ffmpeg", "-i", segment, "-pix_fmt", "gray", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(6, -1).mean(axis=1)
 
-    # Nothing between 0.6 and 2 s: the shot waits for the next frame.
+    # Nothing between 0.6 and 2 s: the frame from before stays until then.
     gap = levels("lt(t,0.6)+gte(t,2)", 1.7)
-    assert gap == pytest.approx([80, 80, 80, 80, 83, 86], abs=1.5)
+    assert gap == pytest.approx([37, 37, 37, 80, 83, 86], abs=1.5)
     # Two frames per second, and the shot starts after the last one, at 2.5 s.
     assert levels("not(mod(n,15))", 2.7) == pytest.approx([80] * 6, abs=1.5)
     # The last of 61 frames stays for 2 seconds, as in a recording of a screen.

@@ -15,7 +15,7 @@ from pocketmagpie.tools import run_tool
 # times of up to 16 pictures come early. So the jump goes to well before the hold.
 PICTURES_READ_EARLIER = 32
 LONGER_THAN_USUAL = 1.5
-GAPS_NEARBY = 32
+GAPS_NEARBY = 16
 LONGEST_USUAL_GAP_SECONDS = 0.1
 # Matroska files state the rate they were set up with, also when pictures are missing.
 STATE_AN_EVEN_RATE = {".mkv", ".webm"}
@@ -26,7 +26,7 @@ class HeldStart(NamedTuple):
     jump_to: Seconds
     held_since: Seconds
     start: Seconds
-    usual_gap: Seconds
+    repeat_every: Seconds
 
     def shown_from_the_start(self, *, repeated: bool) -> str:
         drop = self.held_since - self.jump_to - ROUNDING_SECONDS
@@ -35,7 +35,7 @@ class HeldStart(NamedTuple):
             f"trim=start={max(0.0, drop):.6f},"
             f"setpts='max(0,round(PTS-{earlier:.6f}/TB))',"
         )
-        repeat = f"fps={1 / self.usual_gap:.6f}:start_time=0,"
+        repeat = f"fps={1 / self.repeat_every:.6f}:start_time=0,"
         return shown + repeat if repeated else shown
 
 
@@ -46,24 +46,31 @@ def can_hold_pictures(name: str, video: Video) -> bool:
 
 
 def held_start(original: Path, start: Seconds) -> HeldStart | None:
+    if not original.exists():  # ffmpeg says which file is missing.
+        return None
     file = original.stat()
     times = _picture_times(original, file.st_mtime_ns, file.st_size)
     next_one = bisect_right(times, start)
     if not 0 < next_one < len(times):
         return None
     held_since = times[next_one - 1]
-    usual = _usual_gap_near(times, next_one - 1)
+    usual_before = _usual_gap(times[max(0, next_one - 1 - GAPS_NEARBY) : next_one])
+    usual_after = _usual_gap(times[next_one : next_one + 1 + GAPS_NEARBY])
+    # Where the frame rate changes, the slower side's gaps are no holds.
+    sides = [usual_before] if next_one > 1 else []
+    sides += [usual_after] if next_one + 1 < len(times) else []
+    usual = max(sides, default=LONGEST_USUAL_GAP_SECONDS)
     if times[next_one] - held_since <= LONGER_THAN_USUAL * usual:
         return None
     earlier = times[max(0, next_one - 1 - PICTURES_READ_EARLIER)]
-    return HeldStart(max(0.0, earlier - ROUNDING_SECONDS), held_since, start, usual)
+    return HeldStart(
+        max(0.0, earlier - ROUNDING_SECONDS), held_since, start, usual_after
+    )
 
 
-def _usual_gap_near(times: list[Seconds], number: int) -> Seconds:
-    first = max(0, min(number, len(times) - 1 - GAPS_NEARBY))
-    nearby = times[first : first + 1 + GAPS_NEARBY]
-    gaps = sorted(after - before for before, after in pairwise(nearby))
-    return min(gaps[len(gaps) // 4], LONGEST_USUAL_GAP_SECONDS)
+def _usual_gap(times: list[Seconds]) -> Seconds:
+    gaps = sorted(after - before for before, after in pairwise(times))
+    return min([*gaps[len(gaps) // 4 :][:1], LONGEST_USUAL_GAP_SECONDS])
 
 
 @cache
