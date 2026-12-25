@@ -1823,12 +1823,7 @@ def older_notes(folder, monkeypatch, asked, written_as=int, **more):
 
 
 @pytest.mark.parametrize(
-    "asked",
-    [
-        STILL_GOOD,
-        watch.Asked(Fake.version, 6),
-        watch.Asked(Fake.version, watch.PROMPT_VERSION),
-    ],
+    "asked", [STILL_GOOD, watch.Asked(Fake.version, watch.PROMPT_VERSION)]
 )
 def test_notes_are_kept_when_a_folder_setting_is_saved_for_the_first_time(
     folder, monkeypatch, asked

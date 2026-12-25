@@ -45,7 +45,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 7
+PROMPT_VERSION = 6
 STORY_PROMPT_VERSION = 2
 MAX_PARTS = 100
 MAX_AWKWARD = 5
@@ -687,7 +687,6 @@ class Viewing(NamedTuple):
 
 
 CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes, clip_schema)
-CLIP_PROMPTS_STILL_GOOD = (6,)
 CLIP_NOTES_STILL_GOOD = (Asked(engine_version="2", prompt_version=5),)
 STORY_VIEWING = Viewing(
     story_prompt, STORY_PROMPT_VERSION, _clean_story_notes, story_schema
@@ -707,10 +706,7 @@ def _older_sources(watcher: Watcher, settings: WatchSettings) -> list[str]:
         _asked_source(asked_of, settings, asked, written_as)
         for asked_of in (watcher, *eyes.others_whose_notes_count(watcher))
         for asked in (
-            *(
-                Asked(asked_of.version, prompt)
-                for prompt in (CLIP_VIEWING.version, *CLIP_PROMPTS_STILL_GOOD)
-            ),
+            Asked(asked_of.version, CLIP_VIEWING.version),
             *CLIP_NOTES_STILL_GOOD,
         )
         for written_as in (_whole_if_it_can_be, float)

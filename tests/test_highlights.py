@@ -92,7 +92,6 @@ def test_too_many_clips_are_cut_to_the_ticked_then_marked_then_best(folder):
     scan(folder)
     make_proxies(folder)
     rate(folder, ("c001", 0.2), ("c002", 0.9), ("c002", 0.1))
-    pmag("set-folder", "highlights.rough_clips=0")
     pmag("set-folder", "highlights.most_clips=2")
     assert shown(pmag("highlights")) == ["c001", "c002"]
     pmag("set-folder", "highlights.most_clips=1")
@@ -133,8 +132,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
     assert pmag("highlights")["left_out"][0]["what"] == "Waves."
     pmag("picks", "tick", "c002")
     [left] = pmag("highlights")["left_out"]
-    del left["rough"]
-    assert left == {"clip": "c001", "must_use": True, "what": None}
+    assert left == {"clip": "c001", "must_use": True, "what": None, "rough": []}
 
 
 def test_left_out_clips_are_paged_with_the_clips(folder, monkeypatch):
@@ -233,7 +231,10 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
     assert pmag("pitch", "show", made["id"])["plan"] == 1
 
 
-def measured(folder, clip, *looks, length=None):
+LENGTH = 5.5
+
+
+def measured(folder, clip, *looks):
     file = next(each for each in library(folder).files if each.clip == clip)
     seconds = [
         Scores(
@@ -247,9 +248,7 @@ def measured(folder, clip, *looks, length=None):
     tones = [
         Tone(light=0.1 if look == "dark" else 0.5, black=0, white=1) for look in looks
     ]
-    found = Features(
-        seconds=seconds, length=length or len(looks), subjects=[], tones=tones
-    )
+    found = Features(seconds=seconds, length=len(looks), subjects=[], tones=tones)
     found.save(analyse._features_path(folder, file))
     return file
 
@@ -260,22 +259,22 @@ def stretch(start, end, look):
 
 def test_like_seconds_of_the_saved_features_are_one_rough_stretch(folder):
     looks = ("dark", "dark", "fine", "soft", "shaky", "shaky")
-    file = measured(folder, "c001", *looks, length=5.5)
-    assert analyse.rough_stretches(folder, file) == [
+    file = measured(folder, "c001", *looks)
+    assert analyse.rough_stretches(folder, file, LENGTH) == [
         stretch(0, 2, "dark"),
         stretch(3, 4, "soft"),
         stretch(4, 5.5, "shaky"),
     ]
     pmag("set-folder", "highlights.dark_below=0.05")
-    assert analyse.rough_stretches(folder, file)[0] == stretch(3, 4, "soft")
+    assert analyse.rough_stretches(folder, file, LENGTH)[0] == stretch(3, 4, "soft")
 
 
 def test_a_photo_and_a_clip_without_saved_features_have_no_rough_stretch(folder):
     file = measured(folder, "c001", "dark")
     photo = file.model_copy(update={"kind": "photo"})
-    assert analyse.rough_stretches(folder, photo) == []
+    assert analyse.rough_stretches(folder, photo, LENGTH) == []
     analyse._features_path(folder, file).unlink()
-    assert analyse.rough_stretches(folder, file) == []
+    assert analyse.rough_stretches(folder, file, LENGTH) == []
     assert not analyse._features_path(folder, file).exists()
 
 
@@ -314,6 +313,8 @@ def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folde
     looks += ["dark", "dark", "dark"]
     measured(folder, "c001", *looks)
     measured(folder, "c002", *looks)
+    lengths = {file.id: len(looks) for file in library(folder).files}
+    Shots(shots=[], lengths=lengths).save(analyse._shots_path(folder))
     pmag("set-folder", "highlights.most_clips=1")
     pmag("picks", "tick", "c001")
     longest = [
@@ -326,3 +327,21 @@ def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folde
 
     assert found["clips"][0]["rough"] == longest
     assert found["left_out"][0]["rough"] == longest
+
+
+def test_looking_at_unanalysed_clips_does_not_change_which_are_chosen(folder):
+    pmag("set-folder", "highlights.most_clips=1")
+    first = pmag("highlights")
+    assert first["clips"][0]["rough"] == []
+    assert pmag("highlights") == first
+
+
+def test_a_glance_at_a_stretch_checks_no_moment(folder):
+    (folder.state / "looks.json").unlink()
+    pmag("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
+    stills = ("frames", "c001", "--start", 1, "--end", 2, "--count", 6)
+    pmag(*stills, "--glance")
+    assert not pmag("moments", "list")["moments"][0]["checked"]
+    pmag(*stills)
+    assert pmag("moments", "list")["moments"][0]["checked"]
+    assert "--glance needs a clip" in fails("frames", "--edit", "--glance")

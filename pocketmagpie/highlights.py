@@ -162,7 +162,12 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for file, row in pick_rows(folder).items()
         if row.by == "you" and row.ticked
     }
-    rough = {file.id: rough_stretches(folder, file) for file in files}
+    lengths = load_shots(folder).lengths if analysed(folder) else {}
+    rough = {
+        file.id: rough_stretches(folder, file, lengths[file.id])
+        for file in files
+        if file.id in lengths
+    }
     return Known(ticked, notes, moments, seen, rough)
 
 
@@ -187,16 +192,15 @@ def _longest_first(
 def _rough_in_turn(
     files: list[File], rough: dict[str, list[RoughStretch]], most: int
 ) -> list[str]:
-    queues = [iter(_longest_first(files, rough, look)) for look in get_args(Look)]
-    taken: dict[str, None] = {}
-    before = -1
-    while len(taken) > before:
-        before = len(taken)
+    queues = [_longest_first(files, rough, look) for look in get_args(Look)]
+    taken: list[str] = []
+    while any(queues):
         for queue in queues:
-            found = next((file for file in queue if file not in taken), None)
-            if found:
-                taken[found] = None
-    return list(taken)[:most]
+            while queue and queue[0] in taken:
+                queue.pop(0)
+            if queue:
+                taken.append(queue.pop(0))
+    return taken[:most]
 
 
 def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
@@ -221,10 +225,10 @@ def _best_clips(
     marked = known.ticked | known.moments.keys()
     rest = [file for file in ranked if file.id not in marked]
     rough_clips = folder_settings(folder).highlights.rough_clips
-    turns = _rough_in_turn(rest, known.rough, rough_clips)
-    turn = {file: place for place, file in enumerate(turns)}
-    ranked.sort(key=lambda file: (file.id not in marked, turn.get(file.id, len(turn))))
-    best = {file.id for file in ranked[:most]}
+    order = [file.id for file in ranked if file.id in marked]
+    order += _rough_in_turn(rest, known.rough, rough_clips)
+    order += [file.id for file in rest]
+    best = list(dict.fromkeys(order))[:most]
     return [file for file in files if file.id in best]
 
 
@@ -237,7 +241,7 @@ def _left_out(file: File, known: Known) -> LeftOut:
         clip=file.clip,
         must_use=file.id in known.ticked,
         what=next(filter(None, said), None),
-        rough=_told(known.rough[file.id]),
+        rough=_told(known.rough.get(file.id, [])),
     )
 
 
@@ -259,7 +263,7 @@ def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights
         note=known.notes.get(file.id),
         moments=known.moments.get(file.id, []),
         seen=known.seen.get(file.clip, []),
-        rough=_told(known.rough[file.id]),
+        rough=_told(known.rough.get(file.id, [])),
     )
 
 

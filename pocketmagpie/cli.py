@@ -4917,6 +4917,13 @@ def frames(
             help="With --draft: all of the draft, eight stills a second, on several pictures.",
         ),
     ] = False,
+    glance: Annotated[
+        bool,
+        typer.Option(
+            "--glance",
+            help="With a clip: only look. Its moments don't count as checked.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make one picture of stills of a clip, the edit, the draft or a reference, each with its time.
@@ -4939,11 +4946,20 @@ def frames(
         raise typer.BadParameter("--whole needs --draft")
     if [clip is not None, edit, draft, reference is not None].count(True) != 1:
         raise typer.BadParameter("give one of a clip, --edit, --draft and --reference")
+    if glance and clip is None:
+        raise typer.BadParameter("--glance needs a clip")
     if whole:
         _print_whole_draft(context, folder, as_json)
         return
     if clip is not None:
-        made = frame_sheet(folder, clip, start=start, end=end, count=count)
+        made = frame_sheet(
+            folder,
+            clip,
+            start=start,
+            end=end,
+            count=count,
+            counts_as_checked=not glance,
+        )
     elif reference is not None:
         made = reference_frames(folder, reference, start=start, end=end, count=count)
     elif edit:

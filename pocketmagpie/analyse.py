@@ -324,7 +324,7 @@ def saved_movements(
     ]
 
 
-def rough_stretches(folder: Folder, file: File) -> list[RoughStretch]:
+def rough_stretches(folder: Folder, file: File, length: Seconds) -> list[RoughStretch]:
     features = _readable_features(_features_path(folder, file))
     if features is None or file.kind == "photo":
         return []
@@ -338,10 +338,10 @@ def rough_stretches(folder: Folder, file: File) -> list[RoughStretch]:
         ("shaky", steadiness, settings.shaky_below),
     ]
     found = [
-        RoughStretch(start=start, end=min(end, features.length), look=look)
+        RoughStretch(start=start, end=min(end, length), look=look)
         for look, values, below in measures
         for start, end in _runs_below(values, below)
-        if start < features.length
+        if start < length
     ]
     return sorted(found, key=lambda each: each.start)
 
