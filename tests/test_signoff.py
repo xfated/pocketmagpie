@@ -88,7 +88,7 @@ def test_the_end_card_follows_an_unchanged_edit(renders):
     assert len(card) == len(plain) + added
     assert np.array_equal(card[: len(plain)], plain)
     assert np.abs(card[len(plain)] - plain[-1]).mean() < 4
-    drawn = signoff.MagpieCard(plain[-1].astype(np.uint8), CardBackground.AUTO)
+    drawn = signoff.MagpieCard(plain[-1].astype(np.uint8), CardBackground.BLACK)
     assert np.abs(card[-1] - drawn.frame(CARD_SECONDS)).mean() < 3
     for corner in [card[-1][:8, :8], card[-1][-8:, -8:]]:
         assert np.abs(corner - drawn.paper).max() < 6
@@ -116,8 +116,8 @@ def test_the_card_starts_as_the_whole_last_frame_and_ends_as_the_bird(size):
     settled = frames[-1]
     assert np.array_equal(settled[0, 0], signoff.WARM_WHITE)
     assert np.array_equal(settled[-1, -1], signoff.WARM_WHITE)
-    coloured = np.ptp(settled, axis=2) > 100
-    assert coloured.mean() > 0.004
+    coloured = np.ptp(settled, axis=2) > 40
+    assert coloured.mean() > 0.0015
     assert (np.abs(settled - signoff.DARK_INK).max(axis=2) < 10).sum() > 20
 
 
@@ -138,6 +138,63 @@ def test_the_background_is_as_chosen_and_auto_keeps_a_light_film_visible(
     assert (np.abs(settled.astype(int) - ink).max(axis=2) < 10).any()
 
 
+def _checks(width, height, colours, side=1):
+    squares = np.random.default_rng(1).integers(
+        0, len(colours), (height // side, width // side)
+    )
+    return np.array(colours, np.uint8)[squares].repeat(side, 0).repeat(side, 1)
+
+
+def _wcag_contrast(colours, other):
+    def light(rgb):
+        encoded = np.asarray(rgb) / 255
+        low, high = encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4
+        return np.where(encoded <= 0.04045, low, high) @ (0.2126, 0.7152, 0.0722)
+
+    lighter = np.maximum(light(colours), light(other))
+    darker = np.minimum(light(colours), light(other))
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+@pytest.mark.parametrize("background", [CardBackground.BLACK, CardBackground.WHITE])
+@pytest.mark.parametrize(
+    "colours",
+    [
+        [(0, 0, 0)],
+        [(255, 255, 255)],
+        [(200, 30, 40), (20, 60, 190), (240, 220, 30), (10, 120, 60)],
+    ],
+    ids=["black", "white", "colourful"],
+)
+def test_the_bird_melts_into_colours_that_stand_out(colours, background):
+    card = signoff.MagpieCard(_checks(540, 960, colours, side=20), background)
+    patch, sharp = card._film_in_bird(1)
+    inside = patch.mask == 255
+    settled = patch.of(card.frame(card.settled_at))
+    assert _wcag_contrast(settled[inside], card.paper).min() >= 4.4
+    neighbours = inside[:, 1:] & inside[:, :-1]
+    steps = np.abs(np.diff(settled.astype(int), axis=1)).max(axis=2)
+    assert steps[neighbours].max() < 12
+    if len(colours) > 1:
+        assert np.abs(np.diff(sharp.astype(int), axis=1)).max() > 40
+
+
+def test_fine_detail_does_not_shimmer_while_the_film_shrinks():
+    black_and_white = _checks(1080, 1920, [(0, 0, 0), (255, 255, 255)])
+    card = signoff.MagpieCard(black_and_white, CardBackground.BLACK)
+    _, film = card._film_in_bird(1)
+    assert np.abs(film.astype(int) - 127).mean() < 40
+
+
+@pytest.mark.parametrize("size", [(1080, 1920), (1920, 1080), (1080, 1080)])
+def test_the_settled_lockup_is_small_and_comes_within_the_shortest_card(size):
+    card = signoff.MagpieCard(_film(*size), CardBackground.BLACK)
+    drawn = np.abs(card.frame(card.settled_at).astype(int) - card.paper).max(axis=2)
+    columns = np.flatnonzero((drawn > 20).any(axis=0))
+    assert columns[-1] - columns[0] < 0.35 * size[0]
+    assert card.settled_at <= 1.2
+
+
 @pytest.mark.parametrize("size", [(216, 384), (384, 216), (270, 270)])
 def test_the_soft_card_starts_as_the_last_frame_and_ends_dark_with_white_words(size):
     film = _film(*size, light=100)
@@ -152,7 +209,12 @@ def test_the_soft_card_starts_as_the_last_frame_and_ends_dark_with_white_words(s
     settled = frames[-1]
     assert settled[0, 0].max() < 140
     white = (settled > 245).all(axis=2)
-    assert white.mean() > 0.004
+    card = signoff.SoftCard(film)
+    bird_ends, name_starts = (
+        int(card.name_base - above * card.unit) for above in [130, 50]
+    )
+    assert white[:bird_ends].mean() > 0.001
+    assert white[name_starts:].mean() > 0.0005
     rows = np.flatnonzero(white.any(axis=1))
     middle = (rows[0] + rows[-1]) / 2 / film.shape[0]
     assert middle == pytest.approx(signoff.LOCKUP_MIDDLE_OF_HEIGHT, abs=0.04)
@@ -189,7 +251,7 @@ def test_the_command_sets_this_video_or_every_video(tmp_path):
         "end_card": False,
         "seconds": 1.8,
         "look": "magpie",
-        "background": "auto",
+        "background": "black",
     }
     assert _signoff("--end-card", "--every-video", "--dry-run")["signoff"]["end_card"]
     assert config().presets == {}

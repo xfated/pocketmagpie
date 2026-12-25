@@ -337,9 +337,9 @@ adds a short "made with PocketMagpie" card after your reel, in silence (1.8 seco
 5 with `--seconds`). It is off unless you say yes; `pmag chat` asks you once. The command changes this folder's
 video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, then render again.
 
-- `--look magpie` (the default): the last picture shrinks into a magpie and "made with
-  PocketMagpie" rises below it. `--background white` or `black` sets what is behind it; `auto`
-  takes warm white, or dark for a very light picture.
+- `--look magpie` (the default): the last picture shrinks into a small magpie and melts into its
+  colours, on black, and "made with PocketMagpie" rises below it. `--background white` for white;
+  `auto` takes warm white, or black for a very light picture.
 - `--look soft`: the last picture blurs and darkens, the magpie is drawn over it in white and
   the words rise below. `--background` has no effect.
 

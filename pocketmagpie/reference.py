@@ -11,6 +11,7 @@ from importlib.util import find_spec
 from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
+from time import monotonic
 from typing import Any, Literal, NamedTuple
 
 import cv2
@@ -67,7 +68,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import ffmpeg_filters, run_tool
 
-READING_VERSION = 11
+READING_VERSION = 12
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -75,6 +76,13 @@ TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 # Frames of this long are held at once while text is read.
 TEXT_DECODE_SECONDS = 1
+# Between two samples the movement of signs, bibs and timers filmed by hand changed by
+# 0.018 of the picture or more, and that of a still caption by at most 0.002.
+SCENE_TEXT_JOLT = 0.005
+SCENE_TEXT_LEAST_READINGS = 6
+TOO_LONG_TO_READ = (
+    "Reading the words of the two videos took longer than checks.reading_seconds"
+)
 # Without this, ffmpeg drops the silence before a sound track that starts late.
 KEEP_START = ("-af", "aresample=async=1:first_pts=0")
 SONG_NOT_FOUND = (
@@ -242,6 +250,13 @@ class SeenText(NamedTuple):
 Recognise = Callable[[Picture], list[SeenText]]
 
 
+class ReadText(NamedTuple):
+    seen: SeenText
+    first_sample: int
+    after_last_sample: int
+    moves: bool
+
+
 class OnScreenText(State):
     start: Seconds
     end: Seconds
@@ -250,6 +265,7 @@ class OnScreenText(State):
     y: float
     height: float
     width: float
+    moves: bool = Field(default=False, exclude_if=lambda moves: not moves)
     reel: Seconds | None = None
     reel_end: Seconds | None = None
     ink: Ink | None = None
@@ -1206,8 +1222,11 @@ def _gap(at: Seconds, change: Transition) -> Seconds:
 
 
 class Parts:
-    def __init__(self, folder: Folder, path: Path) -> None:
+    def __init__(
+        self, folder: Folder, path: Path, stop_reading_at: float | None = None
+    ) -> None:
         self.path = path
+        self.stop_reading_at = stop_reading_at
         self.settings = folder_settings(folder).reference
         self.missing: dict[str, str] = {}
         self.cache = folder.state / "cache/references"
@@ -1323,9 +1342,16 @@ class Parts:
         kept = self._kept(
             self._read_part(f"text-{every:g}-{short_fingerprint(_spans_of(shots))}"),
             Texts,
-            lambda: Texts(texts=read_texts(self.path, video, every, shots)),
+            lambda: Texts(
+                texts=read_texts(self.path, video, every, shots, self._recognise)
+            ),
         )
         return kept.texts if kept else None
+
+    def _recognise(self, picture: Picture) -> list[SeenText]:
+        if self.stop_reading_at is not None and monotonic() > self.stop_reading_at:
+            raise UserError(TOO_LONG_TO_READ)
+        return recognise_text(picture)
 
     def fonts(
         self,
@@ -1438,7 +1464,11 @@ def with_ink(
     shots: Sequence[ReferenceShot | ShotSpan],
 ) -> list[OnScreenText]:
     return [
-        text.model_copy(update={"ink": _ink(text, texts, frames, count, fps, shots)})
+        text
+        if text.moves
+        else text.model_copy(
+            update={"ink": _ink(text, texts, frames, count, fps, shots)}
+        )
         for text in texts
     ]
 
@@ -1511,7 +1541,7 @@ def _letters_seen(
     fps: float,
     shots: Sequence[ReferenceShot | ShotSpan],
 ) -> list[Word]:
-    letters = comparable_letters(text.text)
+    letters = None if text.moves else comparable_letters(text.text)
     if letters is None:
         return []
     found = [
@@ -1681,9 +1711,9 @@ def find_texts(
 
     changes = {
         (sample, text_key(text.text), shown)
-        for text, first, stop in spans
+        for text, first, stop, moves in spans
         for sample, shown in ((first, True), (stop, False))
-        if sample
+        if sample and not moves
     }
     # In the order of the video, so that each window is decoded once and then dropped.
     found = {
@@ -1691,12 +1721,13 @@ def find_texts(
         for sample, key, shown in sorted(changes)
     }
     texts = []
-    for text, first, stop in spans:
+    for text, first, stop, moves in spans:
         if text.text.startswith("@"):
             continue
         key = text_key(text.text)
-        start = found[first, key, True] if first else 0
-        texts.append(_span(text, start / fps, found[stop, key, False] / fps))
+        start = found.get((first, key, True), every[first])
+        end = found.get((stop, key, False), every[stop])
+        texts.append(_span(text, start / fps, end / fps, moves))
     return sorted(texts, key=lambda span: (span.start, span.text))
 
 
@@ -1721,23 +1752,36 @@ def text_key(text: str) -> str:
 
 
 # One reading that misses a text, over a busy picture, doesn't split it in two.
-def _sample_spans(
-    seen: list[dict[str, SeenText]],
-) -> list[tuple[SeenText, int, int]]:
-    spans: list[tuple[SeenText, int, int]] = []
-    open_: dict[str, tuple[SeenText, int, int]] = {}
+def _sample_spans(seen: list[dict[str, SeenText]]) -> list[ReadText]:
+    spans: list[ReadText] = []
+    open_: dict[str, list[tuple[int, SeenText]]] = {}
     for number, found in enumerate([*seen, {}, {}]):
-        for key, (text, first, last) in list(open_.items()):
+        for key, readings in list(open_.items()):
+            last, _ = readings[-1]
             if key not in found and number - last > 1:
+                first, text = readings[0]
+                spans.append(ReadText(text, first, last + 1, _moves(readings)))
                 del open_[key]
-                spans.append((text, first, last + 1))
         for key, text in found.items():
-            kept, first, _ = open_.get(key, (text, number, number))
-            open_[key] = (kept, first, number)
+            open_.setdefault(key, []).append((number, text))
     return spans
 
 
-def _span(seen: SeenText, start: Seconds, end: Seconds) -> OnScreenText:
+def _moves(readings: list[tuple[int, SeenText]]) -> bool:
+    if len(readings) < SCENE_TEXT_LEAST_READINGS:
+        return False
+    speeds = [
+        ((b.x - a.x) / (after - before), (b.y - a.y) / (after - before))
+        for (before, a), (after, b) in pairwise(readings)
+    ]
+    speeds_between_entrance_and_exit = speeds[1:-1]
+    return SCENE_TEXT_JOLT < median(
+        max(abs(x - earlier_x), abs(y - earlier_y))
+        for (earlier_x, earlier_y), (x, y) in pairwise(speeds_between_entrance_and_exit)
+    )
+
+
+def _span(seen: SeenText, start: Seconds, end: Seconds, moves: bool) -> OnScreenText:
     return OnScreenText(
         start=round(start, 3),
         end=round(end, 3),
@@ -1746,6 +1790,7 @@ def _span(seen: SeenText, start: Seconds, end: Seconds) -> OnScreenText:
         y=seen.y,
         height=seen.height,
         width=seen.width,
+        moves=moves,
     )
 
 

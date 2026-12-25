@@ -150,6 +150,18 @@ class Compared(NamedTuple):
     moments: list[Moment]
 
 
+class WordReading(NamedTuple):
+    stop_at: float | None = None
+    why_skipped: str | None = None
+
+
+READ_ALL_WORDS = WordReading()
+MOVING_WORDS = (
+    "{count} texts with moves were not compared. Most are signs, race numbers or clocks "
+    "in the scene. If one is a caption, compare it by eye on the sheets."
+)
+
+
 def check_reference(
     folder: Folder,
     name: str,
@@ -158,10 +170,11 @@ def check_reference(
     fps: float,
     length: Seconds,
     starts_at: Seconds | None,
+    reading: WordReading = READ_ALL_WORDS,
 ) -> Compared:
     path, video = reference_path(folder, name)
     settings = folder_settings(folder)
-    parts = Parts(folder, path)
+    parts = Parts(folder, path, reading.stop_at)
     song = parts.song(folder, cut.settings.song.reel_start, length)
     reference_reel = starts_at if starts_at is not None else song.reel if song else 0
     shots = parts.shots(video)
@@ -186,18 +199,22 @@ def check_reference(
     assert drafted
     theirs: list[ShownWord] = []
     words = None
-    if lined_up:
+    if lined_up and reading.why_skipped:
+        missing["words"] = reading.why_skipped
+    elif lined_up:
         read = _words_of_both(
             parts,
             video,
             shots,
-            Parts(folder, draft),
+            Parts(folder, draft, reading.stop_at),
             drafted,
             settings.reference.text_every,
         )
         if isinstance(read, str):
             missing["words"] = read
         else:
+            if moving := sum(each.moves for texts in read for each in texts):
+                missing["moving_words"] = MOVING_WORDS.format(count=moving)
             heard = song if starts_at is None else None
             placed = _on_the_reel(read[0], reference_reel, heard)
             theirs = shown_words(placed, length, video.fps)
@@ -397,6 +414,8 @@ def _on_the_reel(
 ) -> list[OnScreenText]:
     found = []
     for each in texts:
+        if each.moves:
+            continue
         start = max(each.start, round(-reference_reel, 3))
         if each.end > start and (heard is None or heard.start <= start < heard.end):
             update = {"start": start, "reel": round(start + reference_reel, 3)}

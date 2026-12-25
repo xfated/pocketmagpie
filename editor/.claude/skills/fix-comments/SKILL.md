@@ -70,6 +70,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
      "<their point, about the style>"` and add `--taste <id>`. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
+     When it is about something made with a recipe, use the recipe's name, with its capital, such
+     as "Skyline light on buildings at dusk".
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
      taste (such as a way to use an effect well): ask the user once

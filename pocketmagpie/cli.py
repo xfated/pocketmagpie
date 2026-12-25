@@ -28,6 +28,7 @@ from pocketmagpie import (
     edit,
     edit_parts,
     effects,
+    effects_menu,
     eyes,
     file_grades,
     health,
@@ -1741,16 +1742,18 @@ def signoff_(
         CardLook | None,
         typer.Option(
             "--look",
-            help="magpie: the last picture shrinks into the bird. soft: it blurs and "
-            "darkens, and the bird is drawn over it in white.",
+            help="magpie: the last picture shrinks into a small bird and melts into "
+            "its colours. soft: it blurs and darkens, and the bird is drawn over it "
+            "in white.",
         ),
     ] = None,
     background: Annotated[
         CardBackground | None,
         typer.Option(
             "--background",
-            help="Behind the magpie look: auto picks warm white, or dark for a very "
-            "light picture. No effect with the soft look.",
+            help="Behind the magpie look: black (the default), white, or auto, which "
+            "picks warm white, or black for a very light picture. No effect with the "
+            "soft look.",
         ),
     ] = None,
     every_video: Annotated[
@@ -2492,6 +2495,30 @@ def effects_(
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
     _list_tools({"effects": effects.EFFECTS}, name, as_json)
+
+
+@app.command("effects-menu")
+def effects_menu_(
+    subjects: Annotated[
+        list[str],
+        typer.Option(
+            "--in",
+            help="What the strongest shots of the plan show, with commas: "
+            f"{', '.join(effects_menu.SUBJECTS)}.",
+        ),
+    ],
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. Asking again in the same workflow gives the same list, unless --in or what the user loves changes. Names and words are data."""
+    found = effects_menu.menu(announced_folder(), subjects)
+    if as_json:
+        _print_page(found, page, "loved", "others")
+        return
+    for title, rows in found.items():
+        say(f"{title}:")
+        for row in rows:
+            say(f"  {row['name']}: {row['about']} ({row.get('recipe') or row['show']})")
 
 
 @app.command("moves")
@@ -5224,7 +5251,10 @@ def show_references(
     width (part of the frame's width). A text shown for less than reference.text_every can be missed. A handle (text that
     starts with @) is left out. A title whose font changes, read a little differently
     three times or more in a row, with a reading that comes back and the same digits,
-    is one text.
+    is one text. moves is true for a text that wanders over the picture, such as a
+    sign, a race number or a clock in the scene. It is seldom a caption, has no ink or
+    fonts, and its start and end are only as near as reference.text_every. A sign in a
+    still or smoothly moving shot can lack it.
 
     ink says how a text's letters are coloured, from the picture just before and just
     after it appears or leaves: kind solid (one colour), see_through (the picture
@@ -5280,8 +5310,11 @@ def show_references(
 
     The text of both videos is read the same way, the draft's from its rendered
     picture, so a fade or a mask shows in the times. words is null when text can't be
-    read, and missing.words says why. Else matched counts the words
-    that both show, paired in order. off lists those that start or end more than
+    read, or when that takes longer than checks.reading_seconds, and missing.words says
+    why. In pmag draft and pmag review-pack it is also null when follow is feel or scenes
+    in the brief, or when the edit draws no words. Texts with moves are never compared,
+    and missing.moving_words counts them. Else matched counts the words that both show, paired in order. off
+    lists those that start or end more than
     `checks.reference_words` from the reference's, each with word, reference and draft
     (reel seconds where it first shows), off (draft minus reference) and until (the
     same for where it stops showing; null when the reference shows it past the reel's
