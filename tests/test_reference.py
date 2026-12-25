@@ -793,7 +793,7 @@ def test_a_text_that_wanders_over_the_picture_is_told_from_a_caption():
     def recognise(picture):
         number = int(picture[0, 0, 0])
         read_frames.append(number)
-        sign = seen("FINISH")._replace(x=0.3 + number * 0.004)
+        sign = seen("FINISH")._replace(x=0.3 + (number // 6 % 2) * 0.02)
         caption = seen("RUN")._replace(x=0.5 + number % 2 * 0.001)
         return [sign, caption] if 13 <= number < 60 else []
 
@@ -813,6 +813,15 @@ def test_a_text_that_wanders_over_the_picture_is_told_from_a_caption():
         2.0,
     )
     assert (run.text, run.moves, run.start, run.end) == ("RUN", False, 0.433, 2.0)
+
+
+@pytest.mark.parametrize("speed", [0, 0.006, 0.05])
+def test_a_title_that_drifts_evenly_is_a_caption(speed):
+    readings = [
+        (n, seen("RUN")._replace(x=round(0.2 + n * speed, 3))) for n in range(6)
+    ]
+
+    assert not reference._moves(readings)
 
 
 def test_the_silence_before_a_late_sound_track_is_kept(tmp_path):

@@ -1531,8 +1531,8 @@ class CheckSettings(State):
         default=90,
         ge=1,
         le=3600,
-        description="The draft check stops reading the words of the draft and of the "
-        "brief's reference after this many seconds, and then doesn't compare them. "
+        description="A comparison with a reference stops reading the words of the two "
+        "videos after this many seconds, and then doesn't compare them. "
         "On two processors, reading took 22 s for each second of a video full of signs.",
     )
     cut_short: Seconds = Field(

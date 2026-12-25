@@ -13,7 +13,8 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects, timing
+from pocketmagpie import effects, making_of, timing
+from pocketmagpie import transitions as transition_kinds
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
@@ -604,22 +605,31 @@ def compare_draft(
     reference_path(folder, name)
     video, _, fps, length = newest_draft(folder)
     cut = load_revision(folder)
-    return _against_reference(folder, cut, video, fps, length, name, starts_at)
+    reading = _reading_for_a_while(folder)
+    return _against_reference(folder, cut, video, fps, length, name, starts_at, reading)
 
 
 WORDS_ARE_ITS_OWN = (
     "follow is {follow} in the brief, so the words of the edit are its own and were not "
     "compared. Only exactly compares them."
 )
-DRAWS_WORDS = {"map", "screen", "text"}
 NO_WORDS_IN_THE_EDIT = (
     "The edit draws no words, so none were compared. pmag reference {name} lists the "
     "words of {name}."
 )
 
 
+def _reading_for_a_while(folder: Folder) -> WordReading:
+    seconds = folder_settings(folder).checks.reading_seconds
+    return WordReading(stop_at=monotonic() + seconds)
+
+
 def _draws_words(cut: Revision) -> bool:
-    return any(use.effect in DRAWS_WORDS for use in cut.effects)
+    return (
+        making_of.draws_text(cut)
+        or any(transition_kinds.draws_text(clip.then.transition) for clip in cut.clips)
+        or any(use.effect in ("map", "screen") for use in cut.effects)
+    )
 
 
 def _brief_comparison(
@@ -634,12 +644,13 @@ def _brief_comparison(
     except UserError:
         return None
     if wishes.follow in (Follow.feel, Follow.scenes):
-        reading = WordReading(skipped=WORDS_ARE_ITS_OWN.format(follow=wishes.follow))
+        reading = WordReading(
+            why_skipped=WORDS_ARE_ITS_OWN.format(follow=wishes.follow)
+        )
     elif not _draws_words(cut):
-        reading = WordReading(skipped=NO_WORDS_IN_THE_EDIT.format(name=name))
+        reading = WordReading(why_skipped=NO_WORDS_IN_THE_EDIT.format(name=name))
     else:
-        seconds = folder_settings(folder).checks.reading_seconds
-        reading = WordReading(until=monotonic() + seconds)
+        reading = _reading_for_a_while(folder)
     return _against_reference(folder, cut, video, fps, length, name, None, reading)
 
 

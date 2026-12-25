@@ -76,11 +76,13 @@ TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 # Frames of this long are held at once while text is read.
 TEXT_DECODE_SECONDS = 1
-# Signs, bibs and timers filmed by hand moved 0.01 to 0.05 of the picture between two
-# samples, and a caption at most 0.001.
-SCENE_TEXT_STEP = 0.005
+# Between two samples the movement of signs, bibs and timers filmed by hand changed by
+# 0.02 of the picture or more, and that of a still caption by at most 0.002.
+SCENE_TEXT_JOLT = 0.005
 SCENE_TEXT_LEAST_READINGS = 3
-TOO_LONG_TO_READ = "Reading the words of the two videos took too long"
+TOO_LONG_TO_READ = (
+    "Reading the words of the two videos took longer than checks.reading_seconds"
+)
 # Without this, ffmpeg drops the silence before a sound track that starts late.
 KEEP_START = ("-af", "aresample=async=1:first_pts=0")
 SONG_NOT_FOUND = (
@@ -1221,10 +1223,10 @@ def _gap(at: Seconds, change: Transition) -> Seconds:
 
 class Parts:
     def __init__(
-        self, folder: Folder, path: Path, read_until: float | None = None
+        self, folder: Folder, path: Path, stop_reading_at: float | None = None
     ) -> None:
         self.path = path
-        self.read_until = read_until
+        self.stop_reading_at = stop_reading_at
         self.settings = folder_settings(folder).reference
         self.missing: dict[str, str] = {}
         self.cache = folder.state / "cache/references"
@@ -1347,7 +1349,7 @@ class Parts:
         return kept.texts if kept else None
 
     def _recognise(self, picture: Picture) -> list[SeenText]:
-        if self.read_until is not None and monotonic() > self.read_until:
+        if self.stop_reading_at is not None and monotonic() > self.stop_reading_at:
             raise UserError(TOO_LONG_TO_READ)
         return recognise_text(picture)
 
@@ -1768,9 +1770,14 @@ def _sample_spans(seen: list[dict[str, SeenText]]) -> list[ReadText]:
 def _moves(readings: list[tuple[int, SeenText]]) -> bool:
     if len(readings) < SCENE_TEXT_LEAST_READINGS:
         return False
-    return SCENE_TEXT_STEP < median(
-        max(abs(b.x - a.x), abs(b.y - a.y)) / (after - before)
+    # A caption can drift too, but evenly.
+    speeds = [
+        ((b.x - a.x) / (after - before), (b.y - a.y) / (after - before))
         for (before, a), (after, b) in pairwise(readings)
+    ]
+    return SCENE_TEXT_JOLT < median(
+        max(abs(x - earlier_x), abs(y - earlier_y))
+        for (earlier_x, earlier_y), (x, y) in pairwise(speeds)
     )
 
 

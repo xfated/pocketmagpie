@@ -482,26 +482,23 @@ def same_song(monkeypatch):
     monkeypatch.setattr(reference.Parts, "song", lambda self, *given: place)
 
 
-def test_no_picture_is_read_for_words_when_the_edit_draws_none(
-    two_videos, same_song, monkeypatch
+@pytest.mark.parametrize(
+    ("effects", "follow", "why"),
+    [
+        ([], "exactly", "draws no words"),
+        ([A_TITLE], "feel", "feel"),
+        ([A_TITLE], "scenes", "scenes"),
+    ],
+)
+def test_no_picture_is_read_for_words_that_are_not_to_be_compared(
+    two_videos, same_song, monkeypatch, effects, follow, why
 ):
     monkeypatch.setattr(reference, "recognise_text", None)
 
-    found = brief_comparison(*two_videos)
+    found = brief_comparison(*two_videos, *effects, follow=follow)
 
-    assert found.words is None and "draws no words" in found.missing["words"]
+    assert found.words is None and why in found.missing["words"]
     assert found.cuts is not None
-
-
-@pytest.mark.parametrize("follow", ["feel", "scenes"])
-def test_no_picture_is_read_for_words_when_only_the_feel_or_the_scenes_are_followed(
-    two_videos, same_song, monkeypatch, follow
-):
-    monkeypatch.setattr(reference, "recognise_text", None)
-
-    found = brief_comparison(*two_videos, A_TITLE, follow=follow)
-
-    assert found.words is None and follow in found.missing["words"]
 
 
 def test_a_sign_in_the_scene_is_not_compared():
@@ -525,7 +522,7 @@ def test_the_draft_check_gives_up_on_words_that_take_too_long_to_read(
 
     found = brief_comparison(*two_videos, A_TITLE)
 
-    assert found.words is None and "too long" in found.missing["words"]
+    assert found.words is None and "longer than" in found.missing["words"]
     assert next(now) < 200
 
 
