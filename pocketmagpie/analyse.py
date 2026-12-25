@@ -1,9 +1,9 @@
 import sys
 from collections.abc import Iterator, Sequence
-from itertools import count, pairwise
+from itertools import count, groupby, pairwise
 from math import ceil
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import cv2
 import numpy as np
@@ -63,6 +63,15 @@ class Scores(State):
         return round(
             0.4 * self.steadiness + 0.35 * self.sharpness + 0.25 * self.exposure, 3
         )
+
+
+Look = Literal["dark", "soft", "shaky"]
+
+
+class RoughStretch(State):
+    start: Seconds
+    end: Seconds
+    look: Look
 
 
 class Features(State):
@@ -314,6 +323,35 @@ def saved_movements(
         else None
         for clip, start, end in spans
     ]
+
+
+def rough_stretches(folder: Folder, file: File) -> list[RoughStretch]:
+    features = _readable_features(_features_path(folder, file))
+    if features is None or file.kind == "photo":
+        return []
+    settings = folder_settings(folder).highlights
+    light = [tone.light for tone in features.tones]
+    sharpness = [second.sharpness for second in features.seconds]
+    steadiness = [second.steadiness for second in features.seconds]
+    measures: list[tuple[Look, list[float], float]] = [
+        ("dark", light, settings.dark_below),
+        ("soft", sharpness, settings.soft_below),
+        ("shaky", steadiness, settings.shaky_below),
+    ]
+    found = [
+        RoughStretch(start=start, end=min(end, features.length), look=look)
+        for look, values, below in measures
+        for start, end in _runs_below(values, below)
+        if start < features.length
+    ]
+    return sorted(found, key=lambda each: each.start)
+
+
+def _runs_below(values: list[float], below: float) -> Iterator[tuple[int, int]]:
+    for is_below, run in groupby(range(len(values)), lambda at: values[at] < below):
+        if is_below:
+            seconds = list(run)
+            yield seconds[0], seconds[-1] + 1
 
 
 def camera_segments(
