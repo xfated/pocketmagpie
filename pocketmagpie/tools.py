@@ -191,6 +191,15 @@ def _heif_size(path: Path) -> tuple[int, int]:
     return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
+def one_of_the_frames(frames: Sequence[int]) -> str:
+    # From ffmpeg 8.1, a sum of more than 100 terms without brackets can't be parsed.
+    if len(frames) == 1:
+        return f"eq(n,{frames[0]})"
+    middle = len(frames) // 2
+    first, second = frames[:middle], frames[middle:]
+    return f"({one_of_the_frames(first)}+{one_of_the_frames(second)})"
+
+
 def stream_values(movie: Path, *names: str) -> list[str]:
     # ffprobe's csv ends in an empty field when the stream has side data, as the
     # small copies of iPhone clips do from ffmpeg 8.1.

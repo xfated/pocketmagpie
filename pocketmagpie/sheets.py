@@ -111,7 +111,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steadying import Matte
 from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError, one_of_the_frames, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
 from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
@@ -1500,7 +1500,7 @@ def decoded_stills(
     path: Path, video: Video, frames: Sequence[int], box: tuple[int, int]
 ) -> list[Picture]:
     width, height = box
-    wanted = "+".join(f"eq(n,{frame})" for frame in frames)
+    wanted = one_of_the_frames(frames)
     raw = run_tool(
         "ffmpeg",
         "-i",
