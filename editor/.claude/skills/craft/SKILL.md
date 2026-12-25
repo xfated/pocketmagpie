@@ -73,10 +73,9 @@ or the title itself. The viewer meets it early, meets it again changed, and find
 - Many edits spend their ideas in the first half and end as a row of nice shots. Give the last
   third as much invention, and let the ending answer the opening in the picture, not only in words.
 
-**Chain the moves.** In the strongest stretches each move leaves something on the screen that the
-next one starts from, so one idea carries several shots (effects, **Chains**). Do it only where the
-shots offer it, end it as soon as it has landed, and hold a shot before or after. A forced link is
-worse than a plain cut.
+**Chain the moves** where the plan does. Its wow is one chain, in which each move leaves something
+on the screen that the next one starts from (effects, **Chains**). End it as soon as it has landed,
+and hold a shot before or after. If it feels forced, start it from something else in the clips.
 
 **Keep the eye in one place.** When a shot ends, the viewer is looking at its main subject. Put
 the main subject of the next shot at that same place on the screen, or they spend its first moment

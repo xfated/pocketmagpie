@@ -42,7 +42,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      one. It starts from something in the clips that matters in its own right, such as a
      landmark: that thing's edge, light or movement sets off the next change, which sets off
      another, two or three steps on the beat, each one caused by the one before. The last step
-     breaks open what the steps have made and fills the frame with a new place. There it stops,
+     breaks the changed picture open onto a new place that fills the frame. There it stops,
      and the shots play plainly again. In a 20-second video the whole moment takes about 3 seconds
      and comes after the first third, or people forget it. It must look like a real place that
      changes, as if the clips were filmed for it, not like an effect on top. If it feels forced,
